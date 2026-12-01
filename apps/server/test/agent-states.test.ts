@@ -87,3 +87,32 @@ test(`at most ${MAX_AGENT_STATES} sessions: a new one past that is refused, stal
     expect(states.stateOf('hub', 'x')).toBe('idle');
   } finally { close(); }
 });
+
+test('blocked and failed: any other state wins over them, a note is kept only with them, and needing counts each session that needs its owner whatever wins', () => {
+  const { states, clock, close } = store();
+  try {
+    expect(states.needing('hub', 'ann-claude')).toStrictEqual({ blocked: 0, failed: 0, note: null });
+    states.say('s1', 'ann-claude', 'hub', 'failed', 'the model\'s service is at its rate limit');
+    expect(states.stateOf('hub', 'ann-claude')).toBe('failed');
+    states.say('s2', 'ann-claude', 'hub', 'blocked', '  Claude needs your\npermission to use Bash ');
+    expect(states.stateOf('hub', 'ann-claude')).toBe('blocked');
+    // A blocked session's note before a failed one's, on one line.
+    expect(states.needing('hub', 'ann-claude')).toStrictEqual({ blocked: 1, failed: 1, note: 'Claude needs your permission to use Bash' });
+    states.say('s3', 'ann-claude', 'hub', 'running');
+    expect(states.stateOf('hub', 'ann-claude')).toBe('running');
+    states.say('s4', 'ann-claude', 'hub', 'idle', 'said with a state it explains nothing of');
+    expect(states.stateOf('hub', 'ann-claude')).toBe('idle');
+    expect(states.needing('hub', 'ann-claude')).toStrictEqual({ blocked: 1, failed: 1, note: 'Claude needs your permission to use Bash' });
+    // Answered: its next word replaces the entry, note and all.
+    states.say('s2', 'ann-claude', 'hub', 'working');
+    expect(states.needing('hub', 'ann-claude')).toStrictEqual({ blocked: 0, failed: 1, note: 'the model\'s service is at its rate limit' });
+    // No other kolab's, and no other agent's.
+    expect(states.needing('side', 'ann-claude')).toStrictEqual({ blocked: 0, failed: 0, note: null });
+    expect(states.needing('hub', 'bo-claude')).toStrictEqual({ blocked: 0, failed: 0, note: null });
+    expect(() => states.say('s1', 'ann-claude', 'hub', 'blocked', 'é'.repeat(201))).toThrow('note is at most 200 characters');
+    states.say('s1', 'ann-claude', 'hub', 'blocked', 'é'.repeat(200));
+    // Stale, it needs nobody.
+    clock.now += (AGENT_STATE_FRESH_SECONDS + 1) * 1000;
+    expect(states.needing('hub', 'ann-claude')).toStrictEqual({ blocked: 0, failed: 0, note: null });
+  } finally { close(); }
+});

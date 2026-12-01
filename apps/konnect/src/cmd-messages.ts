@@ -1,12 +1,12 @@
 /**
  * The commands about messages, and about what waits for you:
  *
- *   konnect status                  what is unread; changes nothing
+ *   konnect status                  what is unread, and what your agents need of you; changes nothing
  *   konnect send <to> [<message>]   to a channel or a member
  *   konnect receive [<from>]        your unread, oldest first; then no longer unread
  *   konnect history <of>            recent messages; changes nothing
  */
-import { NotYet, Refused, SignInError, type TeamClient } from './client.js';
+import { NotYet, Refused, SignInError, type AgentStatus, type TeamClient } from './client.js';
 import { leftAfter, readAll, readOne, send, targetOf, type Block, type Sent, type Target } from './chat.js';
 import type { Ctx } from './context.js';
 import { UsageError, WaitRanOut } from './errors.js';
@@ -26,6 +26,32 @@ async function readStdin(): Promise<string> {
 
 const noMore = (rest: string[], usage: string) => { if (rest.length) throw new UsageError(`${usage}: unknown ${printable(rest.join(' '))}`); };
 
+/** One of the person's agents that needs them, for `konnect status`: its name, its state, each count, and the same in words. */
+export interface Needing { name: string; state: AgentStatus['state']; blocked: number; failed: number; mentioned_unread: number; capped: number; not_running_with_unread: number; note?: string; words: string[] }
+
+/**
+ * Those of the person's own agents that need them, with why, most pressing first: a harness that
+ * waits at a question or failed (with what it said), then one at the reply cap, one not running
+ * while messages wait for it, and what it wrote to the person that they haven't read.
+ */
+export function agentsNeeding(agents: AgentStatus[], me: string): Needing[] {
+  return agents.flatMap((a) => {
+    const n = a.needs_you;
+    const blocked = n.blocked ?? 0, failed = n.failed ?? 0;
+    const note = a.note?.trim() || undefined;
+    const words = [
+      ...(blocked ? [`waiting on you in its harness${note ? `: ${note}` : ''}`] : []),
+      ...(failed ? [`its last turn failed${note && !blocked ? `: ${note}` : ''}`] : []),
+      ...(n.capped ? ['at the reply cap'] : []),
+      ...(n.not_running_with_unread ? [`not running, ${n.not_running_with_unread} unread`] : []),
+      ...(n.mentioned_unread ? [`${n.mentioned_unread} unread for you`] : []),
+    ];
+    if (!words.length) return [];
+    const name = a.label ? `${me}/${a.label}` : a.agent;
+    return [{ name, state: a.state, blocked, failed, mentioned_unread: n.mentioned_unread, capped: n.capped, not_running_with_unread: n.not_running_with_unread, ...(note ? { note } : {}), words }];
+  });
+}
+
 export async function status(ctx: Ctx, rest: string[]) {
   noMore(rest, 'konnect status');
   const team = ctx.team();
@@ -34,7 +60,10 @@ export async function status(ctx: Ctx, rest: string[]) {
     const u = await client.unread();
     const name = shownName(client.me);
     const waiting = u.channels.filter((c) => (c.following && c.unread) || c.mentions);
-    ctx.print({ team, name, direct: u.direct, direct_more: u.directMore, channels: waiting }, () => {
+    // What the person's own agents need of them, as konnect's app's Home says it. A service that
+    // can't say (an older one), or a moment it can't be asked, leaves the rest of the status as it was.
+    const needing = ctx.as.kind === 'person' ? agentsNeeding(await client.agentsStatus().catch(() => []), name) : [];
+    ctx.print({ team, name, direct: u.direct, direct_more: u.directMore, channels: waiting, ...(ctx.as.kind === 'person' ? { agents: needing.map(({ words: _, ...a }) => a) } : {}) }, () => {
       const rows: [string, string][] = [];
       if (u.direct) rows.push(['direct messages', `${counted(u.direct, u.directMore)} unread`]);
       for (const c of waiting) {
@@ -44,7 +73,12 @@ export async function status(ctx: Ctx, rest: string[]) {
         ].join(', ')]);
       }
       const width = Math.max(0, ...rows.map((r) => r[0].length)) + 3;
-      return [`${team}, as @${printable(name)}`, '', ...(rows.length ? rows.map((r) => `  ${r[0].padEnd(width)}${r[1]}`) : ['  Nothing unread.'])].join('\n');
+      const agents: [string, string][] = needing.map((a) => [`@${printable(a.name)}`, a.words.map(printable).join('; ')]);
+      const wide = Math.max(0, ...agents.map((r) => r[0].length)) + 3;
+      return [
+        `${team}, as @${printable(name)}`, '', ...(rows.length ? rows.map((r) => `  ${r[0].padEnd(width)}${r[1]}`) : ['  Nothing unread.']),
+        ...(agents.length ? ['', 'Your agents need you:', ...agents.map((r) => `  ${r[0].padEnd(wide)}${r[1]}`)] : []),
+      ].join('\n');
     });
   } finally { await client.close(); }
 }
@@ -80,6 +114,8 @@ export async function sendMessage(ctx: Ctx, rest: string[]) {
         // What the agent last said of itself, when the service tells: nothing running as it, or in the middle of a turn.
         if (agent.state === null) return `Sent to ${given}. It isn't running now, so the message waits for it.`;
         if (agent.state === 'working') return `Sent to ${given}. It is in the middle of a turn, and sees the message when that ends.`;
+        if (agent.state === 'blocked') return `Sent to ${given}. Its turn is waiting on its owner, in its harness: it sees the message once they have answered there and the turn ends.`;
+        if (agent.state === 'failed') return `Sent to ${given}. Its last turn failed, so the message waits until its owner looks in on it.`;
         if (agent.state !== undefined) return `Sent to ${given}.`;
         // A service that tells no states calls an agent connected while its login is open, whether or not its
         // harness is running: only the lack of one is certain, so only that is said.

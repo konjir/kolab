@@ -919,8 +919,12 @@ export interface AgentActivityItem {
  * its channel messages mentioning them that they haven't read (up to UNREAD_COUNT_CEILING);
  * `capped`, 0 below the kolab's agent_reply_cap, else how far its run since a person last wrote is
  * at or past it (1 for the message that reached it, one more for each after, which woke no agent);
- * `not_running_with_unread`, its `unread` while nothing runs as it (state null), else 0. Each a
- * count, so a client sums them for a badge.
+ * `not_running_with_unread`, its `unread` while nothing runs as it (state null), else 0; `blocked`,
+ * how many of its harnesses have stopped at a question for its owner, and `failed`, how many ended
+ * their last turn in an error (each a session that said so lately, whatever `state` shows). Each a
+ * count, so a client sums them for a badge. A Kolab older than `blocked` and `failed` leaves them
+ * out. `note` is what the first of those harnesses said of it (what it asks, or how it failed), in
+ * the harness's own words, or null: the owner alone is shown it.
  */
 export interface AgentStatus {
   agent: string;
@@ -931,7 +935,8 @@ export interface AgentStatus {
   unread: number;
   /** The channels it follows or was mentioned in, by name, each with its own unread there (as konjir_list_channels counts an agent's). */
   channels: { channel: string; unread: number }[];
-  needs_you: { mentioned_unread: number; capped: number; not_running_with_unread: number };
+  needs_you: { mentioned_unread: number; capped: number; not_running_with_unread: number; blocked?: number; failed?: number };
+  note?: string | null;
 }
 /** A device a person's konnect app registered for push in a team (konjir_register_push_device). */
 export interface PushDevice {
@@ -1008,9 +1013,9 @@ export interface Member {
   here: boolean;
   /**
    * Only an agent's entry has it (konjir_list_members): what a running agent last said it is doing
-   * (konjir_say_state), the best of its sessions' fresh ones (idle, then working, then running), or
-   * null when none said anything in the last AGENT_STATE_FRESH_SECONDS: nothing runs as it, so a
-   * message waits. This, not `here`, says whether it will answer now.
+   * (konjir_say_state), the best of its sessions' fresh ones (idle, then working, then running, then
+   * blocked, then failed), or null when none said anything in the last AGENT_STATE_FRESH_SECONDS:
+   * nothing runs as it, so a message waits. This, not `here`, says whether it will answer now.
    */
   state?: import('./limits.js').AgentState | null;
   /**

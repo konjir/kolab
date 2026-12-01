@@ -8,8 +8,12 @@
 /** A member as konjir_list_members gives one: an agent with its `label` (null when it has none). */
 export interface Member { actor: string; kind: string; owner: string | null; here: boolean; you?: true; label?: string | null; state?: AgentState | null }
 
-/** What a running agent says of itself: waiting, and woken at once by a message; in a turn; or running, in a harness that can't say which. */
-export type AgentState = 'idle' | 'working' | 'running';
+/**
+ * What a running agent says of itself: waiting, and woken at once by a message; in a turn; blocked,
+ * its turn stopped at a question for its owner in its harness; failed, its last turn ended in an
+ * error; or running, in a harness that can't say which.
+ */
+export type AgentState = 'idle' | 'working' | 'blocked' | 'failed' | 'running';
 
 /**
  * What a list says of an agent: its state when something runs as it, `not running` when nothing

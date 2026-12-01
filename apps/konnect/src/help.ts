@@ -4,7 +4,7 @@
  */
 import { HOSTED_URL } from './teams.js';
 
-const MESSAGES = `  konnect status                    what is unread for you; changes nothing
+const MESSAGES = `  konnect status                    what is unread for you, and which of your agents need you; changes nothing
   konnect send <to> [<message>]     send to '#channel' or @member; with no message, from standard input
   konnect receive [<from>]          your unread messages, oldest first; then they are no longer unread
                                     -n <count> at most this many (20; 200 at most)

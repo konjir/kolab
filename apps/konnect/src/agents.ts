@@ -12,7 +12,8 @@
  *    Nothing is written in the folder: Claude Code takes it on its command line (--mcp-config),
  *    Codex as `-c mcp_servers.…`, OpenCode in OPENCODE_CONFIG_CONTENT.
  * 4. The harness is started in this folder. Claude Code is also passed, in --settings, the hook that
- *    wakes its idle session when a message comes for the agent (cmd-wake.ts) and leave to call the
+ *    wakes its idle session when a message comes for the agent (cmd-wake.ts), the hooks that say
+ *    when its turn waits for its person or has failed (cmd-harness.ts), leave to call the
  *    agent's own tools, and the agent's system prompt (--append-system-prompt). Codex 0.149 or
  *    later is woken by `konnect mcp` itself, which queues a notice for its session with `codex queue`
  *    (mcp.ts), and an earlier Codex receives at the start of each turn. OpenCode is woken by the
@@ -198,14 +199,32 @@ const toml = (v: string | string[] | Record<string, string>): string => (typeof 
  * program, its arguments, and environment to add. Codex takes the server as `-c` overrides of
  * `mcp_servers.<name>`, OpenCode as OPENCODE_CONFIG_CONTENT; neither writes a file.
  */
-export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string): { cmd: string; args: string[]; env: Record<string, string> } {
+export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string): { cmd: string; args: string[]; env: Record<string, string> } {
   if (tool === 'claude') {
     // Everything Claude Code needs is on its command line, for this session alone: nothing is written
     // in the folder or in the person's settings. The server (--mcp-config), then --settings with the
     // hook that wakes the idle session (cmd-wake.ts) and leave to call the agent's own tools, so a
     // turn that starts with nobody there isn't stopped at a permission question.
     const hook = { type: 'command', command: shellLine([entry.command, ...entry.args.slice(0, -1), 'wake']), async: true, asyncRewake: true, timeout: WAKE_HOOK_SECONDS };
-    const ours = { permissions: { allow: [`mcp__${name}`] }, hooks: { SessionStart: [{ hooks: [hook] }], Stop: [{ hooks: [hook] }] } };
+    // And, when konnect is told where it keeps them (`harnessFile`), the hooks that say the turn
+    // waits for its person or has failed (cmd-harness.ts): each runs apart from the turn (async),
+    // so none answers a question for the person. Claude Code tells a hook that it asks,
+    // never that it was answered, so whatever shows the turn has moved on takes the file away: a
+    // tool call that starts or ends, and a prompt the person sends. Those run for every tool call,
+    // so they are a shell's rm, not konnect.
+    const konnect = [entry.command, ...entry.args.slice(0, -1)];
+    const says = { type: 'command', command: shellLine([...konnect, '_harness']), async: true };
+    const moved = harnessFile === undefined ? undefined : { type: 'command', command: shellLine(['rm', '-f', harnessFile]), async: true };
+    const ours = {
+      permissions: { allow: [`mcp__${name}`] },
+      hooks: {
+        SessionStart: [{ hooks: [hook] }], Stop: [{ hooks: [hook] }],
+        ...(moved ? {
+          PermissionRequest: [{ hooks: [says] }], Notification: [{ hooks: [says] }], StopFailure: [{ hooks: [says] }],
+          PreToolUse: [{ hooks: [moved] }], PostToolUse: [{ hooks: [moved] }], PostToolUseFailure: [{ hooks: [moved] }], UserPromptSubmit: [{ hooks: [moved] }],
+        } : {}),
+      },
+    };
     const merged = withSettings(extra, ours);
     const settings = merged.settings;
     // The agent's system prompt, as Claude Code's own (added to it, with any the person passes after it).

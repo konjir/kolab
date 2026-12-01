@@ -2,7 +2,7 @@ import { describe, expect, test } from '@jest/globals';
 import { readersOf, type AgentActivityItem, type AgentStatus } from '../src/kolab/agents';
 import {
   agentChannels, agentNotifyOf, marksRead, readingAs, agentsIn, ago, at, contextOf, disclosureOf, lastLine, legacyAgentNotify, needsYouCount, needsYouWords,
-  onlyAgent, ownAgents, readOnlyBanner, whereOf, yourAgentsActivity,
+  onlyAgent, ownAgents, readOnlyBanner, stateWords, whereOf, yourAgentsActivity,
 } from '../src/kolab/your-agents';
 
 const NOW = Date.parse('2026-11-22T12:00:00Z');
@@ -48,6 +48,20 @@ describe('Home\'s Agents section', () => {
     expect(needsYouWords(n)).toEqual(['1 unread mention', '2 capped', 'not running, 3 unread']);
     expect(needsYouWords(undefined)).toEqual([]);
   });
+
+  test('a harness that waits at a question, or failed, needs you first; a Kolab older than both counts neither', () => {
+    const n = { mentioned_unread: 1, capped: 0, not_running_with_unread: 0, blocked: 1, failed: 2 };
+    expect(needsYouCount(n)).toBe(4);
+    expect(needsYouWords(n)).toEqual(['waiting on you in its harness', 'its last turn failed', '1 unread mention']);
+    expect(needsYouWords({ mentioned_unread: 0, capped: 0, not_running_with_unread: 0, blocked: 0, failed: 0 })).toEqual([]);
+  });
+
+  test('an agent\'s state in words: Kolab\'s own, but the two that need its owner', () => {
+    expect([null, undefined, 'idle', 'working', 'running'].map((s) => stateWords(s))).toEqual(['Not running', 'Not running', 'Idle', 'Working', 'Running']);
+    expect(stateWords('blocked', true)).toBe('Waiting on you');
+    expect(stateWords('blocked')).toBe('Waiting on its owner');
+    expect(stateWords('failed', true)).toBe('Last turn failed');
+  });
 });
 
 describe('the agent screen', () => {
@@ -92,6 +106,20 @@ describe('the Activity tab\'s "Your agents"', () => {
     ], statuses, members);
     expect(rows.map((r) => ('item' in r ? `${r.kind}:${r.item.id}` : `${r.kind}:${r.reason}:${r.count}`))).toEqual(['stuck:capped:3', 'capped:own-capped']);
   });
+});
+
+test('a blocked or failed agent shows first, each with what its harness said; one note is said once', () => {
+  const needs = { mentioned_unread: 0, capped: 0, not_running_with_unread: 0 };
+  const rows = yourAgentsActivity([], [
+    status('ann-helper', { state: 'blocked', note: 'Claude needs your permission to use Bash', needs_you: { ...needs, blocked: 1, failed: 1 } }),
+    status('ann-reviewer', { state: 'failed', note: ' ', needs_you: { ...needs, failed: 1, capped: 2 } }),
+  ], members);
+  expect(rows).toEqual([
+    { kind: 'stuck', agent: 'ann-helper', reason: 'blocked', count: 1, note: 'Claude needs your permission to use Bash' },
+    { kind: 'stuck', agent: 'ann-helper', reason: 'failed', count: 1 },
+    { kind: 'stuck', agent: 'ann-reviewer', reason: 'failed', count: 1 },
+    { kind: 'stuck', agent: 'ann-reviewer', reason: 'capped', count: 2 },
+  ]);
 });
 
 describe('a channel\'s "Only @you/bot"', () => {

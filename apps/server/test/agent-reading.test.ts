@@ -56,7 +56,17 @@ test('the owner reads their agent over MCP: its conversations, its messages, the
   expect(await status()).toMatchObject({ agent: 'ann-claude', label: 'claude', state: null, here: true, unread: 1, needs_you: { mentioned_unread: 0, capped: 0, not_running_with_unread: 1 } });
   // Once it says it is idle, it runs.
   expect((await tool(mcp, agent, 'konjir_say_state', { state: 'idle' })).error).toBeUndefined();
-  expect(await status()).toMatchObject({ state: 'idle', needs_you: { not_running_with_unread: 0 } });
+  expect(await status()).toMatchObject({ state: 'idle', note: null, needs_you: { not_running_with_unread: 0, blocked: 0, failed: 0 } });
+  // Its turn stops at a question for Ann: counted for her, with what its harness said. Bo's list shows the state, never the note.
+  expect((await tool(mcp, agent, 'konjir_say_state', { state: 'blocked', note: 'Claude needs your permission to use Bash' })).error).toBeUndefined();
+  expect(await status()).toMatchObject({ state: 'blocked', note: 'Claude needs your permission to use Bash', needs_you: { not_running_with_unread: 0, blocked: 1, failed: 0 } });
+  const seenByBo = JSON.stringify((await tool(mcp, bo, 'konjir_list_members')).ok);
+  expect(seenByBo).toContain('"state":"blocked"');
+  expect(seenByBo).not.toContain('permission');
+  expect((await tool(mcp, agent, 'konjir_say_state', { state: 'failed' })).error).toBeUndefined();
+  expect(await status()).toMatchObject({ state: 'failed', note: null, needs_you: { blocked: 0, failed: 1 } });
+  expect((await tool(mcp, agent, 'konjir_say_state', { state: 'idle' })).error).toBeUndefined();
+  expect(await status()).toMatchObject({ state: 'idle', note: null, needs_you: { blocked: 0, failed: 0 } });
   // Reading left it unread.
   expect((await tool(mcp, agent, 'konjir_read_messages')).ok!.messages).toMatchObject([{ from: 'bo', readable_by: ['ann'] }]);
 

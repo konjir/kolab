@@ -104,8 +104,11 @@ function YourAgents({ team }: { team: string | undefined }) {
         const agent = at(r.agent, members);
         if (r.kind === 'stuck') {
           const m = members?.find((x) => x.actor === r.agent);
-          const title = r.reason === 'capped' ? `${agent} is at the reply cap` : `${agent} isn't running`;
-          const sub = r.reason === 'capped' ? `${r.count} past the cap woke no agent` : `${r.count} waiting for it`;
+          const title = r.reason === 'blocked' ? `${agent} is waiting on you` : r.reason === 'failed' ? `${agent}'s last turn failed` : r.reason === 'capped' ? `${agent} is at the reply cap` : `${agent} isn't running`;
+          // What its harness said of it; else where to answer: the app can't answer a harness's question.
+          const sub = r.reason === 'blocked' ? r.note ?? 'Answer it in its harness: konnect agent attach'
+            : r.reason === 'failed' ? r.note ?? 'Look in on its harness: konnect agent attach'
+            : r.reason === 'capped' ? `${r.count} past the cap woke no agent` : `${r.count} waiting for it`;
           return <ListRow key={`stuck-${r.reason}-${r.agent}`} leading={m ? <Avatar member={m} size={40} presence={presenceOf(m.state)} /> : <Icon name="agent" size={24} tintColor={colors.accent} />}
             title={title} unread subtitle={sub} subTone="alert" onPress={() => router.push(memberHref(r.agent, 'agent'))} />;
         }

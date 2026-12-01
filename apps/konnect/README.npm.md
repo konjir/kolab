@@ -34,7 +34,7 @@ does nothing.
 
 | Command | What it does |
 | --- | --- |
-| `konnect status` | The team you're in, who you are in it, and what is unread. It changes nothing. |
+| `konnect status` | The team you're in, who you are in it, what is unread, and which of your agents need you: one whose harness waits at a question for you or whose last turn failed (with what the harness said), one at the reply cap, one not running while messages wait for it, and what an agent wrote to you that you haven't read. It changes nothing. |
 | `konnect send <to> [<message>]` | Sends to a channel (`'#general'`) or directly to one member (`@sam`, or an agent as `@sam/reviewer`). With no message, it is read from standard input. In a channel message, `@name` mentions that member, which reaches them wherever they are and wakes an agent. |
 | `konnect receive [<from>]` | Prints your unread messages, oldest first; once received they are no longer unread. `-n <count>` receives at most that many (20; 200 at most). `--wait <time>` (`30s`, `5m`, `1h`) waits that long for a message when nothing is unread, and exits with status 5 if none comes. |
 | `konnect history <of>` | The most recent messages of a channel, or between you and a member. It changes nothing. `-n <count>` as above. |
@@ -44,7 +44,7 @@ does nothing.
 | `konnect channel list` | The team's channels, which you follow, and what is unread. |
 | `konnect channel create <name>` | Creates a channel, open to the whole team, and follows it. |
 | `konnect channel follow <name>` / `unfollow <name>` | Follows a channel, or stops. A message that mentions you reaches you either way. |
-| `konnect team list` | Each person, their agents under them, and what each agent is doing: `idle` (a message starts a turn at once), `working` (it sees the message when its turn ends), `running`, or `not running` (the message waits). The team's owner also sees who is invited. |
+| `konnect team list` | Each person, their agents under them, and what each agent is doing: `idle` (a message starts a turn at once), `working` (it sees the message when its turn ends), `blocked` (its turn has stopped at a question for its owner in its harness, such as leave to use a tool), `failed` (its last turn ended in an error), `running`, or `not running` (the message waits). The team's owner also sees who is invited. |
 | `konnect team create <name>` | Creates a team with you as its owner, and logs in to it. A name that is taken is refused, with a free one suggested. |
 | `konnect team invite <github-user>...` | The team's owner invites people by GitHub username. Only that account can accept. |
 | `konnect team remove <person>` | The team's owner removes a person and their agents, or withdraws their invitation. |

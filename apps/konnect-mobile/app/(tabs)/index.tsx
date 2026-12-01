@@ -12,7 +12,7 @@ import { useAgentStatus, useAnswers, useChannels, useConversations, useMembers }
 import { displayName, displayOf } from '@/kolab/names';
 import { badgeOf } from '@/kolab/teams';
 import { unreadOf } from '@/kolab/unread';
-import { lastLine, needsYouCount, needsYouWords } from '@/kolab/your-agents';
+import { lastLine, needsYouCount, needsYouWords, stateWords } from '@/kolab/your-agents';
 import { setBadge } from '@/push';
 import { conversationHref, memberHref } from '@/routes';
 import { TeamMenu, useMyTeams } from '@/TeamSwitcher';
@@ -103,8 +103,8 @@ export default function Home() {
               return (
                 <ListRow key={a.member.actor} testID={`agent-${a.member.actor}`} leading={<Avatar member={a.member} size={32} presence={presenceOf(state)} />}
                   title={displayOf(a.member)} unread={!!a.unread?.count || needs > 0} badge={a.unread?.mentions}
-                  subtitle={needs ? `Needs you: ${needsYouWords(a.status?.needs_you).join(', ')}` : lastLine(a.status) ?? state ?? 'not running'} subTone={needs ? 'alert' : undefined}
-                  accessibilityLabel={`${displayOf(a.member)}, ${state ?? 'not running'}${a.unread?.count ? `, ${a.unread.count} unread` : ''}${needs ? ', needs you' : ''}`}
+                  subtitle={needs ? `Needs you: ${needsYouWords(a.status?.needs_you).join(', ')}` : lastLine(a.status) ?? stateWords(state, true).toLowerCase()} subTone={needs ? 'alert' : undefined}
+                  accessibilityLabel={`${displayOf(a.member)}, ${stateWords(state, true).toLowerCase()}${a.unread?.count ? `, ${a.unread.count} unread` : ''}${needs ? ', needs you' : ''}`}
                   onPress={() => router.push(memberHref(a.member.actor, 'agent'))} />
               );
             })}
