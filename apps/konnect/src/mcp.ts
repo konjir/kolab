@@ -65,7 +65,7 @@ export interface McpOptions {
    * half a minute unless given): by default `running`, since only a harness whose hooks konnect
    * set knows whether it waits or works.
    */
-  state?: () => AgentState;
+  state?: () => AgentState | { state: AgentState; note?: string };
   stateEveryMs?: number;
   /** How long the server waits, as it starts, to learn whose agent it is, for the system prompt. */
   ownerWaitMs?: number;
@@ -142,11 +142,26 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   let said: Promise<void> = Promise.resolve();
   /** How many says are queued or on their way. */
   let unsaid = 0;
-  const say = (state: AgentState | 'gone'): Promise<void> => {
+  /** A service older than blocked and failed refuses them: it is then told what it knows instead, and never asked again. */
+  let plain = false;
+  const older = (state: AgentState | 'gone') => (state === 'blocked' ? 'working' as const : state === 'failed' ? 'idle' as const : state);
+  const say = (state: AgentState | 'gone', note?: string): Promise<void> => {
     unsaid++;
     said = said.then(async () => {
       if (!says || !client) return;
-      await client.then((c) => c.sayState(state)).catch((e: unknown) => { if (e instanceof NotYet) says = false; });
+      const c = await client.catch(() => undefined);
+      if (!c) return;
+      const needsOwner = state === 'blocked' || state === 'failed';
+      try {
+        if (plain && needsOwner) await c.sayState(older(state)); else await c.sayState(state, needsOwner ? note : undefined);
+      } catch (e) {
+        // A service with no such tool is asked no more. One that has the tool and refuses these two
+        // states (or a note) is older than them: both read as a refusal of what was asked.
+        if (!needsOwner || plain) { if (e instanceof NotYet) says = false; return; }
+        if (!(e instanceof NotYet) && !(e instanceof Refused)) return;
+        plain = true;
+        await c.sayState(older(state)).catch((again: unknown) => { if (again instanceof NotYet) says = false; });
+      }
     }).finally(() => { unsaid--; });
     return said;
   };
@@ -156,18 +171,20 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     const every = opts.stateEveryMs ?? STATE_EVERY_MS;
     // Looked at often, and said at once when it changes (a turn began, or ended), so the lists are
     // seconds behind, not half a minute; said again every so often all the same, so the service keeps it.
-    let last: AgentState | undefined;
+    let last: string | undefined;
     let at = 0;
     const look = () => {
       // Never queued behind one still on its way: a slow service would otherwise gather a backlog
       // of says, and the last word, gone, would wait behind them all and be given up on as it closes.
       // The next look says it instead.
       if (unsaid) return;
-      const state = now();
-      if (state === last && Date.now() - at < every) return;
-      last = state;
+      const told = now();
+      const { state, note } = typeof told === 'string' ? { state: told, note: undefined } : told;
+      const key = `${state}\n${note ?? ''}`;
+      if (key === last && Date.now() - at < every) return;
+      last = key;
       at = Date.now();
-      void say(state);
+      void say(state, note);
     };
     look();
     saying = setInterval(look, Math.min(every, STATE_LOOK_MS));

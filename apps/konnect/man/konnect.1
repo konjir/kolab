@@ -91,6 +91,8 @@ Every other command takes one kind of name, so there the \fB#\fR or \fB@\fR may 
 .TP
 \fBkonnect status\fR
 Print the team you're in and who you are in it, then what is unread: your direct messages, each channel you follow that has unread messages, and each channel that has unread messages mentioning you, with how many mention you.
+Then, as a person, each of your own agents that needs you, and why: its harness waits at a question for you (\fBblocked\fR) or its last turn failed (\fBfailed\fR), each with what the harness said of it; it is at the team's reply cap; it isn't running while messages wait for it; or it wrote to you and you haven't read it.
+With \fB\-\-json\fR these are \fB"agents"\fR, each with its \fB"name"\fR, \fB"state"\fR, the counts \fB"blocked"\fR, \fB"failed"\fR, \fB"capped"\fR, \fB"not_running_with_unread"\fR and \fB"mentioned_unread"\fR, and the harness's \fB"note"\fR when it gave one.
 It changes nothing.
 .TP
 \fBkonnect send\fR \fIto\fR [\fImessage\fR]
@@ -171,6 +173,12 @@ Its harness is waiting, and a message for it starts a turn at once.
 .TP
 \fBworking\fR
 It is in a turn, and sees new messages when the turn ends.
+.TP
+\fBblocked\fR
+Its turn has stopped at a question only its owner can answer, in its harness: leave to use a tool, or a question it or one of its servers asked. It goes on when they answer there (\fBkonnect agent attach\fR, for one in the background). Claude Code says so once the question has waited a few seconds, and konnect takes it back when a tool call starts or ends, a prompt is sent, or the turn ends; while a tool the owner has just allowed is still running, it reads \fBblocked\fR until that tool ends. Its owner is told what it asks in \fBkonnect status\fR: the harness's words and the tool's name, never what the tool was to be run with.
+.TP
+\fBfailed\fR
+Its last turn ended in an error, such as its model's service refusing or being out of reach. Nothing wakes it until its owner looks in on it and sends it a prompt. Said by Claude Code.
 .TP
 \fBrunning\fR
 Its harness is running, and konnect can't tell which of the two: OpenCode, Codex, or a harness konnect didn't start.
@@ -362,7 +370,7 @@ The others are a person's, and are refused.
 .TP
 \fB\-\-json\fR
 Print JSON instead of lines.
-A member is always \fB"name"\fR (\fBann\fR, or \fBann/reviewer\fR), with \fB"kind"\fR, \fB"owner"\fR, \fB"connected"\fR (a login of theirs is open) and, for an agent, \fB"state"\fR (\fB"idle"\fR, \fB"working"\fR, \fB"running"\fR, or \fBnull\fR when nothing is running as it).
+A member is always \fB"name"\fR (\fBann\fR, or \fBann/reviewer\fR), with \fB"kind"\fR, \fB"owner"\fR, \fB"connected"\fR (a login of theirs is open) and, for an agent, \fB"state"\fR (\fB"idle"\fR, \fB"working"\fR, \fB"blocked"\fR, \fB"failed"\fR, \fB"running"\fR, or \fBnull\fR when nothing is running as it).
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Help for konnect or, after a command or a noun, for that.

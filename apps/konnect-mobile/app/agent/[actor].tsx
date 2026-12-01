@@ -8,7 +8,7 @@ import { useAgentActivity, useAgentConversations, useAgentStatus, useMembers } f
 import { displayName, handleOf, isGone } from '@/kolab/names';
 import { conversationHref, memberHref } from '@/routes';
 import { quoteOf } from '@/kolab/thread';
-import { agentChannels, ago, at, contextOf, needsYouWords, whereOf } from '@/kolab/your-agents';
+import { agentChannels, ago, at, contextOf, needsYouWords, stateWords, whereOf } from '@/kolab/your-agents';
 import { buttonCorners, FAMILIES, useAppTheme } from '@/theme';
 import { Icon } from '@/icons';
 import { Button, Hint, ListRow, Notice, Problem, Row, Screen, Section } from '@/ui';
@@ -60,8 +60,9 @@ export default function YourAgent() {
         {m && <Avatar member={m} owner={owner} size={56} presence={presenceOf(state)} />}
         <View style={{ flex: 1, gap: 2 }}>
           <Text testID="agent-owner" style={[styles.owner, { color: colors['ink-muted'] }]}>{yours ? 'Your agent' : gone ? 'An agent of a deleted account' : m?.owner ? `${displayName(m.owner, members)}'s agent` : 'An agent'}</Text>
-          <Text testID="agent-state" style={[styles.state, { color: colors.ink }]}>{state ? state[0]!.toUpperCase() + state.slice(1) : 'Not running'}{here ? ' · signed in here' : ' · not signed in'}</Text>
+          <Text testID="agent-state" style={[styles.state, { color: colors.ink }]}>{stateWords(state, yours)}{here ? ' · signed in here' : ' · not signed in'}</Text>
           {needs.length > 0 && <Text testID="needs-you" style={[styles.needs, { color: colors.boundary }]}>Needs you: {needs.join(', ')}</Text>}
+          {!!mine?.note?.trim() && <Text testID="agent-note" style={[styles.owner, { color: colors['ink-muted'] }]}>Its harness says: {mine.note.trim()}</Text>}
         </View>
       </View>
       {!m?.you && !gone && <Button testID="message-agent" label={`Message @${handle}`} onPress={() => router.push(conversationHref('dm', actor))} />}

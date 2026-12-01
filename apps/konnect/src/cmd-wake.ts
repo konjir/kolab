@@ -19,6 +19,7 @@ import { listenList } from './agents.js';
 import { CLIENT_NAME, Refused, SignInError } from './client.js';
 import type { Ctx } from './context.js';
 import { UsageError, Woke } from './errors.js';
+import { clearHarness } from './cmd-harness.js';
 import { agentFile } from './teams.js';
 import { wakeDescriber, type Waking } from './wake.js';
 
@@ -59,7 +60,7 @@ export function unannounced(w: Waking, announced: ReadonlySet<string>): Waking {
 }
 
 /** What the harness gives its hook on standard input (Claude Code: JSON naming the session), or '' when it gives nothing in time. */
-async function hookInput(): Promise<string> {
+export async function hookInput(): Promise<string> {
   if (process.stdin.isTTY) return '';
   return new Promise((resolve) => {
     let text = '';
@@ -82,6 +83,8 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   let team: string, file: string;
   try { team = ctx.team(); file = ctx.file(team); } catch (e) { throw plain(e); }
   const stateFile = wakeFile(team, label, ctx.env);
+  // A turn has ended, or a session started: whatever the harness waited for in the last one (cmd-harness.ts), it waits no more.
+  clearHarness(team, label, ctx.env);
 
   // The harness's session, when it says: what was announced to an earlier session that never
   // received it is this one's to hear.

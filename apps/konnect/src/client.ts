@@ -316,7 +316,10 @@ export class TeamClient {
   async leases(): Promise<Lease[]> { return (await this.newer<{ leases: Lease[] }>('konjir_list_leases', {}, 'hold leases')).leases; }
 
   /** konjir_say_state: a running agent says what it is doing, for the lists; an older service that has no such tool is told nothing (NotYet). */
-  sayState(state: AgentState | 'gone') { return this.newer<{ state: string }>('konjir_say_state', { state }, 'say what an agent is doing'); }
+  sayState(state: AgentState | 'gone', note?: string) { return this.newer<{ state: string }>('konjir_say_state', { state, ...(note ? { note } : {}) }, 'say what an agent is doing'); }
+
+  /** konjir_list_my_agents_status: each of the person's own agents, with its state and what it needs of them. */
+  async agentsStatus(): Promise<AgentStatus[]> { return (await this.newer<{ agents: AgentStatus[] }>('konjir_list_my_agents_status', {}, 'say what your agents need of you')).agents; }
 
   // ---- hosts: the person's own machines that start their agents when asked ---------------------------
 
@@ -352,6 +355,12 @@ export class TeamClient {
 
   /** konjir_leave_kolab: the person leaves the team, and their agents with them. */
   leave() { return this.call<{ left: string; agents: string[]; ended: number }>('konjir_leave_kolab'); }
+}
+
+/** One of the person's own agents as konjir_list_my_agents_status gives it: what konnect reads of it. `blocked`, `failed` and `note` are left out by a service older than them. */
+export interface AgentStatus {
+  agent: string; label: string | null; state: AgentState | null; here: boolean; unread: number; note?: string | null;
+  needs_you: { mentioned_unread: number; capped: number; not_running_with_unread: number; blocked?: number; failed?: number };
 }
 
 /** A machine of the person's that hosts, as Kolab's host tools give one: `serving` while it has said so in the last half minute. */

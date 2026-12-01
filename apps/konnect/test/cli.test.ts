@@ -94,7 +94,7 @@ test('help, asked for, is printed and exits 0: konnect --help, help <noun>, <com
   expect(receive).toContain('--wait <time> with nothing unread, wait up to 30s, 5m, 1h for one');
   expect(receive).toContain('  --team <name>     the team to work in');
   expect(receive).not.toContain('konnect history');
-  expect(await m.run(['status', '--help'])).toMatch(/^ {2}konnect status {20}what is unread for you; changes nothing\n\n {2}--team/);
+  expect(await m.run(['status', '--help'])).toMatch(/^ {2}konnect status {20}what is unread for you, and which of your agents need you; changes nothing\n\n {2}--team/);
   for (const line of ['konnect status', 'konnect send <to> [<message>]', 'konnect receive [<from>]', 'konnect history <of>', 'konnect login [<team>]', 'konnect logout [<team>]',
     'konnect channel list', 'konnect channel create <name>', 'konnect channel follow <name>', 'konnect channel unfollow <name>',
     'konnect team list', 'konnect team create <name>', 'konnect team invite <github-user>...', 'konnect team remove <person>', 'konnect team leave <team>', 'konnect team archive <team>', 'konnect team delete <team> --yes',

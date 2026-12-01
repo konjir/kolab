@@ -38,13 +38,24 @@ export function lastLine(status: Pick<AgentStatus, 'last' | 'state'> | undefined
   return [status.last.summary.trim(), when].filter(Boolean).join(' · ') || undefined;
 }
 
-/** How many things wait on you for an agent. */
-export const needsYouCount = (n: NeedsYou | undefined) => (n ? n.mentioned_unread + n.capped + n.not_running_with_unread : 0);
+/** How many things wait on you for an agent. A Kolab older than `blocked` and `failed` leaves them out. */
+export const needsYouCount = (n: NeedsYou | undefined) => (n ? n.mentioned_unread + n.capped + n.not_running_with_unread + (n.blocked ?? 0) + (n.failed ?? 0) : 0);
 
 /** What needs you, said in words, for the agent screen and the Activity tab. */
+/** An agent's state as the app writes it: Kolab's word, but for the two that need its owner. */
+export function stateWords(state: string | null | undefined, yours = false): string {
+  if (!state) return 'Not running';
+  if (state === 'blocked') return yours ? 'Waiting on you' : 'Waiting on its owner';
+  if (state === 'failed') return 'Last turn failed';
+  return state[0]!.toUpperCase() + state.slice(1);
+}
+
 export function needsYouWords(n: NeedsYou | undefined): string[] {
   if (!n) return [];
   const out: string[] = [];
+  // Its harness first: nothing else of it moves until you answer there.
+  if (n.blocked) out.push('waiting on you in its harness');
+  if (n.failed) out.push('its last turn failed');
   if (n.mentioned_unread) out.push(`${n.mentioned_unread} unread ${n.mentioned_unread === 1 ? 'mention' : 'mentions'}`);
   if (n.capped) out.push(`${n.capped} capped`);
   if (n.not_running_with_unread) out.push(`not running, ${n.not_running_with_unread} unread`);
@@ -76,12 +87,13 @@ export function agentChannels(status: Pick<AgentStatus, 'channels'> | undefined,
 
 export type YourAgentsRow =
   | { kind: 'dm' | 'mention' | 'capped'; agent: string; item: AgentActivityItem }
-  | { kind: 'stuck'; agent: string; reason: 'not_running' | 'capped'; count: number };
+  | { kind: 'stuck'; agent: string; reason: 'blocked' | 'failed' | 'not_running' | 'capped'; count: number; note?: string };
 
 /**
  * The Activity tab's "Your agents": DMs to your agents, channel messages that mention them, capped
  * ones (theirs included: that is how an agent is capped), newest first; and first, each agent that
- * is stuck: capped at the reply cap, or not running with messages waiting for it.
+ * is stuck: its harness waits at a question for you or its last turn failed (each with what the
+ * harness said of it), capped at the reply cap, or not running with messages waiting for it.
  */
 export function yourAgentsActivity(items: readonly AgentActivityItem[], statuses: readonly AgentStatus[], members?: readonly Named[]): YourAgentsRow[] {
   const mine = new Set(statuses.map((s) => s.agent));
@@ -95,7 +107,11 @@ export function yourAgentsActivity(items: readonly AgentActivityItem[], statuses
     else if (i.mentions?.some((m) => m === i.agent || m === handles.get(i.agent))) rows.push({ kind: 'mention', agent: i.agent, item: i });
   }
   rows.sort((a, b) => ('item' in b ? b.item.sent_at : '').localeCompare('item' in a ? a.item.sent_at : ''));
+  const noted = (s: AgentStatus) => (s.note?.trim() ? { note: s.note.trim() } : {});
   const stuck: YourAgentsRow[] = statuses.flatMap((s): YourAgentsRow[] => [
+    ...((s.needs_you.blocked ?? 0) > 0 ? [{ kind: 'stuck' as const, agent: s.agent, reason: 'blocked' as const, count: s.needs_you.blocked!, ...noted(s) }] : []),
+    // One note is given for an agent: a blocked harness's before a failed one's.
+    ...((s.needs_you.failed ?? 0) > 0 ? [{ kind: 'stuck' as const, agent: s.agent, reason: 'failed' as const, count: s.needs_you.failed!, ...((s.needs_you.blocked ?? 0) > 0 ? {} : noted(s)) }] : []),
     ...(s.needs_you.capped > 0 ? [{ kind: 'stuck' as const, agent: s.agent, reason: 'capped' as const, count: s.needs_you.capped }] : []),
     ...(s.needs_you.not_running_with_unread > 0 ? [{ kind: 'stuck' as const, agent: s.agent, reason: 'not_running' as const, count: s.needs_you.not_running_with_unread }] : []),
   ]);

@@ -51,6 +51,13 @@ test('an agent says what it is doing, and the member list shows it while fresh; 
   expect(await entry(agent, 'ann-claude')).toMatchObject({ state: 'working', you: true });
   await call(agent, 'say_state', { state: 'idle' });
   expect(await entry(ann, 'ann-claude')).toMatchObject({ state: 'idle' });
+  // Blocked at a question for its owner, or failed: shown to every member as that, its note to none of them here.
+  expect(await call(agent, 'say_state', { state: 'blocked', note: 'Claude needs your permission to use Bash' })).toStrictEqual({ state: 'blocked' });
+  expect(await entry(bo, 'ann-claude')).toStrictEqual({ actor: 'ann-claude', kind: 'agent', owner: 'ann', label: 'claude', login: null, github_id: null, here: true, state: 'blocked', owner_reads: true });
+  expect(await rejection(call(agent, 'say_state', { state: 'blocked', note: 'x'.repeat(201) }))).toMatch(/note is at most 200 characters/);
+  expect(await call(agent, 'say_state', { state: 'failed' })).toStrictEqual({ state: 'failed' });
+  expect(await entry(bo, 'ann-claude')).toMatchObject({ state: 'failed' });
+  await call(agent, 'say_state', { state: 'idle' });
 
   // Another kolab's list never shows it.
   expect(await entry(cy, 'ann-claude')).toMatchObject({ state: null });

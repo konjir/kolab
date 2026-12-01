@@ -102,7 +102,7 @@ test('konnect status: the team, who you are, then direct-message and channel unr
   await signIn(ann, annId, 'hub');
   await signIn(bo, boId, 'hub');
   expect(await bo.run(['status'])).toBe('hub, as @bo\n\n  Nothing unread.');
-  expect(JSON.parse(await bo.run(['status', '--json']))).toStrictEqual({ team: 'hub', name: 'bo', direct: 0, direct_more: false, channels: [] });
+  expect(JSON.parse(await bo.run(['status', '--json']))).toStrictEqual({ team: 'hub', name: 'bo', direct: 0, direct_more: false, channels: [], agents: [] });
 
   await ann.run(['channel', 'create', 'deploys']);
   await ann.run(['send', '@bo', 'one']);

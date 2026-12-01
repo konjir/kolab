@@ -148,7 +148,16 @@ test('konnect agent run <name> claude: the agent added and logged in on Kolab\'s
   expect(started[0].args.join(' ')).not.toMatch(/kj[rsa]_/);
   // The hook that wakes the idle session after each turn and as it starts, and leave to call the agent's own tools.
   const hook = { type: 'command', command: '/usr/bin/node /opt/konnect/konnect.mjs wake', async: true, asyncRewake: true, timeout: 1_728_000 };
-  expect(JSON.parse(settingsJson)).toStrictEqual({ permissions: { allow: ['mcp__konnect-helper'] }, hooks: { SessionStart: [{ hooks: [hook] }], Stop: [{ hooks: [hook] }] } });
+  // And the hooks that say its turn waits for its person or has failed (konnect _harness), with those that take that away once the turn moves on.
+  const says = { type: 'command', command: '/usr/bin/node /opt/konnect/konnect.mjs _harness', async: true };
+  const moved = { type: 'command', command: `rm -f ${ann.env.KONNECT_CONFIG_DIR}/agents/hub/helper.harness.json`, async: true };
+  expect(JSON.parse(settingsJson)).toStrictEqual({
+    permissions: { allow: ['mcp__konnect-helper'] },
+    hooks: {
+      SessionStart: [{ hooks: [hook] }], Stop: [{ hooks: [hook] }], PermissionRequest: [{ hooks: [says] }], Notification: [{ hooks: [says] }], StopFailure: [{ hooks: [says] }],
+      PreToolUse: [{ hooks: [moved] }], PostToolUse: [{ hooks: [moved] }], PostToolUseFailure: [{ hooks: [moved] }], UserPromptSubmit: [{ hooks: [moved] }],
+    },
+  });
   // The system prompt is Claude Code's own, added to it; the harness's own arguments follow, untouched.
   expect(prompt).toBe(systemPrompt({ team: 'hub', name: 'helper', owner: 'ann', actFor: 'me', wakeOn: ['general', 'deploys'], own: 'Be brief.' }));
   expect(own).toStrictEqual(['--model', 'opus']);

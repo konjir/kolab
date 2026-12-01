@@ -20,13 +20,14 @@ export const avatarUrl = (m: Pick<WithLogin, 'login' | 'github_id'> | undefined,
 
 /**
  * A dot at an avatar's corner: a person signed in here, or an agent's state. Working is the accent,
- * running or idle the brand's "clean", not running an empty ring.
+ * running or idle the brand's "clean", one that needs its owner (blocked at a question, or failed)
+ * the brand's "boundary", as "Needs you" is written, not running an empty ring.
  */
-export type Presence = 'here' | 'working' | 'running' | 'idle' | 'stopped';
+export type Presence = 'here' | 'working' | 'running' | 'idle' | 'needs' | 'stopped';
 
 /** An agent's state as Kolab names it, as a dot. */
 export const presenceOf = (state: string | null | undefined): Presence =>
-  state === 'working' ? 'working' : state === 'running' ? 'running' : state === 'idle' ? 'idle' : 'stopped';
+  state === 'working' ? 'working' : state === 'running' ? 'running' : state === 'idle' ? 'idle' : state === 'blocked' || state === 'failed' ? 'needs' : 'stopped';
 
 export function Avatar({ member, owner, size = 36, presence }: { member: WithLogin; owner?: WithLogin; size?: number; presence?: Presence }) {
   const { colors } = useAppTheme();
@@ -46,7 +47,7 @@ export function Avatar({ member, owner, size = 36, presence }: { member: WithLog
       )}
       {presence && (
         <View testID={`presence-${presence}`} style={[styles.dot, { width: dot, height: dot, borderRadius: dot, borderColor: colors.surface },
-          presence === 'stopped' ? { backgroundColor: colors.surface, borderColor: colors['line-strong'] } : { backgroundColor: presence === 'working' ? colors.accent : colors.clean }]} />
+          presence === 'stopped' ? { backgroundColor: colors.surface, borderColor: colors['line-strong'] } : { backgroundColor: presence === 'working' ? colors.accent : presence === 'needs' ? colors.boundary : colors.clean }]} />
       )}
     </View>
   );

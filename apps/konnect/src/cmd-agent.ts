@@ -20,6 +20,7 @@ import { HARNESSES, INSTALL, checkLabel, dropOldEntry, entryEnv, keepKonnect, ko
 import { NotYet, Refused, TeamClient } from './client.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
+import { harnessFile } from './cmd-harness.js';
 import { helpFor } from './help.js';
 import { runOn, stopOn, type Said } from './host-ask.js';
 import { printable, shownName, stateWord } from './names.js';
@@ -273,7 +274,7 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: { 
   const server = serverName(name);
   const prompt = systemPrompt({ team, name, owner: a.owner, actFor: said.actFor, wakeOn: said.wakeOn, own: said.systemPrompt });
   let run;
-  try { run = toolCommand(tool, server, entry, a.extra, prompt); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
+  try { run = toolCommand(tool, server, entry, a.extra, prompt, harnessFile(team, name, ctx.env)); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
   const session = sessionName(team, name);
   // Looked at now: allowing agents in the browser can take minutes, and another run may have started this one meanwhile.
   if (await sessionOf(ctx, kind, team, name)) throw new Refused(`your agent ${name} is running in the background here already, so it wasn't started again.`);
@@ -397,7 +398,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       const server = serverName(name);
       const prompt = systemPrompt({ team, name, owner: r.owner, actFor: ctx.args.actFor, wakeOn: wakeOn(ctx), own: ctx.args.systemPrompt });
       let run;
-      try { run = toolCommand(tool, server, entry, extra, prompt); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
+      try { run = toolCommand(tool, server, entry, extra, prompt, harnessFile(team, name, ctx.env)); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
       // konnect commands run inside the harness act as the agent, never as the person; the hook that wakes it reads the same.
       const env = { ...run.env, ...entry.env };
       const dropped = tool === 'claude' ? dropOldEntry(ctx.cwd, server, name) : undefined;

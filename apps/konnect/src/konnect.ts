@@ -23,6 +23,7 @@ import { host } from './cmd-host.js';
 import { lease } from './cmd-lease.js';
 import { history, receive, sendMessage, status } from './cmd-messages.js';
 import { channel, logOut, login, team } from './cmd-team.js';
+import { harness, harnessSaid } from './cmd-harness.js';
 import { waitingNow, wake } from './cmd-wake.js';
 import { watch } from './cmd-watch.js';
 import { Ctx, actingAs, chooseTeam, type IO } from './context.js';
@@ -44,6 +45,8 @@ export { parseArgs, duration, type Args } from './args.js';
 export { Ctx, chooseTeam, kolabUrl, normalUrl, type IO } from './context.js';
 export { UsageError, WaitRanOut, Woke, exitStatus } from './errors.js';
 export { unannounced, wakeFile } from './cmd-wake.js';
+export { harnessFile, harnessSaid, noteOf, readHook, type HarnessSaid } from './cmd-harness.js';
+export { agentsNeeding } from './cmd-messages.js';
 export { USAGE, helpFor } from './help.js';
 export { fingerprint, keyOf, newCode, readCode, seal, unseal } from './seal.js';
 export { answerBound, readStart, readStop, requestBound } from './host-ask.js';
@@ -136,13 +139,16 @@ export async function main(argv: string[], io: IO = {}) {
     const actFor = parsed.actFor ?? (ACT_FOR.includes(env.KONNECT_ACT_FOR as ActFor) ? env.KONNECT_ACT_FOR as ActFor : undefined);
     const own = parsed.systemPrompt ?? env.KONNECT_SYSTEM_PROMPT;
     await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(own ? { own } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
-      // Claude Code's hook says when the harness waits; any other harness is only known to be running.
-      ...(env.KONNECT_WAKE === 'hook' ? { state: () => (waitingNow(mcpTeam, as.label, env) ? 'idle' as const : 'working' as const) } : {}), log: err });
+      // Claude Code's hooks say when the harness waits for a message, and when it waits for its
+      // person or has failed (cmd-harness.ts); any other harness is only known to be running.
+      ...(env.KONNECT_WAKE === 'hook' ? { state: () => harnessSaid(mcpTeam, as.label, env) ?? (waitingNow(mcpTeam, as.label, env) ? 'idle' as const : 'working' as const) } : {}), log: err });
     return;
   }
 
   // Plumbing: the hook that wakes an agent's idle harness.
   if (parsed.words[0] === 'wake') return wake(ctx, parsed.words.slice(1));
+  // Plumbing: the hook that keeps what an agent's harness waits for, or how its turn failed.
+  if (parsed.words[0] === '_harness') return harness(ctx, parsed.words.slice(1));
   // Plumbing: what a background session runs, from the file konnect wrote for it.
   if (parsed.words[0] === '_start') return startKept(ctx, parsed.words.slice(1));
   // Plumbing: what the shell's completion asks. Its words are someone's half-typed command line, never run.
