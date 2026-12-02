@@ -144,7 +144,8 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   let unsaid = 0;
   /** A service older than blocked and failed refuses them: it is then told what it knows instead, and never asked again. */
   let plain = false;
-  const older = (state: AgentState | 'gone') => (state === 'blocked' ? 'working' as const : state === 'failed' ? 'idle' as const : state);
+  // Both read as working there: a message to either waits, and idle would promise a turn at once.
+  const older = (state: AgentState | 'gone') => (state === 'blocked' || state === 'failed' ? 'working' as const : state);
   const say = (state: AgentState | 'gone', note?: string): Promise<void> => {
     unsaid++;
     said = said.then(async () => {
@@ -155,10 +156,13 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       try {
         if (plain && needsOwner) await c.sayState(older(state)); else await c.sayState(state, needsOwner ? note : undefined);
       } catch (e) {
-        // A service with no such tool is asked no more. One that has the tool and refuses these two
-        // states (or a note) is older than them: both read as a refusal of what was asked.
-        if (!needsOwner || plain) { if (e instanceof NotYet) says = false; return; }
-        if (!(e instanceof NotYet) && !(e instanceof Refused)) return;
+        // A service with no such tool is asked no more (NotYet). One that has the tool and doesn't
+        // know these two states, or a note, is older than them: it calls the arguments invalid, and
+        // is asked again plainly. Any other refusal (a limit, say) is of this one say alone, and the
+        // next is said in full.
+        if (e instanceof NotYet && (!needsOwner || plain)) { says = false; return; }
+        if (!needsOwner || plain) return;
+        if (!(e instanceof NotYet) && !(e instanceof Refused && /invalid arguments/i.test(e.message))) return;
         plain = true;
         await c.sayState(older(state)).catch((again: unknown) => { if (again instanceof NotYet) says = false; });
       }

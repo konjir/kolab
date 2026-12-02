@@ -11,7 +11,7 @@ import { browse, fails, machine, pressing, teams } from './team.js';
 
 test('a hook\'s input: Claude Code\'s notifications that its turn waits are blocked, with its words; an error that ended the turn is failed; an answer clears; anything else says nothing', () => {
   const notification = (notification_type: string, message = 'Claude needs your permission to use Bash') => JSON.stringify({ session_id: 's', hook_event_name: 'Notification', notification_type, message });
-  expect(readHook(notification('permission_prompt'))).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Bash' });
+  expect(readHook(notification('permission_prompt'))).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Bash', leave: true });
   expect(readHook(notification('elicitation_dialog', ''))).toStrictEqual({ state: 'blocked' });
   expect(readHook(notification('agent_needs_input', 'a\nquestion\u0007'))).toStrictEqual({ state: 'blocked', note: 'a question' });
   // Waiting for a prompt is not waiting on its person: that harness has ended its turn, and a message starts another.
@@ -20,8 +20,15 @@ test('a hook\'s input: Claude Code\'s notifications that its turn waits are bloc
   expect(readHook(notification('elicitation_response'))).toBe('clear');
   expect(readHook(notification('elicitation_complete'))).toBe('clear');
   // Before it asks, it names the tool, and only a tool's name is ever taken.
-  expect(readHook(JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -rf /' } }))).toStrictEqual({ asks: 'Bash' });
+  const asked = readHook(JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -rf /' } })) as { asks: string; call: string };
+  expect(asked).toStrictEqual({ asks: 'Bash', call: expect.stringMatching(/^[0-9a-f]{32}$/) });
   expect(readHook(JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'not a tool; rm' }))).toBeUndefined();
+  // A tool call's end names the same call as the question about it did, and another call another.
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, tool_use_id: 't1' }))).toStrictEqual({ ended: asked.call });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'rm -rf /' } }))).toStrictEqual({ ended: asked.call });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }))).not.toStrictEqual({ ended: asked.call });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { command: 'rm -rf /' } }))).not.toStrictEqual({ ended: asked.call });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse' }))).toBeUndefined();
   expect(readHook(JSON.stringify({ hook_event_name: 'StopFailure', error: 'rate_limit', error_details: '429 Too Many Requests' }))).toStrictEqual({ state: 'failed', note: 'the model\'s service is at its rate limit' });
   expect(readHook(JSON.stringify({ hook_event_name: 'StopFailure', error: 'something_new' }))).toStrictEqual({ state: 'failed', note: 'something new' });
   expect(readHook(JSON.stringify({ hook_event_name: 'StopFailure' }))).toStrictEqual({ state: 'failed' });
@@ -106,11 +113,40 @@ test('konnect _harness keeps what the harness waits for, and konnect mcp says it
     expect(await bo.run(['status'])).toBe('hub, as @bo\n\n  Nothing unread.');
     expect(await bo.run(['send', '@ann/helper', 'are you there?'])).toBe('Sent to @ann/helper. Its turn is waiting on its owner, in its harness: it sees the message once they have answered there and the turn ends.');
 
+    // Another tool call ends meanwhile (a subagent's, or one that ran beside it): the question still waits.
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'a' } })).toBe('');
+    expect(await hook({ hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'ls' } })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Bash' });
+    // A harness whose words name the tool already has it said once.
+    expect(await hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Bash' });
+    // The call that asked ends: it was answered, and the agent is in its turn again.
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'cat SECRET' } })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toBeUndefined();
+    await reads('@ann/helper    agent   working');
+    // The hook that says a question waits can finish after the one that says its call ended: it is heeded no more.
+    expect(await hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toBeUndefined();
+    // The next question is its own: asked, it waits, whatever was answered before.
+    expect(await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: 'b' } })).toBe('');
+    expect(await hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Write' });
+    // A question that isn't leave to use a tool takes no tool's name, and any tool call's end answers it.
+    expect(await hook({ hook_event_name: 'Notification', notification_type: 'agent_needs_input', message: 'Which branch?' })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Which branch?' });
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'a' } })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toBeUndefined();
+
     // The turn ends in an error instead: said as failed, with how.
     expect(await hook({ hook_event_name: 'StopFailure', error: 'rate_limit' })).toBe('');
     await reads('@ann/helper    agent   failed');
     expect(await ann.run(['status'])).toContain('  @ann/helper   its last turn failed: the model\'s service is at its rate limit');
     expect(await bo.run(['send', '@ann/helper', 'still there?'])).toBe('Sent to @ann/helper. Its last turn failed, so the message waits until its owner looks in on it.');
+    // A turn that goes on after it (any tool call's end shows one) has failed no more.
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'a' } })).toBe('');
+    expect(existsSync(kept)).toBe(false);
+    expect(await hook({ hook_event_name: 'StopFailure', error: 'rate_limit' })).toBe('');
+    await reads('@ann/helper    agent   failed');
 
     // The next turn's end, or a session's start, runs konnect wake, which takes it away before it waits.
     turn = 'idle';
@@ -123,7 +159,27 @@ test('konnect _harness keeps what the harness waits for, and konnect mcp says it
   } finally { await c.close(); await s.close(); }
 });
 
-test('a Kolab older than blocked and failed refuses them: konnect then says working and idle in their place, so the agent still reads as running', async () => {
+test('a refusal that isn\'t an older Kolab\'s (a note past the limit, say) is of that one say: the next is said in full', async () => {
+  const { server, idp, signIn, ann: annId } = await teams();
+  const ann = machine(server.url, 'ann');
+  await signIn(ann, annId, 'hub');
+  await ann.run(['agent', 'add', 'helper'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
+  const file = `${ann.env.KONNECT_CONFIG_DIR}/agents/hub/helper.json`;
+  let said: { state: 'blocked'; note: string } = { state: 'blocked', note: 'x'.repeat(201) };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const s = await serveMcp({ team: 'hub', url: server.url, file, label: 'helper', wake: false, state: () => said, stateEveryMs: 60 }, b);
+  const c = new Client({ name: 'harness-stand-in', version: '0' });
+  await c.connect(a);
+  try {
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await ann.run(['agent', 'list'])).not.toMatch(/^helper\s+(blocked|working)/m);
+    said = { state: 'blocked', note: 'Claude needs your permission to use Bash' };
+    for (let i = 0; i < 100 && !/^helper\s+blocked/m.test(await ann.run(['agent', 'list'])); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await ann.run(['status'])).toContain('waiting on you in its harness: Claude needs your permission to use Bash');
+  } finally { await c.close(); await s.close(); }
+});
+
+test('a Kolab older than blocked and failed refuses them: konnect then says working in their place, so the agent still reads as running', async () => {
   const { server, idp, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
@@ -153,10 +209,12 @@ test('a Kolab older than blocked and failed refuses them: konnect then says work
     try {
       await reads('@ann/helper    agent   working');
       said = { state: 'failed' };
-      await reads('@ann/helper    agent   idle');
+      // Failed reads as working too: a message to it waits, and idle would promise a turn at once.
+      for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 50));
+      expect(await helperLine()).toBe('@ann/helper    agent   working');
       // Asked once what it doesn't know, with the note; from then on only what it does, and never a note.
       expect(asked[0]).toBe('blocked+note');
-      expect(asked.slice(1).filter((x) => x !== 'working' && x !== 'idle')).toStrictEqual([]);
+      expect(asked.slice(1).filter((x) => x !== 'working')).toStrictEqual([]);
     } finally { await c.close(); await s.close(); }
   } finally { globalThis.fetch = realFetch; }
 });

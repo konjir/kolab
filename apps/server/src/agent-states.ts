@@ -73,8 +73,9 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
     // Counted as message text is, by code point; control characters would break a list's line.
     // eslint-disable-next-line no-control-regex
     const words = note?.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-    if (words && [...words].length > MAX_AGENT_STATE_NOTE) throw new LimitError(`note is at most ${MAX_AGENT_STATE_NOTE} characters`);
+    // With any other state a note is dropped, whatever its length.
     const kept = words && (state === 'blocked' || state === 'failed') ? words : undefined;
+    if (kept && [...kept].length > MAX_AGENT_STATE_NOTE) throw new LimitError(`note is at most ${MAX_AGENT_STATE_NOTE} characters`);
     if (!this.bySession.has(session) && this.bySession.size >= MAX_AGENT_STATES) {
       this.sweep();
       if (this.bySession.size >= MAX_AGENT_STATES) {

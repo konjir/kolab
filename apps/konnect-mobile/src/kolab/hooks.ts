@@ -75,10 +75,15 @@ const orLacking = async <T,>(f: () => Promise<T>): Promise<T | null> => {
   try { return await f(); } catch (e) { if (e instanceof KolabLacks) return null; throw e; }
 };
 
+/** How often the app asks what the person's agents need: as often as an agent says its state. */
+export const AGENT_STATUS_EVERY_MS = 30_000;
+
 /** Each of the person's own agents: its state, what it did last, and what needs them. */
 export function useAgentStatus(team: string | undefined) {
   const api = useAgentsApi();
-  return useQuery({ queryKey: [team, 'agents', 'status'], enabled: !!team, queryFn: () => orLacking(async () => (await api(team!)).status()) });
+  // Asked again every AGENT_STATUS_EVERY_MS while a screen shows it: what an agent says of itself
+  // (blocked, failed) changes with no message, so nothing else would refresh it.
+  return useQuery({ queryKey: [team, 'agents', 'status'], enabled: !!team, refetchInterval: AGENT_STATUS_EVERY_MS, queryFn: () => orLacking(async () => (await api(team!)).status()) });
 }
 
 /** An agent's messages and those to it (or all your agents', with no `agent`), newest first. */

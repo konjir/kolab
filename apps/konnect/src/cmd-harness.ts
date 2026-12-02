@@ -16,12 +16,21 @@
  * list` and konnect's app without looking in on the harness.
  *
  * Nothing says that a question was answered, so what was kept is taken away by whatever shows the
- * turn has moved on: a tool call that starts or ends and a prompt the person sends (each a hook
- * that only removes the file, harnessHooks), an answer to a server's question (here), and the next
- * turn's end or session's start (`konnect wake`). It talks to nobody, writes nothing to the
- * terminal, and never fails the harness: a hook that can't be read does nothing.
+ * turn has moved on: the end of the tool call that asked (PostToolUse or PostToolUseFailure, here,
+ * told from another tool call's, a subagent's say, by the tool and what it was to run with, kept
+ * only as a hash), an answer to a server's question (here), a prompt the person sends (a hook that
+ * only removes the file), and the next turn's end, session's start, or waking (`konnect wake`).
+ * Someone who says no to a question is told of by nothing: the harness then waits for their next
+ * prompt, and reads as blocked until they send it.
+ *
+ * The hooks run apart from the turn and from each other, so the one that says a question waits may
+ * finish after the one that says its tool call ended. The second therefore leaves word that it was
+ * answered, which the first heeds for ANSWERED_MS.
+ *
+ * It talks to nobody, writes nothing to the terminal, and never fails the harness: a hook that
+ * can't be read does nothing.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { hookInput } from './cmd-wake.js';
@@ -48,6 +57,26 @@ export function noteOf(given: unknown): string | undefined {
 
 /** A tool's name as a harness gives one (Bash, mcp__server__tool), or undefined: it becomes part of a note. */
 const toolOf = (given: unknown): string | undefined => (typeof given === 'string' && /^[A-Za-z0-9_.:-]{1,80}$/.test(given) ? given : undefined);
+
+/**
+ * Which tool call a hook is about: the tool and what it is run with, as a hash, so nothing of the
+ * input is kept. Claude Code gives its PermissionRequest no id for the call, so this is what the
+ * question and the call's end have in common.
+ */
+const callOf = (tool: string, input: unknown): string => createHash('sha256').update(`${tool}\n${JSON.stringify(input ?? null)}`).digest('hex').slice(0, 32);
+
+/** How long word that a question was answered stops a late hook from saying it still waits. */
+export const ANSWERED_MS = 30_000;
+
+/** What the file holds, whichever hook wrote it last. */
+interface Kept { state?: unknown; note?: unknown; asks?: unknown; call?: unknown; answered?: unknown; at?: unknown }
+const kept = (file: string): Kept => { try { const k = JSON.parse(readFileSync(file, 'utf8')) as Kept; return k && typeof k === 'object' ? k : {}; } catch { return {}; } };
+const keep = (file: string, what: object) => {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ ...what, at: new Date().toISOString() }), { mode: 0o600 });
+  renameSync(tmp, file);
+};
 
 /** What the agent's harness last said that needs its owner; undefined when nothing does. */
 export function harnessSaid(team: string, label: string, env: Record<string, string | undefined>): HarnessSaid | undefined {
@@ -83,23 +112,29 @@ const FAILURES: Record<string, string> = {
   cloud_credential_error: 'the harness\'s cloud credentials didn\'t work',
 };
 
+/** What a hook's input says of the harness (readHook). */
+export type Hooked = (HarnessSaid & { leave?: true }) | { asks: string; call: string } | { ended: string } | 'clear';
+
 /**
- * What a hook's input says of the harness: blocked or failed, with a note; `asks`, the tool it is
- * about to ask leave for; `clear` when a question was answered; undefined for anything else
- * (another notification, or input that isn't a hook's).
+ * What a hook's input says of the harness: blocked or failed, with a note (`leave` when the
+ * question is leave to use a tool); `asks`, the tool it is about to ask leave for, and which call;
+ * `ended`, the tool call that has ended; `clear` when a question was answered; undefined for
+ * anything else (another notification, or input that isn't a hook's).
  */
-export function readHook(text: string): HarnessSaid | { asks: string } | 'clear' | undefined {
-  let h: { hook_event_name?: unknown; notification_type?: unknown; message?: unknown; error?: unknown; tool_name?: unknown };
+export function readHook(text: string): Hooked | undefined {
+  let h: { hook_event_name?: unknown; notification_type?: unknown; message?: unknown; error?: unknown; tool_name?: unknown; tool_input?: unknown };
   try { h = JSON.parse(text) as typeof h; } catch { return undefined; }
   if (!h || typeof h !== 'object') return undefined;
   if (h.hook_event_name === 'Notification' && typeof h.notification_type === 'string') {
     if (ANSWERED.has(h.notification_type)) return 'clear';
     if (!BLOCKED.has(h.notification_type)) return undefined;
     const note = noteOf(h.message);
-    return { state: 'blocked', ...(note ? { note } : {}) };
+    return { state: 'blocked', ...(note ? { note } : {}), ...(h.notification_type === 'permission_prompt' ? { leave: true as const } : {}) };
   }
-  // It is about to ask leave to use a tool: not yet a question that waits, only which tool.
-  if (h.hook_event_name === 'PermissionRequest') { const asks = toolOf(h.tool_name); return asks ? { asks } : undefined; }
+  // It is about to ask leave to use a tool: not yet a question that waits, only which tool, and which call.
+  if (h.hook_event_name === 'PermissionRequest') { const asks = toolOf(h.tool_name); return asks ? { asks, call: callOf(asks, h.tool_input) } : undefined; }
+  // A tool call has ended, well or not: if it is the one that asked, the question was answered.
+  if (h.hook_event_name === 'PostToolUse' || h.hook_event_name === 'PostToolUseFailure') { const tool = toolOf(h.tool_name); return tool ? { ended: callOf(tool, h.tool_input) } : undefined; }
   if (h.hook_event_name === 'StopFailure') {
     const note = typeof h.error === 'string' ? FAILURES[h.error] ?? noteOf(h.error.replace(/_/g, ' ')) : undefined;
     return { state: 'failed', ...(note ? { note } : {}) };
@@ -118,17 +153,24 @@ export async function harness(ctx: Ctx, rest: string[]): Promise<void> {
     const team = ctx.team();
     if (said === 'clear') return clearHarness(team, label, ctx.env);
     const file = harnessFile(team, label, ctx.env);
-    let keep: object = said;
-    if ('state' in said && said.state === 'blocked') {
-      // The tool it asked about a moment ago, when it named one: said with the harness's words.
-      let asks: string | undefined;
-      try { asks = toolOf((JSON.parse(readFileSync(file, 'utf8')) as { asks?: unknown }).asks); } catch { /* it named none */ }
-      const note = asks ? noteOf(`${(said.note ?? 'It asks leave').replace(/[.\s]+$/, '')} to use ${asks}`) : said.note;
-      keep = { state: 'blocked', ...(note ? { note } : {}) };
+    const was = kept(file);
+    if ('ended' in said) {
+      // Another tool call's end (a subagent's, or one that ran beside it) says nothing of the question.
+      if (typeof was.call === 'string' && was.call !== said.ended) return;
+      // A turn that has gone on after it failed has nothing to answer; a question has, and a hook
+      // still on its way to say that it waits is told so.
+      if (was.state === 'failed' || (was.state === undefined && was.asks === undefined)) return clearHarness(team, label, ctx.env);
+      return keep(file, { answered: true });
     }
-    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ ...keep, at: new Date().toISOString() }), { mode: 0o600 });
-    renameSync(tmp, file);
+    if ('asks' in said) return keep(file, said);
+    if (said.state === 'failed') return keep(file, { state: 'failed', ...(said.note ? { note: said.note } : {}) });
+    if (!said.leave) return keep(file, { state: 'blocked', ...(said.note ? { note: said.note } : {}) });
+    // Leave to use a tool. The call it asked for may have ended already, this hook being the slower: then nothing waits.
+    if (was.answered === true && Date.now() - Date.parse(String(was.at)) < ANSWERED_MS) return;
+    // The tool it named a moment ago, said with the harness's words unless they name it already.
+    const asks = toolOf(was.asks);
+    const words = said.note ?? 'It asks leave';
+    const note = asks && !words.includes(asks) ? noteOf(`${words.replace(/[.\s]+$/, '')} to use ${asks}`) : said.note;
+    keep(file, { state: 'blocked', ...(note ? { note } : {}), ...(asks ? { asks } : {}), ...(typeof was.call === 'string' ? { call: was.call } : {}) });
   } catch { /* left unsaid */ }
 }
