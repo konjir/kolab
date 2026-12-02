@@ -24,10 +24,14 @@ test('a hook\'s input: Claude Code\'s notifications that its turn waits are bloc
   expect(asked).toStrictEqual({ asks: 'Bash', call: expect.stringMatching(/^[0-9a-f]{32}$/) });
   expect(readHook(JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'not a tool; rm' }))).toBeUndefined();
   // A tool call's end names the same call as the question about it did, and another call another.
-  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, tool_use_id: 't1' }))).toStrictEqual({ ended: asked.call });
-  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'rm -rf /' } }))).toStrictEqual({ ended: asked.call });
-  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }))).not.toStrictEqual({ ended: asked.call });
-  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { command: 'rm -rf /' } }))).not.toStrictEqual({ ended: asked.call });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, tool_use_id: 't1' }))).toStrictEqual({ ended: asked.call, sub: false });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'rm -rf /' } }))).toStrictEqual({ ended: asked.call, sub: false });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }))).not.toMatchObject({ ended: asked.call });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { command: 'rm -rf /' } }))).not.toMatchObject({ ended: asked.call });
+  // Claude Code names the subagent on a hook that fires inside one: its tool call's end is told apart, and its beginning says nothing.
+  expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, agent_id: 'a1' }))).toStrictEqual({ ended: asked.call, sub: true });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' } }))).toStrictEqual({ started: asked.call });
+  expect(readHook(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, agent_id: 'a1' }))).toBeUndefined();
   expect(readHook(JSON.stringify({ hook_event_name: 'PostToolUse' }))).toBeUndefined();
   expect(readHook(JSON.stringify({ hook_event_name: 'StopFailure', error: 'rate_limit', error_details: '429 Too Many Requests' }))).toStrictEqual({ state: 'failed', note: 'the model\'s service is at its rate limit' });
   expect(readHook(JSON.stringify({ hook_event_name: 'StopFailure', error: 'something_new' }))).toStrictEqual({ state: 'failed', note: 'something new' });
@@ -131,6 +135,28 @@ test('konnect _harness keeps what the harness waits for, and konnect mcp says it
     expect(await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: 'b' } })).toBe('');
     expect(await hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' })).toBe('');
     expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Write' });
+    // Said no, with what to do instead: no hook says so, but the turn's next tool call shows it has gone on. A subagent's doesn't.
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'c' }, agent_id: 'a1' })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Write' });
+    expect(await hook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: 'b' } })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Write' });
+    expect(await hook({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: 'c' } })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toBeUndefined();
+    // Two calls ask: the turn waits until both have ended, whichever is answered first.
+    expect(await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'one' } })).toBe('');
+    expect(await hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' })).toBe('');
+    expect(await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'two' } })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Bash' });
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'two' } })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Bash' });
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'one' } })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toBeUndefined();
+    // Leave to start a subagent was given once the subagent runs a tool, long before its own call ends.
+    expect(await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Agent', tool_input: { prompt: 'look' } })).toBe('');
+    expect(await hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Claude needs your permission to use Agent' });
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'c' }, agent_id: 'a1' })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)).toBeUndefined();
     // A question that isn't leave to use a tool takes no tool's name, and any tool call's end answers it.
     expect(await hook({ hook_event_name: 'Notification', notification_type: 'agent_needs_input', message: 'Which branch?' })).toBe('');
     expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'blocked', note: 'Which branch?' });
@@ -142,7 +168,9 @@ test('konnect _harness keeps what the harness waits for, and konnect mcp says it
     await reads('@ann/helper    agent   failed');
     expect(await ann.run(['status'])).toContain('  @ann/helper   its last turn failed: the model\'s service is at its rate limit');
     expect(await bo.run(['send', '@ann/helper', 'still there?'])).toBe('Sent to @ann/helper. Its last turn failed, so the message waits until its owner looks in on it.');
-    // A turn that goes on after it (any tool call's end shows one) has failed no more.
+    // A subagent still running says nothing of it; a turn that goes on after it (its own tool call shows one) has failed no more.
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'a' }, agent_id: 'a1' })).toBe('');
+    expect(harnessSaid('hub', 'helper', ann.env)?.state).toBe('failed');
     expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'a' } })).toBe('');
     expect(existsSync(kept)).toBe(false);
     expect(await hook({ hook_event_name: 'StopFailure', error: 'rate_limit' })).toBe('');
@@ -166,17 +194,25 @@ test('a refusal that isn\'t an older Kolab\'s (a note past the limit, say) is of
   await ann.run(['agent', 'add', 'helper'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
   const file = `${ann.env.KONNECT_CONFIG_DIR}/agents/hub/helper.json`;
   let said: { state: 'blocked'; note: string } = { state: 'blocked', note: 'x'.repeat(201) };
+  // How many says carried the note that is too long: the refusal is only tested once one has.
+  let long = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (typeof init?.body === 'string' && init.body.includes('"name":"konjir_say_state"') && init.body.includes('x'.repeat(201))) { const r = await realFetch(input, init); long++; return r; }
+    return realFetch(input, init);
+  }) as typeof fetch;
   const [a, b] = InMemoryTransport.createLinkedPair();
   const s = await serveMcp({ team: 'hub', url: server.url, file, label: 'helper', wake: false, state: () => said, stateEveryMs: 60 }, b);
   const c = new Client({ name: 'harness-stand-in', version: '0' });
   await c.connect(a);
   try {
-    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 100 && long < 2; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(long).toBeGreaterThanOrEqual(2);
     expect(await ann.run(['agent', 'list'])).not.toMatch(/^helper\s+(blocked|working)/m);
     said = { state: 'blocked', note: 'Claude needs your permission to use Bash' };
     for (let i = 0; i < 100 && !/^helper\s+blocked/m.test(await ann.run(['agent', 'list'])); i++) await new Promise((r) => setTimeout(r, 50));
     expect(await ann.run(['status'])).toContain('waiting on you in its harness: Claude needs your permission to use Bash');
-  } finally { await c.close(); await s.close(); }
+  } finally { await c.close(); await s.close(); globalThis.fetch = realFetch; }
 });
 
 test('a Kolab older than blocked and failed refuses them: konnect then says working in their place, so the agent still reads as running', async () => {
