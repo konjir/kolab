@@ -8,7 +8,7 @@ import { expect, test } from '@jest/globals';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { readFileSync } from 'node:fs';
-import { Woke, describeWake, exitStatus, serveMcp, wakeFile } from '../src/konnect.js';
+import { Woke, describeWake, exitStatus, harnessSaid, serveMcp, wakeFile } from '../src/konnect.js';
 import { browse, exitOf, fails, machine, pressing, teams } from './team.js';
 
 const until = async (what: string, ok: () => boolean, ms = 10_000) => {
@@ -144,9 +144,13 @@ test('konnect wake, the hook a harness runs after each turn: it waits as the age
   expect(settled).toBe(false);
   // While it waits, the harness is idle, which the agent's own server reads here to tell the service; once it wakes the harness, it isn't.
   expect(JSON.parse(readFileSync(wakeFile('hub', 'helper', ann.env), 'utf8')).waiting).toBe(true);
+  // Its last turn failed meanwhile (that ends with no Stop, so this hook is still the one waiting): waking it starts another, and failed is said no more.
+  await ann.run(['_harness'], { ...asHelper, hookInput: async () => '{"hook_event_name":"StopFailure","error":"rate_limit"}' });
+  expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'failed', note: 'the model\'s service is at its rate limit' });
   await kolab.sendMessage(bo, 'ann-helper', 'SECRET-WORDS are you there?');
   const woke = await waiting.then(() => undefined, (e: unknown) => e);
   expect(woke).toBeInstanceOf(Woke);
+  expect(harnessSaid('hub', 'helper', ann.env)).toBeUndefined();
   expect(JSON.parse(readFileSync(wakeFile('hub', 'helper', ann.env), 'utf8')).waiting).toBeUndefined();
   expect(exitStatus(woke)).toBe(2);
   expect((woke as Error).message).toMatch(/^New for you in team hub: a direct message from @bo\.\nReceive it now with konnect_receive, and answer with konnect_send/);

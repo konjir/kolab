@@ -111,6 +111,10 @@ test('blocked and failed: any other state wins over them, a note is kept only wi
     expect(states.needing('hub', 'bo-claude')).toStrictEqual({ blocked: 0, failed: 0, note: null });
     expect(() => states.say('s1', 'ann-claude', 'hub', 'blocked', 'é'.repeat(201))).toThrow('note is at most 200 characters');
     states.say('s1', 'ann-claude', 'hub', 'blocked', 'é'.repeat(200));
+    // With a state a note doesn't explain it is dropped, however long: never refused.
+    states.say('s3', 'ann-claude', 'hub', 'idle', 'é'.repeat(201));
+    expect(states.stateOf('hub', 'ann-claude')).toBe('idle');
+    states.say('s3', 'ann-claude', 'hub', 'gone');
     // Stale, it needs nobody.
     clock.now += (AGENT_STATE_FRESH_SECONDS + 1) * 1000;
     expect(states.needing('hub', 'ann-claude')).toStrictEqual({ blocked: 0, failed: 0, note: null });

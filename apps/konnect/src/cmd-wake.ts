@@ -150,6 +150,9 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
     bridge.start();
   });
   if (notice === undefined) return;
+  // The harness is about to start a turn: whatever the last one left said (a turn that failed ends
+  // with no Stop, so nothing took it away), it is said no more.
+  clearHarness(team, label, ctx.env);
   for (const m of [...last.direct, ...last.woken]) announced.add(m.id);
   // What was announced is kept whoever holds the claim now: a newer process keeps its own claim.
   const now = read(stateFile);

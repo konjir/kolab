@@ -208,20 +208,21 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     const hook = { type: 'command', command: shellLine([entry.command, ...entry.args.slice(0, -1), 'wake']), async: true, asyncRewake: true, timeout: WAKE_HOOK_SECONDS };
     // And, when konnect is told where it keeps them (`harnessFile`), the hooks that say the turn
     // waits for its person or has failed (cmd-harness.ts): each runs apart from the turn (async),
-    // so none answers a question for the person. Claude Code tells a hook that it asks,
-    // never that it was answered, so whatever shows the turn has moved on takes the file away: a
-    // tool call that starts or ends, and a prompt the person sends. Those run for every tool call,
-    // so they are a shell's rm, not konnect.
+    // so none answers a question for the person. Claude Code tells a hook that it asks, never that
+    // it was answered, so what shows the turn has moved on takes it away: the end of the tool call
+    // that asked, which konnect tells from any other's, and a prompt the person sends. A tool
+    // call's end comes for every tool call, so konnect is started only while something is kept.
     const konnect = [entry.command, ...entry.args.slice(0, -1)];
     const says = { type: 'command', command: shellLine([...konnect, '_harness']), async: true };
+    const ended = harnessFile === undefined ? undefined : { type: 'command', command: `[ ! -e ${shellLine([harnessFile])} ] || ${shellLine([...konnect, '_harness'])}`, async: true };
     const moved = harnessFile === undefined ? undefined : { type: 'command', command: shellLine(['rm', '-f', harnessFile]), async: true };
     const ours = {
       permissions: { allow: [`mcp__${name}`] },
       hooks: {
         SessionStart: [{ hooks: [hook] }], Stop: [{ hooks: [hook] }],
-        ...(moved ? {
+        ...(moved && ended ? {
           PermissionRequest: [{ hooks: [says] }], Notification: [{ hooks: [says] }], StopFailure: [{ hooks: [says] }],
-          PreToolUse: [{ hooks: [moved] }], PostToolUse: [{ hooks: [moved] }], PostToolUseFailure: [{ hooks: [moved] }], UserPromptSubmit: [{ hooks: [moved] }],
+          PostToolUse: [{ hooks: [ended] }], PostToolUseFailure: [{ hooks: [ended] }], UserPromptSubmit: [{ hooks: [moved] }],
         } : {}),
       },
     };

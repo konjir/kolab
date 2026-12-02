@@ -61,8 +61,9 @@ export async function status(ctx: Ctx, rest: string[]) {
     const name = shownName(client.me);
     const waiting = u.channels.filter((c) => (c.following && c.unread) || c.mentions);
     // What the person's own agents need of them, as konnect's app's Home says it. A service that
-    // can't say (an older one), or a moment it can't be asked, leaves the rest of the status as it was.
-    const needing = ctx.as.kind === 'person' ? agentsNeeding(await client.agentsStatus().catch(() => []), name) : [];
+    // can't say (an older one) leaves the rest of the status as it was; one that can and fails
+    // fails the command, as the unread count does: silence would read as nothing needing them.
+    const needing = ctx.as.kind === 'person' ? agentsNeeding(await client.agentsStatus().catch((e: unknown) => { if (e instanceof NotYet) return []; throw e; }), name) : [];
     ctx.print({ team, name, direct: u.direct, direct_more: u.directMore, channels: waiting, ...(ctx.as.kind === 'person' ? { agents: needing.map(({ words: _, ...a }) => a) } : {}) }, () => {
       const rows: [string, string][] = [];
       if (u.direct) rows.push(['direct messages', `${counted(u.direct, u.directMore)} unread`]);
