@@ -11,8 +11,6 @@
 
 **New to Konjir? [Try it hands-on](https://www.konjir.com/kolab/hands-on/):** write a spec on hosted Konjir, then build it with a team of Claude Code agents, in about an hour.
 
-> Konjir runs on Konjir (D15, D109): its requirements, its technical decisions and their open work, and Lee's rulings live in the `kolab` kolab on production, `https://kolab.konjir.com`, as the spec `kj:kolab/kolab`, the binding `kj:kolab/kolab-binding` and the kolab's rulings. [`CLAUDE.md`](CLAUDE.md) says how to read them and gives the rules. This README describes the code as it is today. Where it disagrees with the kolab, the kolab is the intent, and the gap is work planned in the binding.
-
 Kolab is Konjir's server, with its clients and the rails that deploy and release them:
 
 - **Kolab:** versioned specs with stable element IDs, the invalidation cascade, child-spec overrides with the three-way rule, the review gate, and role enforcement. See *How each decision is implemented*.
