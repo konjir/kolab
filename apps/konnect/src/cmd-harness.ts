@@ -16,16 +16,26 @@
  * list` and konnect's app without looking in on the harness.
  *
  * Nothing says that a question was answered, so what was kept is taken away by whatever shows the
- * turn has moved on: the end of the tool call that asked (PostToolUse or PostToolUseFailure, here,
- * told from another tool call's, a subagent's say, by the tool and what it was to run with, kept
- * only as a hash), an answer to a server's question (here), a prompt the person sends (a hook that
- * only removes the file), and the next turn's end, session's start, or waking (`konnect wake`).
- * Someone who says no to a question is told of by nothing: the harness then waits for their next
- * prompt, and reads as blocked until they send it.
+ * turn has moved on:
+ *
+ *   - the end of a tool call that asked (PostToolUse or PostToolUseFailure), told from another
+ *     call's by the tool and what it was to run with, kept only as a hash; with several calls
+ *     asking, the turn waits until the last of them has ended
+ *   - the turn's own next tool call (PreToolUse, outside any subagent): whatever was answered, yes
+ *     with other input or no with what to do instead, the turn has gone on
+ *   - a subagent's tool call, when what was asked was leave to start a subagent: it runs
+ *   - an answer to a server's question, a prompt the person sends (a hook that only removes the
+ *     file), and the next turn's end, session's start, or waking (`konnect wake`)
+ *
+ * A tool call inside a subagent otherwise says nothing of the turn's own question, nor of a turn
+ * that failed. Two things are still said late: a call that was given leave reads as blocked until
+ * it ends, and someone who says no and nothing more leaves the harness waiting for their next
+ * prompt, blocked until they send it.
  *
  * The hooks run apart from the turn and from each other, so the one that says a question waits may
  * finish after the one that says its tool call ended. The second therefore leaves word that it was
- * answered, which the first heeds for ANSWERED_MS.
+ * answered, which the first heeds for ANSWERED_MS. And a tool named with no question said within
+ * ASKED_MS was answered at once: it is forgotten.
  *
  * It talks to nobody, writes nothing to the terminal, and never fails the harness: a hook that
  * can't be read does nothing.
@@ -67,9 +77,15 @@ const callOf = (tool: string, input: unknown): string => createHash('sha256').up
 
 /** How long word that a question was answered stops a late hook from saying it still waits. */
 export const ANSWERED_MS = 30_000;
+/** How long a tool named, with no question said, is kept: Claude Code says a question waits within seconds, or it was answered. */
+export const ASKED_MS = 30_000;
+/** Claude Code's tools that start a subagent. */
+const SUBAGENT_TOOLS = new Set(['Agent', 'Task']);
 
-/** What the file holds, whichever hook wrote it last. */
-interface Kept { state?: unknown; note?: unknown; asks?: unknown; call?: unknown; answered?: unknown; at?: unknown }
+/** What the file holds, whichever hook wrote it last: `calls`, the tool calls that asked and haven't ended. */
+interface Kept { state?: unknown; note?: unknown; asks?: unknown; calls?: unknown; answered?: unknown; at?: unknown }
+const callsOf = (k: Kept): string[] => (Array.isArray(k.calls) ? k.calls.filter((c): c is string => typeof c === 'string').slice(-20) : []);
+const ageOf = (k: Kept): number => Date.now() - Date.parse(String(k.at));
 const kept = (file: string): Kept => { try { const k = JSON.parse(readFileSync(file, 'utf8')) as Kept; return k && typeof k === 'object' ? k : {}; } catch { return {}; } };
 const keep = (file: string, what: object) => {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -113,16 +129,17 @@ const FAILURES: Record<string, string> = {
 };
 
 /** What a hook's input says of the harness (readHook). */
-export type Hooked = (HarnessSaid & { leave?: true }) | { asks: string; call: string } | { ended: string } | 'clear';
+export type Hooked = (HarnessSaid & { leave?: true }) | { asks: string; call: string } | { ended: string; sub: boolean } | { started: string } | 'clear';
 
 /**
  * What a hook's input says of the harness: blocked or failed, with a note (`leave` when the
  * question is leave to use a tool); `asks`, the tool it is about to ask leave for, and which call;
- * `ended`, the tool call that has ended; `clear` when a question was answered; undefined for
- * anything else (another notification, or input that isn't a hook's).
+ * `ended`, the tool call that has ended (`sub` when inside a subagent); `started`, the tool call
+ * the turn itself begins; `clear` when a question was answered; undefined for anything else
+ * (another notification, a subagent's tool call beginning, or input that isn't a hook's).
  */
 export function readHook(text: string): Hooked | undefined {
-  let h: { hook_event_name?: unknown; notification_type?: unknown; message?: unknown; error?: unknown; tool_name?: unknown; tool_input?: unknown };
+  let h: { hook_event_name?: unknown; notification_type?: unknown; message?: unknown; error?: unknown; tool_name?: unknown; tool_input?: unknown; agent_id?: unknown };
   try { h = JSON.parse(text) as typeof h; } catch { return undefined; }
   if (!h || typeof h !== 'object') return undefined;
   if (h.hook_event_name === 'Notification' && typeof h.notification_type === 'string') {
@@ -134,7 +151,11 @@ export function readHook(text: string): Hooked | undefined {
   // It is about to ask leave to use a tool: not yet a question that waits, only which tool, and which call.
   if (h.hook_event_name === 'PermissionRequest') { const asks = toolOf(h.tool_name); return asks ? { asks, call: callOf(asks, h.tool_input) } : undefined; }
   // A tool call has ended, well or not: if it is the one that asked, the question was answered.
-  if (h.hook_event_name === 'PostToolUse' || h.hook_event_name === 'PostToolUseFailure') { const tool = toolOf(h.tool_name); return tool ? { ended: callOf(tool, h.tool_input) } : undefined; }
+  // Claude Code names the subagent (agent_id) only on a hook that fires inside one.
+  const sub = typeof h.agent_id === 'string' && h.agent_id !== '';
+  if (h.hook_event_name === 'PostToolUse' || h.hook_event_name === 'PostToolUseFailure') { const tool = toolOf(h.tool_name); return tool ? { ended: callOf(tool, h.tool_input), sub } : undefined; }
+  // The turn itself begins a tool call: after a question, it has gone on.
+  if (h.hook_event_name === 'PreToolUse' && !sub) { const tool = toolOf(h.tool_name); return tool ? { started: callOf(tool, h.tool_input) } : undefined; }
   if (h.hook_event_name === 'StopFailure') {
     const note = typeof h.error === 'string' ? FAILURES[h.error] ?? noteOf(h.error.replace(/_/g, ' ')) : undefined;
     return { state: 'failed', ...(note ? { note } : {}) };
@@ -153,24 +174,45 @@ export async function harness(ctx: Ctx, rest: string[]): Promise<void> {
     const team = ctx.team();
     if (said === 'clear') return clearHarness(team, label, ctx.env);
     const file = harnessFile(team, label, ctx.env);
-    const was = kept(file);
-    if ('ended' in said) {
-      // Another tool call's end (a subagent's, or one that ran beside it) says nothing of the question.
-      if (typeof was.call === 'string' && was.call !== said.ended) return;
-      // A turn that has gone on after it failed has nothing to answer; a question has, and a hook
-      // still on its way to say that it waits is told so.
-      if (was.state === 'failed' || (was.state === undefined && was.asks === undefined)) return clearHarness(team, label, ctx.env);
-      return keep(file, { answered: true });
+    let was = kept(file);
+    // A tool named a while ago with no question said since was answered at once.
+    if (was.state === undefined && was.asks !== undefined && ageOf(was) > ASKED_MS) { clearHarness(team, label, ctx.env); was = {}; }
+    const calls = callsOf(was);
+    const blocked = was.state === 'blocked';
+    if ('started' in said) {
+      // A turn that begins a tool call after it failed has failed no more.
+      if (was.state === 'failed') return clearHarness(team, label, ctx.env);
+      // Only a question that waits is answered by the turn going on: the calls of one answer start together, before any question is said to wait.
+      if (blocked && calls.length && !calls.includes(said.started)) keep(file, { answered: true });
+      return;
     }
-    if ('asks' in said) return keep(file, said);
+    if ('ended' in said) {
+      if (was.state === 'failed') { if (!said.sub) clearHarness(team, label, ctx.env); return; }
+      if (calls.length) {
+        // Leave to start a subagent was given once the subagent runs a tool.
+        const given = said.sub && SUBAGENT_TOOLS.has(String(was.asks));
+        // Another tool call's end (a subagent's, or one that ran beside it) says nothing of the question.
+        if (!given && !calls.includes(said.ended)) return;
+        const left = given ? [] : calls.filter((c) => c !== said.ended);
+        // Others still ask. Otherwise it was answered, and a hook still on its way to say that it waits is told so.
+        return keep(file, left.length ? { ...(blocked ? { state: 'blocked', ...(typeof was.note === 'string' ? { note: was.note } : {}) } : {}), asks: was.asks, calls: left } : { answered: true });
+      }
+      // A question that named no tool call is answered by any tool call's end in the turn itself.
+      if (blocked && said.sub) return;
+      return clearHarness(team, label, ctx.env);
+    }
+    if ('asks' in said) {
+      // One more call asks; a question already said to wait still does.
+      return keep(file, { ...(blocked ? { state: 'blocked', ...(typeof was.note === 'string' ? { note: was.note } : {}) } : {}), asks: said.asks, calls: [...calls.filter((c) => c !== said.call), said.call] });
+    }
     if (said.state === 'failed') return keep(file, { state: 'failed', ...(said.note ? { note: said.note } : {}) });
     if (!said.leave) return keep(file, { state: 'blocked', ...(said.note ? { note: said.note } : {}) });
     // Leave to use a tool. The call it asked for may have ended already, this hook being the slower: then nothing waits.
-    if (was.answered === true && Date.now() - Date.parse(String(was.at)) < ANSWERED_MS) return;
+    if (was.answered === true && ageOf(was) < ANSWERED_MS) return;
     // The tool it named a moment ago, said with the harness's words unless they name it already.
     const asks = toolOf(was.asks);
     const words = said.note ?? 'It asks leave';
     const note = asks && !words.includes(asks) ? noteOf(`${words.replace(/[.\s]+$/, '')} to use ${asks}`) : said.note;
-    keep(file, { state: 'blocked', ...(note ? { note } : {}), ...(asks ? { asks } : {}), ...(typeof was.call === 'string' ? { call: was.call } : {}) });
+    keep(file, { state: 'blocked', ...(note ? { note } : {}), ...(asks ? { asks } : {}), ...(calls.length ? { calls } : {}) });
   } catch { /* left unsaid */ }
 }
