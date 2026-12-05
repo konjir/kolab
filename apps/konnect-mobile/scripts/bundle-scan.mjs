@@ -29,6 +29,10 @@ const PATTERNS = [
   ['a bearer credential', /\bBearer [A-Za-z0-9._~+/-]{24,}=*/g],
   ['an Expo access token', /\bEXPO_TOKEN\s*[=:]\s*["']?[A-Za-z0-9_-]{20,}/g],
 ];
+// What looks like a token and is none: the refresh token that is no token, which sign-in.ts's
+// clientKnown sends to ask whether Kolab still knows the app's registration. A web bundle is plain
+// JavaScript, so it shows there as written.
+const KNOWN = new Set(['kjr_konnect-asks-whether-its-client-is-known']);
 const SKIP = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ttf', '.otf', '.woff', '.woff2', '.mp4', '.mp3', '.wav']);
 
 const dir = process.argv[2];
@@ -44,7 +48,7 @@ for (const file of files) {
   if (SKIP.has(extname(file).toLowerCase())) continue;
   scanned++;
   const text = readFileSync(file).toString('latin1');
-  for (const [kind, re] of PATTERNS) for (const m of text.matchAll(re)) findings.push({ file: relative(dir, file), kind, at: m.index });
+  for (const [kind, re] of PATTERNS) for (const m of text.matchAll(re)) if (!KNOWN.has(m[0])) findings.push({ file: relative(dir, file), kind, at: m.index });
 }
 
 const bundles = files.filter((f) => /\.(hbc|js)$/.test(f)).length;
