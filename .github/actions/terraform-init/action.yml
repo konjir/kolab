@@ -11,6 +11,9 @@ inputs:
   release:
     description: The release id the release job built (the commit's tree id)
     required: true
+  release-zip:
+    description: The sha256 of konjir-release.zip, as the release job gave it
+    required: true
   konnect-web:
     description: >
       The sha256 of konnect-web.tar, as the job that built konnect's web interface gave it. Empty
@@ -51,14 +54,17 @@ runs:
         name: konjir-release
         path: ${{ runner.temp }}/release
 
-    # The zip is the one the release job packed: its checksum, and the release id it was packed as.
+    # The zip is the one the release job packed: the checksum that job gave as its output (the
+    # artifact's own SHA256SUMS could be replaced with the zip), and the release id it was packed as.
     - name: Check the release
       shell: bash
       working-directory: ${{ runner.temp }}/release
       env:
         RELEASE: ${{ inputs.release }}
+        ZIP: ${{ inputs.release-zip }}
       run: |
-        sha256sum -c SHA256SUMS
+        [[ "$ZIP" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::release-zip is a sha256"; exit 1; }
+        echo "$ZIP  konjir-release.zip" | sha256sum -c -
         [ "$(cat release-id)" = "$RELEASE" ] || { echo "::error::the downloaded release isn't $RELEASE"; exit 1; }
         {
           echo "TF_VAR_release_zip=$PWD/konjir-release.zip"

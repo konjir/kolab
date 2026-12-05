@@ -80,6 +80,9 @@ jobs:
       contents: read
     outputs:
       release: ${{ steps.pack.outputs.release }}
+      # The zip's sha256, which plan and deploy check the artifact against: another job of the run
+      # (konnect-web runs the app's dependencies) could put a different one under the same name.
+      zip: ${{ steps.pack.outputs.zip }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,6 +109,7 @@ jobs:
           echo "$release" > "$RUNNER_TEMP/release/release-id"
           cd "$RUNNER_TEMP/release" && sha256sum konjir-release.zip > SHA256SUMS && cat SHA256SUMS
           echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "zip=$(cut -d' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
           echo "Release $release, the tree of $GITHUB_SHA without site/ and konnect's phone app" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -213,6 +217,7 @@ jobs:
         with:
           role: ${{ env.ROLE }}
           release: ${{ needs.release.outputs.release }}
+          release-zip: ${{ needs.release.outputs.zip }}
           konnect-web: ${{ needs.konnect-web.outputs.digest }}
 
       - name: Plan production
@@ -297,6 +302,7 @@ jobs:
         with:
           role: ${{ env.ROLE }}
           release: ${{ needs.release.outputs.release }}
+          release-zip: ${{ needs.release.outputs.zip }}
           konnect-web: ${{ needs.konnect-web.outputs.digest }}
 
       - name: Plan again, and check it is the plan that was approved

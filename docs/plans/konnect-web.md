@@ -129,6 +129,7 @@ The risks, largest first:
 
 - A deploy that builds while another is still applying keeps the files of the build before that one, so a tab two builds old may miss a screen's script until it reloads.
 - In a browser without the Web Locks API, two tabs can send one refresh token twice, which can end the sign-in. No browser served over https lacks it.
+- A refresh's last look at the kept sign-in and its save are two steps. A sign-out or a new sign-in in another tab that lands between them is written over; a signed-out grant is revoked at Kolab all the same, so it ends at the next refresh.
 - The deploy role's pattern for ACM's validation records (`_` and 32 characters) also fits a few other names under `konnect.konjir.com`, as it already did under `www`. Tightening it is a change to `github-oidc`, Lee's.
 
 Phase 6, the desk layout and the keyboard, follows the first version.
