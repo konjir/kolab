@@ -58,8 +58,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name,
     slug: 'konnect',
     version: '1.0.0',
-    // Not web: Kolab's /mcp sends no CORS headers, and the web interface is apps/web.
-    platforms: ['ios', 'android'],
+    // Web too (docs/plans/konnect-web.md): one page of static files, served at konnect.konjir.com.
+    platforms: ['ios', 'android', 'web'],
+    web: { bundler: 'metro', output: 'single' },
     scheme: id,
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',

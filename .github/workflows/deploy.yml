@@ -21,7 +21,16 @@ name: Deploy
 #    a new plan's digest differs from the one the approver read. Then it applies and smoke-tests
 #    production (deploy/smoke.sh: /healthz and /mcp).
 #
-# Only these two jobs can assume the role (deploy/terraform/github-oidc): it trusts the production
+# konnect's web interface (docs/plans/konnect-web.md), once the repository variable
+# KONNECT_WEB_DEPLOY is true: "Build konnect for the web" exports apps/konnect-mobile for the
+# browser, with the app's whole install and no credentials at all, and uploads the build as one
+# archive. Plan and apply publish exactly that archive, checked against the digest the build job
+# gave (konnect.konjir.com: deploy/terraform/modules/konnect-web). The variable waits on Lee's
+# apply of deploy/terraform/github-oidc, which gives the role its rights to konnect.konjir.com;
+# turned off again, the plan would remove the web interface's bucket, which deploy/plan.sh refuses,
+# so every deploy stops until it is on again.
+#
+# Only the plan and deploy jobs can assume the role (deploy/terraform/github-oidc): it trusts the production
 # environment's OIDC subject, GitHub's default for this repository with its immutable ids
 # (repo:konjir@340888484/kolab@1414997919:environment:production), and only for deploy.yml on main
 # (the job_workflow_ref and ref claims). The repository's subject isn't customised (README,
@@ -106,10 +115,71 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # No credentials and no id-token here: this job runs the app's whole dependency tree (over a
+  # thousand packages, which Kolab's release leaves out on purpose), so it can reach nothing but the
+  # checkout and the artifact it uploads. Install scripts don't run.
+  konnect-web:
+    name: Build konnect for the web
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_FROM_CI == 'true' && vars.KONNECT_WEB_DEPLOY == 'true'
+    # x64, as mobile.yml: what expo export needs of React Native is built for Linux on x64.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read production's Node version
+        id: node
+        run: |
+          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/kolab/main.tf)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error file=deploy/terraform/modules/kolab/main.tf::can't read node_version's default (got '$version')"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: npm
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # The production variant calls https://kolab.konjir.com/mcp (app.config.ts). The build before's
+      # hashed files are kept beside this one's, fetched from the public site: a tab open across the
+      # deploy still finds the screens it hasn't loaded.
+      - name: Export the app for the web, and scan it
+        working-directory: apps/konnect-mobile
+        env:
+          APP_VARIANT: production
+        run: |
+          node scripts/web-build.mjs --out dist/web --carry-from https://konnect.konjir.com
+          node scripts/bundle-scan.mjs dist/web
+
+      - name: Pack the build
+        id: pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/konnect-web"
+          tar -C apps/konnect-mobile/dist/web --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf "$RUNNER_TEMP/konnect-web/konnect-web.tar" .
+          digest=$(sha256sum "$RUNNER_TEMP/konnect-web/konnect-web.tar" | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "konnect's web build: \`$digest\` ($(tar -tf "$RUNNER_TEMP/konnect-web/konnect-web.tar" | grep -vc '/$') files)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: konnect-web
+          path: ${{ runner.temp }}/konnect-web/
+          if-no-files-found: error
+          retention-days: 30
+
   plan:
     name: Plan production
-    needs: release
-    if: vars.DEPLOY_FROM_CI == 'true'
+    needs: [release, konnect-web]
+    # konnect-web is skipped while KONNECT_WEB_DEPLOY is off; had it failed, nothing is planned.
+    if: ${{ !cancelled() && needs.release.result == 'success' && (needs.konnect-web.result == 'success' || needs.konnect-web.result == 'skipped') && vars.DEPLOY_FROM_CI == 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     # The first approval (Claude's or Lee's, D107): to plan. The role trusts only jobs of this
@@ -143,6 +213,7 @@ jobs:
         with:
           role: ${{ env.ROLE }}
           release: ${{ needs.release.outputs.release }}
+          konnect-web: ${{ needs.konnect-web.outputs.digest }}
 
       - name: Plan production
         id: plan
@@ -182,8 +253,8 @@ jobs:
 
   deploy:
     name: Deploy production
-    needs: [release, plan]
-    if: vars.DEPLOY_FROM_CI == 'true'
+    needs: [release, konnect-web, plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && vars.DEPLOY_FROM_CI == 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
     # The second approval: to apply the plan the approver read in the run's summary.
@@ -226,6 +297,7 @@ jobs:
         with:
           role: ${{ env.ROLE }}
           release: ${{ needs.release.outputs.release }}
+          konnect-web: ${{ needs.konnect-web.outputs.digest }}
 
       - name: Plan again, and check it is the plan that was approved
         env:
@@ -246,3 +318,8 @@ jobs:
 
       - name: Smoke-test production
         run: deploy/smoke.sh https://kolab.konjir.com
+
+      # The page, under its policy, and every file its build lists, as a browser asks for them.
+      - name: Smoke-test konnect's web interface
+        if: needs.konnect-web.outputs.digest != ''
+        run: deploy/smoke-konnect-web.sh https://konnect.konjir.com

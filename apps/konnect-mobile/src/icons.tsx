@@ -69,7 +69,11 @@ export const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-/** An icon of the app's set, in the brand's colours where `tintColor` gives one. */
+/**
+ * An icon of the app's set, in the brand's colours where `tintColor` gives one. A browser draws
+ * Android's Material Symbol, from the font expo-symbols carries.
+ */
 export function Icon({ name, ...rest }: { name: IconName } & Omit<ComponentProps<typeof SymbolView>, 'name'>) {
-  return <SymbolView name={ICONS[name]} {...rest} />;
+  const pair = ICONS[name];
+  return <SymbolView name={{ ...pair, web: pair.android }} {...rest} />;
 }

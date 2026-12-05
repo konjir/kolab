@@ -4,7 +4,8 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { choose } from '@/dialogs';
 import { DELETED_ACCOUNT } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { Avatar } from '@/Avatar';
@@ -114,15 +115,12 @@ export default function Conversation() {
   // A message's long-press: reply, forward (to anyone but its sender) or copy. In one of your
   // agents' DMs, read as its owner, there is nothing to reply with: forward or copy.
   const actions = (m: Msg) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const reply = () => setReplyTo(m);
     const copy = () => void Clipboard.setStringAsync(m.message);
     const where = kind === 'channel' ? `in #${name}` : readOnly ? `in ${at(as!, members)}'s conversation with ${at(name, members)}` : 'in a direct message';
     const forward = () => router.push({ pathname: '/forward', params: { from: m.from, text: m.message, where, back: readOnly ? '' : `${kind}/${name}` } });
-    const options = [...(readOnly || m.pending ? [] : [{ text: 'Reply', run: reply }]), ...(m.pending ? [] : [{ text: 'Forward…', run: forward }]), { text: 'Copy', run: copy }];
-    if (Platform.OS === 'ios') ActionSheetIOS.showActionSheetWithOptions({ options: [...options.map((o) => o.text), 'Cancel'], cancelButtonIndex: options.length }, (i) => options[i]?.run());
-    // Android's dialog shows three buttons at most: the actions, and a tap outside cancels.
-    else Alert.alert('Message', undefined, options.map((o) => ({ text: o.text, onPress: o.run })), { cancelable: true });
+    choose([...(readOnly || m.pending ? [] : [{ label: 'Reply', run: reply }]), ...(m.pending ? [] : [{ label: 'Forward…', run: forward }]), { label: 'Copy', run: copy }], { androidTitle: 'Message' });
   };
 
   const renderRow = ({ item }: { item: Row }) => {
@@ -161,6 +159,12 @@ export default function Conversation() {
             </Pressable>
           )}
         </View>
+        {/* A mouse has no long-press worth the name: in a browser the same menu has a button. */}
+        {Platform.OS === 'web' && (
+          <Pressable testID={`msg-menu-${m.id}`} accessibilityRole="button" accessibilityLabel="Message actions" hitSlop={6} onPress={() => actions(m)} style={styles.more}>
+            <Text style={[styles.moreText, { color: colors['ink-muted'] }]}>⋯</Text>
+          </Pressable>
+        )}
       </Pressable>
     );
   };
@@ -220,7 +224,7 @@ export default function Conversation() {
         // Not yours to write in: write to the other side yourself. A long-press forwards a message, to your agent or anyone.
         <View testID="read-only-actions" style={[styles.actions, { borderColor: colors.line, backgroundColor: colors['surface-raised'], paddingBottom: 12 + bottom }]}>
           {!otherGone && <Button quiet testID="message-other" label={`Message ${otherHandle} yourself`} onPress={() => router.push({ pathname: '/c/[kind]/[name]', params: { kind: 'dm', name } })} />}
-          <Text style={[styles.note, { color: colors['ink-muted'], textAlign: 'center' }]}>Long-press a message to forward it.</Text>
+          <Text style={[styles.note, { color: colors['ink-muted'], textAlign: 'center' }]}>{Platform.OS === 'web' ? 'Use ⋯ beside a message to forward it.' : 'Long-press a message to forward it.'}</Text>
         </View>
       ) : partnerGone ? (
         // Nobody reads what is sent to a deleted account: no composer, only why.
@@ -241,6 +245,8 @@ const styles = StyleSheet.create({
   gutter: { width: 36 },
   blank: { width: 36, height: 36, borderRadius: 18 },
   content: { flex: 1 },
+  more: { alignSelf: 'flex-start', paddingHorizontal: 6 },
+  moreText: { fontFamily: FAMILIES.sans, fontWeight: '700', fontSize: 18, lineHeight: 20 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
   tag: { fontFamily: FAMILIES.sans, fontWeight: '600', fontSize: 10, textTransform: 'uppercase', borderWidth: StyleSheet.hairlineWidth, borderRadius: 4, paddingHorizontal: 4, overflow: 'hidden' },
   titleButton: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: 260 },

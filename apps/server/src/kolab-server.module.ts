@@ -1,6 +1,6 @@
 import { Module, RequestMethod, type DynamicModule, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import { McpHttpModule } from '@onivoro/server-mcp';
-import type { Kolab } from '@konjir/engine';
+import { appWebOrigins, type Kolab } from '@konjir/engine';
 import { AdminTools, BreakGlassAudit, TenancyTools } from './admin-tools.js';
 import { AgentTools } from './agent-tools.js';
 import { MemberTools } from './member-tools.js';
@@ -97,9 +97,11 @@ export class KolabServerModule implements NestModule {
           toolVisibility: 'authorized',
           exposeErrorMessages: false,
           // DNS-rebinding guard. Locally, a loopback host name on any port, whatever forwarding headers
-          // say, and no browser origin but our own; behind the TLS proxy, its host name or loopback.
+          // say, and no browser origin but our own; behind the TLS proxy, its host name or loopback,
+          // and its own origin or konnect's app's in a browser (appWebOrigins; server.ts's appCors
+          // answers that one's CORS, and locally stands in for this list).
           ...(publicHost
-            ? { allowedHosts: [publicHost, 'localhost', '127.0.0.1', '[::1]'], allowedOrigins: [`https://${publicHost}`] }
+            ? { allowedHosts: [publicHost, 'localhost', '127.0.0.1', '[::1]'], allowedOrigins: [`https://${publicHost}`, ...appWebOrigins(kolab.appRedirects.devSchemes)] }
             : { trustForwardedHosts: false }),
         }),
       ],

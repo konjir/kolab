@@ -77,3 +77,12 @@ output "site" {
     distribution_id = module.site[0].distribution_id
   } : null
 }
+
+output "konnect_web" {
+  description = "konnect in a browser (docs/plans/konnect-web.md): its URL, bucket and CloudFront distribution. Null when no build was given (konnect_web_dir)."
+  value = var.konnect_web_dir == null ? null : {
+    url             = module.konnect_web[0].url
+    bucket          = module.konnect_web[0].bucket
+    distribution_id = module.konnect_web[0].distribution_id
+  }
+}

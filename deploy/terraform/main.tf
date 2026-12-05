@@ -181,3 +181,23 @@ module "site" {
   domain_name = var.zone_name
   site_dir    = abspath("${path.root}/../../site")
 }
+
+# konnect in a browser (docs/plans/konnect-web.md), at konnect.<zone_name>: the web export of
+# apps/konnect-mobile that deploy.yml builds, on S3 behind CloudFront. Made only when a build is
+# given (konnect_web_dir): deploy.yml gives one once the repository variable KONNECT_WEB_DEPLOY is
+# true, which waits on the deploy role's rights to it (deploy/terraform/github-oidc, Lee's apply).
+module "konnect_web" {
+  source = "./modules/konnect-web"
+  count  = var.konnect_web_dir == null ? 0 : 1
+
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.us_east_1
+  }
+
+  name         = var.name
+  zone_id      = data.aws_route53_zone.this.zone_id
+  domain_name  = "konnect.${var.zone_name}"
+  kolab_origin = "https://${var.domain_name}"
+  web_dir      = var.konnect_web_dir
+}

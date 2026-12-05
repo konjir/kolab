@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { MAX_MESSAGE_TEXT, textLength } from '@konjir/types';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { confirm } from '@/dialogs';
 import { useAuth } from '@/auth/AuthProvider';
 import { Avatar, presenceOf } from '@/Avatar';
 import { forwardPeople, forwardText } from '@/kolab/forward';
@@ -44,7 +45,7 @@ export default function Forward() {
     if (busy) return;
     if (tooLong) { setProblem(`Forwarded, it would be over ${MAX_MESSAGE_TEXT.toLocaleString()} characters: shorten the note, or copy the part that matters.`); return; }
     if (kind === 'channel' && !where.startsWith('in #')) {
-      Alert.alert(`Forward a direct message to #${to}?`, `Everyone in ${team} can read #${to}.`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Forward', onPress: () => void send(kind, to) }]);
+      confirm(`Forward a direct message to #${to}?`, `Everyone in ${team} can read #${to}.`, 'Forward', () => void send(kind, to));
     } else void send(kind, to);
   };
   const send = async (kind: 'dm' | 'channel', to: string) => {

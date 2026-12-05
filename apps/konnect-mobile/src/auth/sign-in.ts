@@ -12,11 +12,13 @@
  *   invitations waiting for them; `konjir team:<name> intent:create` makes a team.
  * - The code exchanged with its PKCE verifier, and konjir_whoami asked which team and who.
  */
-import { AuthRequest, CodeChallengeMethod, exchangeCodeAsync, ResponseType, type DiscoveryDocument } from 'expo-auth-session';
-import { PREVIEW_REDIRECT, PRODUCTION_REDIRECT } from './app-links';
+import { exchangeCodeAsync, type DiscoveryDocument } from 'expo-auth-session';
+import { askKolab, InvalidClient, redirectFor, type Answer, type Resumed } from './authorize';
 import { teamClient } from './mcp';
 import type { Login } from './store';
 import type { Endpoints } from './tokens';
+
+export { InvalidClient, redirectFor, SignInStopped, takeResumed, type Resumed } from './authorize';
 
 export interface KolabOAuth extends Endpoints { discovery: DiscoveryDocument; registrationEndpoint: string; issuer: string }
 
@@ -51,17 +53,6 @@ export async function discover(url: string): Promise<KolabOAuth> {
  */
 export { PREVIEW_REDIRECT, PRODUCTION_REDIRECT } from './app-links';
 
-/**
- * The one redirect a variant registers and is sent back to: its own https link for preview and
- * production, and for development its own private scheme, `com.konjir.konnect.dev:/oauth`.
- */
-export function redirectFor(variant: string, scheme: string): string {
-  if (variant === 'production') return PRODUCTION_REDIRECT;
-  if (variant === 'preview') return PREVIEW_REDIRECT;
-  if (variant === 'development') return `${scheme}:/oauth`;
-  throw new Error(`no redirect for the variant ${JSON.stringify(variant)}`);
-}
-
 /** What the person asks Kolab's page for. */
 export type SignInAsk = { kind: 'choose' } | { kind: 'create'; team: string };
 
@@ -71,12 +62,6 @@ export const scopeFor = (ask: SignInAsk) => {
   if (!TEAM_NAME.test(ask.team)) throw new Error('A team\'s name is up to 40 lowercase letters, digits and \'-\', starting with a letter or digit');
   return ['konjir', `team:${ask.team}`, 'intent:create'];
 };
-
-/** The person closed the sign-in, or Kolab's page refused it: `message` says which, as Kolab did. */
-export class SignInStopped extends Error { name = 'SignInStopped'; }
-
-/** Kolab doesn't know the client registration used (invalid_client): register again. */
-export class InvalidClient extends Error { name = 'InvalidClient'; }
 
 /**
  * Whether Kolab still knows the client registration `clientId`. Kolab forgets a registration no
@@ -104,6 +89,8 @@ export interface SignInOptions {
   onClientGone?: () => Promise<void>;
   /** A new registration, to keep before Kolab's page opens, so closing the page doesn't lose it. */
   onRegistered?: (clientId: string) => Promise<void>;
+  /** Where in the app the person was going: in a browser, kept across the visit to Kolab's page. */
+  next?: string;
 }
 
 export async function signIn(opts: SignInOptions): Promise<Login> {
@@ -125,35 +112,34 @@ export async function signIn(opts: SignInOptions): Promise<Login> {
     await opts.onRegistered?.(client.client_id);
   }
 
-  const request = new AuthRequest({
-    clientId: client.client_id, redirectUri, responseType: ResponseType.Code,
-    usePKCE: true, codeChallengeMethod: CodeChallengeMethod.S256,
-    scopes: scopeFor(opts.ask), extraParams: { resource: opts.url },
-  });
-  // Ephemeral: no cookies shared with Safari, and no system prompt before the page opens.
-  // An https redirect completes in the auth session as a Universal Link (iOS 17.4 and later).
-  const result = await request.promptAsync(kolab.discovery, { preferEphemeralSession: true, preferUniversalLinks: redirectUri.startsWith('https:') });
-  if (result.type === 'error' && result.params.error === 'invalid_client') throw new InvalidClient(result.params.error_description ?? 'Kolab doesn\'t know this app\'s registration');
-  if (result.type === 'error') throw new SignInStopped(result.params.error_description ?? result.error?.message ?? 'Kolab refused the sign-in');
-  if (result.type !== 'success') throw new SignInStopped('The sign-in was closed before it finished');
-  // Every Kolab's code comes back through the same app link, so the code must be this Kolab's own
-  // (RFC 9207): one another server's page sent is never sent on to this one's token endpoint.
-  if (result.params.iss !== kolab.issuer) throw new SignInStopped(`the sign-in came back from ${result.params.iss ?? 'a server that didn\'t say'}, not ${kolab.issuer}`);
+  const answer = await askKolab({ discovery: kolab.discovery, issuer: kolab.issuer, clientId: client.client_id, redirectUri, scopes: scopeFor(opts.ask), url: opts.url, ...(opts.next ? { next: opts.next } : {}) });
+  return finish(kolab, { url: opts.url, clientId: client.client_id, redirectUri, answer });
+}
 
+/**
+ * The second half of a browser's sign-in, on the page Kolab sent back (takeResumed): the same
+ * exchange as a phone's, at the Kolab the sign-in was begun at.
+ */
+export async function resumeSignIn(back: Resumed): Promise<Login> {
+  return finish(await discover(back.url), back);
+}
+
+/** Kolab's answer exchanged for the sign-in: the code with its PKCE verifier, then who and which team. */
+async function finish(kolab: KolabOAuth, got: { url: string; clientId: string; redirectUri: string; answer: Answer }): Promise<Login> {
   const tokens = await exchangeCodeAsync({
-    clientId: client.client_id, code: result.params.code!, redirectUri,
-    extraParams: { code_verifier: request.codeVerifier!, resource: opts.url },
+    clientId: got.clientId, code: got.answer.code, redirectUri: got.redirectUri,
+    extraParams: { code_verifier: got.answer.verifier, resource: got.url },
   }, kolab.discovery).catch((e: Error & { code?: string }) => {
     throw e.code === 'invalid_client' ? new InvalidClient(e.message) : e;
   });
   if (!tokens.refreshToken) throw new Error('Kolab issued no refresh token');
 
   // Which team the person picked or made on Kolab's page, and who they are there.
-  const mcp = await teamClient(opts.url, { token: async () => tokens.accessToken, renew: async () => tokens.accessToken });
+  const mcp = await teamClient(got.url, { token: async () => tokens.accessToken, renew: async () => tokens.accessToken });
   try {
     const me = (await mcp.callTool({ name: 'konjir_whoami', arguments: {} })).structuredContent as { actor: string; kolab: string; role: string };
     return {
-      team: me.kolab, actor: me.actor, role: me.role, url: opts.url, clientId: client.client_id,
+      team: me.kolab, actor: me.actor, role: me.role, url: got.url, clientId: got.clientId,
       accessToken: tokens.accessToken, refreshToken: tokens.refreshToken,
       expiresAt: Date.now() + (tokens.expiresIn ?? 900) * 1000,
     };

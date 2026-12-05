@@ -3,9 +3,10 @@
  * change on one screen shows at once on another: whether Home has an Unreads section, and the
  * theme.
  */
+import { THIS_DEVICE } from '@/device';
 import { THEME_STORAGE_KEY } from '@konjir/brand';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import Storage from 'expo-sqlite/kv-store';
+import Storage from '@/kv';
 import { Appearance } from 'react-native';
 
 export const SHOW_UNREADS_KEY = 'konnect.home.showUnreads';
@@ -25,7 +26,7 @@ export function useShowUnreads(): [boolean, (on: boolean) => void] {
 /** The theme: the phone's appearance (Predawn when it is dark, Daybreak when it is light), or one of the two always. */
 export type ThemeChoice = 'device' | 'dark' | 'light';
 export const THEME_CHOICES: { choice: ThemeChoice; label: string }[] = [
-  { choice: 'device', label: 'Match this phone' },
+  { choice: 'device', label: `Match ${THIS_DEVICE}` },
   { choice: 'dark', label: 'Predawn' },
   { choice: 'light', label: 'Daybreak' },
 ];

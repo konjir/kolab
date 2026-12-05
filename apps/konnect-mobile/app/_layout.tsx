@@ -4,10 +4,12 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useRef } from 'react';
-import { Alert } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
 import { restoreTheme } from '@/device-prefs';
+import { Dialogs, tell } from '@/dialogs';
 import { remember } from '@/auth/pending-link';
+import { setBadge } from '@/badge';
 import { KolabCache } from '@/kolab/live';
 import { teamShown } from '@/notification-open';
 import { BackButton, CancelButton } from '@/HeaderButtons';
@@ -43,6 +45,8 @@ function Gate() {
   useEffect(() => { void SystemUI.setBackgroundColorAsync(colors.surface); }, [colors.surface]);
   useEffect(() => { if (auth.ready) void SplashScreen.hideAsync().catch(() => undefined); }, [auth.ready]);
   useEffect(() => { if (auth.ready && !signedIn) remember(url); }, [auth.ready, signedIn, url]);
+  // Signed out, nothing is unread: the icon's badge, or a browser tab's title, says so.
+  useEffect(() => { if (auth.ready && !signedIn) void setBadge(0); }, [auth.ready, signedIn]);
   // A new team (switched to, from the switcher or a notification, or moved to by Kolab): back to its
   // Home, every screen of the team before closed, with what was being written in them. Then the
   // conversation a notification's tap was opening in that team, if one waits (notification-open.ts).
@@ -63,7 +67,7 @@ function Gate() {
   const { moved, clearMoved } = auth;
   useEffect(() => {
     if (!moved) return;
-    Alert.alert(`You're no longer in ${moved.from}`, moved.to ? `konnect moved you to ${moved.to}.` : undefined);
+    tell(`You're no longer in ${moved.from}`, moved.to ? `konnect moved you to ${moved.to}.` : undefined);
     clearMoved();
   }, [moved, clearMoved]);
   if (!auth.ready) return null;
@@ -72,32 +76,48 @@ function Gate() {
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
       {/* Pushed screens that show a header have a back chevron of the app's own, which VoiceOver
           calls "Back": iOS's names itself after the screen it goes back to, which here is a route,
-          "(tabs)". Swiping back from the edge works as ever. */}
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface }, headerBackVisible: false, headerLeft: ({ canGoBack }) => (canGoBack ? <BackButton /> : undefined), headerShadowVisible: false,
-        headerStyle: { backgroundColor: colors.surface }, headerTintColor: colors.ink, headerTitleStyle: { fontFamily: FAMILIES.sans, fontWeight: '600' } }}>
-        {/* First, so it is where the gate lands while signed out. */}
-        <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="sign-in" />
-          <Stack.Screen name="server" options={{ headerShown: true, title: '' }} />
-        </Stack.Protected>
-        <Stack.Protected guard={signedIn}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="c/[kind]/[name]" />
-          <Stack.Screen name="browse" />
-          <Stack.Screen name="new" options={{ presentation: 'modal', headerLeft: () => <CancelButton /> }} />
-          <Stack.Screen name="profile/[actor]" />
-          <Stack.Screen name="agent/[actor]" />
-          <Stack.Screen name="team" />
-          <Stack.Screen name="notifications" />
-          <Stack.Screen name="about" />
-          <Stack.Screen name="delete-account" />
-          <Stack.Screen name="forward" options={{ presentation: 'modal', headerLeft: () => <CancelButton /> }} />
-          <Stack.Screen name="details/[name]" />
-          <Stack.Screen name="dev" />
-        </Stack.Protected>
-      </Stack>
+          "(tabs)". Swiping back from the edge works as ever. A browser opened on such a screen
+          has none before it: there the chevron goes Home. */}
+      {/* In a browser wider than a phone, the phone's layout in a column in the middle
+          (docs/plans/konnect-web.md); a phone's screen is the column. */}
+      <View style={[styles.page, { backgroundColor: colors.surface }]}>
+        <View style={styles.column}>
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface }, headerBackVisible: false, headerLeft: ({ canGoBack }) => (canGoBack || Platform.OS === 'web' ? <BackButton /> : undefined), headerShadowVisible: false,
+            headerStyle: { backgroundColor: colors.surface }, headerTintColor: colors.ink, headerTitleStyle: { fontFamily: FAMILIES.sans, fontWeight: '600' } }}>
+            {/* First, so it is where the gate lands while signed out. */}
+            <Stack.Protected guard={!signedIn}>
+              <Stack.Screen name="sign-in" />
+              <Stack.Screen name="server" options={{ headerShown: true, title: '' }} />
+              {/* Where Kolab sends a browser back with a sign-in's answer; once signed in, the guard moves on. */}
+              <Stack.Screen name="oauth" />
+            </Stack.Protected>
+            <Stack.Protected guard={signedIn}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="c/[kind]/[name]" />
+              <Stack.Screen name="browse" />
+              <Stack.Screen name="new" options={{ presentation: 'modal', headerLeft: () => <CancelButton /> }} />
+              <Stack.Screen name="profile/[actor]" />
+              <Stack.Screen name="agent/[actor]" />
+              <Stack.Screen name="team" />
+              <Stack.Screen name="notifications" />
+              <Stack.Screen name="about" />
+              <Stack.Screen name="delete-account" />
+              <Stack.Screen name="forward" options={{ presentation: 'modal', headerLeft: () => <CancelButton /> }} />
+              <Stack.Screen name="details/[name]" />
+              <Stack.Screen name="dev" />
+            </Stack.Protected>
+          </Stack>
+        </View>
+      </View>
       {signedIn && <PushManager />}
       <Horizon />
+      <Dialogs />
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  // A browser has no home indicator's space under the screen: room for the horizon (11 points) instead.
+  page: { flex: 1, alignItems: 'center', paddingBottom: Platform.OS === 'web' ? 11 : 0 },
+  column: { flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 760 : undefined },
+});

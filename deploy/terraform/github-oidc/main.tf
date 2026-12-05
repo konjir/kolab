@@ -633,8 +633,10 @@ resource "aws_iam_policy" "write" {
       },
       # In the konjir.com zone only, each name only with the types production gives it. Never MX, NS
       # or CAA (the CAA record above is Lee's), and no _acme-challenge or other proof of control:
-      # - A and AAAA: kolab.konjir.com, and the marketing site's apex and www aliases;
-      # - CNAME: ACM's validation records, _<32 hex>.konjir.com and _<32 hex>.www.konjir.com;
+      # - A and AAAA: kolab.konjir.com, the marketing site's apex and www aliases, and
+      #   konnect.konjir.com, konnect's web interface (docs/plans/konnect-web.md);
+      # - CNAME: ACM's validation records, _<32 hex>.konjir.com, _<32 hex>.www.konjir.com and
+      #   _<32 hex>.konnect.konjir.com;
       # - TXT: _dmarc, and the apex, which holds the site module's SPF record (v=spf1 -all). Moving
       #   SPF out of the site module would free the apex of TXT; until then CI can rewrite it.
       {
@@ -644,7 +646,7 @@ resource "aws_iam_policy" "write" {
         Resource = "arn:${local.p}:route53:::hostedzone/${local.zone_id}"
         Condition = {
           "ForAllValues:StringEquals" = {
-            "route53:ChangeResourceRecordSetsNormalizedRecordNames" = [local.domain, local.zone, "www.${local.zone}"]
+            "route53:ChangeResourceRecordSetsNormalizedRecordNames" = [local.domain, local.zone, "www.${local.zone}", "konnect.${local.zone}"]
             "route53:ChangeResourceRecordSetsRecordTypes"           = ["A", "AAAA"]
           }
         }
@@ -655,7 +657,7 @@ resource "aws_iam_policy" "write" {
         Action   = ["route53:ChangeResourceRecordSets"]
         Resource = "arn:${local.p}:route53:::hostedzone/${local.zone_id}"
         Condition = {
-          "ForAllValues:StringLike"   = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["_${local.acm_label}.${local.zone}", "_${local.acm_label}.www.${local.zone}"] }
+          "ForAllValues:StringLike"   = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["_${local.acm_label}.${local.zone}", "_${local.acm_label}.www.${local.zone}", "_${local.acm_label}.konnect.${local.zone}"] }
           "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsRecordTypes" = ["CNAME"] }
         }
       },
@@ -707,6 +709,9 @@ resource "aws_iam_policy" "write" {
 }
 
 # ---- The marketing site (D81): CloudFront and its certificate, by tag
+#
+# konnect's web interface (deploy/terraform/modules/konnect-web) is covered by the same rules: its
+# bucket and function are named "konjir-test-site-konnect-…", within the site's names.
 
 # Distributions, functions and certificates are created only tagged Stack=konjir-test, and changed
 # or deleted only while they are. Functions are also limited to production's names. Origin access
@@ -751,7 +756,8 @@ resource "aws_iam_policy" "site" {
         ]
         Resource = "*"
       },
-      # konjir.com and www.konjir.com only.
+      # konjir.com and www.konjir.com (the marketing site's), and konnect.konjir.com (konnect's web
+      # interface's), only.
       {
         Sid      = "RequestTaggedCertificate"
         Effect   = "Allow"
@@ -759,7 +765,7 @@ resource "aws_iam_policy" "site" {
         Resource = "*"
         Condition = {
           StringEquals                = { "aws:RequestTag/Stack" = local.name }
-          "ForAllValues:StringEquals" = { "acm:DomainNames" = [local.zone, "www.${local.zone}"] }
+          "ForAllValues:StringEquals" = { "acm:DomainNames" = [local.zone, "www.${local.zone}", "konnect.${local.zone}"] }
         }
       },
       {

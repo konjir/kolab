@@ -242,8 +242,8 @@ jobs:
           terraform validate
           terraform test
 
-      # The shell scripts deploy.yml runs (pack.sh, plan.sh, smoke.sh), konjir-ops.sh and simulate.sh.
+      # The shell scripts deploy.yml runs (pack.sh, plan.sh, smoke.sh, smoke-konnect-web.sh), konjir-ops.sh and simulate.sh.
       - name: Check the deploy scripts
         working-directory: deploy
         # One at a time: bash -n a b c parses only a, and takes the rest as its arguments.
-        run: for f in plan.sh smoke.sh konjir-ops.sh release/pack.sh terraform/github-oidc/tests/simulate.sh; do bash -n "$f"; done
+        run: for f in plan.sh smoke.sh smoke-konnect-web.sh konjir-ops.sh release/pack.sh terraform/github-oidc/tests/simulate.sh; do bash -n "$f"; done

@@ -1,11 +1,12 @@
 import type { Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { NestFactory } from '@nestjs/core';
-import { Kolab } from '@konjir/engine';
+import { Kolab, appWebOrigins } from '@konjir/engine';
 import { log, type Logger } from '@konjir/log';
 import { JsonNestLogger, serverErrors } from './json-logger.js';
 import { MAX_REQUEST_BYTES, MAX_SMALL_REQUEST_BYTES, REFRESH_HEADER } from '@konjir/types';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
+import { appCors } from './app-cors.js';
 import { KonjirAuth } from './auth.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { KolabServerModule } from './kolab-server.module.js';
@@ -28,7 +29,8 @@ export type { PushOptions } from './tokens.js';
 export interface KonjirServer { url: string; kolab: Kolab; close(): Promise<void> }
 
 /**
- * KONJIR_APP_DEV_SCHEMES: `on` lets konnect's development builds' schemes sign in (local-kolab),
+ * KONJIR_APP_DEV_SCHEMES: `on` lets konnect's development builds sign in, by their schemes on a
+ * phone and from Expo's web server on this machine (local-kolab),
  * `off` refuses them; unset leaves the Kolab as it was opened (off, unless a test opened it on).
  * Anything else is refused, so a typo never turns them on in production.
  */
@@ -84,8 +86,9 @@ export async function startServer(opts: {
   push?: PushOptions;
   /**
    * Whether konnect's development builds' private-use schemes (APP_DEV_REDIRECT_URIS) are redirect
-   * URIs here, beside the app's https link: by default KONJIR_APP_DEV_SCHEMES=on, for local-kolab;
-   * never in production. A Kolab given with them on keeps them unless this says false.
+   * URIs here, beside the app's https link, and its development build in a browser on this machine
+   * (APP_WEB_DEV_ORIGIN) may sign in and call /mcp: by default KONJIR_APP_DEV_SCHEMES=on, for
+   * local-kolab; never in production. A Kolab given with them on keeps them unless this says false.
    */
   appDevSchemes?: boolean;
 }): Promise<KonjirServer> {
@@ -132,6 +135,8 @@ export async function startServer(opts: {
     if (stream || req.headers[REFRESH_HEADER] === 'push') kolab.quietly(async () => next()).catch(next);
     else next();
   });
+  // konnect's app in a browser calls /mcp from its own origin (appCors): the one origin but Kolab's own that may.
+  app.use('/mcp', appCors(appWebOrigins(kolab.appRedirects.devSchemes), !opts.publicHost));
   const auth = app.get(KonjirAuth);
   app.use('/mcp', (req: Request, res: Response, next: NextFunction) => {
     signedIn(auth, req).then((ok) => {

@@ -8,7 +8,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
 import { router, type Href } from 'expo-router';
-import Storage from 'expo-sqlite/kv-store';
+import Storage from '@/kv';
 import { useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import { useAuth, type Auth } from './auth/AuthProvider';

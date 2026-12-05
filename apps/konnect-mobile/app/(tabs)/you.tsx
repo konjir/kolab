@@ -1,3 +1,4 @@
+import { THIS_DEVICE } from '@/device';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -30,7 +31,7 @@ export default function You() {
     setBusy(true); setProblem(undefined);
     try {
       const { revoked } = await auth.signOut();
-      if (!revoked) setProblem('Signed out on this phone, but Kolab couldn\'t be reached to end the sign-in; it lapses after 30 days unused.');
+      if (!revoked) setProblem(`Signed out on ${THIS_DEVICE}, but Kolab couldn't be reached to end the sign-in; it lapses after 30 days unused.`);
     } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
   };
 

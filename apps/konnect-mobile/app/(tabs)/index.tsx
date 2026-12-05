@@ -13,7 +13,7 @@ import { displayName, displayOf } from '@/kolab/names';
 import { badgeOf } from '@/kolab/teams';
 import { unreadOf } from '@/kolab/unread';
 import { lastLine, needsYouCount, needsYouWords, stateWords } from '@/kolab/your-agents';
-import { setBadge } from '@/push';
+import { setBadge } from '@/badge';
 import { conversationHref, memberHref } from '@/routes';
 import { TeamMenu, useMyTeams } from '@/TeamSwitcher';
 import { FAMILIES, RADII, useAppTheme } from '@/theme';

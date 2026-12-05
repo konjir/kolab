@@ -108,6 +108,3 @@ export async function setPrefs(client: Client, prefs: NotifyPrefs, agentsChanged
   const r = await call<NotificationPrefs>(client, 'konjir_set_notification_prefs', prefsArgs(prefs, agentsChanged));
   return { level: r.level, muted: r.muted_channels, hidePreview: r.hide_preview, agents: r.agents ?? {} };
 }
-
-/** The app's badge: everything unread in the team shown. */
-export const setBadge = (n: number) => Notifications.setBadgeCountAsync(Math.max(0, n)).catch(() => false);

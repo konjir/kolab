@@ -39,6 +39,16 @@ export interface TokensOptions {
   /** Kolab's token and revocation endpoints (its discovery document), looked up when first needed. */
   endpoints: () => Promise<Endpoints>;
   fetch: Fetch;
+  /**
+   * A turn shared with every other copy of the app that uses this sign-in (a browser's tabs:
+   * tabLock), held for each refresh, switch, sign-in and sign-out. Each reads the kept sign-in
+   * once it has the turn, so it works with what the copy before it saved. None on a phone.
+   */
+  /**
+   * With `waitMs`, the turn is waited for that long at most, then taken regardless: signing out or
+   * in mustn't hang on another tab that holds it while Kolab can't be reached.
+   */
+  lock?: <T>(f: () => Promise<T>, waitMs?: number) => Promise<T>;
   now?: () => number;
   /** How long before its end an access token is renewed. */
   earlyMs?: number;
@@ -71,6 +81,9 @@ type RefreshAnswer = { access_token?: string; refresh_token?: string; expires_in
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
 const FORM = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' };
+
+/** How long signing out, or a new sign-in, waits for another tab's turn before going ahead without it. */
+const UNWAITED_MS = 3_000;
 
 export class Tokens {
   /** The refresh or switch under way; the next one starts after it. */
@@ -115,8 +128,9 @@ export class Tokens {
     });
   }
 
-  private exclusive<T>(f: () => Promise<T>): Promise<T> {
-    const next = this.turn.then(f, f);
+  private exclusive<T>(f: () => Promise<T>, waitMs?: number): Promise<T> {
+    const held = this.o.lock ? () => this.o.lock!(f, waitMs) : f;
+    const next = this.turn.then(held, held);
     this.turn = next.catch(() => undefined);
     return next;
   }
@@ -162,7 +176,7 @@ export class Tokens {
     if (!this.fresh(login)) {
       const kept = login;
       // Kolab can't be reached: the token in hand still serves while it lasts.
-      login = await this.refresh().catch((e: unknown) => { if (e instanceof Unreachable && kept.expiresAt > this.now()) return kept; throw e; });
+      login = await this.refresh(kept.accessToken).catch((e: unknown) => { if (e instanceof Unreachable && kept.expiresAt > this.now()) return kept; throw e; });
     }
     if (team !== undefined && login.team !== team) throw new TeamChanged(`the sign-in moved from ${team} to ${login.team}`);
     return login.accessToken;
@@ -173,7 +187,7 @@ export class Tokens {
     await this.waitTurn();
     let login = await this.o.store.get();
     if (!login) throw new SignedOut('not signed in');
-    if (login.accessToken === stale || !this.fresh(login)) login = await this.refresh();
+    if (login.accessToken === stale || !this.fresh(login)) login = await this.refresh(login.accessToken);
     if (team !== undefined && login.team !== team) throw new TeamChanged(`the sign-in moved from ${team} to ${login.team}`);
     return login.accessToken;
   }
@@ -188,15 +202,17 @@ export class Tokens {
       const before = await this.o.store.get();
       await this.o.store.put(next);
       if (before && before.refreshToken !== next.refreshToken) void this.revoke(before);
-    });
+    }, UNWAITED_MS);
   }
 
   /**
    * Refreshes the sign-in, or joins the refresh already under way. Once a try has failed, the
-   * caller gets Unreachable and the refresh goes on in the background.
+   * caller gets Unreachable and the refresh goes on in the background. `stale` is the access token
+   * the caller found no good: if another tab of the app has refreshed by the time the turn comes,
+   * its token is used, not replaced (a refresh ends the access token before it).
    */
-  refresh(): Promise<Login> {
-    this.refreshing ??= this.exclusive(() => this.exchange()).finally(() => { this.refreshing = undefined; });
+  refresh(stale?: string): Promise<Login> {
+    this.refreshing ??= this.exclusive(() => this.exchange(stale)).finally(() => { this.refreshing = undefined; });
     return this.orUnreachable(this.refreshing);
   }
 
@@ -239,9 +255,10 @@ export class Tokens {
   }
 
   /** One refresh at Kolab's token endpoint; the caller holds the turn. */
-  private async exchange(): Promise<Login> {
+  private async exchange(stale?: string): Promise<Login> {
     const login = await this.o.store.get();
     if (!login) throw new SignedOut('not signed in');
+    if (stale !== undefined && login.accessToken !== stale && this.fresh(login)) return login;
     const { tokenEndpoint } = await this.o.endpoints();
     const send = () => this.o.fetch(tokenEndpoint, {
       method: 'POST', headers: FORM,
@@ -268,6 +285,14 @@ export class Tokens {
       ...login, accessToken: body.access_token, refreshToken: body.refresh_token ?? login.refreshToken, expiresAt: this.now() + body.expires_in * 1000,
       ...(scoped ? { team: scoped.team, role: scoped.role ?? login.role } : {}),
     };
+    // The sign-in kept is still the one refreshed, unless a sign-out or a new sign-in didn't wait
+    // for this turn (UNWAITED_MS): what they left stands, and a sign-in signed out isn't put back.
+    const kept = await this.o.store.get();
+    if (!kept) {
+      void this.revoke(next);
+      throw new SignedOut('signed out while the sign-in was being renewed');
+    }
+    if (kept.refreshToken !== login.refreshToken) return kept;
     await this.o.store.put(next);
     if (scoped && scoped.team !== login.team && !this.switching) this.o.onTeamMoved?.(login.team, scoped.team);
     return next;
@@ -324,7 +349,7 @@ export class Tokens {
       const revoked = await this.revoke(login);
       await this.o.store.remove();
       return { revoked };
-    });
+    }, UNWAITED_MS);
   }
 
   /** Revokes a refresh token at Kolab, ending its grant; whether Kolab heard. */

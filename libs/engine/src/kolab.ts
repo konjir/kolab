@@ -343,8 +343,39 @@ export const APP_REDIRECT_URI = 'https://www.konjir.com/konnect/app/oauth';
  */
 export const APP_PREVIEW_REDIRECT_URI = 'https://www.konjir.com/konnect/app/preview/oauth';
 
-/** The app's https redirect URIs, production's and preview's, each the app's on every Kolab (appRedirect). */
-export const APP_HTTPS_REDIRECT_URIS: readonly string[] = [APP_REDIRECT_URI, APP_PREVIEW_REDIRECT_URI];
+/**
+ * Where konnect's app runs in a browser (docs/plans/konnect-web.md): the same app, served as static
+ * files from an origin of its own, which calls this Kolab's /mcp from the page. The one browser
+ * origin but Kolab's own that /mcp answers (appWebOrigins).
+ */
+export const APP_WEB_ORIGIN = 'https://konnect.konjir.com';
+
+/**
+ * The redirect URI of konnect's app in a browser: a page of APP_WEB_ORIGIN, which only that
+ * origin's own script reads. Matched as a string, exactly, as the phone's are.
+ */
+export const APP_WEB_REDIRECT_URI = `${APP_WEB_ORIGIN}/oauth`;
+
+/** The app's https redirect URIs, production's and preview's on a phone and the browser's, each the app's on every Kolab (appRedirect). */
+export const APP_HTTPS_REDIRECT_URIS: readonly string[] = [APP_REDIRECT_URI, APP_PREVIEW_REDIRECT_URI, APP_WEB_REDIRECT_URI];
+
+/**
+ * Where a development build of konnect's app runs in a browser, on this machine: Expo's web
+ * server's own port. Allowed only where the development schemes are (KONJIR_APP_DEV_SCHEMES=on:
+ * local-kolab and tests, never production), since any program on the machine may listen there.
+ */
+export const APP_WEB_DEV_ORIGIN = 'http://localhost:8081';
+
+/** The redirect URI of that development build. Matched as a string, exactly. */
+export const APP_WEB_DEV_REDIRECT_URI = `${APP_WEB_DEV_ORIGIN}/oauth`;
+
+/**
+ * The browser origins of konnect's own app, which /mcp answers across origins, without
+ * credentials: APP_WEB_ORIGIN, and with `devSchemes` APP_WEB_DEV_ORIGIN. Matched as strings.
+ */
+export function appWebOrigins(devSchemes: boolean): string[] {
+  return devSchemes ? [APP_WEB_ORIGIN, APP_WEB_DEV_ORIGIN] : [APP_WEB_ORIGIN];
+}
 
 /**
  * The private-use URI schemes of konnect's development and preview builds (RFC 8252 §7.1), allowed
@@ -365,11 +396,12 @@ export const APP_DEV_REDIRECT_URIS: readonly string[] = APP_DEV_SCHEMES.map((s) 
 
 /**
  * Whether a redirect URI is konnect's own app's, on the person's own phone or computer: exactly
- * one of APP_HTTPS_REDIRECT_URIS (production's and preview's), or, with `devSchemes` (the Kolab's
- * appRedirects.devSchemes), exactly one of APP_DEV_REDIRECT_URIS.
+ * one of APP_HTTPS_REDIRECT_URIS (production's and preview's on a phone, and the browser's), or,
+ * with `devSchemes` (the Kolab's appRedirects.devSchemes), exactly one of APP_DEV_REDIRECT_URIS or
+ * APP_WEB_DEV_REDIRECT_URI.
  */
 export function appRedirect(uri: string, devSchemes: boolean): boolean {
-  return typeof uri === 'string' && (APP_HTTPS_REDIRECT_URIS.includes(uri) || (devSchemes && APP_DEV_REDIRECT_URIS.includes(uri)));
+  return typeof uri === 'string' && (APP_HTTPS_REDIRECT_URIS.includes(uri) || (devSchemes && (APP_DEV_REDIRECT_URIS.includes(uri) || uri === APP_WEB_DEV_REDIRECT_URI)));
 }
 
 /** Whether every one of a client's redirect URIs is konnect's own app's (appRedirect): the app's own client. */
@@ -1023,8 +1055,9 @@ export class Kolab {
   readonly push: { send: PushSend | null; preview: boolean; listening: (() => string[]) | null; agentRunning: ((kolab: string, agent: string) => boolean) | null } = { send: null, preview: true, listening: null, agentRunning: null };
   /**
    * Which redirect URIs are konnect's own app's (appRedirect): always APP_HTTPS_REDIRECT_URIS, and, with
-   * `devSchemes`, its development builds' private-use schemes, for local-kolab and tests
-   * (KONJIR_APP_DEV_SCHEMES=on, startServer). Off unless set.
+   * `devSchemes`, its development builds' private-use schemes and their browser redirect on this
+   * machine (APP_WEB_DEV_REDIRECT_URI), for local-kolab and tests (KONJIR_APP_DEV_SCHEMES=on,
+   * startServer). Off unless set.
    */
   readonly appRedirects = { devSchemes: false };
   /** Whether a redirect URI is konnect's own app's on this Kolab (appRedirect). */

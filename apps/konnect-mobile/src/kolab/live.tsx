@@ -3,19 +3,21 @@
  *
  * - TanStack Query holds what Kolab said, per team: query keys start with the team's name.
  * - The cache is kept on the phone (expo-sqlite's kv-store), so the last of everything shows at once
- *   and offline; what comes from Kolab replaces it.
+ *   and offline; what comes from Kolab replaces it. In a browser it is in memory alone (cache-store.web.ts).
  * - While the app is in the foreground, each signed-in team has one `subscriptions/listen` stream on
  *   the person's answers resource. Each `notifications/resources/updated` invalidates that team's
  *   queries, which re-read. A stream ends when its access token does (15 minutes) or Kolab restarts:
  *   it is opened again, after a refresh if need be, with backoff. In the background the streams
  *   close; coming back opens them and re-reads everything (push covers the time between, phase 4).
+ *   A browser's tab has no push, so its stream stays open while the tab is hidden too, and its
+ *   title goes on counting what is unread.
  */
 import { QueryClient, useQueryClient } from '@tanstack/react-query';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
-import Storage from 'expo-sqlite/kv-store';
+import Storage from './cache-store';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useAuth, type Auth } from '@/auth/AuthProvider';
 import { SignedOut, TeamChanged } from '@/auth/tokens';
 import { serverName } from '@/server';
@@ -108,11 +110,13 @@ export function listen(auth: Auth, team: string, onUpdate: () => void): () => vo
   let close: (() => Promise<void>) | undefined;
   let delay = 1_000;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // A phone listens while the app is in front; a browser's tab, hidden or not.
+  const active = () => Platform.OS === 'web' || AppState.currentState === 'active';
 
   const open = async () => {
-    if (stopped || AppState.currentState !== 'active' || close) return;
+    if (stopped || !active() || close) return;
     try {
-      const gone = () => stopped || AppState.currentState !== 'active';
+      const gone = () => stopped || !active();
       const client = await auth.client(team);
       if (gone()) return;
       const me = await kolab(client).whoami();
@@ -132,13 +136,13 @@ export function listen(auth: Auth, team: string, onUpdate: () => void): () => vo
     }
   };
   const schedule = () => {
-    if (stopped || AppState.currentState !== 'active') return;
+    if (stopped || !active()) return;
     clearTimeout(timer);
     timer = setTimeout(() => void open(), delay);
     delay = Math.min(delay * 2, 60_000);
   };
   const appState = AppState.addEventListener('change', (s) => {
-    if (s === 'active') { delay = 1_000; void open(); } else { void close?.(); close = undefined; clearTimeout(timer); }
+    if (s === 'active') { delay = 1_000; void open(); } else if (!active()) { void close?.(); close = undefined; clearTimeout(timer); }
   });
   void open();
   return () => { stopped = true; clearTimeout(timer); appState.remove(); void close?.(); };

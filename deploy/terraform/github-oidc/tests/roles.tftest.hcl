@@ -126,11 +126,11 @@ run "role" {
   # DNS: the konjir.com zone, each name only with its types, and no other names.
   assert {
     condition = alltrue([for s in jsondecode(aws_iam_policy.write.policy).Statement : s.Resource == "arn:aws:route53:::hostedzone/Z0507288XMQWHJUJUA0O" if contains(flatten([s.Action]), "route53:ChangeResourceRecordSets")]) && [for s in jsondecode(aws_iam_policy.write.policy).Statement : s.Condition if contains(flatten([s.Action]), "route53:ChangeResourceRecordSets")] == [
-      { "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["kolab.konjir.com", "konjir.com", "www.konjir.com"], "route53:ChangeResourceRecordSetsRecordTypes" = ["A", "AAAA"] } },
-      { "ForAllValues:StringLike" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["_????????????????????????????????.konjir.com", "_????????????????????????????????.www.konjir.com"] }, "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsRecordTypes" = ["CNAME"] } },
+      { "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["kolab.konjir.com", "konjir.com", "www.konjir.com", "konnect.konjir.com"], "route53:ChangeResourceRecordSetsRecordTypes" = ["A", "AAAA"] } },
+      { "ForAllValues:StringLike" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["_????????????????????????????????.konjir.com", "_????????????????????????????????.www.konjir.com", "_????????????????????????????????.konnect.konjir.com"] }, "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsRecordTypes" = ["CNAME"] } },
       { "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["konjir.com", "_dmarc.konjir.com"], "route53:ChangeResourceRecordSetsRecordTypes" = ["TXT"] } },
     ]
-    error_message = "DNS changes: A/AAAA for kolab, the apex and www; CNAME for ACM's validation names; TXT for the apex and _dmarc; in the konjir.com zone only"
+    error_message = "DNS changes: A/AAAA for kolab, the apex, www and konnect; CNAME for ACM's validation names; TXT for the apex and _dmarc; in the konjir.com zone only"
   }
   # Only Amazon and Let's Encrypt may issue for konjir.com, and no one a wildcard.
   assert {

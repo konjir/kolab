@@ -3,7 +3,7 @@
 // row-level security refusing an expired or rotated token on its own.
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test } from '@jest/globals';
-import { APP_DEV_REDIRECT_URIS, ActorError, ArchivedSignInError, APP_HTTPS_REDIRECT_URIS, APP_PREVIEW_REDIRECT_URI, APP_REDIRECT_URI, Kolab, OAuthGrantError, appRedirect, onPersonsDevice, redirectUriMatches, sessionKey, signUpNames, validRedirectUri } from '../src/index.js';
+import { APP_DEV_REDIRECT_URIS, APP_WEB_DEV_ORIGIN, APP_WEB_DEV_REDIRECT_URI, APP_WEB_ORIGIN, APP_WEB_REDIRECT_URI, appWebOrigins, ActorError, ArchivedSignInError, APP_HTTPS_REDIRECT_URIS, APP_PREVIEW_REDIRECT_URI, APP_REDIRECT_URI, Kolab, OAuthGrantError, appRedirect, onPersonsDevice, redirectUriMatches, sessionKey, signUpNames, validRedirectUri } from '../src/index.js';
 import { els, openKolab, people, persistentStore, rejection } from '../src/testing.js';
 
 const onPostgres = !!process.env.KONJIR_TEST_DATABASE_URL;
@@ -113,7 +113,18 @@ test('redirect URIs: https, or http only on loopback (any port there); never ano
 test('konnect\'s own app\'s redirect URIs: its https link always, its development builds\' <scheme>:/oauth only where allowed, and the production scheme never; matched as strings, no look-alike, other form, case, query, fragment or host', async () => {
   const dev = ['com.konjir.konnect.dev:/oauth', 'com.konjir.konnect.preview:/oauth'];
   expect([APP_REDIRECT_URI, APP_PREVIEW_REDIRECT_URI, APP_DEV_REDIRECT_URIS]).toStrictEqual(['https://www.konjir.com/konnect/app/oauth', 'https://www.konjir.com/konnect/app/preview/oauth', dev]);
-  expect(APP_HTTPS_REDIRECT_URIS).toStrictEqual([APP_REDIRECT_URI, APP_PREVIEW_REDIRECT_URI]);
+  expect(APP_HTTPS_REDIRECT_URIS).toStrictEqual([APP_REDIRECT_URI, APP_PREVIEW_REDIRECT_URI, APP_WEB_REDIRECT_URI]);
+  // The app in a browser: its own origin's /oauth, and on a Kolab that allows development builds, Expo's web server's on this machine.
+  expect([APP_WEB_ORIGIN, APP_WEB_REDIRECT_URI, APP_WEB_DEV_ORIGIN, APP_WEB_DEV_REDIRECT_URI]).toStrictEqual(['https://konnect.konjir.com', 'https://konnect.konjir.com/oauth', 'http://localhost:8081', 'http://localhost:8081/oauth']);
+  expect([appWebOrigins(false), appWebOrigins(true)]).toStrictEqual([['https://konnect.konjir.com'], ['https://konnect.konjir.com', 'http://localhost:8081']]);
+  expect([appRedirect(APP_WEB_DEV_REDIRECT_URI, true), appRedirect(APP_WEB_DEV_REDIRECT_URI, false), onPersonsDevice([APP_WEB_DEV_REDIRECT_URI], false)]).toStrictEqual([true, false, false]);
+  expect([onPersonsDevice([APP_WEB_REDIRECT_URI], false), onPersonsDevice([APP_WEB_REDIRECT_URI, 'https://app.example/cb'], false), onPersonsDevice([APP_WEB_DEV_REDIRECT_URI], true)]).toStrictEqual([true, false, true]);
+  // Look-alikes of the browser's are https or loopback redirects like any other, never the app's.
+  for (const other of ['https://konnect.konjir.com/oauth/', 'https://konnect.konjir.com/oauth?x=1', 'https://konnect.konjir.com/', 'https://konnect.konjir.com/OAUTH', 'https://KONNECT.konjir.com/oauth',
+    'https://konnect.konjir.com:443/oauth', 'http://konnect.konjir.com/oauth', 'https://konnect.konjir.com.evil.example/oauth', 'https://xkonnect.konjir.com/oauth', 'https://konjir.com/oauth', 'https://www.konjir.com/oauth',
+    'http://localhost:8082/oauth', 'http://127.0.0.1:8081/oauth', 'http://localhost:8081/oauth/', 'http://localhost:8081/', 'https://localhost:8081/oauth', 'http://localhost/oauth']) {
+    expect([other, appRedirect(other, true)]).toStrictEqual([other, false]);
+  }
   // The https links, production's and preview's, each on its own path: the app's on every Kolab, and a valid https redirect anywhere.
   for (const devSchemes of [false, true]) {
     for (const link of APP_HTTPS_REDIRECT_URIS) {

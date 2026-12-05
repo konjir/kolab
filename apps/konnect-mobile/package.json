@@ -17,7 +17,10 @@
     "doctor": "node scripts/doctor.mjs",
     "deps-check": "expo install --check",
     "fingerprint": "node scripts/fingerprint.mjs",
-    "bundle-scan": "expo export --platform ios --platform android --output-dir dist/bundle --clear && node scripts/bundle-scan.mjs dist/bundle",
+    "bundle-scan": "expo export --platform ios --platform android --output-dir dist/bundle --clear && node scripts/bundle-scan.mjs dist/bundle && node scripts/web-build.mjs && node scripts/bundle-scan.mjs dist/web",
+    "web-build": "node scripts/web-build.mjs",
+    "web-serve": "node scripts/web-serve.mjs",
+    "e2e-web": "APP_VARIANT=development KONNECT_URL=http://127.0.0.1:7432/mcp node scripts/web-build.mjs && playwright test",
     "e2e": "node scripts/e2e.mjs",
     "build-dev": "node scripts/eas.mjs build --profile development",
     "build-preview": "node scripts/eas.mjs build --profile preview",
@@ -87,12 +90,14 @@
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
     "react-native-svg": "15.16.0",
+    "react-native-web": "^0.21.4",
     "react-native-worklets": "0.13.0"
   },
   "devDependencies": {
     "@konjir/engine": "*",
     "@konjir/login": "*",
     "@konjir/server": "*",
+    "@playwright/test": "^1.64.1",
     "@testing-library/react-native": "^14.1.0",
     "@types/react": "~19.3.0",
     "eas-cli": "27.11.0",
@@ -154,8 +159,21 @@
       },
       "bundle-scan": {
         "outputs": [
-          "{projectRoot}/dist/bundle"
+          "{projectRoot}/dist/bundle",
+          "{projectRoot}/dist/web"
         ],
+        "cache": false
+      },
+      "web-build": {
+        "outputs": [
+          "{projectRoot}/dist/web"
+        ],
+        "cache": false
+      },
+      "web-serve": {
+        "cache": false
+      },
+      "e2e-web": {
         "cache": false
       },
       "start": {
