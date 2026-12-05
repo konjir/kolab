@@ -6,8 +6,8 @@
  */
 import type { Client } from '@modelcontextprotocol/client';
 import Constants from 'expo-constants';
-import * as SecureStore from 'expo-secure-store';
-import Storage from 'expo-sqlite/kv-store';
+import Storage from '@/kv';
+import { Platform } from 'react-native';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { appExtra } from '@/config';
 import { deleteAccount, type AccountDeleted } from '@/kolab/account';
@@ -15,21 +15,12 @@ import { kolabTeams, type TeamsAdapter } from '@/kolab/teams';
 import { PUSH_TOKEN_KEY, unregisterDevice } from '@/push';
 import { BadServer, defaultServer, loadServer, saveServer, serverUrl } from '@/server';
 import { teamClient } from './mcp';
-import { takePending } from './pending-link';
-import { discover, InvalidClient, redirectFor, signIn as signInWith, type KolabOAuth, type SignInAsk } from './sign-in';
-import { LoginStore, type SecureKV, type Who } from './store';
+import { peekPending, takePending } from './pending-link';
+import { secureKV } from './secure-kv';
+import { discover, InvalidClient, redirectFor, resumeSignIn, signIn as signInWith, takeResumed, type KolabOAuth, type SignInAsk } from './sign-in';
+import { LoginStore, type Login, type SecureKV, type Who } from './store';
+import { tabLock } from './tab-lock';
 import { TeamChanged, Tokens, Unreachable } from './tokens';
-
-/**
- * expo-secure-store, readable after the phone's first unlock (so a refresh can run in the
- * background later), and on this device only: never in a backup, never restored to another phone.
- */
-const ACCESS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
-const secureKV: SecureKV = {
-  get: (k) => SecureStore.getItemAsync(k, ACCESS),
-  set: (k, v) => SecureStore.setItemAsync(k, v, ACCESS),
-  remove: (k) => SecureStore.deleteItemAsync(k, ACCESS),
-};
 
 export interface Auth {
   ready: boolean;
@@ -48,6 +39,12 @@ export interface Auth {
   adapter: TeamsAdapter;
   /** Signs in through Kolab's page: a team or an invitation to pick, or `team` to make. Resolves with the team. */
   signIn(ask: SignInAsk): Promise<string>;
+  /**
+   * In a browser, on the page Kolab sent back to (app/oauth.tsx): finishes the sign-in this tab
+   * began before it left for Kolab's page. Resolves with where the person was going, if anywhere;
+   * with nothing at all when the page is no answer to a sign-in, as on a phone, always.
+   */
+  resumeSignIn(): Promise<{ team: string; next?: string } | undefined>;
   /** Signs this phone out: the sign-in is revoked at Kolab and forgotten. */
   signOut(): Promise<{ revoked: boolean }>;
   /**
@@ -79,6 +76,18 @@ export function useAuth(): Auth {
   return auth;
 }
 
+/**
+ * fetch for Kolab's token and revocation endpoints. In a browser it gives up after 20 s: a request
+ * that stalls there would hold the turn every tab of the app waits for (tab-lock.web.ts). Tokens
+ * takes a request that failed for Kolab out of reach, and tries again.
+ */
+const timedFetch: typeof fetch = (u, init) => {
+  if (Platform.OS !== 'web') return fetch(u, init);
+  const stalled = new AbortController();
+  const timer = setTimeout(() => stalled.abort(), 20_000);
+  return fetch(u, { ...init, signal: stalled.signal }).finally(() => clearTimeout(timer));
+};
+
 export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: { children: ReactNode; kv?: SecureKV; adapter?: TeamsAdapter }) {
   // The server chosen on this phone, read before anything else; until then, nothing is shown as read.
   const [chosen, setChosen] = useState<string>();
@@ -99,7 +108,7 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
     const store = new LoginStore(kv, url);
     let oauth: Promise<KolabOAuth> | undefined;
     const endpoints = () => (oauth ??= discover(url).catch((e) => { oauth = undefined; throw e; }));
-    return { store, tokens: new Tokens({ store, endpoints, fetch: (u, init) => fetch(u, init), onSignedOut: () => setEnded((n) => n + 1), onTeamMoved: (from, to) => setMoved({ from, to }), onTeamChanged: () => setChanged((n) => n + 1) }) };
+    return { store, tokens: new Tokens({ store, endpoints, fetch: timedFetch, lock: (f, waitMs) => tabLock(store.lockName(), f, waitMs), onSignedOut: () => setEnded((n) => n + 1), onTeamMoved: (from, to) => setMoved({ from, to }), onTeamChanged: () => setChanged((n) => n + 1) }) };
   }, [kv, url]);
   // One MCP client per team: its token source is bound to that team, so a request in flight when
   // the sign-in moves never reaches the new team (Tokens' TeamChanged).
@@ -116,7 +125,8 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
     busy.current = what;
     try { return await f(); } finally { busy.current = undefined; }
   };
-  const setState = useCallback((s: { ready: boolean; who?: Who }) => { latestTeam.current = s.who?.team; setShown(s); }, []);
+  const latestWho = useRef<Who | undefined>(undefined);
+  const setState = useCallback((s: { ready: boolean; who?: Who }) => { latestTeam.current = s.who?.team; latestWho.current = s.who; setShown(s); }, []);
 
   const read = useCallback(async () => ({ ready: true, who: await store.who() }), [store]);
   const reload = useCallback(async () => setState(await read()), [read, setState]);
@@ -138,6 +148,27 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
   // Kolab moved the sign-in (the team was lost): a new client for the new team, and the team shown.
   useEffect(() => { if (moved) { dropClient(); void read().then(setState); } }, [moved, dropClient, read, setState]);
   useEffect(() => { if (changed) { dropClient(); void read().then(setState); } }, [changed, dropClient, read, setState]);
+  // Another tab of the app signed out, signed in or moved to another team: this one shows the same.
+  // Its refreshing the same sign-in is nothing to show, and no reason to drop a client mid-request.
+  useEffect(() => store.watch(() => void store.who().then((now) => {
+    const was = latestWho.current;
+    if (now?.actor !== was?.actor || now?.team !== was?.team || now?.role !== was?.role) setChanged((n) => n + 1);
+  }, () => undefined)), [store]);
+  // A browser sent back from Kolab's page into a tab another tab has signed in meanwhile: the
+  // answer is still taken out of the address bar, and what this tab kept for it forgotten.
+  const signedInNow = state.ready && !!state.who;
+  useEffect(() => { if (signedInNow) { try { takeResumed(); } catch { /* an answer nobody waits for */ } } }, [signedInNow]);
+  /** What follows Kolab's answer, on a phone and in a browser: the sign-in kept in place of the one before. */
+  const keep = useCallback(async (login: Login, redirect: string) => {
+    await store.keepClient(login.clientId, redirect);
+    // The sign-in this one replaces is ended at Kolab, not left to lapse; nothing refreshes meanwhile.
+    await tokens.replace(login);
+    dropClient();
+    await reload();
+    setSignIns((n) => n + 1);
+  }, [store, tokens, dropClient, reload]);
+  // The sign-in this page load is the second half of, taken up once however often it is asked for.
+  const resuming = useRef<Promise<{ team: string; next?: string } | undefined> | undefined>(undefined);
   /**
    * A request for the team shown was refused as another team's (TeamChanged): the kept sign-in
    * moved without the app being told. The app shows the kept team again, never stays stuck refusing.
@@ -152,6 +183,7 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
     server: {
       isDefault: url === defaultServer(),
       use: (typed) => exclusive('choosing a server', async () => {
+        if (Platform.OS === 'web') throw new BadServer('konnect in a browser talks to Konjir\'s Kolab alone. The phone app can use another.');
         if (latestTeam.current) throw new BadServer('Sign out before choosing another server.');
         const next = typed === null ? defaultServer() : serverUrl(typed);
         if (next === url) return;
@@ -178,7 +210,8 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
       // and a new one is kept before it opens, so closing the page keeps it.
       const variant = appExtra().variant;
       const redirect = redirectFor(variant, scheme);
-      const opts = { url, scheme, variant, ask, clientName, onClientGone: () => store.forgetClient(), onRegistered: (id: string) => store.keepClient(id, redirect) };
+      const next = peekPending();
+      const opts = { url, scheme, variant, ask, clientName, onClientGone: () => store.forgetClient(), onRegistered: (id: string) => store.keepClient(id, redirect), ...(next ? { next } : {}) };
       const kept = await store.client(redirect);
       let login;
       try {
@@ -190,14 +223,25 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
         await store.forgetClient();
         login = await signInWith(opts);
       }
-      await store.keepClient(login.clientId, redirect);
-      // The sign-in this one replaces is ended at Kolab, not left to lapse; nothing refreshes meanwhile.
-      await tokens.replace(login);
-      dropClient();
-      await reload();
-      setSignIns((n) => n + 1);
+      await keep(login, redirect);
       return login.team;
     }),
+    resumeSignIn: () => (resuming.current ??= exclusive('signing in', async () => {
+      const back = takeResumed();
+      if (!back) return undefined;
+      // Begun at the server this tab shows, or it is no sign-in of this page's.
+      if (back.url !== url) throw new BadServer('The sign-in that came back was begun at another server: start again.');
+      let login;
+      try {
+        login = await resumeSignIn(back);
+      } catch (e) {
+        // Kolab no longer knows the registration: forgotten, so the next sign-in registers again.
+        if (e instanceof InvalidClient) await store.forgetClient().catch(() => undefined);
+        throw e;
+      }
+      await keep(login, back.redirectUri);
+      return { team: login.team, ...(back.next ? { next: back.next } : {}) };
+    })),
     signOut: async () => {
       // The phone stops hearing from Kolab before its sign-in ends (S4; a Kolab without push refuses, and that's fine).
       // Only Konjir's Kolab was ever given the push token (PushManager), so only it is told to forget it.

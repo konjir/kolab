@@ -202,12 +202,12 @@ export async function closeOpened(since: OpenedMark = NOTHING_OPENED) {
 /**
  * Signs `person` in through konnect's own app, straight through the engine, as its phone does over
  * HTTP: a client whose one redirect URI is the app's production one, APP_REDIRECT_URI (a new one each time, as each install
- * registers its own, unless `client` names one), a `choose:kolab` sign-in, the person identified,
+ * registers its own, unless `client` names one; `redirectUri` gives another of the app's, such as the browser's), a `choose:kolab` sign-in, the person identified,
  * consent to `kolab`, and the code exchanged. Its grant is the app's, which the app-only verbs
  * (switchTeam, registerPushDevice and the like) take.
  */
-export async function appSignIn(kolab: Kolab, person: string, k: string, opts: { client?: string } = {}) {
-  const redirectUri = APP_REDIRECT_URI;
+export async function appSignIn(kolab: Kolab, person: string, k: string, opts: { client?: string; redirectUri?: string } = {}) {
+  const redirectUri = opts.redirectUri ?? APP_REDIRECT_URI;
   const client = opts.client ?? (await kolab.registerClient({ name: 'konnect', redirectUris: [redirectUri] })).id;
   const verifier = randomBytes(32).toString('base64url');
   const { binding, state } = await kolab.beginAuthorization({ provider: 'github', clientId: client, redirectUri, codeChallenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'konjir choose:kolab' });

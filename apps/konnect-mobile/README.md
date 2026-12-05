@@ -63,6 +63,25 @@ xcrun simctl openurl booted "com.konjir.konnect.dev://dev/brand"   # every icon 
 
 iOS asks whether to open each link in the app; tap Open. The spikes are there only while signed in to a team, in the development variant. Each spike logs to the screen and to Metro. `local-kolab` hands the build its URL and two throwaway tokens at `http://127.0.0.1:7433/spike`, on loopback only. Never point the spikes at production.
 
+## In a browser
+
+The same app runs in a browser, at `https://konnect.konjir.com` ([`docs/plans/konnect-web.md`](../../docs/plans/konnect-web.md)): `web` is one of `app.config.ts`'s platforms, and Metro exports it as a single-page app. A file named `x.web.ts` stands in for `x.ts` there. What differs:
+
+- **Signing in** is a full-page redirect to Kolab's page and back to `/oauth` (`src/auth/authorize.web.ts`), with PKCE; the verifier and state are kept for that tab only, and the answer is taken out of the address bar and the tab's history before anything else runs. A sign-in begun at a conversation's address comes back to it.
+- **The sign-in is kept in the browser's storage** (`src/auth/secure-kv.web.ts`), under the page's Content-Security-Policy. Tabs share it: one refreshes at a time (the Web Locks API, `src/auth/tab-lock.web.ts`), each reading the stored sign-in first, so none replays a token another rotated, and signing out in one signs out the rest. Signing out removes the sign-in; the theme and the Unreads setting stay.
+- **Nothing is cached** between loads: the query cache lives in memory (`src/kolab/cache-store.web.ts`), so no message text stays in the browser once the tab closes.
+- **One Kolab:** there is no **Change** on the sign-in screen. The page reaches the Kolab its build names, and its policy allows no other.
+- **No push.** The open tab's stream shows what is new, and the tab's title counts what is unread, `(3) konnect` (`src/badge.web.ts`). Notification settings are still there, for the person's phones.
+- **Dialogs and menus** are the app's own (`src/dialogs.web.tsx`); a message's menu opens from the **⋯** beside it. The tab bar is the app's own too (`app/(tabs)/_layout.web.tsx`), with Material Symbols for icons, and at desk widths the phone's layout sits in a column in the middle.
+
+| Target | What it does |
+| --- | --- |
+| `web-build` | `expo export --platform web` into `dist/web`, with `build.json`, the list of its hashed files. `-- --carry-from https://konnect.konjir.com` also keeps the hashed files of the build before (the one that host serves now, or the ones it kept, when it serves this same build), as the deploy does; what can't be fetched is left out with a warning. |
+| `web-serve` | Serves `dist/web` on `http://localhost:8081` as CloudFront does: the same paths, the same Content-Security-Policy (`scripts/web-csp.mjs`, which a test holds equal to the Terraform module's). |
+| `e2e-web` | Builds the export for `local-kolab` and runs the Playwright tests in `e2e-web/` against it in Chromium: sign in, send and receive, make a team, two tabs, sign out, with nothing refused by the policy. Needs `npx playwright install chromium`, and nothing else on `127.0.0.1:8081`. CI doesn't run it. |
+
+To try it by hand: `local-kolab` in one terminal, then `APP_VARIANT=development KONNECT_URL=http://127.0.0.1:7432/mcp npx nx run @konjir/konnect-mobile:web-build` and `web-serve`, and open `http://localhost:8081`.
+
 ## Check
 
 | Target | What it does |
@@ -73,7 +92,7 @@ iOS asks whether to open each link in the app; tap Open. The spikes are there on
 | `doctor` | `expo-doctor`. It accepts one failure on purpose: eas-cli is a pinned devDependency, which expo-doctor flags (`scripts/doctor.mjs`). |
 | `deps-check` | `expo install --check`: every library at the version SDK 58 pins. |
 | `fingerprint` | Each platform's native fingerprint, the runtime version an update must match (`scripts/fingerprint.mjs`). |
-| `bundle-scan` | `expo export` for iOS and Android into `dist/bundle`, then a scan for anything that looks like a token or a secret (`scripts/bundle-scan.mjs`). |
+| `bundle-scan` | `expo export` for iOS and Android into `dist/bundle`, then a scan for anything that looks like a token or a secret (`scripts/bundle-scan.mjs`); then the web export into `dist/web`, scanned the same. |
 | `e2e` | The Maestro flows in `.maestro/` against an installed build. Maestro is installed apart from npm, into `~/.maestro`, and needs Java 17 or later. |
 
 The app type-checks and lints with its own TypeScript 6.0 (SDK 58's), not the repo's 7.0: typescript-eslint needs TypeScript's JS API, which 7.0 doesn't have, and `expo install --check` expects 6.0. So npm installs typescript-eslint beside a TypeScript 6 of its own, and `eslint.config.js` names its parser and resolver by path. The root `package.json` overrides `ts-api-utils`'s TypeScript for the same reason.

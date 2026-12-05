@@ -14,6 +14,8 @@ export interface SecureKV {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
   remove(key: string): Promise<void>;
+  /** Tells `changed` when another copy of the app changed `key` (another tab, in a browser); returns what stops it. A phone has none. */
+  watch?(key: string, changed: () => void): () => void;
 }
 
 /** The person's sign-in. */
@@ -75,6 +77,14 @@ export class LoginStore {
   remove(): Promise<void> {
     return this.serial(() => this.kv.remove(this.key()));
   }
+
+  /** Tells `changed` when another copy of the app (a tab) changed the sign-in; returns what stops it. */
+  watch(changed: () => void): () => void {
+    return this.kv.watch?.(this.key(), changed) ?? (() => undefined);
+  }
+
+  /** The name of the turn every copy of the app takes to refresh this sign-in (tabLock). */
+  lockName = () => `${this.ns}.tokens`;
 
   /**
    * The client this phone registered with Kolab, kept across sign-ins (signing out revokes the

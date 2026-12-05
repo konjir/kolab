@@ -1,5 +1,6 @@
+import { ON_WEB, THIS_DEVICE } from '@/device';
 import { Stack } from 'expo-router';
-import Storage from 'expo-sqlite/kv-store';
+import Storage from '@/kv';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import { useChannels, useMembers } from '@/kolab/hooks';
@@ -66,8 +67,8 @@ export default function NotificationSettings() {
     await Storage.setItem(key, JSON.stringify(next));
     try {
       const client = await auth.client(team);
-      if (!auth.server.isDefault) { setSaid('Kept on this phone. Notifications come only from Konjir\'s Kolab, not this server.'); return; }
-      if (!(await kolabHasPush(client))) { setSaid('Kept on this phone. This Kolab has no push yet, so it takes effect once it has.'); return; }
+      if (!auth.server.isDefault) { setSaid(`Kept on ${THIS_DEVICE}. Notifications come only from Konjir's Kolab, not this server.`); return; }
+      if (!(await kolabHasPush(client))) { setSaid(`Kept on ${THIS_DEVICE}. This Kolab has no push yet, so it takes effect once it has.`); return; }
       const kept = await setPrefs(client, next, agentsChanged);
       fromKolab.current = true;
       setLocal(kept);
@@ -79,10 +80,13 @@ export default function NotificationSettings() {
   return (
     <Screen title="Notifications" testID="notifications">
       <Stack.Screen options={{ headerShown: true, title: '' }} />
-      <Body>From {team}, on this phone and your others.</Body>
-      <Section title="Push on this phone">
-        <Hint>{status ?? '…'}</Hint>
-      </Section>
+      {/* A browser gets no push (docs/plans/konnect-web.md): what is set here is for the person's phones. */}
+      <Body>{ON_WEB ? `From ${team}, on your phones. This browser gets no notifications: the open tab shows what's new, and counts it in its title.` : `From ${team}, on this phone and your others.`}</Body>
+      {!ON_WEB && (
+        <Section title="Push on this phone">
+          <Hint>{status ?? '…'}</Hint>
+        </Section>
+      )}
       <Section title={`What reaches you from ${team}`}>
         {LEVELS.map((l) => <ChoiceRow key={l.level} testID={`level-${l.level}`} label={l.label} chosen={prefs.level === l.level} onPress={() => void save({ ...prefs, level: l.level })} />)}
       </Section>

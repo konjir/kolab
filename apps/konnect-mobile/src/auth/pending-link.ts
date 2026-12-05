@@ -21,6 +21,9 @@ export function remember(url: string | null | undefined) {
   if (p) pending = p;
 }
 
+/** The path to go on to after sign-in, left in place: for a sign-in that leaves the page first (a browser's). */
+export const peekPending = (): string | undefined => pending;
+
 /** The path to go on to after sign-in, once. */
 export function takePending(): string | undefined {
   const p = pending;

@@ -4,7 +4,8 @@
  * secret, so it is kept in the app's storage, not the secure store; each server has its own sign-in
  * there (LoginStore is keyed by the server's URL), so choosing another never touches the first's.
  */
-import Storage from 'expo-sqlite/kv-store';
+import Storage from '@/kv';
+import { Platform } from 'react-native';
 import { appExtra } from '@/config';
 
 const SERVER_KEY = 'konnect.server';
@@ -56,6 +57,8 @@ export function serverName(url: string): string {
 
 /** The server chosen on this phone, or Konjir's. */
 export async function loadServer(): Promise<string> {
+  // A browser's copy has one Kolab, the build's: its page may reach no other.
+  if (Platform.OS === 'web') return defaultServer();
   const kept = await Storage.getItem(SERVER_KEY).catch(() => null);
   if (!kept) return defaultServer();
   try { return serverUrl(kept); } catch { return defaultServer(); }

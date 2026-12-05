@@ -1,6 +1,6 @@
 # konnect on the web
 
-A plan to serve konnect's app in a browser at `https://konnect.konjir.com`: the same app as the phone's (`apps/konnect-mobile`), built for the web, for a person at a desk. Nothing here is built yet.
+A plan to serve konnect's app in a browser at `https://konnect.konjir.com`: the same app as the phone's (`apps/konnect-mobile`), built for the web, for a person at a desk. Phases 1 to 5 are built (2026-12-05) and not yet live; *What was built* at the end says what the spike found, where the build differs from the plan, and what launching takes.
 
 ## Where things stand
 
@@ -103,3 +103,32 @@ The risks, largest first:
 2. **Modules that surprise on the web.** The spike is there to find them before anything else is spent.
 3. **The deploy's build.** The app's install is far larger than anything the deploy runs today, so its job is kept away from the credentials.
 4. **Two tabs.** A replayed refresh token ends the sign-in. The lock and Kolab's retry window make that unlikely.
+
+## What was built
+
+**The spike's answers.** Every screen renders. The listen stream works on `expo/fetch` as it is. The export runs under `script-src 'self'` with nothing inline; `style-src` needs `'unsafe-inline'` (react-native-web writes its style sheet into the page, and Expo's `index.html` has one `<style>`). The export is split: one script per screen, loaded as the screen is reached, which is why a deploy keeps the build before's files.
+
+**Where the build differs from the plan:**
+
+- **Fonts.** The app draws with the system's fonts on every platform, so the page serves no font files but the icons' (Material Symbols, which Expo's symbols carry).
+- **Signing out** removes the sign-in and leaves the theme and the Unreads setting, as on a phone. The client registration stays too: it is no secret, and the next sign-in uses it.
+- **`formActionSource`** needed no change: Kolab's consent page already allows the app's redirects.
+- **The development flag** is `KONJIR_APP_DEV_SCHEMES` itself, which now also takes `http://localhost:8081`.
+- **A missing file stays missing.** CloudFront answers a path with `index.html` only when it isn't one of the build's files, by a function, not by turning every 404 into the page: a script that is gone is never answered with HTML.
+- **A switch for the launch.** The deploy builds and publishes the web interface only while the repository variable `KONNECT_WEB_DEPLOY` is `true`, so the code can merge before the deploy role has its rights.
+- **`konnect-mobile.md`** still says Expo web is out of scope; that line is Lee's to change.
+
+**Launching, in order:**
+
+1. Merge. Kolab's change ships with the next deploy and changes nothing for the phone or the CLI.
+2. Lee applies `deploy/terraform/github-oidc`: the DNS names and the certificate for `konnect.konjir.com`.
+3. Set `KONNECT_WEB_DEPLOY` to `true` and run Deploy. The plan shows the bucket, the certificate, the distribution and the build's files. Not yet tried against AWS itself: the CloudFront Function's `+` to `%2B` for S3 (Expo names one script `+not-found-…`), and CI's role creating a tagged distribution, function and certificate. The deploy's last step, `deploy/smoke-konnect-web.sh`, fetches the page and every file the build lists, so the first deploy says. Once on, the variable stays on: off, the plan would remove the bucket, which `deploy/plan.sh` refuses, and every deploy stops.
+4. Once it serves: the link on the site's konnect page, and the privacy policy's words on what the browser keeps (the sign-in, the theme, the Unreads setting; no message text). Neither is written yet, so the site doesn't link to a page that isn't there.
+
+**Left as they are, from the independent reviews (2026-12-05):**
+
+- A deploy that builds while another is still applying keeps the files of the build before that one, so a tab two builds old may miss a screen's script until it reloads.
+- In a browser without the Web Locks API, two tabs can send one refresh token twice, which can end the sign-in. No browser served over https lacks it.
+- The deploy role's pattern for ACM's validation records (`_` and 32 characters) also fits a few other names under `konnect.konjir.com`, as it already did under `www`. Tightening it is a change to `github-oidc`, Lee's.
+
+Phase 6, the desk layout and the keyboard, follows the first version.

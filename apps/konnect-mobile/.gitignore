@@ -6,8 +6,12 @@
 .expo/
 expo-env.d.ts
 
-# expo export (bundle-scan) and local builds
+# expo export (bundle-scan, web-build) and local builds
 /dist/
+
+# Playwright's (e2e-web)
+/test-results/
+/playwright-report/
 *.ipa
 *.apk
 *.aab

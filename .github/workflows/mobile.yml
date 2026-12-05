@@ -9,7 +9,8 @@ name: Mobile
 # - doctor: expo-doctor, which reads Expo's and React Native Directory's APIs
 # - deps-check: expo install --check, every library at the version SDK 58 pins
 # - bundle-scan: expo export for iOS and Android, then a scan of the bundles for anything that looks
-#   like a token or a secret
+#   like a token or a secret; then the same for the web export (docs/plans/konnect-web.md), which
+#   konnect.konjir.com serves
 # and checks that eas.json builds on the Node version production runs.
 #
 # Nothing here builds a binary or talks to EAS: preview builds and updates on merge, and store
@@ -29,6 +30,8 @@ on:
       - apps/konnect-mobile/**
       - libs/brand/**
       - libs/types/**
+      # The web interface's policy and routing, which the app's tests hold equal to its own.
+      - deploy/terraform/modules/konnect-web/**
       - package.json
       - package-lock.json
       - nx.json

@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActionSheetIOS, Alert, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
+import { choose as chooseFrom, confirm as askFirst, type Choice } from '@/dialogs';
 import { useAuth } from '@/auth/AuthProvider';
 import { useApi, useChannels, useMembers } from '@/kolab/hooks';
 import { Avatar, presenceOf } from '@/Avatar';
@@ -40,15 +41,9 @@ export default function TeamSettings() {
     setBusy(what); setProblem(undefined); setSaid(undefined);
     try { const s = await f(); if (s) setSaid(s); await qc.invalidateQueries({ queryKey: [team] }); } catch (e) { setProblem((e as Error).message); } finally { setBusy(undefined); }
   };
-  const ask = (title: string, message: string, yes: string, f: () => void) => Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: yes, style: 'destructive', onPress: f }]);
-  // A member's actions, as the platform offers a choice: an action sheet on iOS, a dialog on Android.
-  const choose = (title: string, options: { label: string; destructive?: boolean; run: () => void }[]) => {
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions({ title, options: [...options.map((o) => o.label), 'Cancel'], cancelButtonIndex: options.length, destructiveButtonIndex: options.findIndex((o) => o.destructive) },
-        (i) => options[i]?.run());
-    // Android's dialog shows three buttons at most: the actions, and a tap outside cancels.
-    } else Alert.alert(title, undefined, options.slice(0, 3).map((o) => ({ text: o.label, style: o.destructive ? 'destructive' as const : 'default' as const, onPress: o.run })), { cancelable: true });
-  };
+  const ask = (title: string, message: string, yes: string, f: () => void) => askFirst(title, message, yes, f, { destructive: true });
+  // A member's actions, as the platform offers a choice (dialogs.tsx).
+  const choose = (title: string, options: Choice[]) => chooseFrom(options, { title });
   // Out of this team: on to another of the person's teams, or signed out when there is none.
   const leaveAfter = async (f: () => Promise<unknown>) => {
     await f();

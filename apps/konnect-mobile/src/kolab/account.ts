@@ -4,6 +4,7 @@
  * refuses while the person owns a team someone else is in, or one that holds documents, and says
  * which, for the app to list.
  */
+import { ON_WEB } from '@/device';
 import type { Client } from '@modelcontextprotocol/client';
 import type { AccountDeleted, AccountDeletionBlocker } from '@konjir/types';
 import { hasTool, KolabLacks, KolabRefused } from './api';
@@ -23,7 +24,7 @@ export class AccountBlocked extends KolabRefused {
  */
 export const DELETION_EXPLAINED = [
   'You leave every team you are in.',
-  'You are signed out everywhere, on every phone and computer, and this phone stops getting notifications.',
+  ON_WEB ? 'You are signed out everywhere, on every phone and computer.' : 'You are signed out everywhere, on every phone and computer, and this phone stops getting notifications.',
   'Your own agents are removed, with their sign-ins.',
   'Your profile is deleted: your GitHub account is no longer linked to Kolab, and your username and picture are gone from it.',
   'On your messages, and everywhere else Kolab kept your username as who you are, it now keeps an id that says nothing about you. Your username stays where it is part of something else: the name of a team you made, a repository\'s address, or what others wrote.',

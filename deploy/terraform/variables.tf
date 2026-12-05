@@ -182,3 +182,18 @@ variable "release_id" {
     error_message = "Set release_zip and release_id together, or neither."
   }
 }
+
+# konnect's web interface (docs/plans/konnect-web.md), built before Terraform runs:
+# .github/workflows/deploy.yml exports apps/konnect-mobile for the web in a job with no credentials,
+# and plan and apply publish that one build. Null: konnect.<zone_name> isn't made, and a stack that
+# has it plans its removal, which deploy/plan.sh refuses (it deletes a bucket).
+variable "konnect_web_dir" {
+  description = "Path to the directory expo export --platform web wrote for apps/konnect-mobile (production variant). Null serves no web interface."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.konnect_web_dir == null || fileexists("${coalesce(var.konnect_web_dir, ".")}/index.html")
+    error_message = "konnect_web_dir holds a web export: its index.html isn't there."
+  }
+}
