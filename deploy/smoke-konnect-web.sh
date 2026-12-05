@@ -13,9 +13,10 @@ base="${1:?usage: smoke-konnect-web.sh <origin>}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "::error::konnect's web interface: $*"; exit 1; }
-# Status, content type and the headers of one GET; the body to $tmp/body.
+# Status, content type and the headers of one GET; the body to $tmp/body. A header is read from
+# the last answer, should curl have kept an earlier try's too.
 get() { curl -sS -g --max-time 30 --retry 3 --retry-all-errors -o "$tmp/body" -D "$tmp/headers" -w '%{http_code} %{content_type}' "$1"; }
-header() { tr -d '\r' < "$tmp/headers" | awk -v h="$1" 'BEGIN { IGNORECASE = 1 } tolower($0) ~ "^" tolower(h) ":" { sub(/^[^:]*: */, ""); print; exit }'; }
+header() { tr -d '\r' < "$tmp/headers" | awk -v h="$1" 'BEGIN { IGNORECASE = 1 } tolower($0) ~ "^" tolower(h) ":" { sub(/^[^:]*: */, ""); v = $0 } END { print v }'; }
 
 for path in / /c/channel/general; do
   got=$(get "$base$path")

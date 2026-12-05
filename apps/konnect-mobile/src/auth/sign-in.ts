@@ -28,9 +28,9 @@ export interface KolabOAuth extends Endpoints { discovery: DiscoveryDocument; re
  * sends the person to Konjir's page while it takes the code itself, a mix-up) is refused, now that
  * the person can choose the server.
  */
-export async function discover(url: string): Promise<KolabOAuth> {
+export async function discover(url: string, fetcher: typeof fetch = fetch): Promise<KolabOAuth> {
   const origin = new URL(url).origin;
-  const res = await fetch(`${origin}/.well-known/oauth-authorization-server`);
+  const res = await fetcher(`${origin}/.well-known/oauth-authorization-server`);
   if (!res.ok) throw new Error(`Kolab at ${origin} has no OAuth discovery document (${res.status})`);
   const m = await res.json() as Record<string, string | undefined>;
   if (!m.authorization_endpoint || !m.token_endpoint || !m.registration_endpoint) throw new Error('Kolab\'s discovery document lacks an endpoint konnect needs');

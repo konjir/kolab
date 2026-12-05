@@ -63,6 +63,8 @@ export interface TokensOptions {
    * left the token valid).
    */
   retryWindowMs?: number;
+  /** How long a sign-out or a new sign-in waits for its turn before going ahead without it; 3 s. */
+  unwaitedMs?: number;
   /** Told when Kolab ends the sign-in (a refused refresh), after it is forgotten. */
   onSignedOut?: () => void;
   /**
@@ -96,6 +98,7 @@ export class Tokens {
   private readonly retryMs: number;
   private readonly retryMaxMs: number;
   private readonly retryWindowMs: number;
+  private readonly unwaitedMs: number;
   /** Counts interruptions: a refresh still retrying when it changes stops (signing out, or in again). */
   private generation = 0;
   private wake = new Set<() => void>();
@@ -109,6 +112,7 @@ export class Tokens {
     this.retryMs = o.retryMs ?? 1_000;
     this.retryMaxMs = o.retryMaxMs ?? 30_000;
     this.retryWindowMs = o.retryWindowMs ?? 90_000;
+    this.unwaitedMs = o.unwaitedMs ?? UNWAITED_MS;
   }
 
   /** Stops a refresh that is retrying, so what comes next (signing out, a new sign-in) needn't wait for Kolab. */
@@ -130,7 +134,11 @@ export class Tokens {
 
   private exclusive<T>(f: () => Promise<T>, waitMs?: number): Promise<T> {
     const held = this.o.lock ? () => this.o.lock!(f, waitMs) : f;
-    const next = this.turn.then(held, held);
+    // A wait limit covers this copy's own queue too: a refresh of its own, waiting for another
+    // tab's turn, would otherwise hold a sign-out behind it for as long.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const before = waitMs === undefined ? this.turn : Promise.race([this.turn, new Promise<void>((resolve) => { timer = setTimeout(resolve, waitMs); })]).finally(() => clearTimeout(timer));
+    const next = before.then(held, held);
     this.turn = next.catch(() => undefined);
     return next;
   }
@@ -202,7 +210,7 @@ export class Tokens {
       const before = await this.o.store.get();
       await this.o.store.put(next);
       if (before && before.refreshToken !== next.refreshToken) void this.revoke(before);
-    }, UNWAITED_MS);
+    }, this.unwaitedMs);
   }
 
   /**
@@ -272,6 +280,10 @@ export class Tokens {
     if (!res.ok) {
       // The grant is over (revoked, expired, or the token already used): only a new sign-in helps.
       if (body.error === 'invalid_grant' || body.error === 'invalid_client') {
+        // Unless the sign-in kept is no longer the one refused: a sign-out and a new sign-in that
+        // didn't wait for this turn (UNWAITED_MS) left their own, which stands.
+        const kept = await this.o.store.get();
+        if (kept && kept.refreshToken !== login.refreshToken) return kept;
         await this.o.store.remove();
         this.o.onSignedOut?.();
         throw new SignedOut(`Kolab ended the sign-in (${body.error_description ?? body.error})`);
@@ -349,7 +361,7 @@ export class Tokens {
       const revoked = await this.revoke(login);
       await this.o.store.remove();
       return { revoked };
-    }, UNWAITED_MS);
+    }, this.unwaitedMs);
   }
 
   /** Revokes a refresh token at Kolab, ending its grant; whether Kolab heard. */

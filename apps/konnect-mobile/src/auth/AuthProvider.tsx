@@ -77,15 +77,18 @@ export function useAuth(): Auth {
 }
 
 /**
- * fetch for Kolab's token and revocation endpoints. In a browser it gives up after 20 s: a request
- * that stalls there would hold the turn every tab of the app waits for (tab-lock.web.ts). Tokens
- * takes a request that failed for Kolab out of reach, and tries again.
+ * fetch for Kolab's discovery document and its token and revocation endpoints. In a browser it
+ * gives up after 20 s, the answer's body included: a request that stalls there would hold the turn
+ * every tab of the app waits for (tab-lock.web.ts). Tokens takes a request that failed for Kolab
+ * out of reach, and tries again.
  */
 const timedFetch: typeof fetch = (u, init) => {
   if (Platform.OS !== 'web') return fetch(u, init);
   const stalled = new AbortController();
   const timer = setTimeout(() => stalled.abort(), 20_000);
-  return fetch(u, { ...init, signal: stalled.signal }).finally(() => clearTimeout(timer));
+  // The timer outlives the headers, so a body that stalls is cut off too; once the body is read it
+  // has nothing left to stop.
+  return fetch(u, { ...init, signal: stalled.signal }).catch((e: unknown) => { clearTimeout(timer); throw e; });
 };
 
 export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: { children: ReactNode; kv?: SecureKV; adapter?: TeamsAdapter }) {
@@ -107,7 +110,7 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
   const { store, tokens } = useMemo(() => {
     const store = new LoginStore(kv, url);
     let oauth: Promise<KolabOAuth> | undefined;
-    const endpoints = () => (oauth ??= discover(url).catch((e) => { oauth = undefined; throw e; }));
+    const endpoints = () => (oauth ??= discover(url, timedFetch).catch((e) => { oauth = undefined; throw e; }));
     return { store, tokens: new Tokens({ store, endpoints, fetch: timedFetch, lock: (f, waitMs) => tabLock(store.lockName(), f, waitMs), onSignedOut: () => setEnded((n) => n + 1), onTeamMoved: (from, to) => setMoved({ from, to }), onTeamChanged: () => setChanged((n) => n + 1) }) };
   }, [kv, url]);
   // One MCP client per team: its token source is bound to that team, so a request in flight when

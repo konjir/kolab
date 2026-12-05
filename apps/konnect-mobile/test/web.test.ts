@@ -201,12 +201,12 @@ describe('two tabs, one sign-in', () => {
     expect(k.calls).toEqual(['refresh-0', 'refresh-1']);
   });
 
-  test('without the turn, both send the same refresh token, and the second is a replay that ends the sign-in', async () => {
+  test('without the turn, both send the same refresh token: a refresh more than needed, and the one refused as a replay takes what the other saved', async () => {
     const k = kolab();
     await store().put(login());
     const got = await Promise.allSettled([0, 1].map(() => tab(k, { lock: undefined }).accessToken()));
     expect(k.calls).toEqual(['refresh-0', 'refresh-0']);
-    expect(got.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(got.map((r) => r.status === 'fulfilled' && r.value)).toEqual(['access-1', 'access-1']);
   });
 
   test('a browser without the lock runs the turn at once', async () => {
@@ -224,7 +224,7 @@ describe('two tabs, one sign-in', () => {
     const refreshing = a.refresh().catch((e: unknown) => e);
     await new Promise((r) => setTimeout(r, 30));
     // Tab B signs out: it waits a little for the turn (here 3 s of fake patience is cut to the lock's own), then goes ahead.
-    const b = new Tokens({ store: store(), endpoints: k.endpoints, fetch: k.fetch, lock: (f) => tabLock(store().lockName(), f, 40), now: () => 1_000 });
+    const b = tab(k, { unwaitedMs: 40 });
     const began = Date.now();
     expect(await b.signOut()).toEqual({ revoked: false });
     expect(Date.now() - began).toBeLessThan(1_000);
@@ -236,6 +236,48 @@ describe('two tabs, one sign-in', () => {
     expect(await store().get()).toBeUndefined();
     await expect(a.accessToken()).rejects.toThrow(SignedOut);
     expect(k.calls).toEqual(['refresh-0', 'revoke refresh-1']);
+  });
+
+  test('signing out doesn\'t hang behind this tab\'s own refresh either, queued for a turn another tab holds', async () => {
+    const k = kolab();
+    k.state.down = true;
+    await store().put(login());
+    const a = tab(k, { retryMs: 20, retryMaxMs: 20, retryWindowMs: 60_000 });
+    const refreshing = a.refresh().catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 30));
+    // Tab B's token ran out too: its refresh waits for A's turn, with no limit, and its sign-out is queued behind that.
+    const b = tab(k, { retryMs: 20, retryMaxMs: 20, retryWindowMs: 60_000, unwaitedMs: 40 });
+    const waiting = b.refresh().catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 10));
+    const began = Date.now();
+    expect(await b.signOut()).toEqual({ revoked: false });
+    expect(Date.now() - began).toBeLessThan(1_000);
+    expect(await store().get()).toBeUndefined();
+    k.state.down = false;
+    await refreshing;
+    expect(await waiting).toBeInstanceOf(SignedOut);
+    expect(await store().get()).toBeUndefined();
+  });
+
+  test('a refresh Kolab refuses leaves a newer sign-in alone: one made in another tab while this one was still trying', async () => {
+    const k = kolab();
+    k.state.down = true;
+    await store().put(login());
+    let ended = 0;
+    const a2 = tab(k, { retryMs: 20, retryMaxMs: 20, retryWindowMs: 60_000, onSignedOut: () => { ended++; } });
+    // The caller hears Unreachable at the first failed try; the refresh goes on behind it.
+    await expect(a2.refresh()).rejects.toThrow(/can't be reached/);
+    // Another tab signed out (which ended refresh-0 at Kolab) and signed in again, neither waiting for the turn.
+    k.live.delete('refresh-0');
+    k.live.add('refresh-new');
+    const fresh = login({ accessToken: 'access-new', refreshToken: 'refresh-new', expiresAt: 10_000_000 });
+    await store().put(fresh);
+    k.state.down = false;
+    await new Promise((r) => setTimeout(r, 120));
+    expect(k.calls.at(-1)).toBe('refresh-0');
+    expect(await store().get()).toEqual(fresh);
+    expect(ended).toBe(0);
+    expect(await a2.accessToken()).toBe('access-new');
   });
 
   test('a tab hears when another changed the sign-in, and only then', () => {
