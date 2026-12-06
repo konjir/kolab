@@ -48,20 +48,23 @@ export function Composer({ people, channels, replyTo, onCancelReply, onSend, pla
   const [text, setText] = useState('');
   const [sel, setSel] = useState({ start: 0, end: 0 });
   // Names put away with Escape stay away until the text changes.
-  const [dismissed, setDismissed] = useState<string>();
+  const [dismissed, setDismissed] = useState(false);
+  const write = (next: string) => { setText(next); setDismissed(false); };
   const at = completing(text, sel.start);
-  const options = at && dismissed !== text ? suggestions(at.query, at.kind === '@' ? people : channels) : [];
+  const options = at && !dismissed ? suggestions(at.query, at.kind === '@' ? people : channels) : [];
   const length = textLength(text);
   const over = length > MAX_MESSAGE_TEXT;
   const canSend = text.trim().length > 0 && !over;
-  const send = () => { onSend(text); setText(''); setSel({ start: 0, end: 0 }); };
-  const take = (name: string) => { if (!at) return; const next = complete(text, at, sel.start, name); setText(next.text); setSel({ start: next.cursor, end: next.cursor }); };
+  const send = () => { onSend(text); write(''); setSel({ start: 0, end: 0 }); };
+  const take = (name: string) => { if (!at) return; const next = complete(text, at, sel.start, name); write(next.text); setSel({ start: next.cursor, end: next.cursor }); };
   // A desk's keyboard. A phone's browser has none of its own, and there Enter breaks the line.
   const onKey = !HARD_KEYBOARD ? undefined : (e: { nativeEvent: { key: string }; preventDefault: () => void }) => {
-    const k = e.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean };
-    if (k.isComposing) return; // a word still being composed (an input method's Enter is its own)
+    const k = e.nativeEvent as { key: string; keyCode?: number; shiftKey?: boolean; isComposing?: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean };
+    // A word still being composed: an input method's Enter is its own. Safari sends the Enter that
+    // ends one after the composition, marked only by key code 229.
+    if (k.isComposing || k.keyCode === 229) return;
     if (options.length > 0 && (k.key === 'Enter' || k.key === 'Tab') && !k.shiftKey) { e.preventDefault(); take(options[0]!); return; }
-    if (options.length > 0 && k.key === 'Escape') { e.preventDefault(); setDismissed(text); return; }
+    if (options.length > 0 && k.key === 'Escape') { e.preventDefault(); setDismissed(true); return; }
     if (k.key !== 'Enter' || k.shiftKey || k.altKey || k.ctrlKey || k.metaKey) return;
     e.preventDefault();
     if (canSend) send();
@@ -86,7 +89,7 @@ export function Composer({ people, channels, replyTo, onCancelReply, onSend, pla
         </View>
       )}
       <View style={styles.row}>
-        <TextInput testID="composer" value={text} onChangeText={setText} selection={sel} onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
+        <TextInput testID="composer" value={text} onChangeText={write} selection={sel} onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
           onKeyPress={onKey} multiline placeholder={placeholder} placeholderTextColor={colors['ink-muted']} autoCapitalize="sentences"
           style={[styles.input, { color: colors.ink, borderColor: colors.line, backgroundColor: colors.surface }]} />
         <Pressable testID="send" accessibilityRole="button" accessibilityLabel="Send" disabled={!canSend} onPress={send} style={{ opacity: canSend ? 1 : 0.4 }}>

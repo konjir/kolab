@@ -48,6 +48,18 @@ test('a conversation opens beside the list, marked in it, and the next one takes
   await expect(side.getByRole('button', { name: /^#general/ })).not.toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await expect(page.getByTestId('nothing-open')).toBeVisible();
+  // A new message, from the list, is a sheet over the conversation: closing it comes back to it.
+  await side.getByRole('button', { name: /^#general/ }).click();
+  await page.getByTestId('new-message').click();
+  await expect(page).toHaveURL(/\/new$/);
+  await page.goBack();
+  await expect(page.getByTestId('composer')).toBeVisible();
+  await expect(page).toHaveURL(/\/c\/channel\/general$/);
+  // And the pane takes the room beside the sidebar: no column cap of the phone's.
+  const pane = await page.getByTestId('composer').evaluate((el) => el.getBoundingClientRect().right);
+  expect(pane).toBeGreaterThan(1100);
+  await page.goBack();
+  await expect(page.getByTestId('nothing-open')).toBeVisible();
 });
 
 test('Enter sends, Shift+Enter breaks the line, and Enter takes a name that is offered', async () => {
@@ -72,6 +84,10 @@ test('Enter sends, Shift+Enter breaks the line, and Enter takes a name that is o
   await expect(page.getByTestId('suggestions')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('suggestions')).toHaveCount(0);
+  // Put away until the text changes, and no longer: the same text again offers them again.
+  await page.keyboard.type('e');
+  await page.keyboard.press('Backspace');
+  await expect(page.getByTestId('suggestions')).toBeVisible();
   await composer.fill('');
 });
 

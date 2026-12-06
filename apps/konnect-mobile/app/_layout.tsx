@@ -87,7 +87,7 @@ function Gate() {
       <View style={[styles.page, { backgroundColor: colors.surface }]}>
         <View style={[styles.panes, desk && styles.desk]}>
         {desk && <View testID="side" style={[styles.side, { borderRightColor: colors.line }]}><Home sidebar /></View>}
-        <View style={[styles.column, desk && styles.pane]}>
+        <View style={desk ? styles.pane : styles.column}>
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface }, headerBackVisible: false, headerLeft: ({ canGoBack }) => (canGoBack || Platform.OS === 'web' ? <BackButton /> : undefined), headerShadowVisible: false,
             headerStyle: { backgroundColor: colors.surface }, headerTintColor: colors.ink, headerTitleStyle: { fontFamily: FAMILIES.sans, fontWeight: '600' } }}>
             {/* First, so it is where the gate lands while signed out. */}
@@ -130,5 +130,6 @@ const styles = StyleSheet.create({
   desk: { flexDirection: 'row', alignItems: 'stretch', maxWidth: 1240 },
   side: { width: SIDEBAR_WIDTH, borderRightWidth: StyleSheet.hairlineWidth },
   column: { flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 760 : undefined },
-  pane: { width: undefined, maxWidth: undefined, minWidth: 0 },
+  // Beside the sidebar the pane takes what is left of the row, with no cap of its own.
+  pane: { flex: 1, minWidth: 0 },
 });
