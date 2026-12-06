@@ -6,6 +6,7 @@ import * as SystemUI from 'expo-system-ui';
 import { useEffect, useRef } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
+import { SIDEBAR_WIDTH, useDesk } from '@/desk';
 import { restoreTheme } from '@/device-prefs';
 import { Dialogs, tell } from '@/dialogs';
 import { remember } from '@/auth/pending-link';
@@ -13,6 +14,7 @@ import { setBadge } from '@/badge';
 import { KolabCache } from '@/kolab/live';
 import { teamShown } from '@/notification-open';
 import { BackButton, CancelButton } from '@/HeaderButtons';
+import { Home } from '@/Home';
 import { Horizon } from '@/Horizon';
 import { PushManager } from '@/PushManager';
 import { FAMILIES, useAppTheme } from '@/theme';
@@ -41,6 +43,7 @@ function Gate() {
   const auth = useAuth();
   const { theme, colors } = useAppTheme();
   const signedIn = auth.teams.length > 0;
+  const desk = useDesk() && signedIn;
   const url = Linking.useLinkingURL();
   useEffect(() => { void SystemUI.setBackgroundColorAsync(colors.surface); }, [colors.surface]);
   useEffect(() => { if (auth.ready) void SplashScreen.hideAsync().catch(() => undefined); }, [auth.ready]);
@@ -79,9 +82,12 @@ function Gate() {
           "(tabs)". Swiping back from the edge works as ever. A browser opened on such a screen
           has none before it: there the chevron goes Home. */}
       {/* In a browser wider than a phone, the phone's layout in a column in the middle
-          (docs/plans/konnect-web.md); a phone's screen is the column. */}
+          (docs/plans/konnect-web.md); a phone's screen is the column. At a desk's width, Home's
+          list is a sidebar beside it (src/desk.ts). */}
       <View style={[styles.page, { backgroundColor: colors.surface }]}>
-        <View style={styles.column}>
+        <View style={[styles.panes, desk && styles.desk]}>
+        {desk && <View testID="side" style={[styles.side, { borderRightColor: colors.line }]}><Home sidebar /></View>}
+        <View style={[styles.column, desk && styles.pane]}>
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface }, headerBackVisible: false, headerLeft: ({ canGoBack }) => (canGoBack || Platform.OS === 'web' ? <BackButton /> : undefined), headerShadowVisible: false,
             headerStyle: { backgroundColor: colors.surface }, headerTintColor: colors.ink, headerTitleStyle: { fontFamily: FAMILIES.sans, fontWeight: '600' } }}>
             {/* First, so it is where the gate lands while signed out. */}
@@ -108,6 +114,7 @@ function Gate() {
             </Stack.Protected>
           </Stack>
         </View>
+        </View>
       </View>
       {signedIn && <PushManager />}
       <Horizon />
@@ -119,5 +126,9 @@ function Gate() {
 const styles = StyleSheet.create({
   // A browser has no home indicator's space under the screen: room for the horizon (11 points) instead.
   page: { flex: 1, alignItems: 'center', paddingBottom: Platform.OS === 'web' ? 11 : 0 },
+  panes: { flex: 1, width: '100%', alignItems: 'center' },
+  desk: { flexDirection: 'row', alignItems: 'stretch', maxWidth: 1240 },
+  side: { width: SIDEBAR_WIDTH, borderRightWidth: StyleSheet.hairlineWidth },
   column: { flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 760 : undefined },
+  pane: { width: undefined, maxWidth: undefined, minWidth: 0 },
 });
