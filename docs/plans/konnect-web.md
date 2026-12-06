@@ -131,4 +131,9 @@ The risks, largest first:
 - A refresh's last look at the kept sign-in and its save are two steps. A sign-out or a new sign-in in another tab that lands between them is written over; a signed-out grant is revoked at Kolab all the same, so it ends at the next refresh.
 - The deploy role's pattern for ACM's validation records (`_` and 32 characters) also fits a few other names under `konnect.konjir.com`, as it already did under `www`. Tightening it is a change to `github-oidc`, Lee's.
 
-Phase 6, the desk layout and the keyboard, follows the first version.
+**Phase 6, the desk layout and the keyboard (2026-12-06):**
+
+- In a browser at least 1,000 points wide, Home's list is a sidebar beside whatever is open (`src/desk.ts`, `src/Home.tsx`, the root layout): the team, channels, direct messages and your agents, the conversation shown marked in it, and DMs, Activity and You at its foot in the tab bar's place. What the sidebar opens replaces what was open. With nothing open the pane says so. Narrower, and on a phone, nothing changes.
+- With a keyboard and a mouse, Enter sends and Shift+Enter breaks the line; while names are offered, Enter or Tab takes the first and Escape puts them away (`src/Composer.tsx`). A phone's browser keeps Enter for a new line.
+- Found on the way, and in the first version too: signing in from `/` and then signing out could leave the tab on "Signing in", the sign-in before's answer handed to the screen again. A resumed sign-in is now forgotten once signed out.
+- `e2e-web/desk.spec.ts` covers it at 1,280 points; `app.spec.ts` runs at a phone's width.

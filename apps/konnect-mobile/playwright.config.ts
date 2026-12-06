@@ -22,6 +22,8 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: 'http://localhost:8081', browserName: 'chromium', headless: true,
+    // A phone's width, where the layout is the phone's; desk.spec.ts widens its own page.
+    viewport: { width: 820, height: 900 },
     // The server listens on 127.0.0.1 alone: `localhost` must not go to ::1, where something else may be.
     launchOptions: { args: ['--host-resolver-rules=MAP localhost 127.0.0.1'] },
   },

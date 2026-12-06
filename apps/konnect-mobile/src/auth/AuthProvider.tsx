@@ -172,6 +172,9 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
   }, [store, tokens, dropClient, reload]);
   // The sign-in this page load is the second half of, taken up once however often it is asked for.
   const resuming = useRef<Promise<{ team: string; next?: string } | undefined> | undefined>(undefined);
+  // Signed out again, the sign-in that was resumed is over: the screen that takes an answer, shown
+  // once more, asks afresh, and is never handed the answer of the sign-in before.
+  useEffect(() => { if (!signedInNow) resuming.current = undefined; }, [signedInNow]);
   /**
    * A request for the team shown was refused as another team's (TeamChanged): the kept sign-in
    * moved without the app being told. The app shows the kept team again, never stays stuck refusing.

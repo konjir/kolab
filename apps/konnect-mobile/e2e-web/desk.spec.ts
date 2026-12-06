@@ -1,0 +1,98 @@
+// konnect in a browser at a desk's width (docs/plans/konnect-web.md, phase 6): Home's list is a
+// sidebar beside whatever is open, the tab bar gives way to it, and the keyboard sends. Runs after
+// app.spec.ts, which leaves the browser signed out; this file signs in for itself.
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { KOLAB } from '../playwright.config';
+
+let context: BrowserContext;
+let page: Page;
+const said: string[] = [];
+test.beforeAll(async ({ browser }) => {
+  context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  page = await context.newPage();
+  page.on('console', (m) => { if (m.type() === 'error') said.push(m.text()); });
+  page.on('pageerror', (e) => said.push(String(e)));
+});
+test.afterAll(async () => { await context.close(); });
+test.describe.configure({ mode: 'serial' });
+
+test('signed out, there is no sidebar; signed in at a desk\'s width, Home\'s list sits beside an empty pane, and no tab bar', async () => {
+  await page.goto('/');
+  await expect(page.getByTestId('sign-in-screen')).toBeVisible();
+  await expect(page.getByTestId('side')).toHaveCount(0);
+  await page.getByTestId('sign-in-github').click();
+  await page.waitForURL(`${KOLAB}/**`);
+  for (let i = 0; i < 4 && page.url().startsWith(KOLAB); i++) {
+    const before = page.url();
+    await page.locator('button[name="decision"][value="allow"], button[type="submit"]').first().click();
+    await page.waitForURL((u) => u.toString() !== before);
+  }
+  await expect(page.getByTestId('sidebar')).toBeVisible();
+  await expect(page.getByTestId('nothing-open')).toBeVisible();
+  await expect(page.getByTestId('home')).toHaveCount(0); // the list once, not twice
+  await expect(page.getByTestId('tab-dms')).toBeHidden();
+});
+
+test('a conversation opens beside the list, marked in it, and the next one takes its place', async () => {
+  const side = page.getByTestId('sidebar');
+  await side.getByRole('button', { name: /^#general/ }).click();
+  await expect(page).toHaveURL(/\/c\/channel\/general$/);
+  await expect(page.getByTestId('composer')).toBeVisible();
+  await expect(side).toBeVisible();
+  await expect(side.getByRole('button', { name: /^#general/ })).toHaveAttribute('aria-current', 'page');
+  // Another, from the list: it replaces the one open, so Back leaves the pane empty again.
+  const other = side.locator('[data-testid^="dm-row-"]').first();
+  await other.click();
+  await expect(page).toHaveURL(/\/c\/dm\//);
+  await expect(other).toHaveAttribute('aria-current', 'page');
+  await expect(side.getByRole('button', { name: /^#general/ })).not.toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(page.getByTestId('nothing-open')).toBeVisible();
+});
+
+test('Enter sends, Shift+Enter breaks the line, and Enter takes a name that is offered', async () => {
+  await page.getByTestId('sidebar').getByRole('button', { name: /^#general/ }).click();
+  const composer = page.getByTestId('composer');
+  const stamp = Date.now();
+  await composer.click();
+  await page.keyboard.type(`one ${stamp}`);
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('two');
+  await expect(composer).toHaveValue(`one ${stamp}\ntwo`);
+  await page.keyboard.press('Enter');
+  await expect(composer).toHaveValue('');
+  await expect(page.getByText(`one ${stamp}`)).toBeVisible();
+  // A name offered: Enter takes it and sends nothing; Escape puts the offer away.
+  await page.keyboard.type('@b');
+  await expect(page.getByTestId('suggestions')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(composer).toHaveValue(/^@bo\S* $/);
+  await expect(page.getByTestId('suggestions')).toHaveCount(0);
+  await page.keyboard.type('#g');
+  await expect(page.getByTestId('suggestions')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('suggestions')).toHaveCount(0);
+  await composer.fill('');
+});
+
+test('the sidebar\'s foot leads to the other tabs, and a narrow window is the phone\'s layout again', async () => {
+  await page.getByTestId('side-you').click();
+  await expect(page.getByTestId('account')).toBeVisible();
+  await expect(page.getByTestId('side-you')).toHaveAttribute('aria-current', 'page');
+  await page.setViewportSize({ width: 820, height: 800 });
+  await expect(page.getByTestId('side')).toHaveCount(0);
+  await expect(page.getByTestId('tab-home')).toBeVisible();
+  await page.getByTestId('tab-home').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByTestId('sidebar')).toBeVisible();
+  await expect(page.getByTestId('nothing-open')).toBeVisible();
+});
+
+test('signing out takes the sidebar away, and nothing the page did was refused', async () => {
+  await page.getByTestId('side-you').click();
+  await page.getByTestId('sign-out').click();
+  await expect(page.getByTestId('sign-in-screen')).toBeVisible();
+  await expect(page.getByTestId('side')).toHaveCount(0);
+  expect(said.filter((s) => !s.includes('expo-notifications'))).toEqual([]);
+});

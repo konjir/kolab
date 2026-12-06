@@ -19,6 +19,8 @@ export default function OAuthAnswer() {
   const { colors } = useAppTheme();
   const [problem, setProblem] = useState<string>();
   const [idle, setIdle] = useState(false);
+  // Its sign-in is done. The navigator may keep this screen, and show it again once signed out.
+  const [over, setOver] = useState(false);
 
   useEffect(() => {
     if (!auth.ready) return;
@@ -26,7 +28,7 @@ export default function OAuthAnswer() {
     auth.resumeSignIn().then((done) => {
       if (!live) return;
       if (!done) setIdle(true);
-      else router.replace((done.next ?? '/') as Href);
+      else { setOver(true); router.replace((done.next ?? '/') as Href); }
     }, (e: unknown) => {
       if (live) setProblem(e instanceof SignInStopped ? `Not signed in: ${e.message}.` : `Couldn't sign in: ${e instanceof Error ? e.message : String(e)}`);
     });
@@ -35,7 +37,7 @@ export default function OAuthAnswer() {
   }, [auth.ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // No answer to take: opened by hand, or reloaded after the sign-in was done.
-  if (idle) return <Redirect href="/sign-in" />;
+  if (idle || (over && auth.teams.length === 0)) return <Redirect href="/sign-in" />;
   return (
     <View testID="oauth-screen" style={[styles.screen, { backgroundColor: colors.surface }]}>
       <Wordmark height={64} />

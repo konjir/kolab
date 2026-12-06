@@ -2,6 +2,9 @@
  * The composer: `@` completes people and agents, `#` channels; a count shows near the 32,000
  * character limit; Send is off when there is nothing to send or too much. A reply shows what it
  * answers, with a way to drop it. It sits above the home indicator, and on the keyboard while it is up.
+ *
+ * In a browser with a keyboard of its own, Enter sends and Shift+Enter breaks the line; while names
+ * are offered, Enter or Tab takes the first and Escape puts them away (docs/plans/konnect-web.md).
  */
 import { DELETED_ACCOUNT, MAX_MESSAGE_TEXT, textLength } from '@konjir/types';
 import { useEffect, useState } from 'react';
@@ -11,6 +14,9 @@ import { Icon } from './icons';
 import { complete, completing, isGone, suggestions } from './kolab/names';
 import { quoteOf } from './kolab/thread';
 import { FAMILIES, RADII, useAppTheme } from './theme';
+
+/** A browser on a machine with a keyboard and a mouse: where Enter can send. */
+const HARD_KEYBOARD = Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 /** The count shows once the message is within this many characters of the limit. */
 const NEAR = 2_000;
@@ -41,18 +47,32 @@ export function Composer({ people, channels, replyTo, onCancelReply, onSend, pla
   const bottom = useBottomInset();
   const [text, setText] = useState('');
   const [sel, setSel] = useState({ start: 0, end: 0 });
+  // Names put away with Escape stay away until the text changes.
+  const [dismissed, setDismissed] = useState<string>();
   const at = completing(text, sel.start);
-  const options = at ? suggestions(at.query, at.kind === '@' ? people : channels) : [];
+  const options = at && dismissed !== text ? suggestions(at.query, at.kind === '@' ? people : channels) : [];
   const length = textLength(text);
   const over = length > MAX_MESSAGE_TEXT;
   const canSend = text.trim().length > 0 && !over;
+  const send = () => { onSend(text); setText(''); setSel({ start: 0, end: 0 }); };
+  const take = (name: string) => { if (!at) return; const next = complete(text, at, sel.start, name); setText(next.text); setSel({ start: next.cursor, end: next.cursor }); };
+  // A desk's keyboard. A phone's browser has none of its own, and there Enter breaks the line.
+  const onKey = !HARD_KEYBOARD ? undefined : (e: { nativeEvent: { key: string }; preventDefault: () => void }) => {
+    const k = e.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean };
+    if (k.isComposing) return; // a word still being composed (an input method's Enter is its own)
+    if (options.length > 0 && (k.key === 'Enter' || k.key === 'Tab') && !k.shiftKey) { e.preventDefault(); take(options[0]!); return; }
+    if (options.length > 0 && k.key === 'Escape') { e.preventDefault(); setDismissed(text); return; }
+    if (k.key !== 'Enter' || k.shiftKey || k.altKey || k.ctrlKey || k.metaKey) return;
+    e.preventDefault();
+    if (canSend) send();
+  };
 
   return (
     <View style={[styles.wrap, { borderTopColor: colors.line, backgroundColor: colors['surface-raised'], paddingBottom: bottom ? 8 + bottom : 14 }]}>
       {options.length > 0 && at && (
         <View testID="suggestions" style={[styles.suggestions, { borderColor: colors.line, backgroundColor: colors.surface }]}>
           {options.map((name) => (
-            <Pressable key={name} accessibilityRole="button" onPress={() => { const next = complete(text, at, sel.start, name); setText(next.text); setSel({ start: next.cursor, end: next.cursor }); }} style={styles.suggestion}>
+            <Pressable key={name} accessibilityRole="button" onPress={() => take(name)} style={styles.suggestion}>
               <Text style={{ fontFamily: FAMILIES.mono, color: colors.ink }}>{at.kind}{name}</Text>
             </Pressable>
           ))}
@@ -67,9 +87,9 @@ export function Composer({ people, channels, replyTo, onCancelReply, onSend, pla
       )}
       <View style={styles.row}>
         <TextInput testID="composer" value={text} onChangeText={setText} selection={sel} onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
-          multiline placeholder={placeholder} placeholderTextColor={colors['ink-muted']} autoCapitalize="sentences"
+          onKeyPress={onKey} multiline placeholder={placeholder} placeholderTextColor={colors['ink-muted']} autoCapitalize="sentences"
           style={[styles.input, { color: colors.ink, borderColor: colors.line, backgroundColor: colors.surface }]} />
-        <Pressable testID="send" accessibilityRole="button" accessibilityLabel="Send" disabled={!canSend} onPress={() => { onSend(text); setText(''); setSel({ start: 0, end: 0 }); }} style={{ opacity: canSend ? 1 : 0.4 }}>
+        <Pressable testID="send" accessibilityRole="button" accessibilityLabel="Send" disabled={!canSend} onPress={send} style={{ opacity: canSend ? 1 : 0.4 }}>
           <Icon name="send" size={32} tintColor={colors.accent} />
         </Pressable>
       </View>
