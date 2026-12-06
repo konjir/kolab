@@ -31,7 +31,7 @@ Like konnect itself, this runs outside the kolab's planning process: no spec or 
 - **Display.** Members are actor ids, with no display name or avatar.
 - **Threads.** A message has a single `reply_to`, with no reply count or thread list.
 - **By design:** messages can't be edited or deleted, because database triggers keep `message` and `channel_message` append-only. There is also no search, reactions, attachments or typing.
-- **The web app** has no konnect UI, and `/mcp` sends no CORS headers. A native app sends no `Origin`, so it is allowed; Expo web isn't, and is out of scope.
+- **The web app** has no konnect UI, and `/mcp` sends no CORS headers. A native app sends no `Origin`, so it is allowed. Expo web was out of scope here; it came later, with CORS for its one origin, as `konnect.konjir.com` ([`konnect-web.md`](konnect-web.md)).
 
 ## Decisions
 

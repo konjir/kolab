@@ -1,6 +1,6 @@
 # konnect on the web
 
-A plan to serve konnect's app in a browser at `https://konnect.konjir.com`: the same app as the phone's (`apps/konnect-mobile`), built for the web, for a person at a desk. Phases 1 to 5 are built (2026-12-05) and not yet live; *What was built* at the end says what the spike found, where the build differs from the plan, and what launching takes.
+A plan to serve konnect's app in a browser at `https://konnect.konjir.com`: the same app as the phone's (`apps/konnect-mobile`), built for the web, for a person at a desk. Phases 1 to 5 are built and live (2026-12-05); *What was built* at the end says what the spike found, where the build differs from the plan, and how it launched.
 
 ## Where things stand
 
@@ -116,14 +116,13 @@ The risks, largest first:
 - **The development flag** is `KONJIR_APP_DEV_SCHEMES` itself, which now also takes `http://localhost:8081`.
 - **A missing file stays missing.** CloudFront answers a path with `index.html` only when it isn't one of the build's files, by a function, not by turning every 404 into the page: a script that is gone is never answered with HTML.
 - **A switch for the launch.** The deploy builds and publishes the web interface only while the repository variable `KONNECT_WEB_DEPLOY` is `true`, so the code can merge before the deploy role has its rights.
-- **`konnect-mobile.md`** still says Expo web is out of scope; that line is Lee's to change.
 
-**Launching, in order:**
+**The launch, in order (done 2026-12-05):**
 
 1. Merge. Kolab's change ships with the next deploy and changes nothing for the phone or the CLI.
 2. Lee applies `deploy/terraform/github-oidc`: the DNS names and the certificate for `konnect.konjir.com`.
-3. Set `KONNECT_WEB_DEPLOY` to `true` and run Deploy. The plan shows the bucket, the certificate, the distribution and the build's files. Not yet tried against AWS itself: the CloudFront Function's `+` to `%2B` for S3 (Expo names one script `+not-found-…`), and CI's role creating a tagged distribution, function and certificate. The deploy's last step, `deploy/smoke-konnect-web.sh`, fetches the page and every file the build lists, so the first deploy says. Once on, the variable stays on: off, the plan would remove the bucket, which `deploy/plan.sh` refuses, and every deploy stops.
-4. Once it serves: the link on the site's konnect page, and the privacy policy's words on what the browser keeps (the sign-in, the theme, the Unreads setting; no message text). Neither is written yet, so the site doesn't link to a page that isn't there.
+3. `KONNECT_WEB_DEPLOY` set to `true`, and Deploy run: 69 resources added, all the module's, and the smoke check passed. What hadn't been tried against AWS worked: the CloudFront Function's `+` to `%2B` for S3 (Expo names one script `+not-found-…`), CI's role creating a tagged distribution, function and certificate, and the release zip's digest check. The variable stays on: turned off, the plan would remove the bucket, which `deploy/plan.sh` refuses.
+4. Once it served (2026-12-06): the link on the site's konnect page, the privacy policy's words on what the browser keeps (the sign-in, the theme, the Unreads setting; no message text), and `konnect-mobile.md`'s line on Expo web.
 
 **Left as they are, from the independent reviews (2026-12-05):**
 
