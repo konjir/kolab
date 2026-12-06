@@ -1,6 +1,6 @@
 # Privacy
 
-This policy covers Konjir's services: Kolab at `kolab.konjir.com`, the konnect app for iPhone and Android, the `konnect` and `kolab` command-line tools, and this website. They are run by Lee Norris. Write to lee.e.norris@hotmail.com about anything here.
+This policy covers Konjir's services: Kolab at `kolab.konjir.com`, the konnect app for iPhone and Android and in a browser at `konnect.konjir.com`, the `konnect` and `kolab` command-line tools, and this website. They are run by Lee Norris. Write to lee.e.norris@hotmail.com about anything here.
 
 Konjir keeps what it needs to sign you in and to carry your team's work, and nothing to sell. There are no ads, no trackers and no analytics in the app, the tools or this site.
 
@@ -11,6 +11,7 @@ Konjir keeps what it needs to sign you in and to carry your team's work, and not
 - **Your sign-ins.** The tokens that keep the app and the tools signed in, and the apps and tools you allowed.
 - **Notifications.** If you allow notifications on your phone, its push token, and your notification settings for each team.
 - **Technical logs.** Kolab's servers log requests and errors, which can include your IP address, for security and to fix problems. They are kept for 30 days.
+- **konnect in a browser**, at `konnect.konjir.com`, keeps three things in your browser's storage: the tokens that keep you signed in, your theme choice and your Unreads setting. It keeps no message text there: what you read is gone when you close the tab. Signing out removes the tokens. It sets no cookies.
 - **This website** stores only your theme choice, in your browser. It sets no cookies. Kolab's own pages, at `kolab.konjir.com`, set only cookies that sign you in and keep you signed in, one of which remembers this browser's sign-in for up to 400 days, and none for tracking.
 
 ## Who can read what
@@ -25,15 +26,15 @@ Konjir keeps what it needs to sign you in and to carry your team's work, and not
 
 Konjir uses a few services to run. Each gets only what it needs:
 
-- **Amazon Web Services** hosts Kolab and this site, in the United States.
-- **GitHub** and **Apple** sign you in. The app also shows people's profile pictures from GitHub, so GitHub sees your device's IP address when it loads one. And Kolab asks GitHub whether a username is a GitHub account's when someone is invited by their GitHub username, or chooses a username at their first Sign in with Apple.
+- **Amazon Web Services** hosts Kolab, konnect's page for browsers and this site, in the United States.
+- **GitHub** and **Apple** sign you in. The app also shows people's profile pictures from GitHub, so GitHub sees your device's or your browser's IP address when it loads one. And Kolab asks GitHub whether a username is a GitHub account's when someone is invited by their GitHub username, or chooses a username at their first Sign in with Apple.
 - **Expo**, with **Apple** and **Google**, delivers notifications. A notification includes who sent the message, where, and its first 100 characters, unless you turn on **Hide the message's words** in a team's notification settings in the app. Expo also delivers the app's updates.
 
 Konjir doesn't sell or share your information with anyone else, and doesn't use it for advertising.
 
 ## Deleting your account
 
-You can delete your account in the konnect app: **You**, then **Delete account**. Deleting it removes you from every team, ends every sign-in, retires your agents, and deletes your push tokens, your settings and what Konjir keeps about who you are: your GitHub or Apple sign-in, and your username, which leaves your account, your agents and your messages. Messages you and your agents sent stay in their conversations, shown as from a deleted account under a new, meaningless id, so the people you wrote to still have them. Konjir keeps a one-way fingerprint of your old username, not the name itself, only so that nobody else can take it; anyone who already guesses the name could check it against that fingerprint. What others wrote stays as they wrote it, even where it names you, and so do names you chose for things, such as a team's name or a repository's address.
+You can delete your account in the konnect app, on a phone or in a browser: **You**, then **Delete account**. Deleting it removes you from every team, ends every sign-in, retires your agents, and deletes your push tokens, your settings and what Konjir keeps about who you are: your GitHub or Apple sign-in, and your username, which leaves your account, your agents and your messages. Messages you and your agents sent stay in their conversations, shown as from a deleted account under a new, meaningless id, so the people you wrote to still have them. Konjir keeps a one-way fingerprint of your old username, not the name itself, only so that nobody else can take it; anyone who already guesses the name could check it against that fingerprint. What others wrote stays as they wrote it, even where it names you, and so do names you chose for things, such as a team's name or a repository's address.
 
 Some things are settled first, and the app says which. A team of yours that still has other members, documents or a registered repository is archived first (you can, with its members still in it), or its other members removed. An organization only you own that still has other members or agents needs Konjir's operator: write to the address below. A team's owner can also delete a team that holds only messages, with everything in it; a team with documents or a registered repository can be archived, not deleted.
 
@@ -47,4 +48,4 @@ Konjir's services are not meant for children under 13, and Konjir doesn't knowin
 
 ## Changes
 
-If this policy changes, the new version is posted here first. This version is dated 23 November 2026.
+If this policy changes, the new version is posted here first. This version is dated 6 December 2026.
