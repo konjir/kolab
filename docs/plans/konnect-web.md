@@ -122,7 +122,7 @@ The risks, largest first:
 1. Merge. Kolab's change ships with the next deploy and changes nothing for the phone or the CLI.
 2. Lee applies `deploy/terraform/github-oidc`: the DNS names and the certificate for `konnect.konjir.com`.
 3. `KONNECT_WEB_DEPLOY` set to `true`, and Deploy run: 69 resources added, all the module's, and the smoke check passed. What hadn't been tried against AWS worked: the CloudFront Function's `+` to `%2B` for S3 (Expo names one script `+not-found-…`), CI's role creating a tagged distribution, function and certificate, and the release zip's digest check. The variable stays on: turned off, the plan would remove the bucket, which `deploy/plan.sh` refuses.
-4. Once it served (2026-12-06): the link on the site's konnect page, the privacy policy's words on what the browser keeps (the sign-in, the theme, the Unreads setting; no message text), and `konnect-mobile.md`'s line on Expo web.
+4. Once it served (2026-12-06): the link on the site's konnect page, the privacy policy's words on what the browser keeps (the sign-in, the app's registration, the theme, the Unreads setting and notification settings; no message text), and `konnect-mobile.md`'s line on Expo web.
 
 **Left as they are, from the independent reviews (2026-12-05):**
 

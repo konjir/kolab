@@ -11,7 +11,7 @@ Konjir keeps what it needs to sign you in and to carry your team's work, and not
 - **Your sign-ins.** The tokens that keep the app and the tools signed in, and the apps and tools you allowed.
 - **Notifications.** If you allow notifications on your phone, its push token, and your notification settings for each team.
 - **Technical logs.** Kolab's servers log requests and errors, which can include your IP address, for security and to fix problems. They are kept for 30 days.
-- **konnect in a browser**, at `konnect.konjir.com`, keeps three things in your browser's storage: the tokens that keep you signed in, your theme choice and your Unreads setting. It keeps no message text there: what you read is gone when you close the tab. Signing out removes the tokens. It sets no cookies.
+- **konnect in a browser**, at `konnect.konjir.com`, keeps these in your browser's storage: your sign-in (your username, your team and the tokens that keep you signed in), the id Kolab gave this browser's copy of the app when it first signed in, and the settings you chose in this browser (the theme, the Unreads setting, and each team's notification settings, which name the channels and agents you muted). It keeps no message text there: what you read is gone when you close the tab. Signing out removes your sign-in. The id and the settings stay, after signing out and after deleting your account, until you clear the site's data in your browser. It sets no cookies.
 - **This website** stores only your theme choice, in your browser. It sets no cookies. Kolab's own pages, at `kolab.konjir.com`, set only cookies that sign you in and keep you signed in, one of which remembers this browser's sign-in for up to 400 days, and none for tracking.
 
 ## Who can read what
