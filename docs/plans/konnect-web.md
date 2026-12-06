@@ -133,7 +133,7 @@ The risks, largest first:
 
 **Phase 6, the desk layout and the keyboard (2026-12-06):**
 
-- In a browser at least 1,000 points wide, Home's list is a sidebar beside whatever is open (`src/desk.ts`, `src/Home.tsx`, the root layout): the team, channels, direct messages and your agents, the conversation shown marked in it, and DMs, Activity and You at its foot in the tab bar's place. What the sidebar opens replaces what was open. With nothing open the pane says so. Narrower, and on a phone, nothing changes.
+- In a browser at least 1,000 points wide, Home's list is a sidebar beside whatever is open (`src/desk.ts`, `src/Home.tsx`, the root layout): the team, channels, direct messages and your agents, the conversation shown marked in it, and DMs, Activity and You at its foot in the tab bar's place. What the sidebar opens replaces everything that was open, so Back leaves the pane empty; a new message is a sheet over it, as on the phone. The pane takes the room beside the sidebar, in a row at most 1,240 points wide. With nothing open the pane says so. Narrower, and on a phone, nothing changes.
 - With a keyboard and a mouse, Enter sends and Shift+Enter breaks the line; while names are offered, Enter or Tab takes the first and Escape puts them away (`src/Composer.tsx`). A phone's browser keeps Enter for a new line.
 - Found on the way, and in the first version too: signing in from `/` and then signing out could leave the tab on "Signing in", the sign-in before's answer handed to the screen again. A resumed sign-in is now forgotten once signed out.
 - `e2e-web/desk.spec.ts` covers it at 1,280 points; `app.spec.ts` runs at a phone's width.

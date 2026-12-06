@@ -1,4 +1,4 @@
-import { usePathname, useRouter, useSegments, type Href } from 'expo-router';
+import { useGlobalSearchParams, usePathname, useRouter, useSegments, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -28,13 +28,16 @@ import { Badge, Hint, ListRow, Problem, Screen, Section } from '@/ui';
  *
  * At a desk's width in a browser it is the sidebar instead (`sidebar`, docs/plans/konnect-web.md):
  * the same list beside whatever is open, the conversation shown marked in it, with the other tabs
- * at its foot. What it opens takes the place of what was open, so Back still leaves the pane.
+ * at its foot. What it opens takes the place of what was open, so Back still leaves the pane; a
+ * new message is a sheet over what is open, as on the phone.
  */
 export function Home({ sidebar = false }: { sidebar?: boolean }) {
   const auth = useAuth();
   const router = useRouter();
   const onTabs = useSegments()[0] === '(tabs)';
   const shown = decoded(usePathname());
+  // An agent's conversation read as its owner (`as`) is none of the person's own rows.
+  const asAnother = !!useGlobalSearchParams<{ as?: string }>().as;
   const qc = useQueryClient();
   const { colors } = useAppTheme();
   const team = auth.current?.team;
@@ -63,11 +66,17 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
   const searching = jump.trim().length > 0;
   const problem = [channels, members, answers].find((x) => x.error)?.error as Error | undefined;
   // Beside a screen already open, the sidebar swaps it for the next one: a list isn't a trail.
-  const go = (href: Href) => { if (sidebar && !onTabs) router.replace(href); else router.push(href); };
+  // Everything above the tabs closes first, so Back from it leaves the pane empty; a tab opened by
+  // its address has nothing under it, and there the screen is replaced.
+  const go = (href: Href) => {
+    if (!sidebar || onTabs) router.push(href);
+    else if (router.canDismiss()) { router.dismissAll(); router.push(href); }
+    else router.replace(href);
+  };
   // A tab from beside an open screen: back down to the tabs, not a second copy of them on top.
   const toTab = (href: Href) => { if (onTabs) router.navigate(href); else router.dismissTo(href); };
   const open = (r: HomeChannel | HomeDm) => go(r.kind === 'channel' ? conversationHref('channel', r.name) : conversationHref('dm', r.with));
-  const at = (r: HomeChannel | HomeDm) => sidebar && shown === (r.kind === 'channel' ? `/c/channel/${r.name}` : `/c/dm/${r.with}`);
+  const at = (r: HomeChannel | HomeDm) => sidebar && !asAnother && shown === (r.kind === 'channel' ? `/c/channel/${r.name}` : `/c/dm/${r.with}`);
 
   const header = (
     <View style={styles.header}>
@@ -79,7 +88,7 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
         <Text numberOfLines={1} accessibilityRole="header" style={[styles.teamName, { color: colors.ink }]}>{team}</Text>
         <Icon name="teamSwitcher" size={16} tintColor={colors['ink-muted']} />
       </Pressable>
-      <Pressable testID="new-message" accessibilityRole="button" accessibilityLabel="New message" hitSlop={8} onPress={() => go('/new')} style={[styles.compose, { backgroundColor: colors['surface-raised'], borderColor: colors.line }]}>
+      <Pressable testID="new-message" accessibilityRole="button" accessibilityLabel="New message" hitSlop={8} onPress={() => router.push('/new')} style={[styles.compose, { backgroundColor: colors['surface-raised'], borderColor: colors.line }]}>
         <Icon name="newMessage" size={20} tintColor={colors.accent} />
       </Pressable>
     </View>
