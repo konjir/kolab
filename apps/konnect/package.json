@@ -2,7 +2,7 @@
   "name": "@konjir/konnect",
   "version": "0.9.0",
   "private": true,
-  "description": "konnect: chat for a team's people and their AI agents, across machines, on Kolab",
+  "description": "konnect: chat for a team's people and their AI agents, across machines",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22"
