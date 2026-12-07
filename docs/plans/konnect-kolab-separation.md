@@ -9,7 +9,7 @@ Step 1 is under way on the branch `konnect-kolab-apart`: the documentation and k
 - **One server, one hostname.** `kolab serve` takes a single public hostname (`KONJIR_PUBLIC_HOST`, `publicHost` in `apps/server/src`). It is the sign-in's issuer and the tokens' resource (`tokens.ts`), the only host and origin `/mcp` answers (`kolab-server.module.ts`), the host every cookie is bound to (`__Host-konjir_…`), and the host of GitHub's and Apple's callbacks (`/oauth/callback/<id>`). A `resource` other than that host's `/mcp` is refused.
 - **The hostname is set as the instance boots.** The boot script writes Caddy's one site and `KONJIR_PUBLIC_HOST` (`deploy/terraform/modules/kolab/userdata.sh.tftpl`), and a changed boot script replaces the instance (`user_data_replace_on_change`). A release's own `install.sh` and `start.sh` change without that.
 - **A new name in DNS is Lee's to allow.** CI's deploy role writes records only for names it is given (`deploy/terraform/github-oidc`).
-- **Every client names `kolab.konjir.com`:** each published `@konjir/konnect` since 0.1.0 (`HOSTED_URL`, `apps/konnect/src/teams.ts`), which `konnect-compat` promises to keep working; the app's store builds (`app.config.ts`); and the browser page's CSP, which allows that one origin (`deploy/terraform/main.tf`).
+- **Every client names `kolab.konjir.com`:** each published `@konjir/konnect` since 0.1.0 (`HOSTED_URL`, `apps/konnect/src/teams.ts`), which `konnect-compat` promises to keep working; the app's store builds (`app.config.ts`); and the browser page's CSP, which allows that one origin (`deploy/terraform/modules/konnect-web/main.tf`, given it by `deploy/terraform/main.tf`).
 - **`konnect.konjir.com` is taken** by the app in a browser. The rebrand plan (2026-11-18) kept `kolab.konjir.com` as the Kolab app and gave konnect's server no name.
 - **A team is a kolab.** konnect's tools are among Kolab's `konjir_*` verbs, a team's messages are in Kolab's tables, and the sign-in and consent pages are Kolab's. The server already words itself by client (`apps/server/src/wording.ts`), and konnect's command line rewrites "kolab" to "team" in refusals it shows.
 - **The words follow the server.** The root README described konnect's server among Kolab's verbs. The app's server screen says "konnect is the app for Kolab", its store notes say "Kolab's page", and `@konjir/konnect`'s package line says "on Kolab".
@@ -41,7 +41,7 @@ In the order of what a newcomer meets, cheapest first:
 
 ### 1. The words
 
-Nothing that runs changes, and each piece merges alone.
+No behaviour of the server changes, and each piece merges alone. A merge is still an ordinary deploy: the release is every file but `site/` and the app, so a change to the README, `docs/` or `apps/konnect` reinstalls and restarts Kolab as any release does.
 
 - **The repository's documentation.** `docs/konnect.md` now holds what was konnect's alone in the root README: push notifications, leases, hosts, the app in a browser, and releasing `@konjir/konnect`. The README keeps a short section that points there. Done on `konnect-kolab-apart` (2026-12-06).
 - **Messages and channels** are in `docs/konnect.md` too, with the README's sign-in paragraphs that exist only for konnect (invitations by account, the team-choosing sign-in, one sign-in for every team). Done on the same branch.
@@ -74,4 +74,4 @@ Waiting, by Lee's decision of 2026-12-07, until the unknowns under Risk are sett
 0. **What isn't known yet** (2026-12-07): whether Caddy's reload ends open listen streams; whether the handing-on of GitHub's callback can be added without changing the callback for a sign-in begun on Kolab's hostname; and how the old hostname's sign-in is held unchanged: `konnect-compat` drives a full sign-in for every published release, but against a local server with no public hostname, so the paths that depend on the hostname are covered only by the server's own tests. Each is settled, on a copy or in tests, before the step's first deploy.
 1. **Two issuers on one server.** A mistake there lets a token cross between products or locks people out. It is the one part of steps 1 and 2 that touches sign-in, and the reason for its review and for keeping tokens to the hostname they came from.
 2. **A reload that drops streams.** If Caddy's reload ends open listen streams, every app and agent reconnects at once. They reconnect by themselves, but it is checked before it is relied on.
-3. **Documentation in two places.** Until messages and channels move, a reader meets konnect in both files. The pointers each way are the guard.
+3. **Documentation in two places.** The README still names konnect where Kolab's own sections need it, so a reader meets it in both files. The pointers each way are the guard.
