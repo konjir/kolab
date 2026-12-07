@@ -22,7 +22,7 @@ name: Release konnect
 #    konnect@<version> on the commit the run built. The next run reads the version from that tag.
 # With dry-run on (the default), only the first job runs.
 #
-# Set up once (README, "Releasing konnect"): @konjir/konnect must exist on npm (a first version
+# Set up once (docs/konnect.md, "Releasing konnect"): @konjir/konnect must exist on npm (a first version
 # published by hand) before it can trust this workflow; then `npm run release:trust -- konnect`
 # (tools/npm-trust.sh) makes it trust this workflow in the npm-release environment, which
 # release-cli.yml uses too, and sets it to disallow tokens.

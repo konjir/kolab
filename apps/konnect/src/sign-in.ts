@@ -80,7 +80,7 @@ export async function joinTeam(url: string, io: SignInIO): Promise<{ team: strin
     try {
       me = await signInChoosing(url, {
         path: tmp, clientName: CLIENT_NAME, open: io.open, log: io.log,
-        opening: 'Opening your browser to sign in with GitHub. Kolab\'s page lists the invitations waiting for you and the teams you\'re in: pick one there.',
+        opening: 'Opening your browser to sign in with GitHub. The page lists the invitations waiting for you and the teams you\'re in: pick one there.',
         again: 'run konnect login again',
       });
     } catch (e) {
