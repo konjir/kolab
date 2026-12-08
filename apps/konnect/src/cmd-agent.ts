@@ -36,12 +36,20 @@ function wakeOn(ctx: Ctx): string[] {
   }
 }
 
-/** What sets the agent's system prompt, from this command line. */
 /** What each level lets an agent do without asking, as konnect says it where nobody watches the terminal. */
-const LEVEL_SAYS: Record<Level, string> = { ask: 'it asks before it changes anything', edits: 'it edits files in this folder without asking', tools: 'it uses its profile\'s tools without asking', all: 'it asks nothing, and does whatever its harness can' };
+const LEVEL_SAYS: Record<Level, string> = { ask: 'it asks before it changes anything, but for what its harness\'s own settings already allow', edits: 'it edits files in this folder without asking', tools: 'it uses its profile\'s tools without asking', all: 'it asks nothing, and does whatever its harness can' };
 
-/** Whose messages an agent carries out when the command line doesn't say: its owner's, and their agents'. */
+/** The line about --permissions after a background start: the level when konnect set all of it, and otherwise what of the person's own stands in its place. */
+function levelSaid(tool: Tool, level: Level, extra: string[], several: boolean): string {
+  const added = levelArgs(tool, level, extra);
+  if (!added.length) return `--permissions ${level} was not set: the flag you gave ${tool} for the same thing stands.`;
+  if (added.length < levelArgs(tool, level, []).length) return `--permissions ${level} was set only in part (${added.join(' ')}): the flag you gave ${tool} stands for the rest.`;
+  return `${several ? 'Each' : 'It'} runs with --permissions ${level}: ${LEVEL_SAYS[level]}.`;
+}
+
+/** Whose messages an agent carries out when the command line doesn't say: its owner's. */
 export const ACT_FOR_GIVEN = 'me' as const;
+/** What sets the agent's system prompt, from this command line: saidHere, below. */
 /** The agents of yours --directed-by names, checked: each a name alone, and only for an agent that carries out your messages, started on this machine. */
 function directedBy(ctx: Ctx): string[] {
   const given = ctx.args.directedBy ?? [];
@@ -453,7 +461,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
         ? `Your agent @${printable(r.owner)}/${first} is ${r.agents[0].made ? 'added to' : 'in'} team ${team}, and ${tool} is running as it in the background (${kind} session ${started[0].session}).`
         : `Your agents ${r.agents.map((a) => `@${printable(r.owner)}/${a.name}`).join(', ')} are in team ${team}, and ${tool} is running as each in the background (${kind} sessions ${started[0].session} to ${started.at(-1)!.session}).`,
       ...said.map((l) => l.replace(': Claude Code is given it on its command line now.', '.')),
-      ...(ctx.args.permissions ? [levelArgs(tool, ctx.args.permissions, extra).length ? `It runs with --permissions ${ctx.args.permissions}: ${LEVEL_SAYS[ctx.args.permissions]}.` : `--permissions ${ctx.args.permissions} was not set: the flag you gave ${tool} for the same thing stands.`] : []),
+      ...(ctx.args.permissions ? [levelSaid(tool, ctx.args.permissions, extra, count !== undefined)] : []),
       `  konnect agent attach ${first}     look in on it; ${leave} leaves it running`,
       `  konnect agent stop ${first}       end it`,
       ...(tool === 'claude' ? ['The first time in a folder, Claude Code asks whether to trust it: attach once and answer.'] : []),

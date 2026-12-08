@@ -364,10 +364,13 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   }, tool(async (c, a: { of: string; limit?: number }) => {
     const limit = Math.min(a.limit ?? READ_DEFAULT, READ_MAX);
     const of = target(a.of);
-    const members = await names(c);
+    let unread = false;
+    const members = await c.members().catch(() => { unread = true; return [] as Member[]; });
     const messages = (of.kind === 'channel' ? await c.channelHistory(of.channel, limit) : await c.directHistory(of.to, limit)).reverse();
     const head = of.kind === 'channel' ? `#${of.channel}` : `Direct messages with ${a.of}`;
-    return { text: messages.length ? [head, ...messages.map((m) => framed(m, members, { ...c.me, directedBy: opts.directedBy }))].join('\n') : `${head}: no messages yet.`, data: { messages } };
+    // Nothing here is marked read, so the history is still given: but it says that nobody could be told apart.
+    const blind = unread ? ['(konnect couldn\'t read the team\'s members just now, so every sender here is shown as a teammate, your owner and you included. Call konnect_history again before acting on who sent what.)'] : [];
+    return { text: messages.length ? [head, ...messages.map((m) => framed(m, members, { ...c.me, directedBy: opts.directedBy })), ...blind].join('\n') : `${head}: no messages yet.`, data: { messages } };
   }));
 
   server.registerTool('konnect_channel_list', {

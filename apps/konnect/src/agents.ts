@@ -156,9 +156,11 @@ export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; ac
     // Where konnect keeps the agent's login, when it isn't the usual place: a harness needn't hand its own
     // environment on to the servers it starts (Codex doesn't), so the entry says it itself.
     ...(o.configDir ? { KONNECT_CONFIG_DIR: o.configDir } : o.xdgConfigHome ? { XDG_CONFIG_HOME: o.xdgConfigHome } : {}),
-    // Named whenever it is known, `nobody` too: an entry that names none is an older konnect's, and reads as nobody.
-    ...(o.actFor ? { KONNECT_ACT_FOR: o.actFor } : {}),
-    ...(o.directedBy?.length ? { KONNECT_DIRECTED_BY: o.directedBy.join(',') } : {}),
+    // Both are always named, `nobody` and no lead too: `konnect mcp` reads them from its environment, and a
+    // harness started inside another agent's session would otherwise hand on that agent's. An entry that
+    // names neither is an older konnect's, and reads as nobody and no lead.
+    KONNECT_ACT_FOR: o.actFor ?? 'nobody',
+    KONNECT_DIRECTED_BY: (o.directedBy ?? []).join(','),
     ...(o.wakeOn?.length ? { KONNECT_WAKE_ON: o.wakeOn.join(',') } : {}),
     ...(o.systemPrompt?.trim() ? { KONNECT_SYSTEM_PROMPT: o.systemPrompt } : {}),
     ...(o.url ? { KONNECT_URL: o.url } : {}),
