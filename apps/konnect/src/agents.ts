@@ -24,6 +24,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { keepSignIn, revokeIssued, setup } from '@konjir/login';
+import type { Level } from './args.js';
 import { printable } from './names.js';
 import { agentFileReady, configDir } from './teams.js';
 
@@ -149,13 +150,15 @@ export function keepKonnect(keep: { from: string; to: string }) {
  * (whose messages it carries out, the channels that wake it, the owner's own words), and the
  * service's URL when it isn't the hosted one. No token.
  */
-export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; actFor?: string; systemPrompt?: string; url?: string; configDir?: string; xdgConfigHome?: string }): Record<string, string> {
+export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; actFor?: string; directedBy?: string[]; systemPrompt?: string; url?: string; configDir?: string; xdgConfigHome?: string }): Record<string, string> {
   return {
     KONNECT_TEAM: o.team, KONNECT_AGENT: o.label,
     // Where konnect keeps the agent's login, when it isn't the usual place: a harness needn't hand its own
     // environment on to the servers it starts (Codex doesn't), so the entry says it itself.
     ...(o.configDir ? { KONNECT_CONFIG_DIR: o.configDir } : o.xdgConfigHome ? { XDG_CONFIG_HOME: o.xdgConfigHome } : {}),
-    ...(o.actFor && o.actFor !== 'nobody' ? { KONNECT_ACT_FOR: o.actFor } : {}),
+    // Named whenever it is known, `nobody` too: an entry that names none is an older konnect's, and reads as nobody.
+    ...(o.actFor ? { KONNECT_ACT_FOR: o.actFor } : {}),
+    ...(o.directedBy?.length ? { KONNECT_DIRECTED_BY: o.directedBy.join(',') } : {}),
     ...(o.wakeOn?.length ? { KONNECT_WAKE_ON: o.wakeOn.join(',') } : {}),
     ...(o.systemPrompt?.trim() ? { KONNECT_SYSTEM_PROMPT: o.systemPrompt } : {}),
     ...(o.url ? { KONNECT_URL: o.url } : {}),
@@ -199,7 +202,8 @@ const toml = (v: string | string[] | Record<string, string>): string => (typeof 
  * program, its arguments, and environment to add. Codex takes the server as `-c` overrides of
  * `mcp_servers.<name>`, OpenCode as OPENCODE_CONFIG_CONTENT; neither writes a file.
  */
-export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string): { cmd: string; args: string[]; env: Record<string, string> } {
+export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level): { cmd: string; args: string[]; env: Record<string, string> } {
+  const allowed = levelArgs(tool, level, extra);
   if (tool === 'claude') {
     // Everything Claude Code needs is on its command line, for this session alone: nothing is written
     // in the folder or in the person's settings. The server (--mcp-config), then --settings with the
@@ -241,7 +245,7 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     const said = [prompt, theirs].filter((x): x is string => !!x?.trim()).join('\n\n');
     const server = { mcpServers: { [name]: { type: 'stdio', command: entry.command, args: entry.args, env: { ...entry.env, KONNECT_WAKE: 'hook' } } } };
     // --mcp-config takes several values, so an option always follows it: the person's own first word is never read as one.
-    return { cmd: 'claude', args: ['--mcp-config', JSON.stringify(server), '--settings', JSON.stringify(settings), ...(said ? ['--append-system-prompt', said] : []), ...rest], env: {} };
+    return { cmd: 'claude', args: ['--mcp-config', JSON.stringify(server), '--settings', JSON.stringify(settings), ...(said ? ['--append-system-prompt', said] : []), ...allowed, ...rest], env: {} };
   }
   if (tool === 'codex') {
     // Everything Codex needs is on its command line, as overrides of its configuration for this
@@ -253,13 +257,50 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     // Codex names a session only once it has a turn, and tells its tools the name with each call:
     // started with nothing of the person's own, it is given a first turn that receives what waits,
     // which is also how konnect learns which session to wake.
-    return { cmd: 'codex', args: [...args, ...(extra.length ? extra : [CODEX_FIRST_PROMPT])], env: {} };
+    return { cmd: 'codex', args: [...args, ...allowed, ...(extra.length ? extra : [CODEX_FIRST_PROMPT])], env: {} };
   }
   return {
     cmd: 'opencode', args: extra,
     // konnect wakes OpenCode itself, from beside it (opencode.ts), so the server is told not to (KONNECT_WAKE; `hook` is Claude Code's alone, whose hook also says when it waits).
     env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ $schema: 'https://opencode.ai/config.json', mcp: { [name]: { type: 'local', command: [entry.command, ...entry.args], environment: { ...entry.env, KONNECT_WAKE: 'beside' }, enabled: true } } }) },
   };
+}
+
+/**
+ * Each harness's own flags that say what it does without asking: when the person passes one after
+ * the harness's name, theirs stands. Claude Code has one setting, so any of its flags replaces
+ * konnect's. Codex has two, the sandbox and the approvals: a flag for one leaves konnect's for the
+ * other, and a flag that sets both replaces both.
+ */
+const OWN_MODE = /^(--permission-mode|--dangerously-skip-permissions)(=|$)/;
+const OWN_SANDBOX = /^(-s.*|--sandbox(=.*)?)$/;
+const OWN_APPROVAL = /^(-a.*|--ask-for-approval(=.*)?)$/;
+const OWN_BOTH = /^(--approve-for-me|--full-auto|--yolo|--dangerously-bypass-approvals-and-sandbox)$/;
+
+/**
+ * A level (`--permissions`) as the harness's own flags, put before the person's. `ask` is each
+ * harness asking before it changes anything; `edits` also edits files in its folder unasked; `all`
+ * asks nothing. A level konnect can't give a harness is refused by name: an agent never runs at a
+ * wider one than was asked. `tools` names the tools a profile lists, and there are no profiles yet.
+ * OpenCode is given none: its own default allows nearly everything, so even `ask` would need rules
+ * in its configuration that konnect doesn't write yet. With no level, nothing is added, and the
+ * harness runs as the person has set it up. Only the person's words before a lone `--` are read as
+ * flags.
+ */
+export function levelArgs(tool: Tool, level: Level | undefined, extra: string[]): string[] {
+  if (level === undefined) return [];
+  if (level === 'tools') throw new Error('--permissions tools allows the tools a profile names, and konnect has no profiles yet: give ask, edits or all');
+  if (tool === 'opencode') throw new Error('konnect can\'t set --permissions for OpenCode yet: what it does without asking is set in OpenCode\'s own configuration');
+  const end = extra.indexOf('--');
+  const flags = end < 0 ? extra : extra.slice(0, end);
+  if (tool === 'claude') return flags.some((w) => OWN_MODE.test(w)) ? [] : ['--permission-mode', level === 'ask' ? 'default' : level === 'edits' ? 'acceptEdits' : 'bypassPermissions'];
+  // Codex: -c sandbox_mode=… and -c approval_policy=… are the same two settings, said the long way.
+  const config = flags.filter((w, i) => flags[i - 1] === '-c' || flags[i - 1] === '--config');
+  const both = flags.some((w) => OWN_BOTH.test(w));
+  const sandbox = both || flags.some((w) => OWN_SANDBOX.test(w)) || config.some((w) => /^sandbox_mode\s*=/.test(w));
+  const approval = both || flags.some((w) => OWN_APPROVAL.test(w)) || config.some((w) => /^approval_policy\s*=/.test(w));
+  if (level === 'all') return sandbox || approval ? [] : ['--dangerously-bypass-approvals-and-sandbox'];
+  return [...(sandbox ? [] : ['--sandbox', level === 'ask' ? 'read-only' : 'workspace-write']), ...(approval ? [] : ['--ask-for-approval', 'on-request'])];
 }
 
 /** What Codex is started with when the person gives it nothing of their own. */

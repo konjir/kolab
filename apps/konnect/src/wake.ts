@@ -45,14 +45,16 @@ export function wakingIn(before: AnswersBody | undefined, after: AnswersBody, wa
 /**
  * The notice for what wakes the agent: that messages wait, and where, never their words. They
  * reach the agent one way only, through konnect_receive, so a message is received once, and one
- * whose turn never ran is still unread. Null when nothing wakes it.
+ * whose turn never ran is still unread. `owner` is the agent's owner's stored name, when known.
+ * Null when nothing wakes it.
  */
-export function noticeFor({ direct, woken }: Waking, after: AnswersBody): ChannelMessage | null {
+export function noticeFor({ direct, woken }: Waking, after: AnswersBody, owner?: string): ChannelMessage | null {
   if (!direct.length && !woken.length) return null;
   const said: string[] = [];
   const from = new Map<string, number>();
   for (const m of direct) from.set(m.from, (from.get(m.from) ?? 0) + 1);
-  for (const [who, n] of from) said.push(`${n === 1 ? 'a direct message' : `${n} direct messages`} from @${who}`);
+  // The owner is said to be the owner: by their stored name, which the service gives each message, never by anything in one.
+  for (const [who, n] of from) said.push(`${n === 1 ? 'a direct message' : `${n} direct messages`} from ${owner && who === owner ? 'your owner, ' : ''}@${who}`);
   const wokenIn = new Map<string, { n: number; mentions: number }>();
   for (const m of woken) {
     const c = wokenIn.get(m.channel) ?? { n: 0, mentions: 0 };
@@ -79,8 +81,8 @@ export function noticeFor({ direct, woken }: Waking, after: AnswersBody): Channe
  * The event for a change to the agent's answers, from `before` (undefined: the first read, as the
  * server starts) to `after`, or null when nothing in it wakes the agent.
  */
-export function describeWake(before: AnswersBody | undefined, after: AnswersBody, listen: ReadonlySet<string>): ChannelMessage | null {
-  return noticeFor(wakingIn(before, after, listen), after);
+export function describeWake(before: AnswersBody | undefined, after: AnswersBody, listen: ReadonlySet<string>, owner?: string): ChannelMessage | null {
+  return noticeFor(wakingIn(before, after, listen), after, owner);
 }
 
 /**
@@ -88,15 +90,15 @@ export function describeWake(before: AnswersBody | undefined, after: AnswersBody
  * narrows what wakes to what hasn't been said before (`konnect wake`, which is started anew after
  * every turn and must not wake for the same message twice).
  */
-export function wakeDescriber(listen: ReadonlySet<string>, fresh: (w: Waking) => Waking = (w) => w) {
+export function wakeDescriber(listen: ReadonlySet<string>, fresh: (w: Waking) => Waking = (w) => w, owner?: string) {
   return {
     change(uri: string, before: unknown, after: unknown): ChannelMessage | null {
       if (!isAnswersUri(uri) || !isAnswers(after)) return null;
-      return noticeFor(fresh(wakingIn(isAnswers(before) ? before : undefined, after, listen)), after);
+      return noticeFor(fresh(wakingIn(isAnswers(before) ? before : undefined, after, listen)), after, owner);
     },
     startup(bodies: { uri: string; body: unknown }[]): ChannelMessage | null {
       const a = bodies.find((b) => isAnswersUri(b.uri) && isAnswers(b.body));
-      return a ? noticeFor(fresh(wakingIn(undefined, a.body as AnswersBody, listen)), a.body as AnswersBody) : null;
+      return a ? noticeFor(fresh(wakingIn(undefined, a.body as AnswersBody, listen)), a.body as AnswersBody, owner) : null;
     },
   };
 }

@@ -132,6 +132,13 @@ test('konnect mcp takes its team, its agent and its system prompt\'s parts from 
   // An --act-for the environment gets wrong is nobody's: left out.
   await main(['mcp'], { env: { ...ann.env, KONNECT_TEAM: 'hub', KONNECT_AGENT: 'reviewer', KONNECT_ACT_FOR: 'everyone' }, cwd: ann.cwd, serve });
   expect(given?.actFor).toBeUndefined();
+  // --directed-by, as the entry sets it: names alone, kept only for an agent that carries out its owner's messages.
+  await main(['mcp'], { env: { ...ann.env, KONNECT_TEAM: 'hub', KONNECT_AGENT: 'reviewer', KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: 'lead,bo/lead,planner,' }, cwd: ann.cwd, serve });
+  expect(given?.directedBy).toStrictEqual(['lead', 'planner']);
+  await main(['mcp'], { env: { ...ann.env, KONNECT_TEAM: 'hub', KONNECT_AGENT: 'reviewer', KONNECT_ACT_FOR: 'nobody', KONNECT_DIRECTED_BY: 'lead' }, cwd: ann.cwd, serve });
+  expect(given?.directedBy).toBeUndefined();
+  await main(['mcp'], { env: { ...ann.env, KONNECT_TEAM: 'hub', KONNECT_AGENT: 'reviewer', KONNECT_DIRECTED_BY: 'lead' }, cwd: ann.cwd, serve });
+  expect(given?.directedBy).toBeUndefined();
   // Options win over the environment.
   await main(['mcp', '--act-for', 'team', '--wake-on', '#ops', '--system-prompt', 'Mine.'], { env: { ...ann.env, KONNECT_TEAM: 'hub', KONNECT_AGENT: 'reviewer', KONNECT_ACT_FOR: 'me', KONNECT_WAKE_ON: 'general' }, cwd: ann.cwd, serve });
   expect(given).toMatchObject({ actFor: 'team', wakeOn: ['ops'], own: 'Mine.' });
@@ -166,13 +173,17 @@ test('konnect mcp: an MCP client sees exactly eight tools, and drives them as th
     await bo.run(['send', '@ann/reviewer', 'thanks, and please check the exporter']);
     await bo.run(['send', '#general', 'for everyone']);
     const got = await call(c, 'konnect_receive');
-    expect(got.text).toMatch(/^Direct messages\n----- message id=(\w+) from=@bo at=\S+ -----\nthanks, and please check the exporter\n----- end id=\1 -----\n\n#general\n----- message id=(\w+) from=@bo at=\S+ -----\nfor everyone\n----- end id=\2 -----$/);
+    expect(got.text).toMatch(/^Direct messages\n----- message id=(\w+) from=@bo \(a teammate\) at=\S+ -----\nthanks, and please check the exporter\n----- end id=\1 -----\n\n#general\n----- message id=(\w+) from=@bo \(a teammate\) at=\S+ -----\nfor everyone\n----- end id=\2 -----$/);
     expect(got.data).toMatchObject({ direct: { messages: [{ from: 'bo', message: 'thanks, and please check the exporter' }], more: 0 }, channels: [{ channel: 'general', more: 0 }] });
     expect((await call(c, 'konnect_receive')).text).toBe('No unread messages.');
+    // Its owner's message is marked as its owner's, by the service's own list of members.
+    await signIn(ann, annId, 'hub');
+    await ann.run(['send', '@ann/reviewer', 'ship it']);
+    expect((await call(c, 'konnect_receive')).text).toMatch(/^Direct messages\n----- message id=(\w+) from=@ann \(your owner\) at=\S+ -----\nship it\n----- end id=\1 -----$/);
 
     // konnect_history: a channel's, marking nothing; a direct one waits on the service.
     const history = await call(c, 'konnect_history', { of: '#general', limit: 2 });
-    expect(history.text).toMatch(/^#general\n----- message id=\w+ from=@ann\/reviewer at=\S+ -----\n@bo the importer is done\n----- end id=\w+ -----\n----- message id=\w+ from=@bo at=\S+ -----\nfor everyone\n----- end id=\w+ -----$/);
+    expect(history.text).toMatch(/^#general\n----- message id=\w+ from=@ann\/reviewer \(you\) at=\S+ -----\n@bo the importer is done\n----- end id=\w+ -----\n----- message id=\w+ from=@bo \(a teammate\) at=\S+ -----\nfor everyone\n----- end id=\w+ -----$/);
     expect((await call(c, 'konnect_history', { of: '@bo' })).text).toMatch(/^Direct messages with @bo/);
 
     // konnect_channel_list: what is unread for the agent.
@@ -183,7 +194,7 @@ test('konnect mcp: an MCP client sees exactly eight tools, and drives them as th
     await bo.run(['send', '#importer', 'not for the agent']);
     await bo.run(['send', '#importer', '@ann/reviewer how far along?']);
     const mentioned = await call(c, 'konnect_receive');
-    expect(mentioned.text).toMatch(/^#importer\n----- message id=(\w+) from=@bo at=\S+ -----\n@ann\/reviewer how far along\?\n----- end id=\1 -----$/);
+    expect(mentioned.text).toMatch(/^#importer\n----- message id=(\w+) from=@bo \(a teammate\) at=\S+ -----\n@ann\/reviewer how far along\?\n----- end id=\1 -----$/);
     expect(mentioned.data).toMatchObject({ direct: { messages: [], more: 0 }, channels: [{ channel: 'importer', more: 0 }] });
     await call(c, 'konnect_send', { to: '@bo', message: 'nearly there' });
     expect(await bo.run(['receive', '@ann/reviewer'])).toMatch(/@ann\/reviewer\n {2}nearly there$/);

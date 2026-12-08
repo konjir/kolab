@@ -36,6 +36,8 @@ import { agentFileReady } from './teams.js';
 export { TeamClient, NotYet, Refused, SignInError, UNREAD_WAIT_MS } from './client.js';
 export { counted, formatChannels, formatTeam, formatMessage, memberJson, mentionsIn, shownName, stateWord, storedName, unreadLine, type Channel, type ChannelMessage, type Member, type Message } from './names.js';
 export { framed, serveMcp, sessionGone, type McpOptions } from './mcp.js';
+export { RELATION, relationOf, type Reader, type Relation } from './frame.js';
+export { levelArgs } from './agents.js';
 export { describeWake, noticeFor, wakeDescriber, wakingIn, type Waking } from './wake.js';
 export { readAll, send, targetOf, type Block } from './chat.js';
 export { joinTeam, signInToTeam } from './sign-in.js';
@@ -100,7 +102,9 @@ function checkOptions(a: Args, words: string[]) {
   const starts = cmd === 'agent' && (verb === 'add' || verb === 'run');
   only(a.wakeOn.length > 0 || a.listen !== undefined, '--wake-on', starts, 'konnect agent add and konnect agent run do');
   only(a.actFor !== undefined, '--act-for', starts, 'konnect agent add and konnect agent run do');
+  only(a.directedBy !== undefined, '--directed-by', starts, 'konnect agent add and konnect agent run do');
   only(a.systemPrompt !== undefined, '--system-prompt', starts, 'konnect agent add and konnect agent run do');
+  only(a.permissions !== undefined, '--permissions', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.background, '--background', (cmd === 'agent' || cmd === 'host') && verb === 'run', 'konnect agent run and konnect host run do');
   only(a.on !== undefined, '--on', cmd === 'agent' && (verb === 'run' || verb === 'stop'), 'konnect agent run and konnect agent stop do');
   only(a.newCode, '--new-code', cmd === 'host' && verb === 'run', 'only konnect host run does');
@@ -138,7 +142,9 @@ export async function main(argv: string[], io: IO = {}) {
     const wakeOn = listenList(parsed.wakeOn.length ? parsed.wakeOn.join(',') : parsed.listen ?? env.KONNECT_WAKE_ON ?? env.KONNECT_LISTEN ?? undefined);
     const actFor = parsed.actFor ?? (ACT_FOR.includes(env.KONNECT_ACT_FOR as ActFor) ? env.KONNECT_ACT_FOR as ActFor : undefined);
     const own = parsed.systemPrompt ?? env.KONNECT_SYSTEM_PROMPT;
-    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(own ? { own } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
+    // Agents of the owner's that direct this one: names alone, and only for an agent that carries out its owner's messages.
+    const directedBy = actFor === 'me' ? (parsed.directedBy ?? (env.KONNECT_DIRECTED_BY ?? '').split(',')).filter((l) => /^[a-z0-9-]{1,24}$/.test(l)) : [];
+    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(directedBy.length ? { directedBy } : {}), ...(own ? { own } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
       // Claude Code's hooks say when the harness waits for a message, and when it waits for its
       // person or has failed (cmd-harness.ts); any other harness is only known to be running.
       ...(env.KONNECT_WAKE === 'hook' ? { state: () => harnessSaid(mcpTeam, as.label, env) ?? (waitingNow(mcpTeam, as.label, env) ? 'idle' as const : 'working' as const) } : {}), log: err });

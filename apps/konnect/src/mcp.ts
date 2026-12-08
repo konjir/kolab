@@ -27,7 +27,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { StoredLogin } from '@konjir/login';
 import { KolabBridge } from '@konjir/channel-bridge/bridge';
-import { framed } from './frame.js';
+import { framed, type Reader } from './frame.js';
 import { wakeDescriber } from './wake.js';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
@@ -48,6 +48,8 @@ export interface McpOptions {
   wakeOn?: string[];
   /** Whose messages the agent carries out (`--act-for`, KONNECT_ACT_FOR): nobody's unless given. */
   actFor?: ActFor;
+  /** Agents of the owner's, by name, whose messages the agent also carries out (`--directed-by`, KONNECT_DIRECTED_BY). */
+  directedBy?: string[];
   /** The owner's own words for the system prompt (`--system-prompt`, KONNECT_SYSTEM_PROMPT). */
   own?: string;
   /** Whether to hold the subscription stream and wake the agent (true by default). */
@@ -238,7 +240,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     if (opts.wake === false || bridge) return;
     bridge = new KolabBridge({
       url: opts.url, login: new StoredLogin(opts.url, { path: opts.file, clientName: CLIENT_NAME }), agent: c.me.actor,
-      catalog: false, channelName: 'konnect channel', describe: wakeDescriber(new Set(opts.wakeOn ?? [])),
+      catalog: false, channelName: 'konnect channel', describe: wakeDescriber(new Set(opts.wakeOn ?? []), undefined, c.me.owner ?? undefined),
       loginCommand: `konnect agent add ${opts.label} (run by the agent's owner)`,
       forward: async (m) => {
         if (opts.codex) { await wakeCodex(m.content); return; }
@@ -261,7 +263,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), opts.ownerWaitMs ?? OWNER_WAIT_MS); timer.unref?.(); }),
   ]);
   clearTimeout(timer);
-  const instructions = systemPrompt({ team: opts.team, name: opts.label, owner, actFor: opts.actFor, wakeOn: opts.wakeOn, own: opts.own });
+  const instructions = systemPrompt({ team: opts.team, name: opts.label, owner, actFor: opts.actFor, directedBy: opts.directedBy, wakeOn: opts.wakeOn, own: opts.own });
 
   const server = new McpServer({ name: 'konnect', version: '0.2.0' }, {
     // Claude Code's channel: a notice that messages wait arrives as a <channel> event and starts the agent's turn.
@@ -292,10 +294,10 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   const names = (c: TeamClient) => c.members().catch(() => [] as Member[]);
   const target = (word: string) => targetOf(word, (w) => `give @${w.replace(/^[@#]/, '')} for a member, or #${w.replace(/^[@#]/, '')} for a channel`);
   /** One block for the agent: its heading, each message framed, and how many more wait there. */
-  const blockText = (b: Block, members: Member[]) => {
+  const blockText = (b: Block, members: Member[], reader: Reader) => {
     const head = b.kind === 'direct' ? 'Direct messages' : `#${b.channel}`;
     const more = b.more ? [`(${b.more} more unread ${b.kind === 'direct' ? 'direct messages' : `in #${b.channel}`}: call konnect_receive again)`] : [];
-    return [head, ...b.messages.map((m) => framed(m, members)), ...more].join('\n');
+    return [head, ...b.messages.map((m) => framed(m, members, reader)), ...more].join('\n');
   };
   const blockData = (b: Block) => (b.kind === 'direct' ? { messages: b.messages, more: b.more } : { channel: b.channel, messages: b.messages, more: b.more });
 
@@ -324,7 +326,8 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     }),
   }, tool(async (c, a: { from?: string; limit?: number }) => {
     const limit = Math.min(a.limit ?? READ_DEFAULT, READ_MAX);
-    const members = await names(c);
+    // Read before anything is received: a message received is no longer unread, and without the list the owner's would be shown as a teammate's and never seen again as theirs.
+    const members = await c.members().catch((e: unknown) => { throw new Error(`konnect couldn't read the team's members, so it can't say who sent what: nothing was received, and everything unread still waits. Call konnect_receive again. (${(e as Error)?.message ?? e})`); });
     const blocks: Block[] = [];
     let stopped: string | undefined;
     try {
@@ -340,7 +343,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       stopped = `Receiving stopped early: ${(e as Error)?.message ?? e}. What is above was received.`;
     }
     const shown = blocks.filter((b) => b.messages.length || b.more);
-    const text = shown.length ? shown.map((b) => blockText(b, members)).join('\n\n') : 'No unread messages.';
+    const text = shown.length ? shown.map((b) => blockText(b, members, { ...c.me, directedBy: opts.directedBy })).join('\n\n') : 'No unread messages.';
     const direct = blocks.find((b) => b.kind === 'direct');
     return {
       text: stopped ? `${text}\n\n${stopped}` : text,
@@ -364,7 +367,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     const members = await names(c);
     const messages = (of.kind === 'channel' ? await c.channelHistory(of.channel, limit) : await c.directHistory(of.to, limit)).reverse();
     const head = of.kind === 'channel' ? `#${of.channel}` : `Direct messages with ${a.of}`;
-    return { text: messages.length ? [head, ...messages.map((m) => framed(m, members))].join('\n') : `${head}: no messages yet.`, data: { messages } };
+    return { text: messages.length ? [head, ...messages.map((m) => framed(m, members, { ...c.me, directedBy: opts.directedBy }))].join('\n') : `${head}: no messages yet.`, data: { messages } };
   }));
 
   server.registerTool('konnect_channel_list', {

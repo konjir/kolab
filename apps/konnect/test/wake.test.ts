@@ -27,6 +27,9 @@ test('the wake notice says that messages wait and where, with the konnect_receiv
     ],
   };
   const m = describeWake(undefined, after, new Set(['deploys']))!;
+  // The owner is said to be the owner, by the name the service gives the message; anyone else is named alone.
+  expect(describeWake(undefined, after, new Set(['deploys']), 'bo')!.content.split('\n')[0]).toBe('New for you in team hub: a direct message from your owner, @bo; a message in #general (mentioning you).');
+  expect(describeWake(undefined, after, new Set(['deploys']), 'ann')!.content.split('\n')[0]).toBe('New for you in team hub: a direct message from @bo; a message in #general (mentioning you).');
   expect(m.meta).toStrictEqual({ kind: 'konnect', team: 'hub', direct: '1', channel: '1' });
   expect(m.content).toBe([
     'New for you in team hub: a direct message from @bo; a message in #general (mentioning you).',

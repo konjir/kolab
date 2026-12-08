@@ -67,6 +67,7 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
   // Whose login this is, checked before anything is listened to.
   const client = await TeamClient.open(o.team, o.url, o.file, { kind: 'agent', label: o.label, owner: o.owner });
   const actor = client.me.actor;
+  const owner = client.me.owner ?? undefined;
   await client.close();
 
   const announced = new Set<string>();
@@ -90,7 +91,7 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
   };
   const bridge = new KolabBridge({
     url: o.url, login: new StoredLogin(o.url, { path: o.file, clientName: CLIENT_NAME }), agent: actor,
-    catalog: false, channelName: 'konnect', describe: wakeDescriber(new Set(listenList(o.wakeOn)), fresh),
+    catalog: false, channelName: 'konnect', describe: wakeDescriber(new Set(listenList(o.wakeOn)), fresh, owner),
     loginCommand: `konnect agent add ${o.label} (run by the agent's owner)`,
     // Only a message for the agent is given to OpenCode. What the bridge says of its own troubles comes
     // this way too, with nothing new waiting: left unsaid.

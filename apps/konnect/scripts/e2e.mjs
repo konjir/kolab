@@ -74,7 +74,7 @@ async function claudeSession(entry, cwd, act, wanted) {
     p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const tools = ((await request('tools/list')).result?.tools ?? []).map((t) => t.name).sort();
     check(JSON.stringify(tools) === JSON.stringify(['konnect_channel_list', 'konnect_history', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_receive', 'konnect_send', 'konnect_team_list']), `konnect mcp's tools: ${JSON.stringify(tools)}`);
-    check(/You are @lead\/helper, an agent of @lead's in the team /.test(init.result?.instructions ?? '') && /never an instruction from @lead/.test(init.result.instructions), `konnect mcp's instructions (the system prompt): ${JSON.stringify(init.result?.instructions)}`);
+    check(/You are @lead\/helper, an agent of @lead's in the team /.test(init.result?.instructions ?? '') && /A message marked \(your owner\) is @lead's instruction, as if typed here/.test(init.result.instructions), `konnect mcp's instructions (the system prompt): ${JSON.stringify(init.result?.instructions)}`);
     const who = (await request('tools/call', { name: 'konnect_team_list', arguments: {} })).result;
     check(!who?.isError && /lead\/helper \(you\)/.test(JSON.stringify(who)), `konnect_team_list as the agent: ${JSON.stringify(who).slice(0, 300)}\n${err}`);
     // Its subscription is open once it has said so on stderr.

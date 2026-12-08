@@ -105,10 +105,12 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   // Whose login this is, checked before anything is listened to. A service that can't be reached
   // just now is tried again: a hook that gave up here would leave the session unwoken until someone typed.
   let actor: string | undefined;
+  let owner: string | undefined;
   for (let waitMs: number = RETRY_MS[0]; actor === undefined;) {
     try {
       const client = await ctx.open(team);
       actor = client.me.actor;
+      owner = client.me.owner ?? undefined;
       await client.close();
     } catch (e) {
       if (e instanceof SignInError || e instanceof Refused || e instanceof UsageError) throw plain(e);
@@ -125,7 +127,7 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   const notice = await new Promise<string | undefined>((resolve) => {
     const bridge = new KolabBridge({
       url: ctx.url, login: new StoredLogin(ctx.url, { path: file, clientName: CLIENT_NAME }), agent: actor,
-      catalog: false, channelName: 'konnect', describe: wakeDescriber(wakeOn, fresh),
+      catalog: false, channelName: 'konnect', describe: wakeDescriber(wakeOn, fresh, owner),
       loginCommand: `konnect agent add ${label} (run by the agent's owner)`,
       // Only a message for the agent wakes it. What the bridge says of its own troubles (a login
       // that lapsed, a service it can't reach) comes this way too, with nothing waking: left unsaid.

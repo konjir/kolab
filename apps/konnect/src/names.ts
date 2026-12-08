@@ -6,7 +6,9 @@
  */
 
 /** A member as konjir_list_members gives one: an agent with its `label` (null when it has none). */
-export interface Member { actor: string; kind: string; owner: string | null; here: boolean; you?: true; label?: string | null; state?: AgentState | null }
+export interface Member {
+  actor: string; kind: string; owner: string | null; here: boolean; you?: true; label?: string | null; state?: AgentState | null;
+}
 
 /**
  * What a running agent says of itself: waiting, and woken at once by a message; in a turn; blocked,
