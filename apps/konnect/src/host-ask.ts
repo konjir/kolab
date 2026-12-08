@@ -26,7 +26,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { revokeIssued } from '@konjir/login';
-import { ACT_FOR, type ActFor } from './args.js';
+import { ACT_FOR, type ActFor, type Level } from './args.js';
 import { HARNESSES, checkLabel, issueAgents, listenList, type Issued, type Tool } from './agents.js';
 import { Refused, SignInError, type Host, type HostRequest, type TeamClient } from './client.js';
 import type { Ctx } from './context.js';
@@ -45,7 +45,7 @@ export const WORD_FRESH_MS = 120_000;
 const LOOK_EVERY_MS = 1_000, ANSWER_WAIT_MS = 150_000, LOOKS_UNREACHED = 20;
 
 /** What sets an agent's system prompt: from the command line or, on a machine that hosts, from a request. */
-export interface Said { actFor?: ActFor; wakeOn: string[]; systemPrompt?: string }
+export interface Said { actFor?: ActFor; /** --directed-by: agents of the owner's that direct this one. Never sent to another machine yet. */ directedBy?: string[]; wakeOn: string[]; systemPrompt?: string; /** --permissions, typed where the agent starts. */ permissions?: Level }
 
 /** A login as it travels in a request: the client it was issued to, and its tokens. Where to renew it is never part of it. */
 export interface SentLogin { client: Record<string, unknown>; tokens: Record<string, unknown> }
@@ -324,7 +324,8 @@ export async function runOn(ctx: Ctx, team: string, givens: { name: string; owne
             const s = need.includes(name) ? sent.get(name) : undefined;
             return { name, ...(s ? { login: { client: s.issued.client, tokens: s.tokens } } : {}) };
           }),
-          ...(said.actFor && said.actFor !== 'nobody' ? { act_for: said.actFor } : {}),
+          // Always named: a machine given none reads it as nobody, as it did before `me` was what konnect gives.
+          ...(said.actFor ? { act_for: said.actFor } : {}),
           ...(said.wakeOn.length ? { wake_on: said.wakeOn } : {}),
           ...(said.systemPrompt?.trim() ? { system_prompt: said.systemPrompt } : {}),
         });

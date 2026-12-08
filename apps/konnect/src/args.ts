@@ -12,6 +12,9 @@ import { UsageError } from './errors.js';
 /** Whose messages an agent carries out (`--act-for`). */
 export type ActFor = 'nobody' | 'me' | 'team';
 export const ACT_FOR: readonly ActFor[] = ['nobody', 'me', 'team'];
+/** What an agent does without asking (`--permissions`): konnect's own tools alone, also edits in its folder, also the tools a profile names, or everything. */
+export type Level = 'ask' | 'edits' | 'tools' | 'all';
+export const LEVELS: readonly Level[] = ['ask', 'edits', 'tools', 'all'];
 
 export interface Args {
   words: string[];
@@ -25,6 +28,10 @@ export interface Args {
   for?: number;
   /** --wake-on, --act-for, --system-prompt: agent add, agent run. */
   wakeOn: string[]; actFor?: ActFor; systemPrompt?: string;
+  /** --directed-by, once for each: agents of yours whose messages the agent also carries out. */
+  directedBy?: string[];
+  /** --permissions: agent run. */
+  permissions?: Level;
   /** --background, --count: agent run (and --background: host run). */
   background: boolean; count?: number;
   /** --new-code: host run, with a new pairing code in place of the one it had. */
@@ -47,7 +54,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--act-for', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -86,10 +93,16 @@ export function parseArgs(argv: string[]): Args {
     if (w === '--wait') { a.wait = duration(value(i, 'how long to wait, such as 30s')); i++; continue; }
     if (w === '--for') { a.for = duration(value(i, 'how long to hold it, such as 15m'), '--for'); i++; continue; }
     if (w === '--wake-on') { a.wakeOn.push(value(i, 'a channel')); i++; continue; }
+    if (w === '--directed-by') { (a.directedBy ??= []).push(value(i, 'an agent of yours')); i++; continue; }
     if (w === '--act-for') {
       const v = value(i, 'nobody, me or team');
       if (!ACT_FOR.includes(v as ActFor)) throw new UsageError(`--act-for is nobody, me or team (${v} isn't one)`);
       a.actFor = v as ActFor; i++; continue;
+    }
+    if (w === '--permissions') {
+      const v = value(i, 'ask, edits, tools or all');
+      if (!LEVELS.includes(v as Level)) throw new UsageError(`--permissions is ask, edits, tools or all (${v} isn't one)`);
+      a.permissions = v as Level; i++; continue;
     }
     if (w === '--system-prompt') {
       // The one value that may start with dashes: it is the person's own words.

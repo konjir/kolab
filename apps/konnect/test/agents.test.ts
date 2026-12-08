@@ -171,11 +171,26 @@ test('konnect agent run <name> claude: the agent added and logged in on Kolab\'s
   expect(JSON.parse(readFileSync(file, 'utf8'))[server.url].tokens.refresh_token).toMatch(/^kjr_/);
   expect(agentSetupScope('hub', 'helper')).toBe('konjir kolab:hub setup:helper:engineer');
 
-  // Run again: the login kept still works, so no browser; --act-for nobody is the default, left out of the entry.
+  // Run again: the login kept still works, so no browser; --act-for nobody is named in the entry, as every choice is.
   expect(pages).toBe(1);
   await ann.run(['agent', 'run', '--act-for', 'nobody', 'helper', 'claude'], { open: () => { throw new Error('no browser'); }, self, start });
   expect(ann.err.join('\n')).toContain('Your agent @ann/helper is in team hub.');
-  expect(started[1].env).toStrictEqual({ KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_URL: server.url });
+  expect(started[1].env).toStrictEqual({ KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'nobody', KONNECT_URL: server.url });
+
+  // --directed-by: the agents of ann's whose messages helper also carries out, in the entry and in the prompt. Unless given, no agent's are.
+  expect(started[0].args[5]).not.toContain('to direct you');
+  expect(started[0].env.KONNECT_DIRECTED_BY).toBeUndefined();
+  const sofarLeads = started.length;
+  await ann.run(['agent', 'run', '--directed-by', 'lead', '--directed-by', 'planner', '--directed-by', 'lead', 'helper', 'claude'], { self, start });
+  expect(started[sofarLeads].env).toMatchObject({ KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: 'lead,planner' });
+  expect(started[sofarLeads].args[5]).toContain('and so is one marked (your lead, set by your owner): @ann set @ann/lead, @ann/planner to direct you.');
+  // Only for an agent that carries out its owner's messages, only by a name alone, and not yet on another machine: refused (2), and nothing starts.
+  expect(await fails(ann.run(['agent', 'run', '--act-for', 'nobody', '--directed-by', 'lead', 'helper', 'claude'], { self, start }))).toBe('--directed-by is for an agent that carries out your messages: leave out --act-for nobody');
+  expect(await fails(ann.run(['agent', 'run', '--directed-by', '@bo/lead', 'helper', 'claude'], { self, start }))).toBe('--directed-by names an agent of yours by its name alone, such as lead (@bo/lead isn\'t one)');
+  expect(await fails(ann.run(['agent', 'run', '--on', 'desk', '--directed-by', 'lead', 'helper', 'claude'], { self, start }))).toBe('konnect agent run --on takes no --directed-by yet: start the agent on that machine to set who directs it');
+  expect(await exitOf(ann.run(['agent', 'add', '--act-for', 'team', '--directed-by', 'lead', 'helper'], { self, start }))).toBe(2);
+  expect(started).toHaveLength(sofarLeads + 1);
+  started.splice(sofarLeads);
 
   // The person's own --settings and --append-system-prompt, after the harness: merged with konnect's, each passed once.
   await ann.run(['agent', 'run', 'helper', 'claude', '--settings', '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]},"permissions":{"allow":["Read"]},"model":"opus"}', '--append-system-prompt', 'Mine too.', '-p', 'hi'], { self, start });
@@ -185,9 +200,25 @@ test('konnect agent run <name> claude: the agent added and logged in on Kolab\'s
   expect(merged.model).toBe('opus');
   expect(merged.permissions.allow).toStrictEqual(['Read', 'mcp__konnect-helper']);
   expect(merged.hooks.Stop).toHaveLength(2);
-  expect(third[third.indexOf('--append-system-prompt') + 1]).toBe(`${systemPrompt({ team: 'hub', name: 'helper', owner: 'ann' })}\n\nMine too.`);
+  expect(third[third.indexOf('--append-system-prompt') + 1]).toBe(`${systemPrompt({ team: 'hub', name: 'helper', owner: 'ann', actFor: 'me' })}\n\nMine too.`);
   expect(third.slice(-2)).toStrictEqual(['-p', 'hi']);
   expect(await fails(ann.run(['agent', 'run', 'helper', 'claude', '--settings', 'not json'], { self, start }))).toMatch(/^konnect couldn't read the --settings file not json/);
+
+  // --permissions: the level as Claude Code's own flag, before what the person passes it; one of the person's own stands alone.
+  await ann.run(['agent', 'run', '--permissions', 'edits', 'helper', 'claude', '--model', 'opus'], { self, start });
+  expect(started.at(-1)!.args.slice(-4)).toStrictEqual(['--permission-mode', 'acceptEdits', '--model', 'opus']);
+  await ann.run(['agent', 'run', '--permissions', 'all', 'helper', 'claude', '--permission-mode', 'plan'], { self, start });
+  expect(started.at(-1)!.args.filter((w) => w === '--permission-mode')).toHaveLength(1);
+  expect(started.at(-1)!.args.slice(-2)).toStrictEqual(['--permission-mode', 'plan']);
+  // With none, konnect adds no flag: the harness runs as the person has set it up.
+  await ann.run(['agent', 'run', 'helper', 'claude'], { self, start });
+  expect(started.at(-1)!.args).not.toContain('--permission-mode');
+  // A level konnect can't give is refused before anything starts (2), and so is one for another machine.
+  const sofar = started.length;
+  expect(await fails(ann.run(['agent', 'run', '--permissions', 'tools', 'helper', 'claude'], { self, start }))).toBe('--permissions tools allows the tools a profile names, and konnect has no profiles yet: give ask, edits or all');
+  expect(await exitOf(ann.run(['agent', 'run', '--permissions', 'edits', 'helper', 'opencode'], { self, start }))).toBe(2);
+  expect(await fails(ann.run(['agent', 'run', '--on', 'desk', '--permissions', 'edits', 'helper', 'claude'], { self, start }))).toBe('konnect agent run --on takes no --permissions yet: what an agent may do on another machine is set on that machine');
+  expect(started).toHaveLength(sofar);
 
   // Claude Code not installed: what to install, and the command to run it with.
   expect(await fails(ann.run(['agent', 'run', 'helper', 'claude'], { self, start: async () => -1 })))
@@ -221,8 +252,8 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
   // The server, told that it wakes this session itself, and leave to call the agent's own tools: all as overrides
   // on Codex's command line, for this session alone. What the person gave Codex follows, untouched.
   // Where konnect keeps the agent's login rides in the entry too: Codex hands its own environment on to no server it starts.
-  const overrides = ['-c', 'mcp_servers.konnect-coder.command="/usr/bin/node"', '-c', 'mcp_servers.konnect-coder.args=["/opt/konnect/konnect.mjs", "mcp"]', '-c', `mcp_servers.konnect-coder.env={ KONNECT_TEAM = "hub", KONNECT_AGENT = "coder", KONNECT_CONFIG_DIR = ${JSON.stringify(ann.env.KONNECT_CONFIG_DIR)}, KONNECT_URL = ${JSON.stringify(server.url)}, KONNECT_WAKE = "codex" }`, '-c', 'mcp_servers.konnect-coder.default_tools_approval_mode="approve"'];
-  expect(started[0]).toStrictEqual({ cmd: 'codex', args: [...overrides, 'exec', 'hi'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_URL: server.url } });
+  const overrides = ['-c', 'mcp_servers.konnect-coder.command="/usr/bin/node"', '-c', 'mcp_servers.konnect-coder.args=["/opt/konnect/konnect.mjs", "mcp"]', '-c', `mcp_servers.konnect-coder.env={ KONNECT_TEAM = "hub", KONNECT_AGENT = "coder", KONNECT_CONFIG_DIR = ${JSON.stringify(ann.env.KONNECT_CONFIG_DIR)}, KONNECT_ACT_FOR = "me", KONNECT_URL = ${JSON.stringify(server.url)}, KONNECT_WAKE = "codex" }`, '-c', 'mcp_servers.konnect-coder.default_tools_approval_mode="approve"'];
+  expect(started[0]).toStrictEqual({ cmd: 'codex', args: [...overrides, 'exec', 'hi'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_URL: server.url } });
   // Given nothing of the person's own, Codex starts with a first turn that receives what waits: which is also how its session gets a name to wake.
   await ann.run(['agent', 'run', 'coder', 'codex'], { self, start });
   expect(ann.err.join('\n')).toContain('Codex starts with a first turn that receives what waits. From then on messages wake it (Codex 0.149 or later; an earlier one receives at the start of each turn).');
@@ -239,7 +270,7 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
   expect(waking).toStrictEqual([{ port: 4777, label: 'coder', owner: 'ann', wakeOn: 'general' }]);
   expect(stops).toBe(1);
   // The server is told not to wake the session itself; konnect does.
-  expect(JSON.parse(started[1].env.OPENCODE_CONFIG_CONTENT).mcp['konnect-coder']).toStrictEqual({ type: 'local', command: ['/usr/bin/node', '/opt/konnect/konnect.mjs', 'mcp'], environment: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_WAKE_ON: 'general', KONNECT_URL: server.url, KONNECT_WAKE: 'beside' }, enabled: true });
+  expect(JSON.parse(started[1].env.OPENCODE_CONFIG_CONTENT).mcp['konnect-coder']).toStrictEqual({ type: 'local', command: ['/usr/bin/node', '/opt/konnect/konnect.mjs', 'mcp'], environment: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_WAKE_ON: 'general', KONNECT_URL: server.url, KONNECT_WAKE: 'beside' }, enabled: true });
   expect(readdirSync(ann.cwd)).toStrictEqual([]);
   // A port the person gives OpenCode themselves is the one used, and isn't given twice.
   await ann.run(['agent', 'run', 'coder', 'opencode', '--port', '5123'], { self, start, port: async () => { throw new Error('asked for a port'); }, wakeOpenCode });
@@ -479,7 +510,8 @@ test('konnect agent run --background keeps the harness in tmux, or in screen whe
   await ann.run(['agent', 'stop', 'helper'], { exec });
   const dying = async (cmd: string, args: string[]) => { const r = await exec(cmd, args); if (args[0] === 'new-session') sessions.clear(); return r; };
   expect(await fails(ann.run(['agent', 'run', '--background', 'helper', 'claude'], { self, exec: dying, start }))).toBe('claude ended as soon as it was started in the background as helper: run konnect agent run helper claude in a terminal here to see why.');
-  await ann.run(['agent', 'run', '--background', 'helper', 'claude'], { self, exec, start });
+  // In the background the level is said, since nobody watches that terminal.
+  expect(await ann.run(['agent', 'run', '--background', '--permissions', 'edits', 'helper', 'claude'], { self, exec, start })).toContain('\nIt runs with --permissions edits: it edits files in this folder without asking.\n');
 
   // Stopping ends what the session runs, not only the session: the window's own group is hung up on, as a closed
   // terminal would, then told to end, and only then is a session still there closed. (On macOS, screen leaves a harness running.)
@@ -493,7 +525,8 @@ test('konnect agent run --background keeps the harness in tmux, or in screen whe
   expect(sessions.size).toBe(0);
   // Under screen, the window's process is found beneath screen's own, by the session's full name.
   has.tmux = false;
-  await ann.run(['agent', 'run', '--background', 'helper', 'claude'], { self, exec, start });
+  // And when the person's own flag for the harness stands in its place, that is said, never the level.
+  expect(await ann.run(['agent', 'run', '--background', '--permissions', 'ask', 'helper', 'claude', '--dangerously-skip-permissions'], { self, exec, start })).toContain('\n--permissions ask was not set: the flag you gave claude for the same thing stands.\n');
   signals.length = 0; alive = true;
   await ann.run(['agent', 'stop', 'helper'], { exec: panes, signal, pause: async () => undefined });
   // Only a process seen to be the window's own is signalled: a child of screen's own process that leads its group.

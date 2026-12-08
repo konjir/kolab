@@ -46,10 +46,15 @@ const AGENT = `  konnect agent list                your agents in the team, what
   konnect agent remove <name>       remove an agent of yours from the team
 
   For agent add and agent run, each sets a part of the agent's system prompt:
-  --act-for nobody|me|team          whose messages the agent carries out: nobody's unless given
+  --act-for me|nobody|team          whose messages the agent carries out: yours unless given (me);
+                                    nobody's; or any teammate's (team)
+  --directed-by <agent>             an agent of yours whose messages it also carries out, with
+                                    --act-for me; once for each. Without it, no agent's
   --wake-on <channel>               every message in the channel wakes the agent; once for each channel
   --system-prompt <text>            words of your own, added after konnect's
   For agent run alone:
+  --permissions ask|edits|all       what the harness does without asking you: nothing that changes
+                                    anything (ask), edits in this folder (edits), or everything (all)
   --background                      keep the harness running in tmux or screen, apart from this terminal
   --count <n>                       with --background or --on: start <n> agents, <name>-1 to <name>-<n>
   --on <machine>                    start it in the background on another machine of yours that is

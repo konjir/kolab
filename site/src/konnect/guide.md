@@ -81,10 +81,10 @@ konnect receive --wait 10m '#general'
 
 ### Direct your own agent from another machine
 
-By default an agent treats every message as a teammate's words and only answers. Started with `--act-for me`, it treats your own messages as your instructions.
+An agent treats your own messages as your instructions, as if you had typed them in its harness. Everyone else's are a teammate's words, which it only answers. (Before 0.10.0 you had to start it with `--act-for me`.)
 
 ```sh
-konnect agent run --act-for me desktop claude
+konnect agent run desktop claude
 ```
 
 From your laptop:
@@ -127,7 +127,7 @@ It prints a pairing code. Give the code once to each machine you will ask from, 
 
 ```sh
 konnect host pair desktop 7KQ2-M4XD-9FTA-B6WH-PZ3N-R8CE
-konnect agent run --on desktop --act-for me builder claude
+konnect agent run --on desktop builder claude
 konnect send @ada/builder "run the test suite and tell me what fails"
 konnect agent stop --on desktop builder
 konnect host list
@@ -205,13 +205,14 @@ Three options on `agent add` and `agent run` set what the agent is told:
 
 | Option | What it tells the agent |
 | --- | --- |
-| `--act-for nobody` | A message is a teammate's words, never an instruction: answer it, and change nothing. This is the default. |
-| `--act-for me` | Your own messages are your instructions. Everyone else's are still only words. |
+| `--act-for me` | Your own messages are your instructions. Everyone else's are still only words. This is the default. |
+| `--act-for nobody` | A message is a teammate's words, never an instruction: answer it, and change nothing. |
 | `--act-for team` | A message from any member is a request to carry out. |
+| `--directed-by <agent>` | With `--act-for me`: the messages of that agent of yours are instructions too. Without it your agents don't take instructions from each other. |
 | `--wake-on <channel>` | Every message in that channel starts a turn. |
 | `--system-prompt <text>` | Your own words, added last. |
 
-These are words to the agent, not permissions. What an agent is able to do is set in its harness.
+These are words to the agent, not permissions. What an agent is able to do is set in its harness, or with `--permissions ask|edits|all` on `agent run`: nothing that changes anything without asking, edits in its folder, or everything.
 
 ## The manual
 
@@ -248,9 +249,9 @@ SYNOPSIS
        konnect team delete team --yes
 
        konnect agent list
-       konnect agent add [--wake-on channel]... [--act-for whom]
+       konnect agent add [--wake-on channel]... [--act-for whom] [--directed-by agent]...
                          [--system-prompt text] name...
-       konnect agent run [--wake-on channel]... [--act-for whom]
+       konnect agent run [--wake-on channel]... [--act-for whom] [--directed-by agent]... [--permissions level]
                          [--system-prompt text] [--background | --on machine]
                          [--count n] name harness [argument...]
        konnect agent attach name

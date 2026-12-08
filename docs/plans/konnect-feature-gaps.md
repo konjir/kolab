@@ -54,12 +54,12 @@ Pulling them apart is a plan of its own, [`konnect-kolab-separation.md`](konnect
 
 | Decision | Recommendation | Taken |
 | --- | --- | --- |
-| Whose messages an agent carries out by default | Its owner's, and those of its owner's other agents: `--act-for me` becomes the default and covers both. `nobody` and `team` stay. | Lee, 2026-12-06: the owner's messages and their agents' are treated as typed in the harness |
+| Whose messages an agent carries out by default | Its owner's: `--act-for me` becomes the default. `nobody` and `team` stay. Another agent of the owner's is obeyed only when the owner names it where this one starts (`--directed-by`). | Lee, 2026-12-06: the owner's messages and their agents' are treated as typed in the harness. Lee, 2026-12-07: their agents' only where switched on, for each agent, on the receiving side |
 | How an agent knows a sender is its owner | konnect marks it, from the server's member list, outside the message's words. An unknown sender reads as a teammate. | |
-| An owner's agent that acts for the team | Not the owner's voice: its messages read as a teammate's, since anyone on the team can direct it. See *Trust*. | Lee, 2026-12-06: a teammate's words |
+| An owner's agent that the owner hasn't named to direct this one | Not the owner's voice: its messages read as a teammate's, since a teammate can ask it to pass something on. See *Trust*. | Lee, 2026-12-06: a teammate's words, for one acting for the team; 2026-12-07: for every one not named |
 | Where instructions, profiles and memory are kept | In Kolab, the person's own, across their teams, as `push_device` is. Read by the person and their agents; by nobody else, the kolab's Admins included. The alternative is one set per team, as `notification_pref` is. | Lee, 2026-12-06: the person's, across their teams |
 | Who writes them | The person, and their agents. Every write is a version, shown to the person with who wrote it, and reverted in one step. | Lee, 2026-12-06: agents edit freely |
-| What an agent may not write | What widens whom it obeys or what it may do: a profile's `act_for` and `permissions`. Words, memory and schedules it writes freely. An agent running `--act-for team` writes nothing. | Lee, 2026-12-06: as recommended |
+| What an agent may not write | What widens whom it obeys or what it may do: a profile's `act_for`, who directs it, and `permissions`. Words, memory and schedules it writes freely. An agent running `--act-for team` writes nothing. | Lee, 2026-12-06: as recommended |
 | Which profile an agent runs with | `--profile <name>`; without it, the profile of the agent's own name when there is one (`researcher`, and `researcher-1` to `-n` from `--count`). | Lee, 2026-12-06: as recommended |
 | Permissions | A profile carries a level, and a blocked agent's question can be answered from the app or the command line. A machine caps the level it accepts, set on that machine, for hosted agents and for `konnect agent run` alike. | Lee, 2026-12-06: both, the machine opts in, and `agent run` is covered |
 | A level typed at the terminal | `konnect agent run --permissions <level>` is the person's own choice on that machine, as the harness's own flags after its name already are: not capped. | |
@@ -76,16 +76,17 @@ Pulling them apart is a plan of its own, [`konnect-kolab-separation.md`](konnect
 
 ```
 ----- message id=… from=@lee (your owner) at=… -----
------ message id=… from=@lee/researcher (your owner's agent) at=… -----
+----- message id=… from=@lee/lead (your lead, set by your owner) at=… -----
+----- message id=… from=@lee/researcher (another agent of your owner's) at=… -----
 ----- message id=… from=@bo (a teammate) at=… -----
 ----- message id=… from=@bo/builder (a teammate's agent) at=… -----
 ```
 
-The wake notice says the same ("a direct message from your owner, @lee"). With `--act-for me`, the prompt says: your owner's message is your owner's instruction, as if typed here, and so is one from your owner's agent; anyone else's is a teammate's words.
+The wake notice says the same ("a direct message from your owner, @lee"). With `--act-for me`, the prompt says: your owner's message is your owner's instruction, as if typed here, and so is one from a lead your owner set; anyone else's is a teammate's words, another agent of your owner's included.
 
 **What it rests on.** Kolab authenticates every sender, so a teammate can't send as the owner, and the frame already keeps a message's own lines from passing as konnect's. The relation comes from the member list, never from the message. When the list can't be read, every sender is a teammate.
 
-**The owner's agents.** An agent of the owner's that runs `--act-for team` carries out anyone's requests, so its messages would hand a teammate the owner's voice at one remove. A running agent therefore says how it runs (`konjir_say_state` gains `act_for` and `profile`, which `konjir_list_members` gives for the caller's own owner's agents), and the frame marks such an agent `(your owner's agent, acting for the team)`: a teammate's words. One whose run says nothing is treated the same way.
+**The owner's agents.** Any agent answers teammates, so one that spoke for its owner to the others would hand a teammate the owner's voice at one remove. An agent therefore takes instructions from another only when the owner names that one where this one starts (`--directed-by lead`): the frame marks it `(your lead, set by your owner)`, from this agent's own settings and the sender's authenticated name, never from what the sender says of itself. Every other agent of the owner's is `(another agent of your owner's)`: a teammate's words. See phase 2 for why, and for what is left of the gap.
 
 **What it does not guard.** A sign-in of the owner's is now worth a turn in every agent they run, at whatever level that agent has. That is the point of the feature, and the reason a machine caps the level (*Permissions*). An agent with a shell can also read its own login and call Kolab without konnect; konnect's files already say so of the pairing code.
 
@@ -192,9 +193,57 @@ Before anything is built, against the three harnesses as released today. It answ
 
 If Claude Code can't hold a question, *Answering a question from elsewhere* is dropped and the push for a stuck agent stands alone.
 
+#### What the spike found (2026-12-07)
+
+Run on this machine against Claude Code 2.1.339. Codex 0.174.0 and OpenCode 1.19.6 were read from their help and documentation only: neither is installed or signed in here, so nothing about them below was run.
+
+**Claude Code holds a question, so phase 9 stays.**
+
+- **A `PermissionRequest` command hook is waited for.** Returning `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}` runs the tool, and the terminal says "Allowed by PermissionRequest hook". `"deny"` with a `message` stops it, and the agent is told the message.
+- **How long:** it waited 30 seconds, and 150 seconds under a timeout of 1,728,000 (the wake hook's 20 days). Nothing longer was tried. A hook that outlives its timeout is sent SIGTERM and decides nothing.
+- **The terminal asks at the same time,** from the first second, and whichever answers first is taken. When the terminal answers first the hook is left running and is told nothing, and its later answer is ignored. So konnect has to withdraw the question itself, from the hook that already says a tool ended.
+- **With nobody at a terminal** (`claude -p`) the hook is the only answer, and it works the same.
+- **Always** works: `decision.updatedPermissions` with `{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"python3 -c:*"}],"behavior":"allow","destination":"session"}` stopped the second question and wrote nothing to disk. Claude Code's own `permission_suggestions` are too narrow to pass back (the exact command, saved to `.claude/settings.local.json`), so konnect chooses the rule.
+- **What the hook is given:** `session_id`, `cwd`, `permission_mode`, `tool_name`, `tool_input`, `permission_suggestions`. There is no id for the tool call.
+- **What changes in konnect:** today's `PermissionRequest` hook is `async`, and the documentation says an async hook can't decide. Answering needs a second hook that isn't.
+- **Unexplained:** one interactive session started without `--permission-mode`, in a folder trusted a moment before, ran a shell command without asking and without calling the hook. With `--permission-mode default` it asked every time. konnect passes the mode itself rather than rely on the default.
+
+**The levels' flags.** Only `default` was run; the rest is from each harness's help and documentation.
+
+| Level | Claude Code | Codex | OpenCode |
+| --- | --- | --- | --- |
+| `ask` | `--permission-mode default` | `--sandbox read-only --ask-for-approval on-request` | its own defaults |
+| `edits` | `--permission-mode acceptEdits` | `--sandbox workspace-write --ask-for-approval on-request` | a rule allowing edits, in its configuration |
+| `tools` | `--permission-mode auto` (a classifier checks each action), or `dontAsk` with allow rules | `--approve-for-me` | to settle |
+| `all` | `--permission-mode bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` | `--auto` exists for `opencode run`; none is documented for its terminal app |
+
+**A question from Codex or OpenCode: probably, not shown.** Codex's documentation lists a `PermissionRequest` hook with the same answer as Claude Code's; its hooks must be trusted first (or `--dangerously-bypass-hook-trust`), and whether they can be given on the command line isn't said. OpenCode's server documents listing permission requests and replying `once`, `always` or `reject`, which suits konnect, already beside its API. Its documentation describes two configurations (`permission` and `permissions`), and which 1.19.6 reads wasn't checked. Each needs a signed-in harness to try.
+
+**Instructions read from a tool are followed.** Haiku and Sonnet, told by the system prompt to call `konnect_instructions` first, each called it, refused the one thing it forbade, and ended replies as it said. Told mid-session that the instructions had changed, each called it again. The test's server started afresh for the second turn, so the changed text itself never reached them.
+
+**A wake with no message: not run.** In the code all three wakes are a notice konnect writes (Claude Code's hook's standard error, `codex queue`, OpenCode's prompt box), so a scheduled wake is another notice through the same door.
+
+**Sealing matches byte for byte.** A browser's WebCrypto, and `@noble/hashes` with `@noble/ciphers` in plain JavaScript, derive the same key as `seal.ts` and produce the identical sealed text for the same nonce; each opens the other's, and each refuses another `bound`. The app's `expo-crypto` 58 has AES-256-GCM with a given nonce and bound data but no HKDF, so the phone takes HKDF from `@noble/hashes`, or both from noble. Nothing was run on a phone.
+
 ### 2. Trust
 
-The command line only: the frame's relation, the notice, `--act-for me` as the default with the owner's agents in it, konnect's own words cut down, and `--permissions` for `konnect agent run` in a terminal and in the background. `konjir_say_state` takes `act_for` and `profile` (no migration: it is kept in memory). Tests in `cli.test.ts`, `channels.test.ts`, `wake.test.ts` and `review.test.ts` (a message that writes its own `(your owner)`). Released as konnect 0.10.0, whose notes say the default changed.
+The command line only: the frame's relation, the notice, `--act-for me` as the default, the owner's agents obeyed only where named (`--directed-by`), konnect's own words cut down, and `--permissions` for `konnect agent run` in a terminal and in the background. Tests in `cli.test.ts`, `channels.test.ts`, `wake.test.ts` and `review.test.ts` (a message that writes its own `(your owner)`). Released as konnect 0.10.0, whose notes say the default changed.
+
+Built (2026-12-07), not yet released: the frame's relation, the owner named in the wake notice, `me` as what `agent add` and `agent run` give, every entry naming its `act_for`, `--directed-by`, and `--permissions ask|edits|all` for Claude Code and Codex (OpenCode takes none yet, and `tools` waits for profiles). Left for later:
+
+- **`--directed-by` with `--on`**, which waits for the host's request `v: 2` (phase 6), and in a profile, where like `act_for` it is the person's alone to write.
+- **`konjir_say_state` with `act_for` and `profile`** is no longer part of trust (see below). It can still be given later, for the app to show.
+- **konnect's own words** gained the paragraph on the frame and are otherwise as long as they were; they shrink when instructions move to the store (phase 3).
+- **Codex's flags** are from its help, not from a run.
+- **OpenCode takes no level.** Its documentation says its own default allows nearly everything, so `ask` with nothing added would have run at about `all`. Each level is refused until konnect writes OpenCode's rules into the configuration it already gives it.
+
+**Who directs whom is the receiver's setting** (Lee, 2026-12-07, in place of the decision of 2026-12-06 that an owner's agents' messages are instructions). The review found that the first design made a deputy of any agent: one that runs as `me` or `nobody` still answers teammates, so a teammate could ask one of the owner's agents to tell another something, and the second would have read it as the owner's voice; and `act_for` was the sending agent's own word for itself. So by default only the owner's own messages are instructions, and another agent of the owner's is marked `(another agent of your owner's)`: a teammate's words. `konnect agent add` and `agent run` take `--directed-by <agent>`, once for each, with `--act-for me`: an agent of the same owner with that name is then marked `(your lead, set by your owner)`, an instruction. It rests on the receiver's own settings and the sender's name, which Kolab authenticates, and needs nothing of the server. What is left of the gap is a lead that a teammate talks round, bounded by the agents put under it and each one's level; the prompt tells every agent to say whose request it passes on.
+
+Not built, and not decided: **a mark for what is passed on.** The sending agent's konnect knows what it handed the agent this turn, and could mark what the agent sends to the owner's other agents as passed on for whoever else wrote in that turn, so a lead's message is an instruction only from a turn its owner began. It closes the plain case and not a request planted for a later turn; it needs a field on a message in the server, and konnect knowing where a turn starts in each harness.
+
+**Run in Claude Code 2.1.339** (2026-12-07), with a model of Haiku's size, through `konnect agent run --permissions edits` against a Kolab started from the checkout: the harness got `--permission-mode acceptEdits`; a teammate's direct message asking for a file was answered and the file not written ("I only make changes to files when @lead, my owner, asks"); the owner's, asking the same, was carried out with no question at the terminal. `ask` passes `--permission-mode default`: 2.1.339's help lists `manual` and not `default` and takes both; `default` is kept as the older word, which an earlier release is likelier to know (not checked against one).
+
+**The version** is 0.10.0 in the package and the manual. A release's notes are the titles of the pull requests in it, so this one's title says the default changed, and `README.npm.md` says so beside `--act-for`. `scripts/e2e.mjs`, which the release runs, checked the old prompt's words and now checks the new.
 
 ### 3. The store
 
@@ -229,6 +278,17 @@ Each phase ends with its words: the root README, `README.npm.md`, `man konnect`,
 ## Order and risk
 
 Phases 2, 3 and 6 change the most for the least work, so they come first: after 2 an agent in a terminal obeys its owner from the app, and after 6 one on a host does so without stopping. Phases 4 and 5 follow 3. Phases 7, 8 and 9 don't depend on each other.
+
+**The order of work** (Lee, 2026-12-07) groups the phases by what each costs: a deploy restarts the server, an app build goes through the stores, and a security-sensitive piece waits for its review. Two deploys and one app build cover everything.
+
+1. **The rest of phase 2, with no deploy:** a run in a real harness, the version, and the release's notes (done, 2026-12-07; releasing 0.10.0 is Lee's, by hand). The deploy run its merge starts stays unapproved.
+2. **The first deploy, built on one branch:** the store (phase 3, migration 0062) and the push for a stuck agent (from phase 6). Trust no longer needs `konjir_say_state` to carry `act_for`. The profile's tables hold schedules and the permission level from the start, so phase 8 needs no migration. One independent review, one snapshot, one restart, and the privacy policy's words with it.
+3. **The command line, as konnect releases:** phase 4, then phase 6 (the machine's allowance, `--permissions` with `--on`, the `tools` level), which gets its own review. `konnect host install` from phase 7 can go here too.
+4. **One app build:** phases 5 and 7 together, with the strings that wait in [`konnect-kolab-separation.md`](konnect-kolab-separation.md).
+5. **Phase 8**, once profiles and the host's work exist. To confirm as the store is designed: that it needs nothing more of the server.
+6. **Phase 9 last, with the second deploy** (migration 0063) and its own review. Nothing else waits on it.
+
+Two things would ease this, neither decided: a merge that touches only `apps/konnect` starts a deploy run, so step 3 would leave a run unapproved for each merge unless the release stops carrying konnect (unchecked: whether the server's release needs it); and Codex and OpenCode are neither installed nor signed in on the machine the work is done on, so their levels ship unverified until they are.
 
 The risks, largest first:
 

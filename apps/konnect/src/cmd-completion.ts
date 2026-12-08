@@ -12,7 +12,7 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { HARNESSES } from './agents.js';
-import { ACT_FOR } from './args.js';
+import { ACT_FOR, LEVELS } from './args.js';
 import { chooseTeam, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
@@ -28,7 +28,7 @@ const VERBS: Record<string, string[]> = {
 };
 const GLOBAL = ['--team', '--agent', '--json', '--help'];
 /** Options that take a value, so the word after one isn't a command or a name. */
-const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--act-for', '--system-prompt', '--count', '--on']);
+const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on']);
 /** How long the team's channels and members are kept, and how long a Tab waits to ask for them again. */
 const KEPT_MS = 10 * 60_000, ASK_MS = 1_500;
 
@@ -120,17 +120,18 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (prev === '--team') return teamsAt(ctx.url, ctx.env);
   if (prev === '--agent') return agentsHere(ctx);
   if (prev === '--act-for') return [...ACT_FOR];
+  if (prev === '--permissions') return LEVELS.filter((l) => l !== 'tools');
   if (prev === '--wake-on') return (await names(ctx, team)).channels;
   if (prev === '--on') return hostsOf(await names(ctx, team));
   if (prev && VALUED.has(prev)) return [];
 
   if (cur.startsWith('-')) {
     const own = cmd === 'receive' ? ['-n', '--wait'] : cmd === 'history' ? ['-n']
-      : cmd === 'agent' && verb === 'run' ? ['--act-for', '--wake-on', '--system-prompt', '--background', '--count', '--on']
+      : cmd === 'agent' && verb === 'run' ? ['--act-for', '--directed-by', '--permissions', '--wake-on', '--system-prompt', '--background', '--count', '--on']
       : cmd === 'agent' && verb === 'stop' ? ['--on']
       : cmd === 'host' && verb === 'run' ? ['--background', '--new-code']
       : cmd === 'team' && verb === 'delete' ? ['--yes']
-      : cmd === 'agent' && verb === 'add' ? ['--act-for', '--wake-on', '--system-prompt']
+      : cmd === 'agent' && verb === 'add' ? ['--act-for', '--directed-by', '--wake-on', '--system-prompt']
       : cmd === 'lease' && (verb === 'claim' || verb === 'run') ? ['--for', '--wait'] : [];
     return [...own, ...GLOBAL];
   }

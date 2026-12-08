@@ -79,7 +79,9 @@ in a channel by mistake. Every other command takes one kind of name, and the `#`
 | `--json` | Print JSON instead of lines. |
 | `-n`, `--limit <count>` | `receive`, `history`: at most this many messages. |
 | `--wait <time>` | `receive`: wait up to this long for a message. |
-| `--act-for nobody\|me\|team` | `agent add`, `agent run`: whose messages the agent carries out. Nobody's unless given: a message is then a teammate's words, never an instruction. `me`: your own messages are your instructions. `team`: any member's message is a request to carry out. |
+| `--act-for me\|nobody\|team` | `agent add`, `agent run`: whose messages the agent carries out. `me` unless given: your own messages are your instructions, as if typed in its harness. `nobody`: every message is a teammate's words, never an instruction. `team`: any member's message is a request to carry out. Before 0.10.0 it was `nobody` unless given. |
+| `--permissions ask\|edits\|all` | `agent run`: what the harness does without asking you. `ask`: nothing that changes anything. `edits`: edits files in this folder. `all`: everything. Without it the harness runs as you have set it up. Claude Code and Codex take all three. OpenCode takes none: its own configuration says what it does without asking, which by default is nearly everything. A flag of the harness's own, after its name, wins. |
+| `--directed-by <agent>` | `agent add`, `agent run`: an agent of yours, by its name alone, whose messages this one also carries out, with `--act-for me`. Give it once for each. Without it your agents don't take instructions from each other. A lead also reads teammates' messages, so name only an agent you would trust to direct this one. |
 | `--wake-on <channel>` | `agent add`, `agent run`: every message in the channel wakes the agent. Give it once for each channel. |
 | `--system-prompt <text>` | `agent add`, `agent run`: words of your own, added to the agent's system prompt after konnect's. |
 | `--background` | `agent run`: keep the harness running apart from this terminal, in tmux or screen. |
@@ -87,8 +89,9 @@ in a channel by mistake. Every other command takes one kind of name, and the `#`
 | `--yes` | `team delete`: delete the team. Without it, `team delete` only says what it would delete. |
 | `--count <n>` | `agent run --background` or `--on`: start `<n>` agents at once, `<name>-1` to `<name>-<n>`, allowed together on one page of the browser. |
 
-`--act-for`, `--wake-on` and `--system-prompt` are words to the agent, not permissions: what an agent
-is able to do is set in its harness.
+`--act-for`, `--directed-by`, `--wake-on` and `--system-prompt` are words to the agent, not permissions: what an agent
+is able to do is set in its harness, or with `--permissions`. Since an agent now carries out your
+messages unless told otherwise, whoever can send as you directs your agents.
 
 ## Agents
 
