@@ -145,7 +145,7 @@ test('an agent writes words and memory, and never what widens whom it obeys or w
     // Naming one as it already is is still naming it.
     [{ act_for: 'me' }, 'act_for'],
   ] as const) {
-    expect(await rejection(kolab.setProfile(annAgent, 'researcher', changes, 1)))
+    expect(await rejection(kolab.setProfile(annAgent, 'researcher', changes as never, 1)))
       .toBe(`AccessError: ann-claude is an agent: only ann sets whom a profile's agent obeys and what it does unasked (${named}). Ask ann to change it`);
   }
   // Nor in a profile it makes.
