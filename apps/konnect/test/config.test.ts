@@ -170,6 +170,7 @@ test('konnect instructions, profile and memory: a person writes them, edits them
   // The person's own instructions: their history, one version, a version put back; nothing from an empty pipe, and '' for none.
   expect(await ann.run(['instructions', 'history'])).toMatch(/^ {3}5 {2}\S+ {2}@ann\n {3}4 {2}\S+ {2}@ann\n[^]*\n {3}1 {2}\S+ {2}@ann$/);
   expect(await ann.run(['instructions', 'history', '2'])).toMatch(/^2 {2}\S+ {2}@ann\n\nFrom a pipe\.$/);
+  expect(await fails(ann.run(['instructions', 'history', '99']))).toMatch(/your own instructions have no version 99 kept: konnect instructions history lists them/);
   expect(await ann.run(['instructions', 'revert', '2'])).toBe('Put version 2 of your instructions back, as version 6.');
   expect(await ann.run(['instructions'])).toBe('From a pipe.');
   expect(await ann.run(['instructions', 'history'])).toMatch(/^ {3}6 {2}\S+ {2}@ann {2}put version 2 back\n/);

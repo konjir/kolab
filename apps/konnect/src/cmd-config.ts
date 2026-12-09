@@ -109,16 +109,23 @@ export async function instructions(ctx: Ctx, rest: string[]) {
   if (verb === 'show' || verb === 'edit') none(more, `konnect instructions ${verb}`);
   if (verb === 'history' || verb === 'revert') {
     none(more.slice(1), `konnect instructions ${verb} ${verb === 'revert' ? '<version>' : '[<version>]'}`);
+    // The service words these for a profile: say them of the person's own instructions.
+    const own = async <T>(run: () => Promise<T>): Promise<T> => {
+      try { return await run(); } catch (e) {
+        if (e instanceof Error) e.message = e.message.replace(/konnect profile history lists them/, 'konnect instructions history lists them').replace(/^.* has written no instructions of their own yet.*$/, 'You have written no instructions yet, so there is no version of them: konnect instructions edit writes them.');
+        throw e;
+      }
+    };
     const n = Number(more[0]);
     if (more[0] !== undefined ? !Number.isInteger(n) || n < 1 : verb === 'revert') throw new UsageError(`konnect instructions ${verb} <version>: ${verb === 'revert' ? 'say which version to put back' : 'the version is a number'}, as konnect instructions history lists them`);
     if (verb === 'revert') {
       ctx.personOnly('instructions revert');
-      const r = await withClient(ctx, (c) => c.revertProfile('', n));
+      const r = await own(() => withClient(ctx, (c) => c.revertProfile('', n)));
       ctx.print({ instructions: { text: r.profile.instructions, version: r.profile.version }, reverted_from: n }, () => `Put version ${n} of your instructions back, as version ${r.profile.version}.`);
       return;
     }
     const one = more[0] === undefined ? undefined : n;
-    const { versions, owner } = await withClient(ctx, async (c) => ({ versions: await c.configVersions('', one), owner: c.me.owner ?? c.me.actor }));
+    const { versions, owner } = await own(() => withClient(ctx, async (c) => ({ versions: await c.configVersions('', one), owner: c.me.owner ?? c.me.actor })));
     ctx.print(versions, () => {
       if (!versions.length) return 'Your instructions have no versions kept.';
       if (one === undefined) return versions.map((v) => versionLine(v, owner)).join('\n');

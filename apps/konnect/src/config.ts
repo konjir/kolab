@@ -8,8 +8,11 @@
  *
  * An agent runs with the profile named where it starts (`--profile`, KONNECT_PROFILE), else with
  * the profile of its own name when its person has one. `researcher-1` to `researcher-<n>`, which
- * `--count` starts, run with `researcher` when they have none of their own name: `konnect agent run
- * --count` says so in the entry, and an agent that only happens to end in a number is not taken for one.
+ * `--count` starts, run with `researcher` when they have none of their own name. Started here,
+ * an agent that only happens to end in a number is not taken for one. Started in the background
+ * or on a host (`--on`), konnect can't tell a counted name from another, so any name ending in
+ * `-<n>` with no profile of its own runs with the profile of the name before it: its instructions
+ * and memory alone, since whom it acts for and what wakes it come from the one who started it.
  *
  * What an agent's konnect last read is kept beside the agent's login (`<name>.config.json`): it is
  * what the agent starts from when the service can't be reached, and what a later read is compared

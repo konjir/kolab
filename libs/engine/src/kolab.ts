@@ -18053,10 +18053,10 @@ type ConfigVersionRow = {
 /** Compares two plain values as their JSON reads, keys in the order given. */
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const profileWord = (name: string) => (name === '' ? 'your own instructions' : `profile ${name}`);
-const noProfile = (owner: string, name: string) => `${owner} has no profile ${name}: konjir_list_profiles lists them`;
+const noProfile = (owner: string, name: string) => name === '' ? `${owner} has written no instructions of their own yet: there is no version of them` : `${owner} has no profile ${name}: konjir_list_profiles lists them`;
 const noNote = (owner: string, profile: string, name: string) => `there is no note ${name} in ${profile === '' ? `${owner}'s own memory` : `profile ${profile}'s memory`}: konjir_list_notes lists them`;
 const noVersion = (t: { profile: string; note: string | null }, version: number) =>
-  `${t.note === null ? profileWord(t.profile) : `note ${t.note}`} has no version ${version} kept: konjir_list_config_versions lists them`;
+  `${t.note === null ? profileWord(t.profile) : `note ${t.note}`} ${t.note === null && t.profile === '' ? 'have' : 'has'} no version ${version} kept: konjir_list_config_versions lists them`;
 
 /** A profile's name, or '' for the person's own instructions. */
 function checkProfileName(name: unknown): asserts name is string {
