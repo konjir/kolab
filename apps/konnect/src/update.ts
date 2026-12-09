@@ -26,7 +26,7 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { accessSync, chmodSync, closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { configDir } from './teams.js';
@@ -145,6 +145,8 @@ export interface Process {
 // The published build (scripts/bundle.mjs) defines this as the package's version.
 declare const KONNECT_VERSION: string | undefined;
 
+const runs = (file: string) => { try { accessSync(file, constants.X_OK); return true; } catch { return false; } };
+
 const thisProcess = (): Process => ({
   version: typeof KONNECT_VERSION === 'string' ? KONNECT_VERSION : undefined,
   env: process.env, argv: process.argv, execPath: process.execPath, execArgv: process.execArgv, terminal: process.stdin.isTTY === true,
@@ -179,7 +181,8 @@ export function handOver(otherwise: () => void, p: Process = thisProcess()): boo
   try { if (p.argv[1] && realpathSync(p.argv[1]) === realpathSync(newer.file)) return false; } catch { /* as named */ }
   const args = [...p.execArgv, newer.file, ...p.argv.slice(2)];
   const env = { ...p.env, KONNECT_HANDED: p.version } as NodeJS.ProcessEnv;
-  if (p.execve) {
+  // execve ends the process when the program can't be run, where it might have thrown: so only for a node that is there to run.
+  if (p.execve && runs(p.execPath)) {
     try { p.execve(p.execPath, [p.execPath, ...args], env); return true; } catch { /* as a child, below */ }
   }
   const child = p.spawn(p.execPath, args, { stdio: 'inherit', env });

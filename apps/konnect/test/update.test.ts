@@ -138,7 +138,7 @@ function fake(more: Partial<Process> = {}) {
   const done = { execve: [] as unknown[][], spawned: [] as unknown[][], ended: [] as unknown[][], signals: new Map<string, () => void>(), killed: [] as string[], ran: 0 };
   const child = Object.assign(new EventEmitter(), { kill: (s: string) => { done.killed.push(s); return true; } });
   const p: Process = {
-    version: '0.10.0', env: {}, argv: ['node', '/usr/lib/node_modules/@konjir/konnect/konnect.mjs', 'agent', 'run', 'helper', 'claude'], execPath: '/usr/bin/node', execArgv: [],
+    version: '0.10.0', env: {}, argv: ['node', '/usr/lib/node_modules/@konjir/konnect/konnect.mjs', 'agent', 'run', 'helper', 'claude'], execPath: process.execPath, execArgv: [],
     spawn: ((...a: unknown[]) => { done.spawned.push(a); return child; }) as unknown as Process['spawn'],
     on: (signal, then) => { done.signals.set(signal, then); },
     end: (...a) => { done.ended.push(a); },
@@ -162,7 +162,7 @@ test('a newer copy kept here runs in this konnect\'s place: the same process whe
   f = fake({ env: env(), execArgv: ['--no-warnings'] });
   f.p.execve = (...a) => { f.done.execve.push(a); };
   expect(handOver(f.otherwise, f.p)).toBe(true);
-  expect(f.done.execve).toStrictEqual([['/usr/bin/node', ['/usr/bin/node', '--no-warnings', newer, 'agent', 'run', 'helper', 'claude'], expect.objectContaining({ KONNECT_HANDED: '0.10.0', KONNECT_CONFIG_DIR: m.env.KONNECT_CONFIG_DIR })]]);
+  expect(f.done.execve).toStrictEqual([[process.execPath, [process.execPath, '--no-warnings', newer, 'agent', 'run', 'helper', 'claude'], expect.objectContaining({ KONNECT_HANDED: '0.10.0', KONNECT_CONFIG_DIR: m.env.KONNECT_CONFIG_DIR })]]);
   expect(f.done.spawned).toStrictEqual([]);
 
   // Not from source, not when turned off, and not by the copy that was just handed to, which forgets it was.
@@ -181,7 +181,7 @@ test('a newer copy kept here runs in this konnect\'s place: the same process whe
   for (const execve of [undefined, () => { throw new Error('ENOSYS'); }]) {
     f = fake({ env: env(), execve, terminal: true });
     expect(handOver(f.otherwise, f.p)).toBe(true);
-    expect(f.done.spawned).toStrictEqual([['/usr/bin/node', [newer, 'agent', 'run', 'helper', 'claude'], { stdio: 'inherit', env: expect.objectContaining({ KONNECT_HANDED: '0.10.0' }) }]]);
+    expect(f.done.spawned).toStrictEqual([[process.execPath, [newer, 'agent', 'run', 'helper', 'claude'], { stdio: 'inherit', env: expect.objectContaining({ KONNECT_HANDED: '0.10.0' }) }]]);
     f.child.emit('spawn');
     expect([...f.done.signals.keys()].sort()).toStrictEqual(['SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGTERM']);
     f.done.signals.get('SIGINT')!();
@@ -192,6 +192,13 @@ test('a newer copy kept here runs in this konnect\'s place: the same process whe
     expect(f.done.ended).toStrictEqual([[3, null]]);
     expect(f.done.ran).toBe(0);
   }
+  // execve ends the process where the program can't be run, so a node that isn't there is never given to it.
+  f = fake({ env: env(), execve: () => { throw new Error('not reached'); } });
+  f.p.execPath = '/nowhere/node';
+  expect(handOver(f.otherwise, f.p)).toBe(true);
+  expect(f.done.spawned).toHaveLength(1);
+  f.child.emit('error', new Error('ENOENT'));
+  expect(f.done.ran).toBe(1);
   // Away from a terminal, an interrupt sent to this process is passed on too.
   f = fake({ env: env() });
   handOver(f.otherwise, f.p);

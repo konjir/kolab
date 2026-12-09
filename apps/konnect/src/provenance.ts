@@ -45,8 +45,9 @@ export async function attestations(release: Release, fetcher: Fetch = fetch, tim
 /**
  * Throws unless `doc` (attestations' answer) holds a provenance statement that Sigstore's root
  * verifies, signed by konnect's release workflow on main, about a package of version `v` whose
- * sha512 (in hex) is the one given. Gives when the statement was signed (ms), as the transparency
- * log recorded it: a time the registry can't choose.
+ * sha512 (in hex) is the one given. Gives when the statement was signed (ms): the latest of the
+ * times the verifier itself holds to a signature, the transparency log's promise or a timestamp
+ * authority's, and never a field of the bundle that nothing signs.
  */
 export function checkStatement(doc: unknown, v: string, sha512: string, root: unknown = TRUSTED_ROOT): number {
   const list = (doc as { attestations?: unknown })?.attestations;
@@ -59,9 +60,13 @@ export function checkStatement(doc: unknown, v: string, sha512: string, root: un
     if (bundle.content.$case !== 'dsseEnvelope' || bundle.content.dsseEnvelope.payloadType !== 'application/vnd.in-toto+json') throw new Error('it isn\'t a signed statement');
     // One entry in the transparency log, one in the certificate log, and a time konnect can trust for when it was signed.
     const verifier = new Verifier(toTrustMaterial(TrustedRoot.fromJSON(root)), { tlogThreshold: 1, ctlogThreshold: 1, timestampThreshold: 1 });
-    verifier.verify(toSignedEntity(bundle), { subjectAlternativeName: BUILT_BY_IDENTITY, extensions: { issuer: BUILT_BY.issuer } });
+    const entity = toSignedEntity(bundle);
+    verifier.verify(entity, { subjectAlternativeName: BUILT_BY_IDENTITY, extensions: { issuer: BUILT_BY.issuer } });
     payload = bundle.content.dsseEnvelope.payload;
-    signed = Math.max(...bundle.verificationMaterial.tlogEntries.map((e) => Number(e.integratedTime) * 1000));
+    // The verifier's own list of the times it checked (it keeps the method to itself, and verify gives none of them):
+    // a log entry's time counts only with the log's signed promise, and an entry with a proof alone carries a time nobody signed.
+    const times = (verifier as unknown as { verifyTimestamps(e: typeof entity): Date[] }).verifyTimestamps(entity);
+    signed = Math.max(...times.map((t) => t.getTime()));
   } catch (e) {
     throw new Error(`konnect ${v}'s provenance doesn't verify (${String((e as Error)?.message ?? e)})`);
   }
