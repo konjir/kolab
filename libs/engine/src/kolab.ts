@@ -17,7 +17,7 @@ import { DID_OUTCOMES, jobKinds, jobMachine, jobOutcome, poolLabel, type JobDid 
 import { parseImportFile, type ImportFile, type ImportOutcome, type ImportReport, type ImportRuling, type ImportStep } from './import.js';
 import { fillPlaybook, jobInstructions, oneLineId, quoteText, SPLIT_STEP, UnsafeSpecificError, type BriefOf } from './playbooks.js';
 import {
-  ACCESS_LEVELS, ADMIN_DOER, FINDING_KINDS, MAX_CITES, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS, HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR, type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_PERMISSION_RULES, MAX_PERMISSION_RULE, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY, MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, type AgentNote, type AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_ELEMENT_TEXT, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_FINDINGS, MAX_KOLAB_TITLE, MAX_NAME, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_TITLE, INVITE_LEVELS, isInboxEvent, KINDS, KIND_WORDS, notAKind, variantKindAllowed, LAYERS, LAYER_OF_KIND, PARENT_KIND, LAYER_OF_ROLE, nobodyCanReview, ORG_ROLES, PLAN_RETIRED, POSITION_VERDICTS, ROLES, ROLE_OF_LAYER, RULING_EFFECTS, RULING_REF, textLength, VISIBILITIES,
+  ACCESS_LEVELS, ADMIN_DOER, FINDING_KINDS, MAX_CITES, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS, HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR, type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_PERMISSION_RULES, MAX_PERMISSION_RULE, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY, MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, CONFIG_OWN_VERSIONS_KEPT, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, type AgentNote, type AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_ELEMENT_TEXT, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_FINDINGS, MAX_KOLAB_TITLE, MAX_NAME, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_TITLE, INVITE_LEVELS, isInboxEvent, KINDS, KIND_WORDS, notAKind, variantKindAllowed, LAYERS, LAYER_OF_KIND, PARENT_KIND, LAYER_OF_ROLE, nobodyCanReview, ORG_ROLES, PLAN_RETIRED, POSITION_VERDICTS, ROLES, ROLE_OF_LAYER, RULING_EFFECTS, RULING_REF, textLength, VISIBILITIES,
   type OutboxKind, type OutboxState,
   type CaseFileState, type CaseFileView, type PositionVerdict, type RulingEffect, type RulingView,
   type Access, type AccessHolder, type AccessLevel, type AccessSource, type KolabAccessView, type InviteLevel, type InvitePreview, type InviteView, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind, type Archivable, type ArchiveTarget, type Author, type KolabRow, type OrgRole, type Visibility,
@@ -12269,7 +12269,7 @@ export class Kolab {
   // ---- a person's instructions, agent profiles and memory, kept for konnect (migration 0062) ----
 
   /** Writes to instructions, profiles and memory in an hour, by a person and their agents together (MAX_CONFIG_WRITES_PER_HOUR). */
-  readonly configWrites = { max: MAX_CONFIG_WRITES_PER_HOUR };
+  readonly configWrites = { max: MAX_CONFIG_WRITES_PER_HOUR, agents: MAX_CONFIG_AGENT_WRITES_PER_HOUR };
 
   /**
    * The session, and whose instructions, profiles and memory it reads and writes: its own, for a
@@ -12307,16 +12307,28 @@ export class Kolab {
    * write, whatever became of it), and clears away what was removed over CONFIG_REMOVED_KEPT_DAYS
    * ago: notes, and profiles with their notes.
    */
-  private async configSpend(tx: Q, owner: string, at: string): Promise<void> {
-    const w = (await tx.query<{ n: number; oldest: Date | string | null }>(
-      `select count(*)::int as n, min(written_at) as oldest from (
-         select written_at from agent_profile_version where owner = $1 and written_at > $2::timestamptz - interval '1 hour'
+  private async configSpend(tx: Q, owner: string, at: string, agent: boolean): Promise<void> {
+    const w = (await tx.query<{ n: number; oldest: Date | string | null; agents: number; agents_oldest: Date | string | null }>(
+      `select count(*)::int as n, min(written_at) as oldest, (count(*) filter (where written_by <> $1))::int as agents, min(written_at) filter (where written_by <> $1) as agents_oldest from (
+         select written_at, written_by from agent_profile_version where owner = $1 and written_at > $2::timestamptz - interval '1 hour'
          union all
-         select written_at from agent_note_version where owner = $1 and written_at > $2::timestamptz - interval '1 hour') w`, [owner, at])).rows[0];
+         select written_at, written_by from agent_note_version where owner = $1 and written_at > $2::timestamptz - interval '1 hour') w`, [owner, at])).rows[0];
+    if (agent && w.agents >= this.configWrites.agents) {
+      const again = new Date(new Date(w.agents_oldest!).getTime() + 60 * 60_000).toISOString();
+      throw new LimitError(`${owner}'s agents have written instructions, profiles and memory ${w.agents} times in the last hour, the most agents do together (${this.configWrites.agents}; the rest of the hour's ${this.configWrites.max} are ${owner}'s own): try again after ${again}, and put several changes in one write`);
+    }
     if (w.n >= this.configWrites.max) {
       const again = new Date(new Date(w.oldest!).getTime() + 60 * 60_000).toISOString();
       throw new LimitError(`${owner} and ${owner}'s agents have written instructions, profiles and memory ${w.n} times in the last hour, the most they do together (${this.configWrites.max}): try again after ${again}, and put several changes in one write`);
     }
+  }
+
+  /**
+   * In `tx`, under `owner`'s lock at `at`, as kj_system, before a write reads anything: clears away
+   * what was removed over CONFIG_REMOVED_KEPT_DAYS ago: notes, and profiles with their notes.
+   * Between writes, nothing reads what is that old (listConfigVersions, revertConfig).
+   */
+  private async configPurge(tx: Q, owner: string, at: string): Promise<void> {
     await tx.query(
       `delete from agent_note n where n.owner = $1 and (
          (n.removed and n.updated_at < $2::timestamptz - make_interval(days => $3))
@@ -12410,13 +12422,15 @@ export class Kolab {
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
+      await this.configPurge(tx, owner, at);
       const old = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and name = $2 for update`, [owner, name])).rows[0];
+      if (agent && old?.removed) throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed profile ${name}: only ${owner} puts it back (konjir_revert_config), from their own sign-in`);
       const live = old && !old.removed ? old : undefined;
       staleCheck(profileWord(name), live?.version, read);
       const base: ProfileContent = live ? contentOf(live) : EMPTY_PROFILE;
       const now: ProfileContent = { ...base, ...next };
       if (live && sameJson(base, now)) return { profile: profileOf(live), changed: false };
-      await this.configSpend(tx, owner, at);
+      await this.configSpend(tx, owner, at, agent);
       if (!live && name !== '') {
         const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_profile where owner = $1 and name <> '' and not removed`, [owner])).rows[0].n;
         if (n >= MAX_PROFILES) throw new LimitError(`${owner} has ${n} profiles, the most a person keeps (${MAX_PROFILES}): remove one no agent uses (konjir_remove_profile) first`);
@@ -12441,8 +12455,9 @@ export class Kolab {
       `insert into agent_profile_version(owner, name, version, content, written_by, written_at, reverted_from) values ($1, $2, $3, $4::jsonb, $5, $6::timestamptz, $7)`,
       [owner, name, version, JSON.stringify({ ...p, ...(removed ? { removed: true } : {}) }), by, at, revertedFrom ?? null]);
     await tx.query(
-      `delete from agent_profile_version where owner = $1 and name = $2 and version <= $3 and written_at < $4::timestamptz - interval '1 hour'`,
-      [owner, name, version - MAX_CONFIG_VERSIONS, at]);
+      `delete from agent_profile_version where owner = $1 and name = $2 and version <= $3 and written_at < $4::timestamptz - interval '1 hour'
+         and version not in (select version from agent_profile_version where owner = $1 and name = $2 and written_by = $1 order by version desc limit $5)`,
+      [owner, name, version - MAX_CONFIG_VERSIONS, at, CONFIG_OWN_VERSIONS_KEPT]);
     return row;
   }
 
@@ -12461,9 +12476,10 @@ export class Kolab {
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
+      await this.configPurge(tx, owner, at);
       const old = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and name = $2 and not removed for update`, [owner, name])).rows[0];
       if (!old) return { removed: false };
-      await this.configSpend(tx, owner, at);
+      await this.configSpend(tx, owner, at, false);
       await this.putProfile(tx, owner, name, contentOf(old), true, old.version + 1, s.actor_id, at);
       await this.signalConfig(tx, signal, s, owner);
       return { removed: true };
@@ -12510,7 +12526,7 @@ export class Kolab {
    * a version; spends the config budget, and tells the person's and their agents' listeners.
    */
   async writeNote(sessionId: string, input: { name: string; summary: string; text: string; profile?: string | null; version?: number | null }): Promise<{ note: AgentNoteLine; changed: boolean }> {
-    const { s, owner } = await this.configSession(sessionId);
+    const { s, owner, agent } = await this.configSession(sessionId);
     const scope = checkNoteScope(input.profile);
     checkNoteName(input.name);
     const summary = checkLine('a note\'s summary', input.summary, MAX_NOTE_SUMMARY, true);
@@ -12520,13 +12536,14 @@ export class Kolab {
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
+      await this.configPurge(tx, owner, at);
       await this.noteScope(tx, owner, scope);
       const old = (await tx.query<NoteRow>(
         `select ${NOTE_LINE_COLUMNS}, body, removed from agent_note where owner = $1 and profile = $2 and name = $3 for update`, [owner, scope, name])).rows[0];
       const live = old && !old.removed ? old : undefined;
       staleCheck(`note ${name}`, live?.version, read);
       if (live && live.summary === summary && live.body === text) return { note: noteLineOf(live), changed: false };
-      await this.configSpend(tx, owner, at);
+      await this.configSpend(tx, owner, at, agent);
       if (!live) {
         const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_note where owner = $1 and profile = $2 and not removed`, [owner, scope])).rows[0].n;
         if (n >= MAX_NOTES_PER_SCOPE) throw new LimitError(`${scope === '' ? `${owner}'s own memory` : `profile ${scope}'s memory`} has ${n} notes, the most one keeps (${MAX_NOTES_PER_SCOPE}): put what belongs together in one note, or remove one (konjir_remove_note)`);
@@ -12549,8 +12566,9 @@ export class Kolab {
       `insert into agent_note_version(owner, profile, name, version, summary, body, removed, written_by, written_at, reverted_from)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10)`, [owner, profile, name, version, summary, body, removed, by, at, revertedFrom ?? null]);
     await tx.query(
-      `delete from agent_note_version where owner = $1 and profile = $2 and name = $3 and version <= $4 and written_at < $5::timestamptz - interval '1 hour'`,
-      [owner, profile, name, version - MAX_CONFIG_VERSIONS, at]);
+      `delete from agent_note_version where owner = $1 and profile = $2 and name = $3 and version <= $4 and written_at < $5::timestamptz - interval '1 hour'
+         and version not in (select version from agent_note_version where owner = $1 and profile = $2 and name = $3 and written_by = $1 order by version desc limit $6)`,
+      [owner, profile, name, version - MAX_CONFIG_VERSIONS, at, CONFIG_OWN_VERSIONS_KEPT]);
     return row;
   }
 
@@ -12560,17 +12578,18 @@ export class Kolab {
    * (konjir_revert_config). `removed` is false when there was none.
    */
   async removeNote(sessionId: string, name: string, profile?: string | null): Promise<{ removed: boolean }> {
-    const { s, owner } = await this.configSession(sessionId);
+    const { s, owner, agent } = await this.configSession(sessionId);
     const scope = checkNoteScope(profile);
     checkNoteName(name);
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
+      await this.configPurge(tx, owner, at);
       await this.noteScope(tx, owner, scope);
       const old = (await tx.query<NoteRow>(
         `select ${NOTE_LINE_COLUMNS}, body from agent_note where owner = $1 and profile = $2 and name = $3 and not removed for update`, [owner, scope, name])).rows[0];
       if (!old) return { removed: false };
-      await this.configSpend(tx, owner, at);
+      await this.configSpend(tx, owner, at, agent);
       await this.putNote(tx, owner, scope, name, old.summary, old.body!, true, old.version + 1, s.actor_id, at);
       await this.signalConfig(tx, signal, s, owner);
       return { removed: true };
@@ -12598,8 +12617,9 @@ export class Kolab {
         ...(one === null ? {} : { content: r.note === null ? profileContentOf(r.content!) : { summary: r.summary!, text: r.body! } }),
       });
       const profiles = `select name as profile, null::text as note, version, written_by, written_at, reverted_from, coalesce((content ->> 'removed')::boolean, false) as removed,
-                               content, null::text as summary, null::text as body from agent_profile_version where owner = $1`;
-      const notes = `select profile, name as note, version, written_by, written_at, reverted_from, removed, null::jsonb as content, summary, body from agent_note_version where owner = $1`;
+                               content, null::text as summary, null::text as body from agent_profile_version v0 where owner = $1 and not exists (select 1 from agent_profile g where g.owner = $1 and g.name = v0.name and g.name <> '' and g.removed and g.updated_at < now() - make_interval(days => ${CONFIG_REMOVED_KEPT_DAYS}))`;
+      const notes = `select profile, name as note, version, written_by, written_at, reverted_from, removed, null::jsonb as content, summary, body from agent_note_version v0 where owner = $1 and not exists (select 1 from agent_profile g where g.owner = $1 and g.name = v0.profile and g.name <> '' and g.removed and g.updated_at < now() - make_interval(days => ${CONFIG_REMOVED_KEPT_DAYS}))
+                       and not exists (select 1 from agent_note g where g.owner = $1 and g.profile = v0.profile and g.name = v0.name and g.removed and g.updated_at < now() - make_interval(days => ${CONFIG_REMOVED_KEPT_DAYS}))`;
       if (!t) {
         return { versions: (await tx.query<ConfigVersionRow>(
           `select * from (${profiles} union all ${notes}) v order by written_at desc, profile, note nulls first, version desc limit $2`, [owner, CONFIG_CHANGES_AT_ONCE])).rows.map(out) };
@@ -12631,13 +12651,14 @@ export class Kolab {
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
+      await this.configPurge(tx, owner, at);
       if (t.note === null) {
         const now = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and name = $2 for update`, [owner, t.profile])).rows[0];
         const v = (await tx.query<{ content: Record<string, unknown> }>(
           `select content from agent_profile_version where owner = $1 and name = $2 and version = $3`, [owner, t.profile, version])).rows[0];
         if (!now || !v) throw new TenancyError(now ? noVersion(t, version) : noProfile(owner, t.profile));
         if (v.content.removed === true) throw new TenancyError(`version ${version} of ${profileWord(t.profile)} is its removal: there is nothing in it to put back`);
-        await this.configSpend(tx, owner, at);
+        await this.configSpend(tx, owner, at, false);
         if (now.removed) {
           const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_profile where owner = $1 and name <> '' and not removed`, [owner])).rows[0].n;
           if (n >= MAX_PROFILES) throw new LimitError(`${owner} has ${n} profiles, the most a person keeps (${MAX_PROFILES}): remove one first`);
@@ -12653,7 +12674,7 @@ export class Kolab {
         `select summary, body, removed from agent_note_version where owner = $1 and profile = $2 and name = $3 and version = $4`, [owner, t.profile, t.note, version])).rows[0];
       if (!now || !v) throw new TenancyError(now ? noVersion(t, version) : noNote(owner, t.profile, t.note));
       if (v.removed) throw new TenancyError(`version ${version} of note ${t.note} is its removal: there is nothing in it to put back`);
-      await this.configSpend(tx, owner, at);
+      await this.configSpend(tx, owner, at, false);
       if (now.removed) {
         const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_note where owner = $1 and profile = $2 and not removed`, [owner, t.profile])).rows[0].n;
         if (n >= MAX_NOTES_PER_SCOPE) throw new LimitError(`that memory has ${n} notes, the most one keeps (${MAX_NOTES_PER_SCOPE}): remove one first`);

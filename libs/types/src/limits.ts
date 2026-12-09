@@ -345,6 +345,10 @@ export const MAX_NOTES_PER_SCOPE = 200;
 export const MAX_CONFIG_VERSIONS = 50;
 /** Writes to instructions, profiles and memory in an hour, by a person and their agents together. */
 export const MAX_CONFIG_WRITES_PER_HOUR = 120;
+/** Of those, the most a person's agents write together: the rest are the person's own, so no agent keeps them from changing, removing or putting back what is theirs. */
+export const MAX_CONFIG_AGENT_WRITES_PER_HOUR = 90;
+/** The person's own newest versions of a profile or note that are kept whatever their agents write after: no run of an agent's writes takes away what the person would put back. */
+export const CONFIG_OWN_VERSIONS_KEPT = 10;
 /** How long a removed profile or note is kept, in days, so its removal can be put back. */
 export const CONFIG_REMOVED_KEPT_DAYS = 30;
 /** How many of a person's latest changes konjir_list_config_versions gives when it names no profile or note. */

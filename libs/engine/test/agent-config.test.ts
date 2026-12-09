@@ -245,6 +245,7 @@ test('the memory index is the person\'s own notes, then the profile\'s, each wit
 test('each thing is held to its limits, and refused by name past them', async () => {
   const { kolab, ann } = await hub();
   kolab.configWrites.max = Infinity;
+  kolab.configWrites.agents = Infinity;
   const no = async (p: Promise<unknown>, why: RegExp) => expect(await rejection(p)).toMatch(why);
   await no(kolab.setProfile(ann, 'Researcher', { instructions: 'x' }), /LimitError: a profile's name is 1 to 24 lowercase letters/);
   await no(kolab.setProfile(ann, 'a'.repeat(25), { instructions: 'x' }), /a profile's name is 1 to 24/);
@@ -317,6 +318,7 @@ test('writes spend a budget a person and their agents share, an hour at a time; 
 test('the newest versions are kept, and any under an hour old; what was removed goes for good a while after', async () => {
   const { kolab, ann } = await hub();
   kolab.configWrites.max = Infinity;
+  kolab.configWrites.agents = Infinity;
   let v = 0;
   for (let i = 0; i < MAX_CONFIG_VERSIONS + 5; i++) v = (await kolab.setProfile(ann, 'p', { instructions: `${i}` }, v || undefined)).profile.version;
   // All under an hour old: every one is kept, so the budget counts them all.
@@ -396,3 +398,47 @@ test('they are the person\'s across their teams, and go with their account', asy
   expect([await rows('agent_profile'), await rows('agent_profile_version'), await rows('agent_note'), await rows('agent_note_version')]).toStrictEqual([['ann'], ['ann'], [], []]);
   expect((await k.readAgentConfig(ann.access, 'writer')).profile).toMatchObject({ instructions: 'Ann\'s.' });
 });
+
+test('no agent takes from its person what is theirs to undo: their own versions outlast a run of its writes, a share of the hour is theirs alone, a profile they removed stays removed, and what is past keeping is read by nobody', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  expect(kolab.configWrites.agents).toBeLessThan(kolab.configWrites.max);
+  // Ann's version outlasts more of her agent's writes than are kept.
+  await kolab.setProfile(ann, 'p', { instructions: 'mine', act_for: 'nobody', permissions: { level: 'ask' } });
+  await kolab.writeNote(ann, { name: 'n', summary: 's', text: 'mine' });
+  await age(kolab, 'ann', '2 hours');
+  kolab.configWrites.max = Infinity;
+  kolab.configWrites.agents = Infinity;
+  for (let i = 0; i < MAX_CONFIG_VERSIONS + 1; i++) {
+    await kolab.setProfile(annAgent, 'p', { instructions: `its ${i}` }, i + 1);
+    await kolab.writeNote(annAgent, { name: 'n', summary: 's', text: `its ${i}`, version: i + 1 });
+  }
+  await age(kolab, 'ann', '2 hours');
+  await kolab.setProfile(annAgent, 'p', { instructions: 'last' }, MAX_CONFIG_VERSIONS + 2);
+  await kolab.writeNote(annAgent, { name: 'n', summary: 's', text: 'last', version: MAX_CONFIG_VERSIONS + 2 });
+  const kept = (await kolab.listConfigVersions(ann, { profile: 'p' })).versions.map((v) => v.version);
+  expect([kept.length, kept[kept.length - 1]]).toStrictEqual([MAX_CONFIG_VERSIONS + 1, 1]);
+  expect((await kolab.revertConfig(ann, { profile: 'p', version: 1 })).profile).toMatchObject({ instructions: 'mine', act_for: 'nobody' });
+  expect((await kolab.revertConfig(ann, { note: 'n', version: 1 })).note).toMatchObject({ name: 'n' });
+  expect((await kolab.readNote(ann, 'n')).note.text).toBe('mine');
+
+  // Its agents' share of the hour runs out first, and what is left is Ann's.
+  await age(kolab, 'ann', '2 hours');
+  kolab.configWrites.max = 5;
+  kolab.configWrites.agents = 3;
+  for (let i = 0; i < 3; i++) await kolab.writeNote(annAgent, { name: `a${i}`, summary: 's', text: 't' });
+  expect(await rejection(kolab.writeNote(annAgent, { name: 'a3', summary: 's', text: 't' })))
+    .toMatch(/LimitError: ann's agents have written instructions, profiles and memory 3 times in the last hour, the most agents do together \(3; the rest of the hour's 5 are ann's own\): try again after \d{4}-/);
+  expect(await rejection(kolab.removeNote(annAgent, 'a0'))).toMatch(/the most agents do together/);
+  expect(await kolab.removeProfile(ann, 'p')).toStrictEqual({ removed: true });
+
+  // Removed by Ann, it is hers to put back: her agent's write doesn't, nor does it make it anew with nothing held.
+  expect(await rejection(kolab.setProfile(annAgent, 'p', { instructions: 'back' }))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile p: only ann puts it back/);
+  expect((await kolab.readAgentConfig(annAgent, 'p')).profile).toBeNull();
+
+  // Past keeping, with no write since: nobody reads it, and nothing puts it back.
+  const removal = (await kolab.listConfigVersions(ann, { profile: 'p' })).versions[0].version;
+  await age(kolab, 'ann', `${CONFIG_REMOVED_KEPT_DAYS + 1} days`);
+  expect(await rejection(kolab.listConfigVersions(annAgent, { profile: 'p', version: 1 }))).toMatch(/profile p has no version 1 kept/);
+  expect((await kolab.listConfigVersions(ann)).versions.filter((v) => v.profile === 'p')).toStrictEqual([]);
+  expect(await rejection(kolab.revertConfig(ann, { profile: 'p', version: removal - 1 }))).toMatch(/ann has no profile p/);
+}, 120_000);
