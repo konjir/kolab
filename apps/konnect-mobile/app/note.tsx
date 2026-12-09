@@ -5,7 +5,7 @@ import { CONFIG_REMOVED_KEPT_DAYS } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { Field, HistorySection, Moved, useDraft } from '@/config-ui';
 import { confirm } from '@/dialogs';
-import { isOver, isStale, LIMITS } from '@/kolab/agent-config';
+import { isOver, isStale, type AgentNote, LIMITS, saidOf } from '@/kolab/agent-config';
 import { useConfigApi, useNote } from '@/kolab/hooks';
 import { Body, Button, Hint, Notice, Problem, Row, Screen, Section } from '@/ui';
 
@@ -49,10 +49,12 @@ export default function Note() {
     try {
       const r = await (await api(team)).writeNote(profile, name, summary, draft.text, d.base.version);
       d.adopt({ version: r.note.version, value: { summary: r.note.summary, text: draft.text } });
+      const kept: AgentNote = { ...r.note, text: draft.text };
+      qc.setQueryData([team, 'config', 'note', profile, name], kept);
       setMade(true); setSaved(true);
       void qc.invalidateQueries({ queryKey: [team, 'config'] });
     } catch (e) {
-      if (isStale(e)) setStale(true); else setProblem((e as Error).message);
+      if (isStale(e)) setStale(true); else setProblem(saidOf(e));
     } finally { setBusy(false); }
   };
   const reload = async () => {
@@ -68,7 +70,7 @@ export default function Note() {
       await (await api(team)).removeNote(profile, name);
       void qc.invalidateQueries({ queryKey: [team, 'config'] });
       router.back();
-    } catch (e) { setProblem((e as Error).message); setBusy(false); }
+    } catch (e) { setProblem(saidOf(e)); setBusy(false); }
   })(), { destructive: true });
 
   return (
@@ -76,7 +78,7 @@ export default function Note() {
       <Stack.Screen options={{ headerShown: true, title: '' }} />
       {note.data === null && <Notice icon="update">konnect&apos;s server is older than this app: it keeps no memory yet.</Notice>}
       <Body>A note in {where}{isNew ? ', not saved yet' : ''}.</Body>
-      {note.error && <Problem>{(note.error as Error).message}</Problem>}
+      {note.error && <Problem>{saidOf(note.error)}</Problem>}
       {note.isLoading && <Hint>Reading…</Hint>}
       {d.base && draft && (
         <>

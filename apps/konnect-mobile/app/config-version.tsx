@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/auth/AuthProvider';
 import { byOf } from '@/config-ui';
 import { confirm } from '@/dialogs';
-import { ACT_FOR_CHOICES, doneOf, LEVEL_CHOICES, whatOf, type ConfigVersion } from '@/kolab/agent-config';
+import { ACT_FOR_CHOICES, doneOf, LEVEL_CHOICES, whatOf, type ConfigVersion, saidOf } from '@/kolab/agent-config';
 import { useConfigApi, useConfigVersion, useMembers } from '@/kolab/hooks';
 import { Body, Button, Hint, Notice, Problem, Row, Screen, Section } from '@/ui';
 
@@ -66,14 +66,14 @@ export default function ConfigVersionScreen() {
       const r = await (await api(team)).revert(target, n);
       setDone(`Version ${n} of ${what} is back, as version ${(r.note ?? r.profile)?.version}.`);
       void qc.invalidateQueries({ queryKey: [team, 'config'] });
-    } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { setProblem(saidOf(e)); } finally { setBusy(false); }
   })());
 
   return (
     <Screen title={`Version ${version}`} testID="config-version">
       <Stack.Screen options={{ headerShown: true, title: '' }} />
       {q.data === null && <Notice icon="update">konnect&apos;s server is older than this app: it keeps no history yet.</Notice>}
-      {q.error && <Problem>{(q.error as Error).message}</Problem>}
+      {q.error && <Problem>{saidOf(q.error)}</Problem>}
       {q.isLoading && <Hint>Reading…</Hint>}
       {v && (
         <>

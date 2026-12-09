@@ -76,6 +76,21 @@ export const countOf = (text: string, max: number) => `${textLength(text).toLoca
  */
 export const isStale = (e: unknown) => e instanceof KolabRefused && /\b(is|are) at version \d+/.test(e.message);
 
+/**
+ * What went wrong, for a person to read: the server words its refusals for whoever calls its
+ * tools, so the kind of error it leads with and the tools it names ("(konjir_remove_profile)",
+ * ": konjir_list_profiles lists them") are left out.
+ */
+export function saidOf(e: unknown): string {
+  const said = (e instanceof Error ? e.message : String(e))
+    .replace(/^(?:[A-Z][A-Za-z]*Error: )+/, '')
+    .replace(/\s*\((?:[^()]*\s)?konjir_[a-z_]+[^()]*\)/g, '')
+    .replace(/[:,] (?:as )?konjir_[a-z_]+ (?:lists|numbers) them/g, '')
+    .replace(/\bkonjir_[a-z_]+\b/g, 'konnect')
+    .trim();
+  return said.replace(/^./, (c) => c.toUpperCase());
+}
+
 /** What is wrong with a new profile's name, or nothing. */
 export function profileNameProblem(name: string, have: readonly string[] = []): string | undefined {
   if (!PROFILE_NAME.test(name)) return 'A profile\'s name is lowercase letters, digits and -, starting with a letter or digit, at most 24.';
@@ -201,6 +216,17 @@ export function doneOf(v: Pick<ConfigVersion, 'version' | 'removed' | 'reverted_
   if (v.removed) return 'removed';
   if (v.reverted_from) return `put back from version ${v.reverted_from}`;
   return v.version === 1 ? 'written' : 'changed';
+}
+
+/**
+ * The profiles removed and not put back, as far as the latest changes tell: those whose newest
+ * write among them is its removal, and that aren't among the profiles there now (`have`). The
+ * server lists no removed profiles as such, so one removed more than those changes ago isn't here.
+ */
+export function removedProfiles(versions: readonly ConfigVersion[] | null | undefined, have: readonly string[]): ConfigVersion[] {
+  const newest = new Map<string, ConfigVersion>();
+  for (const v of versions ?? []) if (v.kind === 'profile' && v.profile && !v.note && !newest.has(v.profile)) newest.set(v.profile, v);
+  return [...newest.values()].filter((v) => v.removed && !have.includes(v.profile));
 }
 
 /** The changes an agent made, newest first: what Activity lists. */

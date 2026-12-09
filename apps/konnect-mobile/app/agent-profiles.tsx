@@ -1,10 +1,10 @@
 import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { MAX_PROFILES } from '@konjir/types';
+import { CONFIG_REMOVED_KEPT_DAYS, MAX_PROFILES } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { changeLine, Field } from '@/config-ui';
-import { asName, profileHref, profileNameProblem, versionHref, whatOf } from '@/kolab/agent-config';
+import { asName, removedProfiles, profileHref, profileNameProblem, versionHref, whatOf, saidOf } from '@/kolab/agent-config';
 import { useConfigApi, useConfigChanges, useMembers, useProfiles } from '@/kolab/hooks';
 import { Body, Hint, ListRow, Notice, Problem, Row, Screen, Section } from '@/ui';
 import { Icon } from '@/icons';
@@ -18,7 +18,8 @@ const RECENT = 10;
  * Profiles, from You: the person's profiles, each saying how an agent that runs with it behaves
  * (konnect agent run --profile <name>), and a name to make a new one. Under them, the latest
  * changes to any of it, the person's and their agents', each opening the version it wrote: where
- * a profile or a note that was removed is put back.
+ * a profile or a note that was removed is put back; the profiles removed among those changes are
+ * listed too, each opening its screen, whose history puts it back.
  */
 export default function AgentProfiles() {
   const auth = useAuth();
@@ -30,6 +31,7 @@ export default function AgentProfiles() {
   const profiles = useProfiles(team);
   const changes = useConfigChanges(team);
   const members = useMembers(team).data?.members;
+  const removed = profiles.data ? removedProfiles(changes.data, profiles.data.map((x) => x.name)) : [];
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -44,7 +46,7 @@ export default function AgentProfiles() {
       void qc.invalidateQueries({ queryKey: [team, 'config'] });
       setName('');
       router.push(profileHref(name));
-    } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { setProblem(saidOf(e)); } finally { setBusy(false); }
   };
 
   return (
@@ -53,7 +55,7 @@ export default function AgentProfiles() {
       {profiles.data === null ? <Notice icon="update">konnect&apos;s server is older than this app: it keeps no profiles yet.</Notice> : (
         <>
           <Body>A profile says how an agent that runs with it behaves: what it is told, whose messages it carries out, which channels wake it. Start an agent with one from its machine: konnect agent run --profile, then its name.</Body>
-          {profiles.error && <Problem>{(profiles.error as Error).message}</Problem>}
+          {profiles.error && <Problem>{saidOf(profiles.error)}</Problem>}
           <Section title="Your profiles">
             {profiles.isLoading && <Hint>Reading…</Hint>}
             {profiles.data?.length === 0 && <Hint>No profiles yet.</Hint>}
@@ -65,6 +67,12 @@ export default function AgentProfiles() {
             <Row testID="new-profile-create" icon="add" label={busy ? 'Making it…' : 'Make the profile'} onPress={busy ? undefined : () => void create()} />
           </Section>
           {problem && <Problem>{problem}</Problem>}
+          {removed.length > 0 && (
+            <Section title="Removed">
+              <Hint>Removed among your latest changes, and kept {CONFIG_REMOVED_KEPT_DAYS} days from then. Open one: its history puts it back, with its notes.</Hint>
+              {removed.map((v) => <Row key={v.profile} testID={`removed-${v.profile}`} icon="profiles" label={v.profile} detail={`removed ${shortWhen(v.written_at) ?? ''}`.trim()} chevron onPress={() => router.push(profileHref(v.profile))} />)}
+            </Section>
+          )}
           {!!changes.data?.length && (
             <Section title="Latest changes">
               <Hint>Yours and your agents&apos;, newest first. Open one to see what it wrote, and to put a version back: a profile or a note that was removed comes back that way, for 30 days.</Hint>

@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/AuthProvider';
-import { agentChanges, versionHref, whatOf } from '@/kolab/agent-config';
+import { agentChanges, saidOf, versionHref, whatOf } from '@/kolab/agent-config';
 import { useAgentActivity, useAgentStatus, useAnswers, useConfigChanges, useMembers } from '@/kolab/hooks';
 import { senderName } from '@/kolab/names';
 import { quoteOf } from '@/kolab/thread';
@@ -141,7 +141,7 @@ function AgentChanges({ team }: { team: string | undefined }) {
   if (all.data === null || (!all.error && changes.length === 0)) return null;
   return (
     <Section title="What your agents changed">
-      {all.error && <Problem>{(all.error as Error).message}</Problem>}
+      {all.error && <Problem>{saidOf(all.error)}</Problem>}
       {changes.map((v) => (
         <ListRow key={`${v.profile}/${v.note ?? ''}/${v.version}`} testID={`agent-change-${v.profile || 'own'}-${v.note ?? 'profile'}-${v.version}`}
           leading={<Who actor={v.written_by} members={members} mark={v.note ? 'note' : 'instructions'} />}

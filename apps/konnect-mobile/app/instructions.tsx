@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/auth/AuthProvider';
 import { Field, HistorySection, Moved, NotesSection, useDraft } from '@/config-ui';
-import { isOver, isStale, LIMITS } from '@/kolab/agent-config';
+import { isOver, isStale, type AgentConfig, LIMITS, saidOf } from '@/kolab/agent-config';
 import { useAgentConfig, useConfigApi } from '@/kolab/hooks';
 import { Body, Button, Hint, Notice, Problem, Screen, Section } from '@/ui';
 
@@ -35,10 +35,11 @@ export default function Instructions() {
     try {
       const { profile } = await (await api(team)).setProfile('', { instructions: text }, d.base.version);
       d.adopt({ version: profile.version, value: profile.instructions });
+      qc.setQueryData<AgentConfig | null>([team, 'config', 'read', ''], (was) => was && { ...was, instructions: { text: profile.instructions, version: profile.version } });
       setSaved(true);
       void qc.invalidateQueries({ queryKey: [team, 'config'] });
     } catch (e) {
-      if (isStale(e)) setStale(true); else setProblem((e as Error).message);
+      if (isStale(e)) setStale(true); else setProblem(saidOf(e));
     } finally { setBusy(false); }
   };
   const reload = async () => {
@@ -53,7 +54,7 @@ export default function Instructions() {
       {config.data === null ? <Notice icon="update">konnect&apos;s server is older than this app: it keeps no instructions yet.</Notice> : (
         <>
           <Body>What every agent of yours is told as it starts, in every team you are in. A profile adds its own to these. Only you and your own agents read or write them.</Body>
-          {config.error && <Problem>{(config.error as Error).message}</Problem>}
+          {config.error && <Problem>{saidOf(config.error)}</Problem>}
           <Section title="Your instructions">
             {config.isLoading && <Hint>Reading…</Hint>}
             {d.base && <Field testID="instructions-text" label="Your instructions" value={text} onChange={(s) => { d.set(s); setSaved(false); }} placeholder="How your agents should work: what to check, what to ask you first, how to write." max={LIMITS.instructions} lines={10} />}

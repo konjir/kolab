@@ -5,7 +5,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { asName, countOf, countShows, didOf, isOver, noteHref, noteNameProblem, versionHref, type ConfigTarget, type ConfigVersion } from '@/kolab/agent-config';
+import { asName, saidOf, countOf, countShows, didOf, isOver, noteHref, noteNameProblem, versionHref, type ConfigTarget, type ConfigVersion } from '@/kolab/agent-config';
 import { useConfigVersions, useMembers, useNotes } from '@/kolab/hooks';
 import { at } from '@/kolab/your-agents';
 import { shortWhen } from '@/routes';
@@ -37,16 +37,20 @@ export function Field({ testID, label, value, onChange, placeholder, max, lines,
 /**
  * What a form holds of something the server keeps: the version it was read at and what was read,
  * and the draft. A newer version read meanwhile (an agent's write, or the person's elsewhere)
- * replaces a draft nobody touched; a draft that was changed stays, and `moved` says so.
+ * replaces a draft nobody touched; a draft that was changed stays, and `moved` says so. An older
+ * one never does: what was just saved stays while the cache catches up, or if it can't.
  */
 export function useDraft<T>(read: { version: number; value: T } | undefined, equal: (a: T, b: T) => boolean) {
   const [base, setBase] = useState(read);
   const [draft, setDraft] = useState(read?.value);
   const dirty = base !== undefined && draft !== undefined && !equal(base.value, draft);
-  if (read && (!base || (read.version !== base.version && !dirty))) { setBase(read); setDraft(read.value); }
+  // Only a newer one: just after a save the cache still holds the version before, which must not
+  // take the saved draft back.
+  const newer = !!read && !!base && read.version > base.version;
+  if (read && (!base || (newer && !dirty))) { setBase(read); setDraft(read.value); }
   return {
     base, draft, dirty, set: setDraft,
-    moved: !!read && !!base && read.version !== base.version,
+    moved: newer,
     /** Takes `next` as what was read: after a save, or to drop the draft for what is there now. */
     adopt: (next: { version: number; value: T }) => { setBase(next); setDraft(next.value); },
   };
@@ -79,7 +83,7 @@ export function NotesSection({ team, profile, title }: { team: string | undefine
   return (
     <Section title={title}>
       <Hint>{profile ? `What agents that run with ${profile} keep between runs.` : 'What every agent of yours keeps between runs, in every team.'} Each note has one line your agents are shown as they start; they read the rest when they need it.</Hint>
-      {notes.error && <Problem>{(notes.error as Error).message}</Problem>}
+      {notes.error && <Problem>{saidOf(notes.error)}</Problem>}
       {notes.isLoading && <Hint>Reading…</Hint>}
       {notes.data?.length === 0 && <Hint>No notes yet.</Hint>}
       {notes.data?.map((n) => <Row key={n.name} testID={`note-${n.name}`} icon="note" label={n.name} detail={n.summary} chevron onPress={() => router.push(noteHref(profile, n.name))} />)}

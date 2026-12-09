@@ -5,7 +5,7 @@ import { CONFIG_REMOVED_KEPT_DAYS } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { Field, HistorySection, Moved, NotesSection, useDraft } from '@/config-ui';
 import { confirm } from '@/dialogs';
-import { ACT_FOR_CHOICES, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LEVEL_EXPLAINED, LIMITS, type ProfileDraft } from '@/kolab/agent-config';
+import { ACT_FOR_CHOICES, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LEVEL_EXPLAINED, LIMITS, type AgentConfig, type ProfileDraft, saidOf } from '@/kolab/agent-config';
 import { useAgentConfig, useConfigApi } from '@/kolab/hooks';
 import { Body, Button, ChoiceRow, Hint, Notice, Problem, Row, Screen, Section } from '@/ui';
 
@@ -43,10 +43,11 @@ export default function AgentProfileScreen() {
     try {
       const r = await (await api(team)).setProfile(name, changesOf(d.base.value, draft), d.base.version);
       d.adopt({ version: r.profile.version, value: draftOf(r.profile) });
+      qc.setQueryData<AgentConfig | null>([team, 'config', 'read', name], (was) => was && { ...was, profile: r.profile });
       setSaved(true);
       refresh();
     } catch (e) {
-      if (isStale(e)) setStale(true); else setProblem((e as Error).message);
+      if (isStale(e)) setStale(true); else setProblem(saidOf(e));
     } finally { setBusy(false); }
   };
   const reload = async () => {
@@ -57,7 +58,7 @@ export default function AgentProfileScreen() {
   const remove = () => confirm(`Remove profile ${name}?`, `No agent started after this runs with it, and its notes go with it. It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: its history, on this screen, puts it and its notes back.`, 'Remove', () => void (async () => {
     if (!team) return;
     setBusy(true); setProblem(undefined);
-    try { await (await api(team)).removeProfile(name); refresh(); } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
+    try { await (await api(team)).removeProfile(name); refresh(); } catch (e) { setProblem(saidOf(e)); } finally { setBusy(false); }
   })(), { destructive: true });
 
   const lacking = config.data === null;
@@ -66,7 +67,7 @@ export default function AgentProfileScreen() {
     <Screen title={name} testID="agent-profile">
       <Stack.Screen options={{ headerShown: true, title: '' }} />
       {lacking && <Notice icon="update">konnect&apos;s server is older than this app: it keeps no profiles yet.</Notice>}
-      {config.error && <Problem>{(config.error as Error).message}</Problem>}
+      {config.error && <Problem>{saidOf(config.error)}</Problem>}
       {config.isLoading && <Hint>Reading…</Hint>}
       {gone && <Notice icon="update">You have no profile {name} now. If it was removed, its history below puts it back, with its notes, for {CONFIG_REMOVED_KEPT_DAYS} days after.</Notice>}
       {profile && draft && (

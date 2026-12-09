@@ -38,6 +38,8 @@ let mockOwn: { text: string; version: number };
 let mockProfile: AgentProfile;
 let mockNote: { summary: string; text: string; version: number };
 let mockVersions: ConfigVersion[];
+/** Set, the server's reads fail: what a save wrote is then all the app has. */
+let mockReadsFail = false;
 const mockRefuse = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] });
 jest.mock('../src/auth/mcp', () => ({
   teamClient: async () => ({
@@ -46,6 +48,7 @@ jest.mock('../src/auth/mcp', () => ({
     callTool: async ({ name, arguments: args }: { name: string; arguments: Record<string, unknown> }) => {
       mockCalls.push({ name, args });
       const ok = (structuredContent: unknown) => ({ structuredContent });
+      if (mockReadsFail && (name === 'konjir_read_agent_config' || name === 'konjir_read_note')) return mockRefuse('TenancyError: ann has no profile reviewer: konjir_list_profiles lists them');
       const line = { profile: '', name: 'deploy', summary: mockNote.summary, version: mockNote.version, updated_by: 'ann', updated_at: '2026-12-09T10:00:00Z' };
       switch (name) {
         case 'konjir_whoami': return ok({ actor: 'ann', kolab: 'hub', role: 'product', kind: 'person', subscribe: [] });
@@ -96,7 +99,7 @@ import Instructions from '../app/instructions';
 import Note from '../app/note';
 import { KolabRefused } from '../src/kolab/api';
 import {
-  agentChanges, asName, changesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LEVEL_EXPLAINED, LIMITS, namesOf, noteHref, noteNameProblem,
+  agentChanges, asName, removedProfiles, saidOf, changesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LEVEL_EXPLAINED, LIMITS, namesOf, noteHref, noteNameProblem,
   permissionsOf, profileNameProblem, rulesOf, versionHref, wakeOnProblem, whatOf,
 } from '../src/kolab/agent-config';
 /* eslint-enable import/first */
@@ -120,7 +123,7 @@ jest.setTimeout(30_000);
 
 beforeEach(() => {
   mockCalls.length = 0; mockPushed.length = 0; mockAsked.length = 0; mockParams = {};
-  mockTools = [...CONFIG_TOOLS];
+  mockTools = [...CONFIG_TOOLS]; mockReadsFail = false;
   mockOwn = { text: 'Ask before you push.', version: 2 };
   mockProfile = { ...PROFILE };
   mockNote = { summary: 'How we deploy', text: 'From CI, after approval.', version: 4 };
@@ -190,6 +193,75 @@ describe('what the screens check and say', () => {
     expect(agentChanges(null)).toEqual([]);
     expect(versionHref({ profile: '', note: 'deploy', version: 4 })).toEqual({ pathname: '/config-version', params: { version: '4', note: 'deploy' } });
     expect(noteHref('reviewer', 'style', true)).toEqual({ pathname: '/note', params: { name: 'style', profile: 'reviewer', fresh: '1' } });
+  });
+});
+
+describe('a refusal, for a person to read', () => {
+  test('leaves out the kind of error and the tools the server names', () => {
+    const said = (text: string) => saidOf(new KolabRefused(text));
+    expect(said('TenancyError: ann has no profile reviewer: konjir_list_profiles lists them')).toBe('Ann has no profile reviewer');
+    expect(said('LimitError: ann has 50 profiles, the most a person keeps (50): remove one no agent uses (konjir_remove_profile) first')).toBe('Ann has 50 profiles, the most a person keeps (50): remove one no agent uses first');
+    expect(said('TenancyError: note deploy has no version 3 kept: konjir_list_config_versions lists them')).toBe('Note deploy has no version 3 kept');
+    expect(said('LimitError: version is the one to put back, as konjir_list_config_versions numbers them')).toBe('Version is the one to put back');
+    expect(said('LimitError: your own instructions are not a profile to remove: set them to nothing (konjir_set_profile with an empty name and empty instructions)')).toBe('Your own instructions are not a profile to remove: set them to nothing');
+    expect(said('AccessError: ask through konjir_whatever now')).toBe('Ask through konnect now');
+    expect(said('instructions is at most 16,000 characters (this is 16,001)')).toBe('Instructions is at most 16,000 characters (this is 16,001)');
+  });
+
+  test('is what a screen shows when the server refuses', async () => {
+    mockReadsFail = true;
+    await render(app(<Instructions />));
+    await settle();
+    expect(screen.getByText('Ann has no profile reviewer')).toBeTruthy();
+    expect(screen.queryByText(/konjir_|Error:/)).toBeNull();
+  });
+});
+
+describe('what was just saved stays, while the app reads again and when it can\'t', () => {
+  test('instructions', async () => {
+    await render(app(<Instructions />));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('instructions-text'), 'Run the tests.');
+    mockReadsFail = true;
+    await fireEvent.press(screen.getByTestId('instructions-save'));
+    await settle();
+    expect(screen.getByTestId('instructions-text').props.value).toBe('Run the tests.');
+    expect(screen.queryByTestId('reload')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('instructions-text'), 'Run the tests twice.');
+    await fireEvent.press(screen.getByTestId('instructions-save'));
+    await settle();
+    expect(called('konjir_set_profile').at(-1)).toEqual({ name: '', instructions: 'Run the tests twice.', version: 3 });
+    expect(screen.getByTestId('instructions-text').props.value).toBe('Run the tests twice.');
+  });
+
+  test('a profile', async () => {
+    mockParams = { name: 'reviewer' };
+    await render(app(<AgentProfileScreen />));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('profile-purpose'), 'Reviews PRs');
+    mockReadsFail = true;
+    await fireEvent.press(screen.getByTestId('profile-save'));
+    await settle();
+    expect(screen.getByTestId('profile-purpose').props.value).toBe('Reviews PRs');
+    await fireEvent.changeText(screen.getByTestId('profile-purpose'), 'Reviews every PR');
+    await fireEvent.press(screen.getByTestId('profile-save'));
+    await settle();
+    expect(called('konjir_set_profile').at(-1)).toEqual({ name: 'reviewer', purpose: 'Reviews every PR', version: 4 });
+  });
+
+  test('a note', async () => {
+    mockParams = { name: 'deploy' };
+    await render(app(<Note />));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('note-text'), 'From CI alone.');
+    mockReadsFail = true;
+    await fireEvent.press(screen.getByTestId('note-save'));
+    await settle();
+    expect(screen.getByTestId('note-text').props.value).toBe('From CI alone.');
+    await fireEvent.changeText(screen.getByTestId('note-text'), 'From CI alone, always.');
+    await fireEvent.press(screen.getByTestId('note-save'));
+    await settle();
+    expect(called('konjir_write_note').at(-1)).toEqual({ name: 'deploy', summary: 'How we deploy', text: 'From CI alone, always.', version: 5 });
   });
 });
 
@@ -314,6 +386,26 @@ describe('Profiles', () => {
     await fireEvent.press(screen.getByTestId('new-profile-create'));
     await settle();
     expect(called('konjir_set_profile')).toEqual([{ name: 'planner' }]);
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/agent-profile/[name]', params: { name: 'planner' } });
+  });
+
+  test('one removed among the latest changes is listed, and opens its screen, whose history puts it back', async () => {
+    const at = '2026-12-09T12:00:00Z';
+    mockVersions = [
+      { kind: 'profile', profile: 'planner', version: 3, written_by: 'ann', by_agent: false, written_at: at, removed: true },
+      { kind: 'profile', profile: 'planner', version: 2, written_by: 'ann', by_agent: false, written_at: at },
+      // Put back since, and one there now: neither is removed.
+      { kind: 'profile', profile: 'scribe', version: 3, written_by: 'ann', by_agent: false, written_at: at, reverted_from: 1 },
+      { kind: 'profile', profile: 'scribe', version: 2, written_by: 'ann', by_agent: false, written_at: at, removed: true },
+      { kind: 'note', profile: 'old', note: 'x', version: 2, written_by: 'ann', by_agent: false, written_at: at, removed: true },
+    ];
+    expect(removedProfiles(mockVersions, ['reviewer']).map((v) => v.profile)).toEqual(['planner']);
+    expect(removedProfiles(mockVersions, ['reviewer', 'planner'])).toEqual([]);
+    expect(removedProfiles(null, [])).toEqual([]);
+    await render(app(<AgentProfiles />));
+    await settle();
+    expect(screen.queryByTestId('removed-scribe')).toBeNull();
+    await fireEvent.press(screen.getByTestId('removed-planner'));
     expect(mockPushed.at(-1)).toEqual({ pathname: '/agent-profile/[name]', params: { name: 'planner' } });
   });
 
