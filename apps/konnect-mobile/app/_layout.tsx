@@ -108,6 +108,11 @@ function Gate() {
               <Stack.Screen name="notifications" />
               <Stack.Screen name="about" />
               <Stack.Screen name="delete-account" />
+              <Stack.Screen name="instructions" />
+              <Stack.Screen name="agent-profiles" />
+              <Stack.Screen name="agent-profile/[name]" />
+              <Stack.Screen name="note" />
+              <Stack.Screen name="config-version" />
               <Stack.Screen name="forward" options={{ presentation: 'modal', headerLeft: () => <CancelButton /> }} />
               <Stack.Screen name="details/[name]" />
               <Stack.Screen name="dev" />

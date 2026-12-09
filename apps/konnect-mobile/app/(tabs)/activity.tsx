@@ -2,7 +2,8 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/AuthProvider';
-import { useAgentActivity, useAgentStatus, useAnswers, useMembers } from '@/kolab/hooks';
+import { agentChanges, versionHref, whatOf } from '@/kolab/agent-config';
+import { useAgentActivity, useAgentStatus, useAnswers, useConfigChanges, useMembers } from '@/kolab/hooks';
 import { senderName } from '@/kolab/names';
 import { quoteOf } from '@/kolab/thread';
 import { activityOf, opensTo } from '@/kolab/unread';
@@ -12,6 +13,7 @@ import { Avatar, presenceOf } from '@/Avatar';
 import { Icon, type IconName } from '@/icons';
 import { conversationHref, memberHref, shortWhen } from '@/routes';
 import { buttonCorners, FAMILIES, useAppTheme } from '@/theme';
+import { changeLine } from '@/config-ui';
 import { Hint, ListRow, Notice, Problem, Screen, Section } from '@/ui';
 
 /** Who a row is from, as their picture with what happened as a small mark; their name's initials before members are read. */
@@ -35,7 +37,9 @@ const KIND = { mention: { icon: 'mention', says: 'mentioned you' }, reply: { ico
  * conversation. Replies are known for what you sent from this phone since it started; S6 lists them.
  *
  * "Your agents", for a person who has some: DMs to them, mentions of them, capped messages, and
- * those not running with messages waiting, from Kolab's owner tools.
+ * those not running with messages waiting, from Kolab's owner tools. Under them, what the person's
+ * agents changed of their instructions, profiles and memory, newest first: each opens the version
+ * it wrote, which the person can put back.
  */
 export default function Activity() {
   const auth = useAuth();
@@ -45,7 +49,10 @@ export default function Activity() {
   const { colors } = useAppTheme();
   const answers = useAnswers(team);
   const members = useMembers(team).data?.members;
-  const hasAgents = ownAgents(members, me).length > 0;
+  // What the person's agents wrote to their instructions, profiles and memory: theirs across teams,
+  // so it shows even where none of their agents is in this one.
+  const changes = agentChanges(useConfigChanges(team).data);
+  const hasAgents = ownAgents(members, me).length > 0 || changes.length > 0;
   const [filter, setFilter] = useState<'you' | 'agents'>('you');
   const items = activityOf(answers.data);
   const showAgents = hasAgents && filter === 'agents';
@@ -61,7 +68,7 @@ export default function Activity() {
           ))}
         </View>
       )}
-      {showAgents ? <YourAgents team={team} /> : (
+      {showAgents ? <><YourAgents team={team} /><AgentChanges team={team} /></> : (
         <>
           {answers.error && <Problem>{(answers.error as Error).message}</Problem>}
           <Section title="Unread">
@@ -121,6 +128,26 @@ function YourAgents({ team }: { team: string | undefined }) {
             onPress={() => router.push(to.kind === 'channel' ? conversationHref('channel', to.name, { only: r.agent }) : conversationHref('dm', to.name, to.as ? { as: to.as } : undefined))} />
         );
       })}
+    </Section>
+  );
+}
+
+/** What the person's agents wrote to their instructions, profiles and memory; nothing against a server that keeps none. */
+function AgentChanges({ team }: { team: string | undefined }) {
+  const router = useRouter();
+  const members = useMembers(team).data?.members;
+  const all = useConfigChanges(team);
+  const changes = agentChanges(all.data);
+  if (all.data === null || (!all.error && changes.length === 0)) return null;
+  return (
+    <Section title="What your agents changed">
+      {all.error && <Problem>{(all.error as Error).message}</Problem>}
+      {changes.map((v) => (
+        <ListRow key={`${v.profile}/${v.note ?? ''}/${v.version}`} testID={`agent-change-${v.profile || 'own'}-${v.note ?? 'profile'}-${v.version}`}
+          leading={<Who actor={v.written_by} members={members} mark={v.note ? 'note' : 'instructions'} />}
+          title={changeLine(v, members, whatOf(v))} subtitle={`Version ${v.version}: open it to see what it wrote, or to put it back`} time={shortWhen(v.written_at)}
+          onPress={() => router.push(versionHref(v))} />
+      ))}
     </Section>
   );
 }
