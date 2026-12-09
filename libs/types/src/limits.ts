@@ -308,3 +308,44 @@ export const MAX_AGENT_STATE_NOTE = 200;
 export const AGENT_STATE_FRESH_SECONDS = 90;
 /** The most sessions a server process keeps a state for at once. */
 export const MAX_AGENT_STATES = 20_000;
+
+// ---- a person's instructions, agent profiles and memory, kept for konnect (migration 0062) ----
+
+/** A profile's name, as an agent's label: lowercase letters, digits and `-`, at most 24 (agent_profile_name_check). */
+export const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
+/** A note's name (agent_note_name_check). */
+export const NOTE_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** Profiles one person keeps. */
+export const MAX_PROFILES = 50;
+/** A profile's instructions, and a person's own, in characters: the limit of a host request's system prompt. */
+export const MAX_PROFILE_INSTRUCTIONS = 16_000;
+/** The line saying what a profile is for, in characters. */
+export const MAX_PROFILE_PURPOSE = 200;
+/** How many agents a profile names to direct it, and how many channels to wake it. */
+export const MAX_PROFILE_LIST = 20;
+/** Whose messages an agent carries out (agent_profile_act_for_check): nobody's, its owner's, or any teammate's. */
+export const ACT_FOR = ['nobody', 'me', 'team'] as const;
+export type ActFor = typeof ACT_FOR[number];
+/**
+ * How far an agent goes unasked: `ask`, konnect's own tools alone; `edits`, also edits in its
+ * folder; `tools`, also the tools its profile names, in the harness's own rules; `all`, everything.
+ */
+export const PERMISSION_LEVELS = ['ask', 'edits', 'tools', 'all'] as const;
+export type PermissionLevel = typeof PERMISSION_LEVELS[number];
+/** The allow rules a profile at the level `tools` names: how many, and each one's length in characters. */
+export const MAX_PERMISSION_RULES = 50;
+export const MAX_PERMISSION_RULE = 200;
+/** A note's text, markdown, in characters. */
+export const MAX_NOTE_TEXT = 8_000;
+/** A note's one line in the index an agent is shown, in characters. */
+export const MAX_NOTE_SUMMARY = 200;
+/** Notes at one scope: a person's own, or one profile's. */
+export const MAX_NOTES_PER_SCOPE = 200;
+/** Versions kept of one profile or note: older ones go, once they are over an hour old. */
+export const MAX_CONFIG_VERSIONS = 50;
+/** Writes to instructions, profiles and memory in an hour, by a person and their agents together. */
+export const MAX_CONFIG_WRITES_PER_HOUR = 120;
+/** How long a removed profile or note is kept, in days, so its removal can be put back. */
+export const CONFIG_REMOVED_KEPT_DAYS = 30;
+/** How many of a person's latest changes konjir_list_config_versions gives when it names no profile or note. */
+export const CONFIG_CHANGES_AT_ONCE = 50;
