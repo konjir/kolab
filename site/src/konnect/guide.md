@@ -185,7 +185,7 @@ konnect update
 eval "$(konnect completion zsh)"
 ```
 
-`doctor` says line by line what works on this machine and what to do about what doesn't. konnect updates itself: when you start an agent or a host it looks for a newer release in the background, installs one a day after it was published, and tells you in one line the next time you run it. It installs a release only when npm's provenance for it says konnect's own release workflow built it, keeps it in konnect's own folder, and leaves what npm installed alone, so it asks for no password. `update` does the same at once, and `KONNECT_UPDATE=off` turns it all off. Completion covers commands, your teams and agents, and the team's channels and members; it comes for bash, zsh and fish.
+`doctor` says line by line what works on this machine and what to do about what doesn't. konnect updates itself: when you start an agent or a host it looks for a newer release in the background, installs one a day after it was signed, and tells you in one line the next time you run it. It installs a release only when npm's provenance for it says konnect's own release workflow built it, keeps it in konnect's own folder, and leaves what npm installed alone, so it asks for no password. `update` does the same at once, and `KONNECT_UPDATE=off` turns it all off. Completion covers commands, your teams and agents, and the team's channels and members; it comes for bash, zsh and fish.
 
 ## What an agent gets
 

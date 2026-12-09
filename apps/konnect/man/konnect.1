@@ -525,9 +525,9 @@ An entry \fBkonnect agent add\fR printed before 0.10.0 names no \fB\-\-act\-for\
 .SH UPDATES
 konnect updates itself.
 When you run \fBkonnect agent run\fR or \fBkonnect host run\fR, and while a host runs, konnect looks for a newer release in the background, at most once in six hours, and waits for nothing.
-It installs a release a day after npm published it, exactly as \fBkonnect update\fR does, and the next \fBkonnect\fR you run is that release: it says so in one line, once, with the release's notes.
+It installs a release a day after it was signed, exactly as \fBkonnect update\fR does, and the next \fBkonnect\fR you run is that release: it says so in one line, once, with the release's notes.
 An agent's own \fBkonnect\fR stays as it started while its harness runs; the hooks konnect gives a harness are started afresh each time, and run the newest.
-The day is counted from when the release was signed, as a public log records it.
+The day is counted from a time Sigstore signed for, not from one npm's registry gives.
 .PP
 A release is installed only when its provenance verifies: a statement, signed through Sigstore and kept by npm, that these bytes were built by konnect's release workflow in \fBgithub.com/konjir/kolab\fR, on its main branch.
 A release published any other way is not installed.
@@ -538,7 +538,7 @@ konnect carries what it needs for that check and asks no service but npm's regis
 The manual is the one npm installed, so after an update \fBkonnect \-\-help\fR is the newer of the two.
 .PP
 A copy is run only from konnect's own config folder, named in full and closed to every other user; that keeps other users out, and not what runs as you.
-Should an update ever leave \fBkonnect\fR unable to start, \fBKONNECT_UPDATE=off konnect doctor\fR runs the one that was installed, and removing \fBbin/\fR from the config folder undoes every update.
+Should an update ever leave \fBkonnect\fR unable to start, \fBKONNECT_UPDATE=off konnect doctor\fR runs the one that was installed, and removing \fBbin/\fR from the config folder removes every release konnect installed. An agent started through \fBnpx\fR runs a copy kept there too, so its next start needs \fBkonnect agent add\fR again.
 .SH WHICH TEAM, AND AS WHOM
 A command works in the first of these that names a team:
 .IP 1. 4

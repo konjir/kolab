@@ -18,7 +18,6 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { unlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { exec } from './cmd-agent.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable } from './names.js';
@@ -57,6 +56,18 @@ const TRIAL_MS = 30_000;
  * keeps it where every konnect here finds it, with a note of its size and the Node it needs.
  * Throws, with nothing kept, when any of that fails. Says which old copies it replaced.
  */
+/**
+ * Runs a new copy once, for its version. Only what it prints to standard output counts, so a
+ * warning of Node's doesn't refuse a good release, and one that doesn't answer in time is killed.
+ */
+const tryOut = (ctx: Ctx, trial: string) => ctx.io.exec?.(process.execPath, [trial, '--version'], ctx.cwd) ?? new Promise<{ code: number; out: string }>((resolve) => {
+  let out = '';
+  const child = spawn(process.execPath, [trial, '--version'], { cwd: ctx.cwd, stdio: ['ignore', 'pipe', 'ignore'], env: ctx.env as NodeJS.ProcessEnv, timeout: TRIAL_MS, killSignal: 'SIGKILL' });
+  child.stdout.on('data', (d) => { out += d; });
+  child.on('error', (e) => resolve({ code: 1, out: String(e.message) }));
+  child.on('close', (code, signal) => resolve(signal ? { code: 1, out: 'it didn\'t answer' } : { code: code ?? 1, out }));
+});
+
 async function install(ctx: Ctx, release: Release, mine: string): Promise<string[]> {
   if (process.platform === 'win32') throw new Error('konnect doesn\'t update itself on Windows: npm install -g @konjir/konnect');
   if (!isAbsolute(configDir(ctx.env))) throw new Error('konnect\'s config folder is named from the folder konnect is run in, and konnect keeps no copy of itself there');
@@ -66,10 +77,7 @@ async function install(ctx: Ctx, release: Release, mine: string): Promise<string
   const trial = join(dirname(file), `.trial-${randomBytes(6).toString('hex')}.mjs`);
   keepCopy(trial, bytes);
   try {
-    const tried = await Promise.race([
-      exec(ctx)(process.execPath, [trial, '--version'], ctx.cwd),
-      new Promise<{ code: number; out: string }>((done) => { setTimeout(() => done({ code: 1, out: 'it didn\'t answer' }), TRIAL_MS).unref(); }),
-    ]);
+    const tried = await tryOut(ctx, trial);
     if (tried.code !== 0 || tried.out.trim() !== release.version) throw new Error(`it didn't start here (${printable(tried.out.trim().split('\n')[0] || `status ${tried.code}`)}). konnect ${mine} stays`);
   } finally {
     try { unlinkSync(trial); } catch { /* gone */ }
@@ -146,7 +154,7 @@ export async function lookForUpdate(ctx: Ctx) {
     const release = await newestRelease(ctx.io.fetch);
     if (!older(version(mine)!, version(release.version)!)) return remember(`konnect ${mine} is the newest`);
     if (older(version(release.version)!, HANDS_OVER_FROM)) return remember(`konnect ${release.version} can't be installed this way`);
-    // The day is counted from when the release was signed, which the transparency log says and the registry can't.
+    // The day is counted from when the release was signed, at a time the verifier held to a signature.
     let signed: number;
     try { signed = await builtBy(ctx, release); } catch (e) { return remember(`konnect ${release.version} wasn't installed: ${said(e)}`, { failed: true }); }
     const waited = now(ctx) - signed;

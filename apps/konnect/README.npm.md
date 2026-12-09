@@ -113,7 +113,7 @@ is `konnect login <name>` or `konnect team create <name>`, and `konnect leave` i
 ## Updates
 
 konnect updates itself. When you run `konnect agent run` or `konnect host run`, it looks for a newer
-release in the background, at most once in six hours, and installs one a day after npm published it.
+release in the background, at most once in six hours, and installs one a day after it was signed.
 The next `konnect` you run is that release, and says so in one line with the release's notes. Nothing
 changes under an agent's own `konnect` while its harness runs (the hooks konnect gives a harness are
 started afresh each time, and run the newest); `konnect update` installs the newest at once.
@@ -123,7 +123,8 @@ Sigstore, that these bytes were built by konnect's release workflow in `github.c
 main branch. A release published any other way is not installed. `KONNECT_UPDATE=off` turns all of
 it off, for a machine that pins a version; `konnect doctor` says what the last look found when it failed.
 Should an update ever leave `konnect` unable to start, `KONNECT_UPDATE=off konnect doctor` runs the one
-npm installed, and removing `~/.config/konnect/bin/` undoes every update. konnect doesn't update itself
+npm installed, and removing `~/.config/konnect/bin/` removes every release konnect installed (an agent started
+through `npx` runs a copy kept there too, and needs `konnect agent add` again). konnect doesn't update itself
 on Windows.
 
 ## Where things are kept

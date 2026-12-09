@@ -43,7 +43,7 @@ export async function doctor(ctx: Ctx, rest: string[]) {
   const mine = ctx.io.running ?? (typeof KONNECT_VERSION === 'string' ? KONNECT_VERSION : undefined);
   const latest = await (ctx.io.latest ?? newest)();
   if (!mine) say('note', 'konnect is running from source');
-  else if (latest && older(version(mine) ?? [0, 0, 0], version(latest) ?? [0, 0, 0])) say(false, `konnect ${mine} is installed, and ${latest} is the newest`, updatesOff(ctx.env) ? 'npm install -g @konjir/konnect' : 'konnect update');
+  else if (latest && older(version(mine) ?? [0, 0, 0], version(latest) ?? [0, 0, 0])) say(false, `konnect ${mine} is installed, and ${latest} is the newest`, updatesOff(ctx.env) || process.platform === 'win32' ? 'npm install -g @konjir/konnect' : 'konnect update');
   else say(true, `konnect ${mine}${latest ? ' is the newest' : ' (npm couldn\'t be asked for the newest)'}`);
   if (mine && updatesOff(ctx.env)) say('note', 'KONNECT_UPDATE is off: konnect runs as it was installed, and konnect update is refused');
   else if (mine) {
