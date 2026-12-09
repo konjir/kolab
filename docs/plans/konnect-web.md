@@ -142,4 +142,4 @@ The risks, largest first:
 
 - A wheel or trackpad moved the conversation the opposite way. `src/inverted-wheel.web.ts` takes the wheel's vertical movement and scrolls by its opposite; touch was always right, the flip carrying it.
 - A message sent in a conversation longer than the screen landed below it: FlashList kept the rows on screen in place as the new one arrived. In a browser that keeping is off, so the list stays at the newest.
-- Left: someone reading further up sees the rows move down by a message's height when one arrives; and Page Up, Page Down and the arrow keys, where the list has the keyboard, still go the opposite way.
+- Left: someone reading further up sees the rows move down by a message's height when one arrives; Page Up, Page Down, Space and the arrow keys, where the list has the keyboard, still go the opposite way; a mouse's wheel moves the list a notch at a time, without the browser's easing; and nothing holds the place of someone reading further up when the window's width changes.
