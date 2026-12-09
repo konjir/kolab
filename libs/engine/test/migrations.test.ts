@@ -14,7 +14,7 @@ import { fingerprint } from '@konjir/address';
 import { commitReviewed, drainAfterWrites, els, marksOn, people, persistentStore, registeredRepository, rejection, setup, testPolicy, testStore, thrown, type Store, TestKolab, UNDO_0060_SCHEMA } from '@konjir/engine/testing';
 import { ARCHIVABLE, AUDIT_ACTIONS, KINDS,
   ACCESS_LEVELS, ACCOUNT_KINDS, ACTOR_KINDS, CASE_FILE_STATES, INVITE_LEVELS, MARK_REASONS, ORG_ROLES, OUTBOX_KINDS, OUTBOX_STATES, POSITION_VERDICTS, QUERY_KINDS, QUERY_STATES,
-  EVIDENCE_KINDS, HOST_REQUEST_KINDS, NOTIFICATION_LEVELS, PUSH_PLATFORMS, JOB_ENDS, JOB_KINDS, JOB_OUTCOMES, REVIEW_REQUEST_STATES, RULING_EFFECTS, VERSION_STATES, VISIBILITIES, WORK_EVENT_KINDS, WORK_STATES, type WorkFields,
+  ACT_FOR, EVIDENCE_KINDS, HOST_REQUEST_KINDS, NOTIFICATION_LEVELS, PUSH_PLATFORMS, JOB_ENDS, JOB_KINDS, JOB_OUTCOMES, REVIEW_REQUEST_STATES, RULING_EFFECTS, VERSION_STATES, VISIBILITIES, WORK_EVENT_KINDS, WORK_STATES, type WorkFields,
 } from '@konjir/types';
 
 const versions = MIGRATIONS.map((m) => m.version);
@@ -147,6 +147,7 @@ test("the database's value lists are @konjir/types' MARK_REASONS, QUERY_KINDS, Q
     expect(await check('kolab_host_request_kind_check')).toStrictEqual([...HOST_REQUEST_KINDS].sort());
     expect(await check('push_device_platform_check')).toStrictEqual([...PUSH_PLATFORMS].sort());
     expect(await check('notification_pref_level_check')).toStrictEqual([...NOTIFICATION_LEVELS].sort());
+    expect(await check('agent_profile_act_for_check')).toStrictEqual([...ACT_FOR].sort());
   });
 });
 
