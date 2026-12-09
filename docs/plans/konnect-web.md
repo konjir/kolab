@@ -137,3 +137,9 @@ The risks, largest first:
 - With a keyboard and a mouse, Enter sends and Shift+Enter breaks the line; while names are offered, Enter or Tab takes the first and Escape puts them away (`src/Composer.tsx`). A phone's browser keeps Enter for a new line.
 - Found on the way, and in the first version too: signing in from `/` and then signing out could leave the tab on "Signing in", the sign-in before's answer handed to the screen again. A resumed sign-in is now forgotten once signed out.
 - `e2e-web/desk.spec.ts` covers it at 1,280 points; `app.spec.ts` runs at a phone's width.
+
+**The conversation's scrolling, in a browser (2026-12-08, Lee: "reversed"):** the list of messages is an inverted FlashList, which draws itself upside down and each row back, and a browser scrolls the flipped element as if it weren't.
+
+- A wheel or trackpad moved the conversation the opposite way. `src/inverted-wheel.web.ts` takes the wheel's vertical movement and scrolls by its opposite; touch was always right, the flip carrying it.
+- A message sent in a conversation longer than the screen landed below it: FlashList kept the rows on screen in place as the new one arrived. In a browser that keeping is off, so the list stays at the newest.
+- Left: someone reading further up sees the rows move down by a message's height when one arrives; and Page Up, Page Down and the arrow keys, where the list has the keyboard, still go the opposite way.

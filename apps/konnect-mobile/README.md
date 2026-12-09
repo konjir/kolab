@@ -74,6 +74,7 @@ The same app runs in a browser, at `https://konnect.konjir.com` ([`docs/plans/ko
 - **No push.** The open tab's stream shows what is new, and the tab's title counts what is unread, `(3) konnect` (`src/badge.web.ts`). Notification settings are still there, for the person's phones.
 - **Dialogs and menus** are the app's own (`src/dialogs.web.tsx`); a message's menu opens from the **⋯** beside it. The tab bar is the app's own too (`app/(tabs)/_layout.web.tsx`), with Material Symbols for icons.
 - **At a desk's width** (1,000 points or more, `src/desk.ts`), Home's list is a sidebar beside whatever is open, with DMs, Activity and You at its foot in the tab bar's place. Narrower, the phone's layout sits in a column in the middle.
+- **A conversation's scrolling:** the list is inverted (flipped, each row flipped back), which a browser's wheel doesn't know; `src/inverted-wheel.web.ts` turns the wheel round, and FlashList's keeping of rows in place is off in a browser so a sent message stays on screen.
 - **The keyboard:** with a keyboard and a mouse, Enter sends and Shift+Enter breaks the line; while names are offered, Enter or Tab takes the first and Escape puts them away.
 
 | Target | What it does |
