@@ -4,10 +4,13 @@ name: Release konnect
 # with its tarball. Modelled on release-cli.yml, which publishes kolab. It runs two ways:
 # - On its own, when a push to main changes the version in apps/konnect/package.json: it publishes
 #   that version. A push that changes the file and not the version publishes nothing, and a version
-#   that isn't above the newest konnect@* tag fails the run. So the version is the switch: change
+#   that isn't above the newest konnect@* tag, or went back, fails the run. So the version is the switch: change
 #   it in the last pull request of a release, not the first, because the merge publishes whatever
 #   main holds then, and konnects from 0.10.0 on install a release a day after it was signed.
 #   Nobody approves the run: the npm-release environment is limited to main and has no reviewer.
+#   One run at a time, and one waiting: a push that changed the version, waiting behind a run, is
+#   cancelled by a later push to the file, whose own run then finds the version unchanged. Nothing
+#   is published and a cancelled run is the only sign; release by hand then.
 # - By hand from main (Actions > Release konnect > Run workflow), with a version and a dry run or
 #   not, as before: for a dry run, for a version main's package.json doesn't name, or to publish
 #   again after a run that failed before npm had the version.
@@ -102,7 +105,13 @@ jobs:
             exit 0
           fi
           now=$(jq -r .version apps/konnect/package.json)
-          # No commit before the push to read (a branch made anew, a history rewritten): as if changed.
+          # No commit before the push to read (a branch made anew, a history rewritten): nothing says
+          # the version changed, so nothing is released on its own.
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "::error::can't read the commit before this push ($BEFORE), so can't tell whether the version changed; release by hand if it did"
+            exit 1
+          fi
+          # Empty where the file wasn't there before.
           was=$(git show "$BEFORE:apps/konnect/package.json" 2>/dev/null | jq -r .version 2>/dev/null) || was=
           if [ "$now" = "$was" ]; then
             echo "apps/konnect/package.json changed and its version didn't ($now): nothing to release" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -118,6 +127,11 @@ jobs:
           top=$(printf '%s\n%s\n' "$newest" "$now" | sort -V | tail -1)
           if [ -n "$newest" ] && { [ "$top" != "$now" ] || [ "$newest" = "$now" ]; }; then
             echo "::error file=apps/konnect/package.json::the version changed from '$was' to $now, which isn't above the newest release, $newest"
+            exit 1
+          fi
+          # Not back to an earlier one either, released or not: reverting a change of version releases nothing.
+          if [[ "$was" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$(printf '%s\n%s\n' "$was" "$now" | sort -V | tail -1)" != "$now" ]; then
+            echo "::error file=apps/konnect/package.json::the version went back, from $was to $now; nothing is released"
             exit 1
           fi
           echo "the version changed from '$was' to $now: releasing konnect $now" | tee -a "$GITHUB_STEP_SUMMARY"
