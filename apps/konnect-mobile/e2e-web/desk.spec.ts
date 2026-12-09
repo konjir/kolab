@@ -105,6 +105,27 @@ test('the sidebar\'s foot leads to the other tabs, and a narrow window is the ph
   await expect(page.getByTestId('nothing-open')).toBeVisible();
 });
 
+test('the wheel scrolls a conversation the way it turns: up for what was said before, down for the newest', async () => {
+  const side = page.getByTestId('sidebar');
+  await side.getByRole('button', { name: /^#general/ }).click();
+  await expect(page.getByTestId('composer')).toBeVisible();
+  // Enough to scroll: each sent from here, the last one the newest, which the list stays at.
+  for (let i = 1; i <= 40; i++) {
+    await page.getByTestId('composer').fill(`wheel ${i}`);
+    await page.keyboard.press('Enter');
+  }
+  const newest = page.getByText('wheel 40', { exact: true });
+  await expect(newest).toBeInViewport();
+  const box = (await page.getByTestId('messages').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Up, towards what was said before: the newest leaves the screen.
+  await page.mouse.wheel(0, -600);
+  await expect(newest).not.toBeInViewport();
+  // And down again, to the newest.
+  await page.mouse.wheel(0, 2000);
+  await expect(newest).toBeInViewport();
+});
+
 test('signing out takes the sidebar away, and nothing the page did was refused', async () => {
   await page.getByTestId('side-you').click();
   await page.getByTestId('sign-out').click();

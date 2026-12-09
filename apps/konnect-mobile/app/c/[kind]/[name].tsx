@@ -1,4 +1,4 @@
-import { FlashList, type ViewToken } from '@shopify/flash-list';
+import { FlashList, type FlashListRef, type ViewToken } from '@shopify/flash-list';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
@@ -11,6 +11,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { Avatar } from '@/Avatar';
 import { Composer, useBottomInset } from '@/Composer';
 import { Icon } from '@/icons';
+import { useInvertedWheel } from '@/inverted-wheel';
 import { markReadUpTo } from '@/kolab/api';
 import { markReader, type MarkReader } from '@/kolab/mark-read';
 import { isAgent, useAgentConversation, useAnswers, useApi, useChannels, useConversation, useMembers, type ConversationKind } from '@/kolab/hooks';
@@ -22,6 +23,11 @@ import { readThrough } from '@/kolab/unread';
 import { Markdown } from '@/markdown';
 import { memberHref } from '@/routes';
 import { FAMILIES, useAppTheme } from '@/theme';
+
+// In a browser FlashList's keeping of the visible rows in place holds the list where it was when a
+// message arrives at the newest end, so what was just sent landed below the screen. Without it the
+// list stays at the newest, as a phone's does.
+const KEEP_PLACE = Platform.OS === 'web' ? { disabled: true } : undefined;
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -69,6 +75,10 @@ export default function Conversation() {
   const filterBy = mine.find((a) => a.actor === onlyOf) ?? (onlyOf ? members?.find((m) => m.actor === onlyOf && m.owner === me) : undefined);
   const everything = useMemo(() => [...pending.filter((p) => !loaded.some((l) => l.id === p.id)), ...loaded], [pending, loaded]);
   const all = useMemo(() => (filterBy ? onlyAgent(everything, filterBy) : everything), [everything, filterBy]);
+  // The list is made anew when the filter changes (below), and the wheel's listener with it.
+  const listKey = filterBy?.actor ?? 'everything';
+  const list = useRef<FlashListRef<Row>>(null);
+  useInvertedWheel(list, listKey);
   const rows = useMemo(() => rowsOf(all, unread.find((id) => all.some((m) => m.id === id)), day), [all, unread]);
   const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all]);
 
@@ -206,10 +216,12 @@ export default function Conversation() {
       {/* A new key when the filter changes: FlashList, inverted, kept the filtered rows on screen
           after "Show all" when given the whole list again in place. */}
       <FlashList
-        key={filterBy?.actor ?? 'everything'}
+        key={listKey}
+        ref={list}
         testID="messages"
         data={rows}
         inverted
+        maintainVisibleContentPosition={KEEP_PLACE}
         keyExtractor={(r) => r.key}
         getItemType={(r) => r.type}
         renderItem={renderRow}
