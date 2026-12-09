@@ -1,0 +1,91 @@
+// konnect's store of a person's instructions, profiles and memory, over MCP (migration 0062;
+// docs/plans/konnect-feature-gaps.md): the ten tools, as a person's session and their agent's call
+// them; what an agent is refused, as a tool error that says why; and words that say konnect and
+// "your team", never the server's name.
+import { expect, test } from '@jest/globals';
+import { closeAtEnd, openKolab } from '@konjir/engine/testing';
+import { startServer } from '../src/server.js';
+
+const PROTOCOL = '2026-07-28';
+const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'konnect', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
+const TOOLS = [
+  'konjir_read_agent_config', 'konjir_list_profiles', 'konjir_set_profile', 'konjir_remove_profile', 'konjir_list_notes', 'konjir_read_note', 'konjir_write_note',
+  'konjir_remove_note', 'konjir_list_config_versions', 'konjir_revert_config',
+];
+
+async function world() {
+  const kolab = await openKolab();
+  for (const id of ['ann', 'bo']) await kolab.addActor(id);
+  await kolab.addActor('ann-claude', { owner: 'ann' });
+  await kolab.createKolab('hub', { owner: 'ann' });
+  await kolab.grant('hub', 'bo', 'admin');
+  await kolab.grant('hub', 'ann-claude', 'write');
+  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null });
+  closeAtEnd(server);
+  const rpc = async (token: string, method: string, params: Record<string, unknown>) => {
+    const r = await fetch(server.url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': PROTOCOL, 'mcp-method': method, ...(typeof params.name === 'string' ? { 'mcp-name': params.name } : {}) },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: META } }),
+    });
+    return (await r.json() as { result: { isError?: boolean; structuredContent?: unknown; content?: { text: string }[]; tools?: { name: string; description: string; inputSchema: unknown }[] } }).result;
+  };
+  const call = async (token: string, name: string, args: Record<string, unknown> = {}) => {
+    const r = await rpc(token, 'tools/call', { name, arguments: args });
+    return r.isError ? { error: r.content?.map((c) => c.text).join('\n') ?? '' } : r.structuredContent as Record<string, unknown>;
+  };
+  const open = (who: string) => kolab.openSession(who, 'engineer', { kolab: 'hub' });
+  return { rpc, call, ann: await open('ann'), bo: await open('bo'), agent: await open('ann-claude') };
+}
+
+test('the ten tools are listed, and say konnect and your team, never Kolab or a kolab', async () => {
+  const { rpc, ann } = await world();
+  const tools = (await rpc(ann, 'tools/list', {})).tools!;
+  const ours = tools.filter((t) => TOOLS.includes(t.name));
+  expect(ours.map((t) => t.name).sort()).toStrictEqual([...TOOLS].sort());
+  for (const t of ours) expect([t.name, /kolab/i.test(`${t.description} ${JSON.stringify(t.inputSchema)}`)]).toStrictEqual([t.name, false]);
+});
+
+test('a person and their agent read and write the person\'s own, over MCP; another person, the team\'s Admin, reads none of it', async () => {
+  const { call, ann, bo, agent } = await world();
+  expect(await call(agent, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'ann', instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await call(ann, 'konjir_set_profile', { name: '', instructions: 'Be brief.' })).toMatchObject({ changed: true, profile: { name: '', instructions: 'Be brief.', version: 1, updated_by: 'ann' } });
+  expect(await call(ann, 'konjir_set_profile', { name: 'researcher', purpose: 'Papers', instructions: 'Cite.', act_for: 'me', permissions: { level: 'edits' } }))
+    .toMatchObject({ profile: { name: 'researcher', act_for: 'me', permissions: { level: 'edits' }, version: 1 } });
+  expect(await call(agent, 'konjir_write_note', { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' }))
+    .toMatchObject({ changed: true, note: { profile: 'researcher', name: 'sources', version: 1, updated_by: 'ann-claude' } });
+  expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, instructions: 'Cite, with page numbers.' })).toMatchObject({ profile: { version: 2, updated_by: 'ann-claude', act_for: 'me' } });
+
+  expect(await call(agent, 'konjir_read_agent_config', { profile: 'researcher' })).toMatchObject({
+    owner: 'ann', instructions: { text: 'Be brief.', version: 1 }, profile: { name: 'researcher', instructions: 'Cite, with page numbers.', version: 2 },
+    notes: [{ profile: 'researcher', name: 'sources', summary: 'Where to look' }],
+  });
+  expect(await call(ann, 'konjir_list_profiles')).toMatchObject({ profiles: [{ name: 'researcher', purpose: 'Papers', instructions_chars: 24, notes: 1 }] });
+  expect(await call(ann, 'konjir_list_notes', { profile: 'researcher' })).toMatchObject({ notes: [{ name: 'sources' }] });
+  expect(await call(agent, 'konjir_read_note', { profile: 'researcher', name: 'sources' })).toMatchObject({ note: { text: 'arXiv.', summary: 'Where to look' } });
+  expect(await call(ann, 'konjir_list_config_versions', { profile: 'researcher' })).toMatchObject({ versions: [{ version: 2, written_by: 'ann-claude', by_agent: true }, { version: 1, written_by: 'ann', by_agent: false }] });
+  expect(await call(ann, 'konjir_list_config_versions', { profile: 'researcher', version: 1 })).toMatchObject({ versions: [{ content: { instructions: 'Cite.', act_for: 'me' } }] });
+  expect(await call(ann, 'konjir_revert_config', { profile: 'researcher', version: 1 })).toMatchObject({ profile: { instructions: 'Cite.', version: 3, updated_by: 'ann' } });
+  expect(await call(agent, 'konjir_remove_note', { profile: 'researcher', name: 'sources' })).toStrictEqual({ removed: true });
+  expect(await call(ann, 'konjir_revert_config', { profile: 'researcher', note: 'sources', version: 1 })).toMatchObject({ note: { name: 'sources', version: 3 } });
+  expect(await call(ann, 'konjir_remove_profile', { name: 'researcher' })).toStrictEqual({ removed: true });
+  expect(await call(ann, 'konjir_list_profiles')).toStrictEqual({ profiles: [] });
+
+  // Bo, the team's Admin, has only his own, which is nothing.
+  expect(await call(bo, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'bo', instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await call(bo, 'konjir_list_config_versions')).toStrictEqual({ versions: [] });
+});
+
+test('what an agent may not do, and a stale or oversized write, come back as tool errors that say why', async () => {
+  const { call, ann, agent } = await world();
+  await call(ann, 'konjir_set_profile', { name: 'researcher', instructions: 'One.' });
+  expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, act_for: 'team' }))
+    .toStrictEqual({ error: expect.stringContaining('ann-claude is an agent: only ann sets whom a profile\'s agent obeys and what it does unasked (act_for)') });
+  expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, permissions: { level: 'all' } })).toStrictEqual({ error: expect.stringContaining('(permissions)') });
+  expect(await call(agent, 'konjir_remove_profile', { name: 'researcher' })).toStrictEqual({ error: expect.stringContaining('only ann removes a profile') });
+  expect(await call(agent, 'konjir_revert_config', { profile: 'researcher', version: 1 })).toStrictEqual({ error: expect.stringContaining('only ann puts a version back') });
+  expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 0, instructions: 'Two.' })).toStrictEqual({ error: expect.stringContaining('profile researcher is at version 1 now, and this write read version 0') });
+  expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, instructions: 'x'.repeat(16_001) })).toStrictEqual({ error: expect.stringContaining('instructions is at most 16,000 characters') });
+  expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, act_for: 'everyone' })).toStrictEqual({ error: expect.any(String) });
+  expect(await call(ann, 'konjir_read_agent_config', { profile: 'researcher' })).toMatchObject({ profile: { instructions: 'One.', act_for: null, permissions: null, version: 1 } });
+});

@@ -12430,7 +12430,7 @@ export class Kolab {
   /** In `tx`, under the lock, as kj_system: writes a profile's next state and its version row, and lets old versions go. */
   private async putProfile(tx: Q, owner: string, name: string, p: ProfileContent, removed: boolean, version: number, by: string, at: string, revertedFrom?: number): Promise<ProfileRow> {
     const row = (await tx.query<ProfileRow>(
-      `insert into agent_profile as p (owner, name, purpose, instructions, act_for, directed_by, wake_on, permissions, removed, version, updated_by, updated_at)
+      `insert into agent_profile(owner, name, purpose, instructions, act_for, directed_by, wake_on, permissions, removed, version, updated_by, updated_at)
        values ($1, $2, $3, $4, $5, $6::text[], $7::text[], $8::jsonb, $9, $10, $11, $12::timestamptz)
        on conflict (owner, name) do update set purpose = excluded.purpose, instructions = excluded.instructions, act_for = excluded.act_for,
          directed_by = excluded.directed_by, wake_on = excluded.wake_on, permissions = excluded.permissions, removed = excluded.removed,
@@ -18014,7 +18014,7 @@ type ProfileContent = Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' 
 /** What konjir_set_profile may name: any of a profile's fields. */
 export type ProfileChanges = Partial<ProfileContent>;
 const EMPTY_PROFILE: ProfileContent = { purpose: '', instructions: '', act_for: null, directed_by: [], wake_on: [], permissions: null };
-const PROFILE_COLUMNS = 'p.name, p.purpose, p.instructions, p.act_for, p.directed_by, p.wake_on, p.permissions, p.removed, p.version, p.updated_by, p.updated_at';
+const PROFILE_COLUMNS = 'name, purpose, instructions, act_for, directed_by, wake_on, permissions, removed, version, updated_by, updated_at';
 type ProfileRow = ProfileContent & { name: string; removed: boolean; version: number; updated_by: string; updated_at: Date | string };
 const contentOf = (r: ProfileRow): ProfileContent => ({
   purpose: r.purpose, instructions: r.instructions, act_for: r.act_for, directed_by: r.directed_by, wake_on: r.wake_on, permissions: r.permissions,
