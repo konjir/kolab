@@ -74,7 +74,7 @@ export const countOf = (text: string, max: number) => `${textLength(text).toLoca
  * of something that is there by now ("… is at version 2: name the version you read…"): the
  * screen offers to reload.
  */
-export const isStale = (e: unknown) => e instanceof KolabRefused && /is at version \d+/.test(e.message);
+export const isStale = (e: unknown) => e instanceof KolabRefused && /\b(is|are) at version \d+/.test(e.message);
 
 /** What is wrong with a new profile's name, or nothing. */
 export function profileNameProblem(name: string, have: readonly string[] = []): string | undefined {

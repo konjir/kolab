@@ -71,7 +71,7 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await fails(ann.run(['completion', 'tcsh']))).toMatch(/^konnect completion <shell>: bash, zsh or fish\./);
 
   // Commands, verbs and options: what konnect itself knows.
-  expect(await next('')).toStrictEqual(['status', 'send', 'receive', 'history', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'doctor', 'update', 'completion']);
+  expect(await next('')).toStrictEqual(['status', 'send', 'receive', 'history', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion']);
   expect(await next('re')).toStrictEqual(['receive']);
   expect(await next('agent', '')).toStrictEqual(['list', 'add', 'run', 'attach', 'stop', 'remove']);
   expect(await next('lease', 'r')).toStrictEqual(['release', 'run']);
@@ -79,6 +79,15 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await next('agent', 'run', '--act-for', '')).toStrictEqual(['nobody', 'me', 'team']);
   expect(await next('agent', 'run', '--act-for', 'me', 'helper', '')).toStrictEqual(['claude', 'codex', 'opencode']);
   expect(await next('completion', '')).toStrictEqual(['bash', 'zsh', 'fish']);
+  // Instructions, profiles and memory: their verbs and options, and the person's own profiles by name.
+  expect(await next('profile', '')).toStrictEqual(['list', 'show', 'edit', 'set', 'remove', 'history', 'revert']);
+  expect(await next('memory', '-')).toStrictEqual(['--profile', '--team', '--agent', '--json', '--help']);
+  expect(await next('profile', 'set', 'x', '--permissions', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
+  expect(await next('agent', 'run', '--permissions', '')).toStrictEqual(['ask', 'edits', 'all']);
+  expect(await next('profile', 'set', 'x', '--clear', 'p')).toStrictEqual(['purpose', 'permissions']);
+  await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers']);
+  expect(await next('agent', 'run', '--profile', '')).toStrictEqual(['researcher']);
+  expect(await next('profile', 'show', 'r')).toStrictEqual(['researcher']);
   // What this machine keeps logins for: teams, and your agents.
   expect(await next('--team', '')).toStrictEqual(['hub']);
   expect(await next('login', '')).toStrictEqual(['hub']);

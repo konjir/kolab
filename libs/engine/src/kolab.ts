@@ -18074,12 +18074,13 @@ function checkConfigVersion(version: unknown): number | null {
 }
 /** Refuses a write that didn't read what is there now: `live` is its version, undefined when there is nothing. */
 function staleCheck(what: string, live: number | undefined, read: number | null) {
+  const is = what.startsWith('your own') ? 'are' : 'is';
   if (live === undefined) {
     if (read !== null && read !== 0) throw new TenancyError(`there is no ${what.replace(/^your own/, 'such')} to have read at version ${read}: leave version out to make it`);
     return;
   }
-  if (read === null) throw new TenancyError(`${what} is at version ${live}: name the version you read, so a write never lands over one you haven't seen`);
-  if (read !== live) throw new TenancyError(`${what} is at version ${live} now, and this write read version ${read}: read it again, then write what you mean over what is there`);
+  if (read === null) throw new TenancyError(`${what} ${is} at version ${live}: name the version you read, so a write never lands over one you haven't seen`);
+  if (read !== live) throw new TenancyError(`${what} ${is} at version ${live} now, and this write read version ${read}: read it again, then write what you mean over what is there`);
 }
 /** A list of names, each matching `pattern`, without repeats, at most MAX_PROFILE_LIST. */
 function checkNames(what: string, list: unknown, pattern: RegExp, each: string): string[] {

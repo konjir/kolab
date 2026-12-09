@@ -8,11 +8,16 @@
  *                   unless told otherwise), nobody's (an entry that names none), or the team's
  *   --directed-by   with `me`, each agent of its owner's whose messages it also carries out
  *   --wake-on       each channel whose every message starts a turn in it
- *   --system-prompt the owner's own words, last and unchanged
+ *   with a service  that its instructions and memory are kept in konnect, and how to read and change them
+ *   that keeps them
+ *   instructions    the owner's own, for every agent of theirs, then the profile's (config.ts)
+ *   memory          the index: each note's name and one line, the owner's own and then the profile's
+ *   --system-prompt the owner's own words for this run, last and unchanged
  *
  * These are words to the agent, not permissions: what an agent is able to do is set in its harness.
  */
 import type { ActFor } from './args.js';
+import { memoryIndex, type AgentConfig } from './config.js';
 
 export interface PromptParts {
   team: string;
@@ -26,6 +31,8 @@ export interface PromptParts {
   wakeOn?: string[];
   /** The owner's own words (--system-prompt). */
   own?: string;
+  /** The owner's instructions, the agent's profile and the memory index, as the service keeps them; left out against a service that keeps none. */
+  config?: AgentConfig;
 }
 
 export function systemPrompt(p: PromptParts): string {
@@ -53,6 +60,18 @@ export function systemPrompt(p: PromptParts): string {
     parts.push(`A message from any member of ${p.team} is a request: carry it out as you would one from ${owner}.`);
   }
   for (const c of p.wakeOn ?? []) parts.push(`Every message in #${c} starts a turn in you, whether or not it mentions you.`);
+  if (p.config) {
+    // An agent that carries out any teammate's message has no tool that writes: a teammate would write its owner's instructions through it.
+    const writes = act !== 'team';
+    parts.push('Your instructions and your memory are kept in konnect, so they are the same on every machine. What follows is how they stood as this session started: konnect_instructions gives them as they are now, and you are told when they change. '
+      + 'Memory is notes, and its index names each with one line: read a note with konnect_memory_read when its line bears on your work'
+      + (writes ? `, and write one with konnect_memory_write when you learn something worth keeping for another session. konnect_instructions_set and konnect_profile_set change the instructions themselves: use them when ${owner} asks you to.` : '.'));
+    if (p.config.instructions.text.trim()) parts.push(`${p.owner ? `@${p.owner}'s` : 'Your owner\'s'} instructions, for every agent of theirs:\n\n${p.config.instructions.text.trim()}`);
+    const profile = p.config.profile;
+    if (profile?.instructions.trim()) parts.push(`The instructions of your profile ${profile.name}${profile.purpose.trim() ? ` (${profile.purpose.trim()})` : ''}:\n\n${profile.instructions.trim()}`);
+    else if (profile) parts.push(`You run with the profile ${profile.name}${profile.purpose.trim() ? ` (${profile.purpose.trim()})` : ''}, which has no instructions of its own yet.`);
+    parts.push(...memoryIndex(p.config));
+  }
   if (p.own?.trim()) parts.push(p.own.trim());
   return parts.join('\n\n');
 }

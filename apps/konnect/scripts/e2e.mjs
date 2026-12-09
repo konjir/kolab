@@ -19,8 +19,9 @@
 //   4. both talk in #general: konnect send, konnect receive and konnect status, each from their own place
 //   5. lead adds an agent: konnect agent add helper (Kolab's setup page, Allow); the entry it prints
 //      names no token, and konnect writes nothing in the folder
-//   6. the entry is started as Claude Code starts it (stdio MCP): eight tools, the channel capability,
-//      the system prompt as its instructions, and when peer mentions @lead/helper in #general, a
+//   6. lead writes instructions and a profile named as the agent is; the entry is started as Claude
+//      Code starts it (stdio MCP): its sixteen tools, the channel capability, the system prompt as
+//      its instructions, with lead's instructions and the profile's in it, and when peer mentions @lead/helper in #general, a
 //      notifications/claude/channel event that says a message waits, never its words; konnect_receive
 //      then gives the message, once
 //   7. the 0.1.0 names still work, and say what they are now; a command line with no action exits 2
@@ -74,7 +75,11 @@ async function claudeSession(entry, cwd, act, wanted) {
     check(init.result?.serverInfo?.name === 'konnect' && init.result?.capabilities?.experimental?.['claude/channel'], `konnect mcp's initialize: ${JSON.stringify(init).slice(0, 300)}`);
     p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const tools = ((await request('tools/list')).result?.tools ?? []).map((t) => t.name).sort();
-    check(JSON.stringify(tools) === JSON.stringify(['konnect_channel_list', 'konnect_history', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_receive', 'konnect_send', 'konnect_team_list']), `konnect mcp's tools: ${JSON.stringify(tools)}`);
+    check(JSON.stringify(tools) === JSON.stringify(['konnect_channel_list', 'konnect_history', 'konnect_instructions', 'konnect_instructions_set', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_memory_list', 'konnect_memory_read', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_list', 'konnect_profile_set', 'konnect_receive', 'konnect_send', 'konnect_team_list']), `konnect mcp's tools: ${JSON.stringify(tools)}`);
+    // The person's instructions, then the profile named as the agent is, after konnect's own words.
+    check(/@lead's instructions, for every agent of theirs:\n\nBe brief\.\n\nThe instructions of your profile helper \(Helps\):\n\nCheck the importer first\./.test(init.result?.instructions ?? ''), `konnect mcp's instructions hold lead's instructions and the profile's: ${JSON.stringify(init.result?.instructions)}`);
+    const under = (await request('tools/call', { name: 'konnect_instructions', arguments: {} })).result;
+    check(!under?.isError && under.structuredContent?.instructions?.text === 'Be brief.' && under.structuredContent?.profile?.name === 'helper', `konnect_instructions as the agent: ${JSON.stringify(under).slice(0, 300)}\n${err}`);
     check(/You are @lead\/helper, an agent of @lead's in the team /.test(init.result?.instructions ?? '') && /A message marked \(your owner\) is @lead's instruction, as if typed here/.test(init.result.instructions), `konnect mcp's instructions (the system prompt): ${JSON.stringify(init.result?.instructions)}`);
     const who = (await request('tools/call', { name: 'konnect_team_list', arguments: {} })).result;
     check(!who?.isError && /lead\/helper \(you\)/.test(JSON.stringify(who)), `konnect_team_list as the agent: ${JSON.stringify(who).slice(0, 300)}\n${err}`);
@@ -191,6 +196,14 @@ async function main() {
   check(asAgent.code === 0 && asAgent.out.trim() === 'Sent to #general.', `konnect --agent helper send: ${asAgent.code} ${asAgent.out}${asAgent.err}`);
   const notAnAgents = await konnect(lead, ['--agent', 'helper', 'team', 'invite', 'peer']);
   check(notAnAgents.code === 4, `konnect --agent helper team invite: ${notAnAgents.code} ${notAnAgents.out}${notAnAgents.err}`);
+
+  step('lead writes instructions, and a profile named as the agent is');
+  const wrote = await konnect(lead, ['instructions', 'set', 'Be brief.']);
+  check(wrote.code === 0 && /^Your instructions are written \(version 1\)\./.test(wrote.out), `konnect instructions set: ${wrote.code} ${wrote.out}${wrote.err}`);
+  const profiled = await konnect(lead, ['profile', 'set', 'helper', '--purpose', 'Helps', '--instructions', 'Check the importer first.']);
+  check(profiled.code === 0 && /^Made profile helper \(version 1\)\./.test(profiled.out), `konnect profile set: ${profiled.code} ${profiled.out}${profiled.err}`);
+  const shown = await konnect(lead, ['profile', 'list']);
+  check(shown.code === 0 && /^helper\s+Helps; /.test(shown.out), `konnect profile list: ${shown.out}${shown.err}`);
 
   step('the entry, started as Claude Code starts it: a mention of @lead/helper in #general wakes it');
   const { events, received } = await claudeSession({ ...entry, env: { ...h.env(lead), ...entry.env } }, lead.work,

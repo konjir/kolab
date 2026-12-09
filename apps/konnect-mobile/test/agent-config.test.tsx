@@ -54,7 +54,7 @@ jest.mock('../src/auth/mcp', () => ({
         case 'konjir_list_profiles': { const { instructions, ...rest } = mockProfile; return ok({ profiles: [{ ...rest, instructions_chars: instructions.length, notes: 0 }] }); }
         case 'konjir_set_profile': {
           if (args.name === '') {
-            if ((args.version ?? 0) !== mockOwn.version) return mockRefuse(`LimitError: your own instructions is at version ${mockOwn.version} now, and this write read version ${String(args.version)}: read it again (konjir_read_agent_config) and write what you mean`);
+            if ((args.version ?? 0) !== mockOwn.version) return mockRefuse(`LimitError: your own instructions are at version ${mockOwn.version} now, and this write read version ${String(args.version)}: read it again (konjir_read_agent_config) and write what you mean`);
             mockOwn = { text: args.instructions as string, version: mockOwn.version + 1 };
             return ok({ profile: { ...mockProfile, name: '', instructions: mockOwn.text, version: mockOwn.version }, changed: true });
           }

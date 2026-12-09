@@ -6,9 +6,9 @@
  *
  *   send, receive, history       are about messages                         (cmd-messages.ts)
  *   status, login, logout        are about you                              (cmd-messages.ts, cmd-team.ts)
- *   channel …, team …, agent …, lease …, host …
+ *   channel …, team …, agent …, lease …, host …, profile …, memory …, instructions …
  *                                start with what they are about, then say what to do with it
- *                                                    (cmd-team.ts, cmd-agent.ts, cmd-lease.ts, cmd-host.ts)
+ *                                                    (cmd-team.ts, cmd-agent.ts, cmd-lease.ts, cmd-host.ts, cmd-config.ts)
  *
  * A command line that names no action (konnect alone, or a noun alone) does nothing: it prints the
  * help and exits with status 2. `konnect mcp` is plumbing: the agent's tools, for a harness (mcp.ts).
@@ -18,6 +18,7 @@ import { parseArgs, type ActFor, type Args, ACT_FOR } from './args.js';
 import { listenList } from './agents.js';
 import { agent, startKept } from './cmd-agent.js';
 import { complete, completion } from './cmd-completion.js';
+import { instructions, memory, profile } from './cmd-config.js';
 import { doctor } from './cmd-doctor.js';
 import { lookForUpdate, lookInBackground, sayUpdated, update } from './cmd-update.js';
 import { host } from './cmd-host.js';
@@ -28,6 +29,7 @@ import { harness, harnessSaid } from './cmd-harness.js';
 import { waitingNow, wake } from './cmd-wake.js';
 import { watch } from './cmd-watch.js';
 import { Ctx, actingAs, chooseTeam, type IO } from './context.js';
+import { PROFILE } from './config.js';
 import { UsageError } from './errors.js';
 import { USAGE, helpFor } from './help.js';
 import { serveStdio } from './mcp.js';
@@ -55,6 +57,7 @@ export { fingerprint, keyOf, newCode, readCode, seal, unseal } from './seal.js';
 export { answerBound, readStart, readStop, requestBound } from './host-ask.js';
 export { thisMachine, formatHosts } from './cmd-host.js';
 export { systemPrompt } from './system-prompt.js';
+export { changeNotice, configFile, configFor, keepConfig, readKept, type AgentConfig, type Note, type NoteLine, type Profile } from './config.js';
 
 // The published build (scripts/bundle.mjs) defines this as the package's version.
 declare const KONNECT_VERSION: string | undefined;
@@ -94,18 +97,26 @@ function fromOld(a: Args, say: (old: string, now: string) => void, resolveTeam: 
 /** Refuses an option given to a command that doesn't take it. */
 function checkOptions(a: Args, words: string[]) {
   const [cmd, verb] = words;
-  const at = `konnect ${[cmd, ...(['channel', 'team', 'agent', 'lease', 'host'].includes(cmd) && verb ? [verb] : [])].join(' ')}`;
+  const at = `konnect ${[cmd, ...(['channel', 'team', 'agent', 'lease', 'host', 'profile', 'memory', 'instructions'].includes(cmd) && verb ? [verb] : [])].join(' ')}`;
   const only = (given: boolean, option: string, ok: boolean, where: string) => { if (given && !ok) throw new UsageError(`${at} takes no ${option}: ${where}`); };
   only(a.limit !== undefined, '-n', cmd === 'receive' || cmd === 'history', 'konnect receive and konnect history do');
   const claims = cmd === 'lease' && (verb === 'claim' || verb === 'run');
   only(a.wait !== undefined, '--wait', cmd === 'receive' || claims, 'konnect receive, konnect lease claim and konnect lease run do');
   only(a.for !== undefined, '--for', claims, 'konnect lease claim and konnect lease run do');
   const starts = cmd === 'agent' && (verb === 'add' || verb === 'run');
-  only(a.wakeOn.length > 0 || a.listen !== undefined, '--wake-on', starts, 'konnect agent add and konnect agent run do');
-  only(a.actFor !== undefined, '--act-for', starts, 'konnect agent add and konnect agent run do');
-  only(a.directedBy !== undefined, '--directed-by', starts, 'konnect agent add and konnect agent run do');
+  // A profile keeps what an agent that runs with it is started with.
+  const sets = cmd === 'profile' && verb === 'set';
+  only(a.wakeOn.length > 0 || a.listen !== undefined, '--wake-on', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
+  only(a.actFor !== undefined, '--act-for', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
+  only(a.directedBy !== undefined, '--directed-by', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
   only(a.systemPrompt !== undefined, '--system-prompt', starts, 'konnect agent add and konnect agent run do');
-  only(a.permissions !== undefined, '--permissions', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
+  only(a.permissions !== undefined, '--permissions', (cmd === 'agent' && verb === 'run') || sets, 'konnect agent run and konnect profile set do');
+  only(a.profile !== undefined, '--profile', starts || cmd === 'memory', 'konnect agent add, konnect agent run and konnect memory do');
+  only(a.purpose !== undefined, '--purpose', sets, 'only konnect profile set does');
+  only(a.instructions !== undefined, '--instructions', sets, 'only konnect profile set does');
+  only(a.instructionsFile !== undefined, '--instructions-file', sets, 'only konnect profile set does');
+  only(a.allow !== undefined, '--allow', sets, 'only konnect profile set does');
+  only(a.clear !== undefined, '--clear', sets, 'only konnect profile set does');
   only(a.background, '--background', (cmd === 'agent' || cmd === 'host') && verb === 'run', 'konnect agent run and konnect host run do');
   only(a.on !== undefined, '--on', cmd === 'agent' && (verb === 'run' || verb === 'stop'), 'konnect agent run and konnect agent stop do');
   only(a.newCode, '--new-code', cmd === 'host' && verb === 'run', 'only konnect host run does');
@@ -143,9 +154,12 @@ export async function main(argv: string[], io: IO = {}) {
     const wakeOn = listenList(parsed.wakeOn.length ? parsed.wakeOn.join(',') : parsed.listen ?? env.KONNECT_WAKE_ON ?? env.KONNECT_LISTEN ?? undefined);
     const actFor = parsed.actFor ?? (ACT_FOR.includes(env.KONNECT_ACT_FOR as ActFor) ? env.KONNECT_ACT_FOR as ActFor : undefined);
     const own = parsed.systemPrompt ?? env.KONNECT_SYSTEM_PROMPT;
+    // The profile it runs with, when the entry names one: else the one of its own name, if its owner has one.
+    const named = parsed.profile ?? env.KONNECT_PROFILE;
+    const withProfile = named !== undefined && PROFILE.test(named) ? named : undefined;
     // Agents of the owner's that direct this one: names alone, and only for an agent that carries out its owner's messages.
     const directedBy = actFor === 'me' ? (parsed.directedBy ?? (env.KONNECT_DIRECTED_BY ?? '').split(',')).map((l) => l.trim()).filter((l) => /^[a-z0-9][a-z0-9-]{0,23}$/.test(l)) : [];
-    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(directedBy.length ? { directedBy } : {}), ...(own ? { own } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
+    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(directedBy.length ? { directedBy } : {}), ...(own ? { own } : {}), ...(withProfile ? { profile: withProfile } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
       // Claude Code's hooks say when the harness waits for a message, and when it waits for its
       // person or has failed (cmd-harness.ts); any other harness is only known to be running.
       ...(env.KONNECT_WAKE === 'hook' ? { state: () => harnessSaid(mcpTeam, as.label, env) ?? (waitingNow(mcpTeam, as.label, env) ? 'idle' as const : 'working' as const) } : {}), log: err });
@@ -189,6 +203,9 @@ export async function main(argv: string[], io: IO = {}) {
     case 'agent': return agent(ctx, rest[0], rest.slice(1));
     case 'lease': return lease(ctx, rest[0], rest.slice(1));
     case 'host': return host(ctx, rest[0], rest.slice(1));
+    case 'instructions': return instructions(ctx, rest);
+    case 'profile': return profile(ctx, rest[0], rest.slice(1));
+    case 'memory': return memory(ctx, rest[0], rest.slice(1));
     case 'doctor': return doctor(ctx, rest);
     case 'update': return update(ctx, rest);
     case 'completion': return completion(ctx, rest);

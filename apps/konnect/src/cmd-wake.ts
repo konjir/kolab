@@ -9,6 +9,11 @@
  * agent left unreceived doesn't wake it again after every turn; a new session of the harness starts
  * afresh, and hears of what an earlier one never received. A newer `konnect wake` for the same agent
  * takes over from an older one, which sees so and ends quietly; so does one whose harness has gone.
+ *
+ * It wakes the agent too when its instructions changed from what it last read (config.ts): its
+ * owner's own, or its profile's. The harness's system prompt is fixed for the session, so the notice
+ * says to read them with konnect_instructions. It is looked for as the hook starts, and when the
+ * service signals the agent with nothing new in its answers, which is how a write to them arrives.
  */
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -16,7 +21,8 @@ import { dirname, join } from 'node:path';
 import { StoredLogin } from '@konjir/login';
 import { KolabBridge } from '@konjir/channel-bridge/bridge';
 import { listenList } from './agents.js';
-import { CLIENT_NAME, Refused, SignInError } from './client.js';
+import { CLIENT_NAME, Refused, SignInError, type TeamClient } from './client.js';
+import { PROFILE, configFile, lookForChange, saidChange, sameBody, type AgentConfig } from './config.js';
 import type { Ctx } from './context.js';
 import { UsageError, Woke } from './errors.js';
 import { clearHarness } from './cmd-harness.js';
@@ -42,6 +48,8 @@ const KEPT = 500;
 const LOOK_EVERY_MS = 3_000;
 /** While the service can't be reached as the hook starts, how long between tries: it grows to the second. */
 const RETRY_MS = [2_000, 60_000] as const;
+/** How long after a signal it looks whether the agent's instructions changed: the agent's own write is kept by its server first, and is then no change. */
+const CHANGE_LOOK_MS = 1_500;
 
 const read = (file: string): WakeState => { try { const s = JSON.parse(readFileSync(file, 'utf8')) as WakeState; return s && typeof s === 'object' ? s : {}; } catch { return {}; } };
 const write = (file: string, state: WakeState) => {
@@ -106,11 +114,17 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   // just now is tried again: a hook that gave up here would leave the session unwoken until someone typed.
   let actor: string | undefined;
   let owner: string | undefined;
+  // The agent's instructions, when they changed from what it last read: looked for in the same session, and whenever the service signals a write.
+  const named = ctx.env.KONNECT_PROFILE && PROFILE.test(ctx.env.KONNECT_PROFILE) ? ctx.env.KONNECT_PROFILE : undefined;
+  const keptFile = configFile(file);
+  const changed = (client: TeamClient) => lookForChange(client, label, named, keptFile);
+  let change: { notice: string; now: AgentConfig } | undefined;
   for (let waitMs: number = RETRY_MS[0]; actor === undefined;) {
     try {
       const client = await ctx.open(team);
       actor = client.me.actor;
       owner = client.me.owner ?? undefined;
+      change = await changed(client);
       await client.close();
     } catch (e) {
       if (e instanceof SignInError || e instanceof Refused || e instanceof UsageError) throw plain(e);
@@ -124,10 +138,30 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   let last: Waking = { direct: [], woken: [] };
   const fresh = (w: Waking) => (last = unannounced(w, announced));
 
-  const notice = await new Promise<string | undefined>((resolve) => {
+  const messages = wakeDescriber(wakeOn, fresh, owner);
+  const notice = change ? change.notice : await new Promise<string | undefined>((resolve) => {
+    let looking: ReturnType<typeof setInterval> | undefined;
+    let look: ReturnType<typeof setTimeout> | undefined;
     const bridge = new KolabBridge({
       url: ctx.url, login: new StoredLogin(ctx.url, { path: file, clientName: CLIENT_NAME }), agent: actor,
-      catalog: false, channelName: 'konnect', describe: wakeDescriber(wakeOn, fresh, owner),
+      catalog: false, channelName: 'konnect',
+      describe: {
+        startup: messages.startup,
+        change: (uri, before, after) => {
+          // A signal with nothing new in the answers: a write to the owner's instructions, profiles or memory, perhaps.
+          if (sameBody(before, after) && !done && look === undefined) {
+            look = setTimeout(() => {
+              look = undefined;
+              void (async () => {
+                const client = await ctx.open(team);
+                try { change = await changed(client); } finally { await client.close(); }
+                if (change) end(change.notice);
+              })().catch(() => undefined);
+            }, CHANGE_LOOK_MS);
+          }
+          return messages.change(uri, before, after);
+        },
+      },
       loginCommand: `konnect agent add ${label} (run by the agent's owner)`,
       // Only a message for the agent wakes it. What the bridge says of its own troubles (a login
       // that lapsed, a service it can't reach) comes this way too, with nothing waking: left unsaid.
@@ -140,12 +174,13 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
       if (done) return;
       done = true;
       clearInterval(looking);
+      clearTimeout(look);
       process.off('SIGTERM', quiet);
       process.off('SIGINT', quiet);
       void bridge.stop().catch(() => undefined).then(() => resolve(said));
     };
     const quiet = () => end(undefined);
-    const looking = setInterval(() => { if (!mine() || alone()) quiet(); }, LOOK_EVERY_MS);
+    looking = setInterval(() => { if (!mine() || alone()) quiet(); }, LOOK_EVERY_MS);
     process.on('SIGTERM', quiet);
     process.on('SIGINT', quiet);
     (ctx.io.waking ?? (() => undefined))(quiet);
@@ -156,6 +191,8 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   // with no Stop, so nothing took it away), it is said no more.
   clearHarness(team, label, ctx.env);
   for (const m of [...last.direct, ...last.woken]) announced.add(m.id);
+  // Told once: the next look finds it said, until the agent reads its instructions or they change again.
+  if (change && notice === change.notice) saidChange(keptFile, change.now);
   // What was announced is kept whoever holds the claim now: a newer process keeps its own claim.
   const now = read(stateFile);
   // The harness is woken, so it waits no more; unless a newer process has taken over, whose waiting is its own to say.

@@ -18,17 +18,20 @@ import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
 import { agentFile, configDir, teamsAt } from './teams.js';
 
-const TOP = ['status', 'send', 'receive', 'history', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'doctor', 'update', 'completion'];
+const TOP = ['status', 'send', 'receive', 'history', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
   channel: ['list', 'create', 'follow', 'unfollow'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
   agent: ['list', 'add', 'run', 'attach', 'stop', 'remove'],
   lease: ['list', 'claim', 'release', 'break', 'run'],
   host: ['list', 'run', 'pair', 'stop'],
+  instructions: ['show', 'edit', 'set'],
+  profile: ['list', 'show', 'edit', 'set', 'remove', 'history', 'revert'],
+  memory: ['list', 'show', 'edit', 'remove'],
 };
 const GLOBAL = ['--team', '--agent', '--json', '--help'];
 /** Options that take a value, so the word after one isn't a command or a name. */
-const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on']);
+const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear']);
 /** How long the team's channels and members are kept, and how long a Tab waits to ask for them again. */
 const KEPT_MS = 10 * 60_000, ASK_MS = 1_500;
 
@@ -57,7 +60,7 @@ export async function completion(ctx: Ctx, rest: string[]) {
   ctx.out(SCRIPTS[shell]);
 }
 
-interface Names { at: number; channels: string[]; people: string[]; agents: string[]; hosts?: string[] }
+interface Names { at: number; channels: string[]; people: string[]; agents: string[]; hosts?: string[]; profiles?: string[] }
 
 /** The team's channels and members, from what is kept when it is fresh, else asked for briefly; nothing when neither can be had. */
 async function names(ctx: Ctx, typed?: string): Promise<Names> {
@@ -73,8 +76,8 @@ async function names(ctx: Ctx, typed?: string): Promise<Names> {
     const asked = (async () => {
       const client = await ctx.open(team);
       try {
-        const [channels, members, hosts] = await Promise.all([client.channels(), client.members(), client.as.kind === 'person' ? client.hosts().catch(() => []) : []]);
-        return { at: Date.now(), hosts: hosts.map((h) => h.name), channels: channels.map((c) => c.channel), people: members.filter((m) => m.kind !== 'agent').map((m) => m.actor), agents: members.filter((m) => m.kind === 'agent').map(shownName) };
+        const [channels, members, hosts, profiles] = await Promise.all([client.channels(), client.members(), client.as.kind === 'person' ? client.hosts().catch(() => []) : [], client.profiles().catch(() => [])]);
+        return { at: Date.now(), hosts: hosts.map((h) => h.name), profiles: profiles.map((p) => p.name), channels: channels.map((c) => c.channel), people: members.filter((m) => m.kind !== 'agent').map((m) => m.actor), agents: members.filter((m) => m.kind === 'agent').map(shownName) };
       } finally { await client.close(); }
     })();
     asked.catch(() => undefined);
@@ -89,6 +92,9 @@ async function names(ctx: Ctx, typed?: string): Promise<Names> {
 
 /** The person's machines that host, from what is kept: none when an older konnect kept it. */
 const hostsOf = (n: Names): string[] => (Array.isArray(n.hosts) ? n.hosts.filter((h) => typeof h === 'string') : []);
+
+/** The person's profiles, from what is kept: none when an older konnect kept it. */
+const profilesOf = (n: Names): string[] => (Array.isArray(n.profiles) ? n.profiles.filter((p) => typeof p === 'string') : []);
 
 /** The agents konnect keeps a login for on this machine, in the team a command would work in (or in any, when none is settled). */
 function agentsHere(ctx: Ctx): string[] {
@@ -120,18 +126,22 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (prev === '--team') return teamsAt(ctx.url, ctx.env);
   if (prev === '--agent') return agentsHere(ctx);
   if (prev === '--act-for') return [...ACT_FOR];
-  if (prev === '--permissions') return LEVELS.filter((l) => l !== 'tools');
+  if (prev === '--permissions') return cmd === 'profile' ? [...LEVELS] : LEVELS.filter((l) => l !== 'tools');
+  if (prev === '--profile') return profilesOf(await names(ctx, team));
+  if (prev === '--clear') return ['purpose', 'instructions', 'act-for', 'directed-by', 'wake-on', 'permissions'];
   if (prev === '--wake-on') return (await names(ctx, team)).channels;
   if (prev === '--on') return hostsOf(await names(ctx, team));
   if (prev && VALUED.has(prev)) return [];
 
   if (cur.startsWith('-')) {
     const own = cmd === 'receive' ? ['-n', '--wait'] : cmd === 'history' ? ['-n']
-      : cmd === 'agent' && verb === 'run' ? ['--act-for', '--directed-by', '--permissions', '--wake-on', '--system-prompt', '--background', '--count', '--on']
+      : cmd === 'agent' && verb === 'run' ? ['--act-for', '--directed-by', '--permissions', '--profile', '--wake-on', '--system-prompt', '--background', '--count', '--on']
       : cmd === 'agent' && verb === 'stop' ? ['--on']
       : cmd === 'host' && verb === 'run' ? ['--background', '--new-code']
       : cmd === 'team' && verb === 'delete' ? ['--yes']
-      : cmd === 'agent' && verb === 'add' ? ['--act-for', '--directed-by', '--wake-on', '--system-prompt']
+      : cmd === 'agent' && verb === 'add' ? ['--act-for', '--directed-by', '--profile', '--wake-on', '--system-prompt']
+      : cmd === 'profile' && verb === 'set' ? ['--purpose', '--instructions', '--instructions-file', '--act-for', '--directed-by', '--wake-on', '--permissions', '--allow', '--clear']
+      : cmd === 'memory' ? ['--profile']
       : cmd === 'lease' && (verb === 'claim' || verb === 'run') ? ['--for', '--wait'] : [];
     return [...own, ...GLOBAL];
   }
@@ -148,6 +158,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   }
   if (cmd === 'channel' && (verb === 'follow' || verb === 'unfollow') && pos.length === 2) return (await names(ctx, team)).channels;
   if (cmd === 'team' && verb === 'remove' && pos.length === 2) return (await names(ctx, team)).people;
+  if (cmd === 'profile' && ['show', 'edit', 'set', 'remove', 'history', 'revert'].includes(verb) && pos.length === 2) return profilesOf(await names(ctx, team));
   if (cmd === 'host' && (verb === 'stop' || verb === 'pair') && pos.length === 2) return hostsOf(await names(ctx, team));
   return [];
 }

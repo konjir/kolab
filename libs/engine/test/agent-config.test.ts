@@ -133,7 +133,7 @@ test('a write names the version it read, and a stale one is refused, so two agen
   expect(await kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2 })).toMatchObject({ changed: false });
   expect((await kolab.readNote(ann, 'sources', 'researcher')).note).toStrictEqual({ profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2, updated_by: 'ann-codex', updated_at: AT });
   await kolab.setProfile(ann, '', { instructions: 'A.' });
-  expect(await rejection(kolab.setProfile(annAgent, '', { instructions: 'B.' }, 0))).toMatch(/your own instructions is at version 1 now, and this write read version 0/);
+  expect(await rejection(kolab.setProfile(annAgent, '', { instructions: 'B.' }, 0))).toMatch(/your own instructions are at version 1 now, and this write read version 0/);
 });
 
 test('an agent writes words and memory, and never what widens whom it obeys or what it does unasked; it removes no profile and puts no version back', async () => {

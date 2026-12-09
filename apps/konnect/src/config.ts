@@ -1,0 +1,179 @@
+/**
+ * A person's instructions, their profiles and their agents' memory, as konnect reads them from the
+ * service (docs/plans/konnect-feature-gaps.md, "Instructions, profiles and memory"):
+ *
+ *   instructions   the person's own words, for every agent of theirs
+ *   a profile      a name, what it is for, instructions, and how an agent that runs with it behaves
+ *   memory         named notes, the person's own or one profile's; the index is each note's name and one line
+ *
+ * An agent runs with the profile named where it starts (`--profile`, KONNECT_PROFILE), else with
+ * the profile of its own name when its person has one; `researcher-1` to `researcher-<n>`, which
+ * `--count` starts, run with `researcher`.
+ *
+ * What an agent's konnect last read is kept beside the agent's login (`<name>.config.json`): it is
+ * what the agent starts from when the service can't be reached, and what a later read is compared
+ * with, so the agent is told once when its instructions changed while it ran.
+ */
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import type { ActFor, Level } from './args.js';
+import type { TeamClient } from './client.js';
+
+/** A profile's name, as the service takes one: an agent's label. */
+export const PROFILE = /^[a-z0-9][a-z0-9-]{0,23}$/;
+/** A note's name. */
+export const NOTE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** The most characters of instructions, of a note, and of each one's one line. */
+export const MAX_INSTRUCTIONS = 16_000, MAX_NOTE = 8_000, MAX_LINE = 200;
+
+/** How far a profile's agent goes unasked: kept, and not applied by this konnect. */
+export interface Permissions { level: Level; allow?: string[] }
+export interface Profile {
+  name: string; purpose: string; instructions: string;
+  act_for: ActFor | null; directed_by: string[]; wake_on: string[]; permissions: Permissions | null;
+  version: number; updated_by: string; updated_at: string;
+}
+export type ProfileLine = Omit<Profile, 'instructions'> & { instructions_chars: number; notes: number };
+/** A note's line in the memory index: `profile` is '' for the person's own. */
+export interface NoteLine { profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: string }
+export interface Note extends NoteLine { text: string }
+/** What an agent's konnect reads as it starts (konjir_read_agent_config). */
+export interface AgentConfig { owner: string; instructions: { text: string; version: number }; profile: Profile | null; notes: NoteLine[] }
+/** One write to a profile or a note (konjir_list_config_versions). */
+export interface ConfigVersion {
+  kind: 'profile' | 'note'; profile: string; note?: string; version: number; written_by: string; by_agent: boolean; written_at: string;
+  reverted_from?: number; removed?: true; content?: Record<string, unknown>;
+}
+/** What a write of a profile names: only what changes. */
+export interface ProfileChanges { purpose?: string; instructions?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null }
+
+/**
+ * What the agent `label` runs under: the person's instructions, the profile `named` or, with none
+ * named, the one of the agent's own name (for `researcher-2`, then `researcher`), and the memory index.
+ */
+export async function configFor(c: TeamClient, label: string, named?: string): Promise<AgentConfig> {
+  if (named) return c.agentConfig(named);
+  const own = await c.agentConfig(label);
+  const base = label.replace(/-\d+$/, '');
+  if (own.profile || base === label || !PROFILE.test(base)) return own;
+  return c.agentConfig(base);
+}
+
+/** A stored name as konnect shows it: the person's agent as @owner/name. */
+export const writer = (owner: string, actor: string) => (actor.startsWith(`${owner}-`) ? `@${owner}/${actor.slice(owner.length + 1)}` : `@${actor}`);
+
+/**
+ * The service's own words for a refusal, with its tools named as whoever reads them calls them: a
+ * person on the command line, or an agent with konnect's tools.
+ */
+export function worded(message: string, to: 'person' | 'agent'): string {
+  const names: [RegExp, string, string][] = [
+    [/konjir_set_profile with an empty name and empty instructions/g, 'konnect instructions set \'\'', 'konnect_instructions_set with no text'],
+    [/konjir_list_profiles/g, 'konnect profile list', 'konnect_profile_list'],
+    [/konjir_remove_profile/g, 'konnect profile remove', 'konnect profile remove, which is your owner\'s to run'],
+    [/konjir_set_profile/g, 'konnect profile set', 'konnect_profile_set'],
+    [/konjir_list_notes/g, 'konnect memory list', 'konnect_memory_list'],
+    [/konjir_remove_note/g, 'konnect memory remove', 'konnect_memory_remove'],
+    [/konjir_read_note/g, 'konnect memory show', 'konnect_memory_read'],
+    [/konjir_list_config_versions/g, 'konnect profile history', 'konnect profile history, which is your owner\'s to run'],
+    [/konjir_revert_config/g, 'konnect profile revert', 'konnect profile revert, which is your owner\'s to run'],
+  ];
+  // What the service wraps a refusal in: the kind of error before it, and a general word of advice after.
+  let said = message.replace(/^[A-Z][A-Za-z]*Error: /, '').replace(/ Read the message and adjust the request\.$/, '');
+  for (const [tool, person, agent] of names) said = said.replace(tool, to === 'person' ? person : agent);
+  return said.replace(/\bkolab (\S+)/g, 'team $1');
+}
+
+// ---- the copy kept beside the agent's login -------------------------------------------------------
+
+/**
+ * What is kept: the configuration the agent last read (in its system prompt, or with
+ * konnect_instructions); the versions it was last told had changed; and, when it was told, what
+ * they had changed to, which is what it starts from when the service can't be reached.
+ */
+export interface Kept { v: 1; at: string; config: AgentConfig; noticed?: string; latest?: AgentConfig }
+
+/** Where an agent's configuration is kept: beside its login. */
+export const configFile = (loginFile: string) => `${loginFile.replace(/\.json$/, '')}.config.json`;
+
+const isConfig = (c: unknown): c is AgentConfig => {
+  const x = c as AgentConfig | null;
+  return !!x && typeof x === 'object' && typeof x.owner === 'string' && !!x.instructions && typeof x.instructions.text === 'string' && typeof x.instructions.version === 'number'
+    && (x.profile === null || (typeof x.profile === 'object' && typeof x.profile.name === 'string' && typeof x.profile.instructions === 'string' && typeof x.profile.version === 'number'))
+    && Array.isArray(x.notes) && x.notes.every((n) => !!n && typeof n.name === 'string' && typeof n.summary === 'string' && typeof n.profile === 'string');
+};
+
+/** What is kept in `file`, or undefined when nothing is, or it isn't what konnect wrote. */
+export function readKept(file: string): Kept | undefined {
+  try {
+    const k = JSON.parse(readFileSync(file, 'utf8')) as Kept | null;
+    return k && typeof k === 'object' && isConfig(k.config) ? { v: 1, at: String(k.at ?? ''), config: k.config, ...(typeof k.noticed === 'string' ? { noticed: k.noticed } : {}), ...(isConfig(k.latest) ? { latest: k.latest } : {}) } : undefined;
+  } catch { return undefined; }
+}
+
+const write = (file: string, kept: Kept) => {
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+    writeFileSync(tmp, JSON.stringify(kept), { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch { /* nothing is kept: the next read keeps it */ }
+};
+
+/** Keeps `config` as what the agent last read: what it runs under from here on. */
+export function keepConfig(file: string, config: AgentConfig) {
+  write(file, { v: 1, at: new Date().toISOString(), config });
+}
+
+/** The versions of what an agent is told: its person's instructions and its profile's. Memory is not instructions. */
+const versions = (c: AgentConfig) => `${c.instructions.version}/${c.profile ? `${c.profile.name}@${c.profile.version}` : ''}`;
+
+/**
+ * What to tell an agent whose instructions are `now`, when they aren't what it last read (`kept`)
+ * and it hasn't been told so already; undefined otherwise, and when nothing was kept to compare with.
+ */
+export function changeNotice(kept: Kept | undefined, now: AgentConfig): string | undefined {
+  if (!kept || versions(kept.config) === versions(now) || kept.noticed === versions(now)) return undefined;
+  const was = kept.config;
+  const what = [
+    ...(was.instructions.version !== now.instructions.version ? ['your owner\'s instructions'] : []),
+    ...(was.profile?.name !== now.profile?.name || was.profile?.version !== now.profile?.version ? [now.profile ? `your profile ${now.profile.name}` : `your profile ${was.profile?.name ?? ''}, which is gone`] : []),
+  ];
+  return `Your instructions in konnect changed since you last read them: ${what.join(', and ')}. Read them as they are now with konnect_instructions, and work from them from here on.`;
+}
+
+/** Keeps that the agent was told its instructions changed to `now`, so it is told once. */
+export function saidChange(file: string, now: AgentConfig) {
+  const kept = readKept(file);
+  if (kept) write(file, { ...kept, noticed: versions(now), latest: now });
+}
+
+/**
+ * Reads what the agent runs under now, and gives the notice when it changed from what is kept in
+ * `file`. Nothing is marked: `saidChange` does that, once the agent has been told. A service that
+ * can't be asked, or keeps no instructions yet, gives none.
+ */
+export async function lookForChange(c: TeamClient, label: string, named: string | undefined, file: string): Promise<{ notice: string; now: AgentConfig } | undefined> {
+  if (!readKept(file)) return undefined;
+  let now: AgentConfig;
+  try { now = await configFor(c, label, named); } catch { return undefined; }
+  const notice = changeNotice(readKept(file), now);
+  return notice ? { notice, now } : undefined;
+}
+
+/** Whether a signal changed nothing in what it signalled: a write to the person's instructions, profiles or memory is signalled so. */
+export const sameBody = (before: unknown, after: unknown) => { try { return JSON.stringify(before) === JSON.stringify(after); } catch { return false; } };
+
+// ---- what an agent is shown -------------------------------------------------------------------
+
+/** The memory index as lines: the person's own notes, then the profile's. Empty when there are none. */
+export function memoryIndex(config: AgentConfig): string[] {
+  const own = config.notes.filter((n) => n.profile === '');
+  const profiles = [...new Set(config.notes.filter((n) => n.profile !== '').map((n) => n.profile))];
+  const line = (n: NoteLine) => `- ${n.name}: ${n.summary}`;
+  return [
+    ...(own.length ? [`Memory, your owner's own, which every agent of theirs reads (konnect_memory_read name=<note>):\n${own.map(line).join('\n')}`] : []),
+    ...profiles.map((p) => `Memory, your profile ${p}'s (konnect_memory_read name=<note> profile=${p}):\n${config.notes.filter((n) => n.profile === p).map(line).join('\n')}`),
+  ];
+}

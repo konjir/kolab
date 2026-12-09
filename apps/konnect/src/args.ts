@@ -5,6 +5,7 @@
  *   konnect send <to> <message…>             everything after <to> is the message, as written
  *   konnect agent run <name> <harness> …     everything after <name> is the harness and its arguments
  *   konnect lease run <name> <command> …     everything after <name> is the command to run while holding it
+ *   konnect instructions set <text…>         everything after set is the instructions, as written
  * `--` ends konnect's options wherever it stands.
  */
 import { UsageError } from './errors.js';
@@ -30,8 +31,12 @@ export interface Args {
   wakeOn: string[]; actFor?: ActFor; systemPrompt?: string;
   /** --directed-by, once for each: agents of yours whose messages the agent also carries out. */
   directedBy?: string[];
-  /** --permissions: agent run. */
+  /** --permissions: agent run, profile set. */
   permissions?: Level;
+  /** --profile: agent add, agent run (the profile the agent runs with), and memory (whose memory). */
+  profile?: string;
+  /** profile set: --purpose, --instructions or --instructions-file (- for standard input), --allow once for each rule, --clear once for each setting. */
+  purpose?: string; instructions?: string; instructionsFile?: string; allow?: string[]; clear?: string[];
   /** --background, --count: agent run (and --background: host run). */
   background: boolean; count?: number;
   /** --new-code: host run, with a new pairing code in place of the one it had. */
@@ -54,7 +59,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -67,6 +72,8 @@ export function parseArgs(argv: string[]): Args {
     const w = argv[i];
     if (w === '--') { a.words.push(...argv.slice(i + 1)); break; }
     // The message, or the harness's own command line: taken as written from its first word.
+    // A person's instructions are their own words, dashes and all.
+    if (a.words[0] === 'instructions' && a.words[1] === 'set') { a.words.push(...argv.slice(i)); break; }
     const theirs = (a.words[0] === 'send' && a.words.length >= 2) || ((a.words[0] === 'agent' || a.words[0] === 'lease') && a.words[1] === 'run' && a.words.length >= 3);
     if (theirs) {
       // An option of konnect's right after <to> or <name> is a slip, not a message or a harness: it would
@@ -103,6 +110,16 @@ export function parseArgs(argv: string[]): Args {
       const v = value(i, 'ask, edits, tools or all');
       if (!LEVELS.includes(v as Level)) throw new UsageError(`--permissions is ask, edits, tools or all (${v} isn't one)`);
       a.permissions = v as Level; i++; continue;
+    }
+    if (w === '--profile') { a.profile = value(i, 'a profile\'s name'); i++; continue; }
+    if (w === '--allow') { (a.allow ??= []).push(value(i, 'a rule of the harness\'s own, such as Bash(npm test:*)')); i++; continue; }
+    if (w === '--clear') { (a.clear ??= []).push(value(i, 'what to clear: purpose, instructions, act-for, directed-by, wake-on or permissions')); i++; continue; }
+    if (w === '--instructions-file') { if (argv[i + 1] === undefined) throw new UsageError('--instructions-file needs a file, or - for standard input'); a.instructionsFile = argv[i + 1]; i++; continue; }
+    if (w === '--purpose' || w === '--instructions') {
+      // A person's own words: they may start with dashes.
+      if (argv[i + 1] === undefined) throw new UsageError(`${w} needs the words`);
+      if (w === '--purpose') a.purpose = argv[i + 1]; else a.instructions = argv[i + 1];
+      i++; continue;
     }
     if (w === '--system-prompt') {
       // The one value that may start with dashes: it is the person's own words.
