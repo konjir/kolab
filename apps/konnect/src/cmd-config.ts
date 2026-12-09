@@ -2,6 +2,7 @@
  * The commands about what your agents are told and remember (config.ts):
  *
  *   konnect instructions [show|edit|set <text>]      your own, for every agent of yours
+ *   konnect instructions history [<version>] | revert <version>
  *   konnect profile list | show <name> | edit <name> | set <name> [options] | remove <name>
  *   konnect profile history <name> [<version>] | revert <name> <version>
  *   konnect memory list | show <note> | edit <note> | remove <note>     --profile <name> for a profile's
@@ -11,6 +12,10 @@
  * version it read: a write over a newer one is refused, as the service says it, and what you wrote
  * is kept in its file. An agent of yours reads and writes the same with its own tools (mcp.ts), but
  * for whom a profile's agent obeys and what it does unasked, which are yours alone to set.
+ *
+ * Run as an agent (--agent, KONNECT_AGENT), the commands that write are refused to one that carries
+ * out any teammate's messages (KONNECT_ACT_FOR=team), as its tools are: a teammate would write its
+ * owner's instructions through it. edit, profile remove and the reverts are a person's alone.
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -37,6 +42,13 @@ const noteName = (given: string | undefined, usage: string): string => {
   if (!NOTE.test(given)) throw new UsageError(`${printable(given)} isn't a note's name: lowercase letters, digits and -, at most 40 characters, such as deploys`);
   return given;
 };
+/** Refuses a command that writes, run as an agent that carries out any teammate's messages: it has no tool that writes either (mcp.ts). */
+function agentWrites(ctx: Ctx, command: string) {
+  if (ctx.as.kind === 'agent' && ctx.env.KONNECT_ACT_FOR === 'team') {
+    throw new Refused(`konnect ${command} writes, and this command line is acting as agent ${ctx.as.label}, which carries out any teammate's messages (KONNECT_ACT_FOR=team): such an agent writes no instructions, profiles or memory, so that no teammate writes them through it`);
+  }
+}
+
 const none = (rest: string[], at: string) => { if (rest.length) throw new UsageError(`${at}: unknown ${printable(rest.join(' '))}`); };
 
 /** One session for a command, as whoever it acts as; the service's refusals said with konnect's own commands. */
@@ -93,8 +105,28 @@ const tooLong = (text: string, what: string) => { if (text.length > MAX_INSTRUCT
 
 export async function instructions(ctx: Ctx, rest: string[]) {
   const [verb = 'show', ...more] = rest;
-  if (!['show', 'edit', 'set'].includes(verb)) throw new UsageError(`konnect instructions has no ${printable(verb)}: it is show, edit or set`);
-  if (verb !== 'set') none(more, `konnect instructions ${verb}`);
+  if (!['show', 'edit', 'set', 'history', 'revert'].includes(verb)) throw new UsageError(`konnect instructions has no ${printable(verb)}: it is show, edit, set, history or revert`);
+  if (verb === 'show' || verb === 'edit') none(more, `konnect instructions ${verb}`);
+  if (verb === 'history' || verb === 'revert') {
+    none(more.slice(1), `konnect instructions ${verb} ${verb === 'revert' ? '<version>' : '[<version>]'}`);
+    const n = Number(more[0]);
+    if (more[0] !== undefined ? !Number.isInteger(n) || n < 1 : verb === 'revert') throw new UsageError(`konnect instructions ${verb} <version>: ${verb === 'revert' ? 'say which version to put back' : 'the version is a number'}, as konnect instructions history lists them`);
+    if (verb === 'revert') {
+      ctx.personOnly('instructions revert');
+      const r = await withClient(ctx, (c) => c.revertProfile('', n));
+      ctx.print({ instructions: { text: r.profile.instructions, version: r.profile.version }, reverted_from: n }, () => `Put version ${n} of your instructions back, as version ${r.profile.version}.`);
+      return;
+    }
+    const one = more[0] === undefined ? undefined : n;
+    const { versions, owner } = await withClient(ctx, async (c) => ({ versions: await c.configVersions('', one), owner: c.me.owner ?? c.me.actor }));
+    ctx.print(versions, () => {
+      if (!versions.length) return 'Your instructions have no versions kept.';
+      if (one === undefined) return versions.map((v) => versionLine(v, owner)).join('\n');
+      const text = (versions[0].content as { instructions?: string } | undefined)?.instructions ?? '';
+      return [versionLine(versions[0], owner).trimStart(), '', text.trim() ? printable(text) : '(no instructions)'].join('\n');
+    });
+    return;
+  }
   const wrote = (r: { profile: Profile; changed: boolean }) => ctx.print({ instructions: { text: r.profile.instructions, version: r.profile.version }, changed: r.changed }, () => (r.changed
     ? `Your instructions are written (version ${r.profile.version}). Every agent of yours reads them as it starts, and one that is running is told they changed.`
     : 'Your instructions say that already: nothing was written.'));
@@ -105,10 +137,13 @@ export async function instructions(ctx: Ctx, rest: string[]) {
     return;
   }
   if (verb === 'set') {
+    agentWrites(ctx, 'instructions set');
     let text = more.join(' ');
     if (!more.length) {
       if (!ctx.io.stdin && process.stdin.isTTY) ctx.err('Type your instructions, then press Ctrl-D on a line of its own.');
       text = await (ctx.io.stdin ?? readStdin)();
+      // Nothing on standard input is a pipe that gave nothing, never a wish to have none: emptying them is said in so many words.
+      if (!text.trim()) throw new UsageError('konnect instructions set was given no text, on the command line or on standard input, so nothing was written. To have no instructions: konnect instructions set \'\'');
     }
     text = text.replace(/\s+$/, '');
     tooLong(text, 'your instructions');
@@ -212,6 +247,7 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
   if (verb === 'set') {
     none(rest.slice(1), 'konnect profile set <name> [options]');
     const a = ctx.args;
+    agentWrites(ctx, 'profile set');
     if (a.instructions !== undefined && a.instructionsFile !== undefined) throw new UsageError('--instructions and --instructions-file can\'t both be given');
     // Checked before anything is read: a wrong command line does nothing.
     changesOf(ctx, a.instructions);
@@ -239,6 +275,8 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
     const before = (there?.instructions ?? '').replace(/\s+$/, '');
     const e = await edited(ctx, `profile edit ${name}`, name, before);
     if (e.text === before && there) { e.drop(); ctx.print({ profile: there, changed: false }, () => 'Nothing changed: nothing was written.'); return; }
+    // A new profile left empty in the editor is one the person thought better of: none is made.
+    if (!there && !e.text) { e.drop(); ctx.print({ profile: null, changed: false, made: false }, () => `Nothing was written, so profile ${name} wasn't made.`); return; }
     if (e.text.length > MAX_INSTRUCTIONS) ctx.err(`What you wrote is kept in ${e.file}`);
     tooLong(e.text, 'a profile\'s instructions');
     const r = await writeEdited(ctx, e, () => withClient(ctx, (c) => c.setProfile(name, { instructions: e.text }, there?.version)));
@@ -314,6 +352,7 @@ export async function memory(ctx: Ctx, verb: string | undefined, rest: string[])
   }
 
   if (verb === 'remove') {
+    agentWrites(ctx, 'memory remove');
     const r = await withClient(ctx, (c) => c.removeNote(name, scope));
     if (!r.removed) throw new Refused(`there is no note ${name} in ${whose}: konnect memory list${flag} lists them`);
     ctx.print({ note: name, profile: scope ?? '', removed: true }, () => `Removed the note ${name} from ${whose}. It is kept 30 days.`);

@@ -83,11 +83,11 @@ const saidHere = (ctx: Ctx, p?: Profile | null): Said => {
 /**
  * What agents named `bases` run under, read as the person before anything is added or started: for
  * each, their instructions, the memory index, and the profile `--profile` names or, without it, the
- * one of the agent's own name. `--profile` naming no profile of theirs is refused, and so is one
+ * one of the agent's own name (`counted`: for one --count named, researcher-2, then researcher's). `--profile` naming no profile of theirs is refused, and so is one
  * given against a service that keeps none; without it, such a service gives nothing, and the agent
  * starts as it always did.
  */
-async function configsFor(ctx: Ctx, team: string, bases: string[]): Promise<Map<string, AgentConfig | null>> {
+async function configsFor(ctx: Ctx, team: string, bases: string[], counted = false): Promise<Map<string, AgentConfig | null>> {
   const named = ctx.args.profile;
   if (named !== undefined && !PROFILE.test(named)) throw new UsageError(`${printable(named)} isn't a profile's name: lowercase letters, digits and -, at most 24 characters, such as researcher`);
   if (named !== undefined && ctx.args.on !== undefined) throw new UsageError('konnect agent run --on takes no --profile yet: an agent started on another machine runs with the profile of its own name');
@@ -95,7 +95,7 @@ async function configsFor(ctx: Ctx, team: string, bases: string[]): Promise<Map<
   const person = await ctx.openAsPerson(team);
   try {
     for (const base of new Set(bases)) {
-      try { found.set(base, await configFor(person, base, named)); } catch (e) {
+      try { found.set(base, await configFor(person, base, named, counted)); } catch (e) {
         if (!(e instanceof NotYet)) throw e;
         if (named !== undefined) throw new NotYet(`${e.message}, so --profile ${named} can't be used with it: leave --profile out`);
         found.set(base, null);
@@ -379,7 +379,8 @@ async function configAsAgent(ctx: Ctx, team: string, name: string, owner: string
   const file = agentFile(team, name, ctx.env);
   try {
     const c = await TeamClient.open(team, ctx.url, file, { kind: 'agent', label: name, owner });
-    try { return await configFor(c, name); } finally { await c.close(); }
+    // Whether --count named it isn't known here, so a name that ends in a number is read as one it did.
+    try { return await configFor(c, name, undefined, true); } finally { await c.close(); }
   } catch (e) {
     return e instanceof NotYet ? null : readKept(configFile(file))?.config ?? null;
   }
@@ -426,10 +427,12 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
     const r = await ready(ctx, team, givens, `agent add ${givens.map((g) => g.name).join(' ')}`);
     const entry = { mcpServers: Object.fromEntries(r.agents.map((a) => [serverName(a.name), { type: 'stdio', ...entryFor(ctx, team, a.name, saidHere(ctx, configs.get(a.name)?.profile), configs.get(a.name)?.profile?.name) }])) };
     const one = r.agents.length === 1;
-    ctx.print({ team, ...(one ? { agent: `${r.owner}/${r.agents[0].name}`, added: r.agents[0].made } : { agents: r.agents.map((a) => ({ agent: `${r.owner}/${a.name}`, added: a.made })) }), entry }, () => [
+    const profileOf = (name: string) => configs.get(name)?.profile?.name;
+    ctx.print({ team, ...(one ? { agent: `${r.owner}/${r.agents[0].name}`, added: r.agents[0].made, ...(profileOf(r.agents[0].name) ? { profile: profileOf(r.agents[0].name) } : {}) } : { agents: r.agents.map((a) => ({ agent: `${r.owner}/${a.name}`, added: a.made, ...(profileOf(a.name) ? { profile: profileOf(a.name) } : {}) })) }), entry }, () => [
       one
         ? `Your agent @${printable(r.owner)}/${r.agents[0].name} is ${r.agents[0].made ? 'added to' : 'in'} team ${team}, and logged in on this machine.`
         : `Your agents ${r.agents.map((a) => `@${printable(r.owner)}/${a.name}`).join(', ')} are in team ${team}, and logged in on this machine.`,
+      ...r.agents.filter((a) => profileOf(a.name)).map((a) => `${one ? 'It' : a.name} runs with your profile ${profileOf(a.name)}: the entry holds its settings, and its instructions are read as the agent starts.`),
       one ? 'Put this entry in the harness it runs in (an MCP server):' : 'Put each entry in the harness that agent runs in (an MCP server):',
       '',
       JSON.stringify(entry, null, 2),
@@ -455,14 +458,18 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
     }
     // A level the harness can't be given is refused before anything is added or started.
     try { levelArgs(tool, ctx.args.permissions, extra); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
-    // What they run under: the profile --profile names, else the one named as the agent is (researcher-1 to -n: researcher).
-    const config = (await configsFor(ctx, team, [given.name])).get(given.name) ?? null;
-    const here = saidHere(ctx, config?.profile);
+    // What each runs under: the profile --profile names, else the one named as the agent is; one --count
+    // named (researcher-2) with none of its own name runs with researcher's. For another machine one
+    // request starts them all, so there it is the profile named as they all are.
+    const counted = count !== undefined && ctx.args.on === undefined;
+    const configs = await configsFor(ctx, team, counted ? givens.map((g) => g.name) : [given.name], counted);
+    const configOf = (name: string) => configs.get(name) ?? configs.get(given.name) ?? null;
+    for (const g of givens) saidHere(ctx, configOf(g.name)?.profile); // checked before anything is added
     // --on: on another machine of yours that is hosting, in the background there. Nothing after the harness is sent.
     if (ctx.args.on !== undefined) {
       if (ctx.args.permissions !== undefined) throw new UsageError('konnect agent run --on takes no --permissions yet: what an agent may do on another machine is set on that machine');
       if (extra.length) throw new UsageError(`konnect agent run --on sends no arguments for the harness (${printable(extra.join(' '))}): what an agent may do on another machine is set on that machine. Leave them out`);
-      return runOn(ctx, team, givens, tool, here, mine, `agent run --on ${ctx.args.on}${count !== undefined ? ` --count ${count}` : ''} ${given.name} ${tool}`);
+      return runOn(ctx, team, givens, tool, saidHere(ctx, configOf(given.name)?.profile), mine, `agent run --on ${ctx.args.on}${count !== undefined ? ` --count ${count}` : ''} ${given.name} ${tool}`);
     }
     const kind = ctx.args.background ? await multiplexer(ctx) : undefined;
     if (ctx.args.background) {
@@ -476,6 +483,8 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
     const started: { agent: string; session: string }[] = [];
     for (const a of r.agents) {
       const name = a.name;
+      const config = configOf(name);
+      const here = saidHere(ctx, config?.profile);
       if (kind) {
         // In the background: in a terminal of its own that outlives this one, to look in on and to stop.
         try {
@@ -526,15 +535,18 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       return;
     }
     const first = r.agents[0].name;
+    const ran = r.agents.map((a) => [a.name, configOf(a.name)?.profile ?? null] as const);
     const leave = kind === 'tmux' ? 'Ctrl-b d' : 'Ctrl-a d';
     ctx.print(count === undefined ? { team, agent: started[0].agent, harness: tool, session: started[0].session, in: kind } : { team, harness: tool, in: kind, agents: started }, () => [
       count === undefined
         ? `Your agent @${printable(r.owner)}/${first} is ${r.agents[0].made ? 'added to' : 'in'} team ${team}, and ${tool} is running as it in the background (${kind} session ${started[0].session}).`
         : `Your agents ${r.agents.map((a) => `@${printable(r.owner)}/${a.name}`).join(', ')} are in team ${team}, and ${tool} is running as each in the background (${kind} sessions ${started[0].session} to ${started.at(-1)!.session}).`,
       ...said.map((l) => l.replace(': Claude Code is given it on its command line now.', '.')),
-      ...(config?.profile ? [`${count === undefined ? 'It runs' : 'Each runs'} with your profile ${config.profile.name}.`] : []),
+      ...(new Set(ran.map(([, p]) => p?.name)).size === 1
+        ? (ran[0][1] ? [`${count === undefined ? 'It runs' : 'Each runs'} with your profile ${ran[0][1].name}.`] : [])
+        : ran.map(([n, p]) => (p ? `${n} runs with your profile ${p.name}.` : `${n} runs with no profile.`))),
       ...(ctx.args.permissions ? [levelSaid(tool, ctx.args.permissions, extra, count !== undefined)] : []),
-      ...(config?.profile?.permissions && !ctx.args.permissions ? [`Profile ${config.profile.name}'s permissions (${config.profile.permissions.level}) are not applied yet: the harness runs as you have set it up, unless --permissions says.`] : []),
+      ...(ctx.args.permissions ? [] : [...new Map(ran.flatMap(([, p]) => (p?.permissions ? [[p.name, p.permissions.level] as const] : []))).entries()].map(([p, level]) => `Profile ${p}'s permissions (${level}) are not applied yet: the harness runs as you have set it up, unless --permissions says.`)),
       `  konnect agent attach ${first}     look in on it; ${leave} leaves it running`,
       `  konnect agent stop ${first}       end it`,
       ...(tool === 'claude' ? ['The first time in a folder, Claude Code asks whether to trust it: attach once and answer.'] : []),

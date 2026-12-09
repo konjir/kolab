@@ -50,7 +50,7 @@ import { spawn } from 'node:child_process';
 import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient } from './client.js';
 import { readAll, readOne, send, targetOf, type Block } from './chat.js';
 import { formatLeases, until } from './cmd-lease.js';
-import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, configFile, configFor, keepConfig, lookForChange, readKept, sameBody, saidChange, worded, writer, type AgentConfig } from './config.js';
+import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, keepConfig, lookForChange, readKept, sameBody, saidChange, worded, writer, type AgentConfig } from './config.js';
 import { formatChannels, formatTeam, memberJson, shownActor, type AgentState, type Member } from './names.js';
 import { systemPrompt } from './system-prompt.js';
 
@@ -317,26 +317,36 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   // So is what it runs under: its owner's instructions, its profile and the memory index, read in the
   // same moment and kept beside its login; when the service doesn't answer in time, what was kept there.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** True once the server stopped waiting for the service and started from what was kept: a read that comes after is never kept as what the agent read. */
+  let gaveUp = false;
+  let lateRead = () => undefined as void;
+  /** True when the login itself was refused: nothing is kept beside a login that isn't the agent's. */
+  let notItsLogin = false;
+  first.catch((e: unknown) => { if (e instanceof SignInError) notItsLogin = true; });
   const started = await Promise.race([
     first.then((c) => inTurn(async () => {
       try {
         const config = await readConfig(c);
-        keepConfig(keptFile, config);
+        // In time, it is what the system prompt is made from. Too late, the prompt was made from the kept
+        // copy, which stays what the agent has read: it is told of the difference instead (below).
+        if (!gaveUp) keepConfig(keptFile, config);
         return { owner: c.me.owner ?? undefined, config };
       } catch (e) {
         if (e instanceof NotYet) keepsNone = true;
         return { owner: c.me.owner ?? undefined };
       }
-    }), () => undefined),
-    new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), opts.ownerWaitMs ?? OWNER_WAIT_MS); timer.unref?.(); }),
+    }).then((read) => { if (gaveUp) lateRead(); return read; }), () => undefined),
+    new Promise<undefined>((r) => { timer = setTimeout(() => { gaveUp = true; r(undefined); }, opts.ownerWaitMs ?? OWNER_WAIT_MS); timer.unref?.(); }),
   ]);
   clearTimeout(timer);
   const was = started?.config || keepsNone ? undefined : readKept(keptFile);
-  const kept = was?.latest ?? was?.config;
+  // A copy that names no owner is the nothing an earlier start kept (NO_CONFIG), not something to start from.
+  const kept = [was?.latest ?? was?.config].find((k) => k?.owner);
   // A copy kept for another profile than the one named says nothing of this one.
   const config: AgentConfig | undefined = started?.config ?? (kept && opts.profile && kept.profile?.name !== opts.profile ? { ...kept, profile: null, notes: kept.notes.filter((n) => n.profile === '') } : kept);
-  // What it starts from is what it has now read: a later change is told from there.
-  if (config && !started?.config) keepConfig(keptFile, config);
+  // What it starts from is what it has now read: a later change is told from there. Starting with
+  // nothing read, it is nothing: so whatever the service then holds is told as a change, never taken in silently.
+  if (!started?.config && !keepsNone && (config || !notItsLogin)) keepConfig(keptFile, config ?? NO_CONFIG);
   // Its owner, when the service didn't say in time, as the kept copy names them.
   const owner = opts.owner ?? started?.owner ?? (started ? undefined : config?.owner);
   const instructions = systemPrompt({ team: opts.team, name: opts.label, owner, actFor: opts.actFor, directedBy: opts.directedBy, wakeOn: opts.wakeOn, own: opts.own, ...(config ? { config } : {}) });
@@ -605,6 +615,11 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     }
   }
 
+  // Started from the kept copy: once there is a harness to tell (it has said it is initialized) and the
+  // service has answered, whichever comes last, it is told if the service holds something else.
+  let harnessReady = false;
+  lateRead = () => { if (harnessReady) lookForChanged(true); };
+  server.server.oninitialized = () => { harnessReady = true; if (gaveUp) lookForChanged(true); };
   await server.connect(transport);
   const close = async () => {
     clearInterval(saying);

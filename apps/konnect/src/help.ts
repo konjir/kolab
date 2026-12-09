@@ -55,7 +55,8 @@ const AGENT = `  konnect agent list                your agents in the team, what
   --profile <name>                  run with this profile of yours (konnect profile): its instructions
                                     and memory, and its --act-for, --directed-by and --wake-on unless
                                     given here. Without it, the profile named as the agent is, if any
-                                    (researcher-2 runs with researcher). Not with --on yet
+                                    (with --count, researcher-2 runs with researcher unless it has
+                                    a profile of its own name). Not with --on yet
   For agent run alone:
   --permissions ask|edits|all       what the harness does without asking you: nothing that changes
                                     anything (ask), edits in this folder (edits), or everything (all).
@@ -68,7 +69,13 @@ const AGENT = `  konnect agent list                your agents in the team, what
 
 const CONFIG = `  konnect instructions [show]       your instructions, which every agent of yours reads as it starts
   konnect instructions edit         write them in your editor (VISUAL, else EDITOR, else vi)
-  konnect instructions set [<text>] write them as given; with no text, from standard input
+  konnect instructions set [<text>] write them as given, from the first word of the text on (text that
+                                    starts with a dash follows --); with no text, from standard
+                                    input. '' as the text leaves you with none
+  konnect instructions history [<version>]
+                                    their versions, with who wrote each; or one, with what it held
+  konnect instructions revert <version>
+                                    put a version back
 
   konnect profile list              your profiles: each says how an agent that runs with it behaves
   konnect profile show <name>       one profile, with its instructions
@@ -104,7 +111,8 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
   They are yours in every team. A write names the version it read, so one over a newer version is
   refused and nothing is lost. An agent of yours reads and writes them with its own tools, but for
   whom a profile's agent obeys and what it does without asking; one that is running is told when
-  its instructions change.`;
+  its instructions change. An agent that carries out any teammate's messages (--act-for team)
+  writes none of them, with its tools or with these commands.`;
 
 const LEASE = `  konnect lease list                who holds what, and until when
   konnect lease claim <name> [<note>]

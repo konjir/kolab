@@ -280,7 +280,9 @@ export class TeamClient {
   /** A tool this service may not have yet (an older one): NotYet says so plainly, where a refusal would mislead. */
   private async newer<T>(tool: string, args: Record<string, unknown>, what: string): Promise<T> {
     try { return await this.call<T>(tool, args); } catch (e) {
-      if (/unknown tool|tool .* not found|-32602|-32601/i.test(String((e as Error)?.message ?? e))) throw new NotYet(`the service at ${safeUrl(this.url)} can't ${what} yet`);
+      // A tool the service doesn't know, never one it knows and was given wrong arguments: both may come as -32602.
+      const msg = String((e as Error)?.message ?? e);
+      if (/unknown tool|tool .* not found|-32601/i.test(msg) || (/-32602/.test(msg) && !/invalid|argument|param/i.test(msg))) throw new NotYet(`the service at ${safeUrl(this.url)} can't ${what} yet`);
       throw e;
     }
   }

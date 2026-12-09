@@ -87,9 +87,9 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
     }
     return false;
   };
-  const give = (text: string, ids: string[]) => {
+  const give = (text: string, ids: string[], given: () => void = () => undefined) => {
     queue = queue.then(async () => {
-      if (await until(() => append(text)) && await until(submit)) for (const id of ids) announced.add(id);
+      if (await until(() => append(text)) && await until(submit)) { for (const id of ids) announced.add(id); given(); }
     });
   };
   const messages = wakeDescriber(new Set(listenList(o.wakeOn)), fresh, owner);
@@ -104,7 +104,8 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
         const c = await TeamClient.open(o.team, o.url, o.file, { kind: 'agent', label: o.label, owner: o.owner });
         try {
           const changed = await lookForChange(c, o.label, o.profile, configFile(o.file));
-          if (changed) { saidChange(configFile(o.file), changed.now); give(changed.notice, []); }
+          // Marked said once OpenCode has taken it, never before: a notice it didn't take is looked for again.
+          if (changed) give(changed.notice, [], () => saidChange(configFile(o.file), changed.now));
         } finally { await c.close(); }
       })().catch(() => undefined);
     }, 1_500);

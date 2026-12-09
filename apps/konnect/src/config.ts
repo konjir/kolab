@@ -7,8 +7,9 @@
  *   memory         named notes, the person's own or one profile's; the index is each note's name and one line
  *
  * An agent runs with the profile named where it starts (`--profile`, KONNECT_PROFILE), else with
- * the profile of its own name when its person has one; `researcher-1` to `researcher-<n>`, which
- * `--count` starts, run with `researcher`.
+ * the profile of its own name when its person has one. `researcher-1` to `researcher-<n>`, which
+ * `--count` starts, run with `researcher` when they have none of their own name: `konnect agent run
+ * --count` says so in the entry, and an agent that only happens to end in a number is not taken for one.
  *
  * What an agent's konnect last read is kept beside the agent's login (`<name>.config.json`): it is
  * what the agent starts from when the service can't be reached, and what a later read is compared
@@ -50,15 +51,19 @@ export interface ProfileChanges { purpose?: string; instructions?: string; act_f
 
 /**
  * What the agent `label` runs under: the person's instructions, the profile `named` or, with none
- * named, the one of the agent's own name (for `researcher-2`, then `researcher`), and the memory index.
+ * named, the one of the agent's own name, and the memory index. `counted` says the agent is one
+ * `--count` named (`researcher-2`): with no profile of its own name it then runs with `researcher`'s.
  */
-export async function configFor(c: TeamClient, label: string, named?: string): Promise<AgentConfig> {
+export async function configFor(c: TeamClient, label: string, named?: string, counted = false): Promise<AgentConfig> {
   if (named) return c.agentConfig(named);
   const own = await c.agentConfig(label);
   const base = label.replace(/-\d+$/, '');
-  if (own.profile || base === label || !PROFILE.test(base)) return own;
+  if (own.profile || !counted || base === label || !PROFILE.test(base)) return own;
   return c.agentConfig(base);
 }
+
+/** A configuration with nothing in it: what an agent that started without one is compared with, so it is told of the one it didn't read. */
+export const NO_CONFIG: AgentConfig = { owner: '', instructions: { text: '', version: 0 }, profile: null, notes: [] };
 
 /** A stored name as konnect shows it: the person's agent as @owner/name. */
 export const writer = (owner: string, actor: string) => (actor.startsWith(`${owner}-`) ? `@${owner}/${actor.slice(owner.length + 1)}` : `@${actor}`);
@@ -74,6 +79,8 @@ export function worded(message: string, to: 'person' | 'agent'): string {
     [/konjir_remove_profile/g, 'konnect profile remove', 'konnect profile remove, which is your owner\'s to run'],
     [/konjir_set_profile/g, 'konnect profile set', 'konnect_profile_set'],
     [/konjir_list_notes/g, 'konnect memory list', 'konnect_memory_list'],
+    [/konjir_write_note/g, 'konnect memory edit', 'konnect_memory_write'],
+    [/konjir_read_agent_config/g, 'konnect instructions', 'konnect_instructions'],
     [/konjir_remove_note/g, 'konnect memory remove', 'konnect_memory_remove'],
     [/konjir_read_note/g, 'konnect memory show', 'konnect_memory_read'],
     [/konjir_list_config_versions/g, 'konnect profile history', 'konnect profile history, which is your owner\'s to run'],

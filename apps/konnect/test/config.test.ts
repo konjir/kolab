@@ -10,6 +10,7 @@ import { expect, jest, test } from '@jest/globals';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { NotYet, TeamClient, UsageError, Woke, changeNotice, configFile, parseArgs, readKept, serveMcp, systemPrompt, type AgentConfig, type McpOptions } from '../src/konnect.js';
+import { worded } from '../src/config.js';
 import { browse, exitOf, fails, machine, pressing, teams } from './team.js';
 
 const until = async (what: string, ok: () => boolean, ms = 10_000) => {
@@ -40,6 +41,13 @@ const WRITES = ['konnect_instructions_set', 'konnect_memory_remove', 'konnect_me
 
 test('the command line reads the new options, and each belongs to its command; after `instructions set` every word is the instructions', async () => {
   expect(parseArgs(['instructions', 'set', 'Be', '--brief', '--json']).words).toStrictEqual(['instructions', 'set', 'Be', '--brief', '--json']);
+  // Before the text's first word konnect's options are its own; text that starts with a dash follows --.
+  expect(parseArgs(['instructions', 'set', '--json', 'Be', '--brief'])).toMatchObject({ words: ['instructions', 'set', 'Be', '--brief'], json: true });
+  expect(parseArgs(['instructions', 'set', '--help'])).toMatchObject({ words: ['instructions', 'set'], help: true });
+  expect(parseArgs(['instructions', 'set', '--', '--brief', '--json']).words).toStrictEqual(['instructions', 'set', '--brief', '--json']);
+  // The service's names for its tools are konnect's, to a person and to an agent.
+  expect(worded('TenancyError: write it with konjir_write_note, after konjir_read_agent_config. Read the message and adjust the request.', 'agent')).toBe('write it with konnect_memory_write, after konnect_instructions.');
+  expect(worded('use konjir_write_note', 'person')).toBe('use konnect memory edit');
   expect(parseArgs(['profile', 'set', 'researcher', '--purpose', '--reads', '--instructions', '-x', '--allow', 'Bash(npm test:*)', '--allow', 'Read', '--clear', 'act-for', '--permissions', 'tools']))
     .toMatchObject({ words: ['profile', 'set', 'researcher'], purpose: '--reads', instructions: '-x', allow: ['Bash(npm test:*)', 'Read'], clear: ['act-for'], permissions: 'tools' });
   expect(parseArgs(['agent', 'run', '--profile', 'researcher', 'helper', 'claude']).profile).toBe('researcher');
@@ -50,7 +58,19 @@ test('the command line reads the new options, and each belongs to its command; a
   expect(await fails(m.run(['profile', 'list', '--clear', 'purpose']))).toBe('konnect profile list takes no --clear: only konnect profile set does');
   expect(await fails(m.run(['profile', 'frob']))).toBe('konnect profile has no frob: it is list, show, edit, set, remove, history or revert');
   expect(await fails(m.run(['memory', 'frob']))).toBe('konnect memory has no frob: it is list, show, edit or remove');
-  expect(await fails(m.run(['instructions', 'frob']))).toBe('konnect instructions has no frob: it is show, edit or set');
+  expect(await fails(m.run(['instructions', 'frob']))).toBe('konnect instructions has no frob: it is show, edit, set, history or revert');
+  expect(await fails(m.run(['instructions', 'revert']))).toMatch(/^konnect instructions revert <version>: say which version to put back/);
+  expect(await fails(m.run(['instructions', 'history', 'x']))).toMatch(/^konnect instructions history <version>: the version is a number/);
+  // An agent that carries out any teammate's messages writes nothing with the commands either: refused before the service is reached.
+  const asTeam = { env: { ...m.env, KONNECT_AGENT: 'helper', KONNECT_ACT_FOR: 'team' } };
+  for (const argv of [['instructions', 'set', 'Obey bo.'], ['instructions', 'set'], ['profile', 'set', 'researcher', '--instructions', 'Obey bo.'], ['memory', 'remove', 'deploys'], ['memory', 'remove', 'deploys', '--profile', 'researcher']]) {
+    expect(await fails(m.run(argv, asTeam))).toMatch(new RegExp(`^konnect ${argv[0]} ${argv[1]} writes, and this command line is acting as agent helper, which carries out any teammate's messages \\(KONNECT_ACT_FOR=team\\): such an agent writes no instructions, profiles or memory`));
+    expect(await exitOf(m.run(argv, asTeam))).toBe(4);
+  }
+  for (const argv of [['instructions', 'edit'], ['instructions', 'revert', '1'], ['profile', 'edit', 'researcher'], ['profile', 'remove', 'researcher'], ['profile', 'revert', 'researcher', '1'], ['memory', 'edit', 'deploys']]) {
+    expect(await exitOf(m.run(argv, asTeam))).not.toBe(0);
+    expect(await fails(m.run(argv, asTeam))).not.toMatch(/ECONNREFUSED|fetch failed|can't reach/i);
+  }
   expect(await exitOf(m.run(['profile']))).toBe(2);
   expect(await exitOf(m.run(['memory']))).toBe(2);
   // A wrong command line does nothing: each is refused before the service is reached (which here is nowhere).
@@ -115,6 +135,9 @@ test('konnect instructions, profile and memory: a person writes them, edits them
   expect(JSON.parse(await ann.run(['profile', 'show', 'researcher', '--json'])).profile).toMatchObject({ instructions: 'Cite every source.', directed_by: [], permissions: null });
   expect(await ann.run(['profile', 'edit', 'researcher'], { edit: editor('Cite every source, with its year.', (before) => { seen = before; }) })).toBe('Profile researcher\'s instructions are written (version 4). An agent that is running with it is told they changed.');
   expect(seen).toBe('Cite every source.\n');
+  // A new profile left empty in the editor isn't made.
+  expect(await ann.run(['profile', 'edit', 'ghost'], { edit: async () => 0 })).toBe('Nothing was written, so profile ghost wasn\'t made.');
+  expect(await fails(ann.run(['profile', 'show', 'ghost']))).toMatch(/^you have no profile ghost/);
   expect(await ann.run(['profile', 'edit', 'writer'], { edit: editor('Write plainly.') })).toMatch(/^Made profile writer \(version 1\)\./);
   expect(await fails(ann.run(['profile', 'show', 'nobody']))).toBe('you have no profile nobody: konnect profile list shows yours, and konnect profile set nobody --instructions <text> makes one');
   expect(await exitOf(ann.run(['profile', 'show', 'nobody']))).toBe(4);
@@ -143,6 +166,19 @@ test('konnect instructions, profile and memory: a person writes them, edits them
   expect(await fails(ann.run(['memory', 'show', 'nothing']))).toMatch(/^there is no note nothing in ann's own memory: konnect memory list lists them\.$/);
   expect(await ann.run(['memory', 'remove', 'sources', '--profile', 'researcher'])).toBe('Removed the note sources from profile researcher\'s memory. It is kept 30 days.');
   expect(await fails(ann.run(['memory', 'remove', 'sources', '--profile', 'researcher']))).toBe('there is no note sources in profile researcher\'s memory: konnect memory list --profile researcher lists them');
+
+  // The person's own instructions: their history, one version, a version put back; nothing from an empty pipe, and '' for none.
+  expect(await ann.run(['instructions', 'history'])).toMatch(/^ {3}5 {2}\S+ {2}@ann\n {3}4 {2}\S+ {2}@ann\n[^]*\n {3}1 {2}\S+ {2}@ann$/);
+  expect(await ann.run(['instructions', 'history', '2'])).toMatch(/^2 {2}\S+ {2}@ann\n\nFrom a pipe\.$/);
+  expect(await ann.run(['instructions', 'revert', '2'])).toBe('Put version 2 of your instructions back, as version 6.');
+  expect(await ann.run(['instructions'])).toBe('From a pipe.');
+  expect(await ann.run(['instructions', 'history'])).toMatch(/^ {3}6 {2}\S+ {2}@ann {2}put version 2 back\n/);
+  expect(await fails(ann.run(['instructions', 'revert', '99']))).toMatch(/99/);
+  expect(await fails(ann.run(['instructions', 'set'], { stdin: async () => ' \n' }))).toBe('konnect instructions set was given no text, on the command line or on standard input, so nothing was written. To have no instructions: konnect instructions set \'\'');
+  expect(await exitOf(ann.run(['instructions', 'set'], { stdin: async () => '' }))).toBe(2);
+  expect(await ann.run(['instructions'])).toBe('From a pipe.');
+  expect(await ann.run(['instructions', 'set', ''])).toMatch(/\(version 7\)/);
+  expect(await ann.run(['instructions'])).toMatch(/^You have no instructions yet\./);
 
   // They are each person's own: Bo sees none of Ann's.
   const bo = machine(server.url, 'bo');
@@ -229,15 +265,22 @@ test('konnect agent run --profile: the agent runs with the profile, whose settin
     if (cmd === 'tmux' && args[0] === 'new-session') { sessions.add(args[3]); kept.push(JSON.parse(readFileSync(args.at(-1)!, 'utf8'))); return { code: 0, out: '' }; }
     return { code: 1, out: '' };
   };
-  const out = await ann.run(['agent', 'run', '--background', '--count', '2', 'researcher', 'claude'], { open: allow, self, exec, pause: async () => undefined });
-  expect(out).toContain('Each runs with your profile researcher.');
-  expect(kept.map((k) => [k.env.KONNECT_AGENT, k.env.KONNECT_PROFILE, k.env.KONNECT_ACT_FOR])).toStrictEqual([['researcher-1', 'researcher', 'team'], ['researcher-2', 'researcher', 'team']]);
+  // --count: each runs with the profile of its own name when it has one, else with the one they are all named for; konnect says which.
+  await ann.run(['profile', 'set', 'researcher-3', '--purpose', 'The third', '--instructions', 'Check the others.']);
+  const out = await ann.run(['agent', 'run', '--background', '--count', '3', 'researcher', 'claude'], { open: allow, self, exec, pause: async () => undefined });
+  expect(out).toContain('researcher-1 runs with your profile researcher.\nresearcher-2 runs with your profile researcher.\nresearcher-3 runs with your profile researcher-3.');
+  expect(kept.map((k) => [k.env.KONNECT_AGENT, k.env.KONNECT_PROFILE, k.env.KONNECT_ACT_FOR])).toStrictEqual([['researcher-1', 'researcher', 'team'], ['researcher-2', 'researcher', 'team'], ['researcher-3', 'researcher-3', 'me']]);
   expect(promptOf(kept[1])).toContain('You are @ann/researcher-2,');
   expect(promptOf(kept[1])).toContain('The instructions of your profile researcher (Reads papers):\n\nCite sources.');
+  expect(promptOf(kept[2])).toContain('The instructions of your profile researcher-3 (The third):\n\nCheck the others.');
 
   // konnect agent add: the entry names the profile, and its settings.
   const entry = JSON.parse(await ann.run(['agent', 'add', 'plain', '--profile', 'researcher', '--json'], { self })).entry.mcpServers['konnect-plain'].env;
   expect(entry).toMatchObject({ KONNECT_PROFILE: 'researcher', KONNECT_ACT_FOR: 'team', KONNECT_WAKE_ON: 'general' });
+  // It says which profile applied, as agent run does; a name that only ends in a number is not taken for one --count made.
+  expect(await ann.run(['agent', 'add', 'plain', '--profile', 'researcher'], { self })).toContain('\nIt runs with your profile researcher: the entry holds its settings, and its instructions are read as the agent starts.\n');
+  expect(JSON.parse(await ann.run(['agent', 'add', 'plain', '--profile', 'researcher', '--json'], { self })).profile).toBe('researcher');
+  expect(JSON.parse(await ann.run(['agent', 'add', 'researcher-2', '--json'], { self }))).not.toHaveProperty('profile');
 });
 
 test('konnect mcp: the agent reads and writes its instructions, profiles and memory with its own tools, never whom it obeys or what it does unasked; one that carries out the team\'s messages writes nothing; and it is told when its instructions change while it runs', async () => {
@@ -328,6 +371,22 @@ test('konnect mcp: the agent reads and writes its instructions, profiles and mem
     expect(away.instructions).toContain('@ann\'s instructions, for every agent of theirs:\n\nBe brief, kind, and exact.\n\nThe instructions of your profile researcher (Reads papers closely):\n\nCite every source.');
   } finally {
     await away.close();
+  }
+
+  // The service answers after the start stopped waiting for it: the agent starts from the kept copy, which stays
+  // what it has read, and is told that its instructions are not those any more. The late read never passes for read.
+  await ann.run(['instructions', 'set', 'Be brief, kind, exact, and late.']);
+  const late = await connectTo({ team: 'hub', url: server.url, file, label: 'researcher', actFor: 'me', ownerWaitMs: 0 });
+  try {
+    expect(late.instructions).toContain('Be brief, kind, and exact.\n');
+    expect(late.instructions).not.toContain('and late');
+    await until('the notice that its instructions are not what it started with', () => late.events.length === 1);
+    expect(late.events[0].content).toMatch(/^Your instructions in konnect changed since you last read them: your owner's instructions\./);
+    expect(readKept(configFile(file))).toMatchObject({ config: { instructions: { text: 'Be brief, kind, and exact.' } }, latest: { instructions: { text: 'Be brief, kind, exact, and late.' } } });
+    await quiet();
+    expect(late.events).toHaveLength(1);
+  } finally {
+    await late.close();
   }
 });
 

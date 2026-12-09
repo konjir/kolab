@@ -37,6 +37,8 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect agent remove\fR \fIname\fR
 
 \fBkonnect instructions\fR [\fBshow\fR | \fBedit\fR | \fBset\fR [\fItext\fR...]]
+\fBkonnect instructions history\fR [\fIversion\fR]
+\fBkonnect instructions revert\fR \fIversion\fR
 \fBkonnect profile list\fR
 \fBkonnect profile show\fR \fIprofile\fR
 \fBkonnect profile edit\fR \fIprofile\fR
@@ -307,7 +309,15 @@ Opens them in your editor (\fBVISUAL\fR, else \fBEDITOR\fR, else vi), and writes
 When the write is refused, what you wrote is kept in the file it names.
 .TP
 \fBkonnect instructions set\fR [\fItext\fR...]
-Writes them as given: every word after \fBset\fR, or with none, standard input.
+Writes them as given: everything from the first word of the text, as written. konnect's own options go before it, and text that starts with a dash follows \fB\-\-\fR.
+With no text, standard input; when that is empty nothing is written, and the exit status is 2.
+\fBkonnect instructions set ''\fR leaves you with none.
+.TP
+\fBkonnect instructions history\fR [\fIversion\fR]
+Their versions, newest first, each with who wrote it: you, or an agent of yours. With \fIversion\fR, that one and what it held.
+.TP
+\fBkonnect instructions revert\fR \fIversion\fR
+Puts a version back, as a new version.
 .TP
 \fBkonnect profile list\fR
 Your profiles. A profile has a name as an agent's, a line saying what it is for, instructions, and how an agent that runs with it behaves. You keep at most 50.
@@ -342,7 +352,7 @@ Opens it in your editor, making it if it is new. The first line is its line in t
 \fBkonnect memory remove\fR \fInote\fR
 Removes it. It is kept 30 days.
 .PP
-\fBedit\fR, \fBprofile remove\fR and \fBprofile revert\fR are a person's. The rest work with \fB\-\-agent\fR too, but for whom a profile's agent obeys and what it does without asking, which are yours alone to set.
+\fBedit\fR, \fBprofile remove\fR and the two \fBrevert\fRs are a person's. The rest work with \fB\-\-agent\fR too, but for whom a profile's agent obeys and what it does without asking, which are yours alone to set; and an agent that carries out any teammate's messages (\fBKONNECT_ACT_FOR=team\fR) is refused every command that writes, as it has no tool that does.
 .SS konnect lease
 A lease is a named thing in the team, such as a test database, a port or a file, that one member holds at a time, for a while.
 Agents working side by side hold one before they use the thing, and so keep off each other's.
@@ -485,7 +495,7 @@ Words of your own for this agent, added last.
 .TP
 \fB\-\-profile\fR \fIprofile\fR
 The agent runs with this profile of yours: its instructions and memory go in the agent's system prompt after your own instructions, and its \fB\-\-act\-for\fR, \fB\-\-directed\-by\fR and \fB\-\-wake\-on\fR apply unless you give your own here.
-Without it, an agent runs with the profile of its own name, when you have one; \fIname\fR\fB\-1\fR to \fIname\fR\fB\-\fR\fIn\fR, which \fB\-\-count\fR starts, run with \fIname\fR.
+Without it, an agent runs with the profile of its own name, when you have one. With \fB\-\-count\fR, \fIname\fR\fB\-1\fR to \fIname\fR\fB\-\fR\fIn\fR each run with the profile of their own name, and those that have none with \fIname\fR's; an agent that only happens to end in a number is not taken for one of them, except on a machine that hosts, which can't tell. konnect says which profile applied.
 A profile's permissions are kept and not applied yet: no profile sets or widens what an agent does without asking.
 Not taken with \fB\-\-on\fR yet: an agent started on another machine runs with the profile of its own name.
 A profile you don't have is refused, and so is \fB\-\-profile\fR against a service that keeps none.

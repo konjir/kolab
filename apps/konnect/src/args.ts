@@ -5,7 +5,7 @@
  *   konnect send <to> <message…>             everything after <to> is the message, as written
  *   konnect agent run <name> <harness> …     everything after <name> is the harness and its arguments
  *   konnect lease run <name> <command> …     everything after <name> is the command to run while holding it
- *   konnect instructions set <text…>         everything after set is the instructions, as written
+ *   konnect instructions set <text…>         everything from the first word of the text is the instructions, as written
  * `--` ends konnect's options wherever it stands.
  */
 import { UsageError } from './errors.js';
@@ -72,8 +72,9 @@ export function parseArgs(argv: string[]): Args {
     const w = argv[i];
     if (w === '--') { a.words.push(...argv.slice(i + 1)); break; }
     // The message, or the harness's own command line: taken as written from its first word.
-    // A person's instructions are their own words, dashes and all.
-    if (a.words[0] === 'instructions' && a.words[1] === 'set') { a.words.push(...argv.slice(i)); break; }
+    // A person's instructions are their own words, taken as written from their first word. Before it konnect's
+    // options are still its own (--json, --team, --help); instructions that start with a dash follow `--`.
+    if (a.words[0] === 'instructions' && a.words[1] === 'set' && a.words.length >= 3) { a.words.push(...argv.slice(i)); break; }
     const theirs = (a.words[0] === 'send' && a.words.length >= 2) || ((a.words[0] === 'agent' || a.words[0] === 'lease') && a.words[1] === 'run' && a.words.length >= 3);
     if (theirs) {
       // An option of konnect's right after <to> or <name> is a slip, not a message or a harness: it would
