@@ -27,6 +27,7 @@ import { keepSignIn, revokeIssued, setup } from '@konjir/login';
 import type { Level } from './args.js';
 import { printable } from './names.js';
 import { agentFileReady, configDir } from './teams.js';
+import { keepCopy } from './update.js';
 
 /** The tools konnect starts an agent in. */
 export type Tool = 'claude' | 'codex' | 'opencode';
@@ -132,17 +133,7 @@ export function konnectCommand(r: Running = running(), env: Record<string, strin
 
 /** Keeps the copy konnectCommand's `keep` names: in konnect's own `bin/` folder, 0700; one with the same bytes already there is left. */
 export function keepKonnect(keep: { from: string; to: string }) {
-  const dir = dirname(keep.to);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const st = lstatSync(dir);
-  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${dir} isn't a folder of konnect's: remove it`);
-  if (process.getuid && st.uid !== process.getuid()) throw new Error(`${dir} belongs to someone else: remove it`);
-  if ((st.mode & 0o777) !== 0o700) chmodSync(dir, 0o700);
-  const bytes = readFileSync(keep.from);
-  try { if (!lstatSync(keep.to).isSymbolicLink() && readFileSync(keep.to).equals(bytes)) return; } catch { /* not there yet */ }
-  const tmp = join(dir, `.${basename(keep.to)}.${randomBytes(6).toString('hex')}.tmp`);
-  writeFileSync(tmp, bytes, { mode: 0o755, flag: 'wx' });
-  try { renameSync(tmp, keep.to); } catch (e) { try { unlinkSync(tmp); } catch { /* gone */ } throw e; }
+  keepCopy(keep.to, readFileSync(keep.from));
 }
 
 /**

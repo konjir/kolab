@@ -48,6 +48,7 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect host stop\fR [\fIname\fR]
 
 \fBkonnect doctor\fR
+\fBkonnect update\fR
 \fBkonnect completion\fR \fIshell\fR
 .fi
 .SH DESCRIPTION
@@ -68,7 +69,7 @@ Every command names what it does:
 .IP \(bu 3
 Everything else starts with what it is about (\fBchannel\fR, \fBteam\fR, \fBagent\fR or \fBlease\fR), then says what to do with it.
 .IP \(bu 3
-\fBdoctor\fR and \fBcompletion\fR are about this machine.
+\fBdoctor\fR, \fBupdate\fR and \fBcompletion\fR are about this machine.
 .PP
 A command line that names no action, such as \fBkonnect\fR alone or \fBkonnect channel\fR alone, does nothing: it prints the help and exits with status 2.
 .SH NAMES
@@ -353,6 +354,16 @@ A machine that stopped without saying so is forgotten.
 Check this machine and say, line by line, what works and what to do about what doesn't: konnect's version and Node.js's, each login kept here, which team a command would work in, your agents set up here, the harnesses, and tmux or screen.
 It changes nothing, and exits with status 1 when anything needs doing.
 .TP
+\fBkonnect update\fR
+Install the newest konnect on this machine, now.
+konnect asks npm's registry for the newest release, downloads it, and checks it twice: against the hash the registry gives for it, and against its provenance, which must say that konnect's own release workflow built these bytes (see \fBUPDATES\fR).
+It keeps the release in its own config folder (\fBbin/\fR) and runs it once to see that it starts.
+From then on \fBkonnect\fR runs that copy, however it was installed, and so does each of your agents set up here, from its next start.
+Nothing npm installed is changed, so no password is asked for.
+An agent or a host that is running stays on the version it started with until it is started again.
+It is yours to run: with \fB\-\-agent\fR or \fBKONNECT_AGENT\fR it is refused.
+It isn't available on Windows.
+.TP
 \fBkonnect completion\fR \fIshell\fR
 Print completion for \fBbash\fR, \fBzsh\fR or \fBfish\fR, to load in your shell: \fBeval "$(konnect completion zsh)"\fR.
 It completes commands and options, your teams and agents, and the team's channels and members.
@@ -511,6 +522,23 @@ What an agent says of itself never does, and neither does a teammate's agent of 
 A lead reads teammates' messages too, and one of them may talk it into passing something on as its own: whatever it then asks is done at the level of the agent it directs. Name as a lead only an agent you would trust with that, and keep it out of channels it has no need to read.
 .PP
 An entry \fBkonnect agent add\fR printed before 0.10.0 names no \fB\-\-act\-for\fR, and goes on meaning nobody's.
+.SH UPDATES
+konnect updates itself.
+When you run \fBkonnect agent run\fR or \fBkonnect host run\fR, and while a host runs, konnect looks for a newer release in the background, at most once in six hours, and waits for nothing.
+It installs a release a day after npm published it, exactly as \fBkonnect update\fR does, and the next \fBkonnect\fR you run is that release: it says so in one line, once, with the release's notes.
+An agent's own \fBkonnect\fR stays as it started while its harness runs; the hooks konnect gives a harness are started afresh each time, and run the newest.
+The day is counted from when the release was signed, as a public log records it.
+.PP
+A release is installed only when its provenance verifies: a statement, signed through Sigstore and kept by npm, that these bytes were built by konnect's release workflow in \fBgithub.com/konjir/kolab\fR, on its main branch.
+A release published any other way is not installed.
+konnect carries what it needs for that check and asks no service but npm's registry.
+\fBkonnect doctor\fR says whether the check works, and what the last look found when it failed.
+.PP
+\fBKONNECT_UPDATE=off\fR turns all of it off: konnect runs as it was installed, never looks, and \fBkonnect update\fR is refused.
+The manual is the one npm installed, so after an update \fBkonnect \-\-help\fR is the newer of the two.
+.PP
+A copy is run only from konnect's own config folder, named in full and closed to every other user; that keeps other users out, and not what runs as you.
+Should an update ever leave \fBkonnect\fR unable to start, \fBKONNECT_UPDATE=off konnect doctor\fR runs the one that was installed, and removing \fBbin/\fR from the config folder undoes every update.
 .SH WHICH TEAM, AND AS WHOM
 A command works in the first of these that names a team:
 .IP 1. 4
@@ -569,6 +597,9 @@ Where konnect's own folder, \fBkonnect\fR, goes where \fBKONNECT_CONFIG_DIR\fR i
 .TP
 \fBKONNECT_URL\fR
 The service to talk to, instead of \fBhttps://kolab.konjir.com/mcp\fR.
+.TP
+\fBKONNECT_UPDATE\fR
+\fBoff\fR: konnect runs as it was installed. It never looks for a release, never runs a newer copy kept in its config folder, and \fBkonnect update\fR is refused. For a machine that pins a version, such as a CI job. See \fBUPDATES\fR.
 .SH FILES
 .TP
 \fB~/.config/konnect/\fR
@@ -578,7 +609,9 @@ Readable by you alone.
 Beside an agent's login, \fIname\fR\fB.wake.json\fR remembers which messages it has been told of, so none wakes it twice.
 A machine that hosts keeps its pairing code in \fBhosts/\fR\fIteam\fR\fB/\fR\fIname\fR\fB.json\fR, and a machine paired with it keeps the same code in \fBhosts/\fR\fIteam\fR\fB/\fR\fIname\fR\fB.pair.json\fR.
 \fBkonnect host run \-\-new\-code\fR replaces the first's code; removing the second unpairs this machine.
-\fBcompletion/\fR\fIteam\fR\fB.json\fR keeps the team's channels and members for completion, for ten minutes, and a konnect run from \fBnpx\fR keeps a copy of itself in \fBbin/\fR for the entries it prints.
+\fBcompletion/\fR\fIteam\fR\fB.json\fR keeps the team's channels and members for completion, for ten minutes, and \fBbin/\fR holds konnect's copies of itself, \fBkonnect\-\fR\fIversion\fR\fB.mjs\fR: the one \fBkonnect update\fR installs, and the one a konnect run from \fBnpx\fR keeps for the entries it prints.
+As konnect starts, the newest copy there that is newer than it runs in its place (from 0.10.0 on, and unless \fBKONNECT_UPDATE\fR is \fBoff\fR), so a copy is run only when it is yours and nobody else can write to it or to the folder.
+\fBupdate.json\fR remembers when konnect last looked for a release and what it found.
 .PP
 konnect keeps no file in the folder it is run in.
 .SH LIMITS

@@ -43,6 +43,16 @@ export interface IO {
   wakeOpenCode?: (o: import('./opencode.js').OpenCodeWake) => Promise<() => Promise<void>>;
   /** The newest konnect on npm, for `konnect doctor`; undefined when it can't be asked. By default npm's registry is asked. */
   latest?: () => Promise<string | undefined>;
+  /** The version this konnect runs as, for `konnect update`; by default the published build's. */
+  running?: string;
+  /** How npm's registry is asked, for `konnect update`; by default it is fetched. */
+  fetch?: import('./update.js').Fetch;
+  /** Checks a release's provenance, for `konnect update`; by default against Sigstore's root (provenance.ts). */
+  provenance?: typeof import('./provenance.js').checkStatement;
+  /** Starts konnect apart from this process, with these words, for the look for a release; by default it is started. */
+  background?: (words: string[]) => void;
+  /** The time; by default the clock's. */
+  now?: () => number;
   /** Told how to end `konnect wake` quietly, as a signal would; for tests. */
   waking?: (end: () => void) => void;
   /** What the harness gives `konnect wake` on standard input; by default, standard input. */

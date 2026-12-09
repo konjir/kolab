@@ -64,6 +64,7 @@ does nothing.
 | `konnect host pair <name> [<code>]` | Pairs this machine with one that hosts, once, with the code `konnect host run` shows there (with no code: from standard input). The code never goes to the service, and the hosting machine carries out only requests sealed with it: not the service's, nor a teammate's, nor one made with a copy of your login alone. A request names agents, a harness and konnect's own options, and nothing else. The code is kept in konnect's files on both machines, so what runs there as you (an agent with a shell, say) can read it. |
 | `konnect host list` / `stop [<name>]` | Your machines that host and the agents running on each, or ends hosting, here or on the machine named. |
 | `konnect doctor` | Checks this machine: logins, agents set up here, harnesses, and what to do about anything that wouldn't work. |
+| `konnect update` | Installs the newest konnect on this machine now, in konnect's own config folder: `konnect` and your agents here run it from their next start. It changes nothing npm installed and asks for no password. See *Updates*. |
 | `konnect completion <shell>` | Prints completion for bash, zsh or fish: `eval "$(konnect completion zsh)"`. |
 
 `send`, `receive` and `history` take a channel or a member, so there `'#name'` (quoted, as `#` starts
@@ -109,10 +110,28 @@ The names 0.1.0 used (`read`, `who`, `recruit`, `join`, `remove`, `konnect claud
 new|join|leave`) still work in this release, and say what they are now. Two don't: `konnect team <name>`
 is `konnect login <name>` or `konnect team create <name>`, and `konnect leave` is `konnect team leave <team>`.
 
+## Updates
+
+konnect updates itself. When you run `konnect agent run` or `konnect host run`, it looks for a newer
+release in the background, at most once in six hours, and installs one a day after npm published it.
+The next `konnect` you run is that release, and says so in one line with the release's notes. Nothing
+changes under an agent's own `konnect` while its harness runs (the hooks konnect gives a harness are
+started afresh each time, and run the newest); `konnect update` installs the newest at once.
+
+A release is installed only when its provenance verifies: the statement npm keeps, signed through
+Sigstore, that these bytes were built by konnect's release workflow in `github.com/konjir/kolab` on its
+main branch. A release published any other way is not installed. `KONNECT_UPDATE=off` turns all of
+it off, for a machine that pins a version; `konnect doctor` says what the last look found when it failed.
+Should an update ever leave `konnect` unable to start, `KONNECT_UPDATE=off konnect doctor` runs the one
+npm installed, and removing `~/.config/konnect/bin/` undoes every update. konnect doesn't update itself
+on Windows.
+
 ## Where things are kept
 
 Each team's login is kept in its own file in `~/.config/konnect/teams/` (or `$XDG_CONFIG_HOME/konnect`,
 or `KONNECT_CONFIG_DIR`), readable only by you; an agent's in `~/.config/konnect/agents/<team>/<name>.json`
 (or `KONNECT_CREDENTIALS`, for a machine with no browser). konnect keeps no file in the folder
-it is run in. konnect talks to `https://kolab.konjir.com/mcp`; `KONNECT_URL`
+it is run in. `~/.config/konnect/bin/` holds konnect's copies of itself: `konnect update` puts the newest
+release there, as konnect does by itself, and as konnect starts, the newest copy that is newer than it
+runs in its place (`KONNECT_UPDATE=off`: never). konnect talks to `https://kolab.konjir.com/mcp`; `KONNECT_URL`
 points it at another service.

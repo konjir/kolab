@@ -19,6 +19,7 @@ import { listenList } from './agents.js';
 import { agent, startKept } from './cmd-agent.js';
 import { complete, completion } from './cmd-completion.js';
 import { doctor } from './cmd-doctor.js';
+import { lookForUpdate, lookInBackground, sayUpdated, update } from './cmd-update.js';
 import { host } from './cmd-host.js';
 import { lease } from './cmd-lease.js';
 import { history, receive, sendMessage, status } from './cmd-messages.js';
@@ -157,6 +158,8 @@ export async function main(argv: string[], io: IO = {}) {
   if (parsed.words[0] === '_harness') return harness(ctx, parsed.words.slice(1));
   // Plumbing: what a background session runs, from the file konnect wrote for it.
   if (parsed.words[0] === '_start') return startKept(ctx, parsed.words.slice(1));
+  // Plumbing: the look for a newer konnect, which konnect starts in the background.
+  if (parsed.words[0] === '_update') return lookForUpdate(ctx);
   // Plumbing: what the shell's completion asks. Its words are someone's half-typed command line, never run.
   if (parsed.words[0] === '_complete') {
     await complete(ctx, parsed.words.slice(1));
@@ -169,6 +172,9 @@ export async function main(argv: string[], io: IO = {}) {
   const words = fromOld(parsed, (old, now) => { if (!said.has(old)) { said.add(old); err(`(${old} is now ${now})`); } }, () => ctx.team());
   const [cmd, ...rest] = words;
   checkOptions(parsed, words);
+  // A person's own command: told once when konnect updated itself, and starting an agent or a host looks for a release.
+  sayUpdated(ctx);
+  if ((cmd === 'agent' || cmd === 'host') && rest[0] === 'run') lookInBackground(ctx);
 
   switch (cmd) {
     case 'status': return status(ctx, rest);
@@ -184,6 +190,7 @@ export async function main(argv: string[], io: IO = {}) {
     case 'lease': return lease(ctx, rest[0], rest.slice(1));
     case 'host': return host(ctx, rest[0], rest.slice(1));
     case 'doctor': return doctor(ctx, rest);
+    case 'update': return update(ctx, rest);
     case 'completion': return completion(ctx, rest);
     default: throw new UsageError(`konnect has no command ${printable(cmd)}: run konnect --help`);
   }

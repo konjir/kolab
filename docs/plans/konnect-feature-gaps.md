@@ -69,6 +69,8 @@ Pulling them apart is a plan of its own, [`konnect-kolab-separation.md`](konnect
 | Memory | Yes: named notes at the person's scope and the profile's, with an index in the prompt. | Lee, 2026-12-06: in scope |
 | The harness, model, folder and extra MCP servers in a profile | Not now. A profile says how an agent behaves; the harness is chosen as it starts and the folder is the host's. | Lee, 2026-12-06: left out |
 | Which harness comes first | Claude Code for every part. Codex and OpenCode get trust, instructions, memory and schedules; permission levels where each has the flags; answering a question only if the spike finds a way in. | Lee, 2026-12-06: Claude Code first |
+| How konnect is updated | `konnect update` puts the newest release in konnect's own config folder, and every konnect on the machine runs the newest copy kept there. Nothing npm installed is written to, so no password. See *Keeping konnect up to date*. | Lee, 2026-12-08 |
+| Whether konnect updates by itself | Yes: `konnect agent run` and `konnect host run` look for a release in the background and the next start runs it, every release alike, with one line that says so. A day's wait after a release is published, a check of where it was built, and `KONNECT_UPDATE=off`. | Lee, 2026-12-08: every release, as Claude Code does |
 
 ## Trust
 
@@ -179,6 +181,29 @@ Today's rule that a tool's input never leaves the machine holds for the service:
 - **For the agent:** `konnect_schedule_list`, `konnect_schedule_set`, `konnect_schedule_remove`, so "remind me Friday" in a message works.
 - **What bounds it.** Every firing is a turn the person pays their model for; the app shows each schedule's next time and last run. What an agent sends from a scheduled turn counts against the loop cap and the message budget as any message does, so a heartbeat that posts to a channel goes quiet at the cap until a person writes.
 
+## Keeping konnect up to date
+
+Decided 2026-12-08, after 0.10.0 changed what an agent does by default and nobody on 0.9.0 would have got it without `npm install -g`.
+
+**Where a release goes.** konnect keeps copies of itself in its config folder, `bin/konnect-<version>.mjs`; a konnect run from `npx` already kept one there for its agents' entries. As a konnect from 0.10.0 on starts, it looks there, and when a copy is newer than itself that copy runs in its place, with the same words: the same process where Node can replace it (22.15 on), a child of it elsewhere. So the `konnect` npm installed and an entry that names an older copy both run the newest kept, and an update writes nothing npm owns and needs no password. A copy from a konnect too old to hand over is replaced with the newest, so entries that name it stop going stale. Old copies aren't removed yet: an entry may name any of them.
+
+**What makes a copy safe to run.** Where it is: the folder is the person's own, named in full (never from the folder konnect is run in), and closed to every other user (0700), as the logins beside it are; konnect checks that each time and runs nothing that is a link, someone else's, or writable by anyone else. That keeps other users out and nothing more: what runs as the person, an agent with a shell among it, can write there, as it can to the person's shell profile or to what npm installed. A copy konnect installed has a note beside it of its size and the Node it needs, and one that no longer matches is passed over, so a file cut short or a changed Node leaves the installed konnect running; `KONNECT_UPDATE=off` is the way out if a copy stops konnect all the same. The published bundle still imports nothing it works out as it runs (`tools/npm-bundle.mjs`): a newer copy is run as a program, never loaded as a module.
+
+**`konnect update`** asks npm's registry for the newest release, downloads its tarball from the registry alone, checks the bytes against the registry's sha512, checks the tarball is that release of konnect and that this Node runs it, checks where it was built (below), keeps its `konnect.mjs`, and runs it once (`--version`) before anything relies on it. It runs once under a name no konnect hands over to, and has its own name only after that. It is the person's to run: refused with `--agent` or `KONNECT_AGENT`, which is a courtesy and not a wall. Not on Windows, where a file's mode doesn't say who can write to it.
+
+**Updating by itself** installs a release the same way, and adds when:
+
+- **When.** `konnect agent run` and `konnect host run`, run by a person, start a look in the background (`konnect _update`), at most once in six hours on a machine, and wait for nothing. A host that runs for days looks as it goes. `konnect mcp`, which a harness starts, never looks, and neither does a shell acting as an agent.
+- **A day's wait.** A release is taken a day after it was signed, as the transparency log records it and the registry can't change, so one that is pulled reaches few machines.
+- **Where it was built**, for `konnect update` too. The release's provenance on npm must verify, and must say it was built by this repository's `release-konnect.yml` on `main`, for these bytes (`@sigstore/verify`, bundled). A release published any other way, by a stolen login included, is not installed. The check uses Sigstore's trusted root as konnect carries it, and asks no service but npm's registry; when Sigstore changes it, a konnect that carries the old one stops updating, says so in `konnect doctor`, and is updated with npm once. `konnect doctor` also runs the check on a real statement konnect carries, so a build that can't verify says so.
+- **When it takes effect.** At the next start. An agent's `konnect mcp` and a host stay as they are until started again, but the hooks konnect gives a harness (`konnect wake`, `_harness`) start afresh each time and run the newest, beside an older `konnect mcp`: so konnect's plumbing and its files stay compatible from one release to the next, which is a rule for releases (`docs/konnect.md`). The agents a host starts afterwards run the new one.
+- **What the person sees.** One line, once, the next time they run konnect: the version, what it was, and the release's notes.
+- **Off.** `KONNECT_UPDATE=off`: no hand-over, no check, and `konnect update` refuses. For CI and for anyone who pins a version.
+
+**What a release must say.** Every release is applied alike, so a release that changes what a newly started agent does (a default, as 0.10.0's `--act-for me`) says so first in its notes, which the one line points at. An agent already set up keeps its settings across an update: since 0.10.0 its entry names whom it acts for and who directs it.
+
+**Left for later:** a host that starts itself again between jobs, and says in `konnect host list` that it is behind; removing copies no entry names; the manual, which stays the one npm installed; and a `konnect` installed by npm from before 0.10.0, which must be updated with npm once.
+
 ## Phases
 
 ### 1. The spike
@@ -273,6 +298,12 @@ The schedule in the profile, the timer in konnect, the three wakes, the agent's 
 
 If the spike allows: `agent_question` (migration 0063), `konnect _ask`, `konnect agent answer`, the push, and the app's **Allow**, **Deny** and **Always**. Security-sensitive: independent review.
 
+### 10. konnect updates itself
+
+*Keeping konnect up to date.* First `konnect update` and the hand-over to a newer copy; then the check in the background, with the day's wait and the provenance check. Security-sensitive: independent review. No server change and no deploy.
+
+Built 2026-12-08, as part of 0.10.0, which wasn't published yet: `konnect update`, the hand-over, the look in the background, the day's wait, the provenance check and the one line. Run for real with the bundle: the hand-over both ways (replacing the process, and as a child with a signal passed on), the look against npm's registry, and 0.9.0's own provenance verified against the root konnect carries. An independent review (2026-12-08) found the builder's identity matched loosely, so that a branch named `main-x` would have passed, and no guard against a copy that stops starting; both are fixed, with the rest of what it found. Left as they are: a release that says its version and fails at everything else, which the day's wait is for; a registry that offers an older genuine release as the newest (never one older than the konnect running); and `fetch` not using a proxy on Node 22. Not run for real: an install by itself from npm, which needs a release newer than the konnect that looks, so the first one after 0.10.0 is the test; and the bundle as Bun builds it, which CI's build and the release's `e2e.mjs` check.
+
 Each phase ends with its words: the root README, `README.npm.md`, `man konnect`, the help, and konnect's page on the site.
 
 ## Order and risk
@@ -287,6 +318,8 @@ Phases 2, 3 and 6 change the most for the least work, so they come first: after 
 4. **One app build:** phases 5 and 7 together, with the strings that wait in [`konnect-kolab-separation.md`](konnect-kolab-separation.md).
 5. **Phase 8**, once profiles and the host's work exist. To confirm as the store is designed: that it needs nothing more of the server.
 6. **Phase 9 last, with the second deploy** (migration 0063) and its own review. Nothing else waits on it.
+
+Phase 10 (Lee, 2026-12-08) is built ahead of step 2: it is the command line alone, and every later konnect release reaches people through it.
 
 Two things would ease this, neither decided: a merge that touches only `apps/konnect` starts a deploy run, so step 3 would leave a run unapproved for each merge unless the release stops carrying konnect (unchecked: whether the server's release needs it); and Codex and OpenCode are neither installed nor signed in on the machine the work is done on, so their levels ship unverified until they are.
 

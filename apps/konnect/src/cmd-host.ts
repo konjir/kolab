@@ -27,6 +27,7 @@ import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { keepSignIn, logout } from '@konjir/login';
 import { konnectCommand } from './agents.js';
+import { lookInBackground } from './cmd-update.js';
 import { NotYet, Refused, SignInError, TeamClient, type Host, type HostRequest } from './client.js';
 import { earlierSessionName, endSession, inSession, multiplexer, running, sessionOf, sessionName, sessions, startInBackground } from './cmd-agent.js';
 import type { Ctx } from './context.js';
@@ -423,6 +424,8 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
       waiting = [];
       if (ended) break;
       await Promise.race([ctx.pause(unreached ? Math.min(TICK_MS * 2 ** unreached, RETRY_MS) : TICK_MS), stopped]);
+      // A host runs for days: it looks for a newer konnect as it goes, and the agents it starts next run it.
+      lookInBackground(ctx);
       if (!stillMine()) { goodbye = false; say(`another konnect host run hosts as ${name} on this machine now: this one ends`); break; }
       if (ended) break;
       try {

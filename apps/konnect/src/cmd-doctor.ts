@@ -15,6 +15,8 @@ import { chooseTeam, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable } from './names.js';
 import { agentFile, teamFile, teamsAt } from './teams.js';
+import { canCheck } from './provenance.js';
+import { older, readState, updatesOff, version } from './update.js';
 
 // The published build (scripts/bundle.mjs) defines this as the package's version.
 declare const KONNECT_VERSION: string | undefined;
@@ -23,9 +25,6 @@ declare const KONNECT_VERSION: string | undefined;
 const CLAUDE_MIN = [2, 1, 318];
 
 type Line = { ok: boolean | 'note'; what: string; fix?: string };
-
-const version = (text: string) => /(\d+)\.(\d+)\.(\d+)/.exec(text)?.slice(1).map(Number);
-const older = (a: number[], b: number[]) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
 
 /** The newest konnect on npm, or undefined when npm can't be asked in a moment. */
 async function newest(): Promise<string | undefined> {
@@ -41,11 +40,21 @@ export async function doctor(ctx: Ctx, rest: string[]) {
   const say = (ok: Line['ok'], what: string, fix?: string) => lines.push({ ok, what, ...(fix ? { fix } : {}) });
 
   // konnect itself.
-  const mine = typeof KONNECT_VERSION === 'string' ? KONNECT_VERSION : undefined;
+  const mine = ctx.io.running ?? (typeof KONNECT_VERSION === 'string' ? KONNECT_VERSION : undefined);
   const latest = await (ctx.io.latest ?? newest)();
   if (!mine) say('note', 'konnect is running from source');
-  else if (latest && older(version(mine) ?? [0, 0, 0], version(latest) ?? [0, 0, 0])) say(false, `konnect ${mine} is installed, and ${latest} is the newest`, 'npm install -g @konjir/konnect');
+  else if (latest && older(version(mine) ?? [0, 0, 0], version(latest) ?? [0, 0, 0])) say(false, `konnect ${mine} is installed, and ${latest} is the newest`, updatesOff(ctx.env) ? 'npm install -g @konjir/konnect' : 'konnect update');
   else say(true, `konnect ${mine}${latest ? ' is the newest' : ' (npm couldn\'t be asked for the newest)'}`);
+  if (mine && updatesOff(ctx.env)) say('note', 'KONNECT_UPDATE is off: konnect runs as it was installed, and konnect update is refused');
+  else if (mine) {
+    // Updating needs the check of where a release was built to work in this build.
+    const cant = canCheck();
+    if (cant === undefined) say(true, 'konnect can check where a release was built, so it updates itself');
+    else say(false, `konnect can't check where a release was built (${printable(cant)})`, 'npm install -g @konjir/konnect');
+    // What konnect found the last time it looked for a release by itself, when that didn't work.
+    const last = readState(ctx.env);
+    if (last.failed && last.found) say('note', `updating by itself: ${printable(last.found)}`);
+  }
   const node = version(process.version) ?? [0, 0, 0];
   say(node[0] >= 22, `Node.js ${process.version.replace(/^v/, '')}`, node[0] >= 22 ? undefined : 'konnect needs Node.js 22 or later');
 
