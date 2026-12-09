@@ -13,7 +13,7 @@ export function useInvertedWheel(list: RefObject<{ getScrollableNode(): unknown 
     const node = list.current?.getScrollableNode() as HTMLElement | null | undefined;
     if (!node?.addEventListener) return;
     const onWheel = (e: WheelEvent) => {
-      // Not a pinch (ctrl), and not a sideways movement, which is a code block's own to scroll.
+      // Not a pinch (ctrl), and not a sideways movement, which isn't this list's.
       if (e.ctrlKey || e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       const unit = e.deltaMode === 1 ? LINE : e.deltaMode === 2 ? node.clientHeight : 1;
       node.scrollTop -= e.deltaY * unit;
