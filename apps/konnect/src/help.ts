@@ -114,6 +114,8 @@ ${LEASE}
 ${HOST}
 
   konnect doctor                    check this machine: logins, harnesses, what would work and what wouldn't
+  konnect update                    install the newest konnect on this machine now; konnect also updates
+                                    itself a day after a release (KONNECT_UPDATE=off: never)
   konnect completion <shell>        print completion for bash, zsh or fish, to load in your shell
 
 ${OPTIONS}

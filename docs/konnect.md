@@ -167,3 +167,14 @@ npm run release:trust -- konnect       # pass --dry-run too to see what it would
 ```
 
 That makes `@konjir/konnect` trust `release-konnect.yml` in the `npm-release` environment and sets it to disallow tokens, as for kolab. New trust expires unless a publish uses it within about 48 hours, so release soon after.
+
+### A release reaches people by itself
+
+From 0.10.0 on konnect updates itself (`apps/konnect/src/update.ts`, and *Keeping konnect up to date* in [`docs/plans/konnect-feature-gaps.md`](plans/konnect-feature-gaps.md)): a day after a release is published, every machine where a person starts an agent or a host installs it in konnect's own config folder, and the next `konnect` there runs it. So a release is no longer only for those who ask for it, and three things follow.
+
+- **Every release is installed alike.** One that changes what a newly started agent does, such as a default, says so first in its notes: the one line a person is told points at them. The notes are the pull requests' titles, so the title of that pull request says it.
+- **A release must be this workflow's.** konnect installs a release only when its provenance on npm verifies and names `release-konnect.yml` on `main` (`apps/konnect/src/provenance.ts`). Renaming the workflow, releasing from another branch, or moving the repository stops every installed konnect from updating by itself until a release built the old way tells them the new name. A version published by hand, without provenance, is not installed by any of them.
+- **The plumbing stays compatible.** A session's hooks (`konnect wake`, `konnect _harness`) run the newest konnect beside a `konnect mcp` that started on an older one, so a release doesn't change what they pass each other, or the files they share, in a way the release before can't read.
+- **A bad release is pulled within the day.** `npm deprecate` doesn't stop it: publish the fix as a newer version, or `npm unpublish @konjir/konnect@<version>` within npm's window. A machine that already has it runs it until a newer one is installed.
+
+The check uses Sigstore's trusted root as konnect carries it, `apps/konnect/src/trusted-root.ts`, so it asks no service but npm's registry. `node apps/konnect/scripts/trusted-root.mjs` fetches it again, through Sigstore's TUF repository; run it when Sigstore changes its root, and review the change as what konnect trusts to say who built a release. A konnect with a root too old to verify a new release says so in `konnect doctor` and stays as it is; `npm install -g @konjir/konnect` still works for it.

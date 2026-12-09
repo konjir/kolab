@@ -18,7 +18,7 @@ import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
 import { agentFile, configDir, teamsAt } from './teams.js';
 
-const TOP = ['status', 'send', 'receive', 'history', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'doctor', 'completion'];
+const TOP = ['status', 'send', 'receive', 'history', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
   channel: ['list', 'create', 'follow', 'unfollow'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],

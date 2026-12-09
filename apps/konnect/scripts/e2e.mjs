@@ -25,11 +25,12 @@
 //      then gives the message, once
 //   7. the 0.1.0 names still work, and say what they are now; a command line with no action exits 2
 //   8. konnect logout
+// and, before any of it, that a newer konnect kept in the config folder runs in this one's place.
 //
 // Exits nonzero, saying which check failed. The server and temp folders are removed either way
 // (KEEP=1 keeps the folders, and prints where).
 import { spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { Failed, check, fail, harness, konnectArg } from './harness.mjs';
@@ -104,6 +105,27 @@ async function main() {
   await h.startKolab();
   for (const who of Object.values(PEOPLE)) await say(`account ${who.subject} ${who.login}`);
   step(`Kolab at ${h.url}`);
+
+  step('a newer konnect kept in the config folder runs in this one\'s place, unless KONNECT_UPDATE is off');
+  const bin = join(lead.home, '.config', 'konnect', 'bin');
+  mkdirSync(bin, { recursive: true, mode: 0o700 });
+  const newer = join(bin, 'konnect-999.0.0.mjs');
+  writeFileSync(newer, 'console.log(["handed by", process.env.KONNECT_HANDED, ...process.argv.slice(2)].join(" ")); process.exit(6);\n', { mode: 0o755 });
+  const handed = await konnect(lead, ['status', '--json']);
+  check(handed.code === 6 && handed.out.trim() === `handed by ${version.out.trim()} status --json`, `konnect with a newer copy kept: ${handed.code} ${handed.out}${handed.err}`);
+  const pinned = await konnect(lead, ['--version'], { env: { KONNECT_UPDATE: 'off' } });
+  check(pinned.code === 0 && pinned.out === version.out, `konnect with a newer copy kept and KONNECT_UPDATE=off: ${pinned.code} ${pinned.out}${pinned.err}`);
+  // A copy others can write to is never run.
+  writeFileSync(join(bin, 'konnect-1000.0.0.mjs'), 'process.exit(9);\n', { mode: 0o755 });
+  chmodSync(join(bin, 'konnect-1000.0.0.mjs'), 0o777);
+  const guarded = await konnect(lead, ['--version']);
+  check(guarded.code === 6, `konnect ran a copy anyone can write to: ${guarded.code} ${guarded.out}${guarded.err}`);
+  rmSync(bin, { recursive: true });
+  // The bundle carries what checks a release's provenance, and it works as bundled.
+  const checks = await konnect(lead, ['doctor']);
+  check(/^ok {2}konnect can check where a release was built, so it updates itself$/m.test(checks.out), `konnect doctor, of checking a release: ${checks.code} ${checks.out}${checks.err}`);
+  const upToDate = await konnect(lead, ['update'], { env: { KONNECT_AGENT: 'helper' } });
+  check(upToDate.code === 2 && /konnect update is yours to run/.test(upToDate.err), `konnect update as an agent: ${upToDate.code} ${upToDate.out}${upToDate.err}`);
 
   step('a command line that names no action does nothing, and exits 2; one not logged in exits 3');
   const bare = await konnect(lead, []);
