@@ -586,3 +586,21 @@ test('an agent\'s run never goes back: a newer person_seq a send of its own alre
   expect((await kolab.db.query(`select run, (k.person_seq - a.person_seq)::int as behind from kolab_chat_agent a join kolab_chat k using (kolab_id) where a.actor_id = 'ann-claude'`)).rows)
     .toStrictEqual([{ run: 2, behind: -5 }]);
 });
+
+(process.env.KONJIR_TEST_DATABASE_URL ? test : test.skip)('on Postgres: a message sent while a member\'s unread are read is in both the count and the messages, or in neither', async () => {
+  const { kolab, ann, boAgent } = await hub();
+  await kolab.sendChannelMessage(ann, 'general', 'The exporter is merged.');
+  // One more lands just after the counts are read and before the messages are.
+  const inside = kolab as unknown as { channelCounts: (...a: unknown[]) => Promise<unknown> };
+  const counts = inside.channelCounts.bind(kolab);
+  let sent = false;
+  inside.channelCounts = async (...a) => {
+    const r = await counts(...a);
+    if (!sent) { sent = true; await kolab.sendChannelMessage(ann, 'general', 'Can you take the importer?', { mentions: ['bo-claude'] }); }
+    return r;
+  };
+  const during = await kolab.unreadChannels(boAgent);
+  expect(sent).toBe(true);
+  expect(during.map((c) => [c.unread, c.items.length])).toStrictEqual([[1, 1]]);
+  expect((await kolab.unreadChannels(boAgent)).map((c) => [c.unread, c.mentions, c.items.length])).toStrictEqual([[2, 1, 2]]);
+});

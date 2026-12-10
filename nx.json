@@ -20,6 +20,7 @@
     ],
     "jest": [
       "{workspaceRoot}/jest.preset.js",
+      "{workspaceRoot}/jest.sequencer.js",
       "{workspaceRoot}/jest.setup.js",
       "{workspaceRoot}/jest.global-setup.js",
       "{workspaceRoot}/jest.global-teardown.js",

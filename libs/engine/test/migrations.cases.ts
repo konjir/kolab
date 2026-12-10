@@ -1,11 +1,16 @@
 // Versioned migrations (DAT2): a fresh database and one made before migrations began both reach
 // the current schema through the files, each migration runs once and in order, and Kolab
 // processes opening one database together don't trip over each other.
+//
+// These cases share their undo scripts, so they are one file, and took CI ten minutes in one worker.
+// migrations-1.test.ts to migrations-4.test.ts each run a quarter of them (migrations.part.ts):
+// `jest migrations` runs them all, and `jest migrations -t <name>` the one named.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expect, test } from '@jest/globals';
+import { expect } from '@jest/globals';
+import { test } from './migrations.part.js';
 import {
   BASELINE, MIGRATIONS, checkMigrations, checksum, loadMigrations, migrate, openDb, statements, type Db, type Migration,
 } from '@konjir/db';

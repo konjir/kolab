@@ -7,6 +7,7 @@ const preset = require('jest-expo/jest-preset');
 module.exports = {
   preset: 'jest-expo',
   testMatch: ['<rootDir>/test/**/*.test.ts?(x)'],
+  testSequencer: '<rootDir>/../../jest.sequencer.js',
   testEnvironmentOptions: {
     ...preset.testEnvironmentOptions,
     customExportConditions: [...(preset.testEnvironmentOptions?.customExportConditions ?? ['require', 'react-native']), '@konjir/source'],
