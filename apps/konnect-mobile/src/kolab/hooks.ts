@@ -7,6 +7,7 @@ import { kolab, KolabLacks, type KolabApi } from './api';
 import { agentsApi, readersOf, type AgentsApi } from './agents';
 import { configApi, type ConfigApi, type ConfigTarget } from './agent-config';
 import { CAN_PAIR, hostsApi, pairedHosts, pairingOf, type Host, type HostsApi, type Mine } from './hosts';
+import { questionsApi, type QuestionsApi } from './questions';
 import type { Msg } from './thread';
 
 /** The API for `team`, on its shared connection. */
@@ -215,6 +216,24 @@ export function useGonePairings(mine: Mine | undefined, hosts: Host[] | null | u
     queryKey: [mine?.team, 'hosts', 'gone', mine?.server, mine?.me, (hosts ?? []).map((h) => h.name).join(',')], enabled: !!mine && !!hosts && CAN_PAIR,
     queryFn: async () => { const listed = new Set((hosts ?? []).map((h) => h.name)); return (await pairedHosts(mine!)).filter((h) => !listed.has(h)); },
   });
+}
+
+/** The tools for questions the person's agents ask from their machines (questions.ts), on `team`'s connection. */
+export function useQuestionsApi() {
+  const auth = useAuth();
+  return async (team: string): Promise<QuestionsApi> => questionsApi(await auth.client(team));
+}
+
+/** How often a screen asks what questions wait, between the server's own word that one came or went. */
+export const QUESTIONS_EVERY_MS = 20_000;
+
+/**
+ * The questions that wait for the person in `team`, sealed as the server holds them: null from a
+ * server that keeps none. Only the sealed text is kept here; what it says is opened where it is shown.
+ */
+export function useQuestions(team: string | undefined) {
+  const api = useQuestionsApi();
+  return useQuery({ queryKey: [team, 'questions'], enabled: !!team, refetchInterval: QUESTIONS_EVERY_MS, queryFn: () => orLacking(async () => (await api(team!)).list()) });
 }
 
 /** Whose codes a screen reads: the person signed in, in the team shown, at the server the app is at. */

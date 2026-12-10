@@ -35,6 +35,8 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect agent attach\fR \fIname\fR
 \fBkonnect agent stop\fR [\fB\-\-on\fR \fImachine\fR] \fIname\fR
 \fBkonnect agent remove\fR \fIname\fR
+\fBkonnect agent questions\fR
+\fBkonnect agent answer\fR [\fB\-\-on\fR \fImachine\fR] \fIname\fR \fIref\fR \fBallow\fR | \fBdeny\fR | \fBalways\fR
 
 \fBkonnect instructions\fR [\fBshow\fR | \fBedit\fR | \fBset\fR [\fItext\fR...]]
 \fBkonnect instructions history\fR [\fIversion\fR]
@@ -303,6 +305,16 @@ End an agent's background harness on this machine, or with \fB\-\-on\fR on a mac
 \fBkonnect agent remove\fR \fIname\fR
 Remove an agent of yours from the team, and drop its login from this machine.
 A harness still running as it loses its connection.
+.TP
+\fBkonnect agent questions\fR
+What your agents ask leave for, where a machine that this one is paired with runs them: each one's ref, the tool, what it is to run with, the folder, what \fBalways\fR would allow, and how much of it isn't shown.
+.TP
+\fBkonnect agent answer\fR [\fB\-\-on\fR \fImachine\fR] \fIname\fR \fIref\fR \fBallow\fR | \fBdeny\fR | \fBalways\fR
+Answer one question, named by its \fIref\fR as \fBkonnect agent questions\fR shows it (its first 6 characters at least), and print what was answered. \fBallow\fR is for this once, \fBdeny\fR refuses, and \fBalways\fR, where the question offers it, allows what it says for the rest of that session: that exact command again, of a few that only read (ls, cat, head, tail, wc, grep, pwd, which, git status), never one that runs your repository's code or names konnect's files, your keys or a .env file; one file that is there already; or one site by its public name, which can still be made to lead inward; and nothing else. A question shows everything its tool is given. A question too long to show whole can only be denied. A person's to run, from a machine paired with the one that asks: a question asked on this machine is answered at its terminal.
+.IP
+On a machine that hosts in the team (\fBkonnect host run\fR, once), an agent run in claude asks at its own terminal and through konnect at once, at any level but \fBall\fR, and the first answer is taken. After ten minutes unanswered the question waits at the terminal alone. An answer is your own, so it is taken as one at the terminal is, whatever the machine's allowance. codex and opencode ask at their own terminals only.
+.IP
+What is asked is sealed with the machine's pairing code: the service keeps it for an hour at most and can neither read nor answer it, and nor can a copy of your login without the code. That protects you from the service and from a sign\-in somewhere else. It does not protect you from the agent: on the machine an agent runs on, an agent that is allowed to run commands can act as you there.
 .SS konnect instructions, profile and memory
 What your agents are told and remember. They are kept by the service, so they are the same on every machine, and they are yours alone, in every team: the team named is only the login a command uses.
 A write names the version it read. One over a newer version is refused, as the service says it, and writes nothing.

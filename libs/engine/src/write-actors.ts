@@ -214,6 +214,12 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   writeNote: { recorded: ['agent_note.updated_by', 'agent_note_version.written_by'] },
   removeNote: { recorded: ['agent_note.updated_by', 'agent_note_version.written_by'] },
   revertConfig: { recorded: ['agent_profile.updated_by', 'agent_profile_version.written_by', 'agent_note.updated_by', 'agent_note_version.written_by'] },
+  // A question an agent asks its owner (migration 0063): the row names the agent that asked, who
+  // answered (its owner), and who closed it (the agent, reading its answer or withdrawing it).
+  askQuestion: { recorded: ['agent_question.agent'] },
+  answerQuestion: { recorded: ['agent_question.answered_by'] },
+  readAnswer: { recorded: ['agent_question.closed_by'] },
+  withdrawQuestion: { recorded: ['agent_question.closed_by'] },
   openCase: { recorded: ['case_file.opened_by', 'position.actor_id'] },
   addPosition: { recorded: ['position.actor_id'] },
   rule: { recorded: ['ruling.actor_id'] },

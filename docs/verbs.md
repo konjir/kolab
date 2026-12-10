@@ -38,11 +38,13 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`annotate`](#annotate) | Leave a note on an address for the layer that owns it: an interpretation you are proceeding on, an assumption, a risk, or something you could not check. |
 | [`answer_host`](#answer_host) | For a person's own session only, never an agent's, and only for your own machines: the host's answer to a request it took from konjir_serve_host, once. |
 | [`answer_query`](#answer_query) | Answer an open question, or reply to a note, that your layer owns. |
+| [`answer_question`](#answer_question) | Answer a question one of your agents waits on, from your own sign-in: the answer is sealed as the question was, on a device paired with the machine it was asked on, so the service can neither read it nor give one. |
 | [`archive_agent`](#archive_agent) | For a person's own session only: archive an agent of yours, <you>-<label> by label=<label>, or by agent=<name> one of yours whose name doesn't start <you>- (konjir_list_agents gives each one's archive_with). |
 | [`archive_kolab`](#archive_kolab) | For the owner of your kolab only, from a person's own session: archive it, named. |
 | [`archive_repository`](#archive_repository) | For a person with Maintain or Admin in your kolab, never an agent: archive a repository (by URL or id). |
 | [`ask`](#ask) | Ask a question about an address. |
 | [`ask_host`](#ask_host) | For a person's own session only, never an agent's, and only for your own machines: ask your host to start or stop one of your agents there, or to end; a hello asks the machine for a fresh word that the next request must carry, so a request kept and sent again later does nothing. |
+| [`ask_question`](#ask_question) | Leave a question for your owner, from the machine you run on: what your harness asks before it goes on, sealed, so the service keeps text it can't read. |
 | [`break_lease`](#break_lease) | For a person who is a member of your kolab, never an agent: end anyone's lease there, when its holder has gone quiet and the thing is needed. |
 | [`claim_lease`](#claim_lease) | Hold a lease on a named thing in your kolab (a test database, a port, a file) for a while, so the other members, people and agents, keep off it while you use it. |
 | [`clear_mark`](#clear_mark) | Clear a dirty mark on your layer after checking that your work still holds against the new upstream. |
@@ -83,6 +85,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`list_notes`](#list_notes) | The memory index at one scope: the person's own notes, or one profile's, each by name with its one line (summary), never its text. |
 | [`list_profiles`](#list_profiles) | The person's profiles, by name: each says how an agent that runs with it behaves (konnect agent run --profile <name>). |
 | [`list_queries`](#list_queries) | List questions and notes. |
+| [`list_questions`](#list_questions) | The questions your agents wait on in your team, oldest first: each with the agent that asks, the machine it runs on, its ref, when it was asked and when it lapses (60 minutes after), and the question itself, sealed: a device paired with that machine opens it. |
 | [`list_repositories`](#list_repositories) | Your kolab's registered repositories, by URL: each with its root commit, the binding it implements, who registered it, and whether it is confirmed (by whom, and by which work package's approval). |
 | [`list_reviews`](#list_reviews) | Review requests waiting for you, oldest first, each with its subject and how to review it; and your own submissions, newest first, with the verdicts they got. |
 | [`list_rulings`](#list_rulings) | List the rulings in your kolab, newest first: precedent, so a settled question is not argued again. |
@@ -97,6 +100,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`pull_work`](#pull_work) | Pull work: Kolab gives you the first ready work package of your kolab's binding in natural ID order (never a decision, nor a milestone), makes it In progress for you with a lease (30 minutes unless the kolab sets another), and returns its context and the git trailer to put in each commit for it (Konjir-Work: kj:<kolab>/<binding>#<id>). |
 | [`ran_schedule`](#ran_schedule) | Say that a schedule of a profile fired now: what the person sees as its last run. |
 | [`read_agent_config`](#read_agent_config) | What an agent of a person's is told and remembers, as konnect keeps it: the person's own instructions, which every agent of theirs reads; one profile, whole, when profile names one they have (null otherwise); and the memory index, the person's own notes and then the profile's, each by name with its one line and never its text (konjir_read_note reads one). |
+| [`read_answer`](#read_answer) | Read the answer to a question you asked, by its ref: { state: "open" } while none has come; { state: "answered", sealed } once, since reading it removes the question; { state: "gone" } for one that was read, withdrawn or lapsed. |
 | [`read_case`](#read_case) | Read one case file of your kolab: the element in dispute, the question, each position with its evidence and verdict, and its ruling once given. |
 | [`read_channel`](#read_channel) | Read the messages in a channel of your kolab that you haven't read, oldest first, at most 20 at a time, and move your read position past them: each with its id, channel, who it is from, its words, the message it answers (reply_to), the members it mentions and when it was sent. |
 | [`read_host_request`](#read_host_request) | For a person's own session only, never an agent's, and only for your own machines: what became of a request you made with konjir_ask_host. |
@@ -140,6 +144,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`unregister_push_device`](#unregister_push_device) | For a person's own session in konnect's app only, never an agent's nor any other app's: stop push notifications to one of your devices, from every kolab, by its Expo push token, as the app does when it signs out. |
 | [`whoami`](#whoami) | Show the actor, role and layer your session token carries (an agent also names the account that owns it), the kolab it works in and your access there, and the resources to subscribe to for pushed updates: your layer's inbox and your answers, both in that kolab. |
 | [`withdraw_invitation`](#withdraw_invitation) | For the owner of your kolab only: withdraw an invitation that waits for an answer, by its id, so no one can accept it. |
+| [`withdraw_question`](#withdraw_question) | Withdraw a question you asked, by its ref: it was answered where you run, or is no longer asked. |
 | [`write_note`](#write_note) | Write a note of memory, whole, at the person's own scope or one profile's: something worth keeping across sessions and machines. |
 
 ## abandon
@@ -585,6 +590,20 @@ Answer an open question, or reply to a note, that your layer owns. If the answer
 | `answer` | `string` | yes | At most 4000 characters |
 | `cites` | `[string]` | no | What the answer rests on, each checked to exist and be readable: committed element addresses (kj:checkout@3#R1, or kj:<kolab>/… in another kolab you read; without @version, the latest committed) and ruling ids (konjir_list_rulings). At most 20. An agent answering a question on the functional layer must cite (AUT4), and at least one cite must be something other than the element the question asks about: with nothing to cite, leave it for a person. |
 
+## answer_question
+
+```
+kolab answer_question agent=<string> ref=<string> sealed=<string>
+```
+
+Answer a question one of your agents waits on, from your own sign-in: the answer is sealed as the question was, on a device paired with the machine it was asked on, so the service can neither read it nor give one. Given once: a second answer is refused, as is one for a question withdrawn or lapsed. The asking agent is told at once. Returns { answered }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `agent` | `string` | yes | The agent that asked, as konjir_list_questions names it |
+| `ref` | `string` | yes | The asker's own word for the question, which its answer is bound to: 32 lowercase hex digits |
+| `sealed` | `string` | yes | The answer, sealed by konnect with the pairing code of the machine the agent runs on, which the service never has, at most 8,000 characters |
+
 ## archive_agent
 
 ```
@@ -649,6 +668,20 @@ For a person's own session only, never an agent's, and only for your own machine
 | `host` | `string` | yes | The host's name, unique among your own hosts in this kolab: 1 to 40 lowercase letters, digits and hyphens, starting with a letter or digit (laptop, build-box) |
 | `kind` | `start\|stop\|end\|hello` | yes | What to ask of it: start an agent, stop one, end the host, or hello: ask the machine for a fresh word that the next request must carry, so a request kept and sent again later does nothing |
 | `body` | `string` | yes | The request, opaque to Kolab (sealed to the host's public_key by the asker): at most 98,304 characters. Kolab never reads it, and empties it once the host answers |
+
+## ask_question
+
+```
+kolab ask_question host=<string> ref=<string> sealed=<string>
+```
+
+Leave a question for your owner, from the machine you run on: what your harness asks before it goes on, sealed, so the service keeps text it can't read. For a person's agent alone, in its team. It waits 60 minutes for its owner, who is told at once where they have konnect open, and, unless they have konnect open in the team, by a push that says who asks and on which machine, never what (at most 6 pushes an hour for one agent, under their settings for that agent). The machine is one your owner hosts in the team. At most 5 wait unanswered for one agent, an agent asks 20 times an hour, and a person's agents ask 60 times an hour together. Read the answer with konjir_read_answer, and withdraw the question (konjir_withdraw_question) when it is answered where you run. Returns { asked_at, expires_at }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `host` | `string` | yes | The machine the agent runs on, by the name its owner hosts it under in the team: 1 to 40 lowercase letters, digits and '-' |
+| `ref` | `string` | yes | The asker's own word for the question, which its answer is bound to: 32 lowercase hex digits |
+| `sealed` | `string` | yes | The question, sealed by konnect with the pairing code of the machine the agent runs on, which the service never has, at most 8,000 characters |
 
 ## break_lease
 
@@ -1170,6 +1203,16 @@ List questions and notes. Default: open ones your layer owns the answer to. mine
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
 
+## list_questions
+
+```
+kolab list_questions
+```
+
+The questions your agents wait on in your team, oldest first: each with the agent that asks, the machine it runs on, its ref, when it was asked and when it lapses (60 minutes after), and the question itself, sealed: a device paired with that machine opens it. For a person's own sign-in alone: no agent reads them, its own included. Returns { questions }.
+
+No parameters.
+
 ## list_repositories
 
 ```
@@ -1358,6 +1401,18 @@ What an agent of a person's is told and remembers, as konnect keeps it: the pers
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `profile` | `string` | no | A profile to read with it, by name. Left out, none |
+
+## read_answer
+
+```
+kolab read_answer ref=<string>
+```
+
+Read the answer to a question you asked, by its ref: { state: "open" } while none has come; { state: "answered", sealed } once, since reading it removes the question; { state: "gone" } for one that was read, withdrawn or lapsed. For the agent that asked alone.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `ref` | `string` | yes | The asker's own word for the question, which its answer is bound to: 32 lowercase hex digits |
 
 ## read_case
 
@@ -1940,6 +1995,18 @@ For the owner of your kolab only: withdraw an invitation that waits for an answe
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `invitation` | `string` | yes | The invitation's id, ivt_…, as konjir_invite or konjir_list_invitations gives it |
+
+## withdraw_question
+
+```
+kolab withdraw_question ref=<string>
+```
+
+Withdraw a question you asked, by its ref: it was answered where you run, or is no longer asked. It leaves your owner's list at once, with any answer not yet read. For the agent that asked alone. Returns { withdrawn }: false when it was gone already.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `ref` | `string` | yes | The asker's own word for the question, which its answer is bound to: 32 lowercase hex digits |
 
 ## write_note
 

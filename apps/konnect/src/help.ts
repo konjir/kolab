@@ -44,6 +44,12 @@ const AGENT = `  konnect agent list                your agents in the team, what
   konnect agent stop <name>         end an agent's background harness here, or with --on <machine>
                                     there; it stays in the team
   konnect agent remove <name>       remove an agent of yours from the team
+  konnect agent questions           what your agents ask leave for, where a machine that this one
+                                    is paired with runs them, each with its ref
+  konnect agent answer <agent> <ref> allow|deny|always
+                                    answer that one question, from a machine paired with the one
+                                    it was asked on (never from that machine itself); <ref> is
+                                    its first 6 characters at least
 
   For agent add and agent run, each sets a part of the agent's system prompt:
   --act-for me|nobody|team          whose messages the agent carries out: yours unless given (me);
@@ -70,7 +76,26 @@ const AGENT = `  konnect agent list                your agents in the team, what
   --on <machine>                    start it in the background on another machine of yours that is
                                     hosting (konnect host run) and that this one is paired with
                                     (konnect host pair); nothing after the harness is sent. It
-                                    may name --profile and --permissions (a konnect after 0.10.0 there)`;
+                                    may name --profile and --permissions (a konnect after 0.10.0 there)
+
+  Answering from elsewhere. On a machine that hosts in the team (konnect host run, once), an
+  agent run in claude asks you there and through konnect at once, at any level but all, and
+  the first answer is taken: konnect agent answer on another machine paired with it, or
+  konnect's app on a paired phone. allow is for this once, deny refuses, and always, where it
+  is offered, allows what the question says for the rest of that session and nothing else:
+  one exact command again, of a few that only read (ls, cat, head, tail, wc, grep, pwd, which,
+  git status) and never one that runs your repository's code or names konnect's files, your
+  keys or a .env file; one file that is there already; or one site by its public name, which
+  can still be made to lead inward. A question shows everything its tool is given. A question
+  too long to show whole can only be denied from elsewhere. After ten minutes unanswered the
+  question waits at the agent's own terminal alone. An answer is your own, so it is taken as
+  one at the terminal is, whatever the machine's allowance. codex and opencode ask at their
+  own terminals only.
+  What is asked is sealed with the machine's pairing code: the service keeps it and can neither
+  read nor answer it, and nor can a copy of your login without the code. That protects you
+  from the service and from a sign-in somewhere else. It does not protect you from the agent:
+  on the machine an agent runs on, an agent that is allowed to run commands can act as you
+  there, so keep one you don't trust with a shell at a level that asks.`;
 
 const CONFIG = `  konnect instructions [show]       your instructions, which every agent of yours reads as it starts
   konnect instructions edit         write them in your editor (VISUAL, else EDITOR, else vi)

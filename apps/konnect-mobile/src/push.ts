@@ -49,15 +49,21 @@ export function cachedPrefs(raw: string | null | undefined): NotifyPrefs {
  * What a push carries, as S4 sends it: the team, and the conversation the message is in; or, for
  * one of the person's own agents (`kind: 'agent'`), the agent, and its DM partner or channel.
  */
-export interface PushData { team?: string; kind?: string; agent?: string; reason?: string; channel?: string; with?: string; message?: string }
+export interface PushData { team?: string; kind?: string; agent?: string; reason?: string; channel?: string; with?: string; message?: string; host?: string; ref?: string }
 
 /**
  * The screen a notification opens, and its team; nothing for one that names no team. One about
- * your agent opens its DM read-only (`with`), the channel on its messages (`channel`), or its screen.
+ * your agent opens its DM read-only (`with`), the channel on its messages (`channel`), or its screen;
+ * one about a question it asks (`kind: 'question'`) opens its screen at that question.
  */
 export function routeOf(data: unknown): { team: string; path: string } | undefined {
   const d = (data ?? {}) as PushData;
   if (!d.team) return undefined;
+  // A question one of the person's agents asks from a machine: its screen, at the question.
+  if (d.kind === 'question' && typeof d.agent === 'string' && d.agent) {
+    const at = typeof d.ref === 'string' && /^[0-9a-f]{32}$/.test(d.ref) ? `?question=${d.ref}` : '';
+    return { team: d.team, path: `/agent/${encodeURIComponent(d.agent)}${at}` };
+  }
   if (d.kind === 'agent' && d.agent) {
     const agent = encodeURIComponent(d.agent);
     if (d.with) return { team: d.team, path: `/c/dm/${encodeURIComponent(d.with)}?as=${agent}` };

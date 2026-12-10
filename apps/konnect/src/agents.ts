@@ -197,7 +197,7 @@ const toml = (v: string | string[] | Record<string, string>): string => (typeof 
  * program, its arguments, and environment to add. Codex takes the server as `-c` overrides of
  * `mcp_servers.<name>`, OpenCode as OPENCODE_CONFIG_CONTENT; neither writes a file.
  */
-export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** With `tools`: the profile's allow rules, in the harness's own words. */ rules?: string[]): { cmd: string; args: string[]; env: Record<string, string> } {
+export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** With `tools`: the profile's allow rules, in the harness's own words. */ rules?: string[], /** Claude Code, on a machine that hosts: the machine's name, the hook's time limit and where its questions are marked (cmd-ask.ts). */ ask?: { host: string; seconds: number; marks: string }): { cmd: string; args: string[]; env: Record<string, string> } {
   const allowed = levelArgs(tool, level, extra);
   if (level === 'tools' && !rules?.length) throw new Error('--permissions tools allows the tools a profile names, and none is named');
   if (tool === 'claude') {
@@ -215,8 +215,12 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     // only while something is kept.
     const konnect = [entry.command, ...entry.args.slice(0, -1)];
     const says = { type: 'command', command: shellLine([...konnect, '_harness']), async: true };
-    const ended = harnessFile === undefined ? undefined : { type: 'command', command: `[ ! -e ${shellLine([harnessFile])} ] || ${shellLine([...konnect, '_harness'])}`, async: true };
-    const moved = harnessFile === undefined ? undefined : { type: 'command', command: shellLine(['rm', '-f', harnessFile]), async: true };
+    // On a machine that hosts, a second hook that Claude Code waits for carries the question to the
+    // person's paired devices and gives their answer (cmd-ask.ts); at `all` nothing is asked. A tool
+    // call's end and the turn's going on also take the question's mark away, so they run while one is there.
+    const asks = ask && harnessFile !== undefined && level !== 'all' ? { type: 'command', command: shellLine([...konnect, '_ask', ask.host]), timeout: ask.seconds } : undefined;
+    const ended = harnessFile === undefined ? undefined : { type: 'command', command: `[ ! -e ${shellLine([harnessFile])} ]${asks ? ` && [ ! -e ${shellLine([ask!.marks])} ]` : ''} || ${shellLine([...konnect, '_harness'])}`, async: true };
+    const moved = harnessFile === undefined ? undefined : { type: 'command', command: shellLine(asks ? ['rm', '-rf', harnessFile, ask!.marks] : ['rm', '-f', harnessFile]), async: true };
     const ours = {
       // With `tools`, the profile's own rules beside it: the tools it names run unasked.
       // Not when the person's own flag for the mode stands in place of konnect's: the level wasn't set, so nothing of it is.
@@ -224,7 +228,7 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
       hooks: {
         SessionStart: [{ hooks: [hook] }], Stop: [{ hooks: [hook] }],
         ...(moved && ended ? {
-          PermissionRequest: [{ hooks: [says] }], Notification: [{ hooks: [says] }], StopFailure: [{ hooks: [says] }],
+          PermissionRequest: [{ hooks: [says, ...(asks ? [asks] : [])] }], Notification: [{ hooks: [says] }], StopFailure: [{ hooks: [says] }],
           PreToolUse: [{ hooks: [ended] }], PostToolUse: [{ hooks: [ended] }], PostToolUseFailure: [{ hooks: [ended] }], UserPromptSubmit: [{ hooks: [moved] }],
         } : {}),
       },

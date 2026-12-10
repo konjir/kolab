@@ -229,7 +229,7 @@ test('konnect host run makes a machine start your agents when you ask from one p
   expect(await exitOf(laptop.run(['agent', 'run', '--on', 'desk', 'other', 'claude', '-p', 'x'], { open: noBrowser, pause: soon }))).toBe(2);
   expect(await fails(laptop.run(['agent', 'run', '--on', 'desk', '--background', 'other', 'claude'], { open: noBrowser }))).toBe('konnect agent run --on starts the agent in the background on that machine already: leave --background out');
   expect(await fails(laptop.run(['agent', 'run', '--on', 'Desk!', 'other', 'claude'], { open: noBrowser }))).toMatch(/^Desk! isn't a machine's name: /);
-  expect(await fails(laptop.run(['agent', 'attach', '--on', 'desk', 'helper']))).toBe('konnect agent attach takes no --on: konnect agent run and konnect agent stop do');
+  expect(await fails(laptop.run(['agent', 'attach', '--on', 'desk', 'helper']))).toBe('konnect agent attach takes no --on: konnect agent run, konnect agent stop and konnect agent answer do');
   expect(await fails(laptop.run(['agent', 'run', '--on', 'desk', '@bo/helper', 'claude'], { open: noBrowser, pause: soon }))).toMatch(/^@bo\/helper is bo's agent, not yours/);
 
   // Stopping it from the laptop; it stays in the team, and its login stays on the desk, so the next start opens no browser.
@@ -404,5 +404,5 @@ test('hosting under one name: another machine can\'t take a name that is hosting
   expect(await fails(desk.run(['host', 'run', 'a', 'b'], { exec: there.exec }))).toBe('konnect host run [<name>]: unknown b');
   expect(await fails(desk.run(['host', 'run', 'Not A Name'], { exec: there.exec }))).toMatch(/^Not A Name isn't a machine's name: /);
   expect(await fails(desk.run(['host', 'pair']))).toBe('konnect host pair <name> [<code>]: name the machine, then the code konnect host run shows on it');
-  expect(await fails(desk.run(['host', 'list', '--on', 'desk']))).toBe('konnect host list takes no --on: konnect agent run and konnect agent stop do');
+  expect(await fails(desk.run(['host', 'list', '--on', 'desk']))).toBe('konnect host list takes no --on: konnect agent run, konnect agent stop and konnect agent answer do');
 });

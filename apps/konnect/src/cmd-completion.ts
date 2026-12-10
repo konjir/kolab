@@ -22,7 +22,7 @@ const TOP = ['status', 'send', 'receive', 'history', 'watch', 'login', 'logout',
 const VERBS: Record<string, string[]> = {
   channel: ['list', 'create', 'follow', 'unfollow'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
-  agent: ['list', 'add', 'run', 'attach', 'stop', 'remove'],
+  agent: ['list', 'add', 'run', 'attach', 'stop', 'remove', 'questions', 'answer'],
   lease: ['list', 'claim', 'release', 'break', 'run'],
   host: ['list', 'run', 'pair', 'stop', 'allow', 'install', 'uninstall'],
   instructions: ['show', 'edit', 'set', 'history', 'revert'],
@@ -136,7 +136,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (cur.startsWith('-')) {
     const own = cmd === 'receive' ? ['-n', '--wait'] : cmd === 'history' ? ['-n']
       : cmd === 'agent' && verb === 'run' ? ['--act-for', '--directed-by', '--permissions', '--profile', '--wake-on', '--system-prompt', '--background', '--count', '--on']
-      : cmd === 'agent' && verb === 'stop' ? ['--on']
+      : cmd === 'agent' && (verb === 'stop' || verb === 'answer') ? ['--on']
       : cmd === 'host' && verb === 'run' ? ['--background', '--new-code']
       : cmd === 'team' && verb === 'delete' ? ['--yes']
       : cmd === 'agent' && verb === 'add' ? ['--act-for', '--directed-by', '--profile', '--wake-on', '--system-prompt']
@@ -152,6 +152,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if ((cmd === 'login' || cmd === 'logout') && pos.length === 1) return teamsAt(ctx.url, ctx.env);
   if (cmd === 'team' && ['leave', 'archive', 'delete'].includes(verb) && pos.length === 2) return teamsAt(ctx.url, ctx.env);
   if (cmd === 'agent' && ['run', 'attach', 'stop', 'remove', 'add'].includes(verb) && pos.length === 2) return agentsHere(ctx);
+  if (cmd === 'agent' && verb === 'answer') return pos.length === 2 ? agentsHere(ctx) : pos.length === 4 ? ['allow', 'deny', 'always'] : [];
   if (cmd === 'agent' && verb === 'run' && pos.length === 3) return [...HARNESSES];
   if (['send', 'receive', 'history', 'watch'].includes(cmd) && pos.length === 1) {
     const n = await names(ctx, team);
