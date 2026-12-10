@@ -150,6 +150,7 @@
         "inputs": [
           "default",
           "^production",
+          "{workspaceRoot}/jest.sequencer.js",
           {
             "externalDependencies": [
               "jest-expo",

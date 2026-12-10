@@ -27,6 +27,9 @@ export function deal(files, count, takes) {
 
 export default class Sequencer extends Base {
   shard(tests, { shardIndex, shardCount }) {
+    // ci.yml passes --passWithNoTests, for a machine dealt none of a small project's files. This list
+    // is the whole project's, so an empty one means its tests went missing.
+    if (!tests.length) throw new Error('this project has no test files: did its tests move, or its testMatch change?');
     const takes = (path) => seconds[relative(root, path).split(sep).join('/')] ?? UNKNOWN_S;
     const mine = new Set(deal(tests.map((t) => t.path), shardCount, takes)[shardIndex - 1]);
     return tests.filter((t) => mine.has(t.path));
