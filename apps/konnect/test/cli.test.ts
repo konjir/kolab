@@ -77,7 +77,7 @@ test('a command line that names no action prints the help and does nothing, exit
   expect(helpFor(['channel'])).toMatch(/^konnect channel: the team's channels\.\n\n {2}konnect channel list /);
   expect(helpFor(['team'])).toContain('  konnect team leave <team>');
   expect(helpFor(['agent'])).toContain('  --act-for me|nobody|team');
-  expect(helpFor(['agent'])).toContain('  --permissions ask|edits|all');
+  expect(helpFor(['agent'])).toContain('  --permissions ask|edits|tools|all');
   // Nothing was written: no login, no file in the folder.
   expect(m.out).toStrictEqual([]);
 });
@@ -304,7 +304,10 @@ test('--permissions: a level as each harness\'s own flags, before the person\'s;
   expect(levelArgs('codex', 'all', [])).toStrictEqual(['--dangerously-bypass-approvals-and-sandbox']);
   // OpenCode's own default allows nearly everything, so no level is true of it until konnect writes its rules: each is refused.
   for (const level of ['ask', 'edits', 'all'] as const) expect(() => levelArgs('opencode', level, ['--auto'])).toThrow('konnect can\'t set --permissions for OpenCode yet');
-  for (const tool of ['claude', 'codex', 'opencode'] as const) expect(() => levelArgs(tool, 'tools', [])).toThrow('which konnect doesn\'t apply yet');
+  // tools: edits, and the profile's rules among Claude Code's allow rules (toolCommand adds them). Codex has none konnect knows, and is refused by name.
+  expect(levelArgs('claude', 'tools', [])).toStrictEqual(['--permission-mode', 'acceptEdits']);
+  expect(() => levelArgs('codex', 'tools', [])).toThrow('konnect can\'t set --permissions tools for Codex');
+  expect(() => levelArgs('opencode', 'tools', [])).toThrow('konnect can\'t set --permissions for OpenCode yet');
   // What the person passes the harness themselves stands, and konnect adds nothing beside it.
   expect(levelArgs('claude', 'ask', ['--permission-mode', 'plan'])).toStrictEqual([]);
   expect(levelArgs('claude', 'ask', ['--permission-mode=plan'])).toStrictEqual([]);

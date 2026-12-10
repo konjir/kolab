@@ -26,7 +26,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { revokeIssued } from '@konjir/login';
-import { ACT_FOR, type ActFor, type Level } from './args.js';
+import { ACT_FOR, LEVELS, type ActFor, type Level } from './args.js';
 import { HARNESSES, checkLabel, issueAgents, listenList, type Issued, type Tool } from './agents.js';
 import { Refused, SignInError, type Host, type HostRequest, type TeamClient } from './client.js';
 import type { Ctx } from './context.js';
@@ -35,6 +35,8 @@ import { printable } from './names.js';
 import { CODE, fingerprint, keyOf, seal, unseal } from './seal.js';
 import { hostFile, pairFile, pairFileReady } from './teams.js';
 
+/** A profile's name, as the service keeps one. */
+const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
 /** A hosting machine's name, as the service takes one. */
 export const HOST_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** The most characters of the person's own words a request carries as an agent's system prompt. */
@@ -45,24 +47,36 @@ export const WORD_FRESH_MS = 120_000;
 const LOOK_EVERY_MS = 1_000, ANSWER_WAIT_MS = 150_000, LOOKS_UNREACHED = 20;
 
 /** What sets an agent's system prompt: from the command line or, on a machine that hosts, from a request. */
-export interface Said { actFor?: ActFor; /** --directed-by: agents of the owner's that direct this one. Never sent to another machine yet. */ directedBy?: string[]; wakeOn: string[]; systemPrompt?: string; /** --permissions, typed where the agent starts. */ permissions?: Level }
+export interface Said { actFor?: ActFor; /** --directed-by: agents of the owner's that direct this one. Never sent to another machine yet. */ directedBy?: string[]; wakeOn: string[]; systemPrompt?: string; /** --permissions, typed where the agent starts: used as given there (allowance.ts). */ permissions?: Level }
 
 /** A login as it travels in a request: the client it was issued to, and its tokens. Where to renew it is never part of it. */
 export interface SentLogin { client: Record<string, unknown>; tokens: Record<string, unknown> }
 
-/** What every request carries: a name of its own, which its answer is bound to, and the word the machine gave for it, which the machine takes once. */
-export interface Asked { v: 1; id: string; word: string }
+/**
+ * What every request carries: a name of its own, which its answer is bound to, and the word the
+ * machine gave for it, which the machine takes once. `v` is 2 only for a start that names a profile
+ * or a level, which a machine with an earlier konnect refuses whole, saying to update; every other
+ * request is written as 1, so such a machine goes on taking them.
+ */
+export interface Asked { v: 1 | 2; id: string; word: string }
 
 /** What a request to start agents carries. Nothing here is a command, a path or a harness's argument. */
 export interface Start extends Asked {
   harness: Tool;
   agents: { name: string; login?: SentLogin }[];
   act_for?: ActFor; wake_on?: string[]; system_prompt?: string;
+  /** v 2: the profile of the person's each agent runs with. Only its name: the machine reads the profile from the service itself, as it is then. */
+  profile?: string;
+  /** v 2: the level asked for (`--permissions`, typed where the request was made). The machine caps it at its own allowance. No allow rules travel: `tools` are the profile's, read there. */
+  permissions?: Level;
 }
 /** What the machine answers a start with. */
 export interface Started {
   v: 1; ok: boolean; why?: string; in?: 'tmux' | 'screen'; folder?: string;
-  started: { name: string; session: string }[];
+  /** Each agent started, with the profile it runs with and the level its harness is held to there, when either applies (konnect 0.10.0 and earlier say neither). */
+  started: { name: string; session: string; profile?: string; level?: Level; said?: string[] }[];
+  /** The most the machine accepts from a profile or a request. */
+  allowance?: Level;
   failed: { name: string; why: string }[];
   /** Agents whose login kept there no longer works, and none was sent: nothing was started. */
   needs_login: string[];
@@ -130,7 +144,7 @@ function asked(text: string, hello = false): Record<string, unknown> & Asked {
   let b: Record<string, unknown>;
   try { b = JSON.parse(text) as Record<string, unknown>; } catch { throw new Error(NOT_OURS); }
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Error(NOT_OURS);
-  if (b.v !== 1) throw new Error('the request is from a newer konnect than this machine\'s: update konnect on this machine');
+  if (b.v !== 1 && b.v !== 2) throw new Error('the request is from a newer konnect than this machine\'s: update konnect on this machine');
   if (typeof b.id !== 'string' || !WORD.test(b.id) || (!hello && (typeof b.word !== 'string' || !WORD.test(b.word)))) throw new Error(NOT_OURS);
   return b as Record<string, unknown> & Asked;
 }
@@ -139,6 +153,7 @@ function asked(text: string, hello = false): Record<string, unknown> & Asked {
 export function readHello(text: string): { id: string } {
   const b = asked(text, true);
   only(b, ['v', 'id'], 'the request');
+  if (b.v !== 1) throw new Error(NOT_OURS);
   return { id: b.id };
 }
 
@@ -165,7 +180,8 @@ function sentLogin(given: unknown, name: string): SentLogin {
  */
 export function readStart(text: string): Start {
   const b = asked(text);
-  only(b, ['v', 'id', 'word', 'harness', 'agents', 'act_for', 'wake_on', 'system_prompt'], 'the request');
+  // A profile and a level are version 2's: in a request written as 1 they are something this konnect doesn't know there.
+  only(b, ['v', 'id', 'word', 'harness', 'agents', 'act_for', 'wake_on', 'system_prompt', ...(b.v === 2 ? ['profile', 'permissions'] : [])], 'the request');
   if (typeof b.harness !== 'string' || !(HARNESSES as readonly string[]).includes(b.harness)) throw new Error('the request names no harness konnect starts: claude, codex or opencode');
   if (!Array.isArray(b.agents) || b.agents.length < 1 || b.agents.length > 10) throw new Error('the request names no agents, or more than 10');
   const agents = b.agents.map((a: unknown) => {
@@ -185,8 +201,13 @@ export function readStart(text: string): Start {
   }
   // A command line and an environment can't carry a NUL, so a prompt holding one would start nothing.
   if (b.system_prompt !== undefined && (typeof b.system_prompt !== 'string' || b.system_prompt.length > MAX_PROMPT || b.system_prompt.includes('\0'))) throw new Error(`the request's system prompt isn't text of at most ${MAX_PROMPT} characters`);
+  if (b.profile !== undefined && (typeof b.profile !== 'string' || !PROFILE_NAME.test(b.profile))) throw new Error('the request\'s profile isn\'t a profile\'s name');
+  // A level is one of konnect's four words and nothing else: no rules, no flags, nothing of the harness's own.
+  if (b.permissions !== undefined && (typeof b.permissions !== 'string' || !(LEVELS as readonly string[]).includes(b.permissions))) throw new Error('the request\'s permissions isn\'t ask, edits, tools or all');
   return {
-    v: 1, id: b.id, word: b.word, harness: b.harness as Tool, agents,
+    v: b.v, id: b.id, word: b.word, harness: b.harness as Tool, agents,
+    ...(typeof b.profile === 'string' ? { profile: b.profile } : {}),
+    ...(typeof b.permissions === 'string' ? { permissions: b.permissions as Level } : {}),
     ...(b.act_for !== undefined ? { act_for: b.act_for as ActFor } : {}),
     ...(wakeOn?.length ? { wake_on: wakeOn } : {}),
     ...(typeof b.system_prompt === 'string' && b.system_prompt.trim() ? { system_prompt: b.system_prompt } : {}),
@@ -197,7 +218,7 @@ export function readStart(text: string): Start {
 export function readStop(text: string): Asked & { agent: string } {
   const b = asked(text);
   only(b, ['v', 'id', 'word', 'agent'], 'the request');
-  if (typeof b.agent !== 'string') throw new Error(NOT_OURS);
+  if (b.v !== 1 || typeof b.agent !== 'string') throw new Error(NOT_OURS);
   return { v: 1, id: b.id, word: b.word, agent: checkLabel(b.agent) };
 }
 
@@ -205,6 +226,7 @@ export function readStop(text: string): Asked & { agent: string } {
 export function readEnd(text: string): Asked {
   const b = asked(text);
   only(b, ['v', 'id', 'word'], 'the request');
+  if (b.v !== 1) throw new Error(NOT_OURS);
   return { v: 1, id: b.id, word: b.word };
 }
 
@@ -282,7 +304,13 @@ export async function askHost<T extends { ok?: boolean }>(ctx: Ctx, client: Team
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 /** `konnect agent run --on <machine> …`: the agents, started on that machine in the background. */
-export async function runOn(ctx: Ctx, team: string, givens: { name: string; owner?: string }[], tool: Tool, said: Said, mine: (g: { name: string; owner?: string }, me: string) => void, command: string) {
+/**
+ * `asks` is what makes the request version 2: the profile `--profile` names, and the level
+ * `--permissions` gives. With neither, the request is written as it always was, so a machine with
+ * an earlier konnect takes it.
+ */
+export async function runOn(ctx: Ctx, team: string, givens: { name: string; owner?: string }[], tool: Tool, said: Said, mine: (g: { name: string; owner?: string }, me: string) => void, command: string, asks: { profile?: string; permissions?: Level } = {}) {
+  const v2 = asks.profile !== undefined || asks.permissions !== undefined;
   const hostName = checkHost(ctx.args.on);
   if (said.systemPrompt !== undefined && (said.systemPrompt.length > MAX_PROMPT || said.systemPrompt.includes('\0'))) throw new UsageError(`--system-prompt is text of at most ${MAX_PROMPT} characters when it is sent to another machine`);
   const names = givens.map((g) => g.name);
@@ -319,6 +347,7 @@ export async function runOn(ctx: Ctx, team: string, givens: { name: string; owne
       }
       try {
         answer = await askHost<Partial<Started>>(ctx, client, team, hostName, key, 'start', {
+          ...(v2 ? { v: 2, ...(asks.profile !== undefined ? { profile: asks.profile } : {}), ...(asks.permissions !== undefined ? { permissions: asks.permissions } : {}) } : {}),
           harness: tool,
           agents: names.map((name) => {
             const s = need.includes(name) ? sent.get(name) : undefined;
@@ -341,6 +370,11 @@ export async function runOn(ctx: Ctx, team: string, givens: { name: string; owne
       if (!need.length) break;
     }
     const r = answer;
+    // A machine whose konnect is from before requests named a profile or a level refuses one whole, in its own words.
+    if (v2 && r.ok !== true && typeof r.why === 'string' && /newer konnect than this machine's|which this konnect doesn't know/.test(r.why)) {
+      throw new Refused(`${hostName} runs an earlier konnect, which takes no ${[...(asks.profile !== undefined ? ['--profile'] : []), ...(asks.permissions !== undefined ? ['--permissions'] : [])].join(' or ')} from another machine: update konnect on ${hostName} (konnect update, there), or leave ${v2 && asks.profile !== undefined && asks.permissions !== undefined ? 'them' : 'it'} out. Nothing was started.`);
+    }
+    const one = names.length === 1;
     const started = (Array.isArray(r.started) ? r.started : []).filter((s) => s && typeof s.name === 'string' && typeof s.session === 'string' && names.includes(s.name));
     const failed = (Array.isArray(r.failed) ? r.failed : []).filter((f) => f && typeof f.name === 'string' && typeof f.why === 'string' && names.includes(f.name));
     const running = started.length ? ` ${started.map((s) => s.name).join(', ')} ${started.length === 1 ? 'is' : 'are'} running there: konnect agent stop --on ${hostName} <name> ends one.` : '';
@@ -350,12 +384,16 @@ export async function runOn(ctx: Ctx, team: string, givens: { name: string; owne
       throw new Refused(`${hostName} didn't start ${failed.length ? failed.map((f) => f.name).join(', ') : 'what was asked'} (${why}).${running}`);
     }
     const where = `${hostName}${typeof r.folder === 'string' ? `, in ${printable(r.folder)}` : ''}`;
-    const one = names.length === 1;
     const agents = names.map((n) => `@${printable(me)}/${n}`);
-    ctx.print({ team, on: hostName, harness: tool, ...(typeof r.folder === 'string' ? { folder: r.folder } : {}), ...(r.in ? { in: r.in } : {}), agents: started.map((s) => ({ agent: `${me}/${s.name}`, session: s.session })) }, () => [
+    // What the machine says of each: the profile it read there, and the level it held the harness to. Its own words, shown as text and nothing more.
+    const level = (s: { level?: unknown }) => (typeof s.level === 'string' && (LEVELS as readonly string[]).includes(s.level) ? s.level as Level : undefined);
+    const profileOf = (s: { profile?: unknown }) => (typeof s.profile === 'string' && PROFILE_NAME.test(s.profile) ? s.profile : undefined);
+    const saidThere = [...new Set(started.flatMap((s) => (Array.isArray(s.said) ? s.said.filter((l): l is string => typeof l === 'string').slice(0, 4).map((l) => `${one ? '' : `${s.name}: `}${printable(l).slice(0, 400)}`) : [])))];
+    ctx.print({ team, on: hostName, harness: tool, ...(typeof r.folder === 'string' ? { folder: r.folder } : {}), ...(r.in ? { in: r.in } : {}), agents: started.map((s) => ({ agent: `${me}/${s.name}`, session: s.session, ...(profileOf(s) ? { profile: profileOf(s) } : {}), ...(level(s) ? { permissions: level(s) } : {}) })) }, () => [
       one
         ? `Your agent ${agents[0]} is ${made.get(names[0]) ? 'added to' : 'in'} team ${team}, and ${tool} is running as it on ${where}.`
         : `Your agents ${agents.join(', ')} are in team ${team}, and ${tool} is running as each on ${where}.`,
+      ...saidThere,
       `  konnect agent stop --on ${hostName} ${names[0]}     end it`,
       `To look in on it, on ${hostName}: konnect agent attach ${names[0]}`,
       ...(r.untrusted && tool === 'claude' ? [`Claude Code hasn't been run in that folder: it waits at its question whether to trust it, until you answer on ${hostName}.`] : []),

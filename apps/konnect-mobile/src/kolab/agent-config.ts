@@ -149,8 +149,8 @@ export const LEVEL_CHOICES: { value: PermissionLevel | null; label: string; says
 ];
 
 /** Said under the level: what it does and doesn't decide. */
-export const LEVEL_EXPLAINED = 'The machine an agent runs on decides how far it actually goes: a level here asks, and the harness there has the last word. '
-  + 'konnect doesn\'t apply a profile\'s level yet: it is kept here for when it does.';
+export const LEVEL_EXPLAINED = 'The machine an agent runs on decides how far it actually goes: a level here asks, and each machine allows up to the level you set there '
+  + '(konnect host allow, on that machine; ask until you do). A newer konnect on the machine applies this; an older one leaves the level to its harness.';
 
 /** A profile's fields as its form holds them: lists as typed text. */
 export interface ProfileDraft { purpose: string; instructions: string; act_for: ActFor | null; directed_by: string; wake_on: string; level: PermissionLevel | null; allow: string }

@@ -208,7 +208,7 @@ export const PUSH_PREVIEW_CHARS = 100;
 export const AGENT_SUMMARY_CHARS = 100;
 /**
  * What a person is pushed of one of their own agents in a team (notification_pref.agents, 0059):
- * never; stuck (the default), only when it is stuck (capped, or nothing runs as it while a direct
+ * never; stuck (the default), only when it is stuck (it says it is blocked or failed, it is capped, or nothing runs as it while a direct
  * message or a mention waits for it), at most once an hour for each agent; all, besides, each
  * direct message to it and each mention of it from someone else.
  */

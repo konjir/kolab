@@ -670,3 +670,154 @@ test('an agent\'s pushes to its owner: a listening agent runs, a muted channel p
   expect(batches.flat().map((x) => [x.data.kind === 'agent' && x.data.reason, x.data.message_id])).toStrictEqual([['not_running', m.id]]);
   expect((await kolab.db.query(`select 1 from outbox`)).rows).toStrictEqual([]);
 });
+
+test('an agent that says it is stuck, blocked or failed, pushes its owner alone, once an hour, the hour a message\'s stuck push shares, under their choice for it; an organization\'s agent pushes no one', async () => {
+  const { kolab, ann, bo, cy, agent, pushed, phone } = await hub();
+  await kolab.registerPushDevice(bo, token('b'), 'ios');
+  await kolab.registerPushDevice(await phone('bo'), token('b2'), 'android');
+  await kolab.registerPushDevice(ann, token('a'), 'ios');
+  await kolab.registerPushDevice(cy, token('c'), 'ios');
+  const free = () => kolab.db.query(`update notification_pref set agents_stuck_pushed = '{}'`);
+
+  // Blocked: Bo's devices, and nobody else's, with the line it gave and its screen to open.
+  expect(await kolab.agentSaidStuck(agent, 'blocked', 'Claude needs your permission to use Bash')).toStrictEqual({ queued: true });
+  expect((await jobs(kolab)).map((j) => j.payload)).toStrictEqual([{ said: { agent: 'bo-claude', state: 'blocked', note: 'Claude needs your permission to use Bash' } }]);
+  expect((await kolab.outboxJobs()).map((j) => j.subject)).toStrictEqual(['hub agent bo-claude']);
+  expect((await pushed()).messages).toStrictEqual(['b2', 'b'].map((t) => ({
+    to: token(t), title: 'bo/claude is stuck', body: 'Claude needs your permission to use Bash', badge: 0, sound: 'default', data: { team: 'hub', kind: 'agent', agent: 'bo-claude', reason: 'blocked' },
+  })));
+  expect(await jobs(kolab)).toStrictEqual([]);
+  // Within the hour: nothing is queued, for failed neither, and a message that finds it not running pushes nothing: one hour, shared.
+  expect(await kolab.agentSaidStuck(agent, 'blocked', 'again')).toStrictEqual({ queued: false });
+  expect(await kolab.agentSaidStuck(agent, 'failed')).toStrictEqual({ queued: false });
+  await kolab.sendMessage(ann, 'bo-claude', 'are you there?');
+  expect((await pushed()).messages.filter((m) => m.data.kind === 'agent')).toStrictEqual([]);
+  // And the other way: a message's stuck push spends the hour a said one would take.
+  await free();
+  await kolab.sendMessage(ann, 'bo-claude', 'hello?');
+  expect((await pushed()).messages.filter((m) => m.data.kind === 'agent').map((m) => m.data)).toMatchObject([{ reason: 'not_running' }, { reason: 'not_running' }]);
+  expect(await kolab.agentSaidStuck(agent, 'failed', 'rate limit')).toStrictEqual({ queued: false });
+
+  // An hour on, failed, with no line: konnect's own words. One job at a time for an agent.
+  await free();
+  expect(await kolab.agentSaidStuck(agent, 'failed')).toStrictEqual({ queued: true });
+  expect(await kolab.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
+  expect((await pushed()).messages.map((m) => [m.to, m.title, m.body, m.data])).toStrictEqual(['b2', 'b'].map((t) => [
+    token(t), 'bo/claude is stuck', 'Its last turn ended in an error, and it does nothing more until you look.', { team: 'hub', kind: 'agent', agent: 'bo-claude', reason: 'failed' },
+  ]));
+
+  // A line is one line, and no longer than a state's note.
+  await free();
+  await kolab.agentSaidStuck(agent, 'blocked', `  two\nlines ${'x'.repeat(400)}`);
+  const [long] = (await pushed()).messages;
+  expect([long.body!.startsWith('two lines xxx'), [...long.body!].length]).toStrictEqual([true, 200]);
+
+  // Previews off, here or by Bo's own choice: none of the agent's words, konnect's instead.
+  for (const off of ['server', 'bo'] as const) {
+    await free();
+    if (off === 'server') kolab.push.preview = false; else await kolab.setNotificationPrefs(bo, { level: 'mentions_and_dms', hide_preview: true });
+    await kolab.agentSaidStuck(agent, 'blocked', 'secret plans');
+    const { messages } = await pushed();
+    expect(messages.map((m) => m.body)).toStrictEqual(['It waits for your answer, where it runs.', 'It waits for your answer, where it runs.']);
+    expect(JSON.stringify(messages)).not.toContain('secret');
+    kolab.push.preview = true;
+  }
+  await kolab.setNotificationPrefs(bo, { level: 'mentions_and_dms', hide_preview: false });
+
+  // Bo's choice for the agent: never queues nothing, and one set after the job was queued sends nothing; so does level none, and Bo listening.
+  await free();
+  await kolab.setNotificationPrefs(bo, { level: 'mentions_and_dms', agents: { claude: 'never' } });
+  expect(await kolab.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
+  await kolab.setNotificationPrefs(bo, { level: 'mentions_and_dms', agents: { claude: 'stuck' } });
+  expect(await kolab.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: true });
+  await kolab.setNotificationPrefs(bo, { level: 'mentions_and_dms', agents: { claude: 'never' } });
+  expect((await pushed()).messages).toStrictEqual([]);
+  await kolab.setNotificationPrefs(bo, { level: 'none', agents: { claude: 'all' } });
+  expect(await kolab.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
+  await kolab.setNotificationPrefs(bo, { level: 'all' });
+  expect(await kolab.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: true });
+  const boSession = (await kolab.db.query<{ id: string }>(`select id from session where actor_id = 'bo' and ended_at is null limit 1`)).rows[0].id;
+  expect((await pushed([boSession])).messages).toStrictEqual([]);
+  // The hour wasn't spent by a push that wasn't sent.
+  kolab.push.listening = () => [];
+  expect(await kolab.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: true });
+  expect((await pushed()).messages).toHaveLength(2);
+
+  // A person's session is refused; any other state is none of this.
+  expect(await rejection(kolab.agentSaidStuck(bo, 'blocked'))).toMatch(/AccessError: bo is a person/);
+  expect(await rejection(kolab.agentSaidStuck(agent, 'idle' as 'blocked'))).toMatch(/LimitError: only blocked and failed are stuck/);
+
+  // Bo without a live device: nothing queued. Push off: nothing queued.
+  await free();
+  await kolab.db.query(`delete from push_device where actor_id = 'bo'`);
+  expect(await kolab.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
+  await kolab.registerPushDevice(bo, token('b'), 'ios');
+  kolab.push.send = null;
+  expect(await kolab.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
+  expect(await jobs(kolab)).toStrictEqual([]);
+});
+
+test('an organization\'s agent that says it is stuck pushes no one: it has no person who owns it', async () => {
+  const { kolab, ann, pushed } = await hub();
+  await kolab.registerPushDevice(ann, token('a'), 'ios');
+  await kolab.addOrganization('acme');
+  await kolab.addMember('acme', 'ann', 'owner');
+  await kolab.addActor('acme-bot', { owner: 'acme' });
+  await kolab.createKolab('acme-hub', { owner: 'acme' });
+  await kolab.grant('acme-hub', 'acme-bot', 'write');
+  const bot = await kolab.openSession('acme-bot', 'engineer', { kolab: 'acme-hub' });
+  expect(await kolab.agentSaidStuck(bot, 'failed', 'out of credit')).toStrictEqual({ queued: false });
+  expect(await jobs(kolab)).toStrictEqual([]);
+  expect((await pushed()).messages).toStrictEqual([]);
+});
+
+test('no line of a stuck agent waits where no push would carry it, or outlives its team, itself or its owner; a listening owner queues nothing; and what hides or reorders text is stripped', async () => {
+  const { kolab, ann, bo, agent, signIns, pushed } = await hub();
+  await kolab.registerPushDevice(bo, token('b'), 'ios');
+  const free = () => kolab.db.query(`update notification_pref set agents_stuck_pushed = '{}'; delete from outbox`);
+  const payloads = async () => (await jobs(kolab)).map((j) => j.payload);
+
+  // Previews off, here or by Bo's own choice: the job holds no line.
+  kolab.push.preview = false;
+  await kolab.agentSaidStuck(agent, 'blocked', 'secret plans');
+  expect(await payloads()).toStrictEqual([{ said: { agent: 'bo-claude', state: 'blocked' } }]);
+  kolab.push.preview = true;
+  await free();
+  await kolab.setNotificationPrefs(bo, { level: 'mentions_and_dms', hide_preview: true });
+  await kolab.agentSaidStuck(agent, 'failed', 'secret plans');
+  expect(await payloads()).toStrictEqual([{ said: { agent: 'bo-claude', state: 'failed' } }]);
+  await kolab.setNotificationPrefs(bo, { level: 'mentions_and_dms', hide_preview: false });
+
+  // Bo listens in the team: nothing is queued, however often its state flips.
+  await free();
+  const boSession = (await kolab.db.query<{ id: string }>(`select id from session where actor_id = 'bo' and ended_at is null limit 1`)).rows[0].id;
+  kolab.push.listening = () => [boSession];
+  for (const state of ['blocked', 'failed', 'blocked'] as const) expect(await kolab.agentSaidStuck(agent, state, 'x')).toStrictEqual({ queued: false });
+  expect(await payloads()).toStrictEqual([]);
+  kolab.push.listening = () => [];
+
+  // Zero-width and bidirectional controls never reach a push; other controls are spaces.
+  await kolab.agentSaidStuck(agent, 'blocked', 'pay\u202Eeod\u200B.\u2066exe\u2069\uFEFF now\u0085please');
+  expect(await payloads()).toStrictEqual([{ said: { agent: 'bo-claude', state: 'blocked', note: 'payeod.exe now please' } }]);
+
+  // The agent archived, the team archived, Bo's account deleted: the waiting job goes each time.
+  await kolab.archive({ actor: 'bo-claude' });
+  expect(await payloads()).toStrictEqual([]);
+  await kolab.unarchive({ actor: 'bo-claude' });
+  const again = await kolab.openSession('bo-claude', 'engineer', { kolab: 'hub' });
+  await free();
+  expect(await kolab.agentSaidStuck(again, 'blocked', 'waits')).toStrictEqual({ queued: true });
+  await kolab.archive({ kolab: 'hub' });
+  expect(await payloads()).toStrictEqual([]);
+  await kolab.unarchive({ kolab: 'hub' });
+  await free();
+  const third = await kolab.openSession('bo-claude', 'engineer', { kolab: 'hub' });
+  const boAgain = await appSignIn(kolab, 'bo', 'hub');
+  await kolab.registerPushDevice(boAgain.access, token('b'), 'ios');
+  expect(await kolab.agentSaidStuck(third, 'blocked', 'waits')).toStrictEqual({ queued: true });
+  expect(await payloads()).toHaveLength(1);
+  await kolab.deleteOwnAccount(boAgain.access, 'bo');
+  expect(await payloads()).toStrictEqual([]);
+  expect((await pushed()).messages).toStrictEqual([]);
+  void ann; void signIns;
+});

@@ -41,6 +41,7 @@ export { counted, formatChannels, formatTeam, formatMessage, memberJson, mention
 export { framed, serveMcp, sessionGone, type McpOptions } from './mcp.js';
 export { RELATION, relationOf, type Reader, type Relation } from './frame.js';
 export { levelArgs } from './agents.js';
+export { allowance, allowanceFile, bounded, boundedRules, keepAllowance, levelFor, levelLines, toolRules } from './allowance.js';
 export { describeWake, noticeFor, wakeDescriber, wakingIn, type Waking } from './wake.js';
 export { readAll, send, targetOf, type Block } from './chat.js';
 export { joinTeam, signInToTeam } from './sign-in.js';

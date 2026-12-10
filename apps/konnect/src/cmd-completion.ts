@@ -24,7 +24,7 @@ const VERBS: Record<string, string[]> = {
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
   agent: ['list', 'add', 'run', 'attach', 'stop', 'remove'],
   lease: ['list', 'claim', 'release', 'break', 'run'],
-  host: ['list', 'run', 'pair', 'stop'],
+  host: ['list', 'run', 'pair', 'stop', 'allow'],
   instructions: ['show', 'edit', 'set', 'history', 'revert'],
   profile: ['list', 'show', 'edit', 'set', 'remove', 'history', 'revert'],
   memory: ['list', 'show', 'edit', 'remove'],
@@ -126,7 +126,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (prev === '--team') return teamsAt(ctx.url, ctx.env);
   if (prev === '--agent') return agentsHere(ctx);
   if (prev === '--act-for') return [...ACT_FOR];
-  if (prev === '--permissions') return cmd === 'profile' ? [...LEVELS] : LEVELS.filter((l) => l !== 'tools');
+  if (prev === '--permissions') return [...LEVELS];
   if (prev === '--profile') return profilesOf(await names(ctx, team));
   if (prev === '--clear') return ['purpose', 'instructions', 'act-for', 'directed-by', 'wake-on', 'permissions'];
   if (prev === '--wake-on') return (await names(ctx, team)).channels;
@@ -159,6 +159,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (cmd === 'channel' && (verb === 'follow' || verb === 'unfollow') && pos.length === 2) return (await names(ctx, team)).channels;
   if (cmd === 'team' && verb === 'remove' && pos.length === 2) return (await names(ctx, team)).people;
   if (cmd === 'profile' && ['show', 'edit', 'set', 'remove', 'history', 'revert'].includes(verb) && pos.length === 2) return profilesOf(await names(ctx, team));
+  if (cmd === 'host' && verb === 'allow' && pos.length === 2) return [...LEVELS];
   if (cmd === 'host' && (verb === 'stop' || verb === 'pair') && pos.length === 2) return hostsOf(await names(ctx, team));
   return [];
 }

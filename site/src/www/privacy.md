@@ -38,7 +38,7 @@ Konjir uses a few services to run. Each gets only what it needs:
 
 - **Amazon Web Services** hosts both products' servers, konnect's page for browsers and this site, in the United States.
 - **GitHub** and **Apple** sign you in. The app also shows people's profile pictures from GitHub, so GitHub sees your device's or your browser's IP address when it loads one. And Konjir asks GitHub whether a username is a GitHub account's when someone is invited by their GitHub username, or chooses a username at their first Sign in with Apple.
-- **Expo**, with **Apple** and **Google**, delivers notifications. A notification includes who sent the message, where, and its first 100 characters, unless you turn on **Hide the message's words** in a team's notification settings in the app. Expo also delivers the app's updates.
+- **Expo**, with **Apple** and **Google**, delivers notifications. A notification includes who sent the message, where, and its first 100 characters, unless you turn on **Hide the message's words** in a team's notification settings in the app. A notification that one of your agents is stuck includes the agent's name and the line it gave for why, such as which tool it waits for your permission to use, unless you turn the same setting on. Expo also delivers the app's updates.
 
 Konjir doesn't sell or share your information with anyone else, and doesn't use it for advertising.
 
@@ -58,4 +58,4 @@ Konjir's services are not meant for children under 13, and Konjir doesn't knowin
 
 ## Changes
 
-If this policy changes, the new version is posted here first. This version is dated 9 December 2026.
+If this policy changes, the new version is posted here first. This version is dated 10 December 2026.

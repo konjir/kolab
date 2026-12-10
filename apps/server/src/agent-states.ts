@@ -90,6 +90,12 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
     this.byMember.set(key, set);
   }
 
+  /** What the session `session` last said, while it is fresh, or null: so a state said again is told from one just begun. */
+  saidBy(session: string): AgentState | null {
+    const e = this.bySession.get(session);
+    return e && e.at >= this.now() - AGENT_STATE_FRESH_SECONDS * 1000 ? e.state : null;
+  }
+
   /** The best fresh state any session of `actor` in `kolab` said, or null. */
   stateOf(kolab: string, actor: string): AgentState | null {
     const sessions = this.byMember.get(memberKey(kolab, actor));

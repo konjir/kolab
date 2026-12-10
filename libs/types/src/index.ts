@@ -1037,7 +1037,9 @@ export type PushData =
    * direct message to it (`message`) or a mention of it (`mention`, with `channel`), or that it is
    * stuck: `capped` at the kolab's agent_reply_cap, or `not_running` while a message waits for it.
    */
-  | { team: string; kind: 'agent'; agent: string; reason: 'message' | 'mention' | 'capped' | 'not_running'; message_id: string; with?: string; channel?: string };
+  | { team: string; kind: 'agent'; agent: string; reason: 'message' | 'mention' | 'capped' | 'not_running'; message_id: string; with?: string; channel?: string }
+  /** A push that one of the person's own agents said it is stuck (konjir_say_state): `blocked` at a question only they answer, or `failed`. No message is behind it. */
+  | { team: string; kind: 'agent'; agent: string; reason: 'blocked' | 'failed'; message_id?: undefined };
 /**
  * One person's push about one message, as a push job carries it: a title (the sender and, for a
  * channel, `#channel`), the start of the message unless previews are off (on the server, or by

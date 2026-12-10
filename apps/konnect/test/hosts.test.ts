@@ -106,7 +106,21 @@ test('a request to start agents carries names, a harness and konnect\'s own opti
   expect(refused({ system_prompt: 'a\0b' })).toMatch(/system prompt isn't text/);
   expect(refused({ system_prompt: ['x'] })).toMatch(/system prompt isn't text/);
   // Every request has a name of its own, and carries the word the machine gave for it.
-  expect(refused({ v: 2 })).toBe('the request is from a newer konnect than this machine\'s: update konnect on this machine');
+  expect(refused({ v: 3 })).toBe('the request is from a newer konnect than this machine\'s: update konnect on this machine');
+  // Version 2 may also name a profile and a level: a name and one of konnect's four words, and nothing of a harness's own.
+  expect(readStart(JSON.stringify({ ...ok, v: 2, profile: 'researcher', permissions: 'all' }))).toStrictEqual({ v: 2, id: ID, word: WORD, harness: 'claude', agents: [{ name: 'helper' }], profile: 'researcher', permissions: 'all', act_for: 'me', wake_on: ['general', 'deploys'], system_prompt: 'be brief;' });
+  expect(readStart(JSON.stringify({ ...ok, v: 2 }))).toMatchObject({ v: 2 });
+  expect(refused({ profile: 'researcher' })).toBe('the request holds profile, which this konnect doesn\'t know: update konnect on this machine');
+  expect(refused({ permissions: 'all' })).toMatch(/^the request holds permissions, /);
+  expect(refused({ v: 2, permissions: 'bypassPermissions' })).toBe('the request\'s permissions isn\'t ask, edits, tools or all');
+  expect(refused({ v: 2, permissions: { level: 'tools', allow: ['Bash'] } })).toBe('the request\'s permissions isn\'t ask, edits, tools or all');
+  expect(refused({ v: 2, permissions: ['all'] })).toMatch(/permissions isn't ask/);
+  expect(refused({ v: 2, profile: '../x' })).toBe('the request\'s profile isn\'t a profile\'s name');
+  expect(refused({ v: 2, profile: { name: 'x', permissions: { level: 'all' } } })).toBe('the request\'s profile isn\'t a profile\'s name');
+  // No allow rule, flag or allowance travels, in either version.
+  for (const key of ['allow', 'rules', 'allowance', 'settings', 'permission_mode']) expect(refused({ v: 2, [key]: ['Bash'] })).toMatch(new RegExp(`^the request holds ${key}, `));
+  // The other kinds of request are version 1's alone.
+  expect(() => readStop(JSON.stringify({ v: 2, id: ID, word: WORD, agent: 'helper' }))).toThrow('the request isn\'t one konnect wrote');
   expect(refused({ id: 'short' })).toBe('the request isn\'t one konnect wrote');
   expect(refused({ word: 'now' })).toBe('the request isn\'t one konnect wrote');
   expect(refused({ word: undefined })).toBe('the request isn\'t one konnect wrote');
@@ -162,12 +176,12 @@ test('konnect host run makes a machine start your agents when you ask from one p
   const hosting = desk.run(['host', 'run', 'desk'], { exec: there.exec, self, pause: soon, err: (l) => deskErr.push(l) });
   // Listed once the service has its word, which can be before the desk has its answer and says so: both are waited for.
   await until(async () => /^desk\s+hosting/.test(await laptop.run(['host', 'list'])) && deskErr.length > 0, 'the desk hosts, and says so');
-  expect(deskErr[0]).toMatch(/^This machine hosts for you \(@ann\) in team hub as desk, in ~\/work\.\nTo ask it from another machine of yours, pair that machine once, there:\n {2}konnect host pair desk [0-9A-Z]{4}(-[0-9A-Z]{4}){5}\nThen, from it: konnect agent run --on desk <name> claude\nIt starts claude, codex or opencode as an agent of yours, with konnect's own options, and only for a machine paired with it; what the agent may do here is set in its harness\. Ctrl-C ends hosting\.$/);
+  expect(deskErr[0]).toMatch(/^This machine hosts for you \(@ann\) in team hub as desk, in ~\/work\.\nTo ask it from another machine of yours, pair that machine once, there:\n {2}konnect host pair desk [0-9A-Z]{4}(-[0-9A-Z]{4}){5}\nThen, from it: konnect agent run --on desk <name> claude\nIt starts claude, codex or opencode as an agent of yours, with konnect's own options, and only for a machine paired with it; what the agent may do here is set in its harness\. Ctrl-C ends hosting\.\nA profile or a request may name a level, and this machine accepts up to ask: konnect host allow <level>, run here, changes it\.$/);
   const code = /konnect host pair desk (\S+)/.exec(deskErr[0])![1];
   expect(JSON.parse(await laptop.run(['host', 'list', '--json']))).toMatchObject([{ name: 'desk', folder: '~/work', serving: true, agents: [], running: [] }]);
   expect(await laptop.run(['host', 'list', '--json'])).not.toContain('public_key');
   // The code is said again on the desk, where it is kept, and nowhere else.
-  expect(await desk.run(['host', 'list'])).toMatch(new RegExp(`^desk\\s+hosting\\s+~/work\\n\\nTo ask this machine from another machine of yours, pair that machine once, there:\\n  konnect host pair desk ${code}$`));
+  expect(await desk.run(['host', 'list'])).toMatch(new RegExp(`^desk\\s+hosting\\s+~/work\\n\\nTo ask this machine from another machine of yours, pair that machine once, there:\\n  konnect host pair desk ${code}\\nThis machine accepts up to ask from a profile or a request: konnect host allow <level> changes it\\.$`));
   expect(await laptop.run(['host', 'list'])).not.toContain('pair');
   expect(await desk.run(['host', 'list', '--json'])).not.toContain(code);
 
@@ -211,7 +225,7 @@ test('konnect host run makes a machine start your agents when you ask from one p
 
   // Arguments for the harness are never sent: what an agent may do on a machine is set on that machine (2).
   expect(await fails(laptop.run(['agent', 'run', '--on', 'desk', 'other', 'claude', '--dangerously-skip-permissions'], { open: noBrowser, pause: soon })))
-    .toBe('konnect agent run --on sends no arguments for the harness (--dangerously-skip-permissions): what an agent may do on another machine is set on that machine. Leave them out');
+    .toBe('konnect agent run --on sends no arguments for the harness (--dangerously-skip-permissions): what an agent may do on another machine is set on that machine, and with --permissions, up to what it allows. Leave them out');
   expect(await exitOf(laptop.run(['agent', 'run', '--on', 'desk', 'other', 'claude', '-p', 'x'], { open: noBrowser, pause: soon }))).toBe(2);
   expect(await fails(laptop.run(['agent', 'run', '--on', 'desk', '--background', 'other', 'claude'], { open: noBrowser }))).toBe('konnect agent run --on starts the agent in the background on that machine already: leave --background out');
   expect(await fails(laptop.run(['agent', 'run', '--on', 'Desk!', 'other', 'claude'], { open: noBrowser }))).toMatch(/^Desk! isn't a machine's name: /);
@@ -386,7 +400,7 @@ test('hosting under one name: another machine can\'t take a name that is hosting
 
   // The command line: a noun alone does nothing (2); what isn't a verb, a name or an option of its own is said.
   expect(await exitOf(desk.run(['host']))).toBe(2);
-  expect(await fails(desk.run(['host', 'start']))).toBe('konnect host has no start: it is list, run, pair or stop');
+  expect(await fails(desk.run(['host', 'start']))).toBe('konnect host has no start: it is list, run, pair, stop or allow');
   expect(await fails(desk.run(['host', 'run', 'a', 'b'], { exec: there.exec }))).toBe('konnect host run [<name>]: unknown b');
   expect(await fails(desk.run(['host', 'run', 'Not A Name'], { exec: there.exec }))).toMatch(/^Not A Name isn't a machine's name: /);
   expect(await fails(desk.run(['host', 'pair']))).toBe('konnect host pair <name> [<code>]: name the machine, then the code konnect host run shows on it');

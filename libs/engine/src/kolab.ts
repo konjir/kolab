@@ -22,7 +22,7 @@ import {
   type CaseFileState, type CaseFileView, type PositionVerdict, type RulingEffect, type RulingView,
   type Access, type AccessHolder, type AccessLevel, type AccessSource, type KolabAccessView, type InviteLevel, type InvitePreview, type InviteView, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind, type Archivable, type ArchiveTarget, type Author, type KolabRow, type OrgRole, type Visibility,
   type DeltaInput, type DeltaKind, type EdgeKind, type ElementInput, type LinkRef, type ElementRow, type Finding, type GateResult, type Kind, type KolabEvent, type Layer,
-  type AuditAction, type AuditEvent, type Doer, type MarkRow, type Member, type Message, type Conversation, type AgentActivityItem, type AgentStatus, AGENT_SUMMARY_CHARS, AGENT_NOTIFY_LEVELS, DEFAULT_AGENT_NOTIFY, AGENT_STUCK_PUSH_EVERY_S, type AgentNotifyLevel, type Channel, type PushDevice, type NotificationPrefs, type PushNotification, type PushData, type SentMessage, type NotificationLevel, type PushPlatform, PUSH_PLATFORMS, NOTIFICATION_LEVELS, DEFAULT_NOTIFICATION_LEVEL, EXPO_PUSH_TOKEN, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel, type UnreadChannelMessage, type OverrideResolution, type Query, type QueryKind, type QueryState, type Resolution, type CheckContext, type CheckResult, type Checks,
+  type AuditAction, type AuditEvent, type Doer, type MarkRow, type Member, type Message, type Conversation, type AgentActivityItem, type AgentStatus, AGENT_SUMMARY_CHARS, AGENT_NOTIFY_LEVELS, DEFAULT_AGENT_NOTIFY, MAX_AGENT_STATE_NOTE, AGENT_STUCK_PUSH_EVERY_S, type AgentNotifyLevel, type Channel, type PushDevice, type NotificationPrefs, type PushNotification, type PushData, type SentMessage, type NotificationLevel, type PushPlatform, PUSH_PLATFORMS, NOTIFICATION_LEVELS, DEFAULT_NOTIFICATION_LEVEL, EXPO_PUSH_TOKEN, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel, type UnreadChannelMessage, type OverrideResolution, type Query, type QueryKind, type QueryState, type Resolution, type CheckContext, type CheckResult, type Checks,
   type ReviewRequestState, type ReviewRequestView, type ReviewVerdictKind, type Role, type SubmissionView, type VersionRow,
   type VersionState, type WorkFields, WORK_FIELDS,
   JOB_ENDS, JOB_LIMITS, type JobCaps, type JobEnd, type JobKind, type JobOutcome, type JobView,
@@ -942,9 +942,17 @@ interface OutboxJob {
  * message itself, decides who is told, and computes each person's preview and badge when it runs
  * (pushJob), so no message's words wait in the outbox. And the tokens it has sent to so far, so a
  * job retried after a failure part way sends each one once; and the stuck slots it claimed
- * (`<owner> <agent>`, agentPushes), so a retry still sends those pushes.
+ * (`<owner> <agent>`, agentPushes), so a retry still sends those pushes. Or, with `said` and no
+ * message, that an agent said it is stuck (saidPush).
  */
-interface PushPayload { message: string; kind: 'dm' | 'channel'; sent?: string[]; stuck?: string[] }
+interface PushPayload {
+  message?: string; kind?: 'dm' | 'channel'; sent?: string[]; stuck?: string[];
+  /**
+   * In a message's place: an agent said it is stuck (agentSaidStuck), blocked or failed, with the
+   * line it gave for its owner, if any. The job decides, as it runs, whether its owner is told.
+   */
+  said?: { agent: string; state: 'blocked' | 'failed'; note?: string };
+}
 
 /** How many times a push job is tried before it is dropped, its own lane's, not the outbox's (pushJob). */
 export const PUSH_MAX_ATTEMPTS = 5;
@@ -1853,9 +1861,9 @@ export class Kolab {
     if (opts.kolab !== undefined) await this.requireKolab(opts.kolab);
     const rows = (await this.db.query<{ id: string; kind: OutboxKind; state: OutboxState; kolab_id: string; name: string; seq: number;
       attempts: number; claimed_by: string | null; run_after: Date | string; last_error: string | null; created_at: Date | string;
-      after_kolab: string | null; after_name: string | null; after_seq: number | null; message: string | null }>(
+      after_kolab: string | null; after_name: string | null; after_seq: number | null; message: string | null; said: string | null }>(
       `select o.id, o.kind, o.state, o.kolab_id, n.name, v.seq, o.attempts, o.claimed_by, o.run_after, o.last_error, o.created_at,
-              an.kolab_id as after_kolab, an.name as after_name, av.seq as after_seq, o.payload->>'message' as message
+              an.kolab_id as after_kolab, an.name as after_name, av.seq as after_seq, o.payload->>'message' as message, o.payload->'said'->>'agent' as said
          from outbox o left join version v on v.id = o.version_id left join node n on n.id = v.node_id
          left join version av on av.id = o.payload->>'onto' left join node an on an.id = av.node_id
         where ($1::text is null or o.state = $1) and ($2::text is null or o.kolab_id = $2) and ($3::text is null or o.id > $3)
@@ -1863,7 +1871,7 @@ export class Kolab {
     const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
     return { next, items: shown.map((r): OutboxJobView => ({
       // A push job's subject is its kolab and the message it is about, never what it says (0058).
-      id: r.id, kind: r.kind, state: r.state, subject: r.kind === 'push' ? `${r.kolab_id} message ${r.message}` : formatAddress({ kolab: r.kolab_id, node: r.name, version: r.seq }),
+      id: r.id, kind: r.kind, state: r.state, subject: r.kind === 'push' ? (r.message === null && r.said !== null ? `${r.kolab_id} agent ${r.said}` : `${r.kolab_id} message ${r.message}`) : formatAddress({ kolab: r.kolab_id, node: r.name, version: r.seq }),
       attempts: r.attempts, claimed_by: r.claimed_by, run_after: new Date(r.run_after).toISOString(), last_error: r.last_error,
       created_at: new Date(r.created_at).toISOString(),
       ...(r.after_name ? { after: formatAddress({ kolab: r.after_kolab!, node: r.after_name, version: r.after_seq! }) } : {}),
@@ -4643,6 +4651,8 @@ export class Kolab {
       // Their instructions, profiles and memory (0062), each with its history.
       await tx.query(`delete from agent_note where owner = $1`, [me]);
       await tx.query(`delete from agent_profile where owner = $1`, [me]);
+      // A push still waiting that an agent of theirs said it is stuck, with the line it gave (agentSaidStuck).
+      await tx.query(`delete from outbox where kind = 'push' and payload->'said'->>'agent' = any($1::text[])`, [agents]);
       await tx.query(`delete from oauth_setup where person_id = $1`, [me]);
       await tx.query(`delete from rate_event where owner_id = any($1::text[])`, [mine]);
       await tx.query(
@@ -5424,6 +5434,8 @@ export class Kolab {
         }
         changed = await tx.query(`update kolab set archived_at = ${stamp} where id = $1 and ${which} returning id`, [name]);
         if (!changed.rows.length) throw already(`kolab ${name}`);
+        // An archived team runs no push job: one that an agent said it is stuck would wait there with the agent's line (agentSaidStuck).
+        if (archive) await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and payload ? 'said'`, [name]);
         // Rolled back with the transaction: it comes back with its owner.
         if (!archive && await orgArchived(k.owner)) throw new TenancyError(`the owner of kolab ${name}, ${k.owner}, is archived too; unarchive ${k.owner}, then kolab ${name}`);
       } else if (kind === 'organization') {
@@ -5454,6 +5466,7 @@ export class Kolab {
         } else {
           changed = await tx.query(`update actor set archived_at = ${stamp} where id = $1 and ${which} returning id`, [name]);
           if (!changed.rows.length) throw already(name);
+          if (archive) await tx.query(`delete from outbox where kind = 'push' and payload->'said'->>'agent' = $1`, [name]);
           if (!archive && (await tx.query(`select 1 from account where id = $1 and archived_at is not null`, [a.owner])).rows.length) {
             throw new TenancyError(`${name}'s owner ${a.owner} is archived too; unarchive ${a.owner}, then ${name}`);
           }
@@ -5466,6 +5479,7 @@ export class Kolab {
         `select id from kolab where owner_id = $1 and archived_at is null order by id`, [owner])).rows.map((x) => x.id);
       const agents = owner === undefined ? [] : (await tx.query<{ id: string }>(
         `select id from actor where owner_id = $1 and archived_at is null order by id`, [owner])).rows.map((x) => x.id);
+      if (archive && agents.length) await tx.query(`delete from outbox where kind = 'push' and payload->'said'->>'agent' = any($1::text[])`, [agents]);
       await tx.query(`insert into archive_event(target_kind, target_id, archived, done_by) values ($1, $2, $3, $4)`, [kind, name, archive, by]);
       // Links and forks across kolabs whose holders' access this changes, or whose own kolab or
       // other kolab it archives or brings back, are marked or settled now (LNK8, D52, D53).
@@ -13027,6 +13041,90 @@ export class Kolab {
     return out;
   }
 
+  /**
+   * The push that `said.agent` said it is stuck in `kolab` (agentSaidStuck), to its owner alone, a
+   * person who is a member with a live device, under their prefs as a message's stuck push is
+   * (agentPushes): none at level none, while they listen in the team, or with `never` for the agent;
+   * and at most once an hour for each agent, the same hour a message's stuck push claims
+   * (agents_stuck_pushed; a slot this job claimed already, `held`, is its own on a retry). Its body is
+   * the line the agent gave for its owner, unless previews are off here or for the owner; then, and
+   * with no line, words of konnect's own.
+   */
+  private async saidPush(kolab: string, said: NonNullable<PushPayload['said']>, held: Set<string>): Promise<PushNotification[]> {
+    const { agent, state } = said;
+    const owner = (await this.readersAmong(this.db, kolab, [agent])).get(agent);
+    if (!owner) return [];
+    const listening = this.push.listening?.() ?? [];
+    const r = (await this.db.query<{ level: NotificationLevel; hide: boolean; agents: Record<string, string>; listening: boolean }>(
+      `select coalesce(p.level, $4) as level, coalesce(p.hide_preview, false) as hide, coalesce(p.agents, '{}'::jsonb) as agents,
+              exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
+                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening
+         from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
+        where a.id = $2 and a.kind = 'person'
+          and exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})`,
+      [kolab, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
+    if (!r || r.level === 'none' || r.listening) return [];
+    const choice = (AGENT_NOTIFY_LEVELS as readonly string[]).includes(r.agents[agent]) ? r.agents[agent] as AgentNotifyLevel : DEFAULT_AGENT_NOTIFY;
+    if (choice === 'never') return [];
+    const slot = `${owner} ${agent}`;
+    if (!held.has(slot)) {
+      if (!(await this.claimStuckPush(kolab, owner, agent))) return [];
+      held.add(slot);
+    }
+    const note = this.push.preview && !r.hide ? stateNote(said.note) : undefined;
+    const body = note ?? (state === 'blocked' ? 'It waits for your answer, where it runs.' : 'Its last turn ended in an error, and it does nothing more until you look.');
+    return [{ actor: owner, title: `${agentDisplay(agent, owner)} is stuck`, body, badge: await this.badgeOf(owner), data: { team: kolab, kind: 'agent', agent, reason: state } }];
+  }
+
+  /**
+   * An agent's own session said it is stuck (konjir_say_state with blocked or failed; the server
+   * calls this when it starts saying so, never at each repeat): queues one push job for its owner
+   * (saidPush), which decides as it runs whether they are told. Nothing is queued while push is off
+   * here, for an agent with no owner who is a person and a member with a live device (an
+   * organization's agent has none), while the hour's stuck push for the agent is spent, or while a
+   * job for the agent already waits, or while its owner listens in the team. The job carries the
+   * agent's line for its owner, at most MAX_AGENT_STATE_NOTE characters, unless previews are off here
+   * or by the owner's choice (saidPush looks again as it sends), and is gone once it has run, when
+   * the team or the agent is archived, and when its owner deletes their account. Read quietly, as
+   * agentStateSession is; a person's session is refused. Whether it queued one.
+   */
+  async agentSaidStuck(sessionId: string, state: 'blocked' | 'failed', note?: string): Promise<{ queued: boolean }> {
+    const me = await this.agentStateSession(sessionId);
+    if (state !== 'blocked' && state !== 'failed') throw new LimitError('only blocked and failed are stuck');
+    if (!this.push.send) return { queued: false };
+    const queued = await this.inTransaction(async (tx) => {
+      // As Kolab's own login, which reads sign-ins (kj_system doesn't), then as kj_system to write the job.
+      const owner = (await this.readersAmong(tx, me.kolab, [me.actor])).get(me.actor);
+      if (!owner) return false;
+      const device = (await tx.query(
+        `select 1 from actor a where a.id = $1 and a.kind = 'person'
+            and exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})`, [owner])).rows.length > 0;
+      if (!device) return false;
+      // Listening in the team, they see it there: no job is queued that would push no one, however often the agent's state flips.
+      const heard = this.push.listening?.() ?? [];
+      if (heard.length && (await tx.query(
+        `select 1 from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($3::text[]) and s.actor_id = $2 and s.kolab_id = $1 and ${OPEN_SESSION} limit 1`,
+        [me.kolab, owner, heard])).rows.length) return false;
+      await tx.exec('set local role kj_system');
+      const spent = (await tx.query(
+        `select 1 from notification_pref p where p.kolab_id = $1 and p.actor_id = $2
+            and (p.level = 'none' or p.agents->>$3 = 'never' or (p.agents_stuck_pushed->>$3)::timestamptz >= clock_timestamp() - make_interval(secs => $4))
+         union all
+         select 1 from outbox o where o.kind = 'push' and o.kolab_id = $1 and o.state = 'pending' and o.payload->'said'->>'agent' = $3 limit 1`,
+        [me.kolab, owner, me.actor, AGENT_STUCK_PUSH_EVERY_S])).rows.length > 0;
+      if (spent) return false;
+      // No words wait in the outbox that no push would carry: with previews off here, or by the owner's choice, the job holds no line.
+      const hidden = !this.push.preview || (await tx.query(`select 1 from notification_pref where kolab_id = $1 and actor_id = $2 and hide_preview`, [me.kolab, owner])).rows.length > 0;
+      const line = hidden ? undefined : stateNote(note);
+      await tx.query(`insert into outbox(id, kind, version_id, kolab_id, payload) values ($1, 'push', null, $2, $3)`,
+        [outboxId(), me.kolab, JSON.stringify({ said: { agent: me.actor, state, ...(line ? { note: line } : {}) } } satisfies PushPayload)]);
+      await this.notifyWork(tx as Db);
+      return true;
+    });
+    if (queued) this.wake();
+    return { queued };
+  }
+
   /** Whether `agent`'s run in `kolab` since a person last wrote there has reached `cap` (countRun), so its further messages wake no agent. */
   private async agentCapped(kolab: string, agent: string, cap: number): Promise<boolean> {
     return (await this.agentPastCap(kolab, agent, cap)) > 0;
@@ -13085,7 +13183,7 @@ export class Kolab {
       log.warn(`push job ${job.id} dropped: push is off on this Kolab`, { event: 'push_dropped', id: job.id, kolab: job.kolab_id });
       return;
     }
-    if (!p?.message) return;
+    if (!p?.message && !p?.said) return;
     // Stale: a push is news only while it is fresh. A job left waiting (its kolab archived, then
     // unarchived, or every process down) is dropped, and says so, rather than pushing old messages.
     const age = (await this.db.query<{ s: number | string }>(`select extract(epoch from clock_timestamp() - created_at) as s from outbox where id = $1`, [job.id])).rows[0];
@@ -13093,14 +13191,19 @@ export class Kolab {
       log.info(`push job ${job.id} dropped: it waited ${Math.round(Number(age.s))} s, longer than a push is worth (${PUSH_MAX_AGE_S} s)`, { event: 'push_job_stale', id: job.id, kolab: job.kolab_id });
       return;
     }
-    const m = await this.messageForPush(p.message, p.kind ?? 'dm');
-    if (!m) return;
-    const told = await this.pushNotifications(m);
-    // Then each agent's owner it concerns, under their prefs for that agent, once per person. The
-    // stuck slots it claims are kept on the job before anything is sent, so a retry sends them still.
+    // The stuck slots it claims are kept on the job before anything is sent, so a retry sends them still.
     const held = new Set(p.stuck ?? []);
     const before = held.size;
-    const notifications = [...told, ...await this.agentPushes(m, told.map((n) => n.actor), held)];
+    let notifications: PushNotification[];
+    if (p.message) {
+      const m = await this.messageForPush(p.message, p.kind ?? 'dm');
+      if (!m) return;
+      const told = await this.pushNotifications(m);
+      // Then each agent's owner it concerns, under their prefs for that agent, once per person.
+      notifications = [...told, ...await this.agentPushes(m, told.map((n) => n.actor), held)];
+    } else {
+      notifications = await this.saidPush(job.kolab_id, p.said!, held);
+    }
     if (held.size > before) await this.db.query(`update outbox set payload = jsonb_set(payload, '{stuck}', $2::jsonb) where claim = $1`, [claim.token, JSON.stringify([...held])]);
     if (!notifications.length) return;
     const sent = new Set(p.sent ?? []);
@@ -13123,7 +13226,7 @@ export class Kolab {
         const t = tickets[j];
         if (t?.ok) return;
         if (t?.unregistered) gone.push(msg.to);
-        else log.warn(`a push of message ${p.message} in kolab ${job.kolab_id} was refused: ${t?.error ?? 'no ticket came back for it'}`, { event: 'push_refused', kolab: job.kolab_id, error: t?.error });
+        else log.warn(`a push of ${p.message ? `message ${p.message}` : `agent ${p.said!.agent}'s state`} in kolab ${job.kolab_id} was refused: ${t?.error ?? 'no ticket came back for it'}`, { event: 'push_refused', kolab: job.kolab_id, error: t?.error });
       });
       if (gone.length) {
         const forgot = await this.db.query(`delete from push_device where token = any($1::text[]) returning token`, [gone]);
@@ -16881,6 +16984,13 @@ const readersOf = (members: { id: string; kind: ActorKind; owner_id: string | nu
   return new Map(members.filter((h) => h.kind === 'agent' && h.owner_id !== null && names.has(h.owner_id)).map((h) => [h.id, h.owner_id!]));
 };
 /** An agent as its owner names it in a push: `<owner>/<label>`, or its name when it has no label. */
+/** The line an agent gave with blocked or failed, fit for a push: on one line, with no character that hides or reorders text (zero-width and bidirectional controls), at most MAX_AGENT_STATE_NOTE characters; undefined when it says nothing. */
+const stateNote = (note: unknown): string | undefined => {
+  if (typeof note !== 'string') return undefined;
+  // eslint-disable-next-line no-control-regex
+  const line = [...note.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()].slice(0, MAX_AGENT_STATE_NOTE).join('');
+  return line || undefined;
+};
 const agentDisplay = (agent: string, owner: string) => (agent.startsWith(`${owner}-`) && agent.length > owner.length + 1 ? `${owner}/${agent.slice(owner.length + 1)}` : agent);
 /** A direct message's, or a conversation's, `readable_by`: the readers (readersOf) of either end, but the two in it; nothing when none. */
 const readableBy = (readers: Map<string, string>, a: string, b: string): { readable_by?: string[] } => {

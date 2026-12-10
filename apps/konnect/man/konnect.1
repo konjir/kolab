@@ -61,6 +61,7 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect host run\fR [\fB\-\-background\fR] [\fB\-\-new\-code\fR] [\fIname\fR]
 \fBkonnect host pair\fR \fIname\fR [\fIcode\fR]
 \fBkonnect host stop\fR [\fIname\fR]
+\fBkonnect host allow\fR [\fIlevel\fR]
 
 \fBkonnect doctor\fR
 \fBkonnect update\fR
@@ -419,6 +420,17 @@ The code stays the same until the hosting machine is run with \fB\-\-new\-code\f
 \fBkonnect host stop\fR [\fIname\fR]
 End hosting: on this machine, or on the machine named, which is asked to end (from a machine paired with it). The agents it started keep running.
 A machine that stopped without saying so is forgotten.
+.TP
+\fBkonnect host allow\fR [\fIlevel\fR]
+Set the most this machine accepts from a profile or from another machine's request: \fBask\fR, \fBedits\fR, \fBtools\fR or \fBall\fR.
+It is \fBask\fR until you set it, here, as yourself. No request, profile or agent raises it, and the service never holds it.
+A level that asks for more runs at the allowance, and konnect says so where the agent starts.
+\fB\-\-permissions\fR typed on this machine is used as given.
+With no \fIlevel\fR, it says what the allowance is; \fBkonnect host list\fR, on the machine, and \fBkonnect doctor\fR say it too.
+It is kept in konnect's own files (\fBallowance.json\fR in its config folder), and read as \fBask\fR when the file holds anything but a level, or it or its folder is a link or writable by anyone else.
+An agent with a shell on this machine can change it, as it can the harness's own settings: the allowance bounds what a request, a profile or the service reaches.
+At \fBtools\fR, this machine runs the commands your profile's rules name without asking: the rules come from your profile as the service holds it, so anyone who can edit your profile chooses them.
+A rule that names no bound is dropped, and konnect says which: \fB*\fR, a tool alone (\fBBash\fR), everything in its parentheses (\fBBash(*)\fR, \fBBash(:*)\fR, \fBRead(/**)\fR), or a command that opens with a wildcard (\fBBash(*test)\fR). A rule names a tool and, in parentheses, what of it, such as \fBBash(npm test:*)\fR; with none left, the agent runs at \fBedits\fR.
 .SS This machine
 .TP
 \fBkonnect doctor\fR
@@ -496,8 +508,8 @@ Words of your own for this agent, added last.
 \fB\-\-profile\fR \fIprofile\fR
 The agent runs with this profile of yours: its instructions and memory go in the agent's system prompt after your own instructions, and its \fB\-\-act\-for\fR, \fB\-\-directed\-by\fR and \fB\-\-wake\-on\fR apply unless you give your own here.
 Without it, an agent runs with the profile of its own name, when you have one. With \fB\-\-count\fR, \fIname\fR\fB\-1\fR to \fIname\fR\fB\-\fR\fIn\fR each run with the profile of their own name, and those that have none with \fIname\fR's; an agent that only happens to end in a number is not taken for one of them, except on a machine that hosts, which can't tell. konnect says which profile applied.
-A profile's permissions are kept and not applied yet: no profile sets or widens what an agent does without asking.
-Not taken with \fB\-\-on\fR yet: an agent started on another machine runs with the profile of its own name.
+A profile's permissions are the level the harness is held to, up to the machine's allowance (\fBkonnect host allow\fR), unless \fB\-\-permissions\fR is typed.
+With \fB\-\-on\fR, the profile travels as its name, and that machine reads it from the service itself.
 A profile you don't have is refused, and so is \fB\-\-profile\fR against a service that keeps none.
 .SS For profile set
 Only what is given changes.
@@ -512,8 +524,8 @@ What its agent is told, after your own instructions: at most 16,000 characters. 
 As for \fBagent run\fR: what an agent that runs with the profile is started with, unless its own command line says.
 .TP
 \fB\-\-permissions\fR \fBask\fR|\fBedits\fR|\fBtools\fR|\fBall\fR, \fB\-\-allow\fR \fIrule\fR
-How far its agent goes without asking. \fBtools\fR needs \fB\-\-allow\fR, once for each of the harness's own allow rules.
-Kept, and not applied yet.
+How far its agent goes without asking, where \fBkonnect agent run\fR starts it, up to what that machine allows (\fBkonnect host allow\fR). \fBtools\fR needs \fB\-\-allow\fR, once for each of the harness's own allow rules, such as \fBBash(npm test:*)\fR.
+An agent started from an entry \fBkonnect agent add\fR printed is held to no level by konnect.
 .TP
 \fB\-\-clear\fR \fIsetting\fR
 Puts \fBpurpose\fR, \fBinstructions\fR, \fBact\-for\fR, \fBdirected\-by\fR, \fBwake\-on\fR or \fBpermissions\fR back to nothing. Once for each.
@@ -523,16 +535,19 @@ Puts \fBpurpose\fR, \fBinstructions\fR, \fBact\-for\fR, \fBdirected\-by\fR, \fBw
 A profile's memory instead of your own.
 .SS For agent run
 .TP
-\fB\-\-permissions\fR \fBask\fR|\fBedits\fR|\fBall\fR
+\fB\-\-permissions\fR \fBask\fR|\fBedits\fR|\fBtools\fR|\fBall\fR
 What the harness does without asking you, given to it as its own flags, before any you pass it.
 \fBask\fR: nothing that changes anything, but for what the harness's own settings already allow (Claude Code's \fB\-\-permission\-mode default\fR; Codex's read\-only sandbox, approvals on request).
-\fBedits\fR: it edits files in this folder (\fBacceptEdits\fR; Codex's workspace\-write sandbox).
+\fBedits\fR: it edits files in its folder (\fBacceptEdits\fR; Codex's workspace\-write sandbox).
+\fBtools\fR: \fBedits\fR, and the tools the agent's profile names, added to Claude Code's allow rules. It needs a profile whose permissions are \fBtools\fR, and each rule must name a bound (see \fBkonnect host allow\fR). With a flag of your own for Claude Code's mode after its name, none of the profile's rules is added either. Codex has no rules konnect knows for it: typed, it is refused there, and from a profile it runs at \fBedits\fR.
 \fBall\fR: it asks nothing (\fBbypassPermissions\fR; Codex with approvals and sandbox off).
-Without it konnect adds no flag, and the harness runs as you have set it up.
+Typed here, the level is used as given.
+Without it, the level is the profile's own permissions, up to this machine's allowance (\fBkonnect host allow\fR): a profile that asks for more runs at the allowance, and konnect says so.
+With neither, konnect adds no flag, and the harness runs as you have set it up.
 A flag of the harness's own for the same thing, after its name, stands, and konnect adds none.
 For Codex, a flag for its sandbox leaves konnect's for its approvals, and the other way round.
-Not taken for OpenCode, whose own configuration says what it does without asking (by default, nearly everything).
-Not taken with \fB\-\-on\fR: what an agent may do on another machine is set on that machine.
+Not taken for OpenCode, whose own configuration says what it does without asking (by default, nearly everything): a profile's level is said to be not set there.
+With \fB\-\-on\fR, the level is asked of that machine, which caps it at its own allowance and says what it ran at.
 .TP
 \fB\-\-background\fR
 Keep the harness running apart from this terminal, in tmux, or in screen where tmux isn't installed: one session for each agent, named \fBkonnect_\fR\fIteam\fR\fB_\fR\fIname\fR.
@@ -541,6 +556,7 @@ Keep the harness running apart from this terminal, in tmux, or in screen where t
 \fB\-\-on\fR \fImachine\fR
 Start the agent on another machine of yours that is hosting (\fBkonnect host run\fR) and that this machine is paired with (\fBkonnect host pair\fR), in the background there, in the folder that machine hosts in.
 Nothing may follow the harness: its arguments are not sent.
+\fB\-\-profile\fR and \fB\-\-permissions\fR are sent as a name and one word, and no allow rule travels: that machine reads the profile from the service itself, as it is then, and holds the harness to the level, never above its allowance. A machine with konnect 0.10.0 or earlier refuses a request that names either, and takes any other as before.
 \fBkonnect agent stop \-\-on\fR \fImachine\fR ends it, and \fBkonnect agent attach\fR, on that machine, looks in on it.
 .TP
 \fB\-\-count\fR \fIn\fR

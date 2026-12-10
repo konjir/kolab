@@ -300,6 +300,14 @@ Instructions, Profiles, a profile's notes and history, Revert, and agents' chang
 
 `konnect host allow`, the cap in `agent run`, request `v: 2` with `profile` and `permissions`, the host reading the profile itself, and the push for a stuck agent. Security-sensitive: independent review. Tests in `hosts.test.ts`: a request above the allowance, a profile changed after the request was sealed, an older host.
 
+**Phase 6, built (2026-12-10).** What was decided on the way:
+
+- **The allowance is the machine's,** one for every team, in konnect's own files (`konnect host allow <level>`, `ask` until set). It bounds what a request, a profile or the service reaches, and none of them raises it. It does not bound what runs on the machine as the person: an agent with a shell there can run `konnect host allow` or write the file, as it can read the pairing code. `konnect host allow` refuses a shell that says it is an agent, and a file that is another user's, writable by others, a link, or not exactly what konnect writes reads as `ask`.
+- **A level typed at a terminal is used as given;** one from a profile or a request is capped at the allowance, and konnect says so where the agent starts.
+- **A request (`v: 2`) carries a profile's name and a level, nothing else.** The host reads the profile itself, so the rules of `tools` come only from the person's profile, and a profile changed after the request was sealed is what runs. A new asker sends `v: 1` when it asks for neither, so an older host keeps working; an older host given `v: 2` refuses it, and the asker says to update konnect there.
+- **`tools`** is Claude Code's `acceptEdits` with the profile's rules allowed. With no rules left after a cap it runs at `edits`. The rules come from the profile as the service holds it, so at `tools` whoever can edit the profile chooses what runs unasked: a rule with no bound (`*`, a bare `Bash`) is dropped, and konnect says so where the allowance is set. Codex's `tools` and every level on OpenCode are refused by name until they are run against the harnesses themselves: neither is installed where this was built, and Codex's flags are checked as arguments only.
+- **The push for a stuck agent** goes as an agent begins saying `blocked` or `failed`, not again while it stays so, sharing the hour's one push with a message's. It carries the agent's own note, a line of 200 characters at most, or konnect's words when previews are hidden.
+
 ### 7. The app starts and stops agents
 
 Pairing, sealing, Machines, Start, Stop, then `konnect host install` and a host that starts its agents again. Phone first; the browser waits on its decision.

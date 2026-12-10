@@ -217,9 +217,12 @@ test('konnect agent run <name> claude: the agent added and logged in on Kolab\'s
   expect(started.at(-1)!.args).not.toContain('--permission-mode');
   // A level konnect can't give is refused before anything starts (2), and so is one for another machine.
   const sofar = started.length;
-  expect(await fails(ann.run(['agent', 'run', '--permissions', 'tools', 'helper', 'claude'], { self, start }))).toBe('--permissions tools allows the tools a profile names, which konnect doesn\'t apply yet: give ask, edits or all');
+  expect(await fails(ann.run(['agent', 'run', '--permissions', 'tools', 'helper', 'claude'], { self, start }))).toBe('--permissions tools allows the tools a profile names, and this agent runs with no profile: konnect profile set <name> --permissions tools --allow <rule> names them');
+  expect(await exitOf(ann.run(['agent', 'run', '--permissions', 'tools', 'helper', 'claude'], { self, start }))).toBe(2);
+  expect(await fails(ann.run(['agent', 'run', '--permissions', 'tools', 'helper', 'codex'], { self, start }))).toBe('konnect can\'t set --permissions tools for Codex: it has no way konnect knows to allow the tools a profile names. Give ask, edits or all');
   expect(await exitOf(ann.run(['agent', 'run', '--permissions', 'edits', 'helper', 'opencode'], { self, start }))).toBe(2);
-  expect(await fails(ann.run(['agent', 'run', '--on', 'desk', '--permissions', 'edits', 'helper', 'claude'], { self, start }))).toBe('konnect agent run --on takes no --permissions yet: what an agent may do on another machine is set on that machine');
+  // For another machine the level is asked of it (hosts.test.ts): here no machine hosts as desk.
+  expect(await fails(ann.run(['agent', 'run', '--on', 'desk', '--permissions', 'edits', 'helper', 'claude'], { self, start }))).toBe('no machine of yours is hosting as desk in team hub: on that machine, run konnect host run desk');
   expect(started).toHaveLength(sofar);
 
   // Claude Code not installed: what to install, and the command to run it with.
@@ -513,7 +516,7 @@ test('konnect agent run --background keeps the harness in tmux, or in screen whe
   const dying = async (cmd: string, args: string[]) => { const r = await exec(cmd, args); if (args[0] === 'new-session') sessions.clear(); return r; };
   expect(await fails(ann.run(['agent', 'run', '--background', 'helper', 'claude'], { self, exec: dying, start }))).toBe('claude ended as soon as it was started in the background as helper: run konnect agent run helper claude in a terminal here to see why.');
   // In the background the level is said, since nobody watches that terminal.
-  expect(await ann.run(['agent', 'run', '--background', '--permissions', 'edits', 'helper', 'claude'], { self, exec, start })).toContain('\nIt runs with --permissions edits: it edits files in this folder without asking.\n');
+  expect(await ann.run(['agent', 'run', '--background', '--permissions', 'edits', 'helper', 'claude'], { self, exec, start })).toContain('\nIt runs with --permissions edits: it edits files in its folder without asking.\n');
 
   // Stopping ends what the session runs, not only the session: the window's own group is hung up on, as a closed
   // terminal would, then told to end, and only then is a session still there closed. (On macOS, screen leaves a harness running.)
