@@ -5,6 +5,7 @@
  *   konnect host run [--background] [<name>]     this machine hosts, in this folder, until it is ended
  *   konnect host pair <name> [<code>]            once, on a machine that may ask <name>
  *   konnect host stop [<name>]
+ *   konnect host allow [<level>]                 the most this machine accepts from a profile or a request
  *
  * A machine hosts only while `konnect host run` runs on it, as you, in the folder you ran it in.
  * It then takes requests from the service every few seconds. It carries out only a request that is
@@ -16,8 +17,11 @@
  * (a `hello`), so one kept and sent again later does nothing. A request names agents of yours, one of the harnesses konnect starts, and konnect's own
  * options; it carries no command, no path and no argument for the harness (host-ask.ts reads it,
  * and refuses anything it doesn't know). Each agent is started as `konnect agent run --background`
- * starts one here, in this folder. What that agent may then do on this machine is set here, in its
- * harness, never by the request.
+ * starts one here, in this folder. A request may name a profile of the person's and a level
+ * (version 2): this machine reads the profile from the service itself, as it is then, and holds the
+ * harness to the level asked, or the profile's, capped by its own allowance (allowance.ts), which
+ * only `konnect host allow`, run here by the person, raises. With neither, what the agent may do
+ * here is its harness's own settings, as it always was.
  *
  * `konnect agent run --on <name> …` and `konnect agent stop --on <name> …` ask (host-ask.ts).
  */
@@ -27,6 +31,8 @@ import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { keepSignIn, logout } from '@konjir/login';
 import { konnectCommand } from './agents.js';
+import { allowance, keepAllowance, levelLines, LEVEL_SAYS } from './allowance.js';
+import { LEVELS, type Level } from './args.js';
 import { lookInBackground } from './cmd-update.js';
 import { NotYet, Refused, SignInError, TeamClient, type Host, type HostRequest } from './client.js';
 import { earlierSessionName, endSession, inSession, multiplexer, running, sessionOf, sessionName, sessions, startInBackground } from './cmd-agent.js';
@@ -117,6 +123,13 @@ const brief = (e: unknown) => printable(String((e as Error)?.message ?? e)).repl
 /** How another machine is paired with this one: said where hosting starts, and in the list, on the machine that hosts. */
 const pairLine = (name: string, code: string) => `  konnect host pair ${name} ${code}`;
 
+/** The machine's allowance, in a sentence. */
+export const allowanceSays = (level: Level) => `This machine accepts up to ${level} from a profile or from another machine's request: at that level, ${LEVEL_SAYS[level].replace(/^it /, 'an agent ')}. --permissions typed here is used as given.${RANK_TOOLS.includes(level) ? `\n${TOOLS_SAYS}` : ''}`;
+
+const RANK_TOOLS: readonly Level[] = ['tools', 'all'];
+/** What accepting `tools` means, said plainly where it is accepted. */
+export const TOOLS_SAYS = 'At tools, this machine runs the commands your profile\'s rules name without asking. The rules come from your profile as the service holds it, so anyone who can edit your profile chooses them.';
+
 /** One line for each machine: its name, whether it hosts now, its folder, and the agents running there. */
 export function formatHosts(hosts: Host[], now = Date.now()): string {
   const rows = hosts.map((h) => [printable(h.name), h.serving ? 'hosting' : `last seen ${ago(h.seen_at, now)}`, h.folder ? printable(h.folder) : '', h.serving && h.running.length ? `running: ${h.running.map(printable).join(', ')}` : '']);
@@ -126,8 +139,23 @@ export function formatHosts(hosts: Host[], now = Date.now()): string {
 
 export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
   if (verb === undefined) throw new UsageError(helpFor(['host']));
-  if (!['list', 'run', 'pair', 'stop'].includes(verb)) throw new UsageError(`konnect host has no ${printable(verb)}: it is list, run, pair or stop`);
+  if (!['list', 'run', 'pair', 'stop', 'allow'].includes(verb)) throw new UsageError(`konnect host has no ${printable(verb)}: it is list, run, pair, stop or allow`);
   ctx.personOnly(`host ${verb}`);
+
+  // allow: this machine's own, whatever the team. Only the person raises it, here: an agent's command line is refused above.
+  if (verb === 'allow') {
+    if (rest.length > 1) throw new UsageError(`konnect host allow [<level>]: unknown ${printable(rest.slice(1).join(' '))}`);
+    const before = allowance(ctx.env);
+    if (rest[0] === undefined) {
+      ctx.print({ allowance: before }, () => `${allowanceSays(before)}\n  konnect host allow <level>     change it: ask, edits, tools or all`);
+      return;
+    }
+    if (!(LEVELS as readonly string[]).includes(rest[0])) throw new UsageError(`konnect host allow <level>: the level is ask, edits, tools or all (${printable(rest[0])} isn't one)`);
+    const level = rest[0] as Level;
+    keepAllowance(level, ctx.env);
+    ctx.print({ allowance: level, was: before }, () => `${allowanceSays(level)}\nAn agent that is running keeps the level it started at.`);
+    return;
+  }
   const team = ctx.team();
 
   if (verb === 'list') {
@@ -138,7 +166,7 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
       // On the machine that hosts, its code is said again, for pairing another machine with it.
       const here = hosts.flatMap((h) => { const k = HOST_NAME.test(h.name) ? read(hostFile(team, h.name, ctx.env)) : undefined; return k && h.public_key === fingerprint(keyOf(k.code, team, h.name), team, h.name) ? [pairLine(h.name, k.code)] : []; });
       ctx.print(hosts.map(({ public_key: _, ...h }) => h), () => (hosts.length
-        ? [formatHosts(hosts), ...(here.length ? ['', 'To ask this machine from another machine of yours, pair that machine once, there:', ...here] : [])].join('\n')
+        ? [formatHosts(hosts), ...(here.length ? ['', 'To ask this machine from another machine of yours, pair that machine once, there:', ...here, `This machine accepts up to ${allowance(ctx.env)} from a profile or a request: konnect host allow <level> changes it.`] : [])].join('\n')
         : `No machine of yours hosts in team ${team}. On one that should: konnect host run`));
     } finally { await client.close(); }
     return;
@@ -271,6 +299,7 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
       ...(renewed ? [RENEWED] : []),
       `Then, from it: konnect agent run --on ${name} <name> claude`,
       'It starts claude, codex or opencode as an agent of yours, with konnect\'s own options, and only for a machine paired with it; what the agent may do here is set in its harness. Ctrl-C ends hosting.',
+      `A profile or a request may name a level, and this machine accepts up to ${allowance(ctx.env)}: konnect host allow <level>, run here, changes it.`,
       ...(trusted(ctx.cwd, ctx.env) === false ? ['Claude Code hasn\'t been run in this folder: run claude here once and answer its question, or an agent started here waits at it.'] : []),
     ].join('\n'));
 
@@ -317,7 +346,7 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
     const start = async (text: string): Promise<Started & { id: string }> => {
       const asked = readStart(text);
       fresh(asked);
-      const r: Started & { id: string } = { v: 1, id: asked.id, ok: false, in: kind, folder, started: [], failed: [], needs_login: [], kept: [] };
+      const r: Started & { id: string } = { v: 1, id: asked.id, ok: false, in: kind, folder, started: [], failed: [], needs_login: [], kept: [], allowance: allowance(ctx.env) };
       for (const a of asked.agents) {
         if (await sessionOf(ctx, kind, team, a.name)) r.failed.push({ name: a.name, why: 'it is running there already' });
       }
@@ -351,9 +380,11 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
       if (r.failed.length || r.needs_login.length) return r;
       for (const a of asked.agents) {
         try {
-          const s = await startInBackground(ctx, kind, { team, owner: me, name: a.name, tool: asked.harness, extra: [], said: { actFor: asked.act_for, wakeOn: asked.wake_on ?? [], systemPrompt: asked.system_prompt } });
-          r.started.push({ name: a.name, session: s.session });
-          say(`started ${a.name} in ${asked.harness} (${kind} session ${s.session})`);
+          // The profile and the level a request names are read and capped here: asked is {} for a request that names neither, and the profile of the agent's own name is then read, as it is for any agent started here.
+          const s = await startInBackground(ctx, kind, { team, owner: me, name: a.name, tool: asked.harness, extra: [], said: { actFor: asked.act_for, wakeOn: asked.wake_on ?? [], systemPrompt: asked.system_prompt }, asked: asked.v === 2 ? { ...(asked.profile !== undefined ? { profile: asked.profile } : {}), ...(asked.permissions !== undefined ? { permissions: asked.permissions } : {}) } : undefined });
+          const lines = levelLines(s.runs, { tool: asked.harness, profile: s.profile, where: name });
+          r.started.push({ name: a.name, session: s.session, ...(s.profile ? { profile: s.profile } : {}), ...(s.runs.level ? { level: s.runs.level } : {}), ...(lines.length ? { said: lines } : {}) });
+          say(`started ${a.name} in ${asked.harness} (${kind} session ${s.session})${s.profile ? `, with profile ${printable(s.profile)}` : ''}${s.runs.level ? `, at ${s.runs.level}${s.runs.asked ? ` (${s.runs.asked} was asked; this machine allows ${s.runs.allowed})` : ''}` : ''}`);
         } catch (e) {
           r.failed.push({ name: a.name, why: brief(e) });
           say(`couldn't start ${a.name} in ${asked.harness}: ${brief(e)}`);

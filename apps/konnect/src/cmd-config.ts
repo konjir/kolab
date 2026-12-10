@@ -177,7 +177,7 @@ const settings = (p: Omit<Profile, 'instructions'>): string[] => [
   `  act for       ${p.act_for ?? '(as said where the agent starts: you, unless --act-for says)'}`,
   `  directed by   ${p.directed_by.length ? p.directed_by.map(printable).join(', ') : '(no agent)'}`,
   `  wakes on      ${p.wake_on.length ? p.wake_on.map((c) => `#${printable(c)}`).join(', ') : '(only what is sent to it or mentions it)'}`,
-  `  permissions   ${p.permissions ? `${p.permissions.level}${p.permissions.allow?.length ? ` (${p.permissions.allow.map(printable).join(', ')})` : ''}, kept and not applied yet: --permissions on konnect agent run says what an agent does without asking` : '(as said where the agent starts)'}`,
+  `  permissions   ${p.permissions ? `${p.permissions.level}${p.permissions.allow?.length ? ` (${p.permissions.allow.map(printable).join(', ')})` : ''}, up to what the machine its agent starts on allows (konnect host allow)` : '(as said where the agent starts)'}`,
 ];
 
 /** What `konnect profile set`'s options change in a profile: only what was given. */
@@ -270,7 +270,7 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
     ctx.print({ profile: r.profile, changed: r.changed, made: r.made }, () => [
       r.made ? `Made profile ${name} (version ${r.profile.version}). An agent runs with it when it is started with --profile ${name}, or is named ${name}.`
         : r.changed ? `Profile ${name} is written (version ${r.profile.version}). An agent that is running with it is told it changed.` : `Profile ${name} says that already: nothing was written.`,
-      ...(changes.permissions ? ['Its permissions are kept and not applied yet: --permissions on konnect agent run says what an agent does without asking.'] : []),
+      ...(changes.permissions ? ['Its permissions are the level an agent konnect agent run starts with it is held to, up to what that machine allows (konnect host allow, ask until set).'] : []),
     ].join('\n'));
     return;
   }

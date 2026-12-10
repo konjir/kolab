@@ -31,6 +31,7 @@ test('konnect doctor says what works and what needs doing on this machine, chang
     'ok  agent helper is set up here for team hub',
     'ok  Claude Code 2.1.327: messages wake an idle session',
     'ok  tmux is installed: konnect agent run --background works',
+    '--  this machine accepts up to ask from a profile or another machine\'s request: konnect host allow <level> raises it',
     '',
     'Nothing needs doing.',
   ]);
@@ -83,7 +84,8 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await next('profile', '')).toStrictEqual(['list', 'show', 'edit', 'set', 'remove', 'history', 'revert']);
   expect(await next('memory', '-')).toStrictEqual(['--profile', '--team', '--agent', '--json', '--help']);
   expect(await next('profile', 'set', 'x', '--permissions', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
-  expect(await next('agent', 'run', '--permissions', '')).toStrictEqual(['ask', 'edits', 'all']);
+  expect(await next('agent', 'run', '--permissions', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
+  expect(await next('host', 'allow', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
   expect(await next('profile', 'set', 'x', '--clear', 'p')).toStrictEqual(['purpose', 'permissions']);
   await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers']);
   expect(await next('agent', 'run', '--profile', '')).toStrictEqual(['researcher']);

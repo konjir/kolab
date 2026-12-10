@@ -422,7 +422,7 @@ describe('Profiles', () => {
     expect(screen.getByTestId('level-unset').props.accessibilityState).toMatchObject({ checked: true });
     // What the level does and doesn't decide.
     expect(LEVEL_EXPLAINED).toMatch(/The machine an agent runs on decides how far it actually goes/);
-    expect(screen.getByText(/konnect doesn't apply a profile's level yet/)).toBeTruthy();
+    expect(screen.getByText(/each machine allows up to the level you set there/)).toBeTruthy();
     // Rules are asked for at the level tools alone.
     expect(screen.queryByTestId('profile-allow')).toBeNull();
     await fireEvent.press(screen.getByTestId('level-tools'));

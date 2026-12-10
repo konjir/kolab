@@ -31,7 +31,7 @@ export const NOTE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** The most characters of instructions, of a note, and of each one's one line. */
 export const MAX_INSTRUCTIONS = 16_000, MAX_NOTE = 8_000, MAX_LINE = 200;
 
-/** How far a profile's agent goes unasked: kept, and not applied by this konnect. */
+/** How far a profile's agent goes unasked: the level `konnect agent run` holds its harness to, capped by the machine's allowance (allowance.ts). */
 export interface Permissions { level: Level; allow?: string[] }
 export interface Profile {
   name: string; purpose: string; instructions: string;
@@ -107,7 +107,8 @@ export interface Kept { v: 1; at: string; config: AgentConfig; noticed?: string;
 /** Where an agent's configuration is kept: beside its login. */
 export const configFile = (loginFile: string) => `${loginFile.replace(/\.json$/, '')}.config.json`;
 
-const isConfig = (c: unknown): c is AgentConfig => {
+/** Whether `c` is a configuration as the service gives one: what is read from it is checked before it is used or shown. */
+export const isConfig = (c: unknown): c is AgentConfig => {
   const x = c as AgentConfig | null;
   return !!x && typeof x === 'object' && typeof x.owner === 'string' && !!x.instructions && typeof x.instructions.text === 'string' && typeof x.instructions.version === 'number'
     && (x.profile === null || (typeof x.profile === 'object' && typeof x.profile.name === 'string' && typeof x.profile.instructions === 'string' && typeof x.profile.version === 'number'))

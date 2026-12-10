@@ -197,8 +197,9 @@ const toml = (v: string | string[] | Record<string, string>): string => (typeof 
  * program, its arguments, and environment to add. Codex takes the server as `-c` overrides of
  * `mcp_servers.<name>`, OpenCode as OPENCODE_CONFIG_CONTENT; neither writes a file.
  */
-export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level): { cmd: string; args: string[]; env: Record<string, string> } {
+export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** With `tools`: the profile's allow rules, in the harness's own words. */ rules?: string[]): { cmd: string; args: string[]; env: Record<string, string> } {
   const allowed = levelArgs(tool, level, extra);
+  if (level === 'tools' && !rules?.length) throw new Error('--permissions tools allows the tools a profile names, and none is named');
   if (tool === 'claude') {
     // Everything Claude Code needs is on its command line, for this session alone: nothing is written
     // in the folder or in the person's settings. The server (--mcp-config), then --settings with the
@@ -217,7 +218,9 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     const ended = harnessFile === undefined ? undefined : { type: 'command', command: `[ ! -e ${shellLine([harnessFile])} ] || ${shellLine([...konnect, '_harness'])}`, async: true };
     const moved = harnessFile === undefined ? undefined : { type: 'command', command: shellLine(['rm', '-f', harnessFile]), async: true };
     const ours = {
-      permissions: { allow: [`mcp__${name}`] },
+      // With `tools`, the profile's own rules beside it: the tools it names run unasked.
+      // Not when the person's own flag for the mode stands in place of konnect's: the level wasn't set, so nothing of it is.
+      permissions: { allow: [`mcp__${name}`, ...(level === 'tools' && allowed.length ? rules ?? [] : [])] },
       hooks: {
         SessionStart: [{ hooks: [hook] }], Stop: [{ hooks: [hook] }],
         ...(moved && ended ? {
@@ -273,22 +276,24 @@ const OWN_APPROVAL = /^(-a.*|--ask-for-approval(=.*)?)$/;
 const OWN_BOTH = /^(--approve-for-me|--full-auto|--yolo|--dangerously-bypass-approvals-and-sandbox)$/;
 
 /**
- * A level (`--permissions`) as the harness's own flags, put before the person's. `ask` is each
- * harness asking before it changes anything; `edits` also edits files in its folder unasked; `all`
- * asks nothing. A level konnect can't give a harness is refused by name: an agent never runs at a
- * wider one than was asked. `tools` names the tools a profile lists, which konnect doesn't apply yet.
- * OpenCode is given none: its own default allows nearly everything, so even `ask` would need rules
- * in its configuration that konnect doesn't write yet. With no level, nothing is added, and the
- * harness runs as the person has set it up. Only the person's words before a lone `--` are read as
- * flags.
+ * A level (`--permissions`, a profile's, or a request's) as the harness's own flags, put before the
+ * person's. konnect names the mode itself, `ask` too, rather than leave it to the harness's
+ * default. `ask` is each harness asking before it changes anything; `edits` also edits files in its
+ * folder unasked; `tools` is `edits` and the tools a profile names (Claude Code: the same mode, and
+ * the profile's rules among its allow rules, which toolCommand adds); `all` asks nothing. A level
+ * konnect can't hold a harness to is refused by name: an agent never runs at a wider one than was
+ * asked. Codex has no rules konnect knows for named tools. OpenCode is given none: its own default
+ * allows nearly everything, so even `ask` would need rules in its configuration that konnect
+ * doesn't write yet. With no level, nothing is added, and the harness runs as the person has set it
+ * up. Only the person's words before a lone `--` are read as flags.
  */
 export function levelArgs(tool: Tool, level: Level | undefined, extra: string[]): string[] {
   if (level === undefined) return [];
-  if (level === 'tools') throw new Error('--permissions tools allows the tools a profile names, which konnect doesn\'t apply yet: give ask, edits or all');
   if (tool === 'opencode') throw new Error('konnect can\'t set --permissions for OpenCode yet: what it does without asking is set in OpenCode\'s own configuration');
+  if (tool === 'codex' && level === 'tools') throw new Error('konnect can\'t set --permissions tools for Codex: it has no way konnect knows to allow the tools a profile names. Give ask, edits or all');
   const end = extra.indexOf('--');
   const flags = end < 0 ? extra : extra.slice(0, end);
-  if (tool === 'claude') return flags.some((w) => OWN_MODE.test(w)) ? [] : ['--permission-mode', level === 'ask' ? 'default' : level === 'edits' ? 'acceptEdits' : 'bypassPermissions'];
+  if (tool === 'claude') return flags.some((w) => OWN_MODE.test(w)) ? [] : ['--permission-mode', level === 'ask' ? 'default' : level === 'all' ? 'bypassPermissions' : 'acceptEdits'];
   // Codex: -c sandbox_mode=… and -c approval_policy=… are the same two settings, said the long way.
   const config = flags.filter((w, i) => flags[i - 1] === '-c' || flags[i - 1] === '--config');
   const both = flags.some((w) => OWN_BOTH.test(w));

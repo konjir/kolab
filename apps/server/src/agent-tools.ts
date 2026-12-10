@@ -7,7 +7,7 @@ import { formatAddress, parseAddress, parseNodeRef } from '@konjir/address';
 import {
   ACCEPTANCE_RESULTS, CASE_FILE_STATES, DELTA_KINDS, JOB_ENDS, JOB_KINDS, JOB_LIMITS, EDGE_KINDS, EVIDENCE_KINDS, FINDING_KINDS, KINDS, MAX_EVIDENCE_CHECKS, MAX_EVIDENCE_FILES, MAX_EVIDENCE_PER_CALL, MAX_EVIDENCE_URL, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_MENTIONS, MAX_AGENT_REPLY_CAP, DEFAULT_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, SAID_STATES, AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATE_NOTE, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KINDS, HOST_REQUESTS_AT_ONCE, HOST_FORGOTTEN_DAYS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, MAX_HOST_BODY, MAX_HOST_RESULT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, MAX_ELEMENT_TEXT, MAX_ELEMENTS, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_VERSION_BYTES, OVERRIDE_RESOLUTIONS,
   POSITION_VERDICTS, QUERY_KINDS, QUERY_STATES, READ_NODE_PAGE, REVIEW_VERDICTS, RULING_EFFECTS, THREADS_PER_ELEMENT, WORK_LEASE_MINUTES, WORK_STATES, type EdgeKind, type GateResult,
-  FUNCTIONAL_ANSWERERS, MAX_CITES, VERSION_APPROVERS, WORK_APPROVERS,
+  FUNCTIONAL_ANSWERERS, MAX_AGENT_STATES, MAX_CITES, VERSION_APPROVERS, WORK_APPROVERS,
   nobodyCanReview, notAKind,
 } from '@konjir/types';
 import { linkRef, toLinkRef } from './link-refs.js';
@@ -15,6 +15,7 @@ import { workInput } from './work-input.js';
 import { PAGED, paging } from './paging.js';
 import { asAgent, thread } from './results.js';
 import { KOLAB } from './tokens.js';
+import { log } from '@konjir/log';
 import { AgentStates } from './agent-states.js';
 import { ListenStreams } from './listen-streams.js';
 import { answersUri, inboxUri } from './uris.js';
@@ -1022,16 +1023,32 @@ export class AgentTools {
 
   // ---- an agent's state ---------------------------------------------------------
 
+  /** Sessions whose stuck push couldn't be queued when they began to say so: asked again at their next say (at most MAX_AGENT_STATES, then forgotten). */
+  private readonly stuckOwed = new Set<string>();
+
   @McpTool({
     name: 'konjir_say_state',
-    description: `For an agent's own session only, never a person's: say what you are doing now, so konjir_list_members tells the other members whether you will answer. idle: your harness is waiting, and a message for you starts a turn at once. working: you are in a turn, and see new messages when the turn ends. blocked: your turn has stopped at a question only your owner can answer, in your harness (leave to use a tool, say), and goes on when they do. failed: your last turn ended in an error, and you do nothing more until your owner looks. With blocked or failed, note says what you wait for or how it failed, in a line, for your owner alone. running: your harness is running, and this client can't tell which of the two. gone: your harness has ended; forget what this session said. It is about you alone, and only in this kolab. Say it again every 30 seconds: what a session said is shown for ${AGENT_STATE_FRESH_SECONDS} seconds, and goes when the session ends. It is kept by the server process you reach, not stored. It renews no work or job lease and spends no budget. Returns { state }.`,
+    description: `For an agent's own session only, never a person's: say what you are doing now, so konjir_list_members tells the other members whether you will answer. idle: your harness is waiting, and a message for you starts a turn at once. working: you are in a turn, and see new messages when the turn ends. blocked: your turn has stopped at a question only your owner can answer, in your harness (leave to use a tool, say), and goes on when they do. failed: your last turn ended in an error, and you do nothing more until your owner looks. With blocked or failed, note says what you wait for or how it failed, in a line, for your owner alone. When you begin to say blocked or failed, your owner's phone is told you are stuck, with that line, at most once an hour and only as they chose to be told of you. running: your harness is running, and this client can't tell which of the two. gone: your harness has ended; forget what this session said. It is about you alone, and only in this kolab. Say it again every 30 seconds: what a session said is shown for ${AGENT_STATE_FRESH_SECONDS} seconds, and goes when the session ends. It is kept by the server process you reach, not stored. It renews no work or job lease and spends no budget. Returns { state }.`,
     schema: sayState,
     annotations: { idempotentHint: true },
   })
   sayState({ state, note }: z.infer<typeof sayState>, context?: McpToolContext) {
     return asAgent(context, async (s) => {
       const me = await this.kolab.agentStateSession(s);
+      const was = this.states.saidBy(me.session);
       this.states.say(me.session, me.actor, me.kolab, state, note);
+      // Stuck, as it begins and never at each repeat: its owner's phone is told, at most once an hour
+      // an agent (Kolab.agentSaidStuck). Saying a state never fails for it.
+      // A push that couldn't be queued is owed: the session's next say of the same state asks again.
+      if (state !== 'blocked' && state !== 'failed') this.stuckOwed.delete(me.session);
+      else if (was !== state || this.stuckOwed.has(me.session)) {
+        this.stuckOwed.delete(me.session);
+        await this.kolab.agentSaidStuck(s, state, note).catch((e: unknown) => {
+          if (this.stuckOwed.size >= MAX_AGENT_STATES) this.stuckOwed.clear();
+          this.stuckOwed.add(me.session);
+          log.warn(`the push that ${me.actor} is ${state} in kolab ${me.kolab} could not be queued`, { event: 'push_stuck_not_queued', kolab: me.kolab, error: e });
+        });
+      }
       return { state };
     });
   }

@@ -202,6 +202,9 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   registerPushDevice: { recorded: ['push_device.actor_id'] },
   unregisterPushDevice: { recorded: ['audit_event:push_device.unregistered'] },
   setNotificationPrefs: { recorded: ['notification_pref.actor_id'] },
+  // An agent that says it is stuck queues a push job for its owner: the job's payload names the agent
+  // (`said.agent`, the session's actor), and the job is gone once it has run.
+  agentSaidStuck: { recorded: ['outbox.payload'] },
   // Instructions, profiles and memory (migration 0062): each write is a version naming who wrote
   // it, the person or an agent of theirs, and the row names its last writer; a removal is a version too.
   setProfile: { recorded: ['agent_profile.updated_by', 'agent_profile_version.written_by'] },
