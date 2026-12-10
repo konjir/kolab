@@ -209,6 +209,8 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   // it, the person or an agent of theirs, and the row names its last writer; a removal is a version too.
   setProfile: { recorded: ['agent_profile.updated_by', 'agent_profile_version.written_by'] },
   removeProfile: { recorded: ['agent_profile.updated_by', 'agent_profile_version.written_by'] },
+  // That a schedule fired is no version: who said so is kept beside when, in the schedule's own entry (`last_run_by`).
+  ranSchedule: { recorded: ['agent_profile.schedules'] },
   writeNote: { recorded: ['agent_note.updated_by', 'agent_note_version.written_by'] },
   removeNote: { recorded: ['agent_note.updated_by', 'agent_note_version.written_by'] },
   revertConfig: { recorded: ['agent_profile.updated_by', 'agent_profile_version.written_by', 'agent_note.updated_by', 'agent_note_version.written_by'] },

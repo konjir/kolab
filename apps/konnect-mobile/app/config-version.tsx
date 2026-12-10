@@ -1,10 +1,12 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
+import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/auth/AuthProvider';
 import { byOf } from '@/config-ui';
 import { confirm } from '@/dialogs';
-import { ACT_FOR_CHOICES, doneOf, LEVEL_CHOICES, whatOf, type ConfigVersion, saidOf } from '@/kolab/agent-config';
+import { ACT_FOR_CHOICES, doneOf, LEVEL_CHOICES, schedulesIn, whatOf, type ConfigVersion, saidOf } from '@/kolab/agent-config';
+import { whenOf } from '@/kolab/schedules';
 import { useConfigApi, useConfigVersion, useMembers } from '@/kolab/hooks';
 import { Body, Button, Hint, Notice, Problem, Row, Screen, Section } from '@/ui';
 
@@ -31,6 +33,17 @@ function Held({ v }: { v: ConfigVersion }) {
           <Row icon="channel" label="Wakes on" detail={c.wake_on.map((n) => `#${n}`).join(', ') || 'Nothing'} />
           <Row icon="settings" label="Level" detail={LEVEL_CHOICES.find((x) => x.value === (c.permissions?.level ?? null))?.label} />
           {!!c.permissions?.allow?.length && <Hint>{c.permissions.allow.join('\n')}</Hint>}
+        </Section>
+      )}
+      {v.profile !== '' && schedulesIn(c) && (
+        <Section title="Schedules">
+          {schedulesIn(c)!.length === 0 && <Hint>None.</Hint>}
+          {schedulesIn(c)!.map((x) => (
+            <View key={x.name}>
+              <Row icon="history" label={x.name} detail={whenOf(x)} />
+              <Hint>{x.words}</Hint>
+            </View>
+          ))}
         </Section>
       )}
     </>

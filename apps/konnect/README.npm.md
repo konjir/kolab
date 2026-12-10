@@ -72,6 +72,7 @@ does nothing.
 | `konnect profile set <name> [options]` | Sets what the options name, making the profile if it is new: `--purpose`, `--instructions` (or `--instructions-file <file>`, `-` for standard input), `--act-for`, `--directed-by`, `--wake-on`, `--permissions` (with `tools`, `--allow <rule>` once for each), and `--clear <setting>` to put one back to nothing. |
 | `konnect profile edit <name>` / `remove <name>` | Writes its instructions in your editor, or removes it and its notes (kept 30 days). |
 | `konnect profile history <name> [<version>]` / `revert <name> <version>` | Its versions, with who wrote each (you, or an agent of yours), or one with what it held; and puts a version back. |
+| `konnect profile schedule list <name>` / `set <name> <schedule> …` / `remove <name> <schedule>` | A profile's schedules: each is a time and words. `set` takes `--cron '<five fields>'` (read in `--tz <zone>`, this machine's unless given) or `--every <duration>` (`30m`, `2h`, `1d`; five minutes at least; `--while-idle` makes it a heartbeat), and `--words <text>`: what its agent is told when it fires. |
 | `konnect memory list` / `show <note>` / `edit <note>` / `remove <note>` | The notes your agents keep: your own memory, or with `--profile <name>` a profile's. In the editor a note's first line is its line in the index, and the note follows a blank line. |
 | `konnect doctor` | Checks this machine: logins, agents set up here, harnesses, and what to do about anything that wouldn't work. |
 | `konnect update` | Installs the newest konnect on this machine now, in konnect's own config folder: `konnect` and your agents here run it from their next start. It changes nothing npm installed and asks for no password. See *Updates*. |
@@ -122,6 +123,20 @@ words; your instructions (`konnect instructions`); the instructions of its profi
 the index of its memory, each note's name and one line, yours and then the profile's; and
 `--system-prompt`, for that agent alone.
 
+A profile's **schedules** fire in the konnect of an agent that runs with it, as a turn of its own:
+`It is 09:00 on Monday. Your schedule "morning-ci" says: …`. One due while the agent works waits for
+the turn to end; one missed while no agent ran is not made up; one set or given another time counts
+from then, and a cron line leaves five minutes at least between its times (`*/5`, never `*`); the heartbeat (`--every 30m
+--while-idle`) fires only once the agent has been idle that long. A machine of yours that hosts and
+remembers the agent (`konnect host list`) starts it when a schedule comes due and it isn't running;
+with no such machine, nothing fires while the agent is stopped. Every firing is a turn your model is
+paid for, and what the agent sends from it counts against the team's loop cap and message limits as
+any message does: a scheduled turn is nobody's message, so it gives a capped conversation nothing
+back. An agent sets its own with `konnect_schedule_list`, `konnect_schedule_set` and
+`konnect_schedule_remove` ("remind me Friday"); one started with `--act-for team` only lists them.
+Whether a harness is idle is known for Claude Code under `konnect agent run`; for Codex and OpenCode
+konnect counts from the agent's last konnect call or last notice.
+
 An agent has eight more tools for them: `konnect_instructions` (what it runs under now),
 `konnect_instructions_set`, `konnect_profile_list`, `konnect_profile_set`, `konnect_memory_list`,
 `konnect_memory_read`, `konnect_memory_write` and `konnect_memory_remove`. It reads a note when the
@@ -130,7 +145,9 @@ names the version it read, so one over a newer version is refused, and every ver
 who wrote it: `konnect profile history` and `revert`. An agent never sets whom a profile's agent
 obeys (`--act-for`, `--directed-by`) or what it does without asking (`--permissions`), and an agent
 started with `--act-for team` has none of the four tools that write, and the commands that write
-are refused to it too (`konnect --agent <name> instructions set` and the like).
+are refused to it too (`konnect --agent <name> instructions set` and the like). The commands go by
+the agent's own environment (`KONNECT_ACT_FOR`), which an agent that runs commands can change: they
+hold one that means to keep to it, and nothing on the machine holds one that doesn't.
 
 A harness's system prompt is fixed for its session. When your instructions or an agent's profile
 change while it runs, the agent is told once, woken if it is idle (Claude Code, Codex 0.149 or

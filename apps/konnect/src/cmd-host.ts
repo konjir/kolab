@@ -40,7 +40,9 @@ import { NotYet, Refused, SignInError, TeamClient, type Host, type HostRequest }
 import { earlierSessionName, endSession, exec, inSession, multiplexer, running, sessionOf, sessionName, sessions, startInBackground } from './cmd-agent.js';
 import { UNIT_MARK, removeStay, stayCommands, stayFile, stayKind, staying, unitPath, writeStay, type Stay } from './host-stay.js';
 import { qrLines } from './qr.js';
-import { forget, remember, remembered, rememberedFile, rememberedSays, type Remembered } from './remembered.js';
+import { forget, noteScheduled, remember, remembered, rememberedFile, rememberedSays, scheduledFile, scheduledStarts, type Remembered } from './remembered.js';
+import { configFor } from './config.js';
+import { SLEPT_MS, leavePending, nextDue, schedFile, schedulesOf, timeSays, timingOf } from './schedule.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { helpFor } from './help.js';
@@ -51,6 +53,11 @@ import { agentFile, agentFileReady, configDir, dropIfEmpty, hostFile, hostFileRe
 
 /** How often a hosting machine tells the service it is there and takes what waits for it. */
 const TICK_MS = 3_000;
+/** How often a hosting machine looks whether a remembered agent's schedule is due, and how long it goes by a profile it has read. */
+const DUE_LOOK_MS = 20_000;
+const PROFILE_READ_MS = 5 * 60_000;
+/** How long after its time a due schedule still starts an agent: a look, and a little more. Later than that it is not made up. */
+const DUE_FRESH_MS = DUE_LOOK_MS + 100_000;
 /** While the service can't be reached, how long between tries, at most. */
 const RETRY_MS = 30_000;
 
@@ -183,7 +190,8 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
       const kept = mine.map((m) => ({ name: m.name, installed: staying(platformOf(ctx), team, m.name, ctx.env) !== undefined, remembers: remembered(team, m.name, ctx.env) }));
       const keptLines = kept.flatMap((k) => [
         k.installed ? `${k.name} hosts from login on: konnect host uninstall ${k.name} ends that.` : `${k.name} hosts while konnect host run runs: konnect host install ${k.name} starts it at login.`,
-        ...(k.remembers.length ? [`${k.name} starts these again when it comes back: ${k.remembers.map(rememberedSays).join(', ')}`] : []),
+        ...(k.remembers.length ? [`${k.name} starts these again when it comes back: ${k.remembers.map(rememberedSays).join(', ')}`, `While ${k.name} hosts, it also starts one of them that isn't running when a schedule of its profile comes due.`] : []),
+        ...Object.entries(scheduledStarts(team, k.name, ctx.env)).filter(([agent]) => k.remembers.some((r) => r.name === agent)).map(([agent, x]) => `${k.name} last started ${agent} for its schedule "${x.schedule}", at ${x.at}.`),
       ]);
       ctx.print(hosts.map(({ public_key: _, ...h }) => { const k = kept.find((x) => x.name === h.name); return k ? { ...h, installed: k.installed, remembers: k.remembers.map((r) => ({ name: r.name, harness: r.harness, ...(r.ran?.profile ?? r.profile ? { profile: r.ran?.profile ?? r.profile } : {}), ...(r.ran?.level ? { level: r.ran.level } : {}) })) } : h; }), () => (hosts.length
         ? [formatHosts(hosts), ...(here.length ? ['', 'To ask this machine from another machine of yours, pair that machine once, there:', ...here, ...(mine.length === 1 ? scanLines(ctx, mine[0].code) : []), `This machine accepts up to ${allowance(ctx.env)} from a profile or a request: konnect host allow <level> changes it.`, ...keptLines] : [])].join('\n')
@@ -571,6 +579,61 @@ async function hostRun(ctx: Ctx, team: string, name: string, session: string, un
     };
     for (const a of remembered(team, name, ctx.env)) { if (ended) break; await again(a); }
 
+    /**
+     * A remembered agent that isn't running is started when a schedule of its profile comes due
+     * (schedule.ts): the same start as when this machine comes back, under the allowance as it is
+     * now, and the schedule fires in the agent as soon as it is up. A due time counts only when it
+     * came while this machine hosted, awake, and saw the agent not running, and with the schedule
+     * as it is now already seen here: what came due while the agent ran was the agent's own to
+     * fire, and what came due before, or while this machine slept or couldn't look, is not made
+     * up. It counts for a short while only (DUE_FRESH_MS); past that it is let go. Each due time
+     * starts an agent once, whether or not the start worked; the heartbeat starts none, since an
+     * agent that isn't running isn't idle.
+     */
+    const clock = ctx.io.now ?? Date.now;
+    let countFrom = clock();
+    let lastTick = countFrom;
+    let lastDueLook = 0;
+    /** What this run knows of each remembered agent: since when it has been seen not running, each schedule's time as first seen here, and the due time last started for or let go. */
+    const watched = new Map<string, { down?: number; seen: Record<string, { key: string; at: number }>; done: Record<string, number> }>();
+    const profilesRead = new Map<string, { at: number; profile: unknown }>();
+    const dueStarts = async () => {
+      const now = clock();
+      if (now - lastTick > SLEPT_MS) countFrom = now;
+      lastTick = now;
+      if (now - lastDueLook < DUE_LOOK_MS) return;
+      lastDueLook = now;
+      for (const a of remembered(team, name, ctx.env)) {
+        if (ended) return;
+        if (a.folder !== undefined && a.folder !== ctx.cwd) continue;
+        const w = watched.get(a.name) ?? { seen: {}, done: {} };
+        watched.set(a.name, w);
+        // While it runs, its schedules are its own konnect's to fire: nothing that comes due then is this machine's.
+        if (await sessionOf(ctx, kind, team, a.name)) { delete w.down; continue; }
+        w.down ??= now;
+        let read = profilesRead.get(a.name);
+        if (!read || now - read.at > PROFILE_READ_MS) {
+          try { read = { at: now, profile: (await configFor(client, a.name, a.profile, true)).profile }; } catch { continue; }
+          profilesRead.set(a.name, read);
+        }
+        const timed = (schedulesOf(read.profile) ?? []).filter((s) => !s.while_idle);
+        // A schedule first seen, or seen with another time, counts from now.
+        w.seen = Object.fromEntries(timed.map((s) => [s.name, w.seen[s.name]?.key === timingOf(s) ? w.seen[s.name] : { key: timingOf(s), at: now }]));
+        const counting = () => ({ since: Math.max(countFrom, w.down ?? now), fired: w.done, seen: Object.fromEntries(Object.entries(w.seen).map(([n, x]) => [n, x.at])) });
+        let due = nextDue(timed, counting());
+        // What came due too long ago to count (this machine couldn't look for a while) is let go, and the schedule counts on from now.
+        for (let i = 0; due && due.at < now - DUE_FRESH_MS && i < timed.length; i++) { w.done[due.schedule.name] = now; due = nextDue(timed, counting()); }
+        if (!due || due.at > now || due.at < now - DUE_FRESH_MS) continue;
+        w.done[due.schedule.name] = now;
+        say(`${a.name}'s schedule "${due.schedule.name}" (${timeSays(due.schedule)}) is due and it isn't running: starting it`);
+        try { leavePending(schedFile(agentFile(team, a.name, ctx.env)), due.schedule.name, now); } catch { /* it starts all the same, and its own timer takes it from there */ }
+        noteScheduled(team, name, a.name, due.schedule.name, now, ctx.env);
+        // Read again by the start itself, and the next look: the profile may have changed since.
+        profilesRead.delete(a.name);
+        await again(a);
+      }
+    };
+
     let unreached = 0;
     while (!ended) {
       for (const req of waiting) { if (ended) break; await handle(req).catch((e: unknown) => say(`a request couldn't be handled: ${brief(e)}`)); }
@@ -585,6 +648,7 @@ async function hostRun(ctx: Ctx, team: string, name: string, session: string, un
         waiting = await beat();
         if (unreached) say('the service is reached again');
         unreached = 0;
+        await dueStarts().catch((e: unknown) => say(`couldn't look at the remembered agents' schedules: ${brief(e)}`));
       } catch (e) {
         // A login that has ended, or a name another machine took: nothing here mends it. Anything else is tried again.
         if (e instanceof SignInError || e instanceof Refused || e instanceof NotYet) { goodbye = false; throw e instanceof Refused ? new Refused(e.message.replace(/kolab (\S+)/g, 'team $1')) : e; }
@@ -626,6 +690,7 @@ export async function leaveHosting(ctx: Ctx, team: string): Promise<string[]> {
       }
       const file = rememberedFile(team, name, ctx.env);
       if (existsSync(file)) { rmSync(file, { force: true }); said.push(`It no longer remembers the agents it was asked to run as ${name}.`); }
+      rmSync(scheduledFile(team, name, ctx.env), { force: true });
     } catch (e) { said.push(`What this machine keeps of hosting as ${name} couldn't be cleared (${brief(e)}): konnect host uninstall ${name}, after logging in again, does it.`); }
   }
   return said;

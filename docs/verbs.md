@@ -95,6 +95,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`mark_messages_read`](#mark_messages_read) | Mark read the messages a member of your kolab sent you, up to and including the message up_to, without reading them: "read up to here", as an app does once you have seen them. |
 | [`open_case`](#open_case) | Open a case file: a disagreement about one element that you and the other side could not settle between yourselves, such as a requirement that code reality says can't be met as written. |
 | [`pull_work`](#pull_work) | Pull work: Kolab gives you the first ready work package of your kolab's binding in natural ID order (never a decision, nor a milestone), makes it In progress for you with a lease (30 minutes unless the kolab sets another), and returns its context and the git trailer to put in each commit for it (Konjir-Work: kj:<kolab>/<binding>#<id>). |
+| [`ran_schedule`](#ran_schedule) | Say that a schedule of a profile fired now: what the person sees as its last run. |
 | [`read_agent_config`](#read_agent_config) | What an agent of a person's is told and remembers, as konnect keeps it: the person's own instructions, which every agent of theirs reads; one profile, whole, when profile names one they have (null otherwise); and the memory index, the person's own notes and then the profile's, each by name with its one line and never its text (konjir_read_note reads one). |
 | [`read_case`](#read_case) | Read one case file of your kolab: the element in dispute, the question, each position with its evidence and verdict, and its ruling once given. |
 | [`read_channel`](#read_channel) | Read the messages in a channel of your kolab that you haven't read, oldest first, at most 20 at a time, and move your read position past them: each with its id, channel, who it is from, its words, the message it answers (reply_to), the members it mentions and when it was sent. |
@@ -1147,7 +1148,7 @@ The memory index at one scope: the person's own notes, or one profile's, each by
 kolab list_profiles
 ```
 
-The person's profiles, by name: each says how an agent that runs with it behaves (konnect agent run --profile <name>). Each comes without its instructions, which konjir_read_agent_config gives for one, but with their length (instructions_chars) and how many notes it keeps. For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. Returns { profiles: [{ name, purpose, act_for, directed_by, wake_on, permissions, version, updated_by, updated_at, instructions_chars, notes }] }.
+The person's profiles, by name: each says how an agent that runs with it behaves (konnect agent run --profile <name>). Each comes without its instructions, which konjir_read_agent_config gives for one, but with their length (instructions_chars) and how many notes and schedules it keeps. For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. Returns { profiles: [{ name, purpose, act_for, directed_by, wake_on, permissions, version, updated_by, updated_at, instructions_chars, notes, schedules }] }.
 
 No parameters.
 
@@ -1333,13 +1334,26 @@ Pull work: Kolab gives you the first ready work package of your kolab's binding 
 | `binding` | `string` | no | The binding to pull from: needed only when more than one binding of your kolab has work packages |
 | `plan` | `string` | no | Retired (D104): use binding |
 
+## ran_schedule
+
+```
+kolab ran_schedule profile=<string> name=<string>
+```
+
+Say that a schedule of a profile fired now: what the person sees as its last run. It writes no version and tells nobody, and one schedule's is taken at most once every 3 minutes or so. For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. Returns { last_run }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `profile` | `string` | yes | The profile's name: 1 to 24 lowercase letters, digits and '-', as an agent's label |
+| `name` | `string` | yes | The schedule's name in that profile |
+
 ## read_agent_config
 
 ```
 kolab read_agent_config [profile=<string>]
 ```
 
-What an agent of a person's is told and remembers, as konnect keeps it: the person's own instructions, which every agent of theirs reads; one profile, whole, when profile names one they have (null otherwise); and the memory index, the person's own notes and then the profile's, each by name with its one line and never its text (konjir_read_note reads one). For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. It is the person's across their teams. Returns { owner, instructions: { text, version }, profile, notes }: instructions.version is 0 until they are first written, and each version is what a write then names.
+What an agent of a person's is told and remembers, as konnect keeps it: the person's own instructions, which every agent of theirs reads; one profile, whole, when profile names one they have (null otherwise); and the memory index, the person's own notes and then the profile's, each by name with its one line and never its text (konjir_read_note reads one). For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. It is the person's across their teams. Returns { owner, instructions: { text, version }, profile, notes }: instructions.version is 0 until they are first written, and each version is what a write then names. A profile's schedules come with it, each with when it last fired (last_run) once it has.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1785,10 +1799,10 @@ For a person with Admin in your kolab, from their own session (never an agent's)
 ## set_profile
 
 ```
-kolab set_profile name=<string> [version=<int>] [purpose=<string>] [instructions=<string>] [act_for=<nobody|me|team|null>] [directed_by=<[string]>] [wake_on=<[string]>] [permissions=<{level,allow?}|null>]
+kolab set_profile name=<string> [version=<int>] [purpose=<string>] [instructions=<string>] [act_for=<nobody|me|team|null>] [directed_by=<[string]>] [wake_on=<[string]>] [permissions=<{level,allow?}|null>] [schedules=<[{name,cron?,tz?,every?,while_idle?,words}]>]
 ```
 
-Write a profile of the person's, or, with the empty name, their own instructions. Only what you name changes, and version is the one you read (left out for what doesn't exist yet): a write over a newer version is refused, saying which is there now, so read again and write what you mean. A write that changes nothing writes nothing (changed is false). Every write is kept as a version with who wrote it, which the person reads and puts back (konjir_list_config_versions, konjir_revert_config). For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. An agent writes words, what wakes it and memory freely, and never what widens whom it obeys or what it does unasked: act_for, directed_by and permissions are the person's alone. A person keeps at most 50 profiles. Writes to instructions, profiles and memory, by a person and their agents together, are at most 120 an hour. Returns { profile, changed }.
+Write a profile of the person's, or, with the empty name, their own instructions. Only what you name changes, and version is the one you read (left out for what doesn't exist yet): a write over a newer version is refused, saying which is there now, so read again and write what you mean. A write that changes nothing writes nothing (changed is false). Every write is kept as a version with who wrote it, which the person reads and puts back (konjir_list_config_versions, konjir_revert_config). For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. An agent writes words, what wakes it, its schedules and memory freely, and never what widens whom it obeys or what it does unasked: act_for, directed_by and permissions are the person's alone. A person keeps at most 50 profiles. Writes to instructions, profiles and memory, by a person and their agents together, are at most 120 an hour. Returns { profile, changed }.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1800,6 +1814,7 @@ Write a profile of the person's, or, with the empty name, their own instructions
 | `directed_by` | `[string]` | no | The person's other agents, by label, whose messages its agent also carries out, at most 20. The person's alone to set |
 | `wake_on` | `[string]` | no | The channels whose every message wakes its agent, by name, at most 20 |
 | `permissions` | `{level,allow?}\|null` | no | How far its agent goes unasked, which the machine it runs on may cap; null leaves it to where the agent starts. The person's alone to set |
+| `schedules` | `[{name,cron?,tz?,every?,while_idle?,words}]` | no | A profile's schedules, the whole list: what is left out is removed. At most 20, each with one time, cron (with tz) or every. Every firing is a turn the person pays their model for. Not for the person's own instructions |
 
 ## set_work_lease
 

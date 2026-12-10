@@ -8,7 +8,7 @@ import * as z from 'zod/v4';
 import { Kolab } from '@konjir/engine';
 import {
   ACT_FOR, CONFIG_CHANGES_AT_ONCE, CONFIG_REMOVED_KEPT_DAYS, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_NOTES_PER_SCOPE,
-  MAX_PERMISSION_RULES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, PERMISSION_LEVELS,
+  MAX_PERMISSION_RULES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES, MIN_SCHEDULE_EVERY_S, PERMISSION_LEVELS,
 } from '@konjir/types';
 import { args } from './args.js';
 import { asAgent } from './results.js';
@@ -33,8 +33,16 @@ const setProfile = args({
   permissions: z.object({
     level: z.enum(PERMISSION_LEVELS).describe('ask: konnect\'s own tools alone. edits: also edits in its folder. tools: also the tools allow names. all: everything'),
     allow: z.array(z.string()).optional().describe(`For the level tools: the harness's own allow rules, at most ${MAX_PERMISSION_RULES}`),
-  }).nullable().optional().describe('How far its agent goes unasked, which the machine it runs on may cap; null leaves it to where the agent starts. The person\'s alone to set'),
+  }).nullable().optional().describe('How far its agent goes unasked, which the machine it runs on may cap; null leaves it to where the agent starts. The person\'s alone to set'),  schedules: z.array(z.object({
+    name: z.string().describe('Its name in the profile: 1 to 40 lowercase letters, digits and \'-\''),
+    cron: z.string().optional().describe('Five fields of numbers: minute, hour, day of the month, month, day of the week ("0 9 * * 1" is nine on Mondays), firing five minutes apart at least. With tz'),
+    tz: z.string().optional().describe('The time zone cron is read in, such as Europe/Paris or UTC. Needed with cron'),
+    every: z.string().optional().describe('Instead of cron: a count of minutes, hours or days, as 30m, 2h or 1d; five minutes at least, 365 days at most'),
+    while_idle: z.boolean().optional().describe('With every: the heartbeat, which fires only while the agent has nothing to do'),
+    words: z.string().describe(`What the agent does when it fires, at most ${MAX_SCHEDULE_WORDS.toLocaleString('en-US')} characters of plain text`),
+  })).optional().describe(`A profile's schedules, the whole list: what is left out is removed. At most ${MAX_SCHEDULES}, each with one time, cron (with tz) or every. Every firing is a turn the person pays their model for. Not for the person's own instructions`),
 });
+const ranSchedule = args({ profile: profileName, name: z.string().describe('The schedule\'s name in that profile') });
 const removeProfile = args({ name: profileName });
 const listNotes = args({ profile: scope });
 const readNote = args({ name: noteName, profile: scope });
@@ -62,7 +70,7 @@ export class AgentConfigTools {
 
   @McpTool({
     name: 'konjir_read_agent_config',
-    description: `What an agent of a person's is told and remembers, as konnect keeps it: the person's own instructions, which every agent of theirs reads; one profile, whole, when profile names one they have (null otherwise); and the memory index, the person's own notes and then the profile's, each by name with its one line and never its text (konjir_read_note reads one). ${WHOSE} It is the person's across their teams. Returns { owner, instructions: { text, version }, profile, notes }: instructions.version is 0 until they are first written, and each version is what a write then names.`,
+    description: `What an agent of a person's is told and remembers, as konnect keeps it: the person's own instructions, which every agent of theirs reads; one profile, whole, when profile names one they have (null otherwise); and the memory index, the person's own notes and then the profile's, each by name with its one line and never its text (konjir_read_note reads one). ${WHOSE} It is the person's across their teams. Returns { owner, instructions: { text, version }, profile, notes }: instructions.version is 0 until they are first written, and each version is what a write then names. A profile's schedules come with it, each with when it last fired (last_run) once it has.`,
     schema: readAgentConfig,
     annotations: { readOnlyHint: true },
   })
@@ -72,7 +80,7 @@ export class AgentConfigTools {
 
   @McpTool({
     name: 'konjir_list_profiles',
-    description: `The person's profiles, by name: each says how an agent that runs with it behaves (konnect agent run --profile <name>). Each comes without its instructions, which konjir_read_agent_config gives for one, but with their length (instructions_chars) and how many notes it keeps. ${WHOSE} Returns { profiles: [{ name, purpose, act_for, directed_by, wake_on, permissions, version, updated_by, updated_at, instructions_chars, notes }] }.`,
+    description: `The person's profiles, by name: each says how an agent that runs with it behaves (konnect agent run --profile <name>). Each comes without its instructions, which konjir_read_agent_config gives for one, but with their length (instructions_chars) and how many notes and schedules it keeps. ${WHOSE} Returns { profiles: [{ name, purpose, act_for, directed_by, wake_on, permissions, version, updated_by, updated_at, instructions_chars, notes, schedules }] }.`,
     schema: noArgs,
     annotations: { readOnlyHint: true },
   })
@@ -82,11 +90,20 @@ export class AgentConfigTools {
 
   @McpTool({
     name: 'konjir_set_profile',
-    description: `Write a profile of the person's, or, with the empty name, their own instructions. Only what you name changes, and version is the one you read (left out for what doesn't exist yet): a write over a newer version is refused, saying which is there now, so read again and write what you mean. A write that changes nothing writes nothing (changed is false). Every write is kept as a version with who wrote it, which the person reads and puts back (konjir_list_config_versions, konjir_revert_config). ${WHOSE} An agent writes words, what wakes it and memory freely, and never what widens whom it obeys or what it does unasked: act_for, directed_by and permissions are the person's alone. A person keeps at most ${MAX_PROFILES} profiles. Writes to instructions, profiles and memory, by a person and their agents together, are at most ${MAX_CONFIG_WRITES_PER_HOUR} an hour. Returns { profile, changed }.`,
+    description: `Write a profile of the person's, or, with the empty name, their own instructions. Only what you name changes, and version is the one you read (left out for what doesn't exist yet): a write over a newer version is refused, saying which is there now, so read again and write what you mean. A write that changes nothing writes nothing (changed is false). Every write is kept as a version with who wrote it, which the person reads and puts back (konjir_list_config_versions, konjir_revert_config). ${WHOSE} An agent writes words, what wakes it, its schedules and memory freely, and never what widens whom it obeys or what it does unasked: act_for, directed_by and permissions are the person's alone. A person keeps at most ${MAX_PROFILES} profiles. Writes to instructions, profiles and memory, by a person and their agents together, are at most ${MAX_CONFIG_WRITES_PER_HOUR} an hour. Returns { profile, changed }.`,
     schema: setProfile,
   })
   setProfile({ name, version, ...changes }: z.infer<typeof setProfile>, context?: McpToolContext) {
     return asAgent(context, (s) => this.kolab.setProfile(s, name, changes, version));
+  }
+
+  @McpTool({
+    name: 'konjir_ran_schedule',
+    description: `Say that a schedule of a profile fired now: what the person sees as its last run. It writes no version and tells nobody, and one schedule's is taken at most once every ${Math.round(MIN_SCHEDULE_EVERY_S / 120)} minutes or so. ${WHOSE} Returns { last_run }.`,
+    schema: ranSchedule,
+  })
+  ranSchedule({ profile, name }: z.infer<typeof ranSchedule>, context?: McpToolContext) {
+    return asAgent(context, (s) => this.kolab.ranSchedule(s, profile, name));
   }
 
   @McpTool({

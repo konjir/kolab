@@ -81,7 +81,9 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await next('agent', 'run', '--act-for', 'me', 'helper', '')).toStrictEqual(['claude', 'codex', 'opencode']);
   expect(await next('completion', '')).toStrictEqual(['bash', 'zsh', 'fish']);
   // Instructions, profiles and memory: their verbs and options, and the person's own profiles by name.
-  expect(await next('profile', '')).toStrictEqual(['list', 'show', 'edit', 'set', 'remove', 'history', 'revert']);
+  expect(await next('profile', '')).toStrictEqual(['list', 'show', 'edit', 'set', 'remove', 'history', 'revert', 'schedule']);
+  expect(await next('profile', 'schedule', '')).toStrictEqual(['list', 'set', 'remove']);
+  expect(await next('profile', 'schedule', 'set', 'x', 'morning-ci', '--')).toStrictEqual(['--cron', '--tz', '--every', '--while-idle', '--words', '--team', '--agent', '--json', '--help']);
   expect(await next('memory', '-')).toStrictEqual(['--profile', '--team', '--agent', '--json', '--help']);
   expect(await next('profile', 'set', 'x', '--permissions', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
   expect(await next('agent', 'run', '--permissions', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);

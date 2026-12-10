@@ -19,6 +19,7 @@
  * typed here is used as given. `agent add` only prints an entry, for a harness konnect doesn't
  * start, so no level is set there: that harness's own settings say what it does unasked.
  */
+import { unrunnableSays } from './schedule.js';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -402,6 +403,8 @@ async function configAsAgent(ctx: Ctx, team: string, name: string, owner: string
     const c = await TeamClient.open(team, ctx.url, file, { kind: 'agent', label: name, owner });
     // Whether --count named it isn't known here, so a name that ends in a number is read as one it did.
     try { config = await configFor(c, name, named, true); } finally { await c.close(); }
+    // A schedule this konnect can't run won't fire in the agent: said here, where it starts.
+    for (const line of unrunnableSays(config?.profile)) ctx.err(`${name}: ${line}`);
   } catch (e) {
     if (e instanceof NotYet) {
       if (named !== undefined) throw new Error(`the service keeps no profiles yet, so profile ${named} can't be read`);

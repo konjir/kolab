@@ -61,6 +61,8 @@ export interface IO {
   edit?: (file: string) => Promise<number>;
   /** What the harness gives `konnect wake` on standard input; by default, standard input. */
   hookInput?: () => Promise<string>;
+  /** Given what a waiting `konnect wake` does at each look (its claim, its schedules), to call by hand in place of its interval; for tests. */
+  looks?: (look: () => void) => void;
 }
 
 export type Env = Record<string, string | undefined>;

@@ -8,7 +8,8 @@ import { expect, test } from '@jest/globals';
 import { isInboxEvent, type InboxEvent } from '@konjir/types';
 import {
   CONFIG_CHANGES_AT_ONCE, CONFIG_REMOVED_KEPT_DAYS, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_NOTES_PER_SCOPE,
-  MAX_PERMISSION_RULE, MAX_PERMISSION_RULES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES,
+  MAX_PERMISSION_RULE, MAX_PERMISSION_RULES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES,
+  MIN_SCHEDULE_EVERY_S,
 } from '@konjir/types';
 import { appSignIn, openKolab, rejection, type TestKolab } from '@konjir/engine/testing';
 
@@ -50,13 +51,13 @@ test('a person writes their own instructions and a profile, and they and their a
   expect(await kolab.listProfiles(ann)).toStrictEqual({ profiles: [] });
 
   const own = await kolab.setProfile(ann, '', { instructions: 'Be brief.' });
-  expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'Be brief.', act_for: null, directed_by: [], wake_on: [], permissions: null, version: 1, updated_by: 'ann', updated_at: AT } });
+  expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'Be brief.', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], version: 1, updated_by: 'ann', updated_at: AT } });
   const made = await kolab.setProfile(ann, 'researcher', {
     purpose: '  Reads papers  ', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex', 'codex'], wake_on: ['papers'], permissions: { level: 'tools', allow: ['Bash(git log:*)', 'WebFetch'] },
   });
   const researcher = {
     name: 'researcher', purpose: 'Reads papers', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex'], wake_on: ['papers'],
-    permissions: { level: 'tools', allow: ['Bash(git log:*)', 'WebFetch'] }, version: 1, updated_by: 'ann', updated_at: AT,
+    permissions: { level: 'tools', allow: ['Bash(git log:*)', 'WebFetch'] }, schedules: [], version: 1, updated_by: 'ann', updated_at: AT,
   };
   expect(made).toStrictEqual({ changed: true, profile: researcher });
 
@@ -65,7 +66,7 @@ test('a person writes their own instructions and a profile, and they and their a
     expect(await kolab.readAgentConfig(s, 'researcher')).toStrictEqual({ owner: 'ann', instructions: { text: 'Be brief.', version: 1 }, profile: researcher, notes: [] });
   }
   const { instructions: _, ...line } = researcher;
-  expect(await kolab.listProfiles(annAgent)).toStrictEqual({ profiles: [{ ...line, instructions_chars: 19, notes: 0 }] });
+  expect(await kolab.listProfiles(annAgent)).toStrictEqual({ profiles: [{ ...line, instructions_chars: 19, notes: 0, schedules: 0 }] });
 
   // Only what a write names changes; it names the version it read.
   const next = await kolab.setProfile(ann, 'researcher', { purpose: 'Reads and summarises papers' }, 1);
@@ -175,7 +176,7 @@ test('every write is a version with who made it; the person reads the history, a
   // One version, with what it held.
   expect(await kolab.listConfigVersions(annAgent, { profile: 'researcher', version: 1 })).toStrictEqual({ versions: [
     { kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT,
-      content: { purpose: '', instructions: 'One.', act_for: 'me', directed_by: [], wake_on: [], permissions: null } },
+      content: { purpose: '', instructions: 'One.', act_for: 'me', directed_by: [], wake_on: [], permissions: null, schedules: [] } },
   ] });
   expect(await rejection(kolab.listConfigVersions(ann, { profile: 'researcher', version: 9 }))).toMatch(/TenancyError: profile researcher has no version 9 kept/);
   expect(await rejection(kolab.listConfigVersions(ann, { version: 1 }))).toMatch(/LimitError: a version is of a profile or a note: name which/);
@@ -262,7 +263,7 @@ test('each thing is held to its limits, and refused by name past them', async ()
   await no(kolab.setProfile(ann, 'p', { permissions: { level: 'tools' } }), /permissions.allow, for the level tools, is 1 to 50/);
   await no(kolab.setProfile(ann, 'p', { permissions: { level: 'tools', allow: ['x'.repeat(MAX_PERMISSION_RULE + 1)] } }), /each one line of at most 200 characters/);
   await no(kolab.setProfile(ann, 'p', { permissions: { level: 'tools', allow: Array.from({ length: MAX_PERMISSION_RULES + 1 }, (_, i) => `T${i}`) } }), /is 1 to 50/);
-  await no(kolab.setProfile(ann, 'p', { schedules: [] } as never), /a profile has no schedules/);
+  await no(kolab.setProfile(ann, 'p', { model: 'x' } as never), /a profile has no model: it has purpose, instructions, act_for, directed_by, wake_on, permissions and schedules/);
   await no(kolab.setProfile(ann, 'p', 'words' as never), /name what to change/);
   await no(kolab.setProfile(ann, 'p', { instructions: 'x' }, 1.5), /version is the whole number the read gave/);
   // Their own instructions are words alone.
@@ -441,4 +442,114 @@ test('no agent takes from its person what is theirs to undo: their own versions 
   expect(await rejection(kolab.listConfigVersions(annAgent, { profile: 'p', version: 1 }))).toMatch(/profile p has no version 1 kept/);
   expect((await kolab.listConfigVersions(ann)).versions.filter((v) => v.profile === 'p')).toStrictEqual([]);
   expect(await rejection(kolab.revertConfig(ann, { profile: 'p', version: removal - 1 }))).toMatch(/ann has no profile p/);
+}, 120_000);
+
+test('a profile holds schedules: a time and words, written whole by the person or an agent of theirs, kept in its versions and put back with one; when each last fired is the row\'s alone', async () => {
+  const { kolab, ann, annAgent, bo, boAgent, orgAgent } = await hub();
+  kolab.configWrites.max = Infinity;
+  kolab.configWrites.agents = Infinity;
+  const morning = { name: 'morning-ci', cron: '0 9 * * 1-5', tz: 'Europe/Paris', words: 'Look at last night\'s CI and say what broke.' };
+  const beat = { name: 'heartbeat', every: '30m', while_idle: true, words: 'Look at #ops for anything unanswered.' };
+  expect((await kolab.setProfile(ann, 'p', { instructions: 'x', schedules: [morning] })).profile.schedules).toStrictEqual([morning]);
+  // Its agent writes them too, as it writes words: the whole list, under the version it read.
+  const two = await kolab.setProfile(annAgent, 'p', { schedules: [{ ...morning, cron: ' 0  9 * * 1-5 ' }, beat] }, 1);
+  expect(two).toMatchObject({ changed: true, profile: { version: 2, updated_by: 'ann-claude', schedules: [morning, beat] } });
+  expect(await kolab.setProfile(ann, 'p', { schedules: [morning, beat] }, 2)).toMatchObject({ changed: false });
+  expect(await rejection(kolab.setProfile(annAgent, 'p', { schedules: [] }, 1))).toMatch(/profile p is at version 2 now/);
+  // And still never what widens whom it obeys or what it does unasked.
+  expect(await rejection(kolab.setProfile(annAgent, 'p', { schedules: [beat], act_for: 'team' }, 2))).toMatch(/only ann sets whom a profile's agent obeys/);
+  expect(await rejection(kolab.setProfile(annAgent, 'p', { schedules: [beat], permissions: { level: 'all' } }, 2))).toMatch(/\(permissions\)/);
+  // The person's own instructions hold none.
+  expect(await rejection(kolab.setProfile(ann, '', { schedules: [beat] }))).toMatch(/your own instructions are words alone/);
+  expect((await kolab.listProfiles(ann)).profiles[0]).toMatchObject({ name: 'p', schedules: 2 });
+  expect((await kolab.readAgentConfig(annAgent, 'p')).profile!.schedules).toStrictEqual([morning, beat]);
+
+  // That one fired: by the person or their agent, on the row alone. No version, no word of it in one.
+  const versions = async () => (await kolab.listConfigVersions(ann, { profile: 'p' })).versions.length;
+  const before = await versions();
+  const ran = await kolab.ranSchedule(annAgent, 'p', 'heartbeat');
+  expect(ran).toStrictEqual({ last_run: AT });
+  expect(await versions()).toBe(before);
+  expect((await kolab.readAgentConfig(ann, 'p')).profile).toMatchObject({ version: 2, updated_by: 'ann-claude', schedules: [morning, { ...beat, last_run: ran.last_run }] });
+  expect((await kolab.db.query<{ by: string }>(`select schedules->1->>'last_run_by' as by from agent_profile where owner = 'ann' and name = 'p'`)).rows).toStrictEqual([{ by: 'ann-claude' }]);
+  expect(JSON.stringify((await kolab.listConfigVersions(ann, { profile: 'p', version: 2 })).versions[0].content)).not.toMatch(/last_run/);
+  // Said again too soon, it is refused, so it is no way to write without end; another schedule's is its own.
+  expect(await rejection(kolab.ranSchedule(ann, 'p', 'heartbeat'))).toMatch(/LimitError: schedule heartbeat of profile p fired \d+ seconds ago: a schedule fires five minutes apart at least/);
+  await kolab.ranSchedule(ann, 'p', 'morning-ci');
+  await kolab.db.exec(`update agent_profile set schedules = jsonb_set(schedules, '{1,last_run}', to_jsonb((now() - interval '${MIN_SCHEDULE_EVERY_S / 2 + 5} seconds')::text)) where owner = 'ann' and name = 'p'`);
+  const again = await kolab.ranSchedule(ann, 'p', 'heartbeat');
+  expect(await rejection(kolab.ranSchedule(ann, 'p', 'none'))).toMatch(/TenancyError: profile p has no schedule none/);
+  expect(await rejection(kolab.ranSchedule(ann, 'q', 'heartbeat'))).toMatch(/ann has no profile q/);
+  expect(await rejection(kolab.ranSchedule(ann, '', 'heartbeat'))).toMatch(/your own instructions hold no schedules/);
+  expect(await rejection(kolab.ranSchedule(ann, 'p', 'Bad Name'))).toMatch(/a schedule's name is 1 to 40/);
+
+  // A write keeps the last run of a schedule whose name and times stand, and drops it when its times change.
+  const words = await kolab.setProfile(ann, 'p', { schedules: [{ ...morning, cron: '30 8 * * 1-5' }, { ...beat, words: 'Look at #ops.' }] }, 2);
+  expect(words.profile.schedules).toStrictEqual([{ ...morning, cron: '30 8 * * 1-5' }, { ...beat, words: 'Look at #ops.', last_run: again.last_run }]);
+  // History holds each list, and a revert puts one back, the last run of what still fires as it did kept.
+  expect((await kolab.listConfigVersions(ann, { profile: 'p', version: 1 })).versions[0].content).toMatchObject({ schedules: [morning] });
+  expect((await kolab.revertConfig(ann, { profile: 'p', version: 2 })).profile).toMatchObject({ version: 4, schedules: [morning, { ...beat, last_run: again.last_run }] });
+  // Removed and put back, they come with it.
+  await kolab.removeProfile(ann, 'p');
+  expect(await rejection(kolab.ranSchedule(ann, 'p', 'heartbeat'))).toMatch(/ann has no profile p/);
+  expect((await kolab.revertConfig(ann, { profile: 'p', version: 4 })).profile!.schedules.map((x) => x.name)).toStrictEqual(['morning-ci', 'heartbeat']);
+
+  // Nobody else's: another person and their agent have their own, which is none, and an organization's agent has none at all.
+  for (const s of [bo, boAgent]) expect(await rejection(kolab.ranSchedule(s, 'p', 'heartbeat'))).toMatch(/bo has no profile p/);
+  expect((await kolab.readAgentConfig(boAgent, 'p')).profile).toBeNull();
+  expect(await rejection(kolab.ranSchedule(orgAgent, 'p', 'heartbeat'))).toMatch(/AccessError: acme-bot is an organization's agent/);
+  expect(await rejection(kolab.setProfile(orgAgent, 'p', { schedules: [beat] }))).toMatch(/AccessError: acme-bot is an organization's agent/);
+}, 120_000);
+
+test('a schedule is held to its shape: one time, a cron line of numbers in a real time zone or every five minutes at least, a name once, words, and twenty in a profile', async () => {
+  const { kolab, ann } = await hub();
+  kolab.configWrites.max = Infinity;
+  const no = async (schedules: unknown, why: RegExp) => expect(await rejection(kolab.setProfile(ann, 'p', { schedules } as never))).toMatch(why);
+  const ok = async (x: Record<string, unknown>) => expect((await kolab.setProfile(ann, `ok-${Math.random().toString(36).slice(2, 10)}`, { schedules: [{ name: 's', words: 'w', ...x }] } as never)).changed).toBe(true);
+  await no('x', /LimitError: schedules is a list, the whole of it/);
+  await no(['x'], /a schedule is \{ name, words \}/);
+  await no([{ name: 'Bad Name', every: '1h', words: 'w' }], /a schedule's name is 1 to 40 lowercase letters/);
+  await no([{ name: 's', every: '1h', words: 'w' }, { name: 's', every: '2h', words: 'w' }], /two schedules are named s/);
+  await no([{ name: 's', every: '1h', words: 'w', last_run: '2026-01-01T00:00:00Z' }], /schedule s has no last_run/);
+  await no([{ name: 's', every: '1h' }], /schedule s's words is a string/);
+  await no([{ name: 's', every: '1h', words: '  \n ' }], /schedule s needs words/);
+  await no([{ name: 's', every: '1h', words: 'x'.repeat(MAX_SCHEDULE_WORDS + 1) }], /schedule s's words is at most 2,000 characters/);
+  await no([{ name: 's', words: 'w' }], /schedule s has one time: cron \(with tz\), or every, and not both/);
+  await no([{ name: 's', words: 'w', every: '1h', cron: '0 9 * * *', tz: 'UTC' }], /schedule s has one time/);
+  // every
+  for (const every of ['4m', '0m', '5', 'm', '1w', '1.5h', '-5m', '5 m', 5, '299s']) await no([{ name: 's', words: 'w', every }], /schedule s(?:'s every is a count of minutes, hours or days| fires every 4m: five minutes is the least)/);
+  for (const every of ['366d', '8761h', '525601m', '9999999m']) await no([{ name: 's', words: 'w', every }], /365 days is the most|count of minutes, hours or days/);
+  for (const every of ['365d', '8760h', '525600m']) await ok({ every });
+  await no([{ name: 's', words: 'w', every: '1h', tz: 'UTC' }], /tz goes with cron/);
+  await no([{ name: 's', words: 'w', every: '1h', while_idle: 'yes' }], /while_idle is true or false/);
+  for (const every of ['5m', '90m', '2h', '1d']) await ok({ every });
+  await ok({ every: '5m', while_idle: true });
+  // cron
+  await no([{ name: 's', words: 'w', cron: '0 9 * * *' }], /schedule s's cron needs tz/);
+  await no([{ name: 's', words: 'w', cron: '0 9 * * *', tz: 'Mars/Olympus' }], /schedule s's tz "Mars\/Olympus" is no time zone konnect knows/);
+  await no([{ name: 's', words: 'w', cron: '0 9 * * *', tz: 'UTC', while_idle: true }], /while_idle goes with every/);
+  await no([{ name: 's', words: 'w', cron: '0 9 * *', tz: 'UTC' }], /cron is five fields .*: this has 4/);
+  await no([{ name: 's', words: 'w', cron: '0 9 * * * *', tz: 'UTC' }], /this has 6/);
+  for (const [cron, field] of [['60 9 * * *', 'minute'], ['0 24 * * *', 'hour'], ['0 9 0 * *', 'day of the month'], ['0 9 32 * *', 'day of the month'], ['0 9 * 13 *', 'month'], ['0 9 * 0 *', 'month'],
+    ['0 9 * * 8', 'day of the week'], ['0 9 * * MON', 'day of the week'], ['0 9 * JAN *', 'month'], ['*/0 9 * * *', 'minute'], ['5-1 9 * * *', 'minute'], ['1,,2 9 * * *', 'minute'], ['@daily 9 * * *', 'minute'], ['0 9;x * * *', 'hour'], ['0 9 ? * *', 'day of the month']]) {
+    await no([{ name: 's', words: 'w', cron, tz: 'UTC' }], new RegExp(`schedule s's cron has a ${field} konnect can't read`));
+  }
+  for (const cron of ['0 9 * * *', '*/15 * * * *', '0,30 8-18/2 1-15 1,6,12 0-7', '59 23 31 12 7']) await ok({ cron, tz: 'America/Chicago' });
+  // Five minutes at least between two firings, across the hour too; and a day that some month named has.
+  for (const cron of ['* * * * *', '*/2 * * * *', '*/4 9 * * *', '0-10 9 * * *', '58,1 * * * *', '0,3 9 * * 1', '57 * * * *,'.replace(',', ''), '1/1 * * * *'].filter((c) => c !== '57 * * * *')) {
+    await no([{ name: 's', words: 'w', cron, tz: 'UTC' }], /schedule s's cron would fire (?:a minute|\d minutes) apart: five minutes is the least/);
+  }
+  for (const cron of ['*/5 * * * *', '0,30 9 * * 1-5', '57 * * * *', '0,5,10 * * * *', '55,0 * * * *', '10/10 * * * *']) await ok({ cron, tz: 'UTC' });
+  for (const cron of ['0 0 30 2 *', '0 0 31 4 *', '0 0 31 2,4,6,9,11 *', '0 0 30-31 2 *']) await no([{ name: 's', words: 'w', cron, tz: 'UTC' }], /names a day of the month \(\d+\) that no month it names has/);
+  for (const cron of ['0 0 29 2 *', '0 0 31 * *', '0 0 30,31 2,3 *', '0 0 31 1 *']) await ok({ cron, tz: 'UTC' });
+  await no([{ name: 's', words: 'w', cron: `0 9 * * ${'1,'.repeat(48)}1`, tz: 'UTC' }], /cron is at most 100 characters/);
+  // Words are plain text: new lines and tabs, and nothing unseen.
+  for (const ch of ['\u0001', '\u001b', '\r', '\u007f', '\u0085', '​', '‎', '‮', '⁦', '﻿']) {
+    await no([{ name: 's', words: `Look${ch}here`, every: '1h' }], /schedule s's words hold a character that can't be seen/);
+  }
+  await ok({ every: '1h', words: 'First line.\n\tThen this, in French: déjà vu.' });
+  // Twenty at most.
+  const many = Array.from({ length: MAX_SCHEDULES + 1 }, (_, i) => ({ name: `s${i}`, every: '1h', words: 'w' }));
+  await no(many, /a profile holds at most 20 schedules \(this is 21\)/);
+  expect((await kolab.setProfile(ann, 'full', { schedules: many.slice(1) })).profile.schedules).toHaveLength(MAX_SCHEDULES);
 }, 120_000);

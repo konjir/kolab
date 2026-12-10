@@ -37,6 +37,8 @@ export interface Args {
   profile?: string;
   /** profile set: --purpose, --instructions or --instructions-file (- for standard input), --allow once for each rule, --clear once for each setting. */
   purpose?: string; instructions?: string; instructionsFile?: string; allow?: string[]; clear?: string[];
+  /** profile schedule set: --cron (with --tz) or --every (with --while-idle), and --words. */
+  cron?: string; tz?: string; every?: string; whileIdle?: boolean; scheduleWords?: string;
   /** --background, --count: agent run (and --background: host run). */
   background: boolean; count?: number;
   /** --new-code: host run, with a new pairing code in place of the one it had. */
@@ -59,7 +61,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -115,6 +117,15 @@ export function parseArgs(argv: string[]): Args {
     if (w === '--profile') { a.profile = value(i, 'a profile\'s name'); i++; continue; }
     if (w === '--allow') { (a.allow ??= []).push(value(i, 'a rule of the harness\'s own, such as Bash(npm test:*)')); i++; continue; }
     if (w === '--clear') { (a.clear ??= []).push(value(i, 'what to clear: purpose, instructions, act-for, directed-by, wake-on or permissions')); i++; continue; }
+    if (w === '--cron') { a.cron = value(i, 'a cron line of five fields, quoted, such as \'0 9 * * 1-5\''); i++; continue; }
+    if (w === '--tz') { a.tz = value(i, 'a time zone, such as Europe/Berlin'); i++; continue; }
+    if (w === '--every') { a.every = value(i, 'how often, such as 30m, 2h or 1d'); i++; continue; }
+    if (w === '--while-idle') { a.whileIdle = true; continue; }
+    if (w === '--words') {
+      // A person's own words: they may start with dashes.
+      if (argv[i + 1] === undefined) throw new UsageError('--words needs the words: what the agent is to do when the schedule fires');
+      a.scheduleWords = argv[i + 1]; i++; continue;
+    }
     if (w === '--instructions-file') { if (argv[i + 1] === undefined) throw new UsageError('--instructions-file needs a file, or - for standard input'); a.instructionsFile = argv[i + 1]; i++; continue; }
     if (w === '--purpose' || w === '--instructions') {
       // A person's own words: they may start with dashes.

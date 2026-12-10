@@ -8,6 +8,10 @@
  * Each message is announced once in a session. A notice OpenCode doesn't take (it isn't up yet) is
  * tried again until it does. The notice goes in OpenCode's prompt box, so anything the person has
  * typed there and not sent is sent with it.
+ *
+ * A schedule of the agent's profile is given the same way when it comes due (schedule.ts). konnect
+ * can't see from here whether OpenCode is idle: it takes the agent as idle since the last notice it
+ * was given, which is what the heartbeat counts.
  */
 import { createServer } from 'node:net';
 import { StoredLogin } from '@konjir/login';
@@ -15,7 +19,8 @@ import { KolabBridge } from '@konjir/channel-bridge/bridge';
 import { listenList } from './agents.js';
 import { CLIENT_NAME, TeamClient } from './client.js';
 import { unannounced } from './cmd-wake.js';
-import { configFile, lookForChange, saidChange, sameBody } from './config.js';
+import { configFile, lookNow, saidChange, sameBody } from './config.js';
+import { ScheduleTimer, schedFile } from './schedule.js';
 import { wakeDescriber, type Waking } from './wake.js';
 
 /** A port on this machine that nothing listens on now. */
@@ -50,6 +55,9 @@ export interface OpenCodeWake {
   /** How a prompt is put in OpenCode's box, and how the box is submitted; by default its API on this machine. Each resolves false when OpenCode didn't take it. */
   append?: (text: string) => Promise<boolean>;
   submit?: () => Promise<boolean>;
+  /** The clock schedules are read against, and how often they are looked at; for tests. */
+  now?: () => number;
+  scheduleEveryMs?: number;
 }
 
 const post = (port: number, path: string, body: unknown) => fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5_000) }).then((r) => r.ok, () => false);
@@ -71,6 +79,12 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
   const client = await TeamClient.open(o.team, o.url, o.file, { kind: 'agent', label: o.label, owner: o.owner });
   const actor = client.me.actor;
   const owner = client.me.owner ?? undefined;
+  // Its profile's schedules, as they are now: followed from here, and read again whenever its instructions are looked at.
+  const clock = o.now ?? Date.now;
+  const timer = new ScheduleTimer(schedFile(o.file), clock);
+  let lastGiven = clock();
+  const first = await lookNow(client, o.label, o.profile, configFile(o.file)).catch(() => undefined);
+  timer.set(first?.now.profile, first?.now.owner);
   await client.close();
 
   const announced = new Set<string>();
@@ -89,7 +103,7 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
   };
   const give = (text: string, ids: string[], given: () => void = () => undefined) => {
     queue = queue.then(async () => {
-      if (await until(() => append(text)) && await until(submit)) { for (const id of ids) announced.add(id); given(); }
+      if (await until(() => append(text)) && await until(submit)) { for (const id of ids) announced.add(id); lastGiven = clock(); given(); }
     });
   };
   const messages = wakeDescriber(new Set(listenList(o.wakeOn)), fresh, owner);
@@ -103,9 +117,10 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
       void (async () => {
         const c = await TeamClient.open(o.team, o.url, o.file, { kind: 'agent', label: o.label, owner: o.owner });
         try {
-          const changed = await lookForChange(c, o.label, o.profile, configFile(o.file));
+          const looked = await lookNow(c, o.label, o.profile, configFile(o.file));
+          if (looked) timer.set(looked.now.profile, looked.now.owner);
           // Marked said once OpenCode has taken it, never before: a notice it didn't take is looked for again.
-          if (changed) give(changed.notice, [], () => saidChange(configFile(o.file), changed.now));
+          if (looked?.notice) give(looked.notice, [], () => saidChange(configFile(o.file), looked.now));
         } finally { await c.close(); }
       })().catch(() => undefined);
     }, 1_500);
@@ -127,5 +142,21 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
     log: () => undefined,
   });
   bridge.start();
-  return async () => { stopped = true; clearTimeout(look); await bridge.stop().catch(() => undefined); await Promise.race([queue.catch(() => undefined), new Promise((r) => setTimeout(r, 6_000))]); };
+  // One schedule at a time: it is marked fired, and the service told, once OpenCode has taken its notice.
+  let ringing = false;
+  const rings = setInterval(() => {
+    if (ringing || stopped) return;
+    timer.idleFrom(lastGiven);
+    const due = timer.look();
+    if (!due) return;
+    ringing = true;
+    give(due.notice, [], () => {
+      timer.fired(due.schedule.name);
+      ringing = false;
+      const of = timer.profileName;
+      if (of) void TeamClient.open(o.team, o.url, o.file, { kind: 'agent', label: o.label, owner: o.owner }).then(async (c) => { try { await c.ranSchedule(of, due.schedule.name); } finally { await c.close(); } }).catch(() => undefined);
+    });
+  }, o.scheduleEveryMs ?? 5_000);
+  (rings as { unref?: () => void }).unref?.();
+  return async () => { stopped = true; clearTimeout(look); clearInterval(rings); await bridge.stop().catch(() => undefined); await Promise.race([queue.catch(() => undefined), new Promise((r) => setTimeout(r, 6_000))]); };
 }

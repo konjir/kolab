@@ -14,6 +14,10 @@
  * owner's own, or its profile's. The harness's system prompt is fixed for the session, so the notice
  * says to read them with konnect_instructions. It is looked for as the hook starts, and when the
  * service signals the agent with nothing new in its answers, which is how a write to them arrives.
+ *
+ * And it wakes the agent when a schedule of its profile comes due (schedule.ts). This process only
+ * waits while the harness is idle, so a schedule due during a turn fires as that turn ends, and the
+ * heartbeat counts from when this wait began: the whole of it idle.
  */
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -22,7 +26,8 @@ import { StoredLogin } from '@konjir/login';
 import { KolabBridge } from '@konjir/channel-bridge/bridge';
 import { listenList } from './agents.js';
 import { CLIENT_NAME, Refused, SignInError, type TeamClient } from './client.js';
-import { PROFILE, configFile, lookForChange, saidChange, sameBody, type AgentConfig } from './config.js';
+import { PROFILE, configFile, lookNow, saidChange, sameBody, type AgentConfig } from './config.js';
+import { ScheduleTimer, schedFile } from './schedule.js';
 import type { Ctx } from './context.js';
 import { UsageError, Woke } from './errors.js';
 import { clearHarness } from './cmd-harness.js';
@@ -46,6 +51,8 @@ export const waitingNow = (team: string, label: string, env: Record<string, stri
 const KEPT = 500;
 /** How often a waiting process looks whether a newer one has taken over, or its harness has gone. */
 const LOOK_EVERY_MS = 3_000;
+/** How long a hook that woke its agent for a schedule waits to tell the service so. */
+const RAN_WAIT_MS = 2_500;
 /** While the service can't be reached as the hook starts, how long between tries: it grows to the second. */
 const RETRY_MS = [2_000, 60_000] as const;
 /** How long after a signal it looks whether the agent's instructions changed: the agent's own write is kept by its server first, and is then no change. */
@@ -117,8 +124,17 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   // The agent's instructions, when they changed from what it last read: looked for in the same session, and whenever the service signals a write.
   const named = ctx.env.KONNECT_PROFILE && PROFILE.test(ctx.env.KONNECT_PROFILE) ? ctx.env.KONNECT_PROFILE : undefined;
   const keptFile = configFile(file);
-  const changed = (client: TeamClient) => lookForChange(client, label, named, keptFile);
+  // Its profile's schedules, as they are at each look, whether or not anything else changed.
+  const timer = new ScheduleTimer(schedFile(file), ctx.io.now);
+  timer.idleFrom((ctx.io.now ?? Date.now)());
+  const changed = async (client: TeamClient): Promise<{ notice: string; now: AgentConfig } | undefined> => {
+    const looked = await lookNow(client, label, named, keptFile);
+    if (looked) timer.set(looked.now.profile, looked.now.owner);
+    return looked?.notice ? { notice: looked.notice, now: looked.now } : undefined;
+  };
   let change: { notice: string; now: AgentConfig } | undefined;
+  /** The schedule this wait ended for. */
+  let rang: { name: string; notice: string } | undefined;
   for (let waitMs: number = RETRY_MS[0]; actor === undefined;) {
     try {
       const client = await ctx.open(team);
@@ -180,11 +196,21 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
       void bridge.stop().catch(() => undefined).then(() => resolve(said));
     };
     const quiet = () => end(undefined);
-    looking = setInterval(() => { if (!mine() || alone()) quiet(); }, LOOK_EVERY_MS);
+    const ring = () => {
+      if (done) return;
+      const due = timer.look();
+      if (due) { rang = { name: due.schedule.name, notice: due.notice }; end(due.notice); }
+    };
+    const tick = () => { if (!mine() || alone()) quiet(); else ring(); };
+    // It keeps this process waiting, as it always has, and every way out of the wait goes through `end`, which clears it.
+    if (ctx.io.looks) ctx.io.looks(tick); else looking = setInterval(tick, LOOK_EVERY_MS);
     process.on('SIGTERM', quiet);
     process.on('SIGINT', quiet);
     (ctx.io.waking ?? (() => undefined))(quiet);
     bridge.start();
+    // Last, once a signal is heard and the bridge is there to stop: what a hosting machine started the
+    // agent for, or what came due during the turn that just ended, fires at once.
+    ring();
   });
   if (notice === undefined) return;
   // The harness is about to start a turn: whatever the last one left said (a turn that failed ends
@@ -193,9 +219,23 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   for (const m of [...last.direct, ...last.woken]) announced.add(m.id);
   // Told once: the next look finds it said, until the agent reads its instructions or they change again.
   if (change && notice === change.notice) saidChange(keptFile, change.now);
+  // A schedule that fired is due again only at its next time, and the service is told it ran, for whoever looks at the profile.
+  const fired = rang && notice === rang.notice ? rang.name : undefined;
+  if (fired) timer.fired(fired);
   // What was announced is kept whoever holds the claim now: a newer process keeps its own claim.
   const now = read(stateFile);
   // The harness is woken, so it waits no more; unless a newer process has taken over, whose waiting is its own to say.
   write(stateFile, { ...(now.claim ? { claim: now.claim } : {}), ...(now.claim !== claim && now.waiting ? { waiting: true } : {}), ...(now.session !== undefined ? { session: now.session } : session !== undefined ? { session } : {}), announced: [...new Set([...(now.session === session ? now.announced ?? [] : []), ...announced])].slice(-KEPT) });
+  // The service is told the schedule ran, for whoever looks at the profile, last of all and for a
+  // moment only: the notice is this process's exit, and a service that is slow never holds the wake.
+  const of = timer.profileName;
+  if (fired && of) {
+    let gave: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      ctx.open(team).then(async (client) => { try { await client.ranSchedule(of, fired); } finally { await client.close(); } }).catch(() => undefined),
+      new Promise<void>((r) => { gave = setTimeout(r, RAN_WAIT_MS); gave.unref?.(); }),
+    ]);
+    clearTimeout(gave);
+  }
   throw new Woke(notice);
 }

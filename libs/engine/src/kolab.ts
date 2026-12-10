@@ -17,7 +17,7 @@ import { DID_OUTCOMES, jobKinds, jobMachine, jobOutcome, poolLabel, type JobDid 
 import { parseImportFile, type ImportFile, type ImportOutcome, type ImportReport, type ImportRuling, type ImportStep } from './import.js';
 import { fillPlaybook, jobInstructions, oneLineId, quoteText, SPLIT_STEP, UnsafeSpecificError, type BriefOf } from './playbooks.js';
 import {
-  ACCESS_LEVELS, ADMIN_DOER, FINDING_KINDS, MAX_CITES, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS, HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR, type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_PERMISSION_RULES, MAX_PERMISSION_RULE, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY, MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, CONFIG_OWN_VERSIONS_KEPT, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, type AgentNote, type AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_ELEMENT_TEXT, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_FINDINGS, MAX_KOLAB_TITLE, MAX_NAME, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_TITLE, INVITE_LEVELS, isInboxEvent, KINDS, KIND_WORDS, notAKind, variantKindAllowed, LAYERS, LAYER_OF_KIND, PARENT_KIND, LAYER_OF_ROLE, nobodyCanReview, ORG_ROLES, PLAN_RETIRED, POSITION_VERDICTS, ROLES, ROLE_OF_LAYER, RULING_EFFECTS, RULING_REF, textLength, VISIBILITIES,
+  ACCESS_LEVELS, ADMIN_DOER, FINDING_KINDS, MAX_CITES, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS, HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR, type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_PERMISSION_RULES, MAX_PERMISSION_RULE, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY, MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY, MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_ELEMENT_TEXT, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_FINDINGS, MAX_KOLAB_TITLE, MAX_NAME, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_TITLE, INVITE_LEVELS, isInboxEvent, KINDS, KIND_WORDS, notAKind, variantKindAllowed, LAYERS, LAYER_OF_KIND, PARENT_KIND, LAYER_OF_ROLE, nobodyCanReview, ORG_ROLES, PLAN_RETIRED, POSITION_VERDICTS, ROLES, ROLE_OF_LAYER, RULING_EFFECTS, RULING_REF, textLength, VISIBILITIES,
   type OutboxKind, type OutboxState,
   type CaseFileState, type CaseFileView, type PositionVerdict, type RulingEffect, type RulingView,
   type Access, type AccessHolder, type AccessLevel, type AccessSource, type KolabAccessView, type InviteLevel, type InvitePreview, type InviteView, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind, type Archivable, type ArchiveTarget, type Author, type KolabRow, type OrgRole, type Visibility,
@@ -12403,7 +12403,7 @@ export class Kolab {
         `select ${PROFILE_COLUMNS},
                 (select count(*)::int from agent_note n where n.owner = p.owner and n.profile = p.name and not n.removed) as notes
            from agent_profile p where p.owner = $1 and p.name <> '' and not p.removed order by p.name`, [owner])).rows;
-      return { profiles: rows.map((r) => { const { instructions, ...rest } = profileOf(r); return { ...rest, instructions_chars: textLength(instructions), notes: r.notes }; }) };
+      return { profiles: rows.map((r) => { const { instructions, schedules, ...rest } = profileOf(r); return { ...rest, instructions_chars: textLength(instructions), notes: r.notes, schedules: schedules.length }; }) };
     });
   }
 
@@ -12427,7 +12427,7 @@ export class Kolab {
     const next = checkProfileChanges(changes);
     const read = checkConfigVersion(version);
     if (name === '' && Object.keys(next).some((k) => k !== 'instructions')) {
-      throw new LimitError('your own instructions are words alone: set instructions there, and anything else (purpose, act_for, directed_by, wake_on, permissions) in a profile');
+      throw new LimitError('your own instructions are words alone: set instructions there, and anything else (purpose, act_for, directed_by, wake_on, permissions, schedules) in a profile');
     }
     const guarded = (['act_for', 'directed_by', 'permissions'] as const).filter((k) => k in next);
     if (agent && guarded.length) {
@@ -12449,22 +12449,30 @@ export class Kolab {
         const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_profile where owner = $1 and name <> '' and not removed`, [owner])).rows[0].n;
         if (n >= MAX_PROFILES) throw new LimitError(`${owner} has ${n} profiles, the most a person keeps (${MAX_PROFILES}): remove one no agent uses (konjir_remove_profile) first`);
       }
-      const row = await this.putProfile(tx, owner, name, now, false, (old?.version ?? 0) + 1, s.actor_id, at);
+      const row = await this.putProfile(tx, owner, name, now, false, (old?.version ?? 0) + 1, s.actor_id, at, undefined, old?.schedules);
       await this.signalConfig(tx, signal, s, owner);
       return { profile: profileOf(row), changed: true };
     });
   }
 
   /** In `tx`, under the lock, as kj_system: writes a profile's next state and its version row, and lets old versions go. */
-  private async putProfile(tx: Q, owner: string, name: string, p: ProfileContent, removed: boolean, version: number, by: string, at: string, revertedFrom?: number): Promise<ProfileRow> {
+  private async putProfile(tx: Q, owner: string, name: string, p: ProfileContent, removed: boolean, version: number, by: string, at: string, revertedFrom?: number, ran?: KeptSchedule[]): Promise<ProfileRow> {
+    // When each schedule last fired is the row's alone, never a version's: one of the same name
+    // and the same times keeps it across the write.
+    const before = new Map((Array.isArray(ran) ? ran : []).map((x) => [x.name, x]));
+    const kept: KeptSchedule[] = p.schedules.map((x) => {
+      const was = before.get(x.name);
+      return was && typeof was.last_run === 'string' && sameTiming(was, x)
+        ? { ...x, last_run: was.last_run, ...(typeof was.last_run_by === 'string' ? { last_run_by: was.last_run_by } : {}) } : x;
+    });
     const row = (await tx.query<ProfileRow>(
-      `insert into agent_profile(owner, name, purpose, instructions, act_for, directed_by, wake_on, permissions, removed, version, updated_by, updated_at)
-       values ($1, $2, $3, $4, $5, $6::text[], $7::text[], $8::jsonb, $9, $10, $11, $12::timestamptz)
+      `insert into agent_profile(owner, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, removed, version, updated_by, updated_at)
+       values ($1, $2, $3, $4, $5, $6::text[], $7::text[], $8::jsonb, $13::jsonb, $9, $10, $11, $12::timestamptz)
        on conflict (owner, name) do update set purpose = excluded.purpose, instructions = excluded.instructions, act_for = excluded.act_for,
-         directed_by = excluded.directed_by, wake_on = excluded.wake_on, permissions = excluded.permissions, removed = excluded.removed,
+         directed_by = excluded.directed_by, wake_on = excluded.wake_on, permissions = excluded.permissions, schedules = excluded.schedules, removed = excluded.removed,
          version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at
        returning ${PROFILE_COLUMNS}`,
-      [owner, name, p.purpose, p.instructions, p.act_for, p.directed_by, p.wake_on, p.permissions === null ? null : JSON.stringify(p.permissions), removed, version, by, at])).rows[0];
+      [owner, name, p.purpose, p.instructions, p.act_for, p.directed_by, p.wake_on, p.permissions === null ? null : JSON.stringify(p.permissions), removed, version, by, at, JSON.stringify(kept)])).rows[0];
     await tx.query(
       `insert into agent_profile_version(owner, name, version, content, written_by, written_at, reverted_from) values ($1, $2, $3, $4::jsonb, $5, $6::timestamptz, $7)`,
       [owner, name, version, JSON.stringify({ ...p, ...(removed ? { removed: true } : {}) }), by, at, revertedFrom ?? null]);
@@ -12473,6 +12481,39 @@ export class Kolab {
          and version not in (select version from agent_profile_version where owner = $1 and name = $2 and written_by = $1 order by version desc limit $5)`,
       [owner, name, version - MAX_CONFIG_VERSIONS, at, CONFIG_OWN_VERSIONS_KEPT]);
     return row;
+  }
+
+  /**
+   * Says that a schedule of a profile fired now (konjir_ran_schedule), by the person or an agent of
+   * theirs: what the app shows as its last run. It is the row's alone: no version, nothing of the
+   * config budget, and nobody is told. So that it is no way to write without end, one schedule's is
+   * taken at most once in half the least time between firings (MIN_SCHEDULE_EVERY_S).
+   */
+  async ranSchedule(sessionId: string, profile: string, name: string): Promise<{ last_run: string }> {
+    const { s, owner } = await this.configSession(sessionId);
+    checkProfileName(profile);
+    if (profile === '') throw new LimitError('your own instructions hold no schedules: name the profile whose schedule fired');
+    if (typeof name !== 'string' || !NOTE_NAME.test(name)) throw new LimitError('a schedule\'s name is 1 to 40 lowercase letters, digits and \'-\', starting with a letter or digit');
+    return this.inTransaction(async (tx) => {
+      const at = await this.configLock(tx, owner);
+      await tx.exec('set local role kj_system');
+      const row = (await tx.query<{ schedules: KeptSchedule[] }>(
+        `select schedules from agent_profile where owner = $1 and name = $2 and not removed for update`, [owner, profile])).rows[0];
+      if (!row) throw new TenancyError(noProfile(owner, profile));
+      const kept = Array.isArray(row.schedules) ? row.schedules : [];
+      const one = kept.find((x) => x.name === name);
+      if (!one) throw new TenancyError(`profile ${profile} has no schedule ${name}: konjir_read_agent_config gives its schedules`);
+      const now = new Date(at);
+      const since = typeof one.last_run === 'string' ? (now.getTime() - new Date(one.last_run).getTime()) / 1000 : Infinity;
+      if (since < MIN_SCHEDULE_EVERY_S / 2) {
+        throw new LimitError(`schedule ${name} of profile ${profile} fired ${Math.max(0, Math.round(since))} seconds ago: a schedule fires five minutes apart at least, so this one is said again after ${new Date(new Date(one.last_run!).getTime() + MIN_SCHEDULE_EVERY_S * 500).toISOString()}`);
+      }
+      const last_run = now.toISOString();
+      await tx.query(
+        `update agent_profile set schedules = $3::jsonb where owner = $1 and name = $2`,
+        [owner, profile, JSON.stringify(kept.map((x) => (x.name === name ? { ...x, last_run, last_run_by: s.actor_id } : x)))]);
+      return { last_run };
+    });
   }
 
   /**
@@ -12494,7 +12535,7 @@ export class Kolab {
       const old = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and name = $2 and not removed for update`, [owner, name])).rows[0];
       if (!old) return { removed: false };
       await this.configSpend(tx, owner, at, false);
-      await this.putProfile(tx, owner, name, contentOf(old), true, old.version + 1, s.actor_id, at);
+      await this.putProfile(tx, owner, name, contentOf(old), true, old.version + 1, s.actor_id, at, undefined, old.schedules);
       await this.signalConfig(tx, signal, s, owner);
       return { removed: true };
     });
@@ -12677,7 +12718,7 @@ export class Kolab {
           const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_profile where owner = $1 and name <> '' and not removed`, [owner])).rows[0].n;
           if (n >= MAX_PROFILES) throw new LimitError(`${owner} has ${n} profiles, the most a person keeps (${MAX_PROFILES}): remove one first`);
         }
-        const row = await this.putProfile(tx, owner, t.profile, profileContentOf(v.content), false, now.version + 1, s.actor_id, at, version);
+        const row = await this.putProfile(tx, owner, t.profile, profileContentOf(v.content), false, now.version + 1, s.actor_id, at, version, now.schedules);
         await this.signalConfig(tx, signal, s, owner);
         return { profile: profileOf(row) };
       }
@@ -18141,18 +18182,38 @@ function resolveInElements(els: ElementRow[], elementId: string | null, selector
 // ---- a person's instructions, agent profiles and memory (migration 0062) ----
 
 /** What a profile holds beside its name and its version: what a version keeps, and what a write changes part of. */
-type ProfileContent = Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'>;
+/** A schedule as a write names it and a version holds it: without when it last fired. */
+type ScheduleContent = Omit<ProfileSchedule, 'last_run'>;
+/** A schedule as its profile's row keeps it: with when it last fired, and who said so. */
+type KeptSchedule = ScheduleContent & { last_run?: string; last_run_by?: string };
+type ProfileContent = Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'> & { schedules: ScheduleContent[] };
 /** What konjir_set_profile may name: any of a profile's fields. */
 export type ProfileChanges = Partial<ProfileContent>;
-const EMPTY_PROFILE: ProfileContent = { purpose: '', instructions: '', act_for: null, directed_by: [], wake_on: [], permissions: null };
-const PROFILE_COLUMNS = 'name, purpose, instructions, act_for, directed_by, wake_on, permissions, removed, version, updated_by, updated_at';
-type ProfileRow = ProfileContent & { name: string; removed: boolean; version: number; updated_by: string; updated_at: Date | string };
+const EMPTY_PROFILE: ProfileContent = { purpose: '', instructions: '', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [] };
+const PROFILE_COLUMNS = 'name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, removed, version, updated_by, updated_at';
+type ProfileRow = Omit<ProfileContent, 'schedules'> & { schedules: KeptSchedule[]; name: string; removed: boolean; version: number; updated_by: string; updated_at: Date | string };
+/** A schedule's own fields, in one order whatever kept them, so two that say the same compare equal. */
+const scheduleOf = (x: ScheduleContent): ScheduleContent => ({
+  name: x.name, ...(x.cron === undefined ? {} : { cron: x.cron, tz: x.tz }), ...(x.every === undefined ? {} : { every: x.every }),
+  ...(x.while_idle ? { while_idle: true } : {}), words: x.words,
+});
+/** Whether two schedules of one name fire at the same times: then the later keeps the earlier's last run. */
+const sameTiming = (a: ScheduleContent, b: ScheduleContent) => a.cron === b.cron && a.tz === b.tz && a.every === b.every && !!a.while_idle === !!b.while_idle;
+const schedulesOf = (kept: unknown): ScheduleContent[] => (Array.isArray(kept) ? (kept as ScheduleContent[]).map(scheduleOf) : []);
 const contentOf = (r: ProfileRow): ProfileContent => ({
   purpose: r.purpose, instructions: r.instructions, act_for: r.act_for, directed_by: r.directed_by, wake_on: r.wake_on, permissions: r.permissions,
+  schedules: schedulesOf(r.schedules),
 });
 /** A version's kept JSON, as a profile's content: whatever a later release leaves out reads as empty. */
-const profileContentOf = (c: Record<string, unknown>): ProfileContent => ({ ...EMPTY_PROFILE, ...(Object.fromEntries(Object.entries(c).filter(([k]) => k in EMPTY_PROFILE)) as Partial<ProfileContent>) });
-const profileOf = (r: ProfileRow): AgentProfile => ({ name: r.name, ...contentOf(r), version: r.version, updated_by: r.updated_by, updated_at: iso(r.updated_at)! });
+const profileContentOf = (c: Record<string, unknown>): ProfileContent => {
+  const kept = { ...EMPTY_PROFILE, ...(Object.fromEntries(Object.entries(c).filter(([k]) => Object.hasOwn(EMPTY_PROFILE, k))) as Partial<ProfileContent>) };
+  return { ...kept, schedules: schedulesOf(kept.schedules) };
+};
+const profileOf = (r: ProfileRow): AgentProfile => ({
+  name: r.name, ...contentOf(r),
+  schedules: (Array.isArray(r.schedules) ? r.schedules : []).map((x) => ({ ...scheduleOf(x), ...(typeof x.last_run === 'string' ? { last_run: x.last_run } : {}) })),
+  version: r.version, updated_by: r.updated_by, updated_at: iso(r.updated_at)!,
+});
 const NOTE_LINE_COLUMNS = 'profile, name, summary, version, updated_by, updated_at';
 type NoteRow = { profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: Date | string; body?: string; removed?: boolean };
 const noteLineOf = (r: NoteRow): AgentNoteLine => ({ profile: r.profile, name: r.name, summary: r.summary, version: r.version, updated_by: r.updated_by, updated_at: iso(r.updated_at)! });
@@ -18222,7 +18283,7 @@ function checkNames(what: string, list: unknown, pattern: RegExp, each: string):
 }
 /** What a write to a profile names, checked: only the fields given, each as it is kept. */
 function checkProfileChanges(changes: unknown): ProfileChanges {
-  if (typeof changes !== 'object' || changes === null || Array.isArray(changes)) throw new LimitError('name what to change: any of purpose, instructions, act_for, directed_by, wake_on and permissions');
+  if (typeof changes !== 'object' || changes === null || Array.isArray(changes)) throw new LimitError('name what to change: any of purpose, instructions, act_for, directed_by, wake_on, permissions and schedules');
   const c = changes as Record<string, unknown>;
   const out: ProfileChanges = {};
   if (c.purpose !== undefined) out.purpose = checkLine('a profile\'s purpose', c.purpose, MAX_PROFILE_PURPOSE);
@@ -18250,9 +18311,88 @@ function checkProfileChanges(changes: unknown): ProfileChanges {
       } else out.permissions = { level };
     }
   }
-  const unknown = Object.keys(c).filter((k) => !(k in EMPTY_PROFILE));
-  if (unknown.length) throw new LimitError(`a profile has no ${unknown.join(', ')}: it has purpose, instructions, act_for, directed_by, wake_on and permissions`);
+  if (c.schedules !== undefined) out.schedules = checkSchedules(c.schedules);
+  const unknown = Object.keys(c).filter((k) => !Object.hasOwn(EMPTY_PROFILE, k));
+  if (unknown.length) throw new LimitError(`a profile has no ${unknown.join(', ')}: it has purpose, instructions, act_for, directed_by, wake_on, permissions and schedules`);
   return out;
+}
+/** What a schedule's words may not hold, since an agent reads them as a notice: control characters but the new line and the tab, and what hides or reorders text. */
+const SCHEDULE_UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/;
+/** A cron line's five fields: what each is called, and the numbers it takes. */
+const CRON_FIELDS = [['minute', 0, 59], ['hour', 0, 23], ['day of the month', 1, 31], ['month', 1, 12], ['day of the week', 0, 7]] as const;
+/** A cron line of five fields of numbers (`*`, `n`, `a-b`, any of them `/step`, lists by comma), each within its field's range; trimmed, single-spaced. */
+function checkCron(what: string, cron: unknown): string {
+  if (typeof cron !== 'string') throw new LimitError(`${what}'s cron is a string of five fields: minute, hour, day of the month, month and day of the week`);
+  if (textLength(cron) > MAX_SCHEDULE_CRON) throw new LimitError(`${what}'s cron is at most ${MAX_SCHEDULE_CRON} characters`);
+  const fields = cron.trim().split(/[ \t]+/);
+  if (fields.length !== 5) throw new LimitError(`${what}'s cron is five fields (minute, hour, day of the month, month, day of the week), as in "0 9 * * 1" for nine on Mondays: this has ${fields.length}`);
+  const values = fields.map((field, i) => {
+    const [label, min, max] = CRON_FIELDS[i];
+    const bad = () => new LimitError(`${what}'s cron has a ${label} konnect can't read (${JSON.stringify(field.slice(0, 40))}): it is *, a number from ${min} to ${max}, a range a-b, any of them with /step, or several by commas. Names of months and days are not read: use their numbers`);
+    const all = new Set<number>();
+    for (const item of field.split(',')) {
+      const m = /^(?:\*|(\d{1,2})(?:-(\d{1,2}))?)(?:\/(\d{1,2}))?$/.exec(item);
+      if (!m) throw bad();
+      const [from, to, step] = [m[1], m[2], m[3]].map((x) => (x === undefined ? undefined : Number(x)));
+      if (from !== undefined && (from < min || from > max)) throw bad();
+      if (to !== undefined && (to < min || to > max || to < from!)) throw bad();
+      if (step !== undefined && (step < 1 || step > max)) throw bad();
+      // As cron reads it: a number alone is itself, and with a step it runs from there to the field's end.
+      const first = from ?? min;
+      const last = to ?? (from === undefined || step !== undefined ? max : from);
+      for (let v = first; v <= last; v += step ?? 1) all.add(v);
+    }
+    return [...all].sort((a, b) => a - b);
+  });
+  // Five minutes at least between any two firings, as `every` holds: within an hour, and from one
+  // hour's last minute to the next hour's first, whatever the hours are.
+  const minutes = values[0];
+  const least = Math.min(...minutes.map((m, i) => (i + 1 < minutes.length ? minutes[i + 1] - m : minutes[0] + 60 - m)));
+  if (least * 60 < MIN_SCHEDULE_EVERY_S) {
+    throw new LimitError(`${what}'s cron would fire ${least === 1 ? 'a minute' : `${least} minutes`} apart: five minutes is the least between two firings (as */5, or 0,30), since every firing is a turn you pay your model for`);
+  }
+  // A day no month named has never comes.
+  const longest = Math.max(...values[3].map((month) => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]));
+  if (values[2][0] > longest) throw new LimitError(`${what}'s cron names a day of the month (${values[2][0]}) that no month it names has, so it would never fire`);
+  return fields.join(' ');
+}
+/** An IANA time zone this server knows, as given. */
+function checkZone(what: string, tz: unknown): string {
+  if (typeof tz !== 'string' || !tz || tz.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(tz)) throw new LimitError(`${what}'s cron needs tz, the time zone it is read in, such as Europe/Paris or UTC`);
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch { throw new LimitError(`${what}'s tz ${JSON.stringify(tz)} is no time zone konnect knows: it is a name such as Europe/Paris, America/Chicago or UTC`); }
+  return tz;
+}
+/** A profile's schedules, whole (konjir_set_profile): each a name, one time (cron with tz, or every) and words. */
+function checkSchedules(given: unknown): ScheduleContent[] {
+  if (!Array.isArray(given)) throw new LimitError('schedules is a list, the whole of it: each { name, words } with cron and tz, or every');
+  if (given.length > MAX_SCHEDULES) throw new LimitError(`a profile holds at most ${MAX_SCHEDULES} schedules (this is ${given.length})`);
+  const seen = new Set<string>();
+  return given.map((g: unknown) => {
+    if (typeof g !== 'object' || g === null || Array.isArray(g)) throw new LimitError('a schedule is { name, words } with cron and tz, or every');
+    const x = g as Record<string, unknown>;
+    if (typeof x.name !== 'string' || !NOTE_NAME.test(x.name)) throw new LimitError('a schedule\'s name is 1 to 40 lowercase letters, digits and \'-\', starting with a letter or digit');
+    const what = `schedule ${x.name}`;
+    if (seen.has(x.name)) throw new LimitError(`two schedules are named ${x.name}: a name is one schedule's in its profile`);
+    seen.add(x.name);
+    const unknown = Object.keys(x).filter((k) => !['name', 'cron', 'tz', 'every', 'while_idle', 'words'].includes(k));
+    if (unknown.length) throw new LimitError(`${what} has no ${unknown.join(', ')}: a schedule is name, words, and cron with tz or every (with while_idle for a heartbeat)`);
+    checkConfigText(`${what}'s words`, x.words, MAX_SCHEDULE_WORDS);
+    if (!x.words.trim()) throw new LimitError(`${what} needs words: what its agent does when it fires`);
+    if (SCHEDULE_UNSEEN.test(x.words)) throw new LimitError(`${what}'s words hold a character that can't be seen (a control character, or one that hides or reorders text): its agent reads them as a notice, so they are plain text, with new lines and tabs alone`);
+    if ((x.cron === undefined) === (x.every === undefined)) throw new LimitError(`${what} has one time: cron (with tz), or every, and not both`);
+    if (x.while_idle !== undefined && typeof x.while_idle !== 'boolean') throw new LimitError(`${what}'s while_idle is true or false`);
+    if (x.cron !== undefined) {
+      if (x.while_idle) throw new LimitError(`${what}: while_idle goes with every, as the heartbeat; a cron time fires whether or not its agent is idle`);
+      return { name: x.name, cron: checkCron(what, x.cron), tz: checkZone(what, x.tz), words: x.words };
+    }
+    if (x.tz !== undefined) throw new LimitError(`${what}: tz goes with cron; every counts from when its agent starts`);
+    const m = typeof x.every === 'string' ? SCHEDULE_EVERY.exec(x.every) : null;
+    if (!m) throw new LimitError(`${what}'s every is a count of minutes, hours or days, as 30m, 2h or 1d`);
+    const seconds = Number(m[1]) * { m: 60, h: 3600, d: 86_400 }[m[2] as 'm' | 'h' | 'd'];
+    if (seconds < MIN_SCHEDULE_EVERY_S) throw new LimitError(`${what} fires every ${x.every}: five minutes is the least (5m), since every firing is a turn you pay your model for`);
+    if (seconds > MAX_SCHEDULE_EVERY_S) throw new LimitError(`${what} fires every ${x.every}: 365 days is the most (365d)`);
+    return { name: x.name, every: x.every as string, ...(x.while_idle ? { while_idle: true } : {}), words: x.words };
+  });
 }
 /** What a history or a revert names: a profile (note null), or a note at a scope; undefined when it names neither. */
 function checkConfigTarget(t: { profile?: unknown; note?: unknown }): { profile: string; note: string | null } | undefined {

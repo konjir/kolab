@@ -7,6 +7,7 @@
  * - konjir_read_agent_config {profile?}: { owner, instructions: { text, version }, profile, notes }.
  * - konjir_list_profiles {}: { profiles }, each without its instructions.
  * - konjir_set_profile {name, version?, …}: { profile, changed }; the empty name is the person's own instructions.
+ *   A profile's `schedules` go with it, the whole list at once (schedules.ts); an older server's profile has none.
  * - konjir_remove_profile {name}: { removed }.
  * - konjir_list_notes {profile?}, konjir_read_note {name, profile?}, konjir_write_note {name, profile?, version?, summary, text},
  *   konjir_remove_note {name, profile?}.
@@ -23,11 +24,21 @@ import {
   type ActFor, type AgentConfig, type AgentNote, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type ConfigVersion, type PermissionLevel, type ProfilePermissions,
 } from '@konjir/types';
 import { callNew, hasTool, KolabRefused } from './api';
+import { sameSchedules, schedulesProblem, specOf, type ProfileSchedule } from './schedules';
 
 export type { ActFor, AgentConfig, AgentNote, AgentNoteLine, AgentProfile, AgentProfileLine, ConfigVersion, PermissionLevel, ProfilePermissions };
 
 /** What a profile's write may change: only what is named changes. */
-export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'>>;
+export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'>> & {
+  /** The whole list, as it is to be: a profile's schedules are written together. */
+  schedules?: ProfileSchedule[];
+};
+
+/** A profile's schedules, or nothing from a server that keeps none (docs/plans/konnect-feature-gaps.md, phase 8). */
+export const schedulesIn = (p: object | null | undefined): ProfileSchedule[] | undefined => {
+  const all = (p as { schedules?: unknown } | null | undefined)?.schedules;
+  return Array.isArray(all) ? (all as ProfileSchedule[]).filter((x) => x && typeof x === 'object' && typeof x.name === 'string') : undefined;
+};
 
 /** A profile or a note, as the history tools name one: `profile` '' is the person's own. */
 export interface ConfigTarget { profile: string; note?: string }
@@ -153,11 +164,16 @@ export const LEVEL_EXPLAINED = 'The machine an agent runs on decides how far it 
   + '(konnect host allow, on that machine; ask until you do). A newer konnect on the machine applies this; an older one leaves the level to its harness.';
 
 /** A profile's fields as its form holds them: lists as typed text. */
-export interface ProfileDraft { purpose: string; instructions: string; act_for: ActFor | null; directed_by: string; wake_on: string; level: PermissionLevel | null; allow: string }
+export interface ProfileDraft {
+  purpose: string; instructions: string; act_for: ActFor | null; directed_by: string; wake_on: string; level: PermissionLevel | null; allow: string;
+  /** None from a server that keeps no schedules: nothing of them is shown or sent. */
+  schedules?: ProfileSchedule[];
+}
 
 export const draftOf = (p: Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'>): ProfileDraft => ({
   purpose: p.purpose, instructions: p.instructions, act_for: p.act_for, directed_by: p.directed_by.join(', '), wake_on: p.wake_on.join(', '),
   level: p.permissions?.level ?? null, allow: (p.permissions?.allow ?? []).join('\n'),
+  ...(schedulesIn(p) ? { schedules: schedulesIn(p) } : {}),
 });
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -179,6 +195,7 @@ export function changesOf(read: ProfileDraft, d: ProfileDraft): ProfileChanges {
   if (!same(namesOf(d.wake_on), namesOf(read.wake_on))) out.wake_on = namesOf(d.wake_on);
   const [was, now] = [permissionsOf(read), permissionsOf(d)];
   if (was?.level !== now?.level || !same(was?.allow ?? [], now?.allow ?? [])) out.permissions = now;
+  if (d.schedules && !sameSchedules(read.schedules, d.schedules)) out.schedules = d.schedules.map(specOf);
   return out;
 }
 
@@ -186,7 +203,8 @@ export function changesOf(read: ProfileDraft, d: ProfileDraft): ProfileChanges {
 export function draftProblem(d: ProfileDraft): string | undefined {
   if (isOver(d.purpose.trim(), LIMITS.purpose)) return `What it is for is at most ${LIMITS.purpose} characters.`;
   if (isOver(d.instructions, LIMITS.instructions)) return `Instructions are at most ${LIMITS.instructions.toLocaleString()} characters.`;
-  return directedByProblem(namesOf(d.directed_by)) ?? wakeOnProblem(namesOf(d.wake_on)) ?? (d.level === 'tools' ? rulesProblem(rulesOf(d.allow)) : undefined);
+  return directedByProblem(namesOf(d.directed_by)) ?? wakeOnProblem(namesOf(d.wake_on)) ?? (d.level === 'tools' ? rulesProblem(rulesOf(d.allow)) : undefined)
+    ?? (d.schedules ? schedulesProblem(d.schedules) : undefined);
 }
 
 // ---- where the screens are, and how a change is named ----

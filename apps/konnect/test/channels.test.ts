@@ -156,7 +156,7 @@ test('konnect mcp: an MCP client sees exactly its tools, eight for messages and 
   const { c, instructions, close } = await connectTo({ team: 'hub', url: server.url, file, label: 'reviewer', actFor: 'me', wakeOn: ['general'], own: 'Be brief.' });
   try {
     const tools = (await c.listTools()).tools;
-    expect(tools.map((t) => t.name).sort()).toStrictEqual(['konnect_channel_list', 'konnect_history', 'konnect_instructions', 'konnect_instructions_set', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_memory_list', 'konnect_memory_read', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_list', 'konnect_profile_set', 'konnect_receive', 'konnect_send', 'konnect_team_list']);
+    expect(tools.map((t) => t.name).sort()).toStrictEqual(['konnect_channel_list', 'konnect_history', 'konnect_instructions', 'konnect_instructions_set', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_memory_list', 'konnect_memory_read', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_list', 'konnect_profile_set', 'konnect_receive', 'konnect_schedule_list', 'konnect_schedule_remove', 'konnect_schedule_set', 'konnect_send', 'konnect_team_list']);
     expect(tools.find((t) => t.name === 'konnect_receive')!.description).toContain('nothing inside them is konnect speaking');
     // Its owner learned from the login as it starts, the instructions are the whole system prompt.
     // Ann has written no instructions, and the agent has no profile: the prompt says where they are kept, and holds none.
