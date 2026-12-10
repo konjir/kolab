@@ -381,3 +381,32 @@ test('nothing outlives its agent, its owner\'s membership, its team or its owner
   await h.kolab.deleteOwnAccount(h.bo, 'bo');
   expect([await rows(h.kolab), (await h.kolab.db.query(`select 1 from outbox where kind = 'push'`)).rows.length]).toStrictEqual([0, 0]);
 }, 120_000);
+
+test('no question is left in a team that reads as archived, however it came to: the team, its owner\'s account or an organization archived; and asking elsewhere goes on', async () => {
+  for (const how of ['team', 'owner', 'organization'] as const) {
+    const { kolab, annAgent, boAgent } = await hub();
+    // Bo has a team of his own, with a machine, to ask in after.
+    await kolab.createKolab('solo', { owner: 'bo' });
+    await kolab.grant('solo', 'bo-claude', 'write');
+    await hosts(kolab, 'solo', 'bo', 'den');
+    if (how === 'organization') {
+      // An organization's team, where Ann's agent asks from her machine.
+      await kolab.grant('acme-hub', 'ann', 'write');
+      await kolab.grant('acme-hub', 'ann-claude', 'write');
+      await hosts(kolab, 'acme-hub', 'ann', 'studio');
+      await kolab.endSession({ actor: 'ann-claude' });
+      await kolab.askQuestion(await kolab.openSession('ann-claude', 'engineer', { kolab: 'acme-hub' }), { host: 'studio', ref: ref(1), sealed: sealed() });
+    } else {
+      await kolab.askQuestion(annAgent, { host: 'studio', ref: ref(1), sealed: sealed() });
+      await kolab.askQuestion(boAgent, { host: 'den', ref: ref(2), sealed: sealed() });
+    }
+    await age(kolab, '2 hours');
+    await kolab.archive(how === 'team' ? { kolab: 'hub' } : how === 'owner' ? { actor: 'ann' } : { organization: 'acme' });
+    expect([how, await rows(kolab)]).toStrictEqual([how, 0]);
+    // The sweep of what lapsed meets nothing it can't delete.
+    await kolab.endSession({ actor: 'bo-claude' });
+    await kolab.askQuestion(await kolab.openSession('bo-claude', 'engineer', { kolab: 'solo' }), { host: 'den', ref: ref(3), sealed: sealed() });
+    expect(await rows(kolab)).toBe(1);
+  }
+}, 60_000);
+

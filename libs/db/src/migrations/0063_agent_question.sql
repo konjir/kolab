@@ -72,6 +72,18 @@ revoke execute on function kj_agent_question_asker() from public;
 create trigger agent_question_asker before insert or update of owner, agent on agent_question
   for each row execute function kj_agent_question_asker();
 
+-- An archived kolab takes no question and no answer, like the rest of its data (kolab_writable,
+-- 0014): Kolab deletes a kolab's questions before it archives it, so none is left there. And a
+-- deleted account's re-key changes a row of an archived kolab by the re-key alone (kolab_rekeyed, 0060).
+create trigger kolab_writable_insert after insert on agent_question referencing new table as kj_rows
+  for each statement execute function kj_kolab_writable();
+create trigger kolab_writable_update after update on agent_question referencing new table as kj_rows
+  for each statement execute function kj_kolab_writable();
+create trigger kolab_writable_delete after delete on agent_question referencing old table as kj_rows
+  for each statement execute function kj_kolab_writable();
+create trigger kolab_rekeyed before update on agent_question for each row
+  when (coalesce(current_setting('kj.rekey', true), '') <> '') execute function kj_kolab_rekeyed();
+
 alter table agent_question enable row level security;
 create policy system_all on agent_question for all to kj_system using (true) with check (true);
 grant select, insert, update, delete on agent_question to kj_system;

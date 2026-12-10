@@ -4604,6 +4604,9 @@ export class Kolab {
         if (!members) for (const { id: k } of (await tx.query<{ id: string }>(`select id from kolab where owner_id = $1 and archived_at is null order by id`, [o])).rows) await weigh(k, o);
       }
       if (blockers.length) throw new AccountDeletionBlocked(blockers);
+      // The questions their agents wait on (0063) go now, while each one's team still takes a change:
+      // an organization archived below archives its teams, and nothing is deleted from those.
+      await tx.query(`delete from agent_question where owner = $1 and not kj_kolab_archived(kolab_id)`, [me]);
 
       // Who the change can affect, found before it (changeAccess).
       const holders = await holdersOf(tx, { users: mine });
@@ -4663,8 +4666,7 @@ export class Kolab {
       await tx.query(`delete from agent_profile where owner = $1`, [me]);
       // A push still waiting that an agent of theirs said it is stuck, with the line it gave (agentSaidStuck).
       await tx.query(`delete from outbox where kind = 'push' and payload->'said'->>'agent' = any($1::text[])`, [agents]);
-      // The questions their agents wait on (0063), and each one's push still waiting.
-      await tx.query(`delete from agent_question where owner = $1`, [me]);
+      // Each push of a question of their agents' still waiting (0063; the questions went above).
       await tx.query(`delete from outbox where kind = 'push' and payload->'question'->>'agent' = any($1::text[])`, [agents]);
       await tx.query(`delete from oauth_setup where person_id = $1`, [me]);
       await tx.query(`delete from rate_event where owner_id = any($1::text[])`, [mine]);
@@ -5435,6 +5437,17 @@ export class Kolab {
         await this.endArchivedJobsIn(tx, signal, going, by);
         await this.releaseArchivedWorkIn(tx, signal, going);
       }
+      // The questions agents wait on (0063) go first, while their team still takes a change
+      // (kolab_writable): a team's own, those in the teams an account owns, a person's agents' and
+      // an agent's, so none is ever left in an archived team, where nothing could delete it.
+      if (archive) {
+        await tx.query(
+          `delete from agent_question q
+            where not kj_kolab_archived(q.kolab_id) and case $1::text
+              when 'kolab' then q.kolab_id = $2
+              when 'organization' then q.kolab_id in (select id from kolab where owner_id = $2)
+              else q.agent = $2 or q.owner = $2 or q.kolab_id in (select id from kolab where owner_id = $2) end`, [kind, name]);
+      }
       let changed: { rows: unknown[] };
       let owner: string | undefined;   // an account whose agents (and, for an organization, kolabs) go or come back with it
       let org = false;
@@ -5449,11 +5462,8 @@ export class Kolab {
         if (!changed.rows.length) throw already(`kolab ${name}`);
         // An archived team runs no push job: one that an agent said it is stuck would wait there with the agent's line (agentSaidStuck).
         if (archive) await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and payload ? 'said'`, [name]);
-        // Nor does anyone answer a question there: what its agents asked goes, sealed as it is (0063).
-        if (archive) {
-          await tx.query(`delete from agent_question where kolab_id = $1`, [name]);
-          await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and payload ? 'question'`, [name]);
-        }
+        // Nor does anyone answer a question there (0063; the questions themselves went above, before it was archived).
+        if (archive) await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and payload ? 'question'`, [name]);
         // Rolled back with the transaction: it comes back with its owner.
         if (!archive && await orgArchived(k.owner)) throw new TenancyError(`the owner of kolab ${name}, ${k.owner}, is archived too; unarchive ${k.owner}, then kolab ${name}`);
       } else if (kind === 'organization') {
@@ -5485,10 +5495,7 @@ export class Kolab {
           changed = await tx.query(`update actor set archived_at = ${stamp} where id = $1 and ${which} returning id`, [name]);
           if (!changed.rows.length) throw already(name);
           if (archive) await tx.query(`delete from outbox where kind = 'push' and payload->'said'->>'agent' = $1`, [name]);
-          if (archive) {
-            await tx.query(`delete from agent_question where agent = $1`, [name]);
-            await tx.query(`delete from outbox where kind = 'push' and payload->'question'->>'agent' = $1`, [name]);
-          }
+          if (archive) await tx.query(`delete from outbox where kind = 'push' and payload->'question'->>'agent' = $1`, [name]);
           if (!archive && (await tx.query(`select 1 from account where id = $1 and archived_at is not null`, [a.owner])).rows.length) {
             throw new TenancyError(`${name}'s owner ${a.owner} is archived too; unarchive ${a.owner}, then ${name}`);
           }
@@ -5502,10 +5509,7 @@ export class Kolab {
       const agents = owner === undefined ? [] : (await tx.query<{ id: string }>(
         `select id from actor where owner_id = $1 and archived_at is null order by id`, [owner])).rows.map((x) => x.id);
       if (archive && agents.length) await tx.query(`delete from outbox where kind = 'push' and payload->'said'->>'agent' = any($1::text[])`, [agents]);
-      if (archive && agents.length) {
-        await tx.query(`delete from agent_question where agent = any($1::text[])`, [agents]);
-        await tx.query(`delete from outbox where kind = 'push' and payload->'question'->>'agent' = any($1::text[])`, [agents]);
-      }
+      if (archive && agents.length) await tx.query(`delete from outbox where kind = 'push' and payload->'question'->>'agent' = any($1::text[])`, [agents]);
       await tx.query(`insert into archive_event(target_kind, target_id, archived, done_by) values ($1, $2, $3, $4)`, [kind, name, archive, by]);
       // Links and forks across kolabs whose holders' access this changes, or whose own kolab or
       // other kolab it archives or brings back, are marked or settled now (LNK8, D52, D53).
@@ -12814,6 +12818,7 @@ export class Kolab {
     const out = await this.inTransaction(async (tx, signal) => {
       const at = await this.questionLock(tx, owner);
       await tx.exec('set local role kj_system');
+      // (None is in an archived team, which would refuse the delete: a team's questions go before it is archived, setArchived.)
       // What lapsed goes here, and only here: this owner's, under their lock, then anyone's that no
       // one else holds, in one order (skip locked), so two askers never wait on each other for it.
       await tx.query(`delete from agent_question where owner = $1 and asked_at <= $2::timestamptz - make_interval(secs => $3)`, [owner, at, QUESTION_KEPT_S]);
