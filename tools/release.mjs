@@ -8,14 +8,24 @@
 //   node tools/release.mjs ship [--snapshot <id>]   once every part is ready and the plan is read:
 //                                            approves the deploy, then the app, and follows it to the end
 //
+// `plan` and `ship` can each be run again if interrupted: they go on from where the release is.
 // `ship` refuses a release with a migration production doesn't have until --snapshot names a
 // database snapshot that is available and newer than the last release (README, "Take a database
 // snapshot"). Never ship while a recovery is under way (docs/recovery.md).
 import { execFileSync } from 'node:child_process';
 
 const REPO = 'konjir/kolab';
+const DATABASE = 'konjir-test-db'; // production's (README, "Deploying to AWS")
 const run = (cmd, ...a) => execFileSync(cmd, a, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const api = (path, ...a) => JSON.parse(run('gh', 'api', `repos/${REPO}/${path}`, ...a) || 'null');
+/** Reads GitHub's API, and asks again up to five times: a release is followed for an hour, and it has bad minutes. */
+function api(path) {
+  for (let left = 5; ; left--) {
+    try { return JSON.parse(run('gh', 'api', `repos/${REPO}/${path}`) || 'null'); } catch (e) {
+      if (!left) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+    }
+  }
+}
 const stop = (why) => { console.error(`error: ${why}`); process.exit(1); };
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const [verb, ...args] = process.argv.slice(2);
@@ -27,18 +37,23 @@ const deployOf = (release) => api(`actions/workflows/deploy.yml/runs?event=workf
 const jobsOf = (id) => api(`actions/runs/${id}/jobs?per_page=100`).jobs;
 const said = (j) => (j.status === 'completed' ? j.conclusion : j.status);
 
-/** Approves what `runId` waits for in `environment`, once it waits; throws if the run ends first. */
-async function approve(runId, environment, comment) {
+/**
+ * Approves `job` of `runId`, once that job waits for `environment`; does nothing if it has gone on
+ * already. By the job and not the environment alone: a deploy's plan and its apply wait for the same one.
+ */
+async function approve(runId, environment, job, comment) {
   for (;;) {
-    const waiting = api(`actions/runs/${runId}/pending_deployments`).find((d) => d.environment.name === environment);
-    if (waiting) {
-      api(`actions/runs/${runId}/pending_deployments`, '-X', 'POST', '-F', `environment_ids[]=${waiting.environment.id}`, '-f', 'state=approved', '-f', `comment=${comment}`);
-      console.log(`approved ${environment}: ${comment}`);
-      return;
-    }
-    if (api(`actions/runs/${runId}`).status === 'completed') stop(`run ${runId} ended without asking for ${environment}: https://github.com/${REPO}/actions/runs/${runId}`);
+    const j = jobsOf(runId).find((x) => x.name === job);
+    if (j && ['in_progress', 'completed'].includes(j.status)) return;
+    const waiting = j?.status === 'waiting' && api(`actions/runs/${runId}/pending_deployments`).find((d) => d.environment.name === environment);
+    if (waiting) return give(runId, waiting, comment);
+    if (api(`actions/runs/${runId}`).status === 'completed') stop(`run ${runId} ended before ${job}: https://github.com/${REPO}/actions/runs/${runId}`);
     await sleep(10);
   }
+}
+function give(runId, waiting, comment) {
+  run('gh', 'api', `repos/${REPO}/actions/runs/${runId}/pending_deployments`, '-X', 'POST', '-F', `environment_ids[]=${waiting.environment.id}`, '-f', 'state=approved', '-f', `comment=${comment}`);
+  console.log(`approved ${waiting.environment.name}: ${comment}`);
 }
 async function done(runId, job) {
   for (;;) {
@@ -52,7 +67,7 @@ async function done(runId, job) {
 function migrations(commit) {
   const last = api('actions/workflows/deploy.yml/runs?status=success&per_page=1').workflow_runs[0];
   run('git', 'fetch', '-q', 'origin', commit, last.head_sha);
-  return { since: last.updated_at, files: run('git', 'diff', '--name-only', last.head_sha, commit, '--', 'libs/db/src/migrations/*.sql').split('\n').filter(Boolean) };
+  return { since: last.updated_at, files: run('git', 'diff', '--name-only', last.head_sha, commit, '--', ':(top)libs/db/src/migrations/*.sql').split('\n').filter(Boolean) };
 }
 
 const verbs = {
@@ -78,7 +93,7 @@ const verbs = {
     const r = newest();
     let d;
     while (!(d = deployOf(r))) { if (newest().status === 'completed') stop('the release ended before its deploy started'); await sleep(5); }
-    if (!jobsOf(d.id).some((j) => j.name === 'Plan production' && j.status === 'completed')) await approve(d.id, 'production', 'Plan only.');
+    await approve(d.id, 'production', 'Plan production', 'Plan only.');
     const j = await done(d.id, 'Plan production');
     const lines = run('gh', 'api', '--allow-escape-sequences', `repos/${REPO}/actions/jobs/${j.id}/logs`).replace(/\x1b\[[0-9;]*m/g, '').split('\n').map((l) => l.replace(/^\S+ /, '')); // eslint-disable-line no-control-regex
     const counts = new Map();
@@ -97,24 +112,29 @@ const verbs = {
     const snapshot = opt('snapshot');
     if (m.files.length) {
       if (!snapshot) stop(`this release has new migrations (${m.files.join(', ')}): take a database snapshot first, and pass --snapshot <id>`);
-      const s = JSON.parse(run('aws', 'rds', 'describe-db-snapshots', '--region', 'us-east-1', '--db-snapshot-identifier', snapshot, '--query', 'DBSnapshots[0]', '--output', 'json'));
+      const s = JSON.parse(run('aws', 'rds', 'describe-db-snapshots', '--profile', process.env.AWS_PROFILE ?? 'icedlee337', '--region', 'us-east-1', '--db-snapshot-identifier', snapshot, '--query', 'DBSnapshots[0]', '--output', 'json'));
+      if (s.DBInstanceIdentifier !== DATABASE) stop(`snapshot ${snapshot} is of ${s.DBInstanceIdentifier}, not ${DATABASE}`);
       if (s.Status !== 'available') stop(`snapshot ${snapshot} is ${s.Status}`);
       if (new Date(s.SnapshotCreateTime) < new Date(m.since)) stop(`snapshot ${snapshot} is from ${s.SnapshotCreateTime}, before the last deploy`);
     }
     const ready = await done(r.id, 'Ready');
     if (ready.conclusion !== 'success') stop(`not every part is ready (${ready.conclusion}): nothing is approved`);
-    await approve(d.id, 'production', `Plan read${snapshot ? `; snapshot ${snapshot} is available` : '; no migration'}. Every part of the release is ready.`);
-    await done(r.id, 'Server and web');
-    // The app's job waits for its approval, or is skipped when the app isn't in this release.
-    for (;;) {
-      const app = jobsOf(r.id).find((j) => j.name === 'App');
-      if (app?.status === 'completed') break;
-      if (app) { await approve(r.id, 'app-stores', 'The server this app talks to is live.'); break; }
-      await sleep(5);
+    // A package that gave up waiting, or failed, wouldn't follow the server out.
+    for (const file of ['release-konnect.yml', 'release-cli.yml']) {
+      const p = api(`actions/workflows/${file}/runs?event=workflow_dispatch&head_sha=${r.head_sha}&per_page=30`).workflow_runs.find((x) => x.display_title.endsWith(`for release ${r.id}`));
+      if (p?.status === 'completed' && p.conclusion !== 'success') stop(`${file} ended as ${p.conclusion}, so nothing is approved: start the release again. ${p.html_url}`);
     }
-    while (newest().status !== 'completed') await sleep(15);
+    await approve(d.id, 'production', 'Deploy production', `Plan read${snapshot ? `; snapshot ${snapshot} is available` : '; no migration'}. Every part of the release is ready.`);
+    const server = await done(r.id, 'Server and web');
+    if (server.conclusion !== 'success') stop(`the server didn't go live (${server.conclusion}): nothing else ships. ${r.html_url}`);
+    // The app's jobs wait for the server alone, so whatever of them waits now may go.
+    while (api(`actions/runs/${r.id}`).status !== 'completed') {
+      const waiting = api(`actions/runs/${r.id}/pending_deployments`).find((x) => x.environment.name === 'app-stores');
+      if (waiting) give(r.id, waiting, 'The server this app talks to is live.');
+      await sleep(15);
+    }
     verbs.status();
-    if (newest().conclusion !== 'success') process.exit(1);
+    if (api(`actions/runs/${r.id}`).conclusion !== 'success') process.exit(1);
   },
 };
 
