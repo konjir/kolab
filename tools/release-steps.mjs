@@ -8,7 +8,7 @@
 //   node tools/release-steps.mjs ready                         waits until every started part is built, or planned
 //   node tools/release-steps.mjs finished <deploy|konnect|kolab>...   waits until those runs have succeeded
 //   node tools/release-steps.mjs say <ready|live> <success|failure>   tells the started runs
-//   node tools/release-steps.mjs stop                          cancels the started runs that go on
+//   node tools/release-steps.mjs stop                          cancels the started runs that wait, never a deploy under way
 //   node tools/release-steps.mjs record                        tags the release and says what went out
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
@@ -78,6 +78,9 @@ export function checksOf(runs) {
   return newest.every((r) => r?.status === 'completed') ? [] : undefined;
 }
 
+/** Whether a deploy's run may be cancelled: not once it has begun to apply. */
+export const cancellable = (jobs) => !jobs.some((j) => j.name === 'Deploy production' && !['queued', 'waiting', 'pending'].includes(j.status));
+
 const started = () => Object.entries({ deploy: env.DEPLOY_RUN, konnect: env.KONNECT_RUN, kolab: env.KOLAB_RUN }).filter(([, id]) => id);
 
 const steps = {
@@ -126,7 +129,18 @@ const steps = {
   },
 
   async finished(...names) {
-    for (const [name, id] of started().filter(([n]) => names.includes(n))) {
+    const runs = started().filter(([n]) => names.includes(n));
+    // This job re-run: a package whose run failed gets its failed jobs again, which wait for the
+    // server's status once more. Never the deploy: that takes its approvals, and a new release.
+    if (Number(env.GITHUB_RUN_ATTEMPT) > 1) {
+      for (const [name, id] of runs.filter(([n]) => n !== 'deploy')) {
+        const was = api(`actions/runs/${id}`);
+        if (was.status !== 'completed' || was.conclusion === 'success') continue;
+        api(`actions/runs/${id}/rerun-failed-jobs`, '-X', 'POST');
+        await until(`${name} to start again`, () => api(`actions/runs/${id}`).run_attempt > was.run_attempt || undefined, 0.1);
+      }
+    }
+    for (const [name, id] of runs) {
       const r = await until(`${name} to finish`, () => { const x = api(`actions/runs/${id}`); return x.status === 'completed' ? x.conclusion : undefined; }, 5);
       if (r !== 'success') fail(`${name}'s run ended as ${r}. https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`);
       summary(`- **${name}:** released`);
@@ -142,6 +156,12 @@ const steps = {
   stop() {
     for (const [name, id] of started()) {
       if (api(`actions/runs/${id}`).status === 'completed') continue;
+      // An apply cut short leaves production half changed and its state locked. One not begun is
+      // refused by its own check, which reads the failure said just before this.
+      if (name === 'deploy' && !cancellable(api(`actions/runs/${id}/jobs?per_page=100`).jobs)) {
+        console.log(`::warning::the deploy had begun to apply, so it goes on: https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`);
+        continue;
+      }
       try { gh('api', '-X', 'POST', `repos/${env.GITHUB_REPOSITORY}/actions/runs/${id}/cancel`); console.log(`cancelled ${name}`); } catch (e) { console.log(`::warning::couldn't cancel ${name} (${id}): ${String(e.message).split('\n')[0]}`); }
     }
   },
@@ -158,9 +178,10 @@ const steps = {
       '| Part | |', '| --- | --- |', '| Server and web | live |',
       `| konnect | ${newest('konnect@*') ? link(newest('konnect@*')) : 'unchanged'} |`, `| kolab | ${newest('kolab@*') ? link(newest('kolab@*')) : 'unchanged'} |`, `| App | ${app} |`,
     ].join('\n');
+    // Before the release, so a re-run finds neither half done; already there is as good as made.
+    if (env.APP === 'true' && !git('ls-remote', '--tags', 'origin', `refs/tags/app@*.${env.GITHUB_RUN_NUMBER}`)) api('git/refs', '-X', 'POST', '-f', `ref=refs/tags/app@${tag.slice('release-'.length)}`, '-f', `sha=${at}`);
     // Not the repository's latest, which stays kolab's.
     gh('release', 'create', tag, '--repo', env.GITHUB_REPOSITORY, '--target', at, '--latest=false', '--title', env.MESSAGE, '--notes', notes, '--generate-notes', ...(previous ? ['--notes-start-tag', previous] : []));
-    if (env.APP === 'true') api('git/refs', '-X', 'POST', '-f', `ref=refs/tags/app@${tag.slice('release-'.length)}`, '-f', `sha=${at}`);
     summary(`Released as ${link(tag)}`);
   },
 };

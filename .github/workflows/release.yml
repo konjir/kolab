@@ -19,14 +19,13 @@ run-name: "Release: ${{ inputs.message }}${{ inputs.dry-run && ' (dry run)' || '
 # "Ready" passes once all of that has. Then, in the order that is safe, each waiting for the last:
 #   1. The server and the web interface (approved in deploy.yml, after reading its plan). The server
 #      takes every konnect released (konnect-compat.yml), so it goes first.
-#   2. The packages, whose runs were waiting for it.
-#   3. The app, to TestFlight and Play's internal track or over the air (the app-stores environment).
-#   4. The tag and GitHub release release-<date>.<run>, which says what went out.
+#   2. The packages, whose runs were waiting for it, and at the same time the app, to TestFlight and Play's internal track or over the air (the app-stores environment).
+#   3. The tag and GitHub release release-<date>.<run>, which says what went out.
 #
 # All or none: if anything fails before the server is live, nothing ships, and "Stop" ends the runs
 # that wait: start the release again. npm, Apple and AWS share no transaction, so after that a part
-# can still fail by itself: re-run the failed jobs of the part's own run, if it has one, then of this
-# one. What shipped isn't sent again. A part none of whose files changed since its last release is
+# can still fail by itself: re-run this run's failed jobs, which re-run the package's own too. What
+# shipped isn't sent again. A part none of whose files changed since its last release is
 # left out (tools/release-steps.mjs).
 #
 # Promoting a TestFlight build to the App Store stays in App Store Connect: Apple reviews it.
@@ -258,7 +257,8 @@ jobs:
     needs: [start, ready]
     if: ${{ !cancelled() && needs.ready.result == 'success' && !inputs.dry-run }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 330
+    # Less than the packages wait for it (350, from when each was built), so they don't give up first.
+    timeout-minutes: 240
     permissions:
       contents: read
       actions: read
@@ -279,7 +279,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      actions: read
+      actions: write # on a re-run, re-run the failed jobs of a package's own run
     env: *runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -287,9 +287,64 @@ jobs:
           persist-credentials: false
       - run: node tools/release-steps.mjs finished konnect kolab
 
-  app:
-    name: App
-    needs: [parts, fingerprint, ios, android, server]
+  # Three jobs, so that re-running one that failed sends nothing again: a store refuses a binary it has.
+  submit-ios:
+    name: Submit the app (iOS)
+    needs: [fingerprint, ios, server]
+    if: ${{ !cancelled() && needs.server.result == 'success' && needs.ios.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: app-stores
+    permissions:
+      contents: read
+    env:
+      PLATFORM: ios
+      FILE: konnect.ipa
+      SHA256: ${{ needs.ios.outputs.sha256 }}
+    steps: &submit-app
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ needs.fingerprint.outputs.node }}
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-${{ env.PLATFORM }}
+          path: ${{ runner.temp }}/app
+      - name: Send the binary built above, checked by its digest
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          # Lee's Apple team, an individual's (not a secret): with it, eas submit can see to the
+          # TestFlight internal group, which the App Store Connect key alone, holding no team, can't.
+          EXPO_APPLE_TEAM_ID: 7Y8QD34KJQ
+          EXPO_APPLE_TEAM_TYPE: INDIVIDUAL
+        run: |
+          echo "$SHA256  $RUNNER_TEMP/app/$FILE" | sha256sum -c -
+          npx nx run @konjir/konnect-mobile:submit-production --output-style=stream -- --platform "$PLATFORM" --path "$RUNNER_TEMP/app/$FILE"
+
+  submit-android:
+    name: Submit the app (Android)
+    needs: [fingerprint, android, server]
+    if: ${{ !cancelled() && needs.server.result == 'success' && needs.android.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: app-stores
+    permissions:
+      contents: read
+    env:
+      PLATFORM: android
+      FILE: konnect.aab
+      SHA256: ${{ needs.android.outputs.sha256 }}
+    steps: *submit-app
+
+  # The same commit over the air, for the phones whose binary still fits it: an update is free, and
+  # a phone takes only one made for the native code it has, so it needn't wait for a new binary.
+  update-app:
+    name: Update the app
+    needs: [parts, fingerprint, server]
     if: ${{ !cancelled() && needs.server.result == 'success' && needs.parts.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -305,37 +360,37 @@ jobs:
           node-version: ${{ needs.fingerprint.outputs.node }}
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: app-*
-          path: ${{ runner.temp }}/app
-      # Each binary built above, checked by its digest, then the same commit over the air, for the
-      # phones whose binary still fits it: an update is free, and a phone takes only one made for
-      # the native code it has.
-      - name: Send it
+      - run: npx nx run @konjir/konnect-mobile:update-production --output-style=stream -- --non-interactive
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          # Lee's Apple team, an individual's (not a secret): with it, eas submit can see to the
-          # TestFlight internal group, which the App Store Connect key alone, holding no team, can't.
-          EXPO_APPLE_TEAM_ID: 7Y8QD34KJQ
-          EXPO_APPLE_TEAM_TYPE: INDIVIDUAL
-          IOS: ${{ needs.ios.outputs.sha256 }}
-          ANDROID: ${{ needs.android.outputs.sha256 }}
           # From the environment, never on Nx's command line, where a shell would read it.
           KONNECT_UPDATE_MESSAGE: ${{ inputs.message }}
+
+  # A binary that was sent is recorded whatever else failed, or the next release would build it again.
+  record-app:
+    name: Record the binaries sent
+    needs: [ios, android, submit-ios, submit-android]
+    if: ${{ !cancelled() && (needs.submit-ios.result == 'success' || needs.submit-android.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the tags: no other secret here, and nothing is installed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true # native.mjs pushes the tags
+      - env:
+          IOS: ${{ needs.submit-ios.result == 'success' && needs.ios.outputs.fingerprint || '' }}
+          ANDROID: ${{ needs.submit-android.result == 'success' && needs.android.outputs.fingerprint || '' }}
         run: |
-          send() {
-            echo "$3  $RUNNER_TEMP/app/app-$1/$2" | sha256sum -c -
-            npx nx run @konjir/konnect-mobile:submit-production --output-style=stream -- --platform "$1" --path "$RUNNER_TEMP/app/app-$1/$2"
-          }
-          [ -z "$IOS" ] || send ios konnect.ipa "$IOS"
-          [ -z "$ANDROID" ] || send android konnect.aab "$ANDROID"
-          npx nx run @konjir/konnect-mobile:update-production --output-style=stream -- --non-interactive
+          if [ -n "$IOS" ]; then node apps/konnect-mobile/scripts/native.mjs tag --profile production --platform ios --fingerprint "$IOS"; fi
+          if [ -n "$ANDROID" ]; then node apps/konnect-mobile/scripts/native.mjs tag --profile production --platform android --fingerprint "$ANDROID"; fi
 
   record:
     name: Record the release
-    needs: [parts, start, fingerprint, ios, android, server, packages, app]
-    if: ${{ !cancelled() && needs.server.result == 'success' && needs.packages.result == 'success' && (needs.app.result == 'success' || needs.app.result == 'skipped') }}
+    needs: [server, packages, submit-ios, submit-android, update-app, record-app]
+    # Every part went out, or wasn't in this release.
+    if: ${{ !cancelled() && needs.server.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -344,22 +399,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          persist-credentials: true # native.mjs pushes the binaries' tags
-      - name: Tag the binaries sent
-        if: needs.app.result == 'success'
-        env:
-          IOS: ${{ needs.ios.outputs.fingerprint }}
-          ANDROID: ${{ needs.android.outputs.fingerprint }}
-        run: |
-          if [ -n "$IOS" ]; then node apps/konnect-mobile/scripts/native.mjs tag --profile production --platform ios --fingerprint "$IOS"; fi
-          if [ -n "$ANDROID" ]; then node apps/konnect-mobile/scripts/native.mjs tag --profile production --platform android --fingerprint "$ANDROID"; fi
-      - name: Tag the release, and say what went out
-        env:
+          persist-credentials: false
+      - env:
           GH_TOKEN: ${{ github.token }}
           MESSAGE: ${{ inputs.message }}
-          APP: ${{ needs.app.result == 'success' }}
-          NEW_IOS: ${{ needs.ios.result == 'success' }}
-          NEW_ANDROID: ${{ needs.android.result == 'success' }}
+          APP: ${{ needs.update-app.result == 'success' }}
+          NEW_IOS: ${{ needs.submit-ios.result == 'success' }}
+          NEW_ANDROID: ${{ needs.submit-android.result == 'success' }}
         run: node tools/release-steps.mjs record
 
   stop:
@@ -378,5 +424,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # First, so a deploy approved from here on refuses to apply.
+      - run: node tools/release-steps.mjs say ready failure
       - run: node tools/release-steps.mjs say live failure
       - run: node tools/release-steps.mjs stop
