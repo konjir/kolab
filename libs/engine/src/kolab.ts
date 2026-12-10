@@ -12162,32 +12162,37 @@ export class Kolab {
     const s = await this.session(sessionId);
     if (!(await this.membersIn(this.db, s.kolab)).some((h) => h.id === s.actor_id)) return [];
     await this.startAgentPositions(s);
-    const cap = await this.agentReplyCapIn(this.db, s.kolab);
-    const out: UnreadChannel[] = [];
-    for (const c of await this.channelCounts(this.db, s)) {
-      if (!(c.following && c.unread) && !c.mentions) continue;
-      const rows = (await this.db.query<ChannelMessageRow>(
-        `select * from (
-           (select ${CHANNEL_MESSAGE_COLUMNS} from channel_message m join channel c on c.id = m.channel_id
-             where $5::boolean and m.id in (select w.id from (select id, sent_by from channel_message
-                                              where channel_id = $1 and id > coalesce($3::text, '') order by id limit $6) w
-                                             where w.sent_by <> $2 order by w.id limit $4))
-           union
-           (select ${CHANNEL_MESSAGE_COLUMNS} from channel_mention x join channel_message m on m.id = x.message_id join channel c on c.id = m.channel_id
-             where x.channel_id = $1 and x.actor_id = $2 and x.message_id > coalesce($3::text, '') order by x.message_id desc limit $4)
-         ) u order by u.id`, [c.id, s.actor_id, c.pos, MESSAGES_AT_ONCE, c.following, UNREAD_SCAN])).rows;
-      const n = counted(c);
-      out.push({
-        channel: c.name, following: c.following,
-        ...(c.following ? n : { ...n, unread: n.mentions, unread_more: n.mentions_more }),
-        items: rows.map((r) => {
-          const mentionsYou = (r.mentions ?? []).includes(s.actor_id);
-          const capped = r.agent_run > cap;
-          return { ...channelMessageOf(r), mentions_you: mentionsYou, capped, wakes: s.kind === 'agent' && mentionsYou && !capped };
-        }),
-      });
-    }
-    return out;
+    // One snapshot for the counts and the messages: read apart, a message sent between the two is
+    // listed and not counted, and the caller is told of a mention beside a count that leaves it out.
+    return this.db.transaction(async (tx) => {
+      await tx.exec('set transaction isolation level repeatable read, read only');
+      const cap = await this.agentReplyCapIn(tx, s.kolab);
+      const out: UnreadChannel[] = [];
+      for (const c of await this.channelCounts(tx, s)) {
+        if (!(c.following && c.unread) && !c.mentions) continue;
+        const rows = (await tx.query<ChannelMessageRow>(
+          `select * from (
+             (select ${CHANNEL_MESSAGE_COLUMNS} from channel_message m join channel c on c.id = m.channel_id
+               where $5::boolean and m.id in (select w.id from (select id, sent_by from channel_message
+                                                where channel_id = $1 and id > coalesce($3::text, '') order by id limit $6) w
+                                               where w.sent_by <> $2 order by w.id limit $4))
+             union
+             (select ${CHANNEL_MESSAGE_COLUMNS} from channel_mention x join channel_message m on m.id = x.message_id join channel c on c.id = m.channel_id
+               where x.channel_id = $1 and x.actor_id = $2 and x.message_id > coalesce($3::text, '') order by x.message_id desc limit $4)
+           ) u order by u.id`, [c.id, s.actor_id, c.pos, MESSAGES_AT_ONCE, c.following, UNREAD_SCAN])).rows;
+        const n = counted(c);
+        out.push({
+          channel: c.name, following: c.following,
+          ...(c.following ? n : { ...n, unread: n.mentions, unread_more: n.mentions_more }),
+          items: rows.map((r) => {
+            const mentionsYou = (r.mentions ?? []).includes(s.actor_id);
+            const capped = r.agent_run > cap;
+            return { ...channelMessageOf(r), mentions_you: mentionsYou, capped, wakes: s.kind === 'agent' && mentionsYou && !capped };
+          }),
+        });
+      }
+      return out;
+    });
   }
 
   /**

@@ -1,19 +1,21 @@
 name: CI
 
 # Checks every pull request into main, and main after each merge (W2.4, W2.9, binding element TST3).
-# Three jobs, so a pull request shows three checks, all of which main requires (D45):
-# - "Test on PGlite": that site/ is built from site/src/ (D92), then typecheck, build, lint and
-#   the Jest suite, on embedded Postgres (PGlite), then `npm run e2e:connect` (kolab connect
-#   against a local Kolab from the checkout, headless, in seconds; on every run, not only when
-#   affected)
-# - "Test on Postgres": the Jest suite again, on Postgres 18 through Testcontainers, as a
-#   non-superuser like RDS's (jest.global-setup.js). The runner's Docker hosts the container.
+# main requires three checks (D45):
+# - "Test on PGlite" and "Test on Postgres": both pass once every job below them has:
+#   - "Typecheck, build and lint": that site/ is built from site/src/ (D92), then typecheck, build
+#     and lint, then `npm run e2e:connect` (kolab connect against a local Kolab from the checkout,
+#     headless, in seconds; on every run, not only when affected).
+#   - the Jest suite on embedded Postgres (PGlite), and again on Postgres 18 through
+#     Testcontainers, as a non-superuser like RDS's (jest.global-setup.js), the runner's Docker
+#     hosting the container. Each is split over six machines by how long each file takes
+#     (jest.sequencer.js, tools/test-seconds.json).
 # - "Check Terraform": terraform fmt -check, validate and test (offline, mocked) on
 #   deploy/terraform and deploy/terraform/github-oidc, and bash -n on the deploy scripts. It runs
 #   on every change, not only ones under deploy/, so it can be required: a required check that a
 #   path filter skips never reports, and the pull request waits for it forever.
 #
-# The two test jobs run as production does: on arm64 (the instance is a t4g, Graviton), with the
+# The test jobs run as production does: on arm64 (the instance is a t4g, Graviton), with the
 # Node version production installs, read from node_version in deploy/terraform/modules/kolab/main.tf.
 # The runner image is pinned, so a new ubuntu-latest can't turn a pull request red.
 #
@@ -44,11 +46,10 @@ env:
   NX_NO_CLOUD: 'true'
 
 jobs:
-  pglite:
-    name: Test on PGlite
+  check:
+    name: Typecheck, build and lint
     runs-on: ubuntu-24.04-arm
-    # A full run took 28-29 minutes in November 2026, too near the earlier limit of 30.
-    timeout-minutes: 45
+    timeout-minutes: 20
     permissions:
       contents: read
       actions: read # nx-set-shas looks up main's last passing run
@@ -99,34 +100,27 @@ jobs:
       - name: Typecheck, build and lint
         run: npx nx affected -t typecheck build lint --output-style=static
 
-      # The test suites run apart, two projects at a time with two Jest workers each: Nx's three
-      # at once, each with a worker per core and a PGlite database per suite, ran the arm64
-      # runner out of memory, and it was shut down mid-run.
-      # In a Konjir job's environment, as a job runs them (W7.8): the suites clear it for themselves.
-      - name: Test
-        env:
-          KONJIR_JOB: ci
-          KONJIR_ITEM: kj:kolab/kolab-binding#W7.8
-          KONJIR_JOB_KIND: build
-          KONJIR_TOKEN: kjs_not_a_real_token
-          KONJIR_URL: http://127.0.0.1:9/mcp
-        run: npx nx affected -t test --parallel=2 --output-style=static -- --maxWorkers=2
-
       # kolab connect claude end to end, with no person (apps/cli/scripts/e2e-connect.mjs).
       - name: End to end, kolab connect
         timeout-minutes: 3
         run: npm run e2e:connect
 
-  postgres:
-    name: Test on Postgres
+  suites:
+    name: ${{ matrix.on }} ${{ matrix.shard }}/6
     runs-on: ubuntu-24.04-arm
-    # A full run took 17-19 minutes in November 2026, too near the earlier limit of 20.
-    timeout-minutes: 30
+    # A share takes 6 to 8 minutes; the whole suite took one machine up to 38 (December 2026).
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: read # nx-set-shas looks up main's last passing run
+    strategy:
+      # Every failure is worth seeing in one run, not one a run.
+      fail-fast: false
+      matrix:
+        on: [PGlite, Postgres]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
-      KONJIR_TEST_POSTGRES: '1'
+      KONJIR_TEST_POSTGRES: ${{ matrix.on == 'Postgres' && '1' || '' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -153,20 +147,26 @@ jobs:
 
       - uses: nrwl/nx-set-shas@afb73a62d26e41464e9254689e1fd6122ee683c1 # v5.0.1
 
-      # The cli's tests build first (a start test runs the compiled CLI); Nx runs that build.
+      # Two projects at a time with two Jest workers each: Nx's three at once, each with a worker per
+      # core and a PGlite database per suite, ran the arm64 runner out of memory, and it was shut
+      # down mid-run. jest.sequencer.js deals each project's files out by how long they take; a
+      # project with fewer files than machines has none on some. The cli's tests build first (a
+      # start test runs the compiled CLI); Nx runs that build.
+      # In a Konjir job's environment, as a job runs them (W7.8): the suites clear it for themselves.
       - name: Test
-        env: # a Konjir job's environment, as on PGlite (W7.8)
+        env:
           KONJIR_JOB: ci
           KONJIR_ITEM: kj:kolab/kolab-binding#W7.8
           KONJIR_JOB_KIND: build
           KONJIR_TOKEN: kjs_not_a_real_token
           KONJIR_URL: http://127.0.0.1:9/mcp
-        run: npx nx affected -t test --output-style=static
+          SHARD: ${{ matrix.shard }}/6
+        run: npx nx affected -t test --parallel=2 --output-style=static -- --maxWorkers=2 --passWithNoTests --shard="$SHARD"
 
       # Evidence in the log that Testcontainers pulled Postgres 18 and Ryuk into the runner's
       # Docker, for arm64. (The global teardown removes the containers themselves.)
       - name: Show the images the tests ran on
-        if: always()
+        if: always() && matrix.on == 'Postgres'
         # A change that affects no Nx project (deploy/ or docs only) runs no tests, so pulls no image.
         run: |
           images="$(docker image ls -q --filter reference='postgres:*' --filter reference='testcontainers/*')"
@@ -175,6 +175,33 @@ jobs:
           else
             echo "No Postgres image was pulled: no affected project ran its tests."
           fi
+
+  # The two names main requires (D45). Each passes only when every machine's share passed, on both
+  # databases, and the checks did: a job that was skipped or cancelled is not a pass.
+  pglite:
+    name: Test on PGlite
+    needs: [check, suites]
+    if: always()
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions: {}
+    steps: &all-passed
+      - name: Every share passed
+        env:
+          CHECK: ${{ needs.check.result }}
+          SUITES: ${{ needs.suites.result }}
+        run: |
+          echo "checks: $CHECK, suites: $SUITES"
+          [ "$CHECK" = success ] && [ "$SUITES" = success ]
+
+  postgres:
+    name: Test on Postgres
+    needs: [check, suites]
+    if: always()
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions: {}
+    steps: *all-passed
 
   terraform:
     name: Check Terraform
