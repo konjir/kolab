@@ -1,0 +1,382 @@
+name: Release
+run-name: "Release: ${{ inputs.message }}${{ inputs.dry-run && ' (dry run)' || '' }}"
+
+# Releases everything together, from one commit of main: the server and the web interface, konnect
+# and kolab on npm, and konnect's app. It is the only way a release starts: a merge to main deploys
+# and publishes nothing (it ships konnect's preview app to testers, mobile-release.yml).
+#
+#   node tools/release.mjs start --message "<what it ships>"      starts it, from a machine with gh
+#   node tools/release.mjs status|plan|ship                       follows it, and gives its approvals
+#
+# Every part is made ready first, at once, and none is public:
+#   - "Checks": main's required checks passed on this commit.
+#   - "Start the parts": deploy.yml, release-konnect.yml and release-cli.yml, at this commit. AWS
+#     takes a deploy only from deploy.yml, npm a package only from its own workflow, and so does
+#     every installed konnect, so those three stay where they are and this drives them. The deploy
+#     goes as far as its plan, the packages as far as a tested tarball.
+#   - "Build the app": a production binary when the native code changed since the last one; when it
+#     didn't, an over-the-air update is made as it ships.
+# "Ready" passes once all of that has. Then, in the order that is safe, each waiting for the last:
+#   1. The server and the web interface (approved in deploy.yml, after reading its plan). The server
+#      takes every konnect released (konnect-compat.yml), so it goes first.
+#   2. The packages, whose runs were waiting for it.
+#   3. The app, to TestFlight and Play's internal track or over the air (the app-stores environment).
+#   4. The tag and GitHub release release-<date>.<run>, which says what went out.
+#
+# All or none: if anything fails before the server is live, nothing ships, and "Stop" ends the runs
+# that wait: start the release again. npm, Apple and AWS share no transaction, so after that a part
+# can still fail by itself: re-run the failed jobs of the part's own run, if it has one, then of this
+# one. What shipped isn't sent again. A part none of whose files changed since its last release is
+# left out (tools/release-steps.mjs).
+#
+# Promoting a TestFlight build to the App Store stays in App Store Connect: Apple reviews it.
+#
+# Hardening as ci.yml: actions pinned to commit SHAs, each job with only the permissions it needs,
+# and dependencies installed without install scripts. The jobs that can write install nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: 'What it ships, in a line: the app update''s message and the release''s title'
+        type: string
+        required: true
+      bump:
+        description: 'How the packages'' versions go up'
+        type: choice
+        options: [patch, minor, major]
+        default: minor
+      without-app:
+        description: 'Leave the app out, when no macOS runner is to be had and the rest can''t wait'
+        type: boolean
+        default: false
+      dry-run:
+        description: 'Make every part ready, then ship none'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  NX_DAEMON: 'false'
+  NX_NO_CLOUD: 'true'
+
+jobs:
+  parts:
+    name: Parts
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_FROM_CI == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      konnect: ${{ steps.parts.outputs.konnect }}
+      kolab: ${{ steps.parts.outputs.kolab }}
+      app: ${{ steps.parts.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # each part's last tag
+          persist-credentials: false
+      - id: parts
+        env:
+          WITHOUT_APP: ${{ inputs.without-app }}
+        run: node tools/release-steps.mjs parts
+
+  checks:
+    name: Checks
+    needs: parts
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/release-steps.mjs checks
+
+  start:
+    name: Start the parts
+    needs: parts
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write # start the three workflows
+    outputs:
+      deploy: ${{ steps.start.outputs.deploy }}
+      konnect: ${{ steps.start.outputs.konnect }}
+      kolab: ${{ steps.start.outputs.kolab }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          KONNECT: ${{ needs.parts.outputs.konnect }}
+          KOLAB: ${{ needs.parts.outputs.kolab }}
+        run: node tools/release-steps.mjs start
+
+  fingerprint:
+    name: Fingerprint
+    needs: parts
+    if: needs.parts.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      node: ${{ steps.node.outputs.version }}
+      ios: ${{ steps.check.outputs.ios_build }}
+      android: ${{ vars.KONNECT_ANDROID == 'on' && steps.check.outputs.android_build || 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read eas.json's Node version
+        id: node
+        run: echo "version=$(jq -r .build.base.node apps/konnect-mobile/eas.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - id: check
+        run: npx nx run @konjir/konnect-mobile:native-check --output-style=stream -- --profile production --github-output
+
+  # Built and checked, and sent nowhere. The app-preview environment, which has no reviewer: a build
+  # needs Expo's token for the signing credentials, and the approval belongs to sending it, below.
+  ios:
+    name: Build the app (iOS)
+    needs: fingerprint
+    if: needs.fingerprint.outputs.ios == 'true'
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: app-preview
+    permissions:
+      contents: read
+    outputs:
+      fingerprint: ${{ steps.build.outputs.fingerprint }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+    env:
+      PLATFORM: ios
+      FILE: konnect.ipa
+    steps: &build-app
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Xcode expo-modules-jsi's patch is made for (scripts/patch-expo-modules-jsi.mjs).
+      - name: Select Xcode 26.2
+        if: runner.os == 'macOS'
+        run: |
+          if [ ! -d /Applications/Xcode_26.2.app ]; then ls -d /Applications/Xcode*.app; echo "::error::Xcode 26.2 isn't on this runner image"; exit 1; fi
+          sudo xcode-select -s /Applications/Xcode_26.2.app
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ needs.fingerprint.outputs.node }}
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build (local), and check it
+        id: build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_APPLE_TEAM_ID: 7Y8QD34KJQ
+          EXPO_APPLE_TEAM_TYPE: INDIVIDUAL
+        run: |
+          export EAS_LOCAL_BUILD_PLUGIN_PATH="$GITHUB_WORKSPACE/node_modules/eas-cli-local-build-plugin/bin/run"
+          mkdir -p "$RUNNER_TEMP/app"
+          npx nx run @konjir/konnect-mobile:build-production-local --output-style=stream -- --platform "$PLATFORM" --output "$RUNNER_TEMP/app/$FILE"
+          npx nx run @konjir/konnect-mobile:native-verify --output-style=stream -- --profile production --platform "$PLATFORM" --artifact "$RUNNER_TEMP/app/$FILE" --github-output
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/app/$FILE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      # What anyone gets from the store, signed for the store alone: no secret is in it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-${{ env.PLATFORM }}
+          path: ${{ runner.temp }}/app/
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Build the app (Android)
+    needs: fingerprint
+    if: needs.fingerprint.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: app-preview
+    permissions:
+      contents: read
+    outputs:
+      fingerprint: ${{ steps.build.outputs.fingerprint }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+    env:
+      PLATFORM: android
+      FILE: konnect.aab
+    steps: *build-app
+
+  ready:
+    name: Ready
+    needs: [parts, checks, start, fingerprint, ios, android]
+    # A part left out was skipped, which is not a failure; anything else that isn't a success is.
+    if: ${{ !cancelled() && needs.parts.result == 'success' && needs.checks.result == 'success' && needs.start.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+      statuses: write # tells the started runs
+    env: &runs
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_RUN: ${{ needs.start.outputs.deploy }}
+      KONNECT_RUN: ${{ needs.start.outputs.konnect }}
+      KOLAB_RUN: ${{ needs.start.outputs.kolab }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node tools/release-steps.mjs ready
+      - if: ${{ !inputs.dry-run }}
+        run: node tools/release-steps.mjs say ready success
+
+  server:
+    name: Server and web
+    needs: [start, ready]
+    if: ${{ !cancelled() && needs.ready.result == 'success' && !inputs.dry-run }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      actions: read
+      statuses: write # lets the packages go
+    env: *runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node tools/release-steps.mjs finished deploy
+      - run: node tools/release-steps.mjs say live success
+
+  packages:
+    name: Packages
+    needs: [start, server]
+    if: ${{ !cancelled() && needs.server.result == 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    env: *runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node tools/release-steps.mjs finished konnect kolab
+
+  app:
+    name: App
+    needs: [parts, fingerprint, ios, android, server]
+    if: ${{ !cancelled() && needs.server.result == 'success' && needs.parts.outputs.app == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: app-stores
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ needs.fingerprint.outputs.node }}
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: app-*
+          path: ${{ runner.temp }}/app
+      # Each binary built above, checked by its digest, then the same commit over the air, for the
+      # phones whose binary still fits it: an update is free, and a phone takes only one made for
+      # the native code it has.
+      - name: Send it
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          # Lee's Apple team, an individual's (not a secret): with it, eas submit can see to the
+          # TestFlight internal group, which the App Store Connect key alone, holding no team, can't.
+          EXPO_APPLE_TEAM_ID: 7Y8QD34KJQ
+          EXPO_APPLE_TEAM_TYPE: INDIVIDUAL
+          IOS: ${{ needs.ios.outputs.sha256 }}
+          ANDROID: ${{ needs.android.outputs.sha256 }}
+          # From the environment, never on Nx's command line, where a shell would read it.
+          KONNECT_UPDATE_MESSAGE: ${{ inputs.message }}
+        run: |
+          send() {
+            echo "$3  $RUNNER_TEMP/app/app-$1/$2" | sha256sum -c -
+            npx nx run @konjir/konnect-mobile:submit-production --output-style=stream -- --platform "$1" --path "$RUNNER_TEMP/app/app-$1/$2"
+          }
+          [ -z "$IOS" ] || send ios konnect.ipa "$IOS"
+          [ -z "$ANDROID" ] || send android konnect.aab "$ANDROID"
+          npx nx run @konjir/konnect-mobile:update-production --output-style=stream -- --non-interactive
+
+  record:
+    name: Record the release
+    needs: [parts, start, fingerprint, ios, android, server, packages, app]
+    if: ${{ !cancelled() && needs.server.result == 'success' && needs.packages.result == 'success' && (needs.app.result == 'success' || needs.app.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the tags and the release: no other secret here, and nothing is installed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true # native.mjs pushes the binaries' tags
+      - name: Tag the binaries sent
+        if: needs.app.result == 'success'
+        env:
+          IOS: ${{ needs.ios.outputs.fingerprint }}
+          ANDROID: ${{ needs.android.outputs.fingerprint }}
+        run: |
+          if [ -n "$IOS" ]; then node apps/konnect-mobile/scripts/native.mjs tag --profile production --platform ios --fingerprint "$IOS"; fi
+          if [ -n "$ANDROID" ]; then node apps/konnect-mobile/scripts/native.mjs tag --profile production --platform android --fingerprint "$ANDROID"; fi
+      - name: Tag the release, and say what went out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ inputs.message }}
+          APP: ${{ needs.app.result == 'success' }}
+          NEW_IOS: ${{ needs.ios.result == 'success' }}
+          NEW_ANDROID: ${{ needs.android.result == 'success' }}
+        run: node tools/release-steps.mjs record
+
+  stop:
+    name: Stop
+    needs: [parts, checks, start, fingerprint, ios, android, ready, server]
+    # Not live: nothing that waits may go on. Once the server is live this never runs.
+    if: ${{ always() && needs.start.result != 'skipped' && needs.server.result != 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # cancel the deploy that waits
+      statuses: write
+    env: *runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node tools/release-steps.mjs say live failure
+      - run: node tools/release-steps.mjs stop

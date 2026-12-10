@@ -41,7 +41,7 @@ Like konnect itself, this runs outside the kolab's planning process: no spec or 
 | What a push notification shows | The sender, the channel and the first 100 characters, with a setting on the device to hide the text. The text passes through Expo's push service and Apple or Google. | Lee |
 | Accounts | An Expo organization `konjir` that owns the EAS project. The bundle ID and package are `com.konjir.konnect`, with `.dev` and `.preview` variants. The Apple Developer team and Google Play account are Lee's. | Lee |
 | React version | Pin `react` and `react-dom` at root to the version the Expo SDK pins (19.3.0 for SDK 58; web is on ^19.3.1). That keeps one copy and one lockfile. | Lee |
-| Store releases | A `workflow_dispatch` job behind a GitHub environment `app-stores` with Lee as its required reviewer, as with deploys. Preview builds and over-the-air updates to the preview channel go out on merge without approval. | Lee |
+| Store releases | With everything else, in `release.yml` (since 2026-12-10), behind a GitHub environment `app-stores`, approved by Claude or Lee, as with deploys. Preview builds and over-the-air updates to the preview channel go out on merge without approval. | Lee |
 | The app's name | konnect | Lee |
 
 ## Setup
@@ -141,7 +141,7 @@ The targets are `package.json` scripts plus an `nx` block of `nx:run-commands`, 
 **CI** (`.github/workflows/mobile.yml`):
 - **On a pull request that touches the app or its libs:** `typecheck`, `lint`, `test`, `doctor`, `deps-check` and `bundle-scan`.
 - **On merge to main:** compare the fingerprint with the last preview build's. If it matches, run `update-preview`; if not, run `build-preview`.
-- **Store releases:** a manual run behind the `app-stores` environment runs `build-production`, then `submit`. A JS-only fix to production is `update-production`, run the same way.
+- **Store releases:** `release.yml` builds production when the native code changed, and behind the `app-stores` environment submits it and runs `update-production`.
 - **Secrets:** `EXPO_TOKEN` is a GitHub secret.
 
 ## Distribution and builds
@@ -172,7 +172,7 @@ Lee's decisions of 2026-11-21: the EAS project is `@icedlee337/konnect`, owned b
 - **iOS preview:** TestFlight internal testing. The preview profile has store distribution, and `com.konjir.konnect.preview` is its own App Store Connect app, which is never released.
 - **Android preview:** Play's internal testing track for `com.konjir.konnect.preview`. Google requires the first AAB of a new app to be uploaded by hand in Play Console.
 - **Production:** TestFlight and Play's internal track for `com.konjir.konnect`. Promoting to the stores is a manual step in the consoles.
-- **Production release:** a `workflow_dispatch` behind the `app-stores` environment, with Lee as its required reviewer. It runs the local production builds and submits them, or with `update-only`, publishes an update on the production channel.
+- **Production release:** `.github/workflows/release.yml`, with the server and the packages. It runs the local production build when the fingerprint is new, then, behind the `app-stores` environment, submits it and publishes an update on the production channel.
 
 **Secrets.** The repo is public, so:
 - `EXPO_TOKEN` lives only in the `app-preview` environment (main only) and the `app-stores` environment.
