@@ -5,6 +5,8 @@
  *   konnect host run [--background] [<name>]     this machine hosts, in this folder, until it is ended
  *   konnect host pair <name> [<code>]            once, on a machine that may ask <name>
  *   konnect host stop [<name>]
+ *   konnect host install [<name>]                 this machine hosts from login on (host-stay.ts)
+ *   konnect host uninstall [<name>]
  *   konnect host allow [<level>]                 the most this machine accepts from a profile or a request
  *
  * A machine hosts only while `konnect host run` runs on it, as you, in the folder you ran it in.
@@ -26,23 +28,26 @@
  * `konnect agent run --on <name> …` and `konnect agent stop --on <name> …` ask (host-ask.ts).
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { keepSignIn, logout } from '@konjir/login';
-import { konnectCommand } from './agents.js';
+import { keepKonnect, konnectCommand } from './agents.js';
 import { allowance, keepAllowance, levelLines, LEVEL_SAYS } from './allowance.js';
 import { LEVELS, type Level } from './args.js';
 import { lookInBackground } from './cmd-update.js';
 import { NotYet, Refused, SignInError, TeamClient, type Host, type HostRequest } from './client.js';
-import { earlierSessionName, endSession, inSession, multiplexer, running, sessionOf, sessionName, sessions, startInBackground } from './cmd-agent.js';
+import { earlierSessionName, endSession, exec, inSession, multiplexer, running, sessionOf, sessionName, sessions, startInBackground } from './cmd-agent.js';
+import { UNIT_MARK, removeStay, stayCommands, stayFile, stayKind, staying, unitPath, writeStay, type Stay } from './host-stay.js';
+import { qrLines } from './qr.js';
+import { forget, remember, remembered, rememberedFile, rememberedSays, type Remembered } from './remembered.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { helpFor } from './help.js';
 import { HOST_NAME, WORD_FRESH_MS, ago, answerBound, askHost, checkHost, keepPairing, pairing, readEnd, readHello, readStart, readStop, requestBound, type Asked, type Started } from './host-ask.js';
 import { printable } from './names.js';
 import { CODE, fingerprint, keyOf, newCode, readCode, seal, unseal } from './seal.js';
-import { agentFile, agentFileReady, dropIfEmpty, hostFile, hostFileReady } from './teams.js';
+import { agentFile, agentFileReady, configDir, dropIfEmpty, hostFile, hostFileReady } from './teams.js';
 
 /** How often a hosting machine tells the service it is there and takes what waits for it. */
 const TICK_MS = 3_000;
@@ -75,11 +80,13 @@ function keptHere(team: string, name: string, env: Record<string, string | undef
   if (before && !fresh) return { file, kept: before, renewed: false };
   const made: Kept = { instance: before?.instance ?? randomBytes(16).toString('hex'), code: newCode() };
   write(file, made);
+  // A new code cuts off whoever held the old one: what they asked this machine to keep running goes with it.
+  if (before) rmSync(rememberedFile(team, name, env), { force: true });
   return { file, kept: made, renewed: !!before };
 }
 
 /** Said with a code that has just replaced another. */
-const RENEWED = 'This is a new code: a machine paired with the old one is refused until it is paired again.';
+const RENEWED = 'This is a new code: a machine paired with the old one is refused until it is paired again. The agents this machine was asked to run under the old one are forgotten, so it starts none of them again; one that is running keeps running until konnect agent stop <name> ends it.';
 
 /** The name this machine hosts as unless one is given: its own, as a machine's name is written. */
 export function thisMachine(given: string = hostname()): string | undefined {
@@ -123,6 +130,12 @@ const brief = (e: unknown) => printable(String((e as Error)?.message ?? e)).repl
 /** How another machine is paired with this one: said where hosting starts, and in the list, on the machine that hosts. */
 const pairLine = (name: string, code: string) => `  konnect host pair ${name} ${code}`;
 
+/** The code again, as a QR code a phone's camera reads, to paste where konnect's app asks for it: drawn only where a person reads a terminal. */
+const scanLines = (ctx: Ctx, code: string): string[] => ((ctx.io.terminal ?? !!process.stderr.isTTY) && !ctx.json ? ['The same code, for a phone\'s camera to read and paste into konnect\'s app:', ...qrLines(code)] : []);
+
+/** The system this machine runs, as konnect host install reads it. */
+const platformOf = (ctx: Ctx): string => ctx.io.platform ?? process.platform;
+
 /** The machine's allowance, in a sentence. */
 export const allowanceSays = (level: Level) => `This machine accepts up to ${level} from a profile or from another machine's request: at that level, ${LEVEL_SAYS[level].replace(/^it /, 'an agent ')}. --permissions typed here is used as given.${RANK_TOOLS.includes(level) ? `\n${TOOLS_SAYS}` : ''}`;
 
@@ -139,7 +152,7 @@ export function formatHosts(hosts: Host[], now = Date.now()): string {
 
 export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
   if (verb === undefined) throw new UsageError(helpFor(['host']));
-  if (!['list', 'run', 'pair', 'stop', 'allow'].includes(verb)) throw new UsageError(`konnect host has no ${printable(verb)}: it is list, run, pair, stop or allow`);
+  if (!['list', 'run', 'pair', 'stop', 'allow', 'install', 'uninstall'].includes(verb)) throw new UsageError(`konnect host has no ${printable(verb)}: it is list, run, pair, stop, allow, install or uninstall`);
   ctx.personOnly(`host ${verb}`);
 
   // allow: this machine's own, whatever the team. Only the person raises it, here: an agent's command line is refused above.
@@ -164,9 +177,16 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
     try {
       const hosts = await client.hosts();
       // On the machine that hosts, its code is said again, for pairing another machine with it.
-      const here = hosts.flatMap((h) => { const k = HOST_NAME.test(h.name) ? read(hostFile(team, h.name, ctx.env)) : undefined; return k && h.public_key === fingerprint(keyOf(k.code, team, h.name), team, h.name) ? [pairLine(h.name, k.code)] : []; });
-      ctx.print(hosts.map(({ public_key: _, ...h }) => h), () => (hosts.length
-        ? [formatHosts(hosts), ...(here.length ? ['', 'To ask this machine from another machine of yours, pair that machine once, there:', ...here, `This machine accepts up to ${allowance(ctx.env)} from a profile or a request: konnect host allow <level> changes it.`] : [])].join('\n')
+      const mine = hosts.flatMap((h) => { const k = HOST_NAME.test(h.name) ? read(hostFile(team, h.name, ctx.env)) : undefined; return k && h.public_key === fingerprint(keyOf(k.code, team, h.name), team, h.name) ? [{ name: h.name, code: k.code }] : []; });
+      const here = mine.map((m) => pairLine(m.name, m.code));
+      // What this machine keeps of each name it hosts as: whether it hosts from login on, and the agents it starts again.
+      const kept = mine.map((m) => ({ name: m.name, installed: staying(platformOf(ctx), team, m.name, ctx.env) !== undefined, remembers: remembered(team, m.name, ctx.env) }));
+      const keptLines = kept.flatMap((k) => [
+        k.installed ? `${k.name} hosts from login on: konnect host uninstall ${k.name} ends that.` : `${k.name} hosts while konnect host run runs: konnect host install ${k.name} starts it at login.`,
+        ...(k.remembers.length ? [`${k.name} starts these again when it comes back: ${k.remembers.map(rememberedSays).join(', ')}`] : []),
+      ]);
+      ctx.print(hosts.map(({ public_key: _, ...h }) => { const k = kept.find((x) => x.name === h.name); return k ? { ...h, installed: k.installed, remembers: k.remembers.map((r) => ({ name: r.name, harness: r.harness, ...(r.ran?.profile ?? r.profile ? { profile: r.ran?.profile ?? r.profile } : {}), ...(r.ran?.level ? { level: r.ran.level } : {}) })) } : h; }), () => (hosts.length
+        ? [formatHosts(hosts), ...(here.length ? ['', 'To ask this machine from another machine of yours, pair that machine once, there:', ...here, ...(mine.length === 1 ? scanLines(ctx, mine[0].code) : []), `This machine accepts up to ${allowance(ctx.env)} from a profile or a request: konnect host allow <level> changes it.`, ...keptLines] : [])].join('\n')
         : `No machine of yours hosts in team ${team}. On one that should: konnect host run`));
     } finally { await client.close(); }
     return;
@@ -194,6 +214,66 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
   if (rest.length > 1) throw new UsageError(`konnect host ${verb} [<name>]: unknown ${printable(rest.slice(1).join(' '))}`);
   const name = named(rest[0], verb);
   const session = hostSession(team, name);
+
+  if (verb === 'install' || verb === 'uninstall') {
+    const platform = platformOf(ctx);
+    const stay = stayKind(platform);
+    if (!stay) throw new Refused(`konnect host ${verb} keeps a machine hosting with launchd on macOS or with systemd on Linux, and this is ${printable(platform)}: here, konnect host run --background hosts until the machine restarts`);
+    const run = exec(ctx);
+    const uid = process.getuid ? process.getuid() : 0;
+    const file = stayFile(stay, team, name, ctx.env);
+    const commands = stayCommands(stay, team, name, file, uid);
+    const line = (c: [string, string[]]) => [c[0], ...c[1]].map((w) => (/^[A-Za-z0-9_./:@=-]+$/.test(w) ? w : `'${w.replace(/'/g, '\'\\\'\'')}'`)).join(' ');
+    if (verb === 'uninstall') {
+      if (!staying(platform, team, name, ctx.env)) throw new Refused(`this machine isn't installed to host as ${name} in team ${team}: konnect host install ${name} does that`);
+      // Taken out of what starts at login, and ended if it runs; one that wasn't loaded is only removed.
+      for (const c of commands.unload) await run(c[0], c[1], ctx.cwd);
+      removeStay(stay, team, name, ctx.env);
+      ctx.print({ team, host: name, installed: false, removed: file }, () => [
+        `This machine no longer hosts as ${name} from login on: removed ${shown(file, ctx.env)}.`,
+        `Agents it started keep running, and it still remembers them: konnect host run ${name} hosts again, and konnect agent stop <name> ends one for good.`,
+      ].join('\n'));
+      return;
+    }
+    // What hosting needs is looked at here, where someone reads what is said, before a unit nobody watches is written.
+    const kind = await multiplexer(ctx);
+    if (!kind) throw new Error('a machine that hosts keeps each harness it starts in tmux or screen, and neither is installed here: install tmux');
+    const client = await ctx.open(team);
+    await client.hosts().finally(() => client.close());
+    const me = (ctx.io.self ?? (() => konnectCommand(undefined, ctx.env)))();
+    if (me.keep) keepKonnect(me.keep);
+    const mine = keptHere(team, name, ctx.env);
+    // No login and no code goes in the unit: where konnect keeps them, which service it talks to, and the PATH tmux and the harnesses are found on.
+    // The PATH is carried without what an agent working in this folder could fill: an entry that isn't a full path, or one inside the folder.
+    const path = unitPath(ctx.env.PATH, ctx.cwd);
+    const carried = Object.fromEntries(Object.entries({
+      PATH: path.kept, [UNIT_MARK]: '1', KONNECT_URL: ctx.env.KONNECT_URL, KONNECT_CONFIG_DIR: ctx.env.KONNECT_CONFIG_DIR ? resolve(ctx.env.KONNECT_CONFIG_DIR) : undefined, XDG_CONFIG_HOME: ctx.env.XDG_CONFIG_HOME,
+    }).filter((e): e is [string, string] => !!e[1]));
+    const what: Stay = { team, name, command: me.command, args: me.args, folder: ctx.cwd, env: carried, log: join(configDir(ctx.env), 'hosts', team, `${name}.log`) };
+    let written: string;
+    try { written = writeStay(stay, what, ctx.env); } catch (e) { throw new Refused(String((e as Error)?.message ?? e)); }
+    // One loaded before is taken out first, so the new one is what runs; then it is loaded, and hosts now.
+    for (const c of commands.unload) await run(c[0], c[1], ctx.cwd);
+    for (const c of commands.load) {
+      let went = await run(c[0], c[1], ctx.cwd);
+      // launchd may still be taking the one before out: asked again a few times before it is said to have failed.
+      for (let i = 0; stay === 'launchd' && went.code > 0 && i < 4; i++) { await ctx.pause(500); went = await run(c[0], c[1], ctx.cwd); }
+      if (went.code !== 0) throw new Error(`${shown(written, ctx.env)} is written, but ${c[0]} didn't load it (${went.code === -1 ? `${c[0]} isn't installed` : went.out.trim().slice(0, 300) || `it exited with ${went.code}`}). To try it yourself: ${line(c)}. konnect host uninstall ${name} removes the file.`);
+    }
+    ctx.print({ team, host: name, installed: true, file: written, runs: [me.command, ...me.args, '--team', team, 'host', 'run', name], folder: ctx.cwd, path: path.kept, ...(path.dropped.length ? { path_dropped: path.dropped } : {}), ...(stay === 'launchd' ? { log: what.log } : {}) }, () => [
+      `This machine hosts as ${name} in team ${team} from login on, in ${shown(ctx.cwd, ctx.env)}.`,
+      `Wrote ${shown(written, ctx.env)}, which runs: ${line([me.command, [...me.args, '--team', team, 'host', 'run', name]])}`,
+      `Loaded it with: ${commands.load.map(line).join(' && ')}`,
+      stay === 'launchd' ? `What it says is kept in ${shown(what.log, ctx.env)}.` : `What it says: journalctl --user -u ${written.slice(written.lastIndexOf('/') + 1)}. To host while you aren't logged in: loginctl enable-linger`,
+      'It starts the agents it was asked to run again when it comes back, each under this machine\'s allowance as it is then.',
+      ...(path.dropped.length ? [`Left out of its PATH, since what is found there could be put there by an agent working in this folder, or depends on where it runs: ${path.dropped.map((d) => (d === '' ? '(an empty entry)' : printable(d))).join(', ')}`] : []),
+      'To ask it from another machine of yours, pair that machine once, there:',
+      pairLine(name, mine.kept.code),
+      ...scanLines(ctx, mine.kept.code),
+      `To remove it: konnect host uninstall ${name}`,
+    ].join('\n'));
+    return;
+  }
 
   if (verb === 'stop') {
     const kind = await multiplexer(ctx);
@@ -237,6 +317,17 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
   }
 
   // run
+  // Started by what konnect host install wrote, nobody reads it at a terminal, and what it says is kept in a log others may read.
+  const unit = ctx.env[UNIT_MARK] === '1';
+  try { await hostRun(ctx, team, name, session, unit); } catch (e) {
+    // No login to host with: it ends as one that is done, so launchd or systemd doesn't start it again every minute for nothing.
+    if (unit && e instanceof SignInError) { ctx.err(`You are no longer logged in to team ${team} on this machine, so it doesn't host as ${name}: konnect login ${team}, then konnect host install ${name}, hosts again. konnect host uninstall ${name} takes it out for good.`); return; }
+    throw e;
+  }
+}
+
+/** `konnect host run`: this machine hosts until it is ended. */
+async function hostRun(ctx: Ctx, team: string, name: string, session: string, unit: boolean) {
   const kind = await multiplexer(ctx);
   if (!kind) throw new Error('a machine that hosts keeps each harness it starts in tmux or screen, and neither is installed here: install tmux');
   const folder = shown(ctx.cwd, ctx.env);
@@ -258,6 +349,7 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
       `This machine hosts for you in team ${team} as ${name}, in ${folder}, in the background (${kind} session ${session}).`,
       'To ask it from another machine of yours, pair that machine once, there:',
       pairLine(name, mine.kept.code),
+      ...scanLines(ctx, mine.kept.code),
       ...(mine.renewed ? [RENEWED] : []),
       `Then, from it: konnect agent run --on ${name} <name> claude`,
       `To end hosting: konnect host stop ${name}`,
@@ -294,8 +386,8 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
     const say = (line: string) => ctx.err(`${new Date().toISOString().slice(11, 19)}  ${line}`);
     ctx.err([
       `This machine hosts for you (@${printable(me)}) in team ${team} as ${name}, in ${folder}.`,
-      'To ask it from another machine of yours, pair that machine once, there:',
-      pairLine(name, mine.code),
+      // Started at login, what it says goes to a log, and on Linux to a journal others may read: its code is said only at a terminal.
+      ...(unit ? [`Its pairing code isn't written here: konnect host list, run in a terminal on this machine, shows it.`] : ['To ask it from another machine of yours, pair that machine once, there:', pairLine(name, mine.code), ...scanLines(ctx, mine.code)]),
       ...(renewed ? [RENEWED] : []),
       `Then, from it: konnect agent run --on ${name} <name> claude`,
       'It starts claude, codex or opencode as an agent of yours, with konnect\'s own options, and only for a machine paired with it; what the agent may do here is set in its harness. Ctrl-C ends hosting.',
@@ -384,6 +476,15 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
           const s = await startInBackground(ctx, kind, { team, owner: me, name: a.name, tool: asked.harness, extra: [], said: { actFor: asked.act_for, wakeOn: asked.wake_on ?? [], systemPrompt: asked.system_prompt }, asked: asked.v === 2 ? { ...(asked.profile !== undefined ? { profile: asked.profile } : {}), ...(asked.permissions !== undefined ? { permissions: asked.permissions } : {}) } : undefined });
           const lines = levelLines(s.runs, { tool: asked.harness, profile: s.profile, where: name });
           r.started.push({ name: a.name, session: s.session, ...(s.profile ? { profile: s.profile } : {}), ...(s.runs.level ? { level: s.runs.level } : {}), ...(lines.length ? { said: lines } : {}) });
+          // Remembered as the request said it, so this machine starts it again when it comes back: the request carried out once more, and nothing a request couldn't say.
+          try {
+            remember(team, name, {
+              name: a.name, v: asked.v, harness: asked.harness, folder: ctx.cwd,
+              ...(asked.v === 2 && asked.profile !== undefined ? { profile: asked.profile } : {}), ...(asked.v === 2 && asked.permissions !== undefined ? { permissions: asked.permissions } : {}),
+              ...(asked.act_for !== undefined ? { act_for: asked.act_for } : {}), ...(asked.wake_on?.length ? { wake_on: asked.wake_on } : {}), ...(asked.system_prompt !== undefined ? { system_prompt: asked.system_prompt } : {}),
+              ran: { ...(s.profile ? { profile: s.profile } : {}), ...(s.runs.level ? { level: s.runs.level } : {}) },
+            }, ctx.env);
+          } catch (e) { say(`${a.name} is started, but couldn't be remembered for when this machine comes back (${brief(e)})`); }
           say(`started ${a.name} in ${asked.harness} (${kind} session ${s.session})${s.profile ? `, with profile ${printable(s.profile)}` : ''}${s.runs.level ? `, at ${s.runs.level}${s.runs.asked ? ` (${s.runs.asked} was asked; this machine allows ${s.runs.allowed})` : ''}` : ''}`);
         } catch (e) {
           r.failed.push({ name: a.name, why: brief(e) });
@@ -426,6 +527,8 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
           const asked = readStop(text);
           fresh(asked);
           const s = await sessionOf(ctx, kind, team, asked.agent);
+          // Asked to stop, it isn't started again when this machine comes back, whether or not it was running now.
+          try { forget(team, name, asked.agent, ctx.env); } catch { /* nothing was remembered */ }
           if (!s) { await sealed({ v: 1, ok: false, why: `your agent ${asked.agent} isn't running in the background there` }); return; }
           const went = await endSession(ctx, kind, s);
           if (went.code !== 0) { await sealed({ v: 1, ok: false, why: `${kind} couldn't end ${s}` }); return; }
@@ -448,6 +551,25 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
         say(`refused a request: ${brief(e)}`);
       }
     };
+
+    /**
+     * The agents this machine was asked to run, started again now that it is back: each as its
+     * request said, with its profile read afresh and its level capped at the allowance as it is
+     * now. One that runs already is left; one whose login is gone is said, and stays remembered.
+     */
+    const again = async (a: Remembered) => {
+      if (await sessionOf(ctx, kind, team, a.name)) return;
+      // It was asked to run where this machine hosted then: in another folder it would work on something else.
+      if (a.folder !== undefined && a.folder !== ctx.cwd) { say(`didn't start ${a.name} again: it was asked to run in ${shown(a.folder, ctx.env)}, and this machine hosts in ${folder} now. Hosting there starts it; konnect agent stop ${a.name} forgets it`); return; }
+      const has = await works(a.name);
+      if (has !== 'yes') { say(has === 'no' ? `didn't start ${a.name} again: its login here is gone. konnect agent add ${a.name}, here, makes one; konnect agent stop --on ${name} ${a.name} forgets it` : `didn't start ${a.name} again: its login couldn't be checked just now`); return; }
+      try {
+        const s = await startInBackground(ctx, kind, { team, owner: me, name: a.name, tool: a.harness, extra: [], said: { actFor: a.act_for, wakeOn: a.wake_on ?? [], systemPrompt: a.system_prompt }, asked: a.v === 2 ? { ...(a.profile !== undefined ? { profile: a.profile } : {}), ...(a.permissions !== undefined ? { permissions: a.permissions } : {}) } : undefined });
+        try { remember(team, name, { ...a, ran: { ...(s.profile ? { profile: s.profile } : {}), ...(s.runs.level ? { level: s.runs.level } : {}) } }, ctx.env); } catch { /* still remembered as it was */ }
+        say(`started ${a.name} again in ${a.harness} (${kind} session ${s.session})${s.profile ? `, with profile ${printable(s.profile)}` : ''}${s.runs.level ? `, at ${s.runs.level}${s.runs.asked ? ` (${s.runs.asked} was asked; this machine allows ${s.runs.allowed})` : ''}` : ''}`);
+      } catch (e) { say(`couldn't start ${a.name} again in ${a.harness}: ${brief(e)}`); }
+    };
+    for (const a of remembered(team, name, ctx.env)) { if (ended) break; await again(a); }
 
     let unreached = 0;
     while (!ended) {
@@ -481,4 +603,30 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
     if (goodbye && stillMine()) await client.endHost(name, mine.instance).catch(() => undefined);
     await client.close();
   }
+}
+
+/**
+ * What this machine keeps of hosting in a team goes with its login there (konnect logout): what
+ * starts it at login is taken out, and the agents it was asked to run are forgotten. Its pairing
+ * code stays, so logging in again unpairs nothing. Says what it did, a line each.
+ */
+export async function leaveHosting(ctx: Ctx, team: string): Promise<string[]> {
+  let names: string[] = [];
+  try { names = readdirSync(dirname(hostFile(team, 'x', ctx.env))).filter((f) => /^[a-z0-9][a-z0-9-]{0,39}\.json$/.test(f)).map((f) => f.slice(0, -5)).sort(); } catch { return []; }
+  const said: string[] = [];
+  const platform = platformOf(ctx);
+  const stay = stayKind(platform);
+  for (const name of names) {
+    try {
+      if (stay && staying(platform, team, name, ctx.env)) {
+        const file = stayFile(stay, team, name, ctx.env);
+        for (const c of stayCommands(stay, team, name, file, process.getuid ? process.getuid() : 0).unload) await exec(ctx)(c[0], c[1], ctx.cwd);
+        removeStay(stay, team, name, ctx.env);
+        said.push(`This machine no longer hosts as ${name} from login on: removed ${shown(file, ctx.env)}.`);
+      }
+      const file = rememberedFile(team, name, ctx.env);
+      if (existsSync(file)) { rmSync(file, { force: true }); said.push(`It no longer remembers the agents it was asked to run as ${name}.`); }
+    } catch (e) { said.push(`What this machine keeps of hosting as ${name} couldn't be cleared (${brief(e)}): konnect host uninstall ${name}, after logging in again, does it.`); }
+  }
+  return said;
 }

@@ -323,7 +323,7 @@ test('a request from another machine names a profile and a level, and nothing of
   await until(async () => /^desk\s+hosting/.test(await laptop.run(['host', 'list'])) && deskErr.length > 0, 'the desk hosts, and says so');
   const code = /konnect host pair desk (\S+)/.exec(deskErr[0])![1];
   await laptop.run(['host', 'pair', 'desk', code]);
-  expect(await desk.run(['host', 'list'])).toMatch(/\nThis machine accepts up to ask from a profile or a request: konnect host allow <level> changes it\.$/);
+  expect(await desk.run(['host', 'list'])).toMatch(/\nThis machine accepts up to ask from a profile or a request: konnect host allow <level> changes it\.\ndesk hosts while konnect host run runs: konnect host install desk starts it at login\.$/);
   const stop = async (name: string) => { await laptop.run(['agent', 'stop', '--on', 'desk', name], { pause: soon }); };
   const waiting = (name: string) => there.kept.get(`konnect_hub_${name}`)!;
   const promptOf = (c: { args: string[] }) => c.args[c.args.indexOf('--append-system-prompt') + 1];

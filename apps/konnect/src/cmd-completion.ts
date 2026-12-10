@@ -24,7 +24,7 @@ const VERBS: Record<string, string[]> = {
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
   agent: ['list', 'add', 'run', 'attach', 'stop', 'remove'],
   lease: ['list', 'claim', 'release', 'break', 'run'],
-  host: ['list', 'run', 'pair', 'stop', 'allow'],
+  host: ['list', 'run', 'pair', 'stop', 'allow', 'install', 'uninstall'],
   instructions: ['show', 'edit', 'set', 'history', 'revert'],
   profile: ['list', 'show', 'edit', 'set', 'remove', 'history', 'revert'],
   memory: ['list', 'show', 'edit', 'remove'],

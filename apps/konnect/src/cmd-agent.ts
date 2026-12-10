@@ -26,6 +26,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { logout } from '@konjir/login';
 import { allowance, levelFor, levelLines, LEVEL_SAYS, type Runs } from './allowance.js';
 import type { Level } from './args.js';
+import { forgetEverywhere } from './remembered.js';
 import { HARNESSES, INSTALL, checkLabel, dropOldEntry, entryEnv, keepKonnect, konnectCommand, levelArgs, listenList, serverName, setUpAgents, shellLine, startTool, toolCommand, type Tool } from './agents.js';
 import { NotYet, Refused, TeamClient } from './client.js';
 import { PROFILE, configFile, configFor, isConfig, keepConfig, readKept, type AgentConfig, type Profile } from './config.js';
@@ -608,6 +609,12 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
     if (ctx.args.on !== undefined) return stopOn(ctx, team, given, mine);
     const kind = await multiplexer(ctx);
     const session = kind ? await sessionOf(ctx, kind, team, given.name) : undefined;
+    // Stopped by its person here: a machine that hosts doesn't start it again when it comes back, running now or not.
+    const forgot = verb === 'stop' ? forgetEverywhere(team, given.name, ctx.env) : [];
+    if ((!kind || !session) && forgot.length) {
+      ctx.print({ team, agent: given.name, stopped: false, forgotten: forgot }, () => `Your agent ${given.name} isn't running in the background on this machine. This machine (${forgot.join(', ')}) no longer starts it again when it comes back.`);
+      return;
+    }
     if (!kind || !session) throw new Refused(`your agent ${given.name} isn't running in the background on this machine: konnect agent run --background ${given.name} <harness> starts it`);
     if (verb === 'stop') {
       const r = await endSession(ctx, kind, session);
@@ -639,6 +646,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
   await logout(ctx.url, { path: agentFileReady(team, name, ctx.env), forget: true }).catch(() => undefined);
   rmSync(configFile(agentFile(team, name, ctx.env)), { force: true });
   dropIfEmpty(agentFile(team, name, ctx.env));
+  forgetEverywhere(team, name, ctx.env);
   ctx.print(r, () => `Removed your agent ${name} from team ${team}: ${r.ended} session${r.ended === 1 ? '' : 's'} ended.`);
 }
 

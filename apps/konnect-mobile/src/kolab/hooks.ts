@@ -1,10 +1,12 @@
 /** A team's data as queries, keyed `[team, …]` so a live update re-reads all of them (live.tsx). */
+import { useMemo } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { Member } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { kolab, KolabLacks, type KolabApi } from './api';
 import { agentsApi, readersOf, type AgentsApi } from './agents';
 import { configApi, type ConfigApi, type ConfigTarget } from './agent-config';
+import { CAN_PAIR, hostsApi, pairedHosts, pairingOf, type Host, type HostsApi, type Mine } from './hosts';
 import type { Msg } from './thread';
 
 /** The API for `team`, on its shared connection. */
@@ -173,4 +175,51 @@ export function useConfigVersion(team: string | undefined, target: ConfigTarget,
 export function useConfigChanges(team: string | undefined) {
   const api = useConfigApi();
   return useQuery({ queryKey: [team, 'config', 'changes'], enabled: !!team, queryFn: () => orLacking(async () => (await api(team!)).changes()) });
+}
+
+/** The tools for the person's machines that host (hosts.ts), on `team`'s connection. */
+export function useHostsApi() {
+  const auth = useAuth();
+  return async (team: string): Promise<HostsApi> => hostsApi(await auth.client(team));
+}
+
+/** How often a screen that shows machines asks again: a machine is hosting only while it was seen in the last half minute. */
+export const HOSTS_EVERY_MS = 10_000;
+
+/** The person's machines that host in `team`; null from a server that knows none. */
+export function useHosts(team: string | undefined, enabled = true) {
+  const api = useHostsApi();
+  return useQuery({ queryKey: [team, 'hosts', 'list'], enabled: !!team && enabled, refetchInterval: HOSTS_EVERY_MS, queryFn: () => orLacking(async () => (await api(team!)).list()) });
+}
+
+/** Whether this server knows machines that host: You shows Machines only then. */
+export function useHasHosts(team: string | undefined) {
+  const api = useHostsApi();
+  return useQuery({ queryKey: [team, 'hosts', 'has'], enabled: !!team, staleTime: Infinity, queryFn: async () => (await api(team!)).has() }).data === true;
+}
+
+/**
+ * Which of `hosts` this phone is paired with: each machine's name to `paired`, `stale` (the
+ * machine shows another code now) or `unpaired`. Only that word is kept here, never a code.
+ */
+export function usePairings(mine: Mine | undefined, hosts: Host[] | null | undefined) {
+  return useQuery({
+    queryKey: [mine?.team, 'hosts', 'paired', mine?.server, mine?.me, (hosts ?? []).map((h) => `${h.name}:${h.public_key}`).join(',')], enabled: !!mine && !!hosts && CAN_PAIR,
+    queryFn: async () => Object.fromEntries(await Promise.all((hosts ?? []).map(async (h) => [h.name, await pairingOf(mine!, h)] as const))),
+  });
+}
+
+/** The machines this phone keeps a code for that the server no longer lists: names only, so each can be unpaired. */
+export function useGonePairings(mine: Mine | undefined, hosts: Host[] | null | undefined) {
+  return useQuery({
+    queryKey: [mine?.team, 'hosts', 'gone', mine?.server, mine?.me, (hosts ?? []).map((h) => h.name).join(',')], enabled: !!mine && !!hosts && CAN_PAIR,
+    queryFn: async () => { const listed = new Set((hosts ?? []).map((h) => h.name)); return (await pairedHosts(mine!)).filter((h) => !listed.has(h)); },
+  });
+}
+
+/** Whose codes a screen reads: the person signed in, in the team shown, at the server the app is at. */
+export function useMine(): Mine | undefined {
+  const auth = useAuth();
+  const [server, me, team] = [auth.url, auth.current?.actor, auth.current?.team];
+  return useMemo(() => (me && team ? { server, me, team } : undefined), [server, me, team]);
 }

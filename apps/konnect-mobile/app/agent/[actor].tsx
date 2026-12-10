@@ -12,6 +12,7 @@ import { agentChannels, ago, at, contextOf, needsYouWords, stateWords, whereOf }
 import { buttonCorners, FAMILIES, useAppTheme } from '@/theme';
 import { Icon } from '@/icons';
 import { Button, Hint, ListRow, Notice, Problem, Row, Screen, Section } from '@/ui';
+import { RunAgent } from '@/RunAgent';
 
 type Tab = 'activity' | 'conversations' | 'channels';
 const TABS: { tab: Tab; label: string }[] = [
@@ -24,7 +25,8 @@ const TABS: { tab: Tab; label: string }[] = [
  * An agent, anyone's: its picture with its state's dot, whose it is, its state and whether it is
  * here, and a button for your own DM with it. One of yours shows what it is doing too: its live
  * Activity (each row says where; a tap opens it), its Conversations (DMs, read-only), and the
- * Channels it is active in. Reading here marks nothing read for it. Kolab's owner tools are asked
+ * Channels it is active in, and where it runs: the person's machines it is running on, and
+ * starting and stopping it on one this phone is paired with (RunAgent). Reading here marks nothing read for it. Kolab's owner tools are asked
  * only about your own.
  */
 export default function YourAgent() {
@@ -74,6 +76,7 @@ export default function YourAgent() {
       )}
       {yours && (
         <>
+      {m?.label && <RunAgent team={team} agent={m.label} />}
       {lacking && <Notice icon="update">This Kolab is older than konnect&apos;s app: it can&apos;t show an agent&apos;s messages to its owner yet.</Notice>}
       <View accessibilityRole="tablist" style={[styles.tabs, { borderColor: colors.line }]}>
         {TABS.map((t) => (

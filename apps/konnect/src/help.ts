@@ -143,6 +143,13 @@ const HOST = `  konnect host list                 your machines that host, and t
   konnect host pair <name> [<code>] pair this machine with one that hosts, once, with the code
                                     konnect host run shows there; with no code, from standard input
   konnect host stop [<name>]        end hosting, here or on the machine named
+  konnect host install [<name>]     this machine hosts from login on, in this folder: writes a
+                                    launchd agent (macOS) or a systemd user unit (Linux) that runs
+                                    konnect host run, loads it, and says what it wrote. The file
+                                    holds no login and no code, and of your PATH only full paths
+                                    outside this folder. Started so, konnect writes its code
+                                    nowhere: konnect host list, in a terminal there, shows it
+  konnect host uninstall [<name>]   take that out again, and end the hosting it started
   konnect host allow [<level>]      the most this machine accepts from a profile or from another
                                     machine's request: ask, edits, tools or all. ask until you set
                                     it, here, as yourself; with no level, says what it is.
@@ -161,7 +168,12 @@ const HOST = `  konnect host list                 your machines that host, and t
   holds the harness to the level, never above its own allowance, which no request, profile or
   service raises. With neither, what that agent may do there is its harness's own settings. The
   code is kept in konnect's files on the hosting and the paired machines: what runs there as you
-  can read it.`;
+  can read it. In a terminal the code is also drawn as a QR code, for a phone's camera to read.
+
+  A machine that hosts remembers the agents it was asked to run, and starts them again when it
+  comes back (konnect host run after a restart, or at login once installed): each as its request
+  said, its profile read then, under the machine's allowance as it is then. An agent stopped with
+  konnect agent stop, here or with --on, is forgotten; --new-code and konnect logout forget them all.`;
 
 const OPTIONS = `  --team <name>     the team to work in: else KONNECT_TEAM, else the one team you're logged in to
   --agent <name>    act as this agent of yours instead of as you (status, send, receive, history, watch,

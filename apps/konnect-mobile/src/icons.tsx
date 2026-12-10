@@ -71,6 +71,11 @@ export const ICONS = {
   note: { ios: 'note.text', android: 'sticky_note_2' },
   history: { ios: 'clock.arrow.circlepath', android: 'history' },
   add: { ios: 'plus', android: 'add' },
+  // Machines that host, and starting an agent on one
+  machines: { ios: 'desktopcomputer', android: 'computer' },
+  pair: { ios: 'link', android: 'link' },
+  start: { ios: 'play.circle', android: 'play_circle' },
+  stop: { ios: 'stop.circle', android: 'stop_circle' },
 } as const satisfies Record<string, Pair>;
 
 export type IconName = keyof typeof ICONS;
