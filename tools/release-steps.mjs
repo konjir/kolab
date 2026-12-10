@@ -78,8 +78,16 @@ export function checksOf(runs) {
   return newest.every((r) => r?.status === 'completed') ? [] : undefined;
 }
 
-/** Whether a deploy's run may be cancelled: not once it has begun to apply. */
-export const cancellable = (jobs) => !jobs.some((j) => j.name === 'Deploy production' && !['queued', 'waiting', 'pending'].includes(j.status));
+/**
+ * What to do with a deploy's run when its release stops. Terraform cut short leaves its state
+ * locked, and an apply leaves production half changed: so a plan under way is waited for, and a
+ * deploy that has begun is left to end.
+ */
+export function stopping(jobs) {
+  const at = (name) => jobs.find((j) => j.name === name)?.status;
+  if (['in_progress', 'completed'].includes(at('Deploy production'))) return 'leave';
+  return at('Plan production') === 'in_progress' ? 'wait' : 'cancel';
+}
 
 const started = () => Object.entries({ deploy: env.DEPLOY_RUN, konnect: env.KONNECT_RUN, kolab: env.KOLAB_RUN }).filter(([, id]) => id);
 
@@ -147,18 +155,21 @@ const steps = {
     }
   },
 
-  say(what, state) {
+  async say(what, state) {
     const id = env.GITHUB_RUN_ID;
-    api(`statuses/${env.GITHUB_SHA}`, '-X', 'POST', '-f', `state=${state}`, '-f', `context=${contextOf(id, what)}`, '-f', `target_url=https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`);
+    await until('GitHub to take the status', () => api(`statuses/${env.GITHUB_SHA}`, '-X', 'POST', '-f', `state=${state}`, '-f', `context=${contextOf(id, what)}`, '-f', `target_url=https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`), 0.1);
     console.log(`${contextOf(id, what)}: ${state}`);
   },
 
-  stop() {
+  async stop() {
     for (const [name, id] of started()) {
-      if (api(`actions/runs/${id}`).status === 'completed') continue;
-      // An apply cut short leaves production half changed and its state locked. One not begun is
-      // refused by its own check, which reads the failure said just before this.
-      if (name === 'deploy' && !cancellable(api(`actions/runs/${id}/jobs?per_page=100`).jobs)) {
+      if (await until(`${name}'s run`, () => api(`actions/runs/${id}`).status, 0.1) === 'completed') continue;
+      // One approved after this looks is refused by its own check, which reads the failure said before.
+      const to = name !== 'deploy' ? 'cancel' : await until('the plan to end', () => {
+        const what = stopping(api(`actions/runs/${id}/jobs?per_page=100`).jobs);
+        return what === 'wait' ? undefined : what;
+      }, 0.6);
+      if (to === 'leave') {
         console.log(`::warning::the deploy had begun to apply, so it goes on: https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`);
         continue;
       }

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@jest/globals';
 // @ts-expect-error a plain JavaScript file, which the workflow runs with nothing installed
-import { PARTS, RUNS, cancellable, changed, checksOf, contextOf } from '../../../tools/release-steps.mjs';
+import { PARTS, RUNS, changed, checksOf, contextOf, stopping } from '../../../tools/release-steps.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const workflow = (name: string) => readFileSync(join(ROOT, '.github/workflows', name), 'utf8');
@@ -61,9 +61,11 @@ test('nothing is published before the server is live: each package waits, and a 
   expect(job('stop')).toContain("needs.server.result != 'success'");
 });
 
-test('a deploy is cancelled while it waits, and never once it has begun to apply', () => {
-  const jobs = (status: string) => [{ name: 'Plan production', status: 'completed' }, { name: 'Deploy production', status }];
-  for (const status of ['queued', 'waiting', 'pending']) expect(cancellable(jobs(status))).toBe(true);
-  for (const status of ['in_progress', 'completed']) expect(cancellable(jobs(status))).toBe(false);
-  expect(cancellable([{ name: 'Plan production', status: 'in_progress' }])).toBe(true);
+test('a release that stops cancels a deploy that waits, lets a plan end, and leaves one that has begun to apply', () => {
+  const jobs = (plan: string, deploy?: string) => [{ name: 'Plan production', status: plan }, ...(deploy ? [{ name: 'Deploy production', status: deploy }] : [])];
+  expect(stopping([])).toBe('cancel');
+  expect(stopping(jobs('waiting'))).toBe('cancel');
+  expect(stopping(jobs('in_progress'))).toBe('wait');
+  for (const status of ['queued', 'waiting', 'pending']) expect(stopping(jobs('completed', status))).toBe('cancel');
+  for (const status of ['in_progress', 'completed']) expect(stopping(jobs('completed', status))).toBe('leave');
 });

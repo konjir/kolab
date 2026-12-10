@@ -120,7 +120,8 @@ const verbs = {
     const ready = await done(r.id, 'Ready');
     if (ready.conclusion !== 'success') stop(`not every part is ready (${ready.conclusion}): nothing is approved`);
     // A package that gave up waiting, or failed, wouldn't follow the server out.
-    for (const file of ['release-konnect.yml', 'release-cli.yml']) {
+    const live = jobsOf(d.id).some((j) => j.name === 'Deploy production' && j.conclusion === 'success');
+    for (const file of live ? [] : ['release-konnect.yml', 'release-cli.yml']) {
       const p = api(`actions/workflows/${file}/runs?event=workflow_dispatch&head_sha=${r.head_sha}&per_page=30`).workflow_runs.find((x) => x.display_title.endsWith(`for release ${r.id}`));
       if (p?.status === 'completed' && p.conclusion !== 'success') stop(`${file} ended as ${p.conclusion}, so nothing is approved: start the release again. ${p.html_url}`);
     }
