@@ -114,7 +114,7 @@ test('an unknown command, verb or option, or one an option doesn\'t belong to, i
   };
   expect(await usage(['frobnicate'])).toBe('konnect has no command frobnicate: run konnect --help');
   expect(await usage(['channel', 'new2'])).toBe('konnect channel has no new2: it is list, create, follow or unfollow');
-  expect(await usage(['agent', 'start', 'x'])).toBe('konnect agent has no start: it is list, add, run, attach, stop or remove');
+  expect(await usage(['agent', 'start', 'x'])).toBe('konnect agent has no start: it is list, add, run, attach, stop, remove, questions or answer');
   // 0.1.0's `konnect team <name>` is gone: konnect says which of the two it meant.
   expect(await usage(['team', 'hub'])).toBe('konnect team has no hub: it is list, create, invite, remove, leave, archive or delete. To log in to a team: konnect login hub. To create one: konnect team create hub');
   expect(await usage(['status', 'now'])).toBe('konnect status: unknown now');

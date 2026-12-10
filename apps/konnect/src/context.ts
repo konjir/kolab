@@ -109,6 +109,10 @@ export function chooseTeam(given: string | undefined, url: string, env: Env): st
 
 /** The agent `--agent` or KONNECT_AGENT names, as `<name>` or `<owner>/<name>`; undefined for the person. */
 export function actingAs(args: Args, env: Env): As {
+  // --agent with nothing after it names no agent, and is never a way to act as the person.
+  if (args.agent !== undefined && !args.agent.trim()) throw new UsageError('--agent needs an agent\'s name: leave it out to act as yourself');
+  // Nor is KONNECT_AGENT set to nothing: unset is the person, and empty is a mistake or a way around.
+  if (args.agent === undefined && env.KONNECT_AGENT !== undefined && !env.KONNECT_AGENT.trim()) throw new UsageError('KONNECT_AGENT is set to nothing: unset it to act as yourself, or set it to an agent\'s name');
   const given = args.agent ?? env.KONNECT_AGENT;
   if (!given) return { kind: 'person' };
   const slash = given.indexOf('/');

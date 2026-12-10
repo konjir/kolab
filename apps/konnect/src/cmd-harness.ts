@@ -40,11 +40,12 @@
  * It talks to nobody, writes nothing to the terminal, and never fails the harness: a hook that
  * can't be read does nothing.
  */
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { hookInput } from './cmd-wake.js';
 import type { Ctx } from './context.js';
+import { callOf } from './question.js';
 import { agentFile } from './teams.js';
 
 /** What a harness said that needs the agent's owner, and its note. */
@@ -55,6 +56,47 @@ export const MAX_NOTE = 200;
 
 /** Where it is kept: beside the agent's login. */
 export const harnessFile = (team: string, label: string, env: Record<string, string | undefined>) => join(dirname(agentFile(team, label, env)), `${label}.harness.json`);
+
+/**
+ * Where the questions left with the service to be answered from elsewhere are marked (cmd-ask.ts):
+ * a folder beside the agent's login, one empty file for each, named for the tool call that asks and
+ * the question's own word. The hook that asked waits while its file is there; whatever shows the
+ * question was answered in the harness takes the file away, and the hook then withdraws it.
+ */
+export const askingDir = (team: string, label: string, env: Record<string, string | undefined>) => join(dirname(agentFile(team, label, env)), `${label}.asking`);
+/** A question's mark: `<call>.<ref>`. */
+const MARK = /^[0-9a-f]{32}\.[0-9a-f]{32}$/;
+/** How long a question has to have waited before the turn's next tool call says it was answered: the calls of one answer start together. */
+export const ASKING_SETTLE_MS = 5_000;
+
+/** Marks that the question `ref` waits for the tool call `call`. */
+export function markAsking(team: string, label: string, env: Record<string, string | undefined>, call: string, ref: string) {
+  const dir = askingDir(team, label, env);
+  mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, `${call}.${ref}`), '', { mode: 0o600 });
+}
+/** Whether that question is still marked as waiting. */
+export function stillAsking(team: string, label: string, env: Record<string, string | undefined>, call: string, ref: string): boolean {
+  try { statSync(join(askingDir(team, label, env), `${call}.${ref}`)); return true; } catch { return false; }
+}
+/**
+ * Takes marks away: those of one tool call (`call`), or with `but` every one that has waited
+ * ASKING_SETTLE_MS and is of another call. The folder goes with its last mark.
+ */
+export function doneAsking(team: string, label: string, env: Record<string, string | undefined>, which: { call: string; ref?: string } | { but: string }, now = Date.now()) {
+  const dir = askingDir(team, label, env);
+  let marks: string[] = [];
+  try { marks = readdirSync(dir).filter((f) => MARK.test(f)); } catch { return; }
+  for (const m of marks) {
+    const [call, ref] = m.split('.');
+    let gone: boolean;
+    if ('call' in which) gone = call === which.call && (which.ref === undefined || ref === which.ref);
+    else { try { gone = call !== which.but && now - statSync(join(dir, m)).mtimeMs > ASKING_SETTLE_MS; } catch { gone = false; } }
+    if (gone) try { rmSync(join(dir, m), { force: true }); } catch { /* left */ }
+  }
+  try { rmdirSync(dir); } catch { /* still holds one */ }
+}
 
 /** A note fit to keep and to show on one line: no control characters, at most MAX_NOTE characters. */
 export function noteOf(given: unknown): string | undefined {
@@ -67,13 +109,6 @@ export function noteOf(given: unknown): string | undefined {
 
 /** A tool's name as a harness gives one (Bash, mcp__server__tool), or undefined: it becomes part of a note. */
 const toolOf = (given: unknown): string | undefined => (typeof given === 'string' && /^[A-Za-z0-9_.:-]{1,80}$/.test(given) ? given : undefined);
-
-/**
- * Which tool call a hook is about: the tool and what it is run with, as a hash, so nothing of the
- * input is kept. Claude Code gives its PermissionRequest no id for the call, so this is what the
- * question and the call's end have in common.
- */
-const callOf = (tool: string, input: unknown): string => createHash('sha256').update(`${tool}\n${JSON.stringify(input ?? null)}`).digest('hex').slice(0, 32);
 
 /** How long word that a question was answered stops a late hook from saying it still waits. */
 export const ANSWERED_MS = 30_000;
@@ -173,6 +208,12 @@ export async function harness(ctx: Ctx, rest: string[]): Promise<void> {
   try {
     const team = ctx.team();
     if (said === 'clear') return clearHarness(team, label, ctx.env);
+    // A question left with the service to be answered from elsewhere (cmd-ask.ts) was answered here: the call that
+    // asked has ended, or the turn has gone on to another. Its mark goes, and the hook that waits on it withdraws it.
+    try {
+      if (typeof said === 'object' && 'ended' in said) doneAsking(team, label, ctx.env, { call: said.ended });
+      else if (typeof said === 'object' && 'started' in said) doneAsking(team, label, ctx.env, { but: said.started }, ctx.io.now?.() ?? Date.now());
+    } catch { /* left to its hook's own time limit */ }
     const file = harnessFile(team, label, ctx.env);
     let was = kept(file);
     // A tool named a while ago with no question said since was answered at once.

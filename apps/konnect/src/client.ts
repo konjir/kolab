@@ -31,6 +31,9 @@ export interface Drained<T> { messages: T[]; more: number; error?: Error }
 export const UNREAD_WAIT_MS = 2_000;
 
 /** Who a session is, as konjir_whoami says. */
+/** A question one of the person's agents has waiting, as the service keeps it: sealed between the machine it asks on and a device paired with it. */
+export interface AgentQuestion { agent: string; host: string; ref: string; sealed: string; asked_at: string; expires_at: string }
+
 export interface Me { actor: string; kind: string; owner: string | null; kolab: string; role: string; subscribe?: string[] }
 
 /** What is unread for the session, from its answers: direct messages, and each channel with any. */
@@ -338,6 +341,29 @@ export class TeamClient {
   askHost(host: string, kind: HostRequest['kind'], body: string) {
     return this.newer<{ request: string; expires_at: string }>('konjir_ask_host', { host, kind, body }, 'start agents on another machine');
   }
+
+  // ---- questions: what an agent's harness asks its person, answered from a paired device ----------
+
+  /** konjir_ask_question: the agent leaves a sealed question for its owner; the service never reads it. */
+  askQuestion(host: string, ref: string, sealed: string) {
+    return this.newer<{ asked_at: string; expires_at: string }>('konjir_ask_question', { host, ref, sealed }, 'carry an agent\'s question to you');
+  }
+
+  /** konjir_list_questions: the questions the person's agents have waiting in the team, sealed. */
+  async questions(): Promise<AgentQuestion[]> { return (await this.newer<{ questions: AgentQuestion[] }>('konjir_list_questions', {}, 'carry an agent\'s question to you')).questions; }
+
+  /** konjir_answer_question: the person's sealed answer to one, once. */
+  answerQuestion(agent: string, ref: string, sealed: string) {
+    return this.newer<{ answered: boolean }>('konjir_answer_question', { agent, ref, sealed }, 'carry an agent\'s question to you');
+  }
+
+  /** konjir_read_answer: where the agent's own question stands, with its sealed answer once it has one; reading an answer takes the question away. */
+  readAnswer(ref: string) {
+    return this.newer<{ state: 'open' | 'answered' | 'gone'; sealed?: string }>('konjir_read_answer', { ref }, 'carry an agent\'s question to you');
+  }
+
+  /** konjir_withdraw_question: the agent takes its own question back. */
+  withdrawQuestion(ref: string) { return this.newer<{ withdrawn: boolean }>('konjir_withdraw_question', { ref }, 'carry an agent\'s question to you'); }
 
   /** konjir_answer_host: the hosting machine's answer to a request it took. */
   answerHost(request: string, ok: boolean, result: string) { return this.call<{ answered: boolean }>('konjir_answer_host', { request, ok, result }); }

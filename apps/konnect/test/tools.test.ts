@@ -32,6 +32,7 @@ test('konnect doctor says what works and what needs doing on this machine, chang
     'ok  Claude Code 2.1.327: messages wake an idle session',
     'ok  tmux is installed: konnect agent run --background works',
     '--  this machine accepts up to ask from a profile or another machine\'s request: konnect host allow <level> raises it',
+    '--  an agent run in claude here, in team hub, asks at its own terminal only: once this machine hosts (konnect host run), its questions can be answered from a paired machine or phone',
     '',
     'Nothing needs doing.',
   ]);
@@ -74,7 +75,9 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   // Commands, verbs and options: what konnect itself knows.
   expect(await next('')).toStrictEqual(['status', 'send', 'receive', 'history', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion']);
   expect(await next('re')).toStrictEqual(['receive']);
-  expect(await next('agent', '')).toStrictEqual(['list', 'add', 'run', 'attach', 'stop', 'remove']);
+  expect(await next('agent', '')).toStrictEqual(['list', 'add', 'run', 'attach', 'stop', 'remove', 'questions', 'answer']);
+  expect(await next('agent', 'answer', 'x', 'abcdef12', '')).toStrictEqual(['allow', 'deny', 'always']);
+  expect(await next('agent', 'answer', '-')).toContain('--on');
   expect(await next('lease', 'r')).toStrictEqual(['release', 'run']);
   expect(await next('receive', '-')).toStrictEqual(['-n', '--wait', '--team', '--agent', '--json', '--help']);
   expect(await next('agent', 'run', '--act-for', '')).toStrictEqual(['nobody', 'me', 'team']);

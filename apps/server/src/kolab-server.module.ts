@@ -16,6 +16,7 @@ import { AgentStates } from './agent-states.js';
 import { InstructionsAccess, OperatingInstructions, ReviewerInstructions, SERVER_INSTRUCTIONS } from './instructions.js';
 import { KOLAB, MCP_ROUTE, OAUTH_OPTIONS, PUSH_OPTIONS, SERVER_INFO, SERVER_OPTIONS, WEB_OPTIONS, type PushOptions, type ServerOptions } from './tokens.js';
 import { AgentConfigTools } from './agent-config.js';
+import { AgentQuestionTools } from './agent-questions.js';
 import { PushNotifications, PushTools } from './push.js';
 import type { IdentityProvider } from './oauth/identity.js';
 import { OAuthController } from './oauth/oauth.controller.js';
@@ -130,6 +131,7 @@ export class KolabServerModule implements NestModule {
         MemberTools,
         PushTools,
         AgentConfigTools,
+        AgentQuestionTools,
         PushNotifications,
         TeamTools,
         AdminTools,

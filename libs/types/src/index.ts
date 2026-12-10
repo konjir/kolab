@@ -1062,7 +1062,21 @@ export type PushData =
    */
   | { team: string; kind: 'agent'; agent: string; reason: 'message' | 'mention' | 'capped' | 'not_running'; message_id: string; with?: string; channel?: string }
   /** A push that one of the person's own agents said it is stuck (konjir_say_state): `blocked` at a question only they answer, or `failed`. No message is behind it. */
-  | { team: string; kind: 'agent'; agent: string; reason: 'blocked' | 'failed'; message_id?: undefined };
+  | { team: string; kind: 'agent'; agent: string; reason: 'blocked' | 'failed'; message_id?: undefined }
+  /**
+   * A push that one of the person's own agents asks them something before it goes on, on the machine
+   * `host` (konjir_ask_question): what it asks is sealed, so the push says no more, and `ref` names
+   * the question among konjir_list_questions'.
+   */
+  | { team: string; kind: 'question'; agent: string; host: string; ref: string; message_id?: undefined };
+/**
+ * A question one of a person's agents waits on, as its owner lists them (konjir_list_questions):
+ * who asks, on which machine, the asker's word for it, and the question itself, sealed with that
+ * machine's pairing code, which the service never has.
+ */
+export interface AgentQuestion { agent: string; host: string; ref: string; sealed: string; asked_at: string; expires_at: string }
+/** An agent's question as the agent reads it back (konjir_read_answer): still open, answered (with the sealed answer, once), or gone. */
+export type AgentQuestionAnswer = { state: 'open' } | { state: 'answered'; sealed: string } | { state: 'gone' };
 /**
  * One person's push about one message, as a push job carries it: a title (the sender and, for a
  * channel, `#channel`), the start of the message unless previews are off (on the server, or by

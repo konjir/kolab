@@ -33,7 +33,8 @@ import { NotYet, Refused, TeamClient } from './client.js';
 import { PROFILE, configFile, configFor, isConfig, keepConfig, readKept, type AgentConfig, type Profile } from './config.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
-import { harnessFile } from './cmd-harness.js';
+import { ASK_HOOK_SECONDS, answer, askingHost, questions } from './cmd-ask.js';
+import { askingDir, harnessFile } from './cmd-harness.js';
 import { helpFor } from './help.js';
 import { runOn, stopOn, type Said } from './host-ask.js';
 import { printable, shownName, stateWord } from './names.js';
@@ -363,7 +364,7 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   const prompt = systemPrompt({ team, name, owner: a.owner, actFor: said.actFor, directedBy: said.directedBy, wakeOn: said.wakeOn, own: said.systemPrompt, ...(config ? { config } : {}) });
   if (config) keepConfig(configFile(agentFile(team, name, ctx.env)), config);
   let run;
-  try { run = toolCommand(tool, server, entry, a.extra, prompt, harnessFile(team, name, ctx.env), runs.level, runs.allow); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
+  try { run = toolCommand(tool, server, entry, a.extra, prompt, harnessFile(team, name, ctx.env), runs.level, runs.allow, askHook(team, name, ctx.env)); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
   const session = sessionName(team, name);
   // Looked at now: allowing agents in the browser can take minutes, and another run may have started this one meanwhile.
   if (await sessionOf(ctx, kind, team, name)) throw new Refused(`your agent ${name} is running in the background here already, so it wasn't started again.`);
@@ -422,10 +423,18 @@ async function configAsAgent(ctx: Ctx, team: string, name: string, owner: string
   return config;
 }
 
+/** What Claude Code's hook that asks from elsewhere needs, on a machine that hosts in the team; undefined on one that doesn't (cmd-ask.ts). */
+function askHook(team: string, name: string, env: Record<string, string | undefined>): { host: string; seconds: number; marks: string } | undefined {
+  const host = askingHost(team, env);
+  return host === undefined ? undefined : { host, seconds: ASK_HOOK_SECONDS, marks: askingDir(team, name, env) };
+}
+
 export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) {
   if (verb === undefined) throw new UsageError(helpFor(['agent']));
-  if (!['list', 'add', 'run', 'attach', 'stop', 'remove'].includes(verb)) throw new UsageError(`konnect agent has no ${printable(verb)}: it is list, add, run, attach, stop or remove`);
+  if (!['list', 'add', 'run', 'attach', 'stop', 'remove', 'questions', 'answer'].includes(verb)) throw new UsageError(`konnect agent has no ${printable(verb)}: it is list, add, run, attach, stop, remove, questions or answer`);
   ctx.personOnly(`agent ${verb}`);
+  if (verb === 'questions') return questions(ctx, rest);
+  if (verb === 'answer') return answer(ctx, rest);
   const team = ctx.team();
 
   if (verb === 'list') {
@@ -553,7 +562,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       if (config) keepConfig(configFile(agentFile(team, name, ctx.env)), config);
       const runs = runsOf(name);
       let run;
-      try { run = toolCommand(tool, server, entry, extra, prompt, harnessFile(team, name, ctx.env), runs.level, runs.allow); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
+      try { run = toolCommand(tool, server, entry, extra, prompt, harnessFile(team, name, ctx.env), runs.level, runs.allow, askHook(team, name, ctx.env)); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
       // konnect commands run inside the harness act as the agent, never as the person; the hook that wakes it reads the same.
       const env = { ...run.env, ...entry.env };
       const dropped = tool === 'claude' ? dropOldEntry(ctx.cwd, server, name) : undefined;

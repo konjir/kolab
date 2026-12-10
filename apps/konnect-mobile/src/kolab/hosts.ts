@@ -195,6 +195,18 @@ async function keyToAsk(m: Mine, host: Host): Promise<Uint8Array> {
   return key;
 }
 
+/**
+ * The key this phone keeps for a machine by its name, for opening what the machine sealed for the
+ * person (a question, questions.ts); nothing when it keeps no code for it, or in a browser. The
+ * machine's fingerprint isn't asked for here: what a wrong key is given doesn't open.
+ */
+export async function keyKept(m: Mine, host: string): Promise<Uint8Array | undefined> {
+  if (!CAN_PAIR || !HOST_NAME.test(host)) return undefined;
+  const code = await secureKV.get(keyFor(m, host));
+  if (!code) return undefined;
+  try { return keyOf(code, m.team, host); } catch { return undefined; }
+}
+
 // ---- asking ----
 
 /** Something to tell the person, in words written for them. */

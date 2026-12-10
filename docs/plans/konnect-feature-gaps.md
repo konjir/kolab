@@ -341,6 +341,18 @@ The schedule in the profile, the timer in konnect, the three wakes, the agent's 
 
 If the spike allows: `agent_question` (migration 0063), `konnect _ask`, `konnect agent answer`, the push, and the app's **Allow**, **Deny** and **Always**. Security-sensitive: independent review.
 
+**Phase 9, built (2026-12-10).** What was decided on the way, and what is left:
+
+- **The service holds a question it can't read.** Migration 0063 (`agent_question`) and five tools in `apps/server/src/agent-questions.ts`: an agent asks, for a machine its person hosts in the team; the person alone lists and answers, once; the asking agent reads its answer or withdraws. The sealed text is emptied as an answer is read or a question withdrawn, and the row goes an hour after it was asked, at the next ask. Five questions wait for an agent at most, twenty an hour for an agent and sixty for its person. The push says who asks and on which machine, nothing more, six an hour an agent.
+- **The seal binds a question and its answer** to the team, the machine, the agent and a word the hook made, so an answer for another agent or question, a question sent back as an answer, and an old answer are each refused on the machine.
+- **What it protects against is the service and a sign-in without the code.** On the machine an agent runs on, an agent allowed a shell can read the person's sign-in and the code, and so act as them there. `konnect agent answer` refuses a question asked on the machine it runs on, `konnect` is never a rule Always offers, and the help says the rest plainly.
+- **An answer names its question.** `konnect agent answer <agent> <ref> allow|deny|always` takes the word `konnect agent questions` shows, and says what it answered.
+- **Always offers little:** the exact command again, for a few that only read (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, `pwd`, `which`, `git status`) and name none of konnect's own files, a key or a `.env`; one regular file for a file tool; one public host for a fetch. Never a command that runs the repository's own code (`npm test`, `make`), which an agent that edits files can rewrite: a second review ran exactly that in Claude Code. The rule is chosen on the machine, never taken from the answer, and the whole of a tool's input is shown, not its command alone.
+- **A question whose input was cut is only denied from elsewhere.** It carries how much isn't shown, the app offers Deny alone, and the machine takes an allow for it as no answer.
+- **Answered at the terminal first,** a question is withdrawn by the hooks that say a tool ran, matched by the tool and its input, since Claude Code gives a call no id. Two identical calls end each other's questions, and a denial at the terminal leaves one listed until the next prompt.
+- **The app** shows what waits on an agent's screen and in Activity, read on the phone with the machine's code: the input as plain text with blank runs marked, Allow and Always only once a long one is scrolled to its end.
+- **Not run:** a real Claude Code session, the app on a phone, and two of the server's fixes under two connections at once. Codex and OpenCode ask nothing from elsewhere yet.
+
 ### 10. konnect updates itself
 
 *Keeping konnect up to date.* First `konnect update` and the hand-over to a newer copy; then the check in the background, with the day's wait and the provenance check. Security-sensitive: independent review. No server change and no deploy.

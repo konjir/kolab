@@ -25,6 +25,7 @@ import { host } from './cmd-host.js';
 import { lease } from './cmd-lease.js';
 import { history, receive, sendMessage, status } from './cmd-messages.js';
 import { channel, logOut, login, team } from './cmd-team.js';
+import { ask } from './cmd-ask.js';
 import { harness, harnessSaid } from './cmd-harness.js';
 import { waitingNow, wake } from './cmd-wake.js';
 import { watch } from './cmd-watch.js';
@@ -121,7 +122,7 @@ function checkOptions(a: Args, words: string[]) {
   const schedules = cmd === 'profile' && verb === 'schedule';
   for (const [given, option] of [[a.cron, '--cron'], [a.tz, '--tz'], [a.every, '--every'], [a.whileIdle, '--while-idle'], [a.scheduleWords, '--words']] as const) only(given !== undefined && given !== false, option, schedules, 'only konnect profile schedule set does');
   only(a.background, '--background', (cmd === 'agent' || cmd === 'host') && verb === 'run', 'konnect agent run and konnect host run do');
-  only(a.on !== undefined, '--on', cmd === 'agent' && (verb === 'run' || verb === 'stop'), 'konnect agent run and konnect agent stop do');
+  only(a.on !== undefined, '--on', cmd === 'agent' && (verb === 'run' || verb === 'stop' || verb === 'answer'), 'konnect agent run, konnect agent stop and konnect agent answer do');
   only(a.newCode, '--new-code', cmd === 'host' && verb === 'run', 'only konnect host run does');
   only(a.yes, '--yes', cmd === 'team' && verb === 'delete', 'only konnect team delete does');
   if (a.on !== undefined && a.background) throw new UsageError('konnect agent run --on starts the agent in the background on that machine already: leave --background out');
@@ -135,6 +136,13 @@ export async function main(argv: string[], io: IO = {}) {
   const env = io.env ?? process.env;
   const out = io.out ?? ((l: string) => console.log(l));
   const err = io.err ?? ((l: string) => console.error(l));
+  // Plumbing: the hook that carries a harness's question to its person's paired devices, and waits for the answer.
+  // Whatever goes wrong, a command line or an environment konnect can't read among it, it says nothing and ends
+  // well: Claude Code reads a hook that fails as a refusal.
+  if (argv[0] === '_ask') {
+    try { const asked = parseArgs(argv); await ask(new Ctx(asked, io), asked.words.slice(1)); } catch { /* the harness's own question stands */ }
+    return;
+  }
   const parsed = parseArgs(argv);
 
   if (parsed.version || parsed.words[0] === 'version') {

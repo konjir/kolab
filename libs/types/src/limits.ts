@@ -365,3 +365,26 @@ export const CONFIG_OWN_VERSIONS_KEPT = 10;
 export const CONFIG_REMOVED_KEPT_DAYS = 30;
 /** How many of a person's latest changes konjir_list_config_versions gives when it names no profile or note. */
 export const CONFIG_CHANGES_AT_ONCE = 50;
+
+/**
+ * A question an agent's harness asks before it does something, left for its owner to answer from
+ * another device (migration 0063; docs/plans/konnect-feature-gaps.md, "Answering a question from
+ * elsewhere"). It is sealed with the pairing code of the machine it was asked on, as is its answer,
+ * so the service keeps text it can't read: SEALED_TEXT is that text's shape, as konnect's seal.ts
+ * writes it.
+ */
+export const SEALED_TEXT = /^k1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{22}$/;
+/** The longest a sealed question, or its sealed answer, is, in characters. */
+export const MAX_QUESTION_SEALED = 8000;
+/** The word an asker gives its question, which its answer is bound to: 32 lowercase hex digits, of its own choosing. */
+export const QUESTION_REF = /^[a-f0-9]{32}$/;
+/** How long a question waits for its answer, in seconds: after it, it is gone. */
+export const QUESTION_KEPT_S = 3600;
+/** The most questions one agent has waiting at once. */
+export const MAX_OPEN_QUESTIONS = 5;
+/** The most questions one agent asks in an hour, so one agent can't spend its owner's whole hour. */
+export const MAX_QUESTIONS_PER_AGENT_HOUR = 20;
+/** The most questions a person's agents ask together in an hour. */
+export const MAX_QUESTIONS_PER_HOUR = 60;
+/** The most pushes one agent's questions send its owner in an hour. */
+export const MAX_QUESTION_PUSHES_PER_HOUR = 6;

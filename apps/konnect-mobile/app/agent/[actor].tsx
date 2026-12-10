@@ -13,6 +13,7 @@ import { buttonCorners, FAMILIES, useAppTheme } from '@/theme';
 import { Icon } from '@/icons';
 import { Button, Hint, ListRow, Notice, Problem, Row, Screen, Section } from '@/ui';
 import { RunAgent } from '@/RunAgent';
+import { Questions } from '@/Questions';
 
 type Tab = 'activity' | 'conversations' | 'channels';
 const TABS: { tab: Tab; label: string }[] = [
@@ -26,11 +27,12 @@ const TABS: { tab: Tab; label: string }[] = [
  * here, and a button for your own DM with it. One of yours shows what it is doing too: its live
  * Activity (each row says where; a tap opens it), its Conversations (DMs, read-only), and the
  * Channels it is active in, and where it runs: the person's machines it is running on, and
- * starting and stopping it on one this phone is paired with (RunAgent). Reading here marks nothing read for it. Kolab's owner tools are asked
+ * starting and stopping it on one this phone is paired with (RunAgent); and, first, what it asks
+ * you from a machine (Questions), to allow or deny. Reading here marks nothing read for it. Kolab's owner tools are asked
  * only about your own.
  */
 export default function YourAgent() {
-  const { actor } = useLocalSearchParams<{ actor: string }>();
+  const { actor: named, question } = useLocalSearchParams<{ actor: string; question?: string }>();
   const auth = useAuth();
   const team = auth.current?.team ?? '';
   const me = auth.current?.actor ?? '';
@@ -38,7 +40,9 @@ export default function YourAgent() {
   const { colors } = useAppTheme();
   const [tab, setTab] = useState<Tab>('activity');
   const members = useMembers(team).data?.members;
-  const m = members?.find((x) => x.actor === actor);
+  // A notification about a question may name your agent by its label: the screen is the agent's all the same.
+  const m = members?.find((x) => x.actor === named) ?? members?.find((x) => x.kind === 'agent' && x.owner === me && !!x.label && x.label === named);
+  const actor = m?.actor ?? named;
   const status = useAgentStatus(team);
   const mine = status.data?.find((s) => s.agent === actor);
   // Kolab's owner tools are asked only once the members list says it is yours.
@@ -76,6 +80,7 @@ export default function YourAgent() {
       )}
       {yours && (
         <>
+      {m && <Questions team={team} agent={m} at={typeof question === 'string' && /^[0-9a-f]{32}$/.test(question) ? question : undefined} />}
       {m?.label && <RunAgent team={team} agent={m.label} />}
       {lacking && <Notice icon="update">This Kolab is older than konnect&apos;s app: it can&apos;t show an agent&apos;s messages to its owner yet.</Notice>}
       <View accessibilityRole="tablist" style={[styles.tabs, { borderColor: colors.line }]}>

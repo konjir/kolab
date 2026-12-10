@@ -12,6 +12,7 @@ import { serverName } from './agents.js';
 import { allowance } from './allowance.js';
 import { TeamClient } from './client.js';
 import { exec, multiplexer } from './cmd-agent.js';
+import { askingHost } from './cmd-ask.js';
 import { chooseTeam, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable } from './names.js';
@@ -134,6 +135,16 @@ export async function doctor(ctx: Ctx, rest: string[]) {
       const file = staying(ctx.io.platform ?? process.platform, team, name, ctx.env);
       const again = remembered(team, name, ctx.env);
       say('note', `${file ? `this machine hosts as ${name} in team ${team} from login on (konnect host uninstall ${name} ends that)` : `this machine hosts as ${name} in team ${team} only while konnect host run runs: konnect host install ${name} starts it at login`}${again.length ? `; it starts ${again.map((a) => a.name).join(', ')} again when it comes back` : ''}`);
+    }
+  }
+
+  // Whether an agent's question in Claude Code here reaches the person elsewhere (cmd-ask.ts).
+  if (claude.code !== -1) {
+    for (const team of teams) {
+      const as = askingHost(team, ctx.env);
+      say('note', as
+        ? `an agent run in claude here, in team ${team}, also asks you through konnect: answer from a machine or phone paired with ${as} (konnect agent answer)`
+        : `an agent run in claude here, in team ${team}, asks at its own terminal only: once this machine hosts (konnect host run), its questions can be answered from a paired machine or phone`);
     }
   }
 

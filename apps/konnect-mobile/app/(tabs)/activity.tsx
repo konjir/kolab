@@ -15,6 +15,7 @@ import { conversationHref, memberHref, shortWhen } from '@/routes';
 import { buttonCorners, FAMILIES, useAppTheme } from '@/theme';
 import { changeLine } from '@/config-ui';
 import { Hint, ListRow, Notice, Problem, Screen, Section } from '@/ui';
+import { QuestionsWaiting } from '@/Questions';
 
 /** Who a row is from, as their picture with what happened as a small mark; their name's initials before members are read. */
 function Who({ actor, members, mark }: { actor: string; members: Member[] | undefined; mark: IconName }) {
@@ -40,6 +41,8 @@ const KIND = { mention: { icon: 'mention', says: 'mentioned you' }, reply: { ico
  * those not running with messages waiting, from Kolab's owner tools. Under them, what the person's
  * agents changed of their instructions, profiles and memory, newest first: each opens the version
  * it wrote, which the person can put back.
+ *
+ * Above all of it, a question an agent of theirs asks from a machine and waits on (Questions).
  */
 export default function Activity() {
   const auth = useAuth();
@@ -58,6 +61,7 @@ export default function Activity() {
   const showAgents = hasAgents && filter === 'agents';
   return (
     <Screen title="Activity" testID="activity">
+      <QuestionsWaiting team={team} me={me} />
       {hasAgents && (
         <View accessibilityRole="tablist" style={styles.filters}>
           {([['you', 'For you'], ['agents', 'Your agents']] as const).map(([f, label]) => (
