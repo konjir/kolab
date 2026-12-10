@@ -326,6 +326,17 @@ Pairing, sealing, Machines, Start, Stop, then `konnect host install` and a host 
 
 The schedule in the profile, the timer in konnect, the three wakes, the agent's schedule tools, the host starting a due agent, and the app's next and last times.
 
+**Phase 8, built (2026-12-10).** What was decided on the way, and what is left:
+
+- **No migration.** A profile's schedules are in the column 0062 made, versioned with the rest of it and put back by Revert. When one last ran is kept beside it and is no version: `konjir_ran_schedule` records it, at most once in 150 seconds, spending none of the budget.
+- **Five minutes at least, for a cron line too.** A line that could fire twice within five minutes is refused (`* * * * *`, `*/2`, `58,1`), as is one that never comes and one of over 100 characters; `every` runs from five minutes to 365 days. The server, the command line and the app hold the same rules, and a cron line is numbers alone.
+- **A schedule counts from when an agent's konnect first sees it** in its timing, so one added at 10:30 for 09:00 first fires tomorrow. What fired is kept in memory, and the file beside the agent's login is a copy: a file that can't be written repeats nothing. Nothing missed is made up.
+- **A host starts a remembered agent** for a time that came due while it wasn't running, within two minutes of it, once, and never for a heartbeat.
+- **The notice** frames the schedule's words as its own, cleaned on every path, and names who last wrote the profile.
+- **An agent may write schedules** into any profile of its person's, as it may instructions. That one acting for the team writes nothing is konnect's own rule, held where konnect runs: the service doesn't know whom an agent acts for.
+- **The app** has a form (every so often, with "Only while idle"; at a time on chosen days in a zone; or a cron line), each schedule's next time and last run, and what a firing costs. Whether a schedule has a machine is told by an agent's name, since the list of hosts doesn't say which profile an agent runs with.
+- **Not run:** Codex's and OpenCode's delivery, and "idle" there is since konnect was last called. A machine whose clock is behind the service's fires `every` late.
+
 ### 9. Answering a question from elsewhere
 
 If the spike allows: `agent_question` (migration 0063), `konnect _ask`, `konnect agent answer`, the push, and the app's **Allow**, **Deny** and **Always**. Security-sensitive: independent review.

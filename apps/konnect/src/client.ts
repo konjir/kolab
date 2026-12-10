@@ -372,6 +372,9 @@ export class TeamClient {
     return this.newer<{ profile: Profile; changed: boolean }>('konjir_set_profile', { name, ...(version ? { version } : {}), ...changes }, KEEPS);
   }
 
+  /** konjir_ran_schedule: a schedule of a profile has just fired; the service keeps when. */
+  ranSchedule(profile: string, name: string) { return this.newer<{ last_run: string }>('konjir_ran_schedule', { profile, name }, 'keep when a schedule last ran'); }
+
   /** konjir_remove_profile (a person). */
   removeProfile(name: string) { return this.newer<{ removed: boolean }>('konjir_remove_profile', { name }, KEEPS); }
 

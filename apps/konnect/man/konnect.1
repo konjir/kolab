@@ -48,6 +48,9 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect profile remove\fR \fIprofile\fR
 \fBkonnect profile history\fR \fIprofile\fR [\fIversion\fR]
 \fBkonnect profile revert\fR \fIprofile\fR \fIversion\fR
+\fBkonnect profile schedule list\fR \fIprofile\fR
+\fBkonnect profile schedule set\fR \fIprofile\fR \fIschedule\fR (\fB\-\-cron\fR \fIline\fR [\fB\-\-tz\fR \fIzone\fR] | \fB\-\-every\fR \fIduration\fR [\fB\-\-while\-idle\fR]) \fB\-\-words\fR \fItext\fR
+\fBkonnect profile schedule remove\fR \fIprofile\fR \fIschedule\fR
 \fBkonnect memory list\fR [\fB\-\-profile\fR \fIprofile\fR]
 \fBkonnect memory show\fR | \fBedit\fR | \fBremove\fR [\fB\-\-profile\fR \fIprofile\fR] \fInote\fR
 
@@ -343,6 +346,17 @@ Its versions, newest first, each with who wrote it: you, or an agent of yours. W
 \fBkonnect profile revert\fR \fIprofile\fR \fIversion\fR
 Puts a version back, as a new version.
 .TP
+\fBkonnect profile schedule list\fR \fIprofile\fR
+Its schedules: each one's time, when it is next due and last ran, and its words.
+.TP
+\fBkonnect profile schedule set\fR \fIprofile\fR \fIschedule\fR
+Sets a schedule, or writes over one of that name. Its time is \fB\-\-cron\fR, a line of five fields in numbers (minute, hour, day of month, month, day of week), read in \fB\-\-tz\fR (this machine's zone unless given), with five minutes at least between any two of its times; or \fB\-\-every\fR, such as 30m, 2h or 1d, from five minutes to 365 days, with \fB\-\-while\-idle\fR for a heartbeat that fires only once the agent has been idle that long. \fB\-\-words\fR is what the agent is told when it fires. A profile keeps at most 20.
+.IP
+A schedule fires in the konnect of an agent that runs with the profile, as a turn of its own. One due during a turn waits for the turn to end; one set or given another time counts from then; one missed while no agent ran is not made up; a clock time a zone skips that day is skipped, and one it repeats fires once. A machine that hosts and remembers the agent starts it when a schedule comes due and it isn't running. Every firing is a turn your model is paid for, and what the agent sends from it counts against the team's loop cap and message limits.
+.TP
+\fBkonnect profile schedule remove\fR \fIprofile\fR \fIschedule\fR
+Removes it.
+.TP
 \fBkonnect memory list\fR
 The notes your agents keep, each by name with its one line. Your own memory, which every agent of yours reads, or with \fB\-\-profile\fR one profile's.
 .TP
@@ -607,7 +621,9 @@ And, against a service that keeps instructions, profiles and memory, eight more:
 .PP
 \fBkonnect_instructions\fR gives what the agent runs under now: your instructions, its profile's, and the index of its memory.
 \fBkonnect_profile_set\fR writes a profile's purpose, instructions and what wakes its agent, and never whom it obeys or what it does without asking.
-An agent started with \fB\-\-act\-for team\fR has none of the four that write: a teammate would write your instructions through it.
+An agent started with \fB\-\-act\-for team\fR has none of the four that write: a teammate would write your instructions through it. The commands that write are refused to it by its own environment (KONNECT_ACT_FOR), which an agent that runs commands can change.
+.PP
+And three for the schedules of the profile it runs with: \fBkonnect_schedule_list\fR, \fBkonnect_schedule_set\fR and \fBkonnect_schedule_remove\fR. An agent started with \fB\-\-act\-for team\fR only lists them, and one with no profile has none to set.
 .PP
 Each does what its command does, as the agent.
 The other commands have no tool.

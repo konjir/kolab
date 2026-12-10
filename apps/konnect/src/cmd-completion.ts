@@ -26,12 +26,12 @@ const VERBS: Record<string, string[]> = {
   lease: ['list', 'claim', 'release', 'break', 'run'],
   host: ['list', 'run', 'pair', 'stop', 'allow', 'install', 'uninstall'],
   instructions: ['show', 'edit', 'set', 'history', 'revert'],
-  profile: ['list', 'show', 'edit', 'set', 'remove', 'history', 'revert'],
+  profile: ['list', 'show', 'edit', 'set', 'remove', 'history', 'revert', 'schedule'],
   memory: ['list', 'show', 'edit', 'remove'],
 };
 const GLOBAL = ['--team', '--agent', '--json', '--help'];
 /** Options that take a value, so the word after one isn't a command or a name. */
-const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear']);
+const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--cron', '--tz', '--every', '--words', '--clear']);
 /** How long the team's channels and members are kept, and how long a Tab waits to ask for them again. */
 const KEPT_MS = 10 * 60_000, ASK_MS = 1_500;
 
@@ -140,6 +140,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
       : cmd === 'host' && verb === 'run' ? ['--background', '--new-code']
       : cmd === 'team' && verb === 'delete' ? ['--yes']
       : cmd === 'agent' && verb === 'add' ? ['--act-for', '--directed-by', '--profile', '--wake-on', '--system-prompt']
+      : cmd === 'profile' && verb === 'schedule' ? ['--cron', '--tz', '--every', '--while-idle', '--words']
       : cmd === 'profile' && verb === 'set' ? ['--purpose', '--instructions', '--instructions-file', '--act-for', '--directed-by', '--wake-on', '--permissions', '--allow', '--clear']
       : cmd === 'memory' ? ['--profile']
       : cmd === 'lease' && (verb === 'claim' || verb === 'run') ? ['--for', '--wait'] : [];
@@ -159,6 +160,8 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (cmd === 'channel' && (verb === 'follow' || verb === 'unfollow') && pos.length === 2) return (await names(ctx, team)).channels;
   if (cmd === 'team' && verb === 'remove' && pos.length === 2) return (await names(ctx, team)).people;
   if (cmd === 'profile' && ['show', 'edit', 'set', 'remove', 'history', 'revert'].includes(verb) && pos.length === 2) return profilesOf(await names(ctx, team));
+  if (cmd === 'profile' && verb === 'schedule' && pos.length === 2) return ['list', 'set', 'remove'];
+  if (cmd === 'profile' && verb === 'schedule' && pos.length === 3) return profilesOf(await names(ctx, team));
   if (cmd === 'host' && verb === 'allow' && pos.length === 2) return [...LEVELS];
   if (cmd === 'host' && (verb === 'stop' || verb === 'pair') && pos.length === 2) return hostsOf(await names(ctx, team));
   return [];

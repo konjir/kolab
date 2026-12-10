@@ -283,7 +283,7 @@ test('a machine that hosts remembers the agents it was asked to run and starts t
   expect(statSync(file).mode & 0o777).toBe(0o600);
   expect(readFileSync(file, 'utf8')).not.toMatch(/token|login|kj[a-z]_/);
   // konnect host list says so, on the machine itself and nowhere else.
-  expect(await desk.run(['host', 'list'])).toMatch(/\ndesk hosts while konnect host run runs: konnect host install desk starts it at login\.\ndesk starts these again when it comes back: helper \(claude, profile researcher, last at edits\), scout \(claude\)$/);
+  expect(await desk.run(['host', 'list'])).toMatch(/\ndesk hosts while konnect host run runs: konnect host install desk starts it at login\.\ndesk starts these again when it comes back: helper \(claude, profile researcher, last at edits\), scout \(claude\)\nWhile desk hosts, it also starts one of them that isn't running when a schedule of its profile comes due\.$/);
   expect(JSON.parse(await desk.run(['host', 'list', '--json']))).toMatchObject([{ name: 'desk', installed: false, remembers: [{ name: 'helper', harness: 'claude', profile: 'researcher', level: 'edits' }, { name: 'scout', harness: 'claude' }] }]);
   expect(await laptop.run(['host', 'list'])).not.toContain('again');
   expect(await laptop.run(['host', 'list', '--json'])).not.toContain('remembers');

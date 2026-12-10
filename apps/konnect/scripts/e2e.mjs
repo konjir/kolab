@@ -20,7 +20,7 @@
 //   5. lead adds an agent: konnect agent add helper (Kolab's setup page, Allow); the entry it prints
 //      names no token, and konnect writes nothing in the folder
 //   6. lead writes instructions and a profile named as the agent is; the entry is started as Claude
-//      Code starts it (stdio MCP): its sixteen tools, the channel capability, the system prompt as
+//      Code starts it (stdio MCP): its nineteen tools, the channel capability, the system prompt as
 //      its instructions, with lead's instructions and the profile's in it, and when peer mentions @lead/helper in #general, a
 //      notifications/claude/channel event that says a message waits, never its words; konnect_receive
 //      then gives the message, once
@@ -75,7 +75,7 @@ async function claudeSession(entry, cwd, act, wanted) {
     check(init.result?.serverInfo?.name === 'konnect' && init.result?.capabilities?.experimental?.['claude/channel'], `konnect mcp's initialize: ${JSON.stringify(init).slice(0, 300)}`);
     p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const tools = ((await request('tools/list')).result?.tools ?? []).map((t) => t.name).sort();
-    check(JSON.stringify(tools) === JSON.stringify(['konnect_channel_list', 'konnect_history', 'konnect_instructions', 'konnect_instructions_set', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_memory_list', 'konnect_memory_read', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_list', 'konnect_profile_set', 'konnect_receive', 'konnect_send', 'konnect_team_list']), `konnect mcp's tools: ${JSON.stringify(tools)}`);
+    check(JSON.stringify(tools) === JSON.stringify(['konnect_channel_list', 'konnect_history', 'konnect_instructions', 'konnect_instructions_set', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_memory_list', 'konnect_memory_read', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_list', 'konnect_profile_set', 'konnect_receive', 'konnect_schedule_list', 'konnect_schedule_remove', 'konnect_schedule_set', 'konnect_send', 'konnect_team_list']), `konnect mcp's tools: ${JSON.stringify(tools)}`);
     // The person's instructions, then the profile named as the agent is, after konnect's own words.
     check(/@lead's instructions, for every agent of theirs:\n\nBe brief\.\n\nThe instructions of your profile helper \(Helps\):\n\nCheck the importer first\./.test(init.result?.instructions ?? ''), `konnect mcp's instructions hold lead's instructions and the profile's: ${JSON.stringify(init.result?.instructions)}`);
     const under = (await request('tools/call', { name: 'konnect_instructions', arguments: {} })).result;
@@ -202,6 +202,11 @@ async function main() {
   check(wrote.code === 0 && /^Your instructions are written \(version 1\)\./.test(wrote.out), `konnect instructions set: ${wrote.code} ${wrote.out}${wrote.err}`);
   const profiled = await konnect(lead, ['profile', 'set', 'helper', '--purpose', 'Helps', '--instructions', 'Check the importer first.']);
   check(profiled.code === 0 && /^Made profile helper \(version 1\)\./.test(profiled.out), `konnect profile set: ${profiled.code} ${profiled.out}${profiled.err}`);
+  // A schedule in it, far enough off that nothing fires while this runs.
+  const scheduled = await konnect(lead, ['profile', 'schedule', 'set', 'helper', 'yearly', '--cron', '0 0 1 1 *', '--tz', 'UTC', '--words', 'Say happy new year.']);
+  check(scheduled.code === 0 && /^The schedule yearly is set in profile helper \(version 2\): 0 0 1 1 \* \(UTC\)\./.test(scheduled.out), `konnect profile schedule set: ${scheduled.code} ${scheduled.out}${scheduled.err}`);
+  const schedules = await konnect(lead, ['profile', 'schedule', 'list', 'helper']);
+  check(schedules.code === 0 && /^yearly {2}0 0 1 1 \* \(UTC\)\n {2}next {6}\d{4}-01-01T00:00:00\.000Z\n {2}last ran {2}not yet\n {2}Say happy new year\.$/.test(schedules.out.trim()), `konnect profile schedule list: ${schedules.out}${schedules.err}`);
   const shown = await konnect(lead, ['profile', 'list']);
   check(shown.code === 0 && /^helper\s+Helps; /.test(shown.out), `konnect profile list: ${shown.out}${shown.err}`);
 

@@ -335,6 +335,18 @@ export type PermissionLevel = typeof PERMISSION_LEVELS[number];
 /** The allow rules a profile at the level `tools` names: how many, and each one's length in characters. */
 export const MAX_PERMISSION_RULES = 50;
 export const MAX_PERMISSION_RULE = 200;
+/** The schedules a profile holds, the heartbeat among them. */
+export const MAX_SCHEDULES = 20;
+/** What a schedule says to do when it fires, in characters. */
+export const MAX_SCHEDULE_WORDS = 2000;
+/** The least time between a schedule's firings, in seconds: five minutes, since each firing is a turn its person pays for. */
+export const MIN_SCHEDULE_EVERY_S = 300;
+/** How `every` is written: a count of minutes, hours or days. */
+export const SCHEDULE_EVERY = /^([1-9][0-9]{0,5})([mhd])$/;
+/** The most time between a schedule's firings written as `every`, in seconds: 365 days. */
+export const MAX_SCHEDULE_EVERY_S = 365 * 86_400;
+/** A schedule's cron line, in characters. */
+export const MAX_SCHEDULE_CRON = 100;
 /** A note's text, markdown, in characters. */
 export const MAX_NOTE_TEXT = 8_000;
 /** A note's one line in the index an agent is shown, in characters. */

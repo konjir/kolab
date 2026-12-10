@@ -5,8 +5,9 @@ import { CONFIG_REMOVED_KEPT_DAYS } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { Field, HistorySection, Moved, NotesSection, useDraft } from '@/config-ui';
 import { RunAgent } from '@/RunAgent';
+import { SchedulesSection } from '@/Schedules';
 import { confirm } from '@/dialogs';
-import { ACT_FOR_CHOICES, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LEVEL_EXPLAINED, LIMITS, type AgentConfig, type ProfileDraft, saidOf } from '@/kolab/agent-config';
+import { ACT_FOR_CHOICES, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LEVEL_EXPLAINED, LIMITS, type AgentConfig, type ProfileDraft, saidOf, schedulesIn } from '@/kolab/agent-config';
 import { useAgentConfig, useConfigApi } from '@/kolab/hooks';
 import { Body, Button, ChoiceRow, Hint, Notice, Problem, Row, Screen, Section } from '@/ui';
 
@@ -14,8 +15,8 @@ const sameDraft = (a: ProfileDraft, b: ProfileDraft) => Object.keys(changesOf(a,
 
 /**
  * A profile: what it is for, what its agent is told, whose messages it carries out, the agents of
- * the person's that also direct it, the channels that wake it, how far it goes unasked, its memory
- * and its history. One Save writes what changed, naming the version read; a save refused because
+ * the person's that also direct it, the channels that wake it, how far it goes unasked, its
+ * schedules (against a server that keeps them), its memory and its history. One Save writes what changed, naming the version read; a save refused because
  * the profile was written meanwhile says so and offers to reload. Removing it asks first, and its
  * history puts it back.
  */
@@ -103,6 +104,7 @@ export default function AgentProfileScreen() {
               </>
             )}
           </Section>
+          {draft.schedules && <SchedulesSection team={team} profile={name} schedules={draft.schedules} ran={schedulesIn(profile) ?? []} onChange={(schedules) => set({ schedules })} />}
           {(stale || d.moved) && <Moved what={`Profile ${name}`} onReload={() => void reload()} />}
           <Button testID="profile-save" label={saved && !d.dirty ? 'Saved' : 'Save'} busy={busy} onPress={() => void save()} />
         </>

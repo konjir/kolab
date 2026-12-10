@@ -92,6 +92,13 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     its versions, with who wrote each; or one, with what it held
   konnect profile revert <name> <version>
                                     put a version back
+  konnect profile schedule list <name>
+                                    its schedules: each one's time, next time, last run and words
+  konnect profile schedule set <name> <schedule> --cron '<five fields>' [--tz <zone>] --words <text>
+  konnect profile schedule set <name> <schedule> --every <duration> [--while-idle] --words <text>
+                                    set a schedule, or write over one: at its time, an agent that
+                                    runs with the profile is told its words, as a turn of its own
+  konnect profile schedule remove <name> <schedule>
 
   For profile set, only what is given changes:
   --purpose <text>                  one line saying what it is for
@@ -107,6 +114,17 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
   --clear <setting>                 purpose, instructions, act-for, directed-by, wake-on or
                                     permissions: back to nothing; once for each
 
+  A schedule's time is a cron line (minute hour day-of-month month day-of-week, in numbers, read
+  in --tz, this machine's zone unless given; five minutes at least between any two of its
+  times, so */5 and never * or */2), or --every 30m, 2h or 1d (five minutes to 365 days);
+  --while-idle makes --every a heartbeat, which fires only once the agent has been idle that
+  long. A profile keeps at most 20. It fires in the agent's own konnect while the agent runs: one
+  due during a turn waits for the turn to end, one missed while nothing ran is not made up, and
+  one set or given another time counts from then, so it never fires at once.
+  A machine of yours that hosts and remembers the agent (konnect host list) starts it when a
+  schedule comes due. Every firing is a turn your model is paid for, and what the agent sends
+  from it counts against the team's message limits as any message does.
+
   konnect memory list               the notes your agents keep: each one's name and its one line
   konnect memory show <note>        one note
   konnect memory edit <note>        write it in your editor, making it if it is new: its first line
@@ -118,7 +136,9 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
   refused and nothing is lost. An agent of yours reads and writes them with its own tools, but for
   whom a profile's agent obeys and what it does without asking; one that is running is told when
   its instructions change. An agent that carries out any teammate's messages (--act-for team)
-  writes none of them, with its tools or with these commands.`;
+  writes none of them, with its tools or with these commands; the commands go by the agent's
+  own environment (KONNECT_ACT_FOR), which an agent that runs commands can change, so they hold
+  one that means to keep to it and nothing on this machine holds one that doesn't.`;
 
 const LEASE = `  konnect lease list                who holds what, and until when
   konnect lease claim <name> [<note>]

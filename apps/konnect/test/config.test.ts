@@ -36,8 +36,8 @@ const call = async (c: Client, name: string, args: Record<string, unknown> = {})
   return { text, data: r.structuredContent as Record<string, any> };
 };
 const EIGHT = ['konnect_channel_list', 'konnect_history', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_receive', 'konnect_send', 'konnect_team_list'];
-const READS = ['konnect_instructions', 'konnect_memory_list', 'konnect_memory_read', 'konnect_profile_list'];
-const WRITES = ['konnect_instructions_set', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_set'];
+const READS = ['konnect_instructions', 'konnect_memory_list', 'konnect_memory_read', 'konnect_profile_list', 'konnect_schedule_list'];
+const WRITES = ['konnect_instructions_set', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_set', 'konnect_schedule_remove', 'konnect_schedule_set'];
 
 test('the command line reads the new options, and each belongs to its command; after `instructions set` every word is the instructions', async () => {
   expect(parseArgs(['instructions', 'set', 'Be', '--brief', '--json']).words).toStrictEqual(['instructions', 'set', 'Be', '--brief', '--json']);
@@ -56,7 +56,7 @@ test('the command line reads the new options, and each belongs to its command; a
   expect(await fails(m.run(['status', '--profile', 'x']))).toBe('konnect status takes no --profile: konnect agent add, konnect agent run and konnect memory do');
   expect(await fails(m.run(['agent', 'run', '--purpose', 'x', 'helper', 'claude']))).toBe('konnect agent run takes no --purpose: only konnect profile set does');
   expect(await fails(m.run(['profile', 'list', '--clear', 'purpose']))).toBe('konnect profile list takes no --clear: only konnect profile set does');
-  expect(await fails(m.run(['profile', 'frob']))).toBe('konnect profile has no frob: it is list, show, edit, set, remove, history or revert');
+  expect(await fails(m.run(['profile', 'frob']))).toBe('konnect profile has no frob: it is list, show, edit, set, remove, history, revert or schedule');
   expect(await fails(m.run(['memory', 'frob']))).toBe('konnect memory has no frob: it is list, show, edit or remove');
   expect(await fails(m.run(['instructions', 'frob']))).toBe('konnect instructions has no frob: it is show, edit, set, history or revert');
   expect(await fails(m.run(['instructions', 'revert']))).toMatch(/^konnect instructions revert <version>: say which version to put back/);

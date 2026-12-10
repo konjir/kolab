@@ -23,6 +23,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ActFor, Level } from './args.js';
 import type { TeamClient } from './client.js';
+import type { ProfileSchedule } from './schedule.js';
 
 /** A profile's name, as the service takes one: an agent's label. */
 export const PROFILE = /^[a-z0-9][a-z0-9-]{0,23}$/;
@@ -36,6 +37,8 @@ export interface Permissions { level: Level; allow?: string[] }
 export interface Profile {
   name: string; purpose: string; instructions: string;
   act_for: ActFor | null; directed_by: string[]; wake_on: string[]; permissions: Permissions | null;
+  /** Its schedules (schedule.ts); none from a service that keeps none yet. */
+  schedules?: ProfileSchedule[];
   version: number; updated_by: string; updated_at: string;
 }
 export type ProfileLine = Omit<Profile, 'instructions'> & { instructions_chars: number; notes: number };
@@ -50,7 +53,7 @@ export interface ConfigVersion {
   reverted_from?: number; removed?: true; content?: Record<string, unknown>;
 }
 /** What a write of a profile names: only what changes. */
-export interface ProfileChanges { purpose?: string; instructions?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null }
+export interface ProfileChanges { purpose?: string; instructions?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null; schedules?: ProfileSchedule[] }
 
 /**
  * What the agent `label` runs under: the person's instructions, the profile `named` or, with none
@@ -88,6 +91,7 @@ export function worded(message: string, to: 'person' | 'agent'): string {
     [/konjir_read_note/g, 'konnect memory show', 'konnect_memory_read'],
     [/konjir_list_config_versions/g, 'konnect profile history', 'konnect profile history, which is your owner\'s to run'],
     [/konjir_revert_config/g, 'konnect profile revert', 'konnect profile revert, which is your owner\'s to run'],
+    [/konjir_ran_schedule/g, 'konnect', 'konnect'],
   ];
   // What the service wraps a refusal in: the kind of error before it, and a general word of advice after.
   let said = message.replace(/^[A-Z][A-Za-z]*Error: /, '').replace(/ Read the message and adjust the request\.$/, '');
@@ -166,11 +170,22 @@ export function saidChange(file: string, now: AgentConfig) {
  * can't be asked, or keeps no instructions yet, gives none.
  */
 export async function lookForChange(c: TeamClient, label: string, named: string | undefined, file: string): Promise<{ notice: string; now: AgentConfig } | undefined> {
-  if (!readKept(file)) return undefined;
+  const looked = await lookNow(c, label, named, file);
+  return looked?.notice ? { notice: looked.notice, now: looked.now } : undefined;
+}
+
+/**
+ * What the agent runs under now, with the notice when it changed from what is kept in `file`: the
+ * same look as `lookForChange`, for one who wants what was read either way (its schedules, which
+ * are followed as they are now whether or not the agent has been told). Undefined when the service
+ * can't be asked or keeps none.
+ */
+export async function lookNow(c: TeamClient, label: string, named: string | undefined, file: string): Promise<{ now: AgentConfig; notice?: string } | undefined> {
   let now: AgentConfig;
   try { now = await configFor(c, label, named); } catch { return undefined; }
-  const notice = changeNotice(readKept(file), now);
-  return notice ? { notice, now } : undefined;
+  if (!isConfig(now)) return undefined;
+  const notice = readKept(file) ? changeNotice(readKept(file), now) : undefined;
+  return { now, ...(notice ? { notice } : {}) };
 }
 
 /** Whether a signal changed nothing in what it signalled: a write to the person's instructions, profiles or memory is signalled so. */

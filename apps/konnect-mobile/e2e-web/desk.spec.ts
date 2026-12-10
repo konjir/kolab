@@ -139,6 +139,18 @@ test('You leads to instructions, which a reload keeps, and to a profile, made, c
   await expect(page.getByText('Version 1 of profile reviewer is back, as version 3.')).toBeVisible();
   await page.goto('/agent-profile/reviewer');
   await expect(page.getByTestId('profile-purpose')).toHaveValue('');
+  // A schedule: made in its form, written by the profile's Save, and there after a reload.
+  await page.getByTestId('schedule-add').click();
+  await page.getByTestId('schedule-name').fill('morning-ci');
+  await page.getByTestId('schedule-time').fill('09:00');
+  await page.getByTestId('schedule-tz').fill('America/New_York');
+  await page.getByTestId('schedule-words').fill('Look at last night\'s CI runs.');
+  await page.getByTestId('schedule-done').click();
+  await page.getByTestId('profile-save').click();
+  await expect(page.getByTestId('profile-save')).toHaveText('Saved');
+  await page.reload();
+  await expect(page.getByText('Every weekday at 09:00, New York time')).toBeVisible();
+  await expect(page.getByText(/Next: .+ Hasn't run yet\./)).toBeVisible();
   await page.getByTestId('profile-remove').click();
   await page.getByTestId('dialog-choice-0').click();
   await expect(page.getByText(/You have no profile reviewer now/)).toBeVisible();

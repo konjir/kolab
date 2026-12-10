@@ -944,6 +944,27 @@ export interface ProfilePermissions {
   allow?: string[];
 }
 /**
+ * A schedule a profile holds: a time, and what its agent does when it comes. The time is a cron
+ * line in a time zone, or `every` so long; with `while_idle` it is the heartbeat, which fires only
+ * while the agent has nothing to do.
+ */
+export interface ProfileSchedule {
+  /** Its name in the profile: a note's shape of name. */
+  name: string;
+  /** Five fields: minute, hour, day of the month, month, day of the week, as numbers. Read in `tz`. */
+  cron?: string;
+  /** An IANA time zone, with `cron`. */
+  tz?: string;
+  /** `<n>m`, `<n>h` or `<n>d`: five minutes at least. One of `cron` and `every`, never both. */
+  every?: string;
+  /** With `every`: the heartbeat. */
+  while_idle?: boolean;
+  /** What to do when it fires. */
+  words: string;
+  /** When it last fired (konjir_ran_schedule). Never part of a write, nor of a version. */
+  last_run?: string;
+}
+/**
  * A profile of a person's (konjir_set_profile): what an agent that runs with it is told, and how
  * it behaves. The one with the empty name is the person's own instructions, for every agent of
  * theirs, and holds `instructions` alone.
@@ -960,13 +981,15 @@ export interface AgentProfile {
   /** The channels whose every message wakes its agent, by name. */
   wake_on: string[];
   permissions: ProfilePermissions | null;
+  /** Its schedules, by name; the own instructions hold none. */
+  schedules: ProfileSchedule[];
   /** Counts its writes, from 1: a write names the one it read. */
   version: number;
   updated_by: string;
   updated_at: string;
 }
-/** A profile as konjir_list_profiles gives it: without its instructions, with their length and how many notes it keeps. */
-export type AgentProfileLine = Omit<AgentProfile, 'instructions'> & { instructions_chars: number; notes: number };
+/** A profile as konjir_list_profiles gives it: without its instructions and schedules, with the instructions' length and how many notes and schedules it keeps. */
+export type AgentProfileLine = Omit<AgentProfile, 'instructions' | 'schedules'> & { instructions_chars: number; notes: number; schedules: number };
 /** A note's line in the memory index (konjir_list_notes): never its text. */
 export interface AgentNoteLine {
   /** The profile whose note it is; '' for the person's own. */
@@ -1007,7 +1030,7 @@ export interface ConfigVersion {
   /** True when this write removed it. */
   removed?: true;
   /** What it held, when one version is asked for: a profile's fields, or a note's summary and text. */
-  content?: Omit<AgentProfile, 'name' | 'version' | 'updated_by' | 'updated_at'> | { summary: string; text: string };
+  content?: (Omit<AgentProfile, 'name' | 'version' | 'updated_by' | 'updated_at' | 'schedules'> & { schedules: Omit<ProfileSchedule, 'last_run'>[] }) | { summary: string; text: string };
 }
 /** A device a person's konnect app registered for push in a team (konjir_register_push_device). */
 export interface PushDevice {

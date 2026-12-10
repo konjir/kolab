@@ -132,3 +132,28 @@ export function forgetEverywhere(team: string, agent: string, env: Record<string
 
 /** One remembered agent, in a line's worth of words. */
 export const rememberedSays = (a: Remembered) => `${a.name} (${a.harness}${a.ran?.profile ?? a.profile ? `, profile ${a.ran?.profile ?? a.profile}` : ''}${a.ran?.level ? `, last at ${a.ran.level}` : ''})`;
+
+// ---- what it started an agent for ----------------------------------------------------------------
+
+/** Where a machine keeps the schedule it last started each remembered agent for, to show (`konnect host list`): never read to decide anything. */
+export const scheduledFile = (team: string, host: string, env: Record<string, string | undefined> = process.env) => `${hostFile(team, host, env).slice(0, -5)}.scheduled.json`;
+
+/** The schedule each agent was last started for, and when. */
+export function scheduledStarts(team: string, host: string, env: Record<string, string | undefined> = process.env): Record<string, { schedule: string; at: string }> {
+  try {
+    const kept = JSON.parse(readFileSync(scheduledFile(team, host, env), 'utf8')) as Record<string, { schedule?: unknown; at?: unknown }> | null;
+    if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return {};
+    return Object.fromEntries(Object.entries(kept).filter(([agent, x]) => /^[a-z0-9][a-z0-9-]{0,23}$/.test(agent) && !!x && typeof x.schedule === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(x.schedule) && typeof x.at === 'string' && Number.isFinite(Date.parse(x.at))).slice(0, MOST).map(([agent, x]) => [agent, { schedule: x.schedule as string, at: x.at as string }]));
+  } catch { return {}; }
+}
+
+/** Keeps that `agent` was just started for its schedule `schedule`. */
+export function noteScheduled(team: string, host: string, agent: string, schedule: string, at: number, env: Record<string, string | undefined> = process.env) {
+  try {
+    const file = scheduledFile(team, host, env);
+    hostFileReady(team, host, env);
+    const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ ...scheduledStarts(team, host, env), [agent]: { schedule, at: new Date(at).toISOString() } }), { mode: 0o600, flag: 'wx' });
+    renameSync(tmp, file);
+  } catch { /* only shown: nothing depends on it */ }
+}

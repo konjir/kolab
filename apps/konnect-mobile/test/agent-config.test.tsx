@@ -117,7 +117,8 @@ const app = (children: ReactNode) => (
 );
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 200)); });
 const called = (name: string) => mockCalls.filter((c) => c.name === name).map((c) => c.args);
-const PROFILE: AgentProfile = { name: 'reviewer', purpose: 'Reviews pull requests', instructions: 'Read the diff first.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: null, version: 3, updated_by: 'ann', updated_at: '2026-12-09T09:00:00Z' };
+// As a server before schedules gives one: without them (test/schedules.test.tsx has one with).
+const PROFILE = { name: 'reviewer', purpose: 'Reviews pull requests', instructions: 'Read the diff first.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: null, version: 3, updated_by: 'ann', updated_at: '2026-12-09T09:00:00Z' } as unknown as AgentProfile;
 
 jest.setTimeout(30_000);
 
@@ -129,7 +130,7 @@ beforeEach(() => {
   mockNote = { summary: 'How we deploy', text: 'From CI, after approval.', version: 4 };
   mockVersions = [
     { kind: 'note', profile: '', note: 'deploy', version: 4, written_by: 'ann-helper', by_agent: true, written_at: '2026-12-09T10:00:00Z', content: { summary: 'How we deploy', text: 'From CI, after approval.' } },
-    { kind: 'profile', profile: 'reviewer', version: 3, written_by: 'ann', by_agent: false, written_at: '2026-12-09T09:00:00Z', content: { purpose: 'Reviews pull requests', instructions: 'Read the diff first.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: { level: 'tools', allow: ['Bash(npm test:*)'] } } },
+    { kind: 'profile', profile: 'reviewer', version: 3, written_by: 'ann', by_agent: false, written_at: '2026-12-09T09:00:00Z', content: { purpose: 'Reviews pull requests', instructions: 'Read the diff first.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: { level: 'tools', allow: ['Bash(npm test:*)'] } } as unknown as ConfigVersion['content'] },
     { kind: 'profile', profile: '', version: 2, written_by: 'ann-helper', by_agent: true, written_at: '2026-12-08T09:00:00Z' },
   ];
 });

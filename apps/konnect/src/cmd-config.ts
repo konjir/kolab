@@ -28,6 +28,7 @@ import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { helpFor } from './help.js';
 import { printable } from './names.js';
+import { MAX_SCHEDULES, cronLine, dueAt, localZone, scheduleFault, schedulesOf, timeSays, unrunnable, writable, type ProfileSchedule } from './schedule.js';
 
 /** What `--clear` takes, and the field of a profile each clears. */
 const CLEARS = ['purpose', 'instructions', 'act-for', 'directed-by', 'wake-on', 'permissions'] as const;
@@ -210,9 +211,84 @@ function changesOf(ctx: Ctx, text: string | undefined): ProfileChanges {
 
 const versionLine = (v: ConfigVersion, owner: string) => `${String(v.version).padStart(4)}  ${v.written_at}  ${printable(writer(owner, v.written_by))}${v.by_agent ? ' (your agent)' : ''}${v.removed ? '  removed it' : ''}${v.reverted_from !== undefined ? `  put version ${v.reverted_from} back` : ''}`;
 
+/**
+ * `konnect profile schedule list|set|remove <profile> [<schedule>]`: a profile's schedules
+ * (schedule.ts). Each is a time and words; it fires in the konnect of an agent that runs with the
+ * profile, as a turn of its own, and a machine that hosts and remembers such an agent starts it
+ * when one comes due.
+ */
+async function schedule(ctx: Ctx, rest: string[]) {
+  const [verb = 'list', given, named, ...more] = rest;
+  if (!['list', 'set', 'remove'].includes(verb)) throw new UsageError(`konnect profile schedule has no ${printable(verb)}: it is list, set or remove`);
+  const usage = `konnect profile schedule ${verb} <profile>${verb === 'list' ? '' : ' <schedule>'}`;
+  const name = profileName(given, `${usage}: name the profile, such as researcher`);
+  const a = ctx.args;
+  const read = async (c: TeamClient) => {
+    const { profile: p } = await profileOf(c, name);
+    const list = schedulesOf(p);
+    if (!list) throw new Refused('konnect\'s service keeps no schedules yet: it is older than this konnect');
+    return { p, list, all: writable(p), cant: unrunnable(p) };
+  };
+  // When each is next due for an agent that runs from now on: counted from now, and from its last run.
+  const next = (s: ProfileSchedule, now: number) => (s.while_idle ? undefined : dueAt(s, { since: now, fired: {} }));
+
+  if (verb === 'list') {
+    none([named, ...more].filter((w) => w !== undefined), usage);
+    const { list, cant } = await withClient(ctx, read);
+    // One this konnect can't run doesn't fire in an agent started here, and is shown as that, never left out.
+    const cantLines = cant.map((u) => [`${printable(u.name)}  kept, but this konnect can't run it`, `  why       ${printable(u.why)}`].join('\n'));
+    const now = (ctx.io.now ?? Date.now)();
+    ctx.print([...list.map((s) => ({ ...s, ...(next(s, now) !== undefined ? { next: new Date(next(s, now)!).toISOString() } : {}) })), ...cant.map((u) => ({ name: u.name, cannot_run: u.why }))], () => {
+      if (!list.length && !cant.length) return `Profile ${name} has no schedules. Set one with: konnect profile schedule set ${name} <schedule> --every 1h --words <what to do>`;
+      return [...list.map((s) => [
+        `${s.name}  ${timeSays(s)}`,
+        `  next      ${s.while_idle ? 'once its agent has been idle that long' : next(s, now) !== undefined ? new Date(next(s, now)!).toISOString() : 'never'}`,
+        `  last ran  ${s.last_run ?? 'not yet'}`,
+        `  ${printable(s.words.trim())}`,
+      ].join('\n')), ...cantLines].join('\n');
+    });
+    return;
+  }
+
+  if (named === undefined || !NOTE.test(named)) throw new UsageError(`${usage}: name the schedule in lowercase letters, digits and hyphens, such as morning-ci`);
+  none(more, usage);
+  agentWrites(ctx, `profile schedule ${verb}`);
+
+  if (verb === 'remove') {
+    const r = await withClient(ctx, async (c) => {
+      const { p, all } = await read(c);
+      if (!all.some((s) => s.name === named)) return undefined;
+      return c.setProfile(name, { schedules: all.filter((s) => s.name !== named) }, p.version);
+    });
+    if (!r) throw new Refused(`profile ${name} has no schedule ${named}: konnect profile schedule list ${name} shows its schedules`);
+    ctx.print({ removed: true, profile: name, version: r.profile.version }, () => `Removed the schedule ${named} from profile ${name} (version ${r.profile.version}).`);
+    return;
+  }
+
+  // set
+  if ((a.cron === undefined) === (a.every === undefined)) throw new UsageError(`${usage}: give its time one way: --cron '<five fields>' [--tz <zone>], or --every <duration> [--while-idle]`);
+  if (a.scheduleWords === undefined) throw new UsageError(`${usage}: --words <text> says what the agent is to do when it fires`);
+  if (a.cron !== undefined && a.whileIdle) throw new UsageError('--while-idle goes with --every, not with --cron');
+  if (a.every !== undefined && a.tz !== undefined) throw new UsageError('--tz goes with --cron, not with --every');
+  const set: ProfileSchedule = { name: named, ...(a.cron !== undefined ? { cron: cronLine(a.cron), tz: a.tz ?? localZone() } : { every: a.every, ...(a.whileIdle ? { while_idle: true } : {}) }), words: a.scheduleWords.replace(/\r\n?/g, '\n').trim() };
+  const fault = scheduleFault(set);
+  if (fault) throw new UsageError(`${usage}: ${fault}`);
+  const r = await withClient(ctx, async (c) => {
+    const { p, all: list } = await read(c);
+    const there = list.some((s) => s.name === named);
+    if (!there && list.length >= MAX_SCHEDULES) throw new Refused(`profile ${name} has ${list.length} schedules, the most one keeps (${MAX_SCHEDULES}): remove one first with konnect profile schedule remove ${name} <schedule>`);
+    return { ...await c.setProfile(name, { schedules: [...list.filter((s) => s.name !== named), set] }, p.version), there };
+  });
+  ctx.print({ profile: name, schedule: set, version: r.profile.version }, () => [
+    `The schedule ${named} is ${r.there ? 'written over' : 'set'} in profile ${name} (version ${r.profile.version}): ${timeSays(set)}.`,
+    'It fires in an agent that runs with the profile, as a turn of its own, which your model is paid for each time. While no such agent runs nothing fires and nothing is made up, unless a machine of yours that hosts remembers the agent (konnect host list): it starts it when the schedule comes due.',
+  ].join('\n'));
+}
+
 export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]) {
   if (verb === undefined) throw new UsageError(helpFor(['profile']));
-  if (!['list', 'show', 'edit', 'set', 'remove', 'history', 'revert'].includes(verb)) throw new UsageError(`konnect profile has no ${printable(verb)}: it is list, show, edit, set, remove, history or revert`);
+  if (verb === 'schedule') { await schedule(ctx, rest); return; }
+  if (!['list', 'show', 'edit', 'set', 'remove', 'history', 'revert'].includes(verb)) throw new UsageError(`konnect profile has no ${printable(verb)}: it is list, show, edit, set, remove, history, revert or schedule`);
 
   if (verb === 'list') {
     none(rest, 'konnect profile list');
@@ -245,6 +321,7 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
       `Profile ${p.name} (version ${p.version}, written by ${printable(writer(owner, p.updated_by))} at ${p.updated_at})`,
       ...settings(p),
       `  notes         ${notes}`,
+      ...(schedulesOf(p)?.length ? [`  schedules     ${schedulesOf(p)!.map((x) => `${x.name} (${timeSays(x)})`).join(', ')}: konnect profile schedule list ${p.name}`] : []),
       '',
       p.instructions.trim() ? printable(p.instructions) : '(no instructions)',
     ].join('\n'));

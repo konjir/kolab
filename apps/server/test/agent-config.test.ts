@@ -10,7 +10,7 @@ const PROTOCOL = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'konnect', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 const TOOLS = [
   'konjir_read_agent_config', 'konjir_list_profiles', 'konjir_set_profile', 'konjir_remove_profile', 'konjir_list_notes', 'konjir_read_note', 'konjir_write_note',
-  'konjir_remove_note', 'konjir_list_config_versions', 'konjir_revert_config',
+  'konjir_remove_note', 'konjir_list_config_versions', 'konjir_revert_config', 'konjir_ran_schedule',
 ];
 
 async function world() {
@@ -38,7 +38,7 @@ async function world() {
   return { rpc, call, ann: await open('ann'), bo: await open('bo'), agent: await open('ann-claude') };
 }
 
-test('the ten tools are listed, and say konnect and your team, never Kolab or a kolab', async () => {
+test('the tools are listed, and say konnect and your team, never Kolab or a kolab', async () => {
   const { rpc, ann } = await world();
   const tools = (await rpc(ann, 'tools/list', {})).tools!;
   const ours = tools.filter((t) => TOOLS.includes(t.name));
@@ -88,4 +88,34 @@ test('what an agent may not do, and a stale or oversized write, come back as too
   expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, instructions: 'x'.repeat(16_001) })).toStrictEqual({ error: expect.stringContaining('instructions is at most 16,000 characters') });
   expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, act_for: 'everyone' })).toStrictEqual({ error: expect.any(String) });
   expect(await call(ann, 'konjir_read_agent_config', { profile: 'researcher' })).toMatchObject({ profile: { instructions: 'One.', act_for: null, permissions: null, version: 1 } });
+});
+
+test('a profile\'s schedules over MCP: written whole by the person or their agent, read with the profile, refused by name when malformed; and that one fired, the row\'s alone', async () => {
+  const { call, ann, bo, agent } = await world();
+  const morning = { name: 'morning-ci', cron: '0 9 * * 1-5', tz: 'Europe/Paris', words: 'Look at CI.' };
+  const beat = { name: 'heartbeat', every: '30m', while_idle: true, words: 'Look at #ops.' };
+  expect(await call(ann, 'konjir_set_profile', { name: 'researcher', instructions: 'Cite.', schedules: [morning] })).toMatchObject({ changed: true, profile: { version: 1, schedules: [morning] } });
+  expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, schedules: [morning, beat] })).toMatchObject({ profile: { version: 2, updated_by: 'ann-claude', schedules: [morning, beat] } });
+  expect(await call(ann, 'konjir_list_profiles')).toMatchObject({ profiles: [{ name: 'researcher', schedules: 2 }] });
+  const ran = await call(agent, 'konjir_ran_schedule', { profile: 'researcher', name: 'heartbeat' }) as { last_run: string };
+  expect(ran).toStrictEqual({ last_run: expect.any(String) });
+  expect(await call(ann, 'konjir_read_agent_config', { profile: 'researcher' })).toMatchObject({ profile: { version: 2, schedules: [morning, { ...beat, last_run: ran.last_run }] } });
+  expect(await call(ann, 'konjir_list_config_versions', { profile: 'researcher' })).toMatchObject({ versions: [{ version: 2 }, { version: 1 }] });
+  expect(await call(ann, 'konjir_list_config_versions', { profile: 'researcher', version: 2 })).toMatchObject({ versions: [{ content: { schedules: [morning, beat] } }] });
+  // Refusals say what is wrong, and never the server's name.
+  for (const [args, why] of [
+    [{ name: 'researcher', version: 2, schedules: [{ name: 's', every: '1m', words: 'w' }] }, 'five minutes is the least'],
+    [{ name: 'researcher', version: 2, schedules: [{ name: 's', cron: '0 25 * * *', tz: 'UTC', words: 'w' }] }, 'cron has a hour konnect can\'t read'],
+    [{ name: 'researcher', version: 2, schedules: [{ name: 's', cron: '0 9 * * *', tz: 'Nowhere/None', words: 'w' }] }, 'is no time zone konnect knows'],
+    [{ name: 'researcher', version: 2, schedules: [{ name: 's', every: '1h', cron: '0 9 * * *', tz: 'UTC', words: 'w' }] }, 'has one time'],
+    [{ name: '', schedules: [beat] }, 'your own instructions are words alone'],
+  ] as const) {
+    const r = await call(ann, 'konjir_set_profile', args) as { error?: string };
+    expect([why, r.error?.includes(why), /kolab/i.test(r.error ?? '')]).toStrictEqual([why, true, false]);
+  }
+  expect(await call(ann, 'konjir_ran_schedule', { profile: 'researcher', name: 'heartbeat' })).toStrictEqual({ error: expect.stringContaining('a schedule fires five minutes apart at least') });
+  expect(await call(agent, 'konjir_ran_schedule', { profile: 'researcher', name: 'none' })).toStrictEqual({ error: expect.stringContaining('profile researcher has no schedule none') });
+  // Bo, the team's Admin, reaches none of it.
+  expect(await call(bo, 'konjir_ran_schedule', { profile: 'researcher', name: 'heartbeat' })).toStrictEqual({ error: expect.stringContaining('bo has no profile researcher') });
+  expect(await call(bo, 'konjir_read_agent_config', { profile: 'researcher' })).toMatchObject({ profile: null });
 });

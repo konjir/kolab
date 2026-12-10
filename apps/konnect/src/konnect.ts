@@ -118,6 +118,8 @@ function checkOptions(a: Args, words: string[]) {
   only(a.instructionsFile !== undefined, '--instructions-file', sets, 'only konnect profile set does');
   only(a.allow !== undefined, '--allow', sets, 'only konnect profile set does');
   only(a.clear !== undefined, '--clear', sets, 'only konnect profile set does');
+  const schedules = cmd === 'profile' && verb === 'schedule';
+  for (const [given, option] of [[a.cron, '--cron'], [a.tz, '--tz'], [a.every, '--every'], [a.whileIdle, '--while-idle'], [a.scheduleWords, '--words']] as const) only(given !== undefined && given !== false, option, schedules, 'only konnect profile schedule set does');
   only(a.background, '--background', (cmd === 'agent' || cmd === 'host') && verb === 'run', 'konnect agent run and konnect host run do');
   only(a.on !== undefined, '--on', cmd === 'agent' && (verb === 'run' || verb === 'stop'), 'konnect agent run and konnect agent stop do');
   only(a.newCode, '--new-code', cmd === 'host' && verb === 'run', 'only konnect host run does');
