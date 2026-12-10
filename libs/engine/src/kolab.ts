@@ -12817,14 +12817,17 @@ export class Kolab {
     const { host, ref, sealed } = input;
     const out = await this.inTransaction(async (tx, signal) => {
       const at = await this.questionLock(tx, owner);
-      await tx.exec('set local role kj_system');
-      // (None is in an archived team, which would refuse the delete: a team's questions go before it is archived, setArchived.)
+      // None should be in an archived team: its questions go before it is archived (setArchived), and
+      // the access lock, held here, keeps an ask from landing between the two. One there all the same
+      // is passed over, since the team refuses its delete (kolab_writable) and that would fail every ask.
       // What lapsed goes here, and only here: this owner's, under their lock, then anyone's that no
       // one else holds, in one order (skip locked), so two askers never wait on each other for it.
-      await tx.query(`delete from agent_question where owner = $1 and asked_at <= $2::timestamptz - make_interval(secs => $3)`, [owner, at, QUESTION_KEPT_S]);
+      await tx.query(`delete from agent_question where owner = $1 and asked_at <= $2::timestamptz - make_interval(secs => $3) and not kj_kolab_archived(kolab_id)`, [owner, at, QUESTION_KEPT_S]);
       await tx.query(
         `delete from agent_question where (agent, ref) in (
-           select agent, ref from agent_question where asked_at <= $1::timestamptz - make_interval(secs => $2) order by agent, ref limit 500 for update skip locked)`, [at, QUESTION_KEPT_S]);
+           select agent, ref from agent_question where asked_at <= $1::timestamptz - make_interval(secs => $2) and not kj_kolab_archived(kolab_id) order by agent, ref limit 500 for update skip locked)`, [at, QUESTION_KEPT_S]);
+      // After the sweeps, which ask whether a team is archived: kj_system may not (0014).
+      await tx.exec('set local role kj_system');
       // The machine is one its owner hosts in this team (konjir_list_hosts), so an agent's sign-in names no other in a push.
       if (!(await tx.query(`select 1 from kolab_host where kolab_id = $1 and owner = $2 and name = $3`, [s.kolab, owner, host])).rows.length) {
         throw new TenancyError(`${owner} hosts no machine named ${host} in your team: a question is asked from a machine its owner hosts there (konnect host run)`);
@@ -12850,7 +12853,7 @@ export class Kolab {
       }
       const asked = new Date(row.asked_at);
       return { asked_at: iso(asked)!, expires_at: iso(new Date(asked.getTime() + QUESTION_KEPT_S * 1000))!, push };
-    });
+    }, undefined, { access: true });
     if (out.push) this.wake();
     return { asked_at: out.asked_at, expires_at: out.expires_at };
   }

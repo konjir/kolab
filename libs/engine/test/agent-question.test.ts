@@ -8,7 +8,7 @@
 import { expect, test } from '@jest/globals';
 import { MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_AGENT_HOUR, MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, MAX_QUESTIONS_PER_HOUR, QUESTION_KEPT_S, isInboxEvent, type KolabEvent } from '@konjir/types';
 import type { PushMessage } from '@konjir/engine';
-import { appSignIn, openKolab, rejection, type TestKolab } from '@konjir/engine/testing';
+import { appSignIn, openKolab, rejection, testStore, type TestKolab } from '@konjir/engine/testing';
 
 const ref = (n: number) => n.toString(16).padStart(32, '0');
 /** Text shaped as konnect seals it: a version, a nonce, a body and a tag. */
@@ -19,8 +19,8 @@ const token = (n: string) => `ExponentPushToken[${n}]`;
  * Ann owns `hub`; Bo is its Admin; each has agents there. Acme is an organization with an agent of
  * its own, in a team of its own. Ann and Bo are signed in through konnect's app, with push on.
  */
-async function hub() {
-  const k = await openKolab();
+async function hub(store?: Awaited<ReturnType<typeof testStore>>) {
+  const k = await openKolab(store);
   for (const id of ['ann', 'bo']) await k.addActor(id);
   await k.addActor('ann-claude', { owner: 'ann' });
   await k.addActor('ann-codex', { owner: 'ann' });
@@ -410,3 +410,53 @@ test('no question is left in a team that reads as archived, however it came to: 
   }
 }, 60_000);
 
+test('a lapsed question that is in an archived team all the same is passed over: nobody else\'s ask fails for it, nor its own person\'s elsewhere', async () => {
+  const { kolab, annCodex, boAgent } = await hub();
+  // Put there past the trigger that refuses it, as an ask under way while its team was archived once could.
+  await kolab.createKolab('old', { owner: 'ann' });
+  await kolab.archive({ kolab: 'old' });
+  await kolab.db.exec(`alter table agent_question disable trigger kolab_writable_insert`);
+  await kolab.db.query(`insert into agent_question(kolab_id, owner, agent, host, ref, sealed, asked_at) values ('old', 'ann', 'ann-claude', 'studio', $1, $2, now() - interval '2 hours')`, [ref(1), sealed()]);
+  await kolab.db.exec(`alter table agent_question enable trigger kolab_writable_insert`);
+  await kolab.askQuestion(boAgent, { host: 'den', ref: ref(2), sealed: sealed() });
+  await kolab.askQuestion(annCodex, { host: 'studio', ref: ref(3), sealed: sealed() });
+  expect(await rows(kolab, `kolab_id = 'hub'`)).toBe(2);
+  // Once the team takes a change again, the next ask takes it.
+  await kolab.unarchive({ kolab: 'old' });
+  await kolab.askQuestion(boAgent, { host: 'den', ref: ref(4), sealed: sealed() });
+  expect(await rows(kolab, `kolab_id = 'old'`)).toBe(0);
+}, 60_000);
+
+test('a team archived while an agent asks there: whichever is first, no question is left in it', async () => {
+  for (const askFirst of [true, false]) for (let i = 0; i < 4; i++) {
+    const { kolab, annAgent } = await hub();
+    const ask = () => kolab.askQuestion(annAgent, { host: 'studio', ref: ref(1), sealed: sealed() });
+    const archive = () => kolab.archive({ kolab: 'hub' });
+    const both = await Promise.allSettled(askFirst ? [ask(), archive()] : [archive(), ask()]);
+    expect(both[askFirst ? 1 : 0].status).toBe('fulfilled');
+    expect(await rows(kolab)).toBe(0);
+  }
+}, 120_000);
+
+(process.env.KONJIR_TEST_DATABASE_URL ? test : test.skip)('on Postgres: an ask waits for an archive under way, and is refused once the team is archived', async () => {
+  const store = await testStore();
+  const { kolab, annAgent } = await hub(store);
+  const pg = (await import('pg')).default;
+  const other = new pg.Client({ connectionString: store.databaseUrl });
+  await other.connect();
+  try {
+    // Another process archives the team, as setArchived does: the access lock first, then the team.
+    await other.query('begin');
+    await other.query('select pg_advisory_xact_lock($1)', [0x4b4a0006]);
+    let done = false;
+    const asked = rejection(kolab.askQuestion(annAgent, { host: 'studio', ref: ref(1), sealed: sealed() })).finally(() => { done = true; });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(done).toBe(false);
+    await other.query(`update kolab set archived_at = now() where id = 'hub'`);
+    await other.query('commit');
+    expect(await asked).toMatch(/archived/);
+    expect(await rows(kolab)).toBe(0);
+  } finally {
+    await other.end();
+  }
+}, 60_000);
