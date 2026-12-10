@@ -1,23 +1,17 @@
 name: Release konnect
+run-name: Release konnect ${{ inputs.version }}${{ inputs.release && format(' for release {0}', inputs.release) || '' }}
 
 # Publishes konnect: the npm package @konjir/konnect, and a GitHub release named konnect@<version>
-# with its tarball. Modelled on release-cli.yml, which publishes kolab. It runs two ways:
-# - On its own, when a push to main changes the version in apps/konnect/package.json: it publishes
-#   that version. A push that changes the file and not the version publishes nothing, and a version
-#   that isn't above the newest konnect@* tag, or went back, fails the run. So the version is the switch: change
-#   it in the last pull request of a release, not the first, because the merge publishes whatever
-#   main holds then, and konnects from 0.10.0 on install a release a day after it was signed.
-#   Nobody approves the run: the npm-release environment is limited to main and has no reviewer.
-#   One run at a time, and one waiting: a push that changed the version, waiting behind a run, is
-#   cancelled by a later push to the file, whose own run then finds the version unchanged. Nothing
-#   is published and a cancelled run is the only sign; release by hand then.
-# - By hand from main (Actions > Release konnect > Run workflow), with a version and a dry run or
-#   not, as before: for a dry run, for a version main's package.json doesn't name, or to publish
-#   again after a run that failed before npm had the version.
+# with its tarball. Modelled on release-cli.yml, which publishes kolab. release.yml starts it, as one
+# part of a release of everything; by hand from main (Actions > Release konnect > Run workflow) it
+# releases konnect alone, or does a dry run. It never runs on its own: a merge publishes nothing.
+# konnects from 0.10.0 on install a release a day after it was signed, and only one this workflow
+# built on main, so it keeps its name (apps/konnect/src/provenance.ts).
+#
+# The version is worked out here, from the newest konnect@* tag, and never committed, as kolab's is:
+# apps/konnect/package.json and the manual's heading on main say the release they were last set to.
 #
 # Five jobs, each with only the permissions it needs:
-# 0. "Version changed" (read-only): on a push, compares the version with the one before the push
-#    and with the newest tag, and says whether to release; by hand, it passes the input on.
 # 1. "Build konnect release" (read-only): validates the version and sets it in the runner (from the
 #    newest konnect@* tag, or apps/konnect/package.json's before the first release), refuses a
 #    version npm or a tag already has, builds and packs the npm tarball, checks it carries LICENSE
@@ -25,30 +19,27 @@ name: Release konnect
 #    (apps/konnect/scripts/e2e.mjs, and compat.mjs, konnect-compat.yml's checks), runs npm publish
 #    --dry-run on it, and uploads it as an artifact. It is the only job that installs dependencies
 #    or runs Bun.
-# 2. "Draft GitHub release" (contents, attestations): attests the tarball's build provenance and
+# 2. "Wait for the server" (statuses): in a release of everything, until its server is live.
+# 3. "Draft GitHub release" (contents, attestations): attests the tarball's build provenance and
 #    creates the release as a draft, with the tarball and generated notes. A draft has no tag yet.
-# 3. "Publish konnect to npm" (id-token, the npm-release environment): publishes the tarball the
+# 4. "Publish konnect to npm" (id-token, the npm-release environment): publishes the tarball the
 #    first job tested, byte for byte, with provenance, through npm trusted publishing alone. No
 #    checkout, no dependencies and no npm token: @konjir/konnect disallows tokens
 #    (npm run release:trust -- konnect).
-# 4. "Publish GitHub release" (contents): takes the draft out of draft, which creates the tag
+# 5. "Publish GitHub release" (contents): takes the draft out of draft, which creates the tag
 #    konnect@<version> on the commit the run built. The next run reads the version from that tag.
-# With dry-run on (the default when run by hand), only the first two jobs run.
+# With dry-run on (the default when run by hand), only the first job runs.
 #
 # Set up once (docs/konnect.md, "Releasing konnect"): @konjir/konnect must exist on npm (a first version
 # published by hand) before it can trust this workflow; then `npm run release:trust -- konnect`
 # (tools/npm-trust.sh) makes it trust this workflow in the npm-release environment, which
 # release-cli.yml uses too, and sets it to disallow tokens.
 #
-# Recovery: as release-cli.yml's. A run that stops before job 3 has published nothing; delete its
-# draft release, if any, and run again. If job 3 published and job 4 failed, re-run job 4, or run
+# Recovery: as release-cli.yml's. A run that stops before job 4 has published nothing; delete its
+# draft release, if any, and run again. If job 4 published and job 5 failed, re-run job 5, or run
 # `gh release edit konnect@<version> --draft=false`.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - apps/konnect/package.json
   workflow_dispatch:
     inputs:
       version:
@@ -60,6 +51,14 @@ on:
         required: true
         type: boolean
         default: true
+      release:
+        description: 'Set by release.yml: its run, which this is a part of. Empty by hand'
+        type: string
+        default: ''
+      commit:
+        description: 'Set by release.yml: the commit it releases, which this run must be at'
+        type: string
+        default: ''
 
 concurrency:
   group: release-konnect
@@ -72,75 +71,10 @@ env:
   NX_NO_CLOUD: 'true'
 
 jobs:
-  changed:
-    name: Version changed
-    # A convenience: the npm-release environment, limited to main, is the gate.
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      release: ${{ steps.decide.outputs.release }}
-      version: ${{ steps.decide.outputs.version }}
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # the commit before the push, and the konnect@* tags
-          persist-credentials: false
-
-      # By hand, the input decides. On a push, the version in apps/konnect/package.json does: the
-      # same as before the push, nothing is released; changed, it must be X.Y.Z and above the
-      # newest konnect@* tag, or the run fails, so a version never goes back or is used twice.
-      - name: Decide whether to release
-        id: decide
-        env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          SPECIFIER: ${{ inputs.version }}
-        run: |
-          if [ "$EVENT" != push ]; then
-            { echo "release=true"; echo "version=$SPECIFIER"; } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          now=$(jq -r .version apps/konnect/package.json)
-          # No commit before the push to read (a branch made anew, a history rewritten): nothing says
-          # the version changed, so nothing is released on its own.
-          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            echo "::error::can't read the commit before this push ($BEFORE), so can't tell whether the version changed; release by hand if it did"
-            exit 1
-          fi
-          # Empty where the file wasn't there before.
-          was=$(git show "$BEFORE:apps/konnect/package.json" 2>/dev/null | jq -r .version 2>/dev/null) || was=
-          if [ "$now" = "$was" ]; then
-            echo "apps/konnect/package.json changed and its version didn't ($now): nothing to release" | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "release=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [[ ! "$now" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=apps/konnect/package.json::the version must be X.Y.Z to be released (got '$now')"
-            exit 1
-          fi
-          newest=$(git tag --list 'konnect@*' --sort=-v:refname | head -1)
-          newest=${newest#konnect@}
-          top=$(printf '%s\n%s\n' "$newest" "$now" | sort -V | tail -1)
-          if [ -n "$newest" ] && { [ "$top" != "$now" ] || [ "$newest" = "$now" ]; }; then
-            echo "::error file=apps/konnect/package.json::the version changed from '$was' to $now, which isn't above the newest release, $newest"
-            exit 1
-          fi
-          # Not back to an earlier one either, released or not: reverting a change of version releases nothing.
-          if [[ "$was" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$(printf '%s\n%s\n' "$was" "$now" | sort -V | tail -1)" != "$now" ]; then
-            echo "::error file=apps/konnect/package.json::the version went back, from $was to $now; nothing is released"
-            exit 1
-          fi
-          echo "the version changed from '$was' to $now: releasing konnect $now" | tee -a "$GITHUB_STEP_SUMMARY"
-          { echo "release=true"; echo "version=$now"; } >> "$GITHUB_OUTPUT"
-
   build:
     name: Build konnect release
-    needs: changed
-    if: needs.changed.outputs.release == 'true'
+    # A convenience: the npm-release environment, limited to main, is the gate.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
@@ -151,9 +85,17 @@ jobs:
       node: ${{ steps.node.outputs.version }}
 
     steps:
+      # main moved between the release's start and this run's: nothing of it ships.
+      - name: Check this is the commit being released
+        if: inputs.commit != ''
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [ "$COMMIT" = "$GITHUB_SHA" ] || { echo "::error::this run is at $GITHUB_SHA, not $COMMIT, the commit being released: main moved. Start the release again"; exit 1; }
+
       - name: Check the version input
         env:
-          SPECIFIER: ${{ needs.changed.outputs.version }}
+          SPECIFIER: ${{ inputs.version }}
         run: |
           if [[ ! "$SPECIFIER" =~ ^(patch|minor|major|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             echo "::error::version must be patch, minor, major or X.Y.Z (got '$SPECIFIER')"
@@ -193,7 +135,7 @@ jobs:
       - name: Set the version
         id: version
         env:
-          SPECIFIER: ${{ needs.changed.outputs.version }}
+          SPECIFIER: ${{ inputs.version }}
         run: |
           previous=$(git tag --list 'konnect@*' --sort=-v:refname | head -1)
           current=${previous#konnect@}
@@ -203,6 +145,8 @@ jobs:
             const s = process.env.SPECIFIER, [a, b, c] = process.env.CURRENT.split(/[.-]/).map(Number);
             console.log(s === "major" ? `${a + 1}.0.0` : s === "minor" ? `${a}.${b + 1}.0` : s === "patch" ? `${a}.${b}.${c + 1}` : s)')
           node -e 'const f="apps/konnect/package.json",fs=require("fs"),j=JSON.parse(fs.readFileSync(f,"utf8"));j.version=process.argv[1];fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$version"
+          sed -i -E '1s/"konnect [0-9]+\.[0-9]+\.[0-9]+"/"konnect '"$version"'"/' apps/konnect/man/konnect.1
+          head -1 apps/konnect/man/konnect.1 | grep -qF "\"konnect $version\"" || { echo "::error file=apps/konnect/man/konnect.1::its heading doesn't say konnect $version"; exit 1; }
           if git rev-parse -q --verify "refs/tags/konnect@$version" >/dev/null; then
             echo "::error::the tag konnect@$version already exists"
             exit 1
@@ -256,11 +200,38 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Started by release.yml, this waits for the server it talks to: nothing is published until the
+  # deploy of the same commit is live, and nothing at all when the release stops before that. By
+  # hand it passes at once.
+  go:
+    name: Wait for the server
+    needs: build
+    if: ${{ !inputs.dry-run }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    permissions:
+      statuses: read
+
+    steps:
+      - name: Wait until the release's server is live
+        if: inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTEXT: "Release ${{ inputs.release }}: the server is live"
+        run: |
+          while :; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status?per_page=100" | jq -r --arg c "$CONTEXT" '[.statuses[] | select(.context == $c)][0].state // "pending"') || state=unknown
+            case "$state" in
+              success) exit 0 ;;
+              failure | error) echo "::error::the release stopped before its server was live: nothing is published"; exit 1 ;;
+            esac
+            sleep 20
+          done
+
   draft:
     name: Draft GitHub release
-    needs: build
-    # A push that changed the version publishes; by hand, only with dry-run off.
-    if: ${{ github.event_name == 'push' || !inputs.dry-run }}
+    needs: [build, go]
+    if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:

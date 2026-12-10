@@ -55,7 +55,7 @@ aws ssm send-command --instance-ids $INSTANCE --document-name AWS-RunShellScript
 
 Pause deploys until step 6 is done. A Terraform apply between steps 4 and 6 would point the database URL back at the old instance, and any release would restart Kolab on it.
 
-- `.github/workflows/deploy.yml` deploys production once a run is approved in the `production` environment (by Claude or Lee, D107), and only while the repository variable `DEPLOY_FROM_CI` is `true`. The pause is `DEPLOY_FROM_CI=false`, plus cancelling every run that is pending or waiting: the variable stops new runs from building a release, but a run already past that point would still apply once approved. Don't touch the `production` environment. GitHub has no way to disable one, and deleting it removes its required reviewers: the next run would recreate it without them.
+- `.github/workflows/deploy.yml` deploys production once a run is approved in the `production` environment (by Claude or Lee, D107), and only while the repository variable `DEPLOY_FROM_CI` is `true`. The pause is `DEPLOY_FROM_CI=false`, plus cancelling every run that is pending or waiting: the variable stops new runs from building a release, but a run already past that point would still apply once approved. Cancelling a deploy that is part of a release (`release.yml`) stops the rest of it too: nothing is published. Don't touch the `production` environment. GitHub has no way to disable one, and deleting it removes its required reviewers: the next run would recreate it without them.
 
   ```
   gh variable set DEPLOY_FROM_CI --body false

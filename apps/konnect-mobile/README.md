@@ -138,7 +138,8 @@ The EAS project is `@icedlee337/konnect` (`EAS_PROJECT_ID` and `EAS_OWNER` in `a
 
 `.github/workflows/mobile-release.yml` runs these targets:
 - On each merge: the fingerprint, then a local build and submit only for a new fingerprint, then `update-preview`.
-- By hand, behind `app-stores`: production builds and submit, or an update to production alone.
+
+Production is `.github/workflows/release.yml`'s, which ships the server, the packages and the app together (*Releasing* in the root README). It builds and checks a production binary when the native fingerprint has none, in `app-preview` and sent nowhere; once the server is live, behind `app-stores` (approved by Claude or Lee), it submits that binary and publishes `update-production` for the phones whose binary still fits.
 
 `.github/workflows/mobile-e2e.yml` runs the Maestro flows on a macOS runner when started by hand.
 
@@ -170,7 +171,7 @@ What Lee does, in order, before the release workflows can ship anything. Until t
 8. **GitHub environments:**
    - `app-preview`, limited to the `main` branch, holding `EXPO_TOKEN`.
    - `app-stores`, limited to the `main` branch, with Lee as its required reviewer, holding the same.
-   - Not on either environment, but on the repository (Settings, Secrets and variables, Actions, Variables): the variable `KONNECT_ANDROID`, set to `on` once Google Play's apps, the Android upload keystore and the FCM key exist (steps 4 and 5). The production matrix is decided before a job's environment is attached, so only a repository variable counts. Until then `mobile-release.yml` ships iOS alone (Lee, 2026-11-22).
+   - Not on either environment, but on the repository (Settings, Secrets and variables, Actions, Variables): the variable `KONNECT_ANDROID`, set to `on` once Google Play's apps, the Android upload keystore and the FCM key exist (steps 4 and 5). The production matrix is decided before a job's environment is attached, so only a repository variable counts. Until then `mobile-release.yml` and `release.yml` ship iOS alone (Lee, 2026-11-22).
 9. **No tag ruleset.** GitHub doesn't let a repository ruleset exempt GitHub Actions in this organization ("Actor GitHub Actions integration must be part of the ruleset source or owner organization"), and `native.mjs tag` must create and move `konnect-native/*` tags, so they aren't restricted beyond write access, which only Lee has. A forged tag can only make the release workflow skip a native build, which leaves an update for a runtime no binary has, reaching no one: it can't put anything on a phone.
 10. **The sign-in link.** Production signs in through `https://www.konjir.com/konnect/app/oauth` and preview through `https://www.konjir.com/konnect/app/preview/oauth`, each a Universal Link and an App Link for its own app alone (`src/auth/app-links.ts`), so both need iOS 17.4 or later: the app's deployment target is 17.4 (expo-build-properties). On iOS each declares the associated domains `applinks:www.konjir.com` and `webcredentials:www.konjir.com`, which an auth session's https callback needs. Only the development build uses its private scheme, which Kolab takes only with `KONJIR_APP_DEV_SCHEMES=on`, as local-kolab starts it. www.konjir.com must serve two files naming the app:
     - an `apple-app-site-association` with Lee's Apple Team ID, giving `com.konjir.konnect` and `com.konjir.konnect.preview` each its own path, and listing both under `webcredentials`

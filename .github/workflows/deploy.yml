@@ -1,8 +1,14 @@
 name: Deploy
+run-name: Deploy${{ inputs.release && format(' for release {0}', inputs.release) || '' }}
 
 # Deploys Kolab's production from CI (W2.23, P9, D73, D76, D83): each run is approved in the
 # production environment, by Claude after reading the plan, or Lee (D107); the laptop is out of the
 # deploy path. There is no staging for now (D83).
+#
+# release.yml starts it, as one part of a release of everything: a merge to main deploys nothing.
+# Started so, it goes on to apply only once every other part of that release is built and tested.
+# By hand (Actions › Deploy › Run workflow) it deploys main alone: for recovery, a replacement or
+# an OS refresh.
 #
 # 1. "Build release" packs the commit with deploy/release/pack.sh (git archive of the commit; its id
 #    is the commit's tree id without site/, apps/konnect-mobile and the app's workflows) and uploads
@@ -48,11 +54,16 @@ name: Deploy
 # No AWS key exists: the jobs get short-lived credentials through GitHub's OIDC token.
 
 on:
-  push:
-    branches: [main]
-  # Deploy main again by hand (Actions › Deploy › Run workflow), as after a failed run.
   workflow_dispatch:
     inputs:
+      release:
+        description: 'Set by release.yml: its run, which this deploy is a part of. Empty by hand'
+        type: string
+        default: ''
+      commit:
+        description: 'Set by release.yml: the commit it releases, which this run must be at'
+        type: string
+        default: ''
       allow_replacement:
         description: 'Allow the plan to delete or replace the instance, its data volume, the database, a bucket, the snapshot schedule or a role'
         type: boolean
@@ -85,6 +96,14 @@ jobs:
       zip: ${{ steps.pack.outputs.zip }}
 
     steps:
+      # main moved between the release's start and this run's: nothing of it ships.
+      - name: Check this is the commit being released
+        if: inputs.commit != ''
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [ "$COMMIT" = "$GITHUB_SHA" ] || { echo "::error::this run is at $GITHUB_SHA, not $COMMIT, the commit being released: main moved. Start the release again"; exit 1; }
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -271,6 +290,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      statuses: read # whether the release's other parts are ready
       id-token: write # the OIDC token konjir-deploy-production is assumed with
     env:
       TF_VAR_alarm_email: ${{ secrets.PRODUCTION_ALARM_EMAIL }}
@@ -282,6 +302,16 @@ jobs:
           GATE: ${{ vars.DEPLOY_FROM_CI }}
         run: |
           [ "$GATE" = true ] || { echo "::error::DEPLOY_FROM_CI isn't true: deploys are paused"; exit 1; }
+
+      # All of a release or none of it: an approval given early doesn't deploy the server without the rest.
+      - name: Check the release's other parts are ready
+        if: inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTEXT: "Release ${{ inputs.release }}: every part is ready"
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status?per_page=100" | jq -r --arg c "$CONTEXT" '[.statuses[] | select(.context == $c)][0].state // "pending"')
+          [ "$state" = success ] || { echo "::error::$CONTEXT: $state. Approve this once release.yml's job Ready has passed, then re-run this job"; exit 1; }
 
       # Approving an older run after a newer commit reached main would roll production back.
       - name: Refuse a commit main has moved past
