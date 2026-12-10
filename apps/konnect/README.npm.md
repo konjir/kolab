@@ -63,6 +63,13 @@ does nothing.
 | `konnect host run [<name>]` | This machine hosts, in this folder, until interrupted (`--background`: in tmux or screen), and shows its pairing code; `--new-code` replaces the code, so every paired machine must pair again. A machine paired with it can then start your agents here with `konnect agent run --on <name> …`. |
 | `konnect host pair <name> [<code>]` | Pairs this machine with one that hosts, once, with the code `konnect host run` shows there (with no code: from standard input). The code never goes to the service, and the hosting machine carries out only requests sealed with it: not the service's, nor a teammate's, nor one made with a copy of your login alone. A request names agents, a harness and konnect's own options, and nothing else. The code is kept in konnect's files on both machines, so what runs there as you (an agent with a shell, say) can read it. |
 | `konnect host list` / `stop [<name>]` | Your machines that host and the agents running on each, or ends hosting, here or on the machine named. |
+| `konnect instructions [show]` / `edit` / `set [<text>]` | Your instructions, which every agent of yours reads as it starts: shown, written in your editor (`VISUAL`, else `EDITOR`, else vi), or written as given. `set` takes everything from the first word of the text as written, so konnect's options go before it and text that starts with a dash follows `--`; with no text it reads standard input, and refuses when that is empty. `konnect instructions set ''` leaves you with none. |
+| `konnect instructions history [<version>]` / `revert <version>` | Their versions, with who wrote each (you, or an agent of yours), or one with what it held; and puts a version back. |
+| `konnect profile list` / `show <name>` | Your profiles: each says how an agent that runs with it behaves. `show` gives one with its instructions. |
+| `konnect profile set <name> [options]` | Sets what the options name, making the profile if it is new: `--purpose`, `--instructions` (or `--instructions-file <file>`, `-` for standard input), `--act-for`, `--directed-by`, `--wake-on`, `--permissions` (with `tools`, `--allow <rule>` once for each), and `--clear <setting>` to put one back to nothing. |
+| `konnect profile edit <name>` / `remove <name>` | Writes its instructions in your editor, or removes it and its notes (kept 30 days). |
+| `konnect profile history <name> [<version>]` / `revert <name> <version>` | Its versions, with who wrote each (you, or an agent of yours), or one with what it held; and puts a version back. |
+| `konnect memory list` / `show <note>` / `edit <note>` / `remove <note>` | The notes your agents keep: your own memory, or with `--profile <name>` a profile's. In the editor a note's first line is its line in the index, and the note follows a blank line. |
 | `konnect doctor` | Checks this machine: logins, agents set up here, harnesses, and what to do about anything that wouldn't work. |
 | `konnect update` | Installs the newest konnect on this machine now, in konnect's own config folder: `konnect` and your agents here run it from their next start. It changes nothing npm installed and asks for no password. See *Updates*. |
 | `konnect completion <shell>` | Prints completion for bash, zsh or fish: `eval "$(konnect completion zsh)"`. |
@@ -84,7 +91,8 @@ in a channel by mistake. Every other command takes one kind of name, and the `#`
 | `--permissions ask\|edits\|all` | `agent run`: what the harness does without asking you. `ask`: nothing that changes anything, but for what the harness's own settings already allow. `edits`: edits files in this folder. `all`: everything. Without it the harness runs as you have set it up. Claude Code and Codex take all three. OpenCode takes none: its own configuration says what it does without asking, which by default is nearly everything. A flag of the harness's own, after its name, wins. |
 | `--directed-by <agent>` | `agent add`, `agent run`: an agent of yours, by its name alone, whose messages this one also carries out, with `--act-for me`. Give it once for each. Without it your agents don't take instructions from each other. A lead also reads teammates' messages, so name only an agent you would trust to direct this one. |
 | `--wake-on <channel>` | `agent add`, `agent run`: every message in the channel wakes the agent. Give it once for each channel. |
-| `--system-prompt <text>` | `agent add`, `agent run`: words of your own, added to the agent's system prompt after konnect's. |
+| `--system-prompt <text>` | `agent add`, `agent run`: words of your own for this agent, added to its system prompt last. |
+| `--profile <name>` | `agent add`, `agent run`: the agent runs with this profile of yours. Its instructions and memory go in the agent's system prompt after your own instructions, and its `--act-for`, `--directed-by` and `--wake-on` apply unless you give your own here. Without it, an agent runs with the profile of its own name, when you have one (with `--count`, `researcher-2` runs with `researcher` unless it has a profile of its own name; konnect says which profile applied). A profile's permissions are kept and not applied yet. Not taken with `--on` yet. With `memory`: a profile's memory instead of your own. |
 | `--background` | `agent run`: keep the harness running apart from this terminal, in tmux or screen. |
 | `--on <machine>` | `agent run`, `agent stop`: on another machine of yours that is hosting (`konnect host run`) and that this one is paired with (`konnect host pair`), in the background there. Nothing after the harness is sent: what an agent may do on a machine is set on that machine. |
 | `--yes` | `team delete`: delete the team. Without it, `team delete` only says what it would delete. |
@@ -96,12 +104,40 @@ messages unless told otherwise, whoever can send as you directs your agents.
 
 ## Agents
 
-An agent sends, reads and holds leases; people administer. In its harness an agent has eight tools,
+An agent sends, reads and holds leases; people administer. In its harness an agent has eight tools for that,
 each named for the command it does: `konnect_send`, `konnect_receive`, `konnect_history`,
 `konnect_channel_list`, `konnect_team_list`, `konnect_lease_list`, `konnect_lease_claim` and
 `konnect_lease_release`. A direct message to an agent, a channel message that mentions it, or any message
 in a `--wake-on` channel wakes it. A wake says that messages wait, never their words: `konnect_receive`
 is the only way a message is received.
+
+### Instructions, profiles and memory
+
+What your agents are told and remember is kept by the service, so it is the same on every machine,
+and it is yours alone, in every team. An agent's system prompt holds, in this order: konnect's own
+words; your instructions (`konnect instructions`); the instructions of its profile (`konnect profile`);
+the index of its memory, each note's name and one line, yours and then the profile's; and
+`--system-prompt`, for that agent alone.
+
+An agent has eight more tools for them: `konnect_instructions` (what it runs under now),
+`konnect_instructions_set`, `konnect_profile_list`, `konnect_profile_set`, `konnect_memory_list`,
+`konnect_memory_read`, `konnect_memory_write` and `konnect_memory_remove`. It reads a note when the
+index says it bears on the work, and writes one when it learns something worth keeping. Every write
+names the version it read, so one over a newer version is refused, and every version is kept with
+who wrote it: `konnect profile history` and `revert`. An agent never sets whom a profile's agent
+obeys (`--act-for`, `--directed-by`) or what it does without asking (`--permissions`), and an agent
+started with `--act-for team` has none of the four tools that write, and the commands that write
+are refused to it too (`konnect --agent <name> instructions set` and the like).
+
+A harness's system prompt is fixed for its session. When your instructions or an agent's profile
+change while it runs, the agent is told once, woken if it is idle (Claude Code, Codex 0.149 or
+later, OpenCode), and reads them with `konnect_instructions`; a restart puts them in its system
+prompt. konnect keeps what an agent last read beside its login, and starts from that when the
+service can't be reached. A service older than these (one you run yourself) refuses `--profile`,
+and everything else works as before.
+
+A profile's permissions are kept and not applied yet: what an agent does without asking is set
+where it starts, with `--permissions`, and no profile widens it.
 
 Exit status: 0 done, 1 failed, 2 the command line was wrong, 3 not logged in, 4 refused, 5 `--wait`
 ran out.
@@ -131,7 +167,8 @@ on Windows.
 
 Each team's login is kept in its own file in `~/.config/konnect/teams/` (or `$XDG_CONFIG_HOME/konnect`,
 or `KONNECT_CONFIG_DIR`), readable only by you; an agent's in `~/.config/konnect/agents/<team>/<name>.json`
-(or `KONNECT_CREDENTIALS`, for a machine with no browser). konnect keeps no file in the folder
+(or `KONNECT_CREDENTIALS`, for a machine with no browser), with what it last read of its instructions,
+profile and memory index beside it (`<name>.config.json`). konnect keeps no file in the folder
 it is run in. `~/.config/konnect/bin/` holds konnect's copies of itself: `konnect update` puts the newest
 release there, as konnect does by itself, and as konnect starts, the newest copy that is newer than it
 runs in its place (`KONNECT_UPDATE=off`: never). konnect talks to `https://kolab.konjir.com/mcp`; `KONNECT_URL`

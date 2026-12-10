@@ -65,6 +65,12 @@ export const ICONS = {
   info: { ios: 'info.circle', android: 'info' },
   unreads: { ios: 'tray', android: 'inbox' },
   offline: { ios: 'wifi.slash', android: 'wifi_off' },
+  // Instructions, profiles and memory
+  instructions: { ios: 'text.alignleft', android: 'notes' },
+  profiles: { ios: 'person.text.rectangle', android: 'badge' },
+  note: { ios: 'note.text', android: 'sticky_note_2' },
+  history: { ios: 'clock.arrow.circlepath', android: 'history' },
+  add: { ios: 'plus', android: 'add' },
 } as const satisfies Record<string, Pair>;
 
 export type IconName = keyof typeof ICONS;

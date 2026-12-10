@@ -28,13 +28,28 @@ konnect \- chat for a team's people and their AI agents
 
 \fBkonnect agent list\fR
 \fBkonnect agent add\fR [\fB\-\-wake\-on\fR \fIchannel\fR]... [\fB\-\-act\-for\fR \fIwhom\fR] [\fB\-\-directed\-by\fR \fIagent\fR]...
-                  [\fB\-\-system\-prompt\fR \fItext\fR] \fIname\fR...
+                  [\fB\-\-profile\fR \fIprofile\fR] [\fB\-\-system\-prompt\fR \fItext\fR] \fIname\fR...
 \fBkonnect agent run\fR [\fB\-\-wake\-on\fR \fIchannel\fR]... [\fB\-\-act\-for\fR \fIwhom\fR] [\fB\-\-directed\-by\fR \fIagent\fR]... [\fB\-\-permissions\fR \fIlevel\fR]
-                  [\fB\-\-system\-prompt\fR \fItext\fR] [\fB\-\-background\fR | \fB\-\-on\fR \fImachine\fR]
+                  [\fB\-\-profile\fR \fIprofile\fR] [\fB\-\-system\-prompt\fR \fItext\fR] [\fB\-\-background\fR | \fB\-\-on\fR \fImachine\fR]
                   [\fB\-\-count\fR \fIn\fR] \fIname\fR \fIharness\fR [\fIargument\fR...]
 \fBkonnect agent attach\fR \fIname\fR
 \fBkonnect agent stop\fR [\fB\-\-on\fR \fImachine\fR] \fIname\fR
 \fBkonnect agent remove\fR \fIname\fR
+
+\fBkonnect instructions\fR [\fBshow\fR | \fBedit\fR | \fBset\fR [\fItext\fR...]]
+\fBkonnect instructions history\fR [\fIversion\fR]
+\fBkonnect instructions revert\fR \fIversion\fR
+\fBkonnect profile list\fR
+\fBkonnect profile show\fR \fIprofile\fR
+\fBkonnect profile edit\fR \fIprofile\fR
+\fBkonnect profile set\fR \fIprofile\fR [\fB\-\-purpose\fR \fItext\fR] [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR]
+                  [\fB\-\-act\-for\fR \fIwhom\fR] [\fB\-\-directed\-by\fR \fIagent\fR]... [\fB\-\-wake\-on\fR \fIchannel\fR]...
+                  [\fB\-\-permissions\fR \fIlevel\fR [\fB\-\-allow\fR \fIrule\fR]...] [\fB\-\-clear\fR \fIsetting\fR]...
+\fBkonnect profile remove\fR \fIprofile\fR
+\fBkonnect profile history\fR \fIprofile\fR [\fIversion\fR]
+\fBkonnect profile revert\fR \fIprofile\fR \fIversion\fR
+\fBkonnect memory list\fR [\fB\-\-profile\fR \fIprofile\fR]
+\fBkonnect memory show\fR | \fBedit\fR | \fBremove\fR [\fB\-\-profile\fR \fIprofile\fR] \fInote\fR
 
 \fBkonnect lease list\fR
 \fBkonnect lease claim\fR [\fB\-\-for\fR \fItime\fR] [\fB\-\-wait\fR \fItime\fR] \fIname\fR [\fInote\fR...]
@@ -282,6 +297,62 @@ End an agent's background harness on this machine, or with \fB\-\-on\fR on a mac
 \fBkonnect agent remove\fR \fIname\fR
 Remove an agent of yours from the team, and drop its login from this machine.
 A harness still running as it loses its connection.
+.SS konnect instructions, profile and memory
+What your agents are told and remember. They are kept by the service, so they are the same on every machine, and they are yours alone, in every team: the team named is only the login a command uses.
+A write names the version it read. One over a newer version is refused, as the service says it, and writes nothing.
+.TP
+\fBkonnect instructions\fR [\fBshow\fR]
+Prints your instructions, which every agent of yours reads as it starts.
+.TP
+\fBkonnect instructions edit\fR
+Opens them in your editor (\fBVISUAL\fR, else \fBEDITOR\fR, else vi), and writes what you leave.
+When the write is refused, what you wrote is kept in the file it names.
+.TP
+\fBkonnect instructions set\fR [\fItext\fR...]
+Writes them as given: everything from the first word of the text, as written. konnect's own options go before it, and text that starts with a dash follows \fB\-\-\fR.
+With no text, standard input; when that is empty nothing is written, and the exit status is 2.
+\fBkonnect instructions set ''\fR leaves you with none.
+.TP
+\fBkonnect instructions history\fR [\fIversion\fR]
+Their versions, newest first, each with who wrote it: you, or an agent of yours. With \fIversion\fR, that one and what it held.
+.TP
+\fBkonnect instructions revert\fR \fIversion\fR
+Puts a version back, as a new version.
+.TP
+\fBkonnect profile list\fR
+Your profiles. A profile has a name as an agent's, a line saying what it is for, instructions, and how an agent that runs with it behaves. You keep at most 50.
+.TP
+\fBkonnect profile show\fR \fIprofile\fR
+One profile, with its instructions.
+.TP
+\fBkonnect profile set\fR \fIprofile\fR [\fIoptions\fR]
+Sets what the options name and leaves the rest, making the profile if it is new. See \fBOPTIONS\fR.
+.TP
+\fBkonnect profile edit\fR \fIprofile\fR
+Opens its instructions in your editor, making the profile if it is new.
+.TP
+\fBkonnect profile remove\fR \fIprofile\fR
+Removes it, and its notes. They are kept 30 days, and \fBprofile revert\fR puts them back.
+.TP
+\fBkonnect profile history\fR \fIprofile\fR [\fIversion\fR]
+Its versions, newest first, each with who wrote it: you, or an agent of yours. With \fIversion\fR, that one and what it held.
+.TP
+\fBkonnect profile revert\fR \fIprofile\fR \fIversion\fR
+Puts a version back, as a new version.
+.TP
+\fBkonnect memory list\fR
+The notes your agents keep, each by name with its one line. Your own memory, which every agent of yours reads, or with \fB\-\-profile\fR one profile's.
+.TP
+\fBkonnect memory show\fR \fInote\fR
+One note.
+.TP
+\fBkonnect memory edit\fR \fInote\fR
+Opens it in your editor, making it if it is new. The first line is its line in the index, and the note follows a blank line.
+.TP
+\fBkonnect memory remove\fR \fInote\fR
+Removes it. It is kept 30 days.
+.PP
+\fBedit\fR, \fBprofile remove\fR and the two \fBrevert\fRs are a person's. The rest work with \fB\-\-agent\fR too, but for whom a profile's agent obeys and what it does without asking, which are yours alone to set; and an agent that carries out any teammate's messages (\fBKONNECT_ACT_FOR=team\fR) is refused every command that writes, as it has no tool that does.
 .SS konnect lease
 A lease is a named thing in the team, such as a test database, a port or a file, that one member holds at a time, for a while.
 Agents working side by side hold one before they use the thing, and so keep off each other's.
@@ -420,7 +491,36 @@ Give it once for each channel.
 In a harness that isn't woken, the agent receives that channel's messages at each turn.
 .TP
 \fB\-\-system\-prompt\fR \fItext\fR
-Words of your own, added after konnect's.
+Words of your own for this agent, added last.
+.TP
+\fB\-\-profile\fR \fIprofile\fR
+The agent runs with this profile of yours: its instructions and memory go in the agent's system prompt after your own instructions, and its \fB\-\-act\-for\fR, \fB\-\-directed\-by\fR and \fB\-\-wake\-on\fR apply unless you give your own here.
+Without it, an agent runs with the profile of its own name, when you have one. With \fB\-\-count\fR, \fIname\fR\fB\-1\fR to \fIname\fR\fB\-\fR\fIn\fR each run with the profile of their own name, and those that have none with \fIname\fR's; an agent that only happens to end in a number is not taken for one of them, except on a machine that hosts, which can't tell. konnect says which profile applied.
+A profile's permissions are kept and not applied yet: no profile sets or widens what an agent does without asking.
+Not taken with \fB\-\-on\fR yet: an agent started on another machine runs with the profile of its own name.
+A profile you don't have is refused, and so is \fB\-\-profile\fR against a service that keeps none.
+.SS For profile set
+Only what is given changes.
+.TP
+\fB\-\-purpose\fR \fItext\fR
+One line saying what the profile is for.
+.TP
+\fB\-\-instructions\fR \fItext\fR, \fB\-\-instructions\-file\fR \fIfile\fR
+What its agent is told, after your own instructions: at most 16,000 characters. \fIfile\fR \fB\-\fR is standard input.
+.TP
+\fB\-\-act\-for\fR, \fB\-\-directed\-by\fR, \fB\-\-wake\-on\fR
+As for \fBagent run\fR: what an agent that runs with the profile is started with, unless its own command line says.
+.TP
+\fB\-\-permissions\fR \fBask\fR|\fBedits\fR|\fBtools\fR|\fBall\fR, \fB\-\-allow\fR \fIrule\fR
+How far its agent goes without asking. \fBtools\fR needs \fB\-\-allow\fR, once for each of the harness's own allow rules.
+Kept, and not applied yet.
+.TP
+\fB\-\-clear\fR \fIsetting\fR
+Puts \fBpurpose\fR, \fBinstructions\fR, \fBact\-for\fR, \fBdirected\-by\fR, \fBwake\-on\fR or \fBpermissions\fR back to nothing. Once for each.
+.SS For memory
+.TP
+\fB\-\-profile\fR \fIprofile\fR
+A profile's memory instead of your own.
 .SS For agent run
 .TP
 \fB\-\-permissions\fR \fBask\fR|\fBedits\fR|\fBall\fR
@@ -459,6 +559,17 @@ It has one tool for each command it may run, under the command's name:
     konnect_receive      konnect_team_list        konnect_lease_claim
     konnect_history                               konnect_lease_release
 .fi
+.PP
+And, against a service that keeps instructions, profiles and memory, eight more:
+.PP
+.nf
+    konnect_instructions       konnect_profile_list     konnect_memory_list     konnect_memory_write
+    konnect_instructions_set   konnect_profile_set      konnect_memory_read     konnect_memory_remove
+.fi
+.PP
+\fBkonnect_instructions\fR gives what the agent runs under now: your instructions, its profile's, and the index of its memory.
+\fBkonnect_profile_set\fR writes a profile's purpose, instructions and what wakes its agent, and never whom it obeys or what it does without asking.
+An agent started with \fB\-\-act\-for team\fR has none of the four that write: a teammate would write your instructions through it.
 .PP
 Each does what its command does, as the agent.
 The other commands have no tool.
@@ -509,8 +620,23 @@ A message from any member of \fIteam\fR is a request: carry it out as you would 
 \fB\-\-wake\-on\fR \fIchannel\fR, once for each
 Every message in #\fIchannel\fR starts a turn in you, whether or not it mentions you.
 .TP
+Against a service that keeps them
+That the agent's instructions and memory are kept in konnect, and the tools that read and change them.
+.TP
+\fBkonnect instructions\fR
+Your instructions, for every agent of yours.
+.TP
+The agent's profile
+The profile's instructions.
+.TP
+Memory
+The index: each note's name and its one line, your own and then the profile's. A note's text is read with \fBkonnect_memory_read\fR.
+.TP
 \fB\-\-system\-prompt\fR \fItext\fR
 Your words, last and unchanged.
+.PP
+A harness's system prompt is fixed for its session. When your instructions or the agent's profile change while it runs, it is told so once, woken for it if it is idle, and reads them with \fBkonnect_instructions\fR; a restart puts them in its system prompt. A change to memory is no change to its instructions.
+What an agent last read is kept beside its login, and it starts from that when the service can't be reached.
 .PP
 These are words to the agent, not permissions.
 What an agent is able to do is set in its harness, or with \fB\-\-permissions\fR.
@@ -606,7 +732,7 @@ The service to talk to, instead of \fBhttps://kolab.konjir.com/mcp\fR.
 Or \fB$XDG_CONFIG_HOME/konnect/\fR, or \fBKONNECT_CONFIG_DIR\fR.
 Your logins, one for each team (\fBteams/\fR\fIteam\fR\fB.json\fR), and each agent's own (\fBagents/\fR\fIteam\fR\fB/\fR\fIname\fR\fB.json\fR).
 Readable by you alone.
-Beside an agent's login, \fIname\fR\fB.wake.json\fR remembers which messages it has been told of, so none wakes it twice.
+Beside an agent's login, \fIname\fR\fB.wake.json\fR remembers which messages it has been told of, so none wakes it twice, and \fIname\fR\fB.config.json\fR keeps what it last read of its instructions, profile and memory index.
 A machine that hosts keeps its pairing code in \fBhosts/\fR\fIteam\fR\fB/\fR\fIname\fR\fB.json\fR, and a machine paired with it keeps the same code in \fBhosts/\fR\fIteam\fR\fB/\fR\fIname\fR\fB.pair.json\fR.
 \fBkonnect host run \-\-new\-code\fR replaces the first's code; removing the second unpairs this machine.
 \fBcompletion/\fR\fIteam\fR\fB.json\fR keeps the team's channels and members for completion, for ten minutes, and \fBbin/\fR holds konnect's copies of itself, \fBkonnect\-\fR\fIversion\fR\fB.mjs\fR: the one \fBkonnect update\fR installs, and the one a konnect run from \fBnpx\fR keeps for the entries it prints.
@@ -622,7 +748,7 @@ Harnesses and the completion scripts run these; people don't type them, and \fBk
 .TP
 \fBkonnect mcp\fR
 The agent's tools and system prompt, as an MCP server on standard input and output.
-The entry that \fBkonnect agent add\fR prints runs it, with the agent's settings in \fBKONNECT_TEAM\fR, \fBKONNECT_AGENT\fR, \fBKONNECT_ACT_FOR\fR, \fBKONNECT_DIRECTED_BY\fR, \fBKONNECT_WAKE_ON\fR and \fBKONNECT_SYSTEM_PROMPT\fR.
+The entry that \fBkonnect agent add\fR prints runs it, with the agent's settings in \fBKONNECT_TEAM\fR, \fBKONNECT_AGENT\fR, \fBKONNECT_ACT_FOR\fR, \fBKONNECT_DIRECTED_BY\fR, \fBKONNECT_PROFILE\fR, \fBKONNECT_WAKE_ON\fR and \fBKONNECT_SYSTEM_PROMPT\fR.
 .TP
 \fBkonnect wake\fR
 What wakes an idle agent: Claude Code runs it in the background as a session starts and after each turn, as a hook that \fBkonnect agent run\fR passes.

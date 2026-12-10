@@ -282,6 +282,20 @@ Security-sensitive, so it gets an independent review. Migration 0062, with a sna
 
 Instructions, Profiles, a profile's notes and history, Revert, and agents' changes in Activity. The tools are added to `src/kolab/api.ts` with `callNew`, so the screens hide against an older Kolab.
 
+**Phases 3, 4 and 5, built together (2026-12-09, Lee: "in one PR").** What was decided on the way, and what is left:
+
+- **The store.** Migration 0062 (`agent_profile`, `agent_note`, a version table for each), the engine's verbs, and the ten tools in `apps/server/src/agent-config.ts`. No verb names an owner: a session reaches its own person's, and an agent its owner's. A trigger holds the same line in the database.
+- **A removal is a version too.** A removed profile or note is kept 30 days, so the person puts it back, and then cleared away at their next write; a profile's notes go and come back with it. Only the person removes a profile or puts a version back.
+- **History is bounded.** The newest 50 versions of each profile or note are kept, any under an hour old, and the person's own newest 10 whatever their agents write after. The budget is 120 writes an hour, a person and their agents together, of which agents write at most 90: the rest are the person's, so no agent keeps them from changing, removing or putting back what is theirs.
+- **A removed profile is the person's to put back.** An agent's write to one is refused. Past 30 days nothing reads what was removed, and it is deleted at the person's next write.
+- **What an agent may not write** (`act_for`, `directed_by`, `permissions`) is refused by the server whenever it is named, even as it already is. That an agent acting for the team writes nothing is konnect's own rule: it offers such an agent only the tools that read, and the server doesn't know whom an agent acts for.
+- **A profile's `permissions` are stored and not applied.** konnect says so, and never raises a level from a profile: that is phase 6, with the machine's allowance. `schedules` has its column and no tool yet (phase 8).
+- **A write is signalled in the session's team alone,** to the person and each of their agents. An agent running in another team reads the change as it next starts.
+- **The command line:** `konnect instructions`, `profile` and `memory`, `--profile` on `agent run` and `agent add` (the profile of the agent's own name without it), the eight tools, the kept copy, and the change notice. `--profile` with `--on` is refused until a host's request carries one (phase 6); an agent on a host runs with the profile of its own name. Codex's and OpenCode's change notice is wired and not run.
+- **The app:** You gains Instructions (with your own memory) and Profiles (fields, notes, history, Revert, Remove), and Activity shows what your agents changed. All of it hides against a server without the tools. Not run on a phone, only in a browser and in tests.
+- **Left out:** an agent's screen naming its profile, which the server doesn't know; and a way back to a profile removed long before, past the newest changes the app lists.
+- **Not released:** konnect's version stays 0.10.0, since changing it on main publishes. The server's deploy carries 0062; the app's build and konnect's release follow it.
+
 ### 6. The machine's allowance, and levels from a profile
 
 `konnect host allow`, the cap in `agent run`, request `v: 2` with `profile` and `permissions`, the host reading the profile itself, and the push for a stuck agent. Security-sensitive: independent review. Tests in `hosts.test.ts`: a request above the allowance, a profile changed after the request was sealed, an older host.
@@ -313,7 +327,7 @@ Phases 2, 3 and 6 change the most for the least work, so they come first: after 
 **The order of work** (Lee, 2026-12-07) groups the phases by what each costs: a deploy restarts the server, an app build goes through the stores, and a security-sensitive piece waits for its review. Two deploys and one app build cover everything.
 
 1. **The rest of phase 2, with no deploy:** a run in a real harness, the version, and the release's notes (done, 2026-12-07; releasing 0.10.0 is Lee's, by hand). The deploy run its merge starts stays unapproved.
-2. **The first deploy, built on one branch:** the store (phase 3, migration 0062) and the push for a stuck agent (from phase 6). Trust no longer needs `konjir_say_state` to carry `act_for`. The profile's tables hold schedules and the permission level from the start, so phase 8 needs no migration. One independent review, one snapshot, one restart, and the privacy policy's words with it.
+2. **The first deploy, built on one branch:** the store (phase 3, migration 0062) and the push for a stuck agent (from phase 6). (The store went first, with phases 4 and 5, 2026-12-09; the push for a stuck agent is still to build.) Trust no longer needs `konjir_say_state` to carry `act_for`. The profile's tables hold schedules and the permission level from the start, so phase 8 needs no migration. One independent review, one snapshot, one restart, and the privacy policy's words with it.
 3. **The command line, as konnect releases:** phase 4, then phase 6 (the machine's allowance, `--permissions` with `--on`, the `tools` level), which gets its own review. `konnect host install` from phase 7 can go here too.
 4. **One app build:** phases 5 and 7 together, with the strings that wait in [`konnect-kolab-separation.md`](konnect-kolab-separation.md).
 5. **Phase 8**, once profiles and the host's work exist. To confirm as the store is designed: that it needs nothing more of the server.

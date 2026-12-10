@@ -121,9 +121,9 @@ test('an unknown command, verb or option, or one an option doesn\'t belong to, i
   expect(await usage(['mcp', 'serve'])).toBe('konnect mcp: unknown serve');
   expect(await usage(['status', '-n', '5'])).toBe('konnect status takes no -n: konnect receive and konnect history do');
   expect(await usage(['--wait', '5s', 'history', '#general'])).toBe('konnect history takes no --wait: konnect receive, konnect lease claim and konnect lease run do');
-  expect(await usage(['agent', 'add', 'helper', '--permissions', 'all'])).toBe('konnect agent add takes no --permissions: only konnect agent run does');
-  expect(await usage(['team', 'list', '--act-for', 'me'])).toBe('konnect team list takes no --act-for: konnect agent add and konnect agent run do');
-  expect(await usage(['channel', 'list', '--wake-on', '#general'])).toBe('konnect channel list takes no --wake-on: konnect agent add and konnect agent run do');
+  expect(await usage(['agent', 'add', 'helper', '--permissions', 'all'])).toBe('konnect agent add takes no --permissions: konnect agent run and konnect profile set do');
+  expect(await usage(['team', 'list', '--act-for', 'me'])).toBe('konnect team list takes no --act-for: konnect agent add, konnect agent run and konnect profile set do');
+  expect(await usage(['channel', 'list', '--wake-on', '#general'])).toBe('konnect channel list takes no --wake-on: konnect agent add, konnect agent run and konnect profile set do');
   expect(await usage(['agent', 'list', '--system-prompt', 'x'])).toBe('konnect agent list takes no --system-prompt: konnect agent add and konnect agent run do');
   expect(await usage(['status', '--forget'])).toBe('konnect status takes no --forget: only konnect logout does');
   expect(await usage(['receive', '--reply', 'm1'])).toBe('konnect receive takes no --reply: only konnect send does');
@@ -304,7 +304,7 @@ test('--permissions: a level as each harness\'s own flags, before the person\'s;
   expect(levelArgs('codex', 'all', [])).toStrictEqual(['--dangerously-bypass-approvals-and-sandbox']);
   // OpenCode's own default allows nearly everything, so no level is true of it until konnect writes its rules: each is refused.
   for (const level of ['ask', 'edits', 'all'] as const) expect(() => levelArgs('opencode', level, ['--auto'])).toThrow('konnect can\'t set --permissions for OpenCode yet');
-  for (const tool of ['claude', 'codex', 'opencode'] as const) expect(() => levelArgs(tool, 'tools', [])).toThrow('konnect has no profiles yet');
+  for (const tool of ['claude', 'codex', 'opencode'] as const) expect(() => levelArgs(tool, 'tools', [])).toThrow('which konnect doesn\'t apply yet');
   // What the person passes the harness themselves stands, and konnect adds nothing beside it.
   expect(levelArgs('claude', 'ask', ['--permission-mode', 'plan'])).toStrictEqual([]);
   expect(levelArgs('claude', 'ask', ['--permission-mode=plan'])).toStrictEqual([]);

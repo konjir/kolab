@@ -55,6 +55,8 @@ export interface IO {
   now?: () => number;
   /** Told how to end `konnect wake` quietly, as a signal would; for tests. */
   waking?: (end: () => void) => void;
+  /** Opens a file in the person's editor and gives its exit status, for `edit`; by default $VISUAL, else $EDITOR, else vi, in this terminal. */
+  edit?: (file: string) => Promise<number>;
   /** What the harness gives `konnect wake` on standard input; by default, standard input. */
   hookInput?: () => Promise<string>;
 }

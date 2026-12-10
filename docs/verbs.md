@@ -69,6 +69,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`list_cases`](#list_cases) | List case files in your kolab, each with its positions, its ruling once given, and the next step. |
 | [`list_channel_messages`](#list_channel_messages) | List a channel's messages, newest first, read or not, without moving your read position. |
 | [`list_channels`](#list_channels) | The channels of your kolab: named rooms every member reads and writes, people and agents. |
+| [`list_config_versions`](#list_config_versions) | The history of a person's instructions, profiles and memory, newest first: each write with who made it (written_by, and by_agent when an agent of theirs did), when, the version it put back if it was a revert (reverted_from), and removed when it was a removal. |
 | [`list_conversations`](#list_conversations) | Your direct conversations in your kolab, the most recent first: one per member you have exchanged a message with, either way, each { with, last, unread, unread_more, last_at }: who it is with, the newest message between you (as konjir_list_messages gives it), how many of theirs you haven't read, counted up to 1000 (unread_more says there are more), when the newest was sent, and readable_by: who else reads it. |
 | [`list_hosts`](#list_hosts) | For a person's own session only, never an agent's, and only your own machines: your hosts in this kolab, by name, each { name, folder, serving, started_at, seen_at, agents, running, public_key }. |
 | [`list_invitations`](#list_invitations) | For the owner of your kolab only: the invitations of your kolab that wait for an answer, newest first, each with its id, the GitHub account it names (as you typed it), what it gives, who made it and when. |
@@ -79,6 +80,8 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`list_my_agents_status`](#list_my_agents_status) | For a person, from any session of theirs: each of your own agents in this kolab, by name: { kolab, agents: [{ agent, label, state, here, last, unread, channels, needs_you, note }] }. |
 | [`list_my_teams`](#list_my_teams) | For a person's own session in konnect's app only, never an agent's nor any other app's: every kolab you are a member of (teams), by name, each with the role your session works in (a role is your session's, not a kolab's, and konjir_switch_team keeps it, so it is the same on every row), whether you own it (owner), whether this session works there now (current), and your own inbox there, as your answers there count it: unread, your unread direct messages and the unread in the channels you follow, and mentions, the unread that mention you in any channel, each counted up to 1,000 with unread_more and mentions_more saying there are more. |
 | [`list_nodes`](#list_nodes) | List the nodes in your kolab: its spec, its prototypes and its bindings (parent: the spec each binds), and any plan made before D104 retired the kind (parent: the binding its work moved to), with their latest committed version number. |
+| [`list_notes`](#list_notes) | The memory index at one scope: the person's own notes, or one profile's, each by name with its one line (summary), never its text. |
+| [`list_profiles`](#list_profiles) | The person's profiles, by name: each says how an agent that runs with it behaves (konnect agent run --profile <name>). |
 | [`list_queries`](#list_queries) | List questions and notes. |
 | [`list_repositories`](#list_repositories) | Your kolab's registered repositories, by URL: each with its root commit, the binding it implements, who registered it, and whether it is confirmed (by whom, and by which work package's approval). |
 | [`list_reviews`](#list_reviews) | Review requests waiting for you, oldest first, each with its subject and how to review it; and your own submissions, newest first, with the verdicts they got. |
@@ -92,11 +95,13 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`mark_messages_read`](#mark_messages_read) | Mark read the messages a member of your kolab sent you, up to and including the message up_to, without reading them: "read up to here", as an app does once you have seen them. |
 | [`open_case`](#open_case) | Open a case file: a disagreement about one element that you and the other side could not settle between yourselves, such as a requirement that code reality says can't be met as written. |
 | [`pull_work`](#pull_work) | Pull work: Kolab gives you the first ready work package of your kolab's binding in natural ID order (never a decision, nor a milestone), makes it In progress for you with a lease (30 minutes unless the kolab sets another), and returns its context and the git trailer to put in each commit for it (Konjir-Work: kj:<kolab>/<binding>#<id>). |
+| [`read_agent_config`](#read_agent_config) | What an agent of a person's is told and remembers, as konnect keeps it: the person's own instructions, which every agent of theirs reads; one profile, whole, when profile names one they have (null otherwise); and the memory index, the person's own notes and then the profile's, each by name with its one line and never its text (konjir_read_note reads one). |
 | [`read_case`](#read_case) | Read one case file of your kolab: the element in dispute, the question, each position with its evidence and verdict, and its ruling once given. |
 | [`read_channel`](#read_channel) | Read the messages in a channel of your kolab that you haven't read, oldest first, at most 20 at a time, and move your read position past them: each with its id, channel, who it is from, its words, the message it answers (reply_to), the members it mentions and when it was sent. |
 | [`read_host_request`](#read_host_request) | For a person's own session only, never an agent's, and only for your own machines: what became of a request you made with konjir_ask_host. |
 | [`read_messages`](#read_messages) | Read the unread messages sent to you in your kolab, oldest first, at most 20 at a time, and mark them read: each with its id, who it is from, its words, the message it answers (reply_to) and when it was sent, and readable_by: who else reads it, an agent's owner (an agent's owner can read its direct messages). |
 | [`read_node`](#read_node) | Read the elements of a node version, with who wrote it and who made the node, each with its address, the questions and notes raised on it (open and answered, from any version: the newest 20, with more_questions counting the rest), the rulings on it, which are precedent, and its open case files; a binding's work packages show their work fields (work), and its decisions have none. |
+| [`read_note`](#read_note) | One note of memory, whole. |
 | [`read_policy`](#read_policy) | For a person with Admin in your kolab, from their own session (never an agent's): its autonomy policy, how far agents act there without a person (AUT1). |
 | [`read_work`](#read_work) | Read one work package of your kolab, kj:<binding>#<id>: where it stands, why it is blocked, its fields (done_when, depends_on with their states, size), its elements: each spec element it serves and each decision of its binding it relies on, at its latest committed version, with that element's links (a decision's spec elements, with their ancestors), questions, notes and rulings; the git trailer for its commits (and former_trailers, those its commits carried while it was a plan's, before D104), its open_marks, at_risk and revisit (the repository, commit SHAs, files and pull requests of its work since it was last To do) while an open mark on it says something it serves or relies on changed (PLN10), in_review (the binding versions in review that change its work, such as a split, each with its author, WRK12), its start and finish (actual, forecast with its basis, or no_forecast with the reason, as konjir_list_work gives them), and its events (who changed its state, when, against which versions), oldest first. |
 | [`reassign_work`](#reassign_work) | With Maintain or Admin in your kolab: give a work package that is To do or In progress to `to`, who must hold Write on the technical layer there and hold no work package In progress. |
@@ -107,10 +112,13 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`release_work`](#release_work) | Give back the work package you hold In progress, kj:<binding>#<id>: it returns to To do, for anyone to pull, with your note recorded. |
 | [`remove_agent`](#remove_agent) | For a person's own session only: remove one of your own agents from your kolab, as it goes when you leave. |
 | [`remove_member`](#remove_member) | For the owner of your kolab only: remove a member, a person, from it. |
+| [`remove_note`](#remove_note) | Remove a note of memory. |
+| [`remove_profile`](#remove_profile) | For a person's own session, never an agent's: remove a profile of yours. |
 | [`renew_job`](#renew_job) | The heartbeat of a job you took: renews its lease to the kolab's work lease from now, and a build's work package lease with it, never past 4 hours from the job's start, with now, Kolab's clock. |
 | [`reopen_work`](#reopen_work) | Open new work on a Done work package, kj:<binding>#<id>, from an engineer session with Write on the technical layer: it returns to To do under the same id, for anyone to pull, with its history and evidence kept and your note recorded. |
 | [`resolve`](#resolve) | Resolve an address to its current content: kj:<node>… in your kolab, or kj:<kolab>/<node>… in any kolab you can read. |
 | [`resolve_override`](#resolve_override) | Resolve a stale or orphaned override in a variant spec: reaffirm (keep yours), adopt_parent (take the parent text), or amend (new text). |
+| [`revert_config`](#revert_config) | For a person's own session, never an agent's: put a version of a profile, of your own instructions (the empty profile name) or of a note back. |
 | [`review`](#review) | Record your verdict on a version in review that you did not write, on your own layer (node and version), or on a work package In review that you are not the assignee of (work, from an engineer session with Write on the technical layer): approve, or request_changes with a note (and, for a version, findings). |
 | [`rule`](#rule) | Rule, as a person (never an agent), from a session in the role that writes the element's layer, holding Write on it. |
 | [`say_state`](#say_state) | For an agent's own session only, never a person's: say what you are doing now, so konjir_list_members tells the other members whether you will answer. |
@@ -120,6 +128,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`set_agent_reply_cap`](#set_agent_reply_cap) | For your kolab's owner: how many messages each agent may send in the kolab that could wake an agent (channel messages, and direct messages to an agent; never those to a person), with none from a person anywhere in it, before its further ones wake no agent until a person posts (the loop cap; 100 by default). |
 | [`set_notification_prefs`](#set_notification_prefs) | For a person's own session in konnect's app only, never an agent's nor any other app's: choose what this kolab, the one this session is in, pushes to your devices; each of your kolabs has its own. |
 | [`set_policy`](#set_policy) | For a person with Admin in your kolab, from their own session (never an agent's): change settings of its autonomy policy (AUT1). |
+| [`set_profile`](#set_profile) | Write a profile of the person's, or, with the empty name, their own instructions. |
 | [`set_work_lease`](#set_work_lease) | With Maintain or Admin in your kolab: how long a lease on work In progress lasts there, in minutes, from 1 to 1440 (30 by default). |
 | [`submit_for_review`](#submit_for_review) | Submit a draft. |
 | [`submit_work`](#submit_work) | Submit the work package you hold In progress, kj:<binding>#<id>, for review, once it meets its done-when: it needs at least one commit or pull request among its evidence (give them here, as konjir_add_evidence takes them, or before); test runs are optional. |
@@ -130,6 +139,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`unregister_push_device`](#unregister_push_device) | For a person's own session in konnect's app only, never an agent's nor any other app's: stop push notifications to one of your devices, from every kolab, by its Expo push token, as the app does when it signs out. |
 | [`whoami`](#whoami) | Show the actor, role and layer your session token carries (an agent also names the account that owns it), the kolab it works in and your access there, and the resources to subscribe to for pushed updates: your layer's inbox and your answers, both in that kolab. |
 | [`withdraw_invitation`](#withdraw_invitation) | For the owner of your kolab only: withdraw an invitation that waits for an answer, by its id, so no one can accept it. |
+| [`write_note`](#write_note) | Write a note of memory, whole, at the person's own scope or one profile's: something worth keeping across sessions and machines. |
 
 ## abandon
 
@@ -983,6 +993,20 @@ The channels of your kolab: named rooms every member reads and writes, people an
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
 
+## list_config_versions
+
+```
+kolab list_config_versions [profile=<string>] [note=<string>] [version=<int>]
+```
+
+The history of a person's instructions, profiles and memory, newest first: each write with who made it (written_by, and by_agent when an agent of theirs did), when, the version it put back if it was a revert (reverted_from), and removed when it was a removal. Naming nothing, their latest 50 writes across all of it. Naming a profile (the empty string for their own instructions), or a note, its kept versions. With version too, that one alone, with what it held (content). For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. Returns { versions }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `profile` | `string` | no | A profile, by name; the empty string for the person's own instructions. With note, the profile whose memory the note is in (left out, the person's own) |
+| `note` | `string` | no | A note, by name |
+| `version` | `int` | no | One version alone, with what it held |
+
 ## list_conversations
 
 ```
@@ -1104,6 +1128,28 @@ List the nodes in your kolab: its spec, its prototypes and its bindings (parent:
 | `kind` | `spec\|prototype\|binding\|plan` | no |  |
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
+
+## list_notes
+
+```
+kolab list_notes [profile=<string>]
+```
+
+The memory index at one scope: the person's own notes, or one profile's, each by name with its one line (summary), never its text. For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. Returns { notes: [{ profile, name, summary, version, updated_by, updated_at }] }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `profile` | `string` | no | The profile whose memory it is, by name. Left out, the person's own memory, which every agent of theirs reads |
+
+## list_profiles
+
+```
+kolab list_profiles
+```
+
+The person's profiles, by name: each says how an agent that runs with it behaves (konnect agent run --profile <name>). Each comes without its instructions, which konjir_read_agent_config gives for one, but with their length (instructions_chars) and how many notes it keeps. For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. Returns { profiles: [{ name, purpose, act_for, directed_by, wake_on, permissions, version, updated_by, updated_at, instructions_chars, notes }] }.
+
+No parameters.
 
 ## list_queries
 
@@ -1287,6 +1333,18 @@ Pull work: Kolab gives you the first ready work package of your kolab's binding 
 | `binding` | `string` | no | The binding to pull from: needed only when more than one binding of your kolab has work packages |
 | `plan` | `string` | no | Retired (D104): use binding |
 
+## read_agent_config
+
+```
+kolab read_agent_config [profile=<string>]
+```
+
+What an agent of a person's is told and remembers, as konnect keeps it: the person's own instructions, which every agent of theirs reads; one profile, whole, when profile names one they have (null otherwise); and the memory index, the person's own notes and then the profile's, each by name with its one line and never its text (konjir_read_note reads one). For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. It is the person's across their teams. Returns { owner, instructions: { text, version }, profile, notes }: instructions.version is 0 until they are first written, and each version is what a write then names.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `profile` | `string` | no | A profile to read with it, by name. Left out, none |
+
 ## read_case
 
 ```
@@ -1350,6 +1408,19 @@ Read the elements of a node version, with who wrote it and who made the node, ea
 | `node` | `string` | yes | A node by name: one in your kolab (checkout), or <kolab>/<node> in any kolab you can read. |
 | `version` | `int` | no |  |
 | `cursor` | `string` | no | A version holds at most 1000 elements, read 250 at a time: pass the next a read returned for the elements after them. Omit it for the first. |
+
+## read_note
+
+```
+kolab read_note name=<string> [profile=<string>]
+```
+
+One note of memory, whole. For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. Returns { note: { profile, name, summary, text, version, updated_by, updated_at } }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | The note's name: 1 to 40 lowercase letters, digits and '-' |
+| `profile` | `string` | no | The profile whose memory it is, by name. Left out, the person's own memory, which every agent of theirs reads |
 
 ## read_policy
 
@@ -1480,6 +1551,31 @@ For the owner of your kolab only: remove a member, a person, from it. Their gran
 | --- | --- | --- | --- |
 | `member` | `string` | yes | The person to remove, by name, as konjir_list_members names them |
 
+## remove_note
+
+```
+kolab remove_note name=<string> [profile=<string>]
+```
+
+Remove a note of memory. It is kept 30 days, so its person puts it back (konjir_revert_config). For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. Returns { removed }: false when there was no such note.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | The note's name: 1 to 40 lowercase letters, digits and '-' |
+| `profile` | `string` | no | The profile whose memory it is, by name. Left out, the person's own memory, which every agent of theirs reads |
+
+## remove_profile
+
+```
+kolab remove_profile name=<string>
+```
+
+For a person's own session, never an agent's: remove a profile of yours. No agent started after runs with it, and its notes go with it. It is kept 30 days, so konjir_revert_config puts it and its notes back. Your own instructions are not removed: set them to nothing. Returns { removed }: false when you had no such profile.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | The profile's name: 1 to 24 lowercase letters, digits and '-', as an agent's label |
+
 ## renew_job
 
 ```
@@ -1530,6 +1626,20 @@ Resolve a stale or orphaned override in a variant spec: reaffirm (keep yours), a
 | `mark` | `string` | yes |  |
 | `resolution` | `reaffirm\|adopt_parent\|amend` | yes |  |
 | `text` | `string` | no |  |
+
+## revert_config
+
+```
+kolab revert_config version=<int> [profile=<string>] [note=<string>]
+```
+
+For a person's own session, never an agent's: put a version of a profile, of your own instructions (the empty profile name) or of a note back. What it held is written again as a new version, which names the one it put back; one that was removed comes back, a profile with its notes. A version that is itself a removal is not put back. Returns { profile } or { note }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `profile` | `string` | no | A profile, by name; the empty string for the person's own instructions. With note, the profile whose memory the note is in (left out, the person's own) |
+| `note` | `string` | no | A note, by name |
+| `version` | `int` | yes | The version to put back, as konjir_list_config_versions numbers them |
 
 ## review
 
@@ -1672,6 +1782,25 @@ For a person with Admin in your kolab, from their own session (never an agent's)
 | `jobs_per_person` | `int` | no | How many jobs a person runs at once in this kolab (AUT7): 1 to 4, the server's own limit (4 by default) |
 | `jobs_per_kolab` | `int` | no | How many jobs this kolab runs at once (AUT7): 1 to 8, the server's own limit (8 by default) |
 
+## set_profile
+
+```
+kolab set_profile name=<string> [version=<int>] [purpose=<string>] [instructions=<string>] [act_for=<nobody|me|team|null>] [directed_by=<[string]>] [wake_on=<[string]>] [permissions=<{level,allow?}|null>]
+```
+
+Write a profile of the person's, or, with the empty name, their own instructions. Only what you name changes, and version is the one you read (left out for what doesn't exist yet): a write over a newer version is refused, saying which is there now, so read again and write what you mean. A write that changes nothing writes nothing (changed is false). Every write is kept as a version with who wrote it, which the person reads and puts back (konjir_list_config_versions, konjir_revert_config). For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. An agent writes words, what wakes it and memory freely, and never what widens whom it obeys or what it does unasked: act_for, directed_by and permissions are the person's alone. A person keeps at most 50 profiles. Writes to instructions, profiles and memory, by a person and their agents together, are at most 120 an hour. Returns { profile, changed }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | The profile's name: 1 to 24 lowercase letters, digits and '-', as an agent's label. The empty string is the person's own instructions, which every agent of theirs reads, and takes instructions alone |
+| `version` | `int` | no | The version you read. Left out, or 0, for what doesn't exist yet. A write over a newer version is refused |
+| `purpose` | `string` | no | One line saying what the profile is for, at most 200 characters |
+| `instructions` | `string` | no | What an agent that runs with it is told, at most 16,000 characters |
+| `act_for` | `nobody\|me\|team\|null` | no | Whose messages its agent carries out: nobody's, its person's (me) or any teammate's (team); null leaves it to where the agent starts. The person's alone to set, never an agent's |
+| `directed_by` | `[string]` | no | The person's other agents, by label, whose messages its agent also carries out, at most 20. The person's alone to set |
+| `wake_on` | `[string]` | no | The channels whose every message wakes its agent, by name, at most 20 |
+| `permissions` | `{level,allow?}\|null` | no | How far its agent goes unasked, which the machine it runs on may cap; null leaves it to where the agent starts. The person's alone to set |
+
 ## set_work_lease
 
 ```
@@ -1796,3 +1925,19 @@ For the owner of your kolab only: withdraw an invitation that waits for an answe
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `invitation` | `string` | yes | The invitation's id, ivt_…, as konjir_invite or konjir_list_invitations gives it |
+
+## write_note
+
+```
+kolab write_note name=<string> summary=<string> text=<string> [profile=<string>] [version=<int>]
+```
+
+Write a note of memory, whole, at the person's own scope or one profile's: something worth keeping across sessions and machines. summary is its one line in the index, all an agent sees until it reads the note. version is the one you read (left out for a new note): a write over a newer version is refused, so two agents of one profile don't write over each other. A write that changes nothing writes nothing. For a person, or an agent of theirs, and always that person's own: nobody else reads or writes it, whoever they are in a team, and an organization's agent has none. A scope keeps at most 200 notes. Every write is kept as a version the person reads and puts back, the newest 50 of each. It spends the same budget as konjir_set_profile. Returns { note, changed }, without the text.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | The note's name: 1 to 40 lowercase letters, digits and '-' |
+| `profile` | `string` | no | The profile whose memory it is, by name. Left out, the person's own memory, which every agent of theirs reads |
+| `version` | `int` | no | The version you read. Left out, or 0, for what doesn't exist yet. A write over a newer version is refused |
+| `summary` | `string` | yes | One line saying what the note holds, at most 200 characters: all an agent sees of it until it reads it |
+| `text` | `string` | yes | The note, whole, in markdown, at most 8,000 characters |

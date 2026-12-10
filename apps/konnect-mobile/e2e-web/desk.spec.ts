@@ -105,6 +105,47 @@ test('the sidebar\'s foot leads to the other tabs, and a narrow window is the ph
   await expect(page.getByTestId('nothing-open')).toBeVisible();
 });
 
+test('You leads to instructions, which a reload keeps, and to a profile, made, changed and put back', async () => {
+  await page.getByTestId('side-you').click();
+  await page.getByTestId('instructions').click();
+  await expect(page).toHaveURL(/\/instructions$/);
+  await expect(page.getByTestId('sidebar')).toBeVisible(); // beside the list still
+  await page.getByTestId('instructions-text').fill('Ask before you push.');
+  await page.getByTestId('instructions-save').click();
+  await expect(page.getByTestId('instructions-save')).toHaveText('Saved');
+  await expect(page.getByTestId('version-1')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('instructions-text')).toHaveValue('Ask before you push.');
+  // A note of the person's own memory.
+  await page.getByTestId('new-note').fill('deploy');
+  await page.getByTestId('new-note-add').click();
+  await page.getByTestId('note-summary').fill('How we deploy');
+  await page.getByTestId('note-text').fill('From CI.');
+  await page.getByTestId('note-save').click();
+  await expect(page.getByTestId('note-save')).toHaveText('Saved');
+  // A profile: made by name, its level set, then the version before put back.
+  await page.goto('/agent-profiles');
+  await page.getByTestId('new-profile').fill('reviewer');
+  await page.getByTestId('new-profile-create').click();
+  await expect(page).toHaveURL(/\/agent-profile\/reviewer$/);
+  await page.getByTestId('profile-purpose').fill('Reviews pull requests');
+  await page.getByTestId('level-edits').click();
+  await page.getByTestId('profile-save').click();
+  await expect(page.getByTestId('profile-save')).toHaveText('Saved');
+  await page.getByTestId('version-2').click();
+  await expect(page.getByTestId('config-version').getByText('Reviews pull requests')).toBeVisible();
+  await page.getByTestId('undo').click();
+  await page.getByTestId('dialog-choice-0').click();
+  await expect(page.getByText('Version 1 of profile reviewer is back, as version 3.')).toBeVisible();
+  await page.goto('/agent-profile/reviewer');
+  await expect(page.getByTestId('profile-purpose')).toHaveValue('');
+  await page.getByTestId('profile-remove').click();
+  await page.getByTestId('dialog-choice-0').click();
+  await expect(page.getByText(/You have no profile reviewer now/)).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByTestId('nothing-open')).toBeVisible();
+});
+
 test('the wheel scrolls a conversation the way it turns: up for what was said before, down for the newest', async () => {
   const side = page.getByTestId('sidebar');
   await side.getByRole('button', { name: /^#general/ }).click();

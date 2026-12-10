@@ -202,6 +202,13 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   registerPushDevice: { recorded: ['push_device.actor_id'] },
   unregisterPushDevice: { recorded: ['audit_event:push_device.unregistered'] },
   setNotificationPrefs: { recorded: ['notification_pref.actor_id'] },
+  // Instructions, profiles and memory (migration 0062): each write is a version naming who wrote
+  // it, the person or an agent of theirs, and the row names its last writer; a removal is a version too.
+  setProfile: { recorded: ['agent_profile.updated_by', 'agent_profile_version.written_by'] },
+  removeProfile: { recorded: ['agent_profile.updated_by', 'agent_profile_version.written_by'] },
+  writeNote: { recorded: ['agent_note.updated_by', 'agent_note_version.written_by'] },
+  removeNote: { recorded: ['agent_note.updated_by', 'agent_note_version.written_by'] },
+  revertConfig: { recorded: ['agent_profile.updated_by', 'agent_profile_version.written_by', 'agent_note.updated_by', 'agent_note_version.written_by'] },
   openCase: { recorded: ['case_file.opened_by', 'position.actor_id'] },
   addPosition: { recorded: ['position.actor_id'] },
   rule: { recorded: ['ruling.actor_id'] },

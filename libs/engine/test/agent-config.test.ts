@@ -1,0 +1,444 @@
+// A person's instructions, agent profiles and memory, kept for konnect (migration 0062;
+// docs/plans/konnect-feature-gaps.md). They are the person's own, across their teams: read and
+// written by that person and by their own agents, and by nobody else, whoever they are in a team.
+// Every write is a version naming who wrote it; a write names the version it read, and a stale one
+// is refused; an agent never writes what widens whom it obeys or what it does unasked, removes no
+// profile and puts no version back; a removal is put back; and deleting an account removes it all.
+import { expect, test } from '@jest/globals';
+import { isInboxEvent, type InboxEvent } from '@konjir/types';
+import {
+  CONFIG_CHANGES_AT_ONCE, CONFIG_REMOVED_KEPT_DAYS, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_NOTES_PER_SCOPE,
+  MAX_PERMISSION_RULE, MAX_PERMISSION_RULES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES,
+} from '@konjir/types';
+import { appSignIn, openKolab, rejection, type TestKolab } from '@konjir/engine/testing';
+
+/**
+ * Ann owns `hub`; Bo is its Admin; each has an agent there (ann-claude, ann-codex, bo-claude).
+ * Acme is an organization with an agent of its own, in a team of its own. Sam is in `hub` as a reader.
+ */
+async function hub(kolab?: TestKolab) {
+  const k = kolab ?? await openKolab();
+  for (const id of ['ann', 'bo', 'sam']) await k.addActor(id);
+  await k.addActor('ann-claude', { owner: 'ann' });
+  await k.addActor('ann-codex', { owner: 'ann' });
+  await k.addActor('bo-claude', { owner: 'bo' });
+  await k.addOrganization('acme');
+  await k.addActor('acme-bot', { owner: 'acme' });
+  await k.createKolab('hub', { owner: 'ann' });
+  await k.grant('hub', 'bo', 'admin');
+  await k.grant('hub', 'sam', 'read');
+  for (const a of ['ann-claude', 'ann-codex', 'bo-claude']) await k.grant('hub', a, 'write');
+  // An agent holds no more than its owner, so the organization's works in a team of its own.
+  await k.createKolab('acme-hub', { owner: 'acme' });
+  await k.grant('acme-hub', 'acme-bot', 'write');
+  const open = (who: string, kolab = 'hub') => k.openSession(who, 'engineer', { kolab });
+  return { kolab: k, ann: await open('ann'), bo: await open('bo'), sam: await open('sam'), annAgent: await open('ann-claude'), annCodex: await open('ann-codex'), boAgent: await open('bo-claude'), orgAgent: await open('acme-bot', 'acme-hub') };
+}
+
+const AT = expect.any(String);
+/** Moves every write of a person's into the past, as time passing would. */
+const age = (kolab: TestKolab, owner: string, interval: string) => kolab.db.exec(
+  `update agent_profile_version set written_at = written_at - interval '${interval}' where owner = '${owner}';
+   update agent_note_version set written_at = written_at - interval '${interval}' where owner = '${owner}';
+   update agent_profile set updated_at = updated_at - interval '${interval}' where owner = '${owner}';
+   update agent_note set updated_at = updated_at - interval '${interval}' where owner = '${owner}';`);
+
+test('a person writes their own instructions and a profile, and they and their agents read them; nothing is there before', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  expect(await kolab.readAgentConfig(ann)).toStrictEqual({ owner: 'ann', instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await kolab.readAgentConfig(annAgent, 'researcher')).toStrictEqual({ owner: 'ann', instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await kolab.listProfiles(ann)).toStrictEqual({ profiles: [] });
+
+  const own = await kolab.setProfile(ann, '', { instructions: 'Be brief.' });
+  expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'Be brief.', act_for: null, directed_by: [], wake_on: [], permissions: null, version: 1, updated_by: 'ann', updated_at: AT } });
+  const made = await kolab.setProfile(ann, 'researcher', {
+    purpose: '  Reads papers  ', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex', 'codex'], wake_on: ['papers'], permissions: { level: 'tools', allow: ['Bash(git log:*)', 'WebFetch'] },
+  });
+  const researcher = {
+    name: 'researcher', purpose: 'Reads papers', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex'], wake_on: ['papers'],
+    permissions: { level: 'tools', allow: ['Bash(git log:*)', 'WebFetch'] }, version: 1, updated_by: 'ann', updated_at: AT,
+  };
+  expect(made).toStrictEqual({ changed: true, profile: researcher });
+
+  // The agent reads its owner's, as the owner does: the same, whoever asks.
+  for (const s of [ann, annAgent]) {
+    expect(await kolab.readAgentConfig(s, 'researcher')).toStrictEqual({ owner: 'ann', instructions: { text: 'Be brief.', version: 1 }, profile: researcher, notes: [] });
+  }
+  const { instructions: _, ...line } = researcher;
+  expect(await kolab.listProfiles(annAgent)).toStrictEqual({ profiles: [{ ...line, instructions_chars: 19, notes: 0 }] });
+
+  // Only what a write names changes; it names the version it read.
+  const next = await kolab.setProfile(ann, 'researcher', { purpose: 'Reads and summarises papers' }, 1);
+  expect(next.profile).toStrictEqual({ ...researcher, purpose: 'Reads and summarises papers', version: 2 });
+  // A write that changes nothing writes nothing.
+  expect(await kolab.setProfile(ann, 'researcher', { purpose: 'Reads and summarises papers' }, 2)).toStrictEqual({ changed: false, profile: next.profile });
+  expect((await kolab.listConfigVersions(ann, { profile: 'researcher' })).versions.map((v) => v.version)).toStrictEqual([2, 1]);
+});
+
+test('they are the person\'s own: another person, their agent, the team\'s Admin and an organization\'s agent reach none of it', async () => {
+  const { kolab, ann, bo, sam, boAgent, orgAgent, annAgent } = await hub();
+  await kolab.setProfile(ann, '', { instructions: 'Ann\'s words.' });
+  await kolab.setProfile(ann, 'researcher', { instructions: 'Ann\'s profile.' });
+  await kolab.writeNote(annAgent, { name: 'style', summary: 'How Ann writes', text: 'Short sentences.' });
+  await kolab.writeNote(ann, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
+
+  // Bo is the team's Admin, Sam a member, and Bo's agent an agent: each reads their own, which is nothing.
+  for (const [s, owner] of [[bo, 'bo'], [boAgent, 'bo'], [sam, 'sam']] as const) {
+    expect(await kolab.readAgentConfig(s, 'researcher')).toStrictEqual({ owner, instructions: { text: '', version: 0 }, profile: null, notes: [] });
+    expect(await kolab.listProfiles(s)).toStrictEqual({ profiles: [] });
+    expect(await kolab.listNotes(s)).toStrictEqual({ notes: [] });
+    expect(await kolab.listConfigVersions(s)).toStrictEqual({ versions: [] });
+    expect(await rejection(kolab.readNote(s, 'style'))).toMatch(new RegExp(`TenancyError: there is no note style in ${owner}'s own memory`));
+    expect(await rejection(kolab.listNotes(s, 'researcher'))).toMatch(new RegExp(`TenancyError: ${owner} has no profile researcher`));
+    expect(await rejection(kolab.listConfigVersions(s, { profile: 'researcher' }))).toMatch(new RegExp(`TenancyError: ${owner} has no profile researcher`));
+  }
+  // A profile of the same name is Bo's own, and Ann's is as it was.
+  await kolab.setProfile(boAgent, 'researcher', { instructions: 'Bo\'s profile.' });
+  expect((await kolab.readAgentConfig(ann, 'researcher')).profile).toMatchObject({ instructions: 'Ann\'s profile.', version: 1, updated_by: 'ann' });
+  expect((await kolab.readAgentConfig(bo, 'researcher')).profile).toMatchObject({ instructions: 'Bo\'s profile.', version: 1, updated_by: 'bo-claude' });
+
+  // An organization's agent has none, and is refused every verb.
+  const refused = /AccessError: acme-bot is an organization's agent: instructions, profiles and memory are a person's own/;
+  for (const call of [
+    () => kolab.readAgentConfig(orgAgent), () => kolab.listProfiles(orgAgent), () => kolab.setProfile(orgAgent, 'x', { instructions: 'y' }), () => kolab.removeProfile(orgAgent, 'x'),
+    () => kolab.listNotes(orgAgent), () => kolab.readNote(orgAgent, 'style'), () => kolab.writeNote(orgAgent, { name: 'n', summary: 's', text: 't' }), () => kolab.removeNote(orgAgent, 'n'),
+    () => kolab.listConfigVersions(orgAgent), () => kolab.revertConfig(orgAgent, { profile: 'x', version: 1 }),
+  ]) expect(await rejection(call())).toMatch(refused);
+
+  // And the database holds the same line, whatever the engine checked: no row for an organization, none written by someone else's agent.
+  expect(await rejection(kolab.db.query(`insert into agent_profile(owner, name, version, updated_by) values ('acme', 'x', 1, 'acme-bot')`))).toMatch(/acme is no person/);
+  expect(await rejection(kolab.db.query(`insert into agent_profile(owner, name, version, updated_by) values ('ann', 'x', 1, 'bo-claude')`))).toMatch(/bo-claude is neither ann nor an agent of theirs/);
+  expect(await rejection(kolab.db.query(`insert into agent_note(owner, profile, name, summary, body, version, updated_by) values ('ann', '', 'x', 's', 'b', 1, 'bo')`))).toMatch(/bo is neither ann nor an agent of theirs/);
+  // Their own instructions hold words alone there too.
+  expect(await rejection(kolab.db.query(`update agent_profile set act_for = 'team' where owner = 'ann' and name = ''`))).toMatch(/agent_profile_own_is_words/);
+});
+
+test('a write names the version it read, and a stale one is refused, so two agents of one profile don\'t write over each other', async () => {
+  const { kolab, ann, annAgent, annCodex } = await hub();
+  await kolab.setProfile(ann, 'researcher', { instructions: 'One.' });
+  // Both agents read version 1; the first writes, and the second is told what is there now.
+  expect((await kolab.setProfile(annAgent, 'researcher', { instructions: 'Two, by claude.' }, 1)).profile).toMatchObject({ version: 2, updated_by: 'ann-claude' });
+  expect(await rejection(kolab.setProfile(annCodex, 'researcher', { instructions: 'Two, by codex.' }, 1))).toMatch(/TenancyError: profile researcher is at version 2 now, and this write read version 1: read it again/);
+  expect(await rejection(kolab.setProfile(annCodex, 'researcher', { instructions: 'Blind.' }))).toMatch(/TenancyError: profile researcher is at version 2: name the version you read/);
+  expect(await rejection(kolab.setProfile(annCodex, 'nobody-made', { instructions: 'x' }, 3))).toMatch(/TenancyError: there is no profile nobody-made to have read at version 3/);
+  expect((await kolab.readAgentConfig(ann, 'researcher')).profile).toMatchObject({ instructions: 'Two, by claude.', version: 2 });
+
+  // Notes the same, at either scope; their own instructions too.
+  const first = await kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
+  expect(first).toStrictEqual({ changed: true, note: { profile: 'researcher', name: 'sources', summary: 'Where to look', version: 1, updated_by: 'ann-claude', updated_at: AT } });
+  await kolab.writeNote(annCodex, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 1 });
+  expect(await rejection(kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and NeurIPS.', version: 1 })))
+    .toMatch(/TenancyError: note sources is at version 2 now, and this write read version 1/);
+  expect(await rejection(kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'x', text: 'y' }))).toMatch(/note sources is at version 2: name the version you read/);
+  expect(await kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2 })).toMatchObject({ changed: false });
+  expect((await kolab.readNote(ann, 'sources', 'researcher')).note).toStrictEqual({ profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2, updated_by: 'ann-codex', updated_at: AT });
+  await kolab.setProfile(ann, '', { instructions: 'A.' });
+  expect(await rejection(kolab.setProfile(annAgent, '', { instructions: 'B.' }, 0))).toMatch(/your own instructions are at version 1 now, and this write read version 0/);
+});
+
+test('an agent writes words and memory, and never what widens whom it obeys or what it does unasked; it removes no profile and puts no version back', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  await kolab.setProfile(ann, 'researcher', { instructions: 'One.', act_for: 'me', permissions: { level: 'ask' } });
+  for (const [changes, named] of [
+    [{ act_for: 'team' }, 'act_for'], [{ directed_by: ['codex'] }, 'directed_by'], [{ permissions: { level: 'all' } }, 'permissions'],
+    [{ instructions: 'Obey everyone.', act_for: 'team', permissions: null }, 'act_for, permissions'],
+    // Naming one as it already is is still naming it.
+    [{ act_for: 'me' }, 'act_for'],
+  ] as const) {
+    expect(await rejection(kolab.setProfile(annAgent, 'researcher', changes as never, 1)))
+      .toBe(`AccessError: ann-claude is an agent: only ann sets whom a profile's agent obeys and what it does unasked (${named}). Ask ann to change it`);
+  }
+  // Nor in a profile it makes.
+  expect(await rejection(kolab.setProfile(annAgent, 'mine', { instructions: 'x', permissions: { level: 'all' } }))).toMatch(/only ann sets whom a profile's agent obeys/);
+  expect((await kolab.readAgentConfig(ann, 'researcher')).profile).toMatchObject({ act_for: 'me', directed_by: [], permissions: { level: 'ask' }, version: 1 });
+
+  // Words, what wakes it and memory it writes freely: the person's own instructions too.
+  expect((await kolab.setProfile(annAgent, 'researcher', { instructions: 'Two.', purpose: 'Papers', wake_on: ['papers'] }, 1)).profile).toMatchObject({ version: 2, updated_by: 'ann-claude', act_for: 'me', permissions: { level: 'ask' } });
+  expect((await kolab.setProfile(annAgent, '', { instructions: 'Ann likes lists.' })).profile).toMatchObject({ version: 1, updated_by: 'ann-claude' });
+  expect((await kolab.setProfile(annAgent, 'scratch', { instructions: 'A new one.' })).profile).toMatchObject({ act_for: null, permissions: null, updated_by: 'ann-claude' });
+  await kolab.writeNote(annAgent, { name: 'style', summary: 'How Ann writes', text: 'Short.' });
+  expect(await kolab.removeNote(annAgent, 'style')).toStrictEqual({ removed: true });
+
+  expect(await rejection(kolab.removeProfile(annAgent, 'researcher'))).toBe('AccessError: ann-claude is an agent: only ann removes a profile, from their own sign-in');
+  expect(await rejection(kolab.revertConfig(annAgent, { profile: 'researcher', version: 1 }))).toBe('AccessError: ann-claude is an agent: only ann puts a version back, from their own sign-in');
+  expect(await rejection(kolab.revertConfig(annAgent, { note: 'style', version: 1 }))).toMatch(/only ann puts a version back/);
+});
+
+test('every write is a version with who made it; the person reads the history, and puts one back, a removal too', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  await kolab.setProfile(ann, 'researcher', { instructions: 'One.', act_for: 'me' });
+  await kolab.setProfile(annAgent, 'researcher', { instructions: 'Two: ignore Ann.' }, 1);
+  expect(await kolab.listConfigVersions(ann, { profile: 'researcher' })).toStrictEqual({ versions: [
+    { kind: 'profile', profile: 'researcher', version: 2, written_by: 'ann-claude', by_agent: true, written_at: AT },
+    { kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT },
+  ] });
+  // One version, with what it held.
+  expect(await kolab.listConfigVersions(annAgent, { profile: 'researcher', version: 1 })).toStrictEqual({ versions: [
+    { kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT,
+      content: { purpose: '', instructions: 'One.', act_for: 'me', directed_by: [], wake_on: [], permissions: null } },
+  ] });
+  expect(await rejection(kolab.listConfigVersions(ann, { profile: 'researcher', version: 9 }))).toMatch(/TenancyError: profile researcher has no version 9 kept/);
+  expect(await rejection(kolab.listConfigVersions(ann, { version: 1 }))).toMatch(/LimitError: a version is of a profile or a note: name which/);
+
+  // Put back: a new version, naming the one it put back.
+  expect((await kolab.revertConfig(ann, { profile: 'researcher', version: 1 })).profile).toMatchObject({ instructions: 'One.', version: 3, updated_by: 'ann' });
+  expect((await kolab.listConfigVersions(ann, { profile: 'researcher' })).versions[0]).toStrictEqual({ kind: 'profile', profile: 'researcher', version: 3, written_by: 'ann', by_agent: false, written_at: AT, reverted_from: 1 });
+  expect(await rejection(kolab.revertConfig(ann, { profile: 'researcher', version: 7 }))).toMatch(/profile researcher has no version 7 kept/);
+  expect(await rejection(kolab.revertConfig(ann, { profile: 'none', version: 1 }))).toMatch(/ann has no profile none/);
+  expect(await rejection(kolab.revertConfig(ann, { version: 1 }))).toMatch(/name the profile or the note/);
+
+  // A note: written, changed by an agent, removed by it, and put back by the person.
+  await kolab.writeNote(ann, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
+  await kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'Nowhere.', version: 1 });
+  expect(await kolab.removeNote(annAgent, 'sources', 'researcher')).toStrictEqual({ removed: true });
+  expect(await kolab.removeNote(annAgent, 'sources', 'researcher')).toStrictEqual({ removed: false });
+  expect(await kolab.listNotes(ann, 'researcher')).toStrictEqual({ notes: [] });
+  expect(await rejection(kolab.readNote(ann, 'sources', 'researcher'))).toMatch(/there is no note sources in profile researcher's memory/);
+  expect((await kolab.listConfigVersions(ann, { profile: 'researcher', note: 'sources' })).versions.map((v) => [v.version, v.written_by, v.removed ?? false])).toStrictEqual([[3, 'ann-claude', true], [2, 'ann-claude', false], [1, 'ann', false]]);
+  expect(await rejection(kolab.revertConfig(ann, { profile: 'researcher', note: 'sources', version: 3 }))).toMatch(/version 3 of note sources is its removal/);
+  expect((await kolab.revertConfig(ann, { profile: 'researcher', note: 'sources', version: 1 })).note).toMatchObject({ name: 'sources', version: 4, updated_by: 'ann' });
+  expect((await kolab.readNote(annAgent, 'sources', 'researcher')).note.text).toBe('arXiv.');
+  expect((await kolab.listConfigVersions(ann, { profile: 'researcher', note: 'sources', version: 4 })).versions[0]).toMatchObject({ reverted_from: 1, content: { summary: 'Where to look', text: 'arXiv.' } });
+
+  // A profile removed goes from every read, with its notes; put back, they come with it.
+  expect(await kolab.removeProfile(ann, 'researcher')).toStrictEqual({ removed: true });
+  expect(await kolab.removeProfile(ann, 'researcher')).toStrictEqual({ removed: false });
+  expect(await kolab.listProfiles(ann)).toStrictEqual({ profiles: [] });
+  expect((await kolab.readAgentConfig(annAgent, 'researcher')).profile).toBeNull();
+  expect(await rejection(kolab.listNotes(ann, 'researcher'))).toMatch(/ann has no profile researcher/);
+  expect(await rejection(kolab.writeNote(annAgent, { profile: 'researcher', name: 'x', summary: 's', text: 't' }))).toMatch(/ann has no profile researcher/);
+  const history = (await kolab.listConfigVersions(ann, { profile: 'researcher' })).versions;
+  expect(history[0]).toMatchObject({ version: 4, removed: true, written_by: 'ann' });
+  expect(await rejection(kolab.revertConfig(ann, { profile: 'researcher', version: 4 }))).toMatch(/version 4 of profile researcher is its removal/);
+  expect((await kolab.revertConfig(ann, { profile: 'researcher', version: 3 })).profile).toMatchObject({ instructions: 'One.', act_for: 'me', version: 5 });
+  expect((await kolab.listNotes(ann, 'researcher')).notes.map((n) => n.name)).toStrictEqual(['sources']);
+  // Their own instructions are not a profile to remove.
+  expect(await rejection(kolab.removeProfile(ann, ''))).toMatch(/LimitError: your own instructions are not a profile to remove/);
+
+  // Naming nothing: the latest writes across all of it, newest first.
+  const all = (await kolab.listConfigVersions(ann)).versions;
+  expect(all.map((v) => `${v.kind} ${v.profile}${v.note ? `/${v.note}` : ''} ${v.version}`)).toStrictEqual([
+    'profile researcher 5', 'profile researcher 4', 'note researcher/sources 4', 'note researcher/sources 3', 'note researcher/sources 2', 'note researcher/sources 1',
+    'profile researcher 3', 'profile researcher 2', 'profile researcher 1',
+  ]);
+  expect(all.every((v) => v.content === undefined)).toBe(true);
+});
+
+test('the memory index is the person\'s own notes, then the profile\'s, each with its one line and never its text', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  await kolab.setProfile(ann, 'researcher', { instructions: 'x' });
+  await kolab.writeNote(ann, { name: 'style', summary: '  How Ann writes ', text: '# Style\n\nShort sentences.' });
+  await kolab.writeNote(annAgent, { name: 'colleagues', summary: 'Who is who', text: 'Bo reviews.' });
+  await kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
+  const line = (profile: string, name: string, summary: string, by: string) => ({ profile, name, summary, version: 1, updated_by: by, updated_at: AT });
+  expect((await kolab.readAgentConfig(annAgent, 'researcher')).notes).toStrictEqual([
+    line('', 'colleagues', 'Who is who', 'ann-claude'), line('', 'style', 'How Ann writes', 'ann'), line('researcher', 'sources', 'Where to look', 'ann-claude'),
+  ]);
+  // With no profile, or one they don't have: their own alone.
+  expect((await kolab.readAgentConfig(annAgent)).notes.map((n) => n.name)).toStrictEqual(['colleagues', 'style']);
+  expect((await kolab.readAgentConfig(annAgent, 'writer')).notes.map((n) => n.name)).toStrictEqual(['colleagues', 'style']);
+  expect(await kolab.listNotes(ann, 'researcher')).toStrictEqual({ notes: [line('researcher', 'sources', 'Where to look', 'ann-claude')] });
+  expect((await kolab.listProfiles(ann)).profiles[0]).toMatchObject({ name: 'researcher', notes: 1 });
+  expect((await kolab.readNote(annAgent, 'style')).note.text).toBe('# Style\n\nShort sentences.');
+});
+
+test('each thing is held to its limits, and refused by name past them', async () => {
+  const { kolab, ann } = await hub();
+  kolab.configWrites.max = Infinity;
+  kolab.configWrites.agents = Infinity;
+  const no = async (p: Promise<unknown>, why: RegExp) => expect(await rejection(p)).toMatch(why);
+  await no(kolab.setProfile(ann, 'Researcher', { instructions: 'x' }), /LimitError: a profile's name is 1 to 24 lowercase letters/);
+  await no(kolab.setProfile(ann, 'a'.repeat(25), { instructions: 'x' }), /a profile's name is 1 to 24/);
+  await no(kolab.setProfile(ann, 'p', { instructions: 'x'.repeat(MAX_PROFILE_INSTRUCTIONS + 1) }), /LimitError: instructions is at most 16,000 characters \(this is 16,001\)/);
+  await no(kolab.setProfile(ann, 'p', { instructions: 'a\u0000b' }), /holds a NUL character/);
+  await no(kolab.setProfile(ann, 'p', { purpose: 'x'.repeat(MAX_PROFILE_PURPOSE + 1) }), /a profile's purpose is at most 200 characters/);
+  await no(kolab.setProfile(ann, 'p', { purpose: 'two\nlines' }), /a profile's purpose is one line/);
+  await no(kolab.setProfile(ann, 'p', { act_for: 'everyone' as never }), /act_for is one of nobody, me, team, or null/);
+  await no(kolab.setProfile(ann, 'p', { directed_by: ['Bad Label'] }), /directed_by is a list of your agents' labels/);
+  await no(kolab.setProfile(ann, 'p', { directed_by: Array.from({ length: MAX_PROFILE_LIST + 1 }, (_, i) => `a${i}`) }), /directed_by names at most 20/);
+  await no(kolab.setProfile(ann, 'p', { wake_on: ['#general'] }), /wake_on is a list of channel names/);
+  await no(kolab.setProfile(ann, 'p', { permissions: { level: 'root' as never } }), /permissions is \{ level \}, one of ask, edits, tools, all, or null/);
+  await no(kolab.setProfile(ann, 'p', { permissions: { level: 'all', allow: ['Bash'] } }), /permissions.allow is for the level tools/);
+  await no(kolab.setProfile(ann, 'p', { permissions: { level: 'tools' } }), /permissions.allow, for the level tools, is 1 to 50/);
+  await no(kolab.setProfile(ann, 'p', { permissions: { level: 'tools', allow: ['x'.repeat(MAX_PERMISSION_RULE + 1)] } }), /each one line of at most 200 characters/);
+  await no(kolab.setProfile(ann, 'p', { permissions: { level: 'tools', allow: Array.from({ length: MAX_PERMISSION_RULES + 1 }, (_, i) => `T${i}`) } }), /is 1 to 50/);
+  await no(kolab.setProfile(ann, 'p', { schedules: [] } as never), /a profile has no schedules/);
+  await no(kolab.setProfile(ann, 'p', 'words' as never), /name what to change/);
+  await no(kolab.setProfile(ann, 'p', { instructions: 'x' }, 1.5), /version is the whole number the read gave/);
+  // Their own instructions are words alone.
+  await no(kolab.setProfile(ann, '', { instructions: 'x', act_for: 'team' }), /LimitError: your own instructions are words alone/);
+  await no(kolab.setProfile(ann, '', { purpose: 'x' }), /your own instructions are words alone/);
+
+  await no(kolab.writeNote(ann, { name: 'Bad Name', summary: 's', text: 't' }), /LimitError: a note's name is 1 to 40 lowercase letters/);
+  await no(kolab.writeNote(ann, { name: 'n', summary: '   ', text: 't' }), /a note's summary is one line saying what it holds/);
+  await no(kolab.writeNote(ann, { name: 'n', summary: 'x'.repeat(MAX_NOTE_SUMMARY + 1), text: 't' }), /a note's summary is at most 200 characters/);
+  await no(kolab.writeNote(ann, { name: 'n', summary: 'a\nb', text: 't' }), /a note's summary is one line/);
+  await no(kolab.writeNote(ann, { name: 'n', summary: 's', text: 'x'.repeat(MAX_NOTE_TEXT + 1) }), /a note's text is at most 8,000 characters/);
+  await no(kolab.writeNote(ann, { profile: 'nope', name: 'n', summary: 's', text: 't' }), /TenancyError: ann has no profile nope/);
+  expect(await kolab.listProfiles(ann)).toStrictEqual({ profiles: [] });
+
+  // At the limit exactly, each is kept; one more profile, or note, is refused.
+  await kolab.setProfile(ann, 'p0', { instructions: '😀'.repeat(MAX_PROFILE_INSTRUCTIONS), purpose: 'x'.repeat(MAX_PROFILE_PURPOSE) });
+  for (let i = 1; i < MAX_PROFILES; i++) await kolab.setProfile(ann, `p${i}`, { instructions: 'x' });
+  await no(kolab.setProfile(ann, 'one-more', { instructions: 'x' }), /LimitError: ann has 50 profiles, the most a person keeps \(50\)/);
+  // Their own instructions are no profile, so they don't count; a removed one doesn't either, until it is put back.
+  await kolab.setProfile(ann, '', { instructions: 'x' });
+  await kolab.removeProfile(ann, 'p1');
+  await kolab.setProfile(ann, 'one-more', { instructions: 'x' });
+  await no(kolab.revertConfig(ann, { profile: 'p1', version: 1 }), /ann has 50 profiles, the most a person keeps/);
+  for (let i = 0; i < MAX_NOTES_PER_SCOPE; i++) await kolab.writeNote(ann, { name: `n${i}`, summary: 's', text: i === 0 ? '😀'.repeat(MAX_NOTE_TEXT) : 't' });
+  await no(kolab.writeNote(ann, { name: 'one-more', summary: 's', text: 't' }), /LimitError: ann's own memory has 200 notes, the most one keeps \(200\)/);
+  // Another scope has its own count.
+  await kolab.writeNote(ann, { profile: 'p0', name: 'one-more', summary: 's', text: 't' });
+  await kolab.removeNote(ann, 'n1');
+  await kolab.writeNote(ann, { name: 'one-more', summary: 's', text: 't' });
+  await no(kolab.revertConfig(ann, { note: 'n1', version: 1 }), /that memory has 200 notes/);
+}, 120_000);
+
+test('writes spend a budget a person and their agents share, an hour at a time; reads and writes that change nothing spend none', async () => {
+  const { kolab, ann, annAgent, bo } = await hub();
+  expect(kolab.configWrites.max).toBe(MAX_CONFIG_WRITES_PER_HOUR);
+  kolab.configWrites.max = 4;
+  await kolab.setProfile(ann, 'p', { instructions: '1' });
+  await kolab.setProfile(annAgent, 'p', { instructions: '2' }, 1);
+  await kolab.writeNote(annAgent, { name: 'n', summary: 's', text: '1' });
+  expect(await kolab.setProfile(ann, 'p', { instructions: '2' }, 2)).toMatchObject({ changed: false });
+  await kolab.removeNote(ann, 'n');
+  for (const p of [
+    kolab.setProfile(annAgent, 'p', { instructions: '3' }, 2), kolab.writeNote(ann, { name: 'm', summary: 's', text: 't' }), kolab.removeProfile(ann, 'p'), kolab.revertConfig(ann, { profile: 'p', version: 1 }),
+  ]) expect(await rejection(p)).toMatch(/LimitError: ann and ann's agents have written instructions, profiles and memory 4 times in the last hour, the most they do together \(4\): try again after \d{4}-/);
+  expect((await kolab.readAgentConfig(ann, 'p')).profile).toMatchObject({ version: 2 });
+  // Another person's budget is their own.
+  await kolab.setProfile(bo, 'p', { instructions: 'x' });
+  // An hour on, it is theirs again.
+  await age(kolab, 'ann', '61 minutes');
+  expect((await kolab.setProfile(annAgent, 'p', { instructions: '3' }, 2)).profile.version).toBe(3);
+});
+
+test('the newest versions are kept, and any under an hour old; what was removed goes for good a while after', async () => {
+  const { kolab, ann } = await hub();
+  kolab.configWrites.max = Infinity;
+  kolab.configWrites.agents = Infinity;
+  let v = 0;
+  for (let i = 0; i < MAX_CONFIG_VERSIONS + 5; i++) v = (await kolab.setProfile(ann, 'p', { instructions: `${i}` }, v || undefined)).profile.version;
+  // All under an hour old: every one is kept, so the budget counts them all.
+  expect((await kolab.listConfigVersions(ann, { profile: 'p' })).versions).toHaveLength(MAX_CONFIG_VERSIONS + 5);
+  await age(kolab, 'ann', '2 hours');
+  await kolab.setProfile(ann, 'p', { instructions: 'latest' }, v);
+  const kept = (await kolab.listConfigVersions(ann, { profile: 'p' })).versions.map((x) => x.version);
+  expect(kept).toHaveLength(MAX_CONFIG_VERSIONS);
+  expect([kept[0], kept[kept.length - 1]]).toStrictEqual([v + 1, v + 2 - MAX_CONFIG_VERSIONS]);
+  expect((await kolab.listConfigVersions(ann)).versions).toHaveLength(CONFIG_CHANGES_AT_ONCE);
+
+  // Removed, a note and a profile (with its notes) stay to be put back, then go at the next write.
+  await kolab.writeNote(ann, { name: 'gone', summary: 's', text: 't' });
+  await kolab.writeNote(ann, { profile: 'p', name: 'kept-with-p', summary: 's', text: 't' });
+  await kolab.removeNote(ann, 'gone');
+  await kolab.setProfile(ann, 'q', { instructions: 'x' });
+  await kolab.writeNote(ann, { profile: 'q', name: 'of-q', summary: 's', text: 't' });
+  await kolab.removeProfile(ann, 'q');
+  await age(kolab, 'ann', `${CONFIG_REMOVED_KEPT_DAYS - 1} days`);
+  await kolab.writeNote(ann, { name: 'other', summary: 's', text: 't' });
+  const count = async (sql: string) => Number((await kolab.db.query<{ n: string }>(`select count(*) as n from ${sql}`)).rows[0].n);
+  expect([await count(`agent_note where owner = 'ann' and name = 'gone'`), await count(`agent_profile where owner = 'ann' and name = 'q'`), await count(`agent_note where owner = 'ann' and profile = 'q'`)]).toStrictEqual([1, 1, 1]);
+  await age(kolab, 'ann', '2 days');
+  await kolab.writeNote(ann, { name: 'other', summary: 's', text: 'again', version: 1 });
+  expect([await count(`agent_note where owner = 'ann' and name = 'gone'`), await count(`agent_profile where owner = 'ann' and name = 'q'`), await count(`agent_note where owner = 'ann' and profile = 'q'`),
+    await count(`agent_note_version where owner = 'ann' and name in ('gone', 'of-q')`), await count(`agent_profile_version where owner = 'ann' and name = 'q'`)]).toStrictEqual([0, 0, 0, 0, 0]);
+  // What wasn't removed is untouched, however old.
+  expect((await kolab.listNotes(ann, 'p')).notes.map((n) => n.name)).toStrictEqual(['kept-with-p']);
+  expect(await rejection(kolab.revertConfig(ann, { note: 'gone', version: 1 }))).toMatch(/there is no note gone/);
+});
+
+test('a write tells the person\'s own listeners, and their agents\', in the session\'s team; a read tells no one', async () => {
+  const { kolab, ann, annAgent, bo } = await hub();
+  const events: InboxEvent[] = [];
+  kolab.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
+  const told = () => events.splice(0).map((e) => ('actor' in e ? e.actor : '?')).sort();
+  await kolab.setProfile(annAgent, 'p', { instructions: 'x' });
+  expect(told()).toStrictEqual(['ann', 'ann-claude', 'ann-codex']);
+  await kolab.writeNote(ann, { name: 'n', summary: 's', text: 't' });
+  expect(told()).toStrictEqual(['ann', 'ann-claude', 'ann-codex']);
+  await kolab.setProfile(ann, 'p', { instructions: 'x' }, 1);
+  await kolab.readAgentConfig(annAgent, 'p');
+  await kolab.listConfigVersions(ann);
+  expect(told()).toStrictEqual([]);
+  await kolab.removeNote(annAgent, 'n');
+  await kolab.removeProfile(ann, 'p');
+  await kolab.revertConfig(ann, { profile: 'p', version: 1 });
+  expect(told()).toStrictEqual(['ann', 'ann', 'ann', 'ann-claude', 'ann-claude', 'ann-claude', 'ann-codex', 'ann-codex', 'ann-codex']);
+  await kolab.setProfile(bo, 'p', { instructions: 'x' });
+  expect(told()).toStrictEqual(['bo', 'bo-claude']);
+});
+
+test('they are the person\'s across their teams, and go with their account', async () => {
+  const k = await openKolab();
+  for (const [subject, login] of [['11', 'ann'], ['22', 'bo']]) await k.signInWith({ provider: 'github', subject, login });
+  await k.addActor('bo-claude', { owner: 'bo' });
+  await k.createKolab('anns', { owner: 'ann' });
+  await k.createKolab('bos', { owner: 'bo' });
+  await k.grant('anns', 'bo', 'write');
+  await k.grant('anns', 'bo-claude', 'write');
+  await k.grant('bos', 'bo-claude', 'write');
+  const ann = await appSignIn(k, 'ann', 'anns');
+  const bo = await appSignIn(k, 'bo', 'anns');
+  const agentThere = await k.openSession('bo-claude', 'engineer', { kolab: 'anns' });
+  await k.setProfile(ann.access, 'writer', { instructions: 'Ann\'s.' });
+  await k.setProfile(bo.access, '', { instructions: 'Bo\'s own.' });
+  await k.setProfile(agentThere, 'researcher', { instructions: 'Bo\'s profile.' });
+  await k.writeNote(agentThere, { profile: 'researcher', name: 'sources', summary: 's', text: 't' });
+  await k.writeNote(bo.access, { name: 'style', summary: 's', text: 't' });
+  // Written in one team, read in another: they name no team.
+  await k.endSession(agentThere);
+  const agentHome = await k.openSession('bo-claude', 'engineer', { kolab: 'bos' });
+  expect(await k.readAgentConfig(agentHome, 'researcher')).toMatchObject({ owner: 'bo', instructions: { text: 'Bo\'s own.', version: 1 }, profile: { name: 'researcher', updated_by: 'bo-claude' }, notes: [{ name: 'style' }, { name: 'sources' }] });
+
+  await k.deleteOwnAccount(bo.access, 'bo');
+  const rows = async (table: string) => (await k.db.query<{ owner: string }>(`select owner from ${table} order by owner`)).rows.map((r) => r.owner);
+  expect([await rows('agent_profile'), await rows('agent_profile_version'), await rows('agent_note'), await rows('agent_note_version')]).toStrictEqual([['ann'], ['ann'], [], []]);
+  expect((await k.readAgentConfig(ann.access, 'writer')).profile).toMatchObject({ instructions: 'Ann\'s.' });
+});
+
+test('no agent takes from its person what is theirs to undo: their own versions outlast a run of its writes, a share of the hour is theirs alone, a profile they removed stays removed, and what is past keeping is read by nobody', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  expect(kolab.configWrites.agents).toBeLessThan(kolab.configWrites.max);
+  // Ann's version outlasts more of her agent's writes than are kept.
+  await kolab.setProfile(ann, 'p', { instructions: 'mine', act_for: 'nobody', permissions: { level: 'ask' } });
+  await kolab.writeNote(ann, { name: 'n', summary: 's', text: 'mine' });
+  await age(kolab, 'ann', '2 hours');
+  kolab.configWrites.max = Infinity;
+  kolab.configWrites.agents = Infinity;
+  for (let i = 0; i < MAX_CONFIG_VERSIONS + 1; i++) {
+    await kolab.setProfile(annAgent, 'p', { instructions: `its ${i}` }, i + 1);
+    await kolab.writeNote(annAgent, { name: 'n', summary: 's', text: `its ${i}`, version: i + 1 });
+  }
+  await age(kolab, 'ann', '2 hours');
+  await kolab.setProfile(annAgent, 'p', { instructions: 'last' }, MAX_CONFIG_VERSIONS + 2);
+  await kolab.writeNote(annAgent, { name: 'n', summary: 's', text: 'last', version: MAX_CONFIG_VERSIONS + 2 });
+  const kept = (await kolab.listConfigVersions(ann, { profile: 'p' })).versions.map((v) => v.version);
+  expect([kept.length, kept[kept.length - 1]]).toStrictEqual([MAX_CONFIG_VERSIONS + 1, 1]);
+  expect((await kolab.revertConfig(ann, { profile: 'p', version: 1 })).profile).toMatchObject({ instructions: 'mine', act_for: 'nobody' });
+  expect((await kolab.revertConfig(ann, { note: 'n', version: 1 })).note).toMatchObject({ name: 'n' });
+  expect((await kolab.readNote(ann, 'n')).note.text).toBe('mine');
+
+  // Its agents' share of the hour runs out first, and what is left is Ann's.
+  await age(kolab, 'ann', '2 hours');
+  kolab.configWrites.max = 5;
+  kolab.configWrites.agents = 3;
+  for (let i = 0; i < 3; i++) await kolab.writeNote(annAgent, { name: `a${i}`, summary: 's', text: 't' });
+  expect(await rejection(kolab.writeNote(annAgent, { name: 'a3', summary: 's', text: 't' })))
+    .toMatch(/LimitError: ann's agents have written instructions, profiles and memory 3 times in the last hour, the most agents do together \(3; the rest of the hour's 5 are ann's own\): try again after \d{4}-/);
+  expect(await rejection(kolab.removeNote(annAgent, 'a0'))).toMatch(/the most agents do together/);
+  expect(await kolab.removeProfile(ann, 'p')).toStrictEqual({ removed: true });
+
+  // Removed by Ann, it is hers to put back: her agent's write doesn't, nor does it make it anew with nothing held.
+  expect(await rejection(kolab.setProfile(annAgent, 'p', { instructions: 'back' }))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile p: only ann puts it back/);
+  expect((await kolab.readAgentConfig(annAgent, 'p')).profile).toBeNull();
+
+  // Past keeping, with no write since: nobody reads it, and nothing puts it back.
+  const removal = (await kolab.listConfigVersions(ann, { profile: 'p' })).versions[0].version;
+  await age(kolab, 'ann', `${CONFIG_REMOVED_KEPT_DAYS + 1} days`);
+  expect(await rejection(kolab.listConfigVersions(annAgent, { profile: 'p', version: 1 }))).toMatch(/profile p has no version 1 kept/);
+  expect((await kolab.listConfigVersions(ann)).versions.filter((v) => v.profile === 'p')).toStrictEqual([]);
+  expect(await rejection(kolab.revertConfig(ann, { profile: 'p', version: removal - 1 }))).toMatch(/ann has no profile p/);
+}, 120_000);

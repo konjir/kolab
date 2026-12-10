@@ -141,7 +141,7 @@ export function keepKonnect(keep: { from: string; to: string }) {
  * (whose messages it carries out, the channels that wake it, the owner's own words), and the
  * service's URL when it isn't the hosted one. No token.
  */
-export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; actFor?: string; directedBy?: string[]; systemPrompt?: string; url?: string; configDir?: string; xdgConfigHome?: string }): Record<string, string> {
+export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; actFor?: string; directedBy?: string[]; systemPrompt?: string; profile?: string; url?: string; configDir?: string; xdgConfigHome?: string }): Record<string, string> {
   return {
     KONNECT_TEAM: o.team, KONNECT_AGENT: o.label,
     // Where konnect keeps the agent's login, when it isn't the usual place: a harness needn't hand its own
@@ -152,6 +152,8 @@ export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; ac
     // names neither is an older konnect's, and reads as nobody and no lead.
     KONNECT_ACT_FOR: o.actFor ?? 'nobody',
     KONNECT_DIRECTED_BY: (o.directedBy ?? []).join(','),
+    // The profile it runs with, always named for the same reason: empty for the one of its own name, when its owner has one.
+    KONNECT_PROFILE: o.profile ?? '',
     ...(o.wakeOn?.length ? { KONNECT_WAKE_ON: o.wakeOn.join(',') } : {}),
     ...(o.systemPrompt?.trim() ? { KONNECT_SYSTEM_PROMPT: o.systemPrompt } : {}),
     ...(o.url ? { KONNECT_URL: o.url } : {}),
@@ -274,7 +276,7 @@ const OWN_BOTH = /^(--approve-for-me|--full-auto|--yolo|--dangerously-bypass-app
  * A level (`--permissions`) as the harness's own flags, put before the person's. `ask` is each
  * harness asking before it changes anything; `edits` also edits files in its folder unasked; `all`
  * asks nothing. A level konnect can't give a harness is refused by name: an agent never runs at a
- * wider one than was asked. `tools` names the tools a profile lists, and there are no profiles yet.
+ * wider one than was asked. `tools` names the tools a profile lists, which konnect doesn't apply yet.
  * OpenCode is given none: its own default allows nearly everything, so even `ask` would need rules
  * in its configuration that konnect doesn't write yet. With no level, nothing is added, and the
  * harness runs as the person has set it up. Only the person's words before a lone `--` are read as
@@ -282,7 +284,7 @@ const OWN_BOTH = /^(--approve-for-me|--full-auto|--yolo|--dangerously-bypass-app
  */
 export function levelArgs(tool: Tool, level: Level | undefined, extra: string[]): string[] {
   if (level === undefined) return [];
-  if (level === 'tools') throw new Error('--permissions tools allows the tools a profile names, and konnect has no profiles yet: give ask, edits or all');
+  if (level === 'tools') throw new Error('--permissions tools allows the tools a profile names, which konnect doesn\'t apply yet: give ask, edits or all');
   if (tool === 'opencode') throw new Error('konnect can\'t set --permissions for OpenCode yet: what it does without asking is set in OpenCode\'s own configuration');
   const end = extra.indexOf('--');
   const flags = end < 0 ? extra : extra.slice(0, end);

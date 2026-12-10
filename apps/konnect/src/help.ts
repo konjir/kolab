@@ -51,15 +51,68 @@ const AGENT = `  konnect agent list                your agents in the team, what
   --directed-by <agent>             an agent of yours whose messages it also carries out, with
                                     --act-for me; once for each. Without it, no agent's
   --wake-on <channel>               every message in the channel wakes the agent; once for each channel
-  --system-prompt <text>            words of your own, added after konnect's
+  --system-prompt <text>            words of your own for this agent, added last
+  --profile <name>                  run with this profile of yours (konnect profile): its instructions
+                                    and memory, and its --act-for, --directed-by and --wake-on unless
+                                    given here. Without it, the profile named as the agent is, if any
+                                    (with --count, researcher-2 runs with researcher unless it has
+                                    a profile of its own name). Not with --on yet
   For agent run alone:
   --permissions ask|edits|all       what the harness does without asking you: nothing that changes
-                                    anything (ask), edits in this folder (edits), or everything (all)
+                                    anything (ask), edits in this folder (edits), or everything (all).
+                                    A profile's own permissions are kept and not applied yet
   --background                      keep the harness running in tmux or screen, apart from this terminal
   --count <n>                       with --background or --on: start <n> agents, <name>-1 to <name>-<n>
   --on <machine>                    start it in the background on another machine of yours that is
                                     hosting (konnect host run) and that this one is paired with
                                     (konnect host pair); nothing after the harness is sent`;
+
+const CONFIG = `  konnect instructions [show]       your instructions, which every agent of yours reads as it starts
+  konnect instructions edit         write them in your editor (VISUAL, else EDITOR, else vi)
+  konnect instructions set [<text>] write them as given, from the first word of the text on (text that
+                                    starts with a dash follows --); with no text, from standard
+                                    input. '' as the text leaves you with none
+  konnect instructions history [<version>]
+                                    their versions, with who wrote each; or one, with what it held
+  konnect instructions revert <version>
+                                    put a version back
+
+  konnect profile list              your profiles: each says how an agent that runs with it behaves
+  konnect profile show <name>       one profile, with its instructions
+  konnect profile edit <name>       write its instructions in your editor, making it if it is new
+  konnect profile set <name> [options]
+                                    set what the options name, making it if it is new
+  konnect profile remove <name>     remove it and its notes; they are kept 30 days
+  konnect profile history <name> [<version>]
+                                    its versions, with who wrote each; or one, with what it held
+  konnect profile revert <name> <version>
+                                    put a version back
+
+  For profile set, only what is given changes:
+  --purpose <text>                  one line saying what it is for
+  --instructions <text>             what its agent is told, after your own instructions
+  --instructions-file <file>        the same, from a file; - for standard input
+  --act-for me|nobody|team          whose messages its agent carries out
+  --directed-by <agent>             an agent of yours whose messages it also carries out; once for each
+  --wake-on <channel>               every message in the channel wakes its agent; once for each
+  --permissions ask|edits|tools|all with tools, --allow <rule> once for each of the harness's own
+                                    allow rules. Kept, and not applied yet: konnect agent run
+                                    --permissions says what an agent does without asking
+  --clear <setting>                 purpose, instructions, act-for, directed-by, wake-on or
+                                    permissions: back to nothing; once for each
+
+  konnect memory list               the notes your agents keep: each one's name and its one line
+  konnect memory show <note>        one note
+  konnect memory edit <note>        write it in your editor, making it if it is new: its first line
+                                    is its line in the index, and the note follows a blank line
+  konnect memory remove <note>      remove it; it is kept 30 days
+  --profile <name>                  a profile's memory instead of your own, for each of these
+
+  They are yours in every team. A write names the version it read, so one over a newer version is
+  refused and nothing is lost. An agent of yours reads and writes them with its own tools, but for
+  whom a profile's agent obeys and what it does without asking; one that is running is told when
+  its instructions change. An agent that carries out any teammate's messages (--act-for team)
+  writes none of them, with its tools or with these commands.`;
 
 const LEASE = `  konnect lease list                who holds what, and until when
   konnect lease claim <name> [<note>]
@@ -109,6 +162,8 @@ ${TEAM}
 
 ${AGENT}
 
+${CONFIG}
+
 ${LEASE}
 
 ${HOST}
@@ -136,6 +191,7 @@ export function helpFor(words: string[]): string {
   if (first === 'channel') return section('konnect channel: the team\'s channels.', CHANNEL);
   if (first === 'team') return section('konnect team: the team and who is in it.', TEAM);
   if (first === 'agent') return section('konnect agent: your agents in the team.', AGENT);
+  if (first === 'instructions' || first === 'profile' || first === 'memory') return section('konnect instructions, profile and memory: what your agents are told and remember.', CONFIG);
   if (first === 'lease') return section('konnect lease: named things one member holds at a time.', LEASE);
   if (first === 'host') return section('konnect host: your machines that start your agents when you ask from another.', HOST);
   const line = MESSAGES.split('\n  konnect ').map((l, i) => (i ? `  konnect ${l}` : l)).find((l) => l.startsWith(`  konnect ${first} `) || l.startsWith(`  konnect ${first}\n`));

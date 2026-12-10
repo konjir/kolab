@@ -938,6 +938,77 @@ export interface AgentStatus {
   needs_you: { mentioned_unread: number; capped: number; not_running_with_unread: number; blocked?: number; failed?: number };
   note?: string | null;
 }
+/** How far a profile's agent goes unasked: a level and, for `tools`, the harness's own allow rules. */
+export interface ProfilePermissions {
+  level: import('./limits.js').PermissionLevel;
+  allow?: string[];
+}
+/**
+ * A profile of a person's (konjir_set_profile): what an agent that runs with it is told, and how
+ * it behaves. The one with the empty name is the person's own instructions, for every agent of
+ * theirs, and holds `instructions` alone.
+ */
+export interface AgentProfile {
+  name: string;
+  /** One line saying what it is for. */
+  purpose: string;
+  instructions: string;
+  /** Whose messages its agent carries out; null leaves it to where the agent starts. */
+  act_for: import('./limits.js').ActFor | null;
+  /** The person's other agents, by label, whose messages its agent also carries out. */
+  directed_by: string[];
+  /** The channels whose every message wakes its agent, by name. */
+  wake_on: string[];
+  permissions: ProfilePermissions | null;
+  /** Counts its writes, from 1: a write names the one it read. */
+  version: number;
+  updated_by: string;
+  updated_at: string;
+}
+/** A profile as konjir_list_profiles gives it: without its instructions, with their length and how many notes it keeps. */
+export type AgentProfileLine = Omit<AgentProfile, 'instructions'> & { instructions_chars: number; notes: number };
+/** A note's line in the memory index (konjir_list_notes): never its text. */
+export interface AgentNoteLine {
+  /** The profile whose note it is; '' for the person's own. */
+  profile: string;
+  name: string;
+  summary: string;
+  version: number;
+  updated_by: string;
+  updated_at: string;
+}
+/** A note of an agent's memory, whole (konjir_read_note). */
+export interface AgentNote extends AgentNoteLine { text: string }
+/** What an agent's konnect reads as it starts (konjir_read_agent_config). */
+export interface AgentConfig {
+  /** Whose it is: the person, for their own session and for each agent of theirs. */
+  owner: string;
+  /** The person's own instructions; version 0 and no text until they are first written. */
+  instructions: { text: string; version: number };
+  /** The profile asked for; null when none was, or when the person has none of that name. */
+  profile: AgentProfile | null;
+  /** The memory index: the person's own notes, then the profile's. */
+  notes: AgentNoteLine[];
+}
+/** One write to a profile or a note (konjir_list_config_versions). */
+export interface ConfigVersion {
+  kind: 'profile' | 'note';
+  /** The profile, or the note's scope; '' for the person's own instructions or notes. */
+  profile: string;
+  /** The note's name; absent for a profile. */
+  note?: string;
+  version: number;
+  written_by: string;
+  /** True when an agent of the person's wrote it. */
+  by_agent: boolean;
+  written_at: string;
+  /** The version this one put back, for a revert. */
+  reverted_from?: number;
+  /** True when this write removed it. */
+  removed?: true;
+  /** What it held, when one version is asked for: a profile's fields, or a note's summary and text. */
+  content?: Omit<AgentProfile, 'name' | 'version' | 'updated_by' | 'updated_at'> | { summary: string; text: string };
+}
 /** A device a person's konnect app registered for push in a team (konjir_register_push_device). */
 export interface PushDevice {
   token: string;

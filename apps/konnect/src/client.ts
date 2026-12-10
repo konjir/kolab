@@ -9,6 +9,7 @@
  */
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StoredLogin, safeUrl } from '@konjir/login';
+import type { AgentConfig, ConfigVersion, Note, NoteLine, Profile, ProfileChanges, ProfileLine } from './config.js';
 import type { AgentState, Channel, ChannelMessage, Member, Message } from './names.js';
 
 /** What a server that can't do something yet answers, said plainly. */
@@ -279,7 +280,9 @@ export class TeamClient {
   /** A tool this service may not have yet (an older one): NotYet says so plainly, where a refusal would mislead. */
   private async newer<T>(tool: string, args: Record<string, unknown>, what: string): Promise<T> {
     try { return await this.call<T>(tool, args); } catch (e) {
-      if (/unknown tool|tool .* not found|-32602|-32601/i.test(String((e as Error)?.message ?? e))) throw new NotYet(`the service at ${safeUrl(this.url)} can't ${what} yet`);
+      // A tool the service doesn't know, never one it knows and was given wrong arguments: both may come as -32602.
+      const msg = String((e as Error)?.message ?? e);
+      if (/unknown tool|tool .* not found|-32601/i.test(msg) || (/-32602/.test(msg) && !/invalid|argument|param/i.test(msg))) throw new NotYet(`the service at ${safeUrl(this.url)} can't ${what} yet`);
       throw e;
     }
   }
@@ -355,7 +358,48 @@ export class TeamClient {
 
   /** konjir_leave_kolab: the person leaves the team, and their agents with them. */
   leave() { return this.call<{ left: string; agents: string[]; ended: number }>('konjir_leave_kolab'); }
+
+  // ---- instructions, profiles and memory: the person's own, read and written by them and their agents ----
+
+  /** konjir_read_agent_config: the person's instructions, one profile when `profile` names one they have, and the memory index. */
+  agentConfig(profile?: string) { return this.newer<AgentConfig>('konjir_read_agent_config', profile ? { profile } : {}, KEEPS); }
+
+  /** konjir_list_profiles. */
+  async profiles(): Promise<ProfileLine[]> { return (await this.newer<{ profiles: ProfileLine[] }>('konjir_list_profiles', {}, KEEPS)).profiles; }
+
+  /** konjir_set_profile: only what `changes` names, over the version read (left out for a new one); the empty name is the person's own instructions. */
+  setProfile(name: string, changes: ProfileChanges, version?: number) {
+    return this.newer<{ profile: Profile; changed: boolean }>('konjir_set_profile', { name, ...(version ? { version } : {}), ...changes }, KEEPS);
+  }
+
+  /** konjir_remove_profile (a person). */
+  removeProfile(name: string) { return this.newer<{ removed: boolean }>('konjir_remove_profile', { name }, KEEPS); }
+
+  /** konjir_list_notes: the memory index at one scope, the person's own unless `profile` names one. */
+  async notes(profile?: string): Promise<NoteLine[]> { return (await this.newer<{ notes: NoteLine[] }>('konjir_list_notes', profile ? { profile } : {}, KEEPS)).notes; }
+
+  /** konjir_read_note: one note, whole. */
+  async note(name: string, profile?: string): Promise<Note> { return (await this.newer<{ note: Note }>('konjir_read_note', { name, ...(profile ? { profile } : {}) }, KEEPS)).note; }
+
+  /** konjir_write_note: the note, whole, over the version read (left out for a new one). */
+  writeNote(n: { name: string; profile?: string; version?: number; summary: string; text: string }) {
+    return this.newer<{ note: NoteLine; changed: boolean }>('konjir_write_note', { name: n.name, ...(n.profile ? { profile: n.profile } : {}), ...(n.version ? { version: n.version } : {}), summary: n.summary, text: n.text }, KEEPS);
+  }
+
+  /** konjir_remove_note. */
+  removeNote(name: string, profile?: string) { return this.newer<{ removed: boolean }>('konjir_remove_note', { name, ...(profile ? { profile } : {}) }, KEEPS); }
+
+  /** konjir_list_config_versions: the kept versions of a profile ('' for the person's own instructions); with `version`, that one with what it held. */
+  async configVersions(profile: string, version?: number): Promise<ConfigVersion[]> {
+    return (await this.newer<{ versions: ConfigVersion[] }>('konjir_list_config_versions', { profile, ...(version !== undefined ? { version } : {}) }, KEEPS)).versions;
+  }
+
+  /** konjir_revert_config: puts a version of a profile back (a person). */
+  revertProfile(profile: string, version: number) { return this.newer<{ profile: Profile }>('konjir_revert_config', { profile, version }, KEEPS); }
 }
+
+/** What a service older than instructions, profiles and memory can't do yet. */
+const KEEPS = 'keep instructions, profiles and memory';
 
 /** One of the person's own agents as konjir_list_my_agents_status gives it: what konnect reads of it. `blocked`, `failed` and `note` are left out by a service older than them. */
 export interface AgentStatus {

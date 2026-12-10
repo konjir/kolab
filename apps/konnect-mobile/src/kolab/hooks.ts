@@ -4,6 +4,7 @@ import type { Member } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { kolab, KolabLacks, type KolabApi } from './api';
 import { agentsApi, readersOf, type AgentsApi } from './agents';
+import { configApi, type ConfigApi, type ConfigTarget } from './agent-config';
 import type { Msg } from './thread';
 
 /** The API for `team`, on its shared connection. */
@@ -70,7 +71,7 @@ export function useAgentsApi() {
   return async (team: string): Promise<AgentsApi> => agentsApi(await auth.client(team));
 }
 
-/** null from a Kolab without the owner tools: the app shows its agents' state alone. */
+/** null from a Kolab without the tools asked for: the app shows what it can without them. */
 const orLacking = async <T,>(f: () => Promise<T>): Promise<T | null> => {
   try { return await f(); } catch (e) { if (e instanceof KolabLacks) return null; throw e; }
 };
@@ -117,4 +118,59 @@ export function useAgentConversation(team: string, agent: string | undefined, ot
     },
     getNextPageParam: (last) => last.next,
   });
+}
+
+/** The tools for the person's instructions, profiles and memory (agent-config.ts), on `team`'s connection. */
+export function useConfigApi() {
+  const auth = useAuth();
+  return async (team: string): Promise<ConfigApi> => configApi(await auth.client(team));
+}
+
+// Each is keyed under the team, so the answers signal the server sends on a write (the person's
+// own, from another device, or an agent's) re-reads it at once; null from a server without them.
+
+/** Whether this server keeps instructions, profiles and memory: the rows that lead to them show only then. */
+export function useHasConfig(team: string | undefined) {
+  const api = useConfigApi();
+  return useQuery({ queryKey: [team, 'config', 'has'], enabled: !!team, staleTime: Infinity, queryFn: async () => (await api(team!)).has() }).data === true;
+}
+
+/** The person's own instructions and memory index and, with `profile`, that profile and its notes. */
+export function useAgentConfig(team: string | undefined, profile = '') {
+  const api = useConfigApi();
+  return useQuery({ queryKey: [team, 'config', 'read', profile], enabled: !!team, queryFn: () => orLacking(async () => (await api(team!)).read(profile)) });
+}
+
+export function useProfiles(team: string | undefined) {
+  const api = useConfigApi();
+  return useQuery({ queryKey: [team, 'config', 'profiles'], enabled: !!team, queryFn: () => orLacking(async () => (await api(team!)).profiles()) });
+}
+
+/** One scope's notes: the person's own (''), or a profile's. */
+export function useNotes(team: string | undefined, profile = '') {
+  const api = useConfigApi();
+  return useQuery({ queryKey: [team, 'config', 'notes', profile], enabled: !!team, queryFn: () => orLacking(async () => (await api(team!)).notes(profile)) });
+}
+
+export function useNote(team: string | undefined, profile: string, name: string, enabled = true) {
+  const api = useConfigApi();
+  return useQuery({ queryKey: [team, 'config', 'note', profile, name], enabled: !!team && !!name && enabled, queryFn: () => orLacking(async () => (await api(team!)).note(profile, name)) });
+}
+
+/** A profile's or a note's history, newest first. */
+export function useConfigVersions(team: string | undefined, target: ConfigTarget, enabled = true) {
+  const api = useConfigApi();
+  return useQuery({ queryKey: [team, 'config', 'versions', target.profile, target.note ?? ''], enabled: !!team && enabled, queryFn: () => orLacking(async () => (await api(team!)).versions(target)) });
+}
+
+/** One version, with what it held. */
+export function useConfigVersion(team: string | undefined, target: ConfigTarget, version: number) {
+  const api = useConfigApi();
+  return useQuery({ queryKey: [team, 'config', 'version', target.profile, target.note ?? '', version], enabled: !!team && version > 0, queryFn: () => orLacking(async () => (await api(team!)).version(target, version)) });
+}
+
+/** The person's latest writes to all of it, theirs and their agents'. */
+export function useConfigChanges(team: string | undefined) {
+  const api = useConfigApi();
+  return useQuery({ queryKey: [team, 'config', 'changes'], enabled: !!team, queryFn: () => orLacking(async () => (await api(team!)).changes()) });
 }

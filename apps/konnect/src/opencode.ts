@@ -15,6 +15,7 @@ import { KolabBridge } from '@konjir/channel-bridge/bridge';
 import { listenList } from './agents.js';
 import { CLIENT_NAME, TeamClient } from './client.js';
 import { unannounced } from './cmd-wake.js';
+import { configFile, lookForChange, saidChange, sameBody } from './config.js';
 import { wakeDescriber, type Waking } from './wake.js';
 
 /** A port on this machine that nothing listens on now. */
@@ -44,6 +45,8 @@ export function withPort(extra: string[], port: () => Promise<number>): Promise<
 
 export interface OpenCodeWake {
   team: string; url: string; file: string; label: string; owner: string; port: number; wakeOn?: string;
+  /** The profile the agent runs with, when one is named: else the one of its own name. */
+  profile?: string;
   /** How a prompt is put in OpenCode's box, and how the box is submitted; by default its API on this machine. Each resolves false when OpenCode didn't take it. */
   append?: (text: string) => Promise<boolean>;
   submit?: () => Promise<boolean>;
@@ -84,14 +87,34 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
     }
     return false;
   };
-  const give = (text: string, ids: string[]) => {
+  const give = (text: string, ids: string[], given: () => void = () => undefined) => {
     queue = queue.then(async () => {
-      if (await until(() => append(text)) && await until(submit)) for (const id of ids) announced.add(id);
+      if (await until(() => append(text)) && await until(submit)) { for (const id of ids) announced.add(id); given(); }
     });
+  };
+  const messages = wakeDescriber(new Set(listenList(o.wakeOn)), fresh, owner);
+  // The agent's instructions, when they changed from what it last read (config.ts): a write to them is
+  // signalled with nothing new in its answers, and the agent is then told once to read them.
+  let look: ReturnType<typeof setTimeout> | undefined;
+  const lookForChanged = () => {
+    if (look !== undefined || stopped) return;
+    look = setTimeout(() => {
+      look = undefined;
+      void (async () => {
+        const c = await TeamClient.open(o.team, o.url, o.file, { kind: 'agent', label: o.label, owner: o.owner });
+        try {
+          const changed = await lookForChange(c, o.label, o.profile, configFile(o.file));
+          // Marked said once OpenCode has taken it, never before: a notice it didn't take is looked for again.
+          if (changed) give(changed.notice, [], () => saidChange(configFile(o.file), changed.now));
+        } finally { await c.close(); }
+      })().catch(() => undefined);
+    }, 1_500);
+    (look as { unref?: () => void }).unref?.();
   };
   const bridge = new KolabBridge({
     url: o.url, login: new StoredLogin(o.url, { path: o.file, clientName: CLIENT_NAME }), agent: actor,
-    catalog: false, channelName: 'konnect', describe: wakeDescriber(new Set(listenList(o.wakeOn)), fresh, owner),
+    catalog: false, channelName: 'konnect',
+    describe: { startup: messages.startup, change: (uri, before, after) => { if (sameBody(before, after)) lookForChanged(); return messages.change(uri, before, after); } },
     loginCommand: `konnect agent add ${o.label} (run by the agent's owner)`,
     // Only a message for the agent is given to OpenCode. What the bridge says of its own troubles comes
     // this way too, with nothing new waiting: left unsaid.
@@ -104,5 +127,5 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
     log: () => undefined,
   });
   bridge.start();
-  return async () => { stopped = true; await bridge.stop().catch(() => undefined); await Promise.race([queue.catch(() => undefined), new Promise((r) => setTimeout(r, 6_000))]); };
+  return async () => { stopped = true; clearTimeout(look); await bridge.stop().catch(() => undefined); await Promise.race([queue.catch(() => undefined), new Promise((r) => setTimeout(r, 6_000))]); };
 }
