@@ -312,6 +312,16 @@ Instructions, Profiles, a profile's notes and history, Revert, and agents' chang
 
 Pairing, sealing, Machines, Start, Stop, then `konnect host install` and a host that starts its agents again. Phone first; the browser waits on its decision.
 
+**Phase 7, built (2026-12-10).** What was decided on the way, and what is left:
+
+- **The phone pairs; a browser doesn't.** You has **Machines**: Pair takes the code typed, checks it against the host's fingerprint and keeps it in the phone's secure store, for one person, service, team and machine. In a browser the list is read and nothing is kept or asked. The codes go at sign-out, with the account, and when the service ends the sign-in.
+- **No scanning yet.** `konnect host run` shows the code as a QR code too, for a phone's camera to read and paste. Scanning inside the app needs the camera, so it waits for a native build.
+- **Start, Stop and Restart** on an agent's screen and a profile's, as the command line asks: a hello, then a sealed request, `v: 2` only when a profile or a level is named. With no profile chosen the app reads the one of the agent's own name, as the command line does. The app implements `seal.ts` with `@noble/hashes` and `@noble/ciphers`, tested against the command line's own in both directions.
+- **A host that stays.** `konnect host install` writes a launchd agent or a systemd user unit, with full paths alone in its `PATH` and none inside the folder agents write in. Run by it, `konnect host run` shows no code. `konnect logout` takes the unit and what the host remembers away, and with no sign-in the host ends without being started again.
+- **A host remembers** the agents it was asked to run, each as its request named it and in its folder, and starts them again as it comes back, the profile read afresh and the level capped at the allowance as it is then. A stop forgets one, and a new pairing code forgets them all, which is what cuts a lost phone off.
+- **Not run:** a real launchd or systemd, a camera on the QR code, and the app on a phone.
+- **Left out:** a machine's allowance in the app's list (the service doesn't hold it), making an agent's login from the phone, and the unit's removal on leaving a team (`konnect logout` does it).
+
 ### 8. Schedules and heartbeat
 
 The schedule in the profile, the timer in konnect, the three wakes, the agent's schedule tools, the host starting a due agent, and the app's next and last times.

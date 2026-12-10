@@ -5,14 +5,14 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/AuthProvider';
 import { Avatar } from '@/Avatar';
 import { THEME_CHOICES, useShowUnreads, useThemeChoice } from '@/device-prefs';
-import { useHasConfig, useMembers } from '@/kolab/hooks';
+import { useHasConfig, useHasHosts, useMembers } from '@/kolab/hooks';
 import { FAMILIES, useAppTheme } from '@/theme';
 import { Button, ChoiceRow, Hint, Problem, Row, Screen, Section, SwitchRow } from '@/ui';
 
 /**
  * You: the GitHub account signed in, what the person's agents are told and keep (their
- * instructions and memory, and their profiles: on screens of their own, and only against a server
- * that keeps them), how Home lists things on this phone, its theme (the phone's
+ * instructions and memory, their profiles, and the machines that start their agents: on screens
+ * of their own, and only against a server that keeps them), how Home lists things on this phone, its theme (the phone's
  * appearance, or Predawn or Daybreak always), signing this phone out, deleting the account (App
  * Store guideline 5.1.1(v), on a screen of its own that says what it does),
  * and About, which says which build this is. What belongs to a team (its settings, inviting, what
@@ -28,6 +28,7 @@ export default function You() {
   const [theme, setTheme] = useThemeChoice();
   const me = auth.current;
   const hasConfig = useHasConfig(me?.team);
+  const hasHosts = useHasHosts(me?.team);
   const self = useMembers(me?.team).data?.members.find((m) => m.actor === me?.actor);
 
   const signOut = async () => {
@@ -49,10 +50,11 @@ export default function You() {
           </View>
         </View>
       ) : <Hint>Not signed in.</Hint>}
-      {me && hasConfig && (
+      {me && (hasConfig || hasHosts) && (
         <Section title="Your agents">
-          <Row testID="instructions" icon="instructions" label="Instructions" detail="and your memory" chevron onPress={() => router.push('/instructions')} />
-          <Row testID="agent-profiles" icon="profiles" label="Profiles" chevron onPress={() => router.push('/agent-profiles')} />
+          {hasConfig && <Row testID="instructions" icon="instructions" label="Instructions" detail="and your memory" chevron onPress={() => router.push('/instructions')} />}
+          {hasConfig && <Row testID="agent-profiles" icon="profiles" label="Profiles" chevron onPress={() => router.push('/agent-profiles')} />}
+          {hasHosts && <Row testID="machines" icon="machines" label="Machines" detail="that start your agents" chevron onPress={() => router.push('/machines')} />}
         </Section>
       )}
       <Section title="Home screen">

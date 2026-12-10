@@ -15,7 +15,9 @@ import { exec, multiplexer } from './cmd-agent.js';
 import { chooseTeam, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable } from './names.js';
-import { agentFile, teamFile, teamsAt } from './teams.js';
+import { staying } from './host-stay.js';
+import { remembered } from './remembered.js';
+import { agentFile, hostFile, teamFile, teamsAt } from './teams.js';
 import { canCheck } from './provenance.js';
 import { older, readState, updatesOff, version } from './update.js';
 
@@ -123,6 +125,17 @@ export async function doctor(ctx: Ctx, rest: string[]) {
   // How far an agent goes unasked here on a profile's or another machine's word.
   const allowed = allowance(ctx.env);
   say('note', `this machine accepts up to ${allowed} from a profile or another machine's request${allowed === 'ask' ? ': konnect host allow <level> raises it' : ' (konnect host allow)'}`);
+
+  // Whether this machine hosts from login on, under each name it has hosted as, and what it starts again.
+  for (const team of teams) {
+    let names: string[] = [];
+    try { names = readdirSync(dirname(hostFile(team, 'x', ctx.env))).filter((f) => /^[a-z0-9][a-z0-9-]{0,39}\.json$/.test(f)).map((f) => f.slice(0, -5)).sort().slice(0, 20); } catch { /* it has hosted nothing there */ }
+    for (const name of names) {
+      const file = staying(ctx.io.platform ?? process.platform, team, name, ctx.env);
+      const again = remembered(team, name, ctx.env);
+      say('note', `${file ? `this machine hosts as ${name} in team ${team} from login on (konnect host uninstall ${name} ends that)` : `this machine hosts as ${name} in team ${team} only while konnect host run runs: konnect host install ${name} starts it at login`}${again.length ? `; it starts ${again.map((a) => a.name).join(', ')} again when it comes back` : ''}`);
+    }
+  }
 
   // What an earlier konnect left in this folder.
   try {

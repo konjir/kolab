@@ -13,19 +13,22 @@ import { FAMILIES, RADII, useAppTheme } from '@/theme';
 import { Button, Hint, Notice, Problem, Row, Section } from '@/ui';
 
 /** A text field of a card; with `max`, its count shows near the limit, in the boundary colour past it, as the composer's does. */
-export function Field({ testID, label, value, onChange, placeholder, max, lines, mono, plain, editable = true }: {
+export function Field({ testID, label, value, onChange, placeholder, max, lines, mono, plain, secret, editable = true }: {
   testID: string; label: string; value: string; onChange: (s: string) => void; placeholder?: string; max?: number;
   /** More than one: a field of that many lines, which grows. */
   lines?: number; mono?: boolean;
   /** Names and the like: no capitals, no correction. */
   plain?: boolean; editable?: boolean;
+  /** A secret typed once (a machine's code): kept out of the keyboard's learning, autofill and spelling. */
+  secret?: boolean;
 }) {
   const { colors } = useAppTheme();
   const multiline = (lines ?? 1) > 1;
   return (
     <View style={styles.pad}>
       <TextInput testID={testID} accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={colors['ink-muted']} editable={editable}
-        multiline={multiline} {...(plain ? { autoCapitalize: 'none' as const, autoCorrect: false } : {})} textAlignVertical={multiline ? 'top' : undefined}
+        multiline={multiline} {...(plain ? { autoCapitalize: 'none' as const, autoCorrect: false } : {})}
+        {...(secret ? { autoComplete: 'off' as const, spellCheck: false, importantForAutofill: 'no' as const, textContentType: 'none' as const, autoCorrect: false, autoCapitalize: 'none' as const } : {})} textAlignVertical={multiline ? 'top' : undefined}
         style={[styles.input, { color: colors.ink, borderColor: colors.line, backgroundColor: colors.surface, fontFamily: mono ? FAMILIES.mono : FAMILIES.sans }, multiline && { minHeight: 22 * (lines ?? 1) + 22 }]} />
       {max !== undefined && countShows(value, max) && (
         <Text testID={`${testID}-count`} style={[styles.count, { color: isOver(value, max) ? colors.boundary : colors['ink-muted'] }]}>{countOf(value, max)}</Text>

@@ -61,6 +61,8 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect host run\fR [\fB\-\-background\fR] [\fB\-\-new\-code\fR] [\fIname\fR]
 \fBkonnect host pair\fR \fIname\fR [\fIcode\fR]
 \fBkonnect host stop\fR [\fIname\fR]
+\fBkonnect host install\fR [\fIname\fR]
+\fBkonnect host uninstall\fR [\fIname\fR]
 \fBkonnect host allow\fR [\fIlevel\fR]
 
 \fBkonnect doctor\fR
@@ -381,6 +383,7 @@ If a person ends the lease while the command runs, konnect says so and doesn't t
 .SS konnect host
 A machine of yours that hosts starts your agents when you ask from another machine: your desktop from your laptop, a server from either.
 It hosts only while \fBkonnect host run\fR runs on it, as you, and only in the folder it was run in.
+\fBkonnect host install\fR makes that from login on.
 Nothing else in konnect needs a host.
 .PP
 A hosting machine makes a pairing code and shows it to you. You give the code once to each machine that may ask (\fBkonnect host pair\fR), and it never goes to the service.
@@ -404,11 +407,13 @@ On a machine that hosts, it also shows that machine's pairing code.
 .TP
 \fBkonnect host run\fR [\fB\-\-background\fR] [\fB\-\-new\-code\fR] [\fIname\fR]
 This machine hosts, in this folder, until you interrupt it, and shows its pairing code.
+In a terminal the code is also drawn as a QR code, which a phone's camera reads, to paste into konnect's app in place of typing it: it holds the code and nothing else.
+It starts again the agents it was asked to run before and still remembers, each as its request said, with its profile read now and under the machine's allowance as it is now. An agent that runs already is left, and one whose login is gone is said and skipped.
 It is named after the machine unless you give a \fIname\fR: lowercase letters, digits and \fB\-\fR, 40 at most.
 It needs tmux or screen, where it keeps each harness it starts, as \fBkonnect agent run \-\-background\fR does.
 With \fB\-\-background\fR, hosting itself runs in a session of its own, named \fBkonnect_host_\fR\fIteam\fR\fB_\fR\fIname\fR.
 A name hosts from one place at a time: another machine is refused it while this one hosts, and a second \fBkonnect host run\fR on the same machine takes over from the first.
-With \fB\-\-new\-code\fR, it hosts with a new pairing code in place of the one it had: every machine paired with it is refused until it is paired again. Use it when a paired machine is lost, or its files may have been read.
+With \fB\-\-new\-code\fR, it hosts with a new pairing code in place of the one it had: every machine paired with it is refused until it is paired again, and the agents it was asked to run under the old code are forgotten (one that is running keeps running until it is stopped). Use it when a paired machine is lost, or its files may have been read.
 The first time in a folder, Claude Code asks whether to trust it, and nobody is there to answer: run \fBclaude\fR in the folder once before hosting in it.
 .TP
 \fBkonnect host pair\fR \fIname\fR [\fIcode\fR]
@@ -420,6 +425,23 @@ The code stays the same until the hosting machine is run with \fB\-\-new\-code\f
 \fBkonnect host stop\fR [\fIname\fR]
 End hosting: on this machine, or on the machine named, which is asked to end (from a machine paired with it). The agents it started keep running.
 A machine that stopped without saying so is forgotten.
+.TP
+\fBkonnect host install\fR [\fIname\fR]
+This machine hosts from login on, in this folder, as you.
+On macOS it writes a launchd agent, \fB~/Library/LaunchAgents/com.konjir.konnect.host.\fR\fIteam\fR\fB.\fR\fIname\fR\fB.plist\fR, and loads it with \fBlaunchctl bootstrap\fR; on Linux a systemd user unit, \fB~/.config/systemd/user/konnect\-host\-\fR\fIteam\fR\fB\-\fR\fIname\fR\fB.service\fR, enabled and started with \fBsystemctl \-\-user\fR. Any other system is refused.
+The file runs \fBkonnect host run\fR \fIname\fR by this konnect's full path, in this folder, with the \fBPATH\fR it was installed with, and holds no login and no pairing code. konnect prints what it wrote, the commands it ran, and how to remove it.
+It is started again a minute after it fails (no network at login, say), and the agents it started outlive it.
+On Linux it hosts while you are logged in, unless you run \fBloginctl enable\-linger\fR.
+A folder whose name holds a new line or another control character, ends in a backslash, or begins or ends with a space is refused.
+Of the \fBPATH\fR, only full paths outside this folder are carried, since an agent working here could fill any other; konnect says which it left out.
+Started this way, konnect writes its pairing code nowhere, since what it says is kept in a log: \fBkonnect host list\fR, in a terminal on the machine, shows it. With no login left for the team it ends and is not started again; \fBkonnect logout\fR takes the file out itself.
+An agent's command line is refused it.
+.TP
+\fBkonnect host uninstall\fR [\fIname\fR]
+Take that out again, and end the hosting it started. The agents it started keep running, and it still remembers them.
+.PP
+A machine that hosts remembers the agents it was asked to run, in konnect's own files, and starts them again when it comes back. It keeps what the request said (the harness, konnect's own options, and the profile and level it named), never more, and the level it starts one at is worked out again each time. An agent is started again only where the machine hosts in the folder it was asked in. \fBkonnect agent stop\fR, here or with \fB\-\-on\fR, and \fBkonnect agent remove\fR forget one, and \fBkonnect host run \-\-new\-code\fR and \fBkonnect logout\fR forget them all; \fBkonnect host list\fR, on the machine, shows them.
+As with the allowance, what runs on the machine as you can change what it remembers: it bounds what arrives from elsewhere.
 .TP
 \fBkonnect host allow\fR [\fIlevel\fR]
 Set the most this machine accepts from a profile or from another machine's request: \fBask\fR, \fBedits\fR, \fBtools\fR or \fBall\fR.

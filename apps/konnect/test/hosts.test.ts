@@ -181,7 +181,7 @@ test('konnect host run makes a machine start your agents when you ask from one p
   expect(JSON.parse(await laptop.run(['host', 'list', '--json']))).toMatchObject([{ name: 'desk', folder: '~/work', serving: true, agents: [], running: [] }]);
   expect(await laptop.run(['host', 'list', '--json'])).not.toContain('public_key');
   // The code is said again on the desk, where it is kept, and nowhere else.
-  expect(await desk.run(['host', 'list'])).toMatch(new RegExp(`^desk\\s+hosting\\s+~/work\\n\\nTo ask this machine from another machine of yours, pair that machine once, there:\\n  konnect host pair desk ${code}\\nThis machine accepts up to ask from a profile or a request: konnect host allow <level> changes it\\.$`));
+  expect(await desk.run(['host', 'list'])).toMatch(new RegExp(`^desk\\s+hosting\\s+~/work\\n\\nTo ask this machine from another machine of yours, pair that machine once, there:\\n  konnect host pair desk ${code}\\nThis machine accepts up to ask from a profile or a request: konnect host allow <level> changes it\\.\ndesk hosts while konnect host run runs: konnect host install desk starts it at login\\.$`));
   expect(await laptop.run(['host', 'list'])).not.toContain('pair');
   expect(await desk.run(['host', 'list', '--json'])).not.toContain(code);
 
@@ -374,7 +374,7 @@ test('hosting under one name: another machine can\'t take a name that is hosting
   await until(async () => /^desk\s+hosting/.test(await laptop.run(['host', 'list'])) && thirdErr.length > 0, 'the desk hosts again, and says so');
   const renewed = /konnect host pair desk (\S+)/.exec(thirdErr[0])![1];
   expect(renewed).not.toBe(code);
-  expect(thirdErr[0]).toContain(`konnect host pair desk ${renewed}\nThis is a new code: a machine paired with the old one is refused until it is paired again.\n`);
+  expect(thirdErr[0]).toContain(`konnect host pair desk ${renewed}\nThis is a new code: a machine paired with the old one is refused until it is paired again. The agents this machine was asked to run under the old one are forgotten, so it starts none of them again; one that is running keeps running until konnect agent stop <name> ends it.\n`);
   expect(await fails(laptop.run(['agent', 'stop', '--on', 'desk', 'helper'], { pause: soon }))).toBe('desk\'s code isn\'t the one this machine was paired with: pair again with konnect host pair desk <code>, the code konnect host run shows on desk');
   expect(await fails(laptop.run(['host', 'pair', 'desk', code]))).toMatch(/^that isn't desk's code/);
   await laptop.run(['host', 'pair', 'desk', renewed]);
@@ -400,7 +400,7 @@ test('hosting under one name: another machine can\'t take a name that is hosting
 
   // The command line: a noun alone does nothing (2); what isn't a verb, a name or an option of its own is said.
   expect(await exitOf(desk.run(['host']))).toBe(2);
-  expect(await fails(desk.run(['host', 'start']))).toBe('konnect host has no start: it is list, run, pair, stop or allow');
+  expect(await fails(desk.run(['host', 'start']))).toBe('konnect host has no start: it is list, run, pair, stop, allow, install or uninstall');
   expect(await fails(desk.run(['host', 'run', 'a', 'b'], { exec: there.exec }))).toBe('konnect host run [<name>]: unknown b');
   expect(await fails(desk.run(['host', 'run', 'Not A Name'], { exec: there.exec }))).toMatch(/^Not A Name isn't a machine's name: /);
   expect(await fails(desk.run(['host', 'pair']))).toBe('konnect host pair <name> [<code>]: name the machine, then the code konnect host run shows on it');

@@ -113,6 +113,7 @@ function Gate() {
               <Stack.Screen name="agent-profile/[name]" />
               <Stack.Screen name="note" />
               <Stack.Screen name="config-version" />
+              <Stack.Screen name="machines" />
               <Stack.Screen name="forward" options={{ presentation: 'modal', headerLeft: () => <CancelButton /> }} />
               <Stack.Screen name="details/[name]" />
               <Stack.Screen name="dev" />

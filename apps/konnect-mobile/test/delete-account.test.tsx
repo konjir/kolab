@@ -113,6 +113,8 @@ describe('Delete account', () => {
   });
 
   test('deleted, the phone is signed out, as Sign out does, and forgets its app registration', async () => {
+    kept.set('konnect.pairs', JSON.stringify([{ server: 'kolab.konjir.com/mcp', me: 'ann', team: 'hub', host: 'desktop' }]));
+    kept.set('konnect.pair.kolab_2e_konjir_2e_com_2f_mcp.ann.hub.desktop', 'ABCD-EFGH-JKMN-PQRS-TVWX-YZ23');
     await render(<AuthProvider kv={kv()}><DeleteAccount /></AuthProvider>);
     await settle();
     await fireEvent.changeText(screen.getByTestId('confirm-account'), 'ann');
@@ -121,6 +123,8 @@ describe('Delete account', () => {
     expect(mockCalls.filter((c) => c.name === 'konjir_delete_my_account').map((c) => c.args)).toEqual([{ account: 'ann' }]);
     expect(kept.has(`${NS}.login`)).toBe(false);
     expect(kept.has(`${NS}.client`)).toBe(false);
+    // And the codes of the machines it was paired with, which were that person's.
+    expect([...kept.keys()].filter((k) => k.startsWith('konnect.pair'))).toEqual([]);
   });
 
   test('a Kolab without the tool says so, and nothing changes', async () => {

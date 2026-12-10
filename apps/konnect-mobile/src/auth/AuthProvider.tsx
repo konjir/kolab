@@ -11,6 +11,7 @@ import { Platform } from 'react-native';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { appExtra } from '@/config';
 import { deleteAccount, type AccountDeleted } from '@/kolab/account';
+import { forgetPairings } from '@/kolab/hosts';
 import { kolabTeams, type TeamsAdapter } from '@/kolab/teams';
 import { PUSH_TOKEN_KEY, unregisterDevice } from '@/push';
 import { BadServer, defaultServer, loadServer, saveServer, serverUrl } from '@/server';
@@ -147,7 +148,10 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
     client.current = undefined;
     void c?.client.then((x) => x.close()).catch(() => undefined);
   }, []);
-  useEffect(() => { if (ended) { dropClient(); void read().then(setState); } }, [ended, dropClient, read, setState]);
+  // The codes of the machines this phone was paired with are the person's, and go with the sign-in however it
+  // ends: signing out, deleting the account, leaving the last team (which signs out), or the server ending it.
+  const forgetCodes = useCallback(() => forgetPairings(kv).catch(() => undefined), [kv]);
+  useEffect(() => { if (ended) { dropClient(); void forgetCodes(); void read().then(setState); } }, [ended, dropClient, forgetCodes, read, setState]);
   // Kolab moved the sign-in (the team was lost): a new client for the new team, and the team shown.
   useEffect(() => { if (moved) { dropClient(); void read().then(setState); } }, [moved, dropClient, read, setState]);
   useEffect(() => { if (changed) { dropClient(); void read().then(setState); } }, [changed, dropClient, read, setState]);
@@ -254,6 +258,7 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
       const token = url === defaultServer() ? await Storage.getItem(PUSH_TOKEN_KEY).catch(() => null) : null;
       if (token && state.who) await auth.client().then((c) => unregisterDevice(c, token)).catch(() => undefined);
       dropClient();
+      await forgetCodes();
       const r = await tokens.signOut();
       await reload();
       return r;
@@ -263,6 +268,7 @@ export function AuthProvider({ children, kv = secureKV, adapter = kolabTeams }: 
       // Kolab ended every sign-in and forgot every device already: the phone forgets its own, as
       // signing out does (whose revoke Kolab no longer needs), and the registration Kolab deleted.
       dropClient();
+      await forgetCodes();
       await tokens.signOut().catch(() => undefined);
       await store.forgetClient().catch(() => undefined);
       await reload();

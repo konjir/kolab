@@ -30,6 +30,11 @@ const kv = (m = new Map<string, string>([[`${NS}.login`, kept()]])): SecureKV =>
   { get: async (k) => m.get(k) ?? null, set: async (k, v) => { m.set(k, v); }, remove: async (k) => { m.delete(k); } });
 const adapter = { switchTo: async (_c: unknown, kolab: string) => ({ kolab, role: 'engineer' }) } as unknown as TeamsAdapter;
 
+// A machine's code this phone keeps for ann, as hosts.ts keeps one (hosts.test.tsx reads the same names).
+const PAIRED: [string, string][] = [['konnect.pairs', JSON.stringify([{ server: 'kolab.konjir.com/mcp', me: 'ann', team: 'hub', host: 'desktop' }])], ['konnect.pair.kolab_2e_konjir_2e_com_2f_mcp.ann.hub.desktop', 'ABCD-EFGH-JKMN-PQRS-TVWX-YZ23']];
+const codes = (m: Map<string, string>) => [...m.keys()].filter((k) => k.startsWith('konnect.pair'));
+/** Whether Kolab refuses the refresh as a grant that is over. */
+let grantOver = false;
 let realFetch: typeof fetch;
 /** Whether Kolab's token endpoint answers (else the phone has no connection to it). */
 let tokenOnline = true;
@@ -38,12 +43,14 @@ let grantTeam = 'side';
 beforeEach(() => {
   mockClients.length = 0;
   tokenOnline = true;
+  grantOver = false;
   grantTeam = 'side';
   realFetch = globalThis.fetch;
   const reply = (json: unknown) => ({ ok: true, status: 200, json: async () => json }) as unknown as Response;
   globalThis.fetch = (async (url: string) => {
     if (String(url).includes('/.well-known/')) return reply({ issuer: 'https://kolab.konjir.com', authorization_endpoint: 'https://kolab.konjir.com/oauth/authorize', token_endpoint: 'https://kolab.konjir.com/oauth/token', registration_endpoint: 'https://kolab.konjir.com/oauth/register' });
     if (!tokenOnline) throw new TypeError('Network request failed');
+    if (grantOver) return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) } as unknown as Response;
     return reply({ access_token: `a-${grantTeam}`, refresh_token: 'r-1', expires_in: 900, scope: `konjir kolab:${grantTeam} role:engineer` });
   }) as typeof fetch;
 });
@@ -130,5 +137,56 @@ describe('the MCP client a screen gets', () => {
     m.set(`${NS}.login`, kept({ team: 'side', role: 'engineer' }));
     await act(async () => { await expect(c.tokens.token()).rejects.toBeInstanceOf(TeamChanged); await new Promise((r) => setTimeout(r, 10)); });
     expect(latest?.current?.team).toBe('side');
+  });
+});
+
+describe('the codes of the machines this phone is paired with', () => {
+  const signedIn = async (m: Map<string, string>) => {
+    let latest: Auth | undefined;
+    const Probe = () => { latest = useAuth(); return null; };
+    await render(<AuthProvider kv={kv(m)} adapter={adapter}><Probe /></AuthProvider>);
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(latest?.current?.actor).toBe('ann');
+    return () => latest!;
+  };
+
+  test('signing out forgets them, from whichever screen: You, or the team left last', async () => {
+    const m = new Map<string, string>([[`${NS}.login`, kept()], ...PAIRED]);
+    const auth = await signedIn(m);
+    expect(codes(m)).toHaveLength(2);
+    await act(async () => { await auth().signOut(); });
+    expect(codes(m)).toEqual([]);
+    expect(m.has(`${NS}.login`)).toBe(false);
+  });
+
+  test('signing out forgets them when Kolab can\'t be reached too', async () => {
+    const m = new Map<string, string>([[`${NS}.login`, kept()], ...PAIRED]);
+    const auth = await signedIn(m);
+    tokenOnline = false;
+    await act(async () => { await auth().signOut(); });
+    expect(codes(m)).toEqual([]);
+  });
+
+  test('a sign-in Kolab ended (revoked, or lapsed) takes them with it', async () => {
+    const m = new Map<string, string>([[`${NS}.login`, kept({ expiresAt: 0 })], ...PAIRED]);
+    const auth = await signedIn(m);
+    grantOver = true;
+    const c = await auth().client('hub') as unknown as { tokens: { token(): Promise<string> } };
+    await act(async () => { await c.tokens.token().catch(() => undefined); await new Promise((r) => setTimeout(r, 50)); });
+    expect(m.has(`${NS}.login`)).toBe(false);
+    expect(codes(m)).toEqual([]);
+    expect(auth().current).toBeUndefined();
+  });
+
+  test('a refresh that only failed to reach Kolab keeps them, with the sign-in', async () => {
+    const m = new Map<string, string>([[`${NS}.login`, kept({ expiresAt: 0 })], ...PAIRED]);
+    const auth = await signedIn(m);
+    tokenOnline = false;
+    const c = await auth().client('hub') as unknown as { tokens: { token(): Promise<string> } };
+    await act(async () => { await c.tokens.token().catch(() => undefined); await new Promise((r) => setTimeout(r, 50)); });
+    expect(m.has(`${NS}.login`)).toBe(true);
+    expect(codes(m)).toHaveLength(2);
+    tokenOnline = true;
+    await act(async () => { await auth().signOut(); });
   });
 });

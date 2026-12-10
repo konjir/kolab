@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CONFIG_REMOVED_KEPT_DAYS } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { Field, HistorySection, Moved, NotesSection, useDraft } from '@/config-ui';
+import { RunAgent } from '@/RunAgent';
 import { confirm } from '@/dialogs';
 import { ACT_FOR_CHOICES, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LEVEL_EXPLAINED, LIMITS, type AgentConfig, type ProfileDraft, saidOf } from '@/kolab/agent-config';
 import { useAgentConfig, useConfigApi } from '@/kolab/hooks';
@@ -107,6 +108,7 @@ export default function AgentProfileScreen() {
         </>
       )}
       {problem && <Problem>{problem}</Problem>}
+      {profile && <RunAgent team={team} profile={name} />}
       {profile && <NotesSection team={team} profile={name} title="Its memory" />}
       {!lacking && <HistorySection team={team} target={{ profile: name }} />}
       {profile && (
