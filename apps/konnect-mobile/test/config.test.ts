@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from '@jest/globals';
 import type { ExpoConfig } from 'expo/config';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import appConfig from '../app.config';
 import { APP_LINK_HOST, APP_LINK_PATH } from '../src/auth/app-links';
 
@@ -28,5 +30,13 @@ describe('the sign-in links each variant declares', () => {
     for (const variant of ['preview', 'production'] as const) {
       expect(data(variant)).toEqual([{ scheme: 'https', host: APP_LINK_HOST, path: APP_LINK_PATH[variant] }]);
     }
+  });
+});
+
+describe('the web build', () => {
+  test("its favicon is the Konjir mark, a file that's there", () => {
+    const favicon = configFor('production').web?.favicon;
+    expect(favicon).toBe('../../brand/konjir-avatar.png');
+    expect(existsSync(resolve(__dirname, '..', favicon!))).toBe(true);
   });
 });
