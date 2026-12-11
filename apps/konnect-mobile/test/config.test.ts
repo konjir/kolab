@@ -34,9 +34,10 @@ describe('the sign-in links each variant declares', () => {
 });
 
 describe('the web build', () => {
-  test("its favicon is the Konjir mark, a file that's there", () => {
-    const favicon = configFor('production').web?.favicon;
-    expect(favicon).toBe('../../brand/konjir-avatar.png');
-    expect(existsSync(resolve(__dirname, '..', favicon!))).toBe(true);
+  // A file in public/, not web.favicon: the app's config is part of its native fingerprint, and a
+  // change to it would cut the installed apps off from over-the-air updates.
+  test('serves the Konjir mark as favicon.ico, and the config names no favicon', () => {
+    expect(existsSync(resolve(__dirname, '../public/favicon.ico'))).toBe(true);
+    expect(configFor('production').web?.favicon).toBeUndefined();
   });
 });
