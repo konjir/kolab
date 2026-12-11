@@ -60,7 +60,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     version: '1.0.0',
     // Web too (docs/plans/konnect-web.md): one page of static files, served at konnect.konjir.com.
     platforms: ['ios', 'android', 'web'],
-    web: { bundler: 'metro', output: 'single' },
+    // The favicon is the Konjir mark, as on www.konjir.com: `expo export` makes favicon.ico from it
+    // and links it from the page.
+    web: { bundler: 'metro', output: 'single', favicon: '../../brand/konjir-avatar.png' },
     scheme: id,
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',
