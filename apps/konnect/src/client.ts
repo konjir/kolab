@@ -9,7 +9,7 @@
  */
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StoredLogin, safeUrl } from '@konjir/login';
-import type { AgentConfig, ConfigVersion, Note, NoteLine, Profile, ProfileChanges, ProfileLine } from './config.js';
+import type { AgentConfig, ConfigVersion, Layer, Note, NoteLine, Profile, ProfileChanges, ProfileLine } from './config.js';
 import type { AgentState, Channel, ChannelMessage, Found, Member, Message } from './names.js';
 
 /** What a server that can't do something yet answers, said plainly. */
@@ -392,45 +392,47 @@ export class TeamClient {
   leave() { return this.call<{ left: string; agents: string[]; ended: number }>('konjir_leave_kolab'); }
 
   // ---- instructions, profiles and memory: the person's own, read and written by them and their agents ----
+  // Each names a layer only when it means one (`layer`): left out, a read is both layers merged, as
+  // an agent in this team is given them, and a write goes where the service says (agent-config.ts).
 
   /** konjir_read_agent_config: the person's instructions, one profile when `profile` names one they have, and the memory index. */
-  agentConfig(profile?: string) { return this.newer<AgentConfig>('konjir_read_agent_config', profile ? { profile } : {}, KEEPS); }
+  agentConfig(profile?: string, layer?: Layer) { return this.newer<AgentConfig>('konjir_read_agent_config', { ...(profile ? { profile } : {}), ...(layer ? { layer } : {}) }, KEEPS); }
 
   /** konjir_list_profiles. */
-  async profiles(): Promise<ProfileLine[]> { return (await this.newer<{ profiles: ProfileLine[] }>('konjir_list_profiles', {}, KEEPS)).profiles; }
+  async profiles(layer?: Layer): Promise<ProfileLine[]> { return (await this.newer<{ profiles: ProfileLine[] }>('konjir_list_profiles', layer ? { layer } : {}, KEEPS)).profiles; }
 
-  /** konjir_set_profile: only what `changes` names, over the version read (left out for a new one); the empty name is the person's own instructions. */
-  setProfile(name: string, changes: ProfileChanges, version?: number) {
-    return this.newer<{ profile: Profile; changed: boolean }>('konjir_set_profile', { name, ...(version ? { version } : {}), ...changes }, KEEPS);
+  /** konjir_set_profile: only what `changes` names, over the version read (left out for a new one); the empty name is the person's own instructions. In the base unless `layer` is team. */
+  setProfile(name: string, changes: ProfileChanges, version?: number, layer?: Layer) {
+    return this.newer<{ profile: Profile; changed: boolean }>('konjir_set_profile', { name, ...(version ? { version } : {}), ...(layer ? { layer } : {}), ...changes }, KEEPS);
   }
 
   /** konjir_ran_schedule: a schedule of a profile has just fired; the service keeps when. */
   ranSchedule(profile: string, name: string) { return this.newer<{ last_run: string }>('konjir_ran_schedule', { profile, name }, 'keep when a schedule last ran'); }
 
   /** konjir_remove_profile (a person). */
-  removeProfile(name: string) { return this.newer<{ removed: boolean }>('konjir_remove_profile', { name }, KEEPS); }
+  removeProfile(name: string, layer?: Layer) { return this.newer<{ removed: boolean }>('konjir_remove_profile', { name, ...(layer ? { layer } : {}) }, KEEPS); }
 
   /** konjir_list_notes: the memory index at one scope, the person's own unless `profile` names one. */
-  async notes(profile?: string): Promise<NoteLine[]> { return (await this.newer<{ notes: NoteLine[] }>('konjir_list_notes', profile ? { profile } : {}, KEEPS)).notes; }
+  async notes(profile?: string, layer?: Layer): Promise<NoteLine[]> { return (await this.newer<{ notes: NoteLine[] }>('konjir_list_notes', { ...(profile ? { profile } : {}), ...(layer ? { layer } : {}) }, KEEPS)).notes; }
 
   /** konjir_read_note: one note, whole. */
-  async note(name: string, profile?: string): Promise<Note> { return (await this.newer<{ note: Note }>('konjir_read_note', { name, ...(profile ? { profile } : {}) }, KEEPS)).note; }
+  async note(name: string, profile?: string, layer?: Layer): Promise<Note> { return (await this.newer<{ note: Note }>('konjir_read_note', { name, ...(profile ? { profile } : {}), ...(layer ? { layer } : {}) }, KEEPS)).note; }
 
   /** konjir_write_note: the note, whole, over the version read (left out for a new one). */
-  writeNote(n: { name: string; profile?: string; version?: number; summary: string; text: string }) {
-    return this.newer<{ note: NoteLine; changed: boolean }>('konjir_write_note', { name: n.name, ...(n.profile ? { profile: n.profile } : {}), ...(n.version ? { version: n.version } : {}), summary: n.summary, text: n.text }, KEEPS);
+  writeNote(n: { name: string; profile?: string; version?: number; summary: string; text: string; layer?: Layer }) {
+    return this.newer<{ note: NoteLine; changed: boolean }>('konjir_write_note', { name: n.name, ...(n.profile ? { profile: n.profile } : {}), ...(n.version ? { version: n.version } : {}), ...(n.layer ? { layer: n.layer } : {}), summary: n.summary, text: n.text }, KEEPS);
   }
 
   /** konjir_remove_note. */
-  removeNote(name: string, profile?: string) { return this.newer<{ removed: boolean }>('konjir_remove_note', { name, ...(profile ? { profile } : {}) }, KEEPS); }
+  removeNote(name: string, profile?: string, layer?: Layer) { return this.newer<{ removed: boolean }>('konjir_remove_note', { name, ...(profile ? { profile } : {}), ...(layer ? { layer } : {}) }, KEEPS); }
 
   /** konjir_list_config_versions: the kept versions of a profile ('' for the person's own instructions); with `version`, that one with what it held. */
-  async configVersions(profile: string, version?: number): Promise<ConfigVersion[]> {
-    return (await this.newer<{ versions: ConfigVersion[] }>('konjir_list_config_versions', { profile, ...(version !== undefined ? { version } : {}) }, KEEPS)).versions;
+  async configVersions(profile: string, version?: number, layer?: Layer): Promise<ConfigVersion[]> {
+    return (await this.newer<{ versions: ConfigVersion[] }>('konjir_list_config_versions', { profile, ...(version !== undefined ? { version } : {}), ...(layer ? { layer } : {}) }, KEEPS)).versions;
   }
 
   /** konjir_revert_config: puts a version of a profile back (a person). */
-  revertProfile(profile: string, version: number) { return this.newer<{ profile: Profile }>('konjir_revert_config', { profile, version }, KEEPS); }
+  revertProfile(profile: string, version: number, layer?: Layer) { return this.newer<{ profile: Profile }>('konjir_revert_config', { profile, version, ...(layer ? { layer } : {}) }, KEEPS); }
 }
 
 /** What a service older than instructions, profiles and memory can't do yet. */

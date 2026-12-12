@@ -61,7 +61,7 @@ import { spawn } from 'node:child_process';
 import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient } from './client.js';
 import { readAll, readOne, send, targetOf, type Block } from './chat.js';
 import { formatLeases, until } from './cmd-lease.js';
-import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, keepConfig, lookNow, readKept, sameBody, saidChange, worded, writer, type AgentConfig } from './config.js';
+import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, inTeamLayer, keepConfig, layerFor, lookNow, readKept, sameBody, saidChange, worded, writer, type AgentConfig, type Profile } from './config.js';
 import { MAX_SCHEDULES, MAX_SCHEDULE_WORDS, ScheduleTimer, cronLine, localZone, schedFile, scheduleFault, schedulesOf, startCounting, timeSays, unrunnableSays, writable, type ProfileSchedule } from './schedule.js';
 import { formatChannels, formatTeam, memberJson, shownActor, type AgentState, type Member } from './names.js';
 import { systemPrompt } from './system-prompt.js';
@@ -548,9 +548,15 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     const keepNow = async (c: TeamClient) => { try { keepConfig(keptFile, await readConfig(c)); } catch { /* the next read keeps it */ } };
     const scope = z.string().optional().describe('The profile whose memory it is, by name; leave out for your owner\'s own memory, which every agent of theirs reads');
     const whose = (profile: string | undefined) => (profile ? `profile ${profile}'s memory` : 'your owner\'s own memory');
+    /** Where a note is: in every team (the base), or in this team alone (its layer). */
+    const where = (from: string | undefined) => (inTeamLayer(from) ? `in ${opts.team} alone` : 'in every team');
+    /** The layer a profile's schedules come from, and the version a write of them names. */
+    const scheduleLayer = (p: Profile) => (inTeamLayer(p.from?.schedules) ? { layer: 'team' as const, version: p.team_version } : { layer: undefined, version: p.version });
+    /** What a write's result says of where it went: nothing for the base, as before layers. */
+    const alone = (layer: string | undefined) => (layer ? ` in ${opts.team} alone` : '');
 
     server.registerTool('konnect_instructions', {
-      description: 'What you run under now, as konnect keeps it: your owner\'s instructions for every agent of theirs, the instructions of your profile, and the index of your memory (each note\'s name and one line). Your system prompt holds them as they stood when your session started; call this when you are told they changed, and work from what it gives. Each comes with its version, which a write names.',
+      description: 'What you run under now, as konnect keeps it: your owner\'s instructions for every agent of theirs, theirs for this team, the instructions of your profile, and the index of your memory (each note\'s name and one line). Your system prompt holds them as they stood when your session started; call this when you are told they changed, and work from what it gives. Each comes with its version, which a write names.',
       inputSchema: z.object({}),
     }, config(async (c) => {
       const now = await readConfig(c);
@@ -558,8 +564,11 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       const profile = now.profile;
       const prompt = systemPrompt({ team: opts.team, name: opts.label, owner: now.owner, actFor: opts.actFor, directedBy: opts.directedBy, wakeOn: opts.wakeOn, own: opts.own, config: now });
       return {
-        text: [prompt, `(Versions, for a write: your owner's instructions ${now.instructions.version}${profile ? `; profile ${profile.name} ${profile.version}` : '; you run with no profile'}.)`].join('\n\n'),
-        data: { owner: now.owner, instructions: now.instructions, profile: profile ? { name: profile.name, purpose: profile.purpose, instructions: profile.instructions, wake_on: profile.wake_on, version: profile.version } : null, notes: now.notes },
+        text: [prompt, `(Versions, for a write: your owner's instructions ${now.instructions.version}${now.team_instructions?.version ? `, and for ${opts.team} ${now.team_instructions.version}` : ''}${profile ? `; profile ${profile.name} ${profile.version}${profile.team_version ? `, and in ${opts.team} ${profile.team_version}` : ''}` : '; you run with no profile'}.)`].join('\n\n'),
+        data: {
+          owner: now.owner, instructions: now.instructions, ...(now.team_instructions ? { team: now.team, team_instructions: now.team_instructions } : {}),
+          profile: profile ? { name: profile.name, purpose: profile.purpose, instructions: profile.instructions, wake_on: profile.wake_on, version: profile.version, ...(Object.values(profile.from ?? {}).some(inTeamLayer) ? { from: profile.from, team_version: profile.team_version } : {}) } : null, notes: now.notes,
+        },
       };
     }));
 
@@ -569,17 +578,17 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     }, config(async (c) => {
       const profiles = await c.profiles();
       return {
-        text: profiles.length ? profiles.map((p) => `${p.name} (version ${p.version})${p.purpose.trim() ? `: ${p.purpose.trim()}` : ''}`).join('\n') : 'Your owner has no profiles.',
-        data: { profiles: profiles.map((p) => ({ name: p.name, purpose: p.purpose, wake_on: p.wake_on, version: p.version, instructions_chars: p.instructions_chars, notes: p.notes })) },
+        text: profiles.length ? profiles.map((p) => `${p.name} (version ${p.version}${p.team_version ? `, and ${p.team_version} in ${opts.team}` : ''})${p.purpose.trim() ? `: ${p.purpose.trim()}` : ''}`).join('\n') : 'Your owner has no profiles.',
+        data: { profiles: profiles.map((p) => ({ name: p.name, purpose: p.purpose, wake_on: p.wake_on, version: p.version, ...(p.team_version ? { team_version: p.team_version } : {}), instructions_chars: p.instructions_chars, notes: p.notes })) },
       };
     }));
 
     server.registerTool('konnect_memory_list', {
-      description: 'The index of your memory at one scope: each note\'s name and its one line. Your owner\'s own memory unless profile names one.',
+      description: `The index of your memory at one scope: each note's name and its one line, those kept in every team and those kept in ${opts.team} alone, one of each name (the one in ${opts.team} when both have it). Your owner's own memory unless profile names one.`,
       inputSchema: z.object({ profile: scope }),
     }, config(async (c, a: { profile?: string }) => {
       const notes = await c.notes(a.profile || undefined);
-      return { text: notes.length ? notes.map((n) => `- ${n.name}: ${n.summary}`).join('\n') : `There are no notes in ${whose(a.profile)}.`, data: { notes } };
+      return { text: notes.length ? notes.map((n) => `- ${n.name}: ${n.summary}${inTeamLayer(n.from) ? ` (in ${opts.team} alone)` : ''}`).join('\n') : `There are no notes in ${whose(a.profile)}.`, data: { notes } };
     }));
 
     server.registerTool('konnect_memory_read', {
@@ -587,7 +596,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       inputSchema: z.object({ name: z.string().describe('The note, as the index names it'), profile: scope }),
     }, config(async (c, a: { name: string; profile?: string }) => {
       const note = await c.note(a.name, a.profile || undefined);
-      return { text: [`${note.name}: ${note.summary}`, `(version ${note.version}, written by ${writer(c.me.owner ?? '', note.updated_by)} at ${note.updated_at}, in ${whose(a.profile)})`, '', note.text].join('\n'), data: { note } };
+      return { text: [`${note.name}: ${note.summary}`, `(version ${note.version}, written by ${writer(c.me.owner ?? '', note.updated_by)} at ${note.updated_at}, in ${whose(a.profile)}${note.from ? `, ${where(note.from)}` : ''})`, '', note.text].join('\n'), data: { note } };
     }));
 
     // ---- the schedules of the profile it runs with ----
@@ -630,9 +639,10 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
         const { profile, all: list } = await scheduled(c);
         const there = list.some((s) => s.name === next.name);
         if (!there && list.length >= MAX_SCHEDULES) throw new Error(`profile ${profile.name} has ${list.length} schedules, the most one keeps (${MAX_SCHEDULES}): remove one first (konnect_schedule_remove)`);
-        const r = await c.setProfile(profile.name, { schedules: [...list.filter((s) => s.name !== next.name), next] }, profile.version);
+        const keptIn = scheduleLayer(profile);
+        const r = await c.setProfile(profile.name, { schedules: [...list.filter((s) => s.name !== next.name), next] }, keptIn.version, keptIn.layer);
         await keepNow(c);
-        return { text: `The schedule ${next.name} is ${there ? 'written over' : 'set'} in profile ${r.profile.name} (version ${r.profile.version}): ${timeSays(next)}${next.while_idle ? '' : `, next ${at(schedules.when(next.name))}`}. It fires while you run, as a turn of its own; one that comes due while you aren't running is not made up, unless a machine of your owner's that hosts remembers you and starts you for it.`, data: { profile: r.profile.name, schedule: next, version: r.profile.version } };
+        return { text: `The schedule ${next.name} is ${there ? 'written over' : 'set'} in profile ${r.profile.name}${alone(keptIn.layer)} (version ${r.profile.version}): ${timeSays(next)}${next.while_idle ? '' : `, next ${at(schedules.when(next.name))}`}. It fires while you run, as a turn of its own; one that comes due while you aren't running is not made up, unless a machine of your owner's that hosts remembers you and starts you for it.`, data: { profile: r.profile.name, schedule: next, version: r.profile.version } };
       }));
 
       server.registerTool('konnect_schedule_remove', {
@@ -641,9 +651,10 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       }, config(async (c, a: { name: string }) => {
         const { profile, all: list } = await scheduled(c);
         if (!list.some((s) => s.name === a.name)) return { text: `Profile ${profile.name} has no schedule ${a.name}.`, data: { removed: false } };
-        const r = await c.setProfile(profile.name, { schedules: list.filter((s) => s.name !== a.name) }, profile.version);
+        const keptIn = scheduleLayer(profile);
+        const r = await c.setProfile(profile.name, { schedules: list.filter((s) => s.name !== a.name) }, keptIn.version, keptIn.layer);
         await keepNow(c);
-        return { text: `Removed the schedule ${a.name} from profile ${r.profile.name} (version ${r.profile.version}).`, data: { removed: true, version: r.profile.version } };
+        return { text: `Removed the schedule ${a.name} from profile ${r.profile.name}${alone(keptIn.layer)} (version ${r.profile.version}).`, data: { removed: true, version: r.profile.version } };
       }));
 
       server.registerTool('konnect_instructions_set', {
@@ -656,7 +667,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       }));
 
       server.registerTool('konnect_profile_set', {
-        description: `Write a profile of your owner's: what it is for, its instructions, and the channels that wake its agent. Only what you name changes. version is the one you read (konnect_instructions for your own profile, konnect_profile_list for another); leave it out to make a new profile. Whom a profile's agent obeys and what it does without asking are your owner's alone to set. Your owner sees every write, and can put an earlier one back.`,
+        description: `Write a profile of your owner's: what it is for, its instructions, and the channels that wake its agent. Only what you name changes, in the layer it comes from: in ${opts.team} alone when your owner set it there, or in every team. version is the one you read of that layer (konnect_instructions for your own profile, konnect_profile_list for another, each giving the version in ${opts.team} too when there is one); leave it out to make a new profile. What is set in ${opts.team} alone and what is set in every team are written one call each. Whom a profile's agent obeys and what it does without asking are your owner's alone to set. Your owner sees every write, and can put an earlier one back.`,
         inputSchema: z.object({
           name: z.string().describe('The profile\'s name: lowercase letters, digits and -, at most 24'),
           version: z.number().int().min(0).optional().describe('The version you read; leave out for a new profile'),
@@ -669,27 +680,30 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
         // Only these three are ever sent: nothing an agent passes sets whom a profile's agent obeys or what it does unasked.
         const changes = { ...(a.purpose !== undefined ? { purpose: a.purpose } : {}), ...(a.instructions !== undefined ? { instructions: a.instructions } : {}), ...(a.wake_on !== undefined ? { wake_on: a.wake_on.map((w) => w.replace(/^#/, '')) } : {}) };
         if (!Object.keys(changes).length) throw new Error('say what to set: purpose, instructions or wake_on');
-        const r = await c.setProfile(a.name, changes, a.version);
+        const to = layerFor((await c.agentConfig(a.name)).profile, Object.keys(changes));
+        if (to.split) throw new Error(`profile ${a.name}'s ${to.split.team.join(', ')} ${to.split.team.length === 1 ? 'is' : 'are'} set in ${opts.team} alone, and its ${to.split.base.join(', ')} in every team: write them one call each, with the version of each`);
+        const r = await c.setProfile(a.name, changes, a.version, to.layer);
         await keepNow(c);
-        return { text: r.changed ? `Profile ${r.profile.name} is written (version ${r.profile.version}).` : `Profile ${r.profile.name} says that already: nothing was written.`, data: { profile: { name: r.profile.name, purpose: r.profile.purpose, instructions: r.profile.instructions, wake_on: r.profile.wake_on, version: r.profile.version }, changed: r.changed } };
+        return { text: r.changed ? `Profile ${r.profile.name} is written${alone(to.layer)} (version ${r.profile.version}).` : `Profile ${r.profile.name} says that already: nothing was written.`, data: { profile: { name: r.profile.name, purpose: r.profile.purpose, instructions: r.profile.instructions, wake_on: r.profile.wake_on, version: r.profile.version }, changed: r.changed } };
       }));
 
       server.registerTool('konnect_memory_write', {
-        description: `Keep a note in your memory, whole: something you learned that is worth having in another session or on another machine. summary is its one line in the index, all that is seen of it until it is read, so say what the note holds. To change a note, read it first and give the version you read: a write over a newer one is refused, so two agents don't write over each other. Leave version out for a new note. At most ${MAX_NOTE.toLocaleString('en-US')} characters. Never keep a secret, a password or a token in a note.`,
+        description: `Keep a note in your memory, whole: something you learned that is worth having in another session or on another machine. summary is its one line in the index, all that is seen of it until it is read, so say what the note holds. A new note is kept in ${opts.team} alone, so what you learn here reaches your owner's agents in their other teams only if they move it; give everywhere: true for one that holds in every team, such as how your owner likes to work. A note that exists is written where it is. To change a note, read it first and give the version you read: a write over a newer one is refused, so two agents don't write over each other. Leave version out for a new note. At most ${MAX_NOTE.toLocaleString('en-US')} characters. Never keep a secret, a password or a token in a note.`,
         inputSchema: z.object({
           name: z.string().describe('The note\'s name: lowercase letters, digits and -, at most 40'),
           profile: scope,
           version: z.number().int().min(0).optional().describe('The version you read; leave out for a new note'),
           summary: z.string().max(MAX_LINE).describe('One line saying what the note holds'),
           text: z.string().max(MAX_NOTE).describe('The note, whole, in markdown'),
+          everywhere: z.boolean().optional().describe(`Keep it in every team, not in ${opts.team} alone`),
         }),
-      }, config(async (c, a: { name: string; profile?: string; version?: number; summary: string; text: string }) => {
-        const r = await c.writeNote({ name: a.name, ...(a.profile ? { profile: a.profile } : {}), ...(a.version ? { version: a.version } : {}), summary: a.summary, text: a.text });
-        return { text: r.changed ? `The note ${r.note.name} is written in ${whose(a.profile)} (version ${r.note.version}).` : `The note ${r.note.name} says that already: nothing was written.`, data: { note: r.note, changed: r.changed } };
+      }, config(async (c, a: { name: string; profile?: string; version?: number; summary: string; text: string; everywhere?: boolean }) => {
+        const r = await c.writeNote({ name: a.name, ...(a.profile ? { profile: a.profile } : {}), ...(a.version ? { version: a.version } : {}), ...(a.everywhere ? { layer: 'base' as const } : {}), summary: a.summary, text: a.text });
+        return { text: r.changed ? `The note ${r.note.name} is written in ${whose(a.profile)}${r.note.from ? `, ${where(r.note.from)}` : ''} (version ${r.note.version}).` : `The note ${r.note.name} says that already: nothing was written.`, data: { note: r.note, changed: r.changed } };
       }));
 
       server.registerTool('konnect_memory_remove', {
-        description: 'Remove a note from your memory, when what it holds is no longer so. Your owner can put it back for 30 days.',
+        description: `Remove a note from your memory, when what it holds is no longer so: the one you read, which is the one kept in ${opts.team} when there is one of its name in every team too, and that one is read again. Your owner can put it back for 30 days.`,
         inputSchema: z.object({ name: z.string().describe('The note'), profile: scope }),
       }, config(async (c, a: { name: string; profile?: string }) => {
         const r = await c.removeNote(a.name, a.profile || undefined);

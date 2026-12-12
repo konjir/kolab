@@ -396,6 +396,15 @@ export const CONFIG_OWN_VERSIONS_KEPT = 10;
 export const CONFIG_REMOVED_KEPT_DAYS = 30;
 /** How many of a person's latest changes konjir_list_config_versions gives when it names no profile or note. */
 export const CONFIG_CHANGES_AT_ONCE = 50;
+/**
+ * The layers of a person's instructions, profiles and memory a verb names (migration 0065): `base`,
+ * theirs in every team, and `team`, theirs in the session's team only, which is read over the base.
+ */
+export const CONFIG_LAYERS = ['base', 'team'] as const;
+export type ConfigLayer = typeof CONFIG_LAYERS[number];
+/** A profile's fields, each of which a team's layer sets over the base's, or leaves to it (agent_profile_sets_check). */
+export const PROFILE_FIELDS = ['purpose', 'instructions', 'act_for', 'directed_by', 'wake_on', 'permissions', 'schedules'] as const;
+export type ProfileField = typeof PROFILE_FIELDS[number];
 
 /**
  * A question an agent's harness asks before it does something, left for its owner to answer from

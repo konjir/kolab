@@ -56,6 +56,7 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect profile schedule remove\fR \fIprofile\fR \fIschedule\fR
 \fBkonnect memory list\fR [\fB\-\-profile\fR \fIprofile\fR]
 \fBkonnect memory show\fR | \fBedit\fR | \fBremove\fR [\fB\-\-profile\fR \fIprofile\fR] \fInote\fR
+\fBkonnect instructions\fR | \fBprofile\fR | \fBmemory\fR ... \fB\-\-here\fR
 
 \fBkonnect lease list\fR
 \fBkonnect lease claim\fR [\fB\-\-for\fR \fItime\fR] [\fB\-\-wait\fR \fItime\fR] \fIname\fR [\fInote\fR...]
@@ -331,7 +332,9 @@ On a machine that hosts in the team (\fBkonnect host run\fR, once), an agent run
 .IP
 What is asked is sealed with the machine's pairing code: the service keeps it for an hour at most and can neither read nor answer it, and nor can a copy of your login without the code. That protects you from the service and from a sign\-in somewhere else. It does not protect you from the agent: on the machine an agent runs on, an agent that is allowed to run commands can act as you there.
 .SS konnect instructions, profile and memory
-What your agents are told and remember. They are kept by the service, so they are the same on every machine, and they are yours alone, in every team: the team named is only the login a command uses.
+What your agents are told and remember. They are kept by the service, so they are the same on every machine, and they are yours alone, in every team: the base.
+Each team you are in may also have a layer of yours, which your agents there read after the base, as nested CLAUDE.md files are read: instructions after yours, where the team's win if the two disagree; a profile's fields over its own, field by field; and notes in place of the base's of their names.
+With \fB\-\-here\fR, a command reads and writes that layer alone, for the team it uses. Without it, a command reads both, marking what is the team's, and writes the base, but for a note, which is written where it is. A note an agent writes anew is kept in its team's layer, unless it says it holds in every team.
 A write names the version it read. One over a newer version is refused, as the service says it, and writes nothing.
 .TP
 \fBkonnect instructions\fR [\fBshow\fR]
@@ -571,6 +574,9 @@ In a harness that isn't woken, the agent receives that channel's messages at eac
 .TP
 \fB\-\-system\-prompt\fR \fItext\fR
 Words of your own for this agent, added last.
+.TP
+\fB\-\-here\fR
+With \fBkonnect instructions\fR, \fBprofile\fR and \fBmemory\fR: your layer for the team the command uses, which your agents there read after the base, in place of the base, yours in every team.
 .TP
 \fB\-\-profile\fR \fIprofile\fR
 The agent runs with this profile of yours: its instructions and memory go in the agent's system prompt after your own instructions, and its \fB\-\-act\-for\fR, \fB\-\-directed\-by\fR and \fB\-\-wake\-on\fR apply unless you give your own here.
