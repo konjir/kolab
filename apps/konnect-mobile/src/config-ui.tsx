@@ -81,7 +81,7 @@ export function NotesSection({ team, profile, title }: { team: string | undefine
     setProblem(p);
     if (p) return;
     setName('');
-    router.push(noteHref(profile, name, true));
+    router.push(noteHref(team ?? '', profile, name, true));
   };
   return (
     <Section title={title}>
@@ -89,7 +89,7 @@ export function NotesSection({ team, profile, title }: { team: string | undefine
       {notes.error && <Problem>{saidOf(notes.error)}</Problem>}
       {notes.isLoading && <Hint>Reading…</Hint>}
       {notes.data?.length === 0 && <Hint>No notes yet.</Hint>}
-      {notes.data?.map((n) => <Row key={n.name} testID={`note-${n.name}`} icon="note" label={n.name} detail={n.summary} chevron onPress={() => router.push(noteHref(profile, n.name))} />)}
+      {notes.data?.map((n) => <Row key={n.name} testID={`note-${n.name}`} icon="note" label={n.name} detail={n.summary} chevron onPress={() => router.push(noteHref(team ?? '', profile, n.name))} />)}
       <Field testID="new-note" label="A new note's name" value={name} onChange={(s) => setName(asName(s))} placeholder="A new note's name" plain />
       <Row testID="new-note-add" icon="add" label="Write a new note" onPress={add} />
       {problem && <View style={styles.pad}><Problem>{problem}</Problem></View>}
@@ -112,7 +112,7 @@ export function HistorySection({ team, target }: { team: string | undefined; tar
     <Section title="History">
       <Hint>Every write is kept as a version. Open one to see what it held, and to put it back.</Hint>
       {versions.data.map((v) => (
-        <Row key={v.version} testID={`version-${v.version}`} icon="history" chevron onPress={() => router.push(versionHref(v))}
+        <Row key={v.version} testID={`version-${v.version}`} icon="history" chevron onPress={() => router.push(versionHref(team ?? '', v))}
           label={`Version ${v.version}${v.removed ? ', removed' : v.reverted_from ? `, put back ${v.reverted_from}` : ''}`} detail={byOf(v, members)} />
       ))}
     </Section>

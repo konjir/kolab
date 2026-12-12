@@ -4,6 +4,7 @@ import { StyleSheet, TextInput } from 'react-native';
 import { useAuth } from '@/auth/AuthProvider';
 import { useChannels, useMembers } from '@/kolab/hooks';
 import { displayOf, handleOf } from '@/kolab/names';
+import { conversationHref } from '@/routes';
 import { FAMILIES, RADII, useAppTheme } from '@/theme';
 import { Avatar, presenceOf } from '@/Avatar';
 import { ListRow, Row, Screen, Section } from '@/ui';
@@ -18,7 +19,7 @@ export default function NewMessage() {
   const channels = useChannels(team).data?.channels ?? [];
   const [q, setQ] = useState('');
   const match = (s: string) => s.toLowerCase().includes(q.trim().toLowerCase().replace(/^[@#]/, ''));
-  const open = (kind: 'dm' | 'channel', name: string) => router.replace({ pathname: '/c/[kind]/[name]', params: { kind, name } });
+  const open = (kind: 'dm' | 'channel', name: string) => router.replace(conversationHref(team, kind, name));
   return (
     <Screen title="New message" testID="new">
       <Stack.Screen options={{ headerShown: true, title: '', presentation: 'modal' }} />

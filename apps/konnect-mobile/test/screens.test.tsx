@@ -57,7 +57,18 @@ jest.mock('../src/auth/mcp', () => ({
           { id: '01M2', from: GONE, to: 'ann', message: 'Bye now', reply_to: null, sent_at: '2026-11-23T10:01:00Z', read_at: null, from_deleted: true },
           { id: '01M1', from: 'ann', to: GONE, message: 'Hi Bo', reply_to: null, sent_at: '2026-11-23T10:00:00Z', read_at: null, to_deleted: true },
         ] : [] });
-        case 'konjir_list_channel_messages': return ok({ messages: [] });
+        // #history: a page of the newest, then one with the message a link names, then the first.
+        // #endless: a page after page, none with it.
+        case 'konjir_list_channel_messages': {
+          const said = (id: string, message: string) => ({ id, channel: args.channel, from: 'bo', message, reply_to: null, sent_at: '2026-11-23T10:00:00Z' });
+          if (args.channel === 'history') {
+            if (!args.cursor) return ok({ messages: [said('01N2', 'The newest')], next: 'p2' });
+            if (args.cursor === 'p2') return ok({ messages: [said('01N1', 'The one linked to')], next: 'p3' });
+            return ok({ messages: [said('01N0', 'The first')] });
+          }
+          if (args.channel === 'endless') return ok({ messages: [said(`01E${String(args.cursor ?? 'p0')}`, 'More')], next: `${String(args.cursor ?? 'p0')}x` });
+          return ok({ messages: [] });
+        }
         case 'konjir_whoami': return ok({ actor: 'ann', kolab: 'hub', role: 'product', kind: 'person', subscribe: [] });
         case 'konjir_get_notification_prefs': return ok(mockPrefs);
         case 'konjir_set_notification_prefs': {
@@ -73,8 +84,8 @@ jest.mock('../src/auth/mcp', () => ({
 /* eslint-disable import/first */
 import { AuthProvider } from '../src/auth/AuthProvider';
 import NotificationSettings from '../app/notifications';
-import YourAgent from '../app/agent/[actor]';
-import Conversation from '../app/c/[kind]/[name]';
+import YourAgent from '../app/[team]/agent/[actor]';
+import Conversation from '../app/[team]/c/[kind]/[name]';
 /* eslint-enable import/first */
 
 const NS = 'konnect.kolab.konjir.com_mcp';
@@ -172,6 +183,26 @@ describe('the agent screen', () => {
     expect(mockCalls.find((c) => c.name === 'konjir_agent_activity')?.args).toMatchObject({ agent: 'ann-helper' });
     expect(screen.getByTestId('agent-owner').props.children).toBe('Your agent');
     expect(screen.getByTestId('agent-tab-activity')).toBeTruthy();
+  });
+});
+
+describe('a conversation opened at a message (`?message=`)', () => {
+  test('reads back until the message is loaded, no further, and marks it', async () => {
+    mockParams = { kind: 'channel', name: 'history', message: '01N1' };
+    await render(app(<Conversation />));
+    await settle();
+    expect(mockCalls.filter((c) => c.name === 'konjir_list_channel_messages').map((c) => c.args.cursor ?? null)).toEqual([null, 'p2']);
+    expect(screen.getByTestId('msg-01N1').props['aria-current']).toBe('true');
+    expect(screen.getByTestId('msg-01N2').props['aria-current']).toBeUndefined();
+    expect(screen.queryByTestId('message-not-found')).toBeNull();
+  });
+
+  test('reads back ten pages at most, then says the message is further back', async () => {
+    mockParams = { kind: 'channel', name: 'endless', message: '01ZZ' };
+    await render(app(<Conversation />));
+    for (let i = 0; i < 6; i++) await settle();
+    expect(mockCalls.filter((c) => c.name === 'konjir_list_channel_messages')).toHaveLength(11);
+    expect(screen.getByTestId('message-not-found')).toBeTruthy();
   });
 });
 

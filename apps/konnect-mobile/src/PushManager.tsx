@@ -1,7 +1,8 @@
 /**
  * Push for the person: after each sign-in (not at launch), the phone's token is got and registered
  * with Kolab (S4; registering deletes the sign-in's other tokens). A notification's tap opens its
- * conversation, switching team first when it is another team's, once per tap. Each push received
+ * conversation, at its message, once per tap; its address names its team, so one for another team
+ * moves the sign-in there as it opens (app/[team]/_layout.tsx). Each push received
  * re-reads the person's teams, for the switcher's dots. What happened is kept for the Notifications
  * screen to say.
  */
@@ -10,9 +11,8 @@ import * as Notifications from 'expo-notifications';
 import { router, type Href } from 'expo-router';
 import Storage from '@/kv';
 import { useEffect, useRef } from 'react';
-import { Alert } from 'react-native';
 import { useAuth, type Auth } from './auth/AuthProvider';
-import { forget, openOrKeep } from './notification-open';
+import { openTeamAt } from './routes';
 import { tapHandler, type Tap } from './notification-taps';
 import { kolabHasPush, PUSH_STATUS_KEY, PUSH_TOKEN_KEY, pushToken, registerDevice, routeOf } from './push';
 
@@ -68,16 +68,11 @@ export function PushManager() {
       if (!latest.current.server.isDefault) return;
       const to = routeOf(data);
       if (!to) return;
-      // Push is the person's, from every team. One for the team on screen opens now. One for another
-      // team switches there first; the switch resets the screens (the Gate, app/_layout.tsx), and
-      // the Gate opens the conversation after that reset (notification-open.ts).
-      if (openOrKeep(to)) { router.push(to.path as Href); return; }
-      if (latest.current.current?.team === to.team) return; // a switch there is under way: the Gate opens it
-      // A switch that didn't happen opens nothing later, and says why.
-      void latest.current.switchTeam(to.team).catch((e: Error) => {
-        forget(to);
-        Alert.alert(`Couldn't open ${to.team}`, e.message);
-      });
+      // Push is the person's, from every team. One for the team on screen opens over it; one for
+      // another team takes the place of every screen, as the team menu does, and its team's
+      // layout moves the sign-in there, or says why it can't.
+      if (latest.current.current?.team === to.team) router.push(to.path as Href);
+      else openTeamAt(to.path as Href);
     });
     if (handle(Notifications.getLastNotificationResponse?.() as Tap | null)) void Notifications.clearLastNotificationResponseAsync?.().catch(() => undefined);
     const sub = Notifications.addNotificationResponseReceivedListener((r) => {

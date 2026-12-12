@@ -90,13 +90,13 @@ jest.mock('../src/auth/mcp', () => ({
 
 /* eslint-disable import/first */
 import { AuthProvider } from '../src/auth/AuthProvider';
-import Activity from '../app/(tabs)/activity';
-import You from '../app/(tabs)/you';
-import AgentProfileScreen from '../app/agent-profile/[name]';
-import AgentProfiles from '../app/agent-profiles';
-import ConfigVersionScreen from '../app/config-version';
-import Instructions from '../app/instructions';
-import Note from '../app/note';
+import Activity from '../app/[team]/(tabs)/activity';
+import You from '../app/[team]/(tabs)/you';
+import AgentProfileScreen from '../app/[team]/agent-profile/[name]';
+import AgentProfiles from '../app/[team]/agent-profiles';
+import ConfigVersionScreen from '../app/[team]/config-version';
+import Instructions from '../app/[team]/instructions';
+import Note from '../app/[team]/note';
 import { KolabRefused } from '../src/kolab/api';
 import {
   agentChanges, asName, removedProfiles, saidOf, changesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LEVEL_EXPLAINED, LIMITS, namesOf, noteHref, noteNameProblem,
@@ -192,8 +192,8 @@ describe('what the screens check and say', () => {
     expect([doneOf({ version: 1 }), doneOf({ version: 4, reverted_from: 2 })]).toEqual(['written', 'put back from version 2']);
     expect(agentChanges(mockVersions).map((v) => v.version)).toEqual([4, 2]);
     expect(agentChanges(null)).toEqual([]);
-    expect(versionHref({ profile: '', note: 'deploy', version: 4 })).toEqual({ pathname: '/config-version', params: { version: '4', note: 'deploy' } });
-    expect(noteHref('reviewer', 'style', true)).toEqual({ pathname: '/note', params: { name: 'style', profile: 'reviewer', fresh: '1' } });
+    expect(versionHref('hub', { profile: '', note: 'deploy', version: 4 })).toEqual({ pathname: '/[team]/config-version', params: { team: 'hub', version: '4', note: 'deploy' } });
+    expect(noteHref('hub', 'reviewer', 'style', true)).toEqual({ pathname: '/[team]/note', params: { team: 'hub', name: 'style', profile: 'reviewer', fresh: '1' } });
   });
 });
 
@@ -272,7 +272,7 @@ describe('You', () => {
     await settle();
     await fireEvent.press(screen.getByTestId('instructions'));
     await fireEvent.press(screen.getByTestId('agent-profiles'));
-    expect(mockPushed).toEqual(['/instructions', '/agent-profiles']);
+    expect(mockPushed).toEqual([{ pathname: '/[team]/instructions', params: { team: 'hub' } }, { pathname: '/[team]/agent-profiles', params: { team: 'hub' } }]);
     await cleanup(); qc?.clear();
     mockTools = [];
     await render(app(<You />));
@@ -305,9 +305,9 @@ describe('Instructions', () => {
     expect(called('konjir_set_profile').at(-1)).toEqual({ name: '', instructions: 'Ask first.', version: 3 });
     // The person's own notes, and the history of their instructions.
     await fireEvent.press(screen.getByTestId('note-deploy'));
-    expect(mockPushed.at(-1)).toEqual({ pathname: '/note', params: { name: 'deploy' } });
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/[team]/note', params: { team: 'hub', name: 'deploy' } });
     await fireEvent.press(screen.getByTestId('version-2'));
-    expect(mockPushed.at(-1)).toEqual({ pathname: '/config-version', params: { version: '2' } });
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/[team]/config-version', params: { team: 'hub', version: '2' } });
     expect(screen.getByText(/@ann\/helper \(an agent\)/)).toBeTruthy();
     expect(screen.queryByText(/Kolab|kolab/)).toBeNull();
   });
@@ -357,7 +357,7 @@ describe('Instructions', () => {
     expect(screen.getByText('There is already a note deploy here.')).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId('new-note'), 'Release Steps');
     await fireEvent.press(screen.getByTestId('new-note-add'));
-    expect(mockPushed.at(-1)).toEqual({ pathname: '/note', params: { name: 'release-steps', fresh: '1' } });
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/[team]/note', params: { team: 'hub', name: 'release-steps', fresh: '1' } });
   });
 
   test('against a server without them, it says so', async () => {
@@ -374,10 +374,10 @@ describe('Profiles', () => {
     await render(app(<AgentProfiles />));
     await settle();
     await fireEvent.press(screen.getByTestId('profile-reviewer'));
-    expect(mockPushed.at(-1)).toEqual({ pathname: '/agent-profile/[name]', params: { name: 'reviewer' } });
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/[team]/agent-profile/[name]', params: { team: 'hub', name: 'reviewer' } });
     expect(screen.getByText('@ann/helper changed note deploy in your memory')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('change-own-deploy-4'));
-    expect(mockPushed.at(-1)).toEqual({ pathname: '/config-version', params: { version: '4', note: 'deploy' } });
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/[team]/config-version', params: { team: 'hub', version: '4', note: 'deploy' } });
     await fireEvent.changeText(screen.getByTestId('new-profile'), 'reviewer');
     await fireEvent.press(screen.getByTestId('new-profile-create'));
     await settle();
@@ -387,7 +387,7 @@ describe('Profiles', () => {
     await fireEvent.press(screen.getByTestId('new-profile-create'));
     await settle();
     expect(called('konjir_set_profile')).toEqual([{ name: 'planner' }]);
-    expect(mockPushed.at(-1)).toEqual({ pathname: '/agent-profile/[name]', params: { name: 'planner' } });
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/[team]/agent-profile/[name]', params: { team: 'hub', name: 'planner' } });
   });
 
   test('one removed among the latest changes is listed, and opens its screen, whose history puts it back', async () => {
@@ -407,7 +407,7 @@ describe('Profiles', () => {
     await settle();
     expect(screen.queryByTestId('removed-scribe')).toBeNull();
     await fireEvent.press(screen.getByTestId('removed-planner'));
-    expect(mockPushed.at(-1)).toEqual({ pathname: '/agent-profile/[name]', params: { name: 'planner' } });
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/[team]/agent-profile/[name]', params: { team: 'hub', name: 'planner' } });
   });
 
   test('a profile\'s screen shows every field, and one Save writes what changed, naming the version read', async () => {
@@ -577,7 +577,7 @@ describe('Activity', () => {
     // The person's own write is not an agent's.
     expect(screen.queryByTestId('agent-change-reviewer-profile-3')).toBeNull();
     await fireEvent.press(screen.getByTestId('agent-change-own-profile-2'));
-    expect(mockPushed.at(-1)).toEqual({ pathname: '/config-version', params: { version: '2' } });
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/[team]/config-version', params: { team: 'hub', version: '2' } });
   });
 
   test('against a server without the tools, shows no such section', async () => {

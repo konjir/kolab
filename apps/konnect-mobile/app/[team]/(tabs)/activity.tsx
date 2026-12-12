@@ -83,7 +83,7 @@ export default function Activity() {
               const name = senderName(item, members);
               // A direct message from a deleted account opens nothing: there is no one to write back to.
               const to = opensTo(item);
-              const open = to ? () => router.push(conversationHref(to.kind, to.name)) : undefined;
+              const open = to ? () => router.push(conversationHref(team ?? '', to.kind, to.name)) : undefined;
               return (
                 <ListRow key={`${kind}-${item.id}`} testID={`activity-${item.id}`} leading={<Who actor={item.from} members={members} mark={KIND[kind].icon} />}
                   title={`${name} ${KIND[kind].says} in ${where}`} unread subtitle={quoteOf(item.message, 100)} time={shortWhen(item.sent_at)}
@@ -121,7 +121,7 @@ function YourAgents({ team }: { team: string | undefined }) {
             : r.reason === 'failed' ? r.note ?? 'Look in on its harness: konnect agent attach'
             : r.reason === 'capped' ? `${r.count} past the cap woke no agent` : `${r.count} waiting for it`;
           return <ListRow key={`stuck-${r.reason}-${r.agent}`} leading={m ? <Avatar member={m} size={40} presence={presenceOf(m.state)} /> : <Icon name="agent" size={24} tintColor={colors.accent} />}
-            title={title} unread subtitle={sub} subTone="alert" onPress={() => router.push(memberHref(r.agent, 'agent'))} />;
+            title={title} unread subtitle={sub} subTone="alert" onPress={() => router.push(memberHref(team ?? '', r.agent, 'agent'))} />;
         }
         const i = r.item;
         const says = r.kind === 'dm' ? `to ${agent}` : r.kind === 'mention' ? `mentioned ${agent} in ${whereOf(i, members)}` : `capped in ${whereOf(i, members)}`;
@@ -129,7 +129,7 @@ function YourAgents({ team }: { team: string | undefined }) {
         return (
           <ListRow key={`${r.kind}-${i.id}`} leading={<Who actor={i.from} members={members} mark={r.kind === 'dm' ? 'message' : r.kind === 'mention' ? 'mention' : 'capped'} />}
             title={`${at(i.from, members)} ${says}`} unread subtitle={quoteOf(i.message, 100)} time={shortWhen(i.sent_at)}
-            onPress={() => router.push(to.kind === 'channel' ? conversationHref('channel', to.name, { only: r.agent }) : conversationHref('dm', to.name, to.as ? { as: to.as } : undefined))} />
+            onPress={() => router.push(to.kind === 'channel' ? conversationHref(team ?? '', 'channel', to.name, { only: r.agent }) : conversationHref(team ?? '', 'dm', to.name, to.as ? { as: to.as } : undefined))} />
         );
       })}
     </Section>
@@ -150,7 +150,7 @@ function AgentChanges({ team }: { team: string | undefined }) {
         <ListRow key={`${v.profile}/${v.note ?? ''}/${v.version}`} testID={`agent-change-${v.profile || 'own'}-${v.note ?? 'profile'}-${v.version}`}
           leading={<Who actor={v.written_by} members={members} mark={v.note ? 'note' : 'instructions'} />}
           title={changeLine(v, members, whatOf(v))} subtitle={`Version ${v.version}: open it to see what it wrote, or to put it back`} time={shortWhen(v.written_at)}
-          onPress={() => router.push(versionHref(v))} />
+          onPress={() => router.push(versionHref(team ?? '', v))} />
       ))}
     </Section>
   );

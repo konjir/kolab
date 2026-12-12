@@ -46,7 +46,7 @@ Platform.OS = 'web';
 import { cliSeal } from './host-machine';
 const { AuthProvider } = require('../src/auth/AuthProvider') as typeof import('../src/auth/AuthProvider');
 const questions = require('../src/kolab/questions') as typeof import('../src/kolab/questions');
-const YourAgent = (require('../app/agent/[actor]') as typeof import('../app/agent/[actor]')).default;
+const YourAgent = (require('../app/[team]/agent/[actor]') as typeof import('../app/[team]/agent/[actor]')).default;
 interface CliQuestion { newRef(): string; questionOf(ref: string, tool: string, input: unknown, cwd: string | undefined, now: number): { body: Record<string, unknown> }; sealQuestion(key: Uint8Array, team: string, host: string, agent: string, body: Record<string, unknown>): { sealed: string } }
 const cli = require('../../konnect/src/question') as CliQuestion;
 /* eslint-enable import/first, @typescript-eslint/no-require-imports */

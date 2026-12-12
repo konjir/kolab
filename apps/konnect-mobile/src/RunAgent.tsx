@@ -111,7 +111,7 @@ export function RunAgent({ team, agent, profile }: { team: string | undefined; a
           {usable.length === 0 && (
             <>
               <Hint>{hosts.data.length === 0 ? 'No machine of yours hosts in this team yet: on one, run konnect host run.' : 'This phone isn\'t paired with a machine of yours yet.'}</Hint>
-              <Row testID="open-machines" icon="machines" label="Machines" chevron onPress={() => router.push(machinesHref)} />
+              <Row testID="open-machines" icon="machines" label="Machines" chevron onPress={() => router.push(machinesHref(team ?? ''))} />
             </>
           )}
           {usable.length > 0 && !open && runningOn.length === 0 && (

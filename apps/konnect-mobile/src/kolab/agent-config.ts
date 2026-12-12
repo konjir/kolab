@@ -209,12 +209,13 @@ export function draftProblem(d: ProfileDraft): string | undefined {
 
 // ---- where the screens are, and how a change is named ----
 
-export const profileHref = (name: string): Href => ({ pathname: '/agent-profile/[name]', params: { name } });
+// Each in the team whose screens they are (docs/plans/konnect-links-search-layers.md, part 1).
+export const profileHref = (team: string, name: string): Href => ({ pathname: '/[team]/agent-profile/[name]', params: { team, name } });
 /** A note's screen; `fresh` for one being written for the first time. */
-export const noteHref = (profile: string, name: string, fresh = false): Href => ({ pathname: '/note', params: { name, ...(profile ? { profile } : {}), ...(fresh ? { fresh: '1' } : {}) } });
+export const noteHref = (team: string, profile: string, name: string, fresh = false): Href => ({ pathname: '/[team]/note', params: { team, name, ...(profile ? { profile } : {}), ...(fresh ? { fresh: '1' } : {}) } });
 /** One version of a profile or a note: what it held, and putting it back. */
-export const versionHref = (v: Pick<ConfigVersion, 'profile' | 'note' | 'version'>): Href =>
-  ({ pathname: '/config-version', params: { version: String(v.version), ...(v.profile ? { profile: v.profile } : {}), ...(v.note ? { note: v.note } : {}) } });
+export const versionHref = (team: string, v: Pick<ConfigVersion, 'profile' | 'note' | 'version'>): Href =>
+  ({ pathname: '/[team]/config-version', params: { team, version: String(v.version), ...(v.profile ? { profile: v.profile } : {}), ...(v.note ? { note: v.note } : {}) } });
 
 /** What a version is of, in words: "your instructions", "profile reviewer", "note deploy in your memory". */
 export function whatOf(v: Pick<ConfigVersion, 'profile' | 'note'>): string {

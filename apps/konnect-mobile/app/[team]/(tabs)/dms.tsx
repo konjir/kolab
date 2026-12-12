@@ -40,7 +40,7 @@ export default function DirectMessages() {
               title={name} unread={c.unread > 0} badge={c.unread} badgeMore={c.unread_more}
               subtitle={`${c.last.from === me ? 'You: ' : ''}${quoteOf(c.last.message, 80)}`} time={shortWhen(c.last_at)}
               accessibilityLabel={`${name}${c.unread ? `, ${c.unread}${c.unread_more ? '+' : ''} unread` : ''}`}
-              onPress={() => router.push(conversationHref('dm', c.with))} />
+              onPress={() => router.push(conversationHref(team ?? '', 'dm', c.with))} />
           );
         })}
       </Section>
