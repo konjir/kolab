@@ -58,12 +58,12 @@ The team menu navigates to `/<team>` rather than switching first, so the address
 
 **CLI.** `konnect search <words> [--in #channel|@member] [--limit n]`.
 
-**App.** Search sits in the Home header beside "Jump to…": a field that shows conversation names as you type, as now, and, once you press Enter, messages too. That is `/<team>/search?q=…`: results grouped by conversation, the excerpt with its matches in bold, and a tap opens `/<team>/c/…?message=<id>`. The query is in the address, so a search can be reloaded and shared. On a phone it is a screen of its own, reached from the same field.
+**App.** Search sits in the Home header, in "Jump to…": a field that shows conversation names as you type, as now, and, once you press Enter (or its "Search messages for …" row, or the magnifier beside it), messages too. That is `/<team>/search?q=…`: results grouped by conversation (`#channel`, `@member`, or `@agent and @member` for one of your agents' DMs), in the order they come, each with its sender, its time and its excerpt, the matches in bold from the server's offsets, paged as the list is scrolled; `in` narrows it, shown as a chip. The query is in the address, kept there as it is typed, so a search can be reloaded and shared. On the search screen typing searches once a word of two letters has rested 300 ms, and waits while the app has searched 15 times in the last minute, half the server's limit; Enter searches at once, and a refusal shows the server's words. Live updates don't re-run searches. On a phone it is a screen of its own, reached from the same field. A tap opens `/<team>/c/…?message=<id>`, where the conversation reads one page around the message and pages both ways from it; against a Kolab without `around`, it reads back as part 1 did.
 
 **Tests.**
 - Engine: who can see what. Never another pair's DM, an agent's DM only for its owner, a refused non-member, and the `in` filter. Also paging, prefix matching and the per-session limit.
 - PGlite and Postgres both run the engine tests already.
-- App unit tests for the results screen; e2e-web for typing a query, opening a result and landing on the message.
+- App unit tests for the results screen, the excerpt's marks (characters of two code units, overlapping and edge marks), grouping, paging, the address both ways and opening a result, and conversations opened `around` a message; e2e-web for typing a query, opening a result and landing on the message.
 
 ## 3. A layer per team for instructions, profiles and memory
 

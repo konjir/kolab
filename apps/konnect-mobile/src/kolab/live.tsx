@@ -6,8 +6,9 @@
  *   and offline; what comes from Kolab replaces it. In a browser it is in memory alone (cache-store.web.ts).
  * - While the app is in the foreground, each signed-in team has one `subscriptions/listen` stream on
  *   the person's answers resource. Each `notifications/resources/updated` invalidates that team's
- *   queries, which re-read. A stream ends when its access token does (15 minutes) or Kolab restarts:
- *   it is opened again, after a refresh if need be, with backoff. In the background the streams
+ *   queries, which re-read: all but its searches, each a search the server limits a minute, whose
+ *   results stay as they were found until searched again (liveKeys). A stream ends when its access
+ *   token does (15 minutes) or Kolab restarts: it is opened again, after a refresh if need be, with backoff. In the background the streams
  *   close; coming back opens them and re-reads everything (push covers the time between, phase 4).
  *   A browser's tab has no push, so its stream stays open while the tab is hidden too, and its
  *   title goes on counting what is unread.
@@ -84,6 +85,9 @@ export function KolabCache({ children }: { children: ReactNode }) {
   );
 }
 
+/** The queries a live update re-reads: a team's, but for its searches (`[team, 'search', …]`). */
+export const liveKeys = (q: { queryKey: readonly unknown[] }) => q.queryKey[1] !== 'search';
+
 /** Holds one listen stream per signed-in team while the app is active. */
 function LiveStreams() {
   const auth = useAuth();
@@ -97,7 +101,7 @@ function LiveStreams() {
   }, [auth.ready, teams, qc]);
   useEffect(() => {
     if (!teams) return;
-    const stops = teams.split(',').map((team) => listen(auth, team, () => void qc.invalidateQueries({ queryKey: [team] })));
+    const stops = teams.split(',').map((team) => listen(auth, team, () => void qc.invalidateQueries({ queryKey: [team], predicate: liveKeys })));
     return () => stops.forEach((stop) => stop());
     // auth is the same provider throughout; the teams decide what to hold.
   }, [teams, qc]); // eslint-disable-line react-hooks/exhaustive-deps

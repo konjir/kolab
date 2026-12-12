@@ -28,6 +28,7 @@ export const ICONS = {
   teamSwitcher: { ios: 'chevron.down', android: 'expand_more' },
   browseChannels: { ios: 'magnifyingglass', android: 'search' },
   newMessage: { ios: 'square.and.pencil', android: 'edit_square' },
+  search: { ios: 'magnifyingglass', android: 'search' },
   // An agent's state dot: working, running, idle, not running
   stateWorking: { ios: 'bolt.circle.fill', android: 'bolt' },
   stateRunning: { ios: 'circle.fill', android: 'circle' },

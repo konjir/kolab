@@ -14,15 +14,15 @@
  */
 import type { Client } from '@modelcontextprotocol/client';
 import type { AgentActivityItem, AgentStatus, Conversation, Message } from '@konjir/types';
-import { callNew } from './api';
+import { callNew, takesArg, type PageAt } from './api';
 
 export type { AgentActivityItem, AgentStatus };
 export type NeedsYou = AgentStatus['needs_you'];
 
 export type Paged<T> = { items: T[]; next?: string };
 
-/** One of an agent's DMs, and who else can read it. */
-export type AgentMessages = Paged<Message> & { readableBy: string[] };
+/** One of an agent's DMs, and who else can read it; `newer` toward its newer messages, once opened at one (`around`). */
+export type AgentMessages = Paged<Message> & { readableBy: string[]; newer?: string };
 
 /** Who else can read a conversation: everyone its messages' (or rows') `readable_by` name, once each. */
 export function readersOf(withReaders: readonly { readable_by?: string[] }[]): string[] {
@@ -40,9 +40,13 @@ export const agentsApi = (client: Client) => ({
     const r = await callNew<{ agent: string; conversations: Conversation[]; next?: string | null }>(client, 'konjir_list_agent_conversations', { agent, limit: 200, ...(cursor ? { cursor } : {}) });
     return { items: r.conversations, next: r.next ?? undefined };
   },
-  messages: async (agent: string, other: string, cursor?: string): Promise<AgentMessages> => {
-    const r = await callNew<{ agent: string; with: string; messages: Message[]; next?: string | null }>(client, 'konjir_list_agent_messages', { agent, with: other, limit: 50, ...(cursor ? { cursor } : {}) });
-    return { items: r.messages, next: r.next ?? undefined, readableBy: readersOf(r.messages) };
+  messages: async (agent: string, other: string, at?: PageAt): Promise<AgentMessages> => {
+    const r = await callNew<{ agent: string; with: string; messages: Message[]; next?: string | null; newer?: string | null }>(client, 'konjir_list_agent_messages', {
+      agent, with: other, limit: 50, ...(at?.cursor ? { cursor: at.cursor } : {}), ...(at?.around ? { around: at.around } : {}),
+    });
+    return { items: r.messages, next: r.next ?? undefined, readableBy: readersOf(r.messages), ...(r.newer ? { newer: r.newer } : {}) };
   },
+  /** Whether this Kolab opens an agent's DM at a message (`around`). */
+  opensAround: () => takesArg(client, 'konjir_list_agent_messages', 'around'),
 });
 export type AgentsApi = ReturnType<typeof agentsApi>;

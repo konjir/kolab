@@ -5,7 +5,7 @@
  * these are the app's.
  */
 import type { Client } from '@modelcontextprotocol/client';
-import type { Channel, ChannelMessage, Conversation, Member, Message } from '@konjir/types';
+import { SEARCH_PAGE_DEFAULT, type Channel, type ChannelMessage, type Conversation, type Member, type Message, type SearchResult } from '@konjir/types';
 
 export class KolabRefused extends Error { name = 'KolabRefused'; }
 
@@ -20,6 +20,18 @@ export async function call<T>(client: Client, name: string, args: Record<string,
 
 export interface Me { actor: string; kolab: string; role: string; kind?: string; owner?: string | null; subscribe: string[] }
 export type Page<K extends string, T> = { [k in K]: T[] } & { next?: string | null };
+/** A conversation's page: `newer` toward its newer messages, there once it was opened at one (`around`). */
+export type ConversationPage<T> = Page<'messages', T> & { newer?: string | null };
+
+/**
+ * Where a conversation's page starts: the newest (nothing), a cursor (a `next` toward older
+ * messages, or a `newer` toward newer ones), or `around` a message, centred on it.
+ */
+export interface PageAt { cursor?: string; around?: string }
+const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}), ...(at?.around ? { around: at.around } : {}) });
+
+/** One page of a search's results (konjir_search_messages), newest first. */
+export interface SearchPage { query: string; results: SearchResult[]; next?: string | null }
 
 /** What the answers resource says waits for the person: unread messages and channels. */
 export interface Answers {
@@ -42,10 +54,20 @@ export const kolab = (client: Client) => ({
   },
   channels: () => call<Page<'channels', Channel> & { agent_reply_cap?: number }>(client, 'konjir_list_channels', { limit: 200 }),
   members: () => call<Page<'members', Member>>(client, 'konjir_list_members', { limit: 200 }),
-  channelMessages: (channel: string, cursor?: string) => call<Page<'messages', ChannelMessage>>(client, 'konjir_list_channel_messages', { channel, limit: 50, ...(cursor ? { cursor } : {}) }),
+  channelMessages: (channel: string, at?: PageAt) => call<ConversationPage<ChannelMessage>>(client, 'konjir_list_channel_messages', { channel, limit: 50, ...pageArgs(at) }),
   /** Each DM partner's conversation, newest first, with its last message and unread count (S3). */
   conversations: () => callNew<Page<'conversations', Conversation>>(client, 'konjir_list_conversations', { limit: 200 }),
-  directMessages: (other: string, cursor?: string) => call<Page<'messages', Message>>(client, 'konjir_list_messages', { with: other, limit: 50, ...(cursor ? { cursor } : {}) }),
+  directMessages: (other: string, at?: PageAt) => call<ConversationPage<Message>>(client, 'konjir_list_messages', { with: other, limit: 50, ...pageArgs(at) }),
+  /** Whether this Kolab opens a conversation at a message (`around`): an older one reads back to it instead. */
+  opensAround: (kind: 'channel' | 'dm') => takesArg(client, kind === 'channel' ? 'konjir_list_channel_messages' : 'konjir_list_messages', 'around'),
+  /**
+   * The messages the person can read whose words match `query`, newest first, SEARCH_PAGE_DEFAULT
+   * a page: `where` narrows it to one conversation (`#channel` or `@member`). Kolab's refusals (a
+   * query with no word to find, too many searches in a minute) throw with its words.
+   */
+  search: (query: string, where?: string, cursor?: string) => callNew<SearchPage>(client, 'konjir_search_messages', {
+    query, limit: SEARCH_PAGE_DEFAULT, ...(where ? { in: where } : {}), ...(cursor ? { cursor } : {}),
+  }),
   /**
    * Sends a DM. `nonce` names this one message: sent again (Retry after a lost answer), Kolab keeps
    * it once. Sent only to a Kolab that takes it.

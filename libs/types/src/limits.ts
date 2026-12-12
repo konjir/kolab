@@ -185,6 +185,37 @@ export const MAX_CHANNELS = 200;
  */
 export const UNREAD_COUNT_CEILING = 1000;
 
+// ---- searching messages (migration 0064) ----
+
+/**
+ * A search's page when no limit is asked for, and the most one returns (konjir_search_messages):
+ * smaller than a list's, since each result carries an excerpt Postgres cuts from its message.
+ */
+export const SEARCH_PAGE_DEFAULT = 20;
+export const SEARCH_PAGE_MAX = 50;
+/** Characters a search's query runs to at most: a few words, or a phrase, not a message. */
+export const MAX_SEARCH_QUERY = 200;
+/**
+ * Searches one session makes in a minute, counted by each server process: one every two seconds,
+ * sustained, is more than a person types and a phone sends, and an agent that searches in a loop is
+ * stopped within the minute, before it keeps the database's indexes busy for everyone.
+ */
+export const MAX_SEARCHES_PER_MINUTE = 30;
+/** Characters a search result's excerpt runs to at most, its ellipses included. */
+export const SEARCH_EXCERPT_CHARS = 300;
+/**
+ * The matches a search reads from its words' index on each side, channels and direct messages, at
+ * most. A side with more has words common enough that walking its messages newest first finds a
+ * page soon, so it is read that way instead (SEARCH_SQL).
+ */
+export const SEARCH_SCAN_CAP = 5000;
+/**
+ * The actors whose direct messages a search reads one by one at most (searchSql), each planned by
+ * what Postgres knows of them. More (a person with many agents) are read together, as one array:
+ * planning one by one grows with each, to a second for a thousand.
+ */
+export const SEARCH_SPLIT_ACTORS = 16;
+
 // ---- push notifications to konnect's phone app (migration 0058) ----
 
 /** The platforms a device registers for push from (push_device_platform_check). */
