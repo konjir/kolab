@@ -6,6 +6,7 @@
  *   konnect agent run <name> <harness> …     everything after <name> is the harness and its arguments
  *   konnect lease run <name> <command> …     everything after <name> is the command to run while holding it
  *   konnect instructions set <text…>         everything from the first word of the text is the instructions, as written
+ *   konnect search <words…>                  a word that starts with a dash and is no option of konnect's (-word) is a word
  * `--` ends konnect's options wherever it stands.
  */
 import { UsageError } from './errors.js';
@@ -21,8 +22,10 @@ export interface Args {
   words: string[];
   json: boolean; help: boolean; version: boolean;
   team?: string; agent?: string;
-  /** -n, --limit: receive, history. */
+  /** -n, --limit: receive, history, search. */
   limit?: number;
+  /** --in: search, in one conversation: '#channel' or @member. */
+  in?: string;
   /** --wait, in milliseconds: receive, lease claim, lease run. */
   wait?: number;
   /** --for, in milliseconds: lease claim, lease run. */
@@ -61,7 +64,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -90,6 +93,8 @@ export function parseArgs(argv: string[]): Args {
       a.words.push(...argv.slice(i));
       break;
     }
+    // A search's words: one that starts with a dash and is no option of konnect's leaves a word out of it (-word).
+    if (a.words[0] === 'search' && /^-[^-]/.test(w) && !OPTIONS.has(w)) { a.words.push(w); continue; }
     if (w === '--json') { a.json = true; continue; }
     if (w === '--help' || w === '-h') { a.help = true; continue; }
     if (w === '--version' || w === '-V') { a.version = true; continue; }
@@ -100,6 +105,7 @@ export function parseArgs(argv: string[]): Args {
       if (!Number.isInteger(n) || n < 1 || n > 200) throw new UsageError(`${w} is a whole number from 1 to 200`);
       a.limit = n; i++; continue;
     }
+    if (w === '--in') { a.in = value(i, 'a channel or a member: \'#channel\' or @member'); i++; continue; }
     if (w === '--wait') { a.wait = duration(value(i, 'how long to wait, such as 30s')); i++; continue; }
     if (w === '--for') { a.for = duration(value(i, 'how long to hold it, such as 15m'), '--for'); i++; continue; }
     if (w === '--wake-on') { a.wakeOn.push(value(i, 'a channel')); i++; continue; }

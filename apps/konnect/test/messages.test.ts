@@ -1,9 +1,9 @@
-// konnect receive and konnect history end to end, against a Kolab started here (test/team.ts):
+// konnect receive, history and search end to end, against a Kolab started here (test/team.ts):
 // receive pages oldest first, at most -n (20 by default) across direct messages and every channel
 // followed, shows every message it receives (nothing is marked read unseen), and says how many more
 // wait; --wait looks again every 2 seconds until something comes or the time runs out (exit 5);
 // history shows a channel's recent messages and changes nothing; direct-message history waits on
-// the service.
+// the service; search finds what you can read by its words.
 import { afterEach, expect, test } from '@jest/globals';
 import { exitOf, fails, machine, teams } from './team.js';
 
@@ -107,6 +107,33 @@ test('konnect history: a channel\'s newest messages, newest last, at most -n, ch
   expect((await bo.run(['receive', '@ann'])).match(/^ {2}\w+$/gm)).toStrictEqual(['  first', '  third']);
   // Someone who isn't in the team is refused (4).
   expect(await exitOf(bo.run(['history', '@nobody-here']))).toBe(4);
+});
+
+test('konnect search: the messages you can read that have the words, newest first under where each was said, as a cut of each; --in narrows it, -n bounds it, and a -word is a word', async () => {
+  const { kolab, server, signIn, ann: annId, bo: boId } = await teams();
+  const ann = machine(server.url, 'ann');
+  const bo = machine(server.url, 'bo');
+  await signIn(ann, annId, 'hub');
+  await signIn(bo, boId, 'hub');
+  expect(await bo.run(['search', 'deploy'])).toBe('No messages have "deploy".');
+  await ann.run(['send', '#general', 'The deploy is at noon']);
+  await ann.run(['send', '@bo', 'Can you watch the deploy?']);
+  await bo.run(['send', '#general', 'Deployed, and it failed']);
+  // Ann's agent's conversation with Bo is hers to search, as its owner, and his, as one end of it.
+  const reviewer = await kolab.openSession('ann-reviewer', 'engineer', { kolab: 'hub' });
+  await kolab.sendMessage(reviewer, 'bo', 'deploy review done');
+
+  expect(await ann.run(['search', 'depl'])).toMatch(/^@ann\/reviewer and @bo\n\S+ \S+ {2}@ann\/reviewer\n {2}deploy review done\n\n#general\n\S+ \S+ {2}@bo\n {2}Deployed, and it failed\n\n@bo\n\S+ \S+ {2}@ann\n {2}Can you watch the deploy\?\n\n#general\n\S+ \S+ {2}@ann\n {2}The deploy is at noon$/);
+  expect((await bo.run(['search', 'deploy'])).match(/^ {2}.*$/gm)).toStrictEqual(['  deploy review done', '  Deployed, and it failed', '  Can you watch the deploy?', '  The deploy is at noon']);
+  expect((await ann.run(['search', '--in', '#general', 'deploy', '-failed'])).match(/^ {2}.*$/gm)).toStrictEqual(['  The deploy is at noon']);
+  expect((await ann.run(['search', 'deploy', '--in', '@bo'])).match(/^ {2}.*$/gm)).toStrictEqual(['  Can you watch the deploy?']);
+  expect(await ann.run(['search', '-n', '1', 'deploy'])).toMatch(/\n\n\(More have them: -n <count> shows up to 50, or more words find fewer\)$/);
+  const json = JSON.parse(await ann.run(['search', 'noon', '--json']));
+  expect(json).toMatchObject([{ message: 'The deploy is at noon', conversation: { kind: 'channel', name: 'general' }, excerpt: 'The deploy is at noon', marks: [[17, 21]] }]);
+  expect(await exitOf(ann.run(['search']))).toBe(2);
+  expect(await exitOf(ann.run(['search', 'deploy', '--in', 'general']))).toBe(2);
+  expect(await fails(ann.run(['search', 'deploy', '--in', '#nowhere']))).toMatch(/team hub has no channel #nowhere/);
+  expect(await exitOf(ann.run(['history', '#general', '--in', '#general']))).toBe(2);
 });
 
 test('konnect watch prints messages as they arrive, from what you follow or from one place, and marks nothing; --json gives a line each', async () => {
