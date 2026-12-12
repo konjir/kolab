@@ -428,3 +428,47 @@ export const MAX_QUESTIONS_PER_AGENT_HOUR = 20;
 export const MAX_QUESTIONS_PER_HOUR = 60;
 /** The most pushes one agent's questions send its owner in an hour. */
 export const MAX_QUESTION_PUSHES_PER_HOUR = 6;
+
+/**
+ * Docs (migration 0066; docs/plans/kolab-rethink.md): a doc is a named set of statements in a kolab,
+ * each with the address kj:<kolab>/<doc>#<statement>. A link says something relies on a statement
+ * and pins its fingerprint; a mark says the fingerprint has moved since.
+ */
+/** The longest a doc's name is, in characters; its shape is a node name's (NODE_NAME in @konjir/address). */
+export const MAX_DOC_NAME = 100;
+/** The longest a statement's id is; its shape is an element id's (isElementId in @konjir/address). */
+export const MAX_STATEMENT_ID = 100;
+/** The most docs a kolab holds at once, and the most it ever holds, removed ones included: a name is kept for good. */
+export const MAX_DOCS = 200;
+export const MAX_DOCS_EVER = 2000;
+/** The most statements a doc holds at once, and the most it ever holds, retired ones included: an id is never given again. */
+export const MAX_STATEMENTS = 1000;
+export const MAX_STATEMENTS_EVER = 5000;
+/** Characters in one statement's text, as an element's (MAX_ELEMENT_TEXT). */
+export const MAX_STATEMENT_TEXT = 8000;
+/** The most changes one write of a doc carries. */
+export const MAX_DOC_OPS = 500;
+/** The longest line a write gives on why, in characters. */
+export const MAX_DOC_NOTE = 500;
+/** The most statements one statement relies on, and the most relies_on addresses one write of a doc gives in all. */
+export const MAX_RELIES_ON = 50;
+export const MAX_WRITE_RELIES = 2000;
+/** The longest reference that holds a link, in characters: a pull request, a branch, a file, in the member's own words. */
+export const MAX_REFERENCE = 300;
+/** The most links one member's references hold in a kolab. */
+export const MAX_REFERENCE_LINKS = 500;
+/** The longest note a link carries, saying how its holder relies on the statement. */
+export const MAX_LINK_NOTE = 200;
+/** The most writes of docs a person and their agents make in an hour between them, across every kolab. */
+export const MAX_DOC_WRITES_PER_HOUR = 600;
+/** The most links a person and their agents pin or remove in an hour between them, across every kolab. */
+export const MAX_LINK_CHANGES_PER_HOUR = 5000;
+/** How many of a statement's versions, and of the links that rely on it, one read of it shows. */
+export const STATEMENT_HISTORY_SHOWN = 20;
+export const RELIED_ON_BY_SHOWN = 100;
+/** Why a link is marked (doc_mark_reason_check): the statement it relies on has changed since it was pinned, or was retired. */
+export const DOC_MARK_REASONS = ['changed', 'retired'] as const;
+export type DocMarkReason = typeof DOC_MARK_REASONS[number];
+/** How a mark was settled (doc_mark_settled_how_check): its link was pinned again, or the statement reads again as it was pinned. */
+export const DOC_MARK_SETTLED = ['repinned', 'restored'] as const;
+export type DocMarkSettled = typeof DOC_MARK_SETTLED[number];

@@ -6,3 +6,4 @@ export * from './work.js';
 export * from './jobs.js';
 export * from './playbooks.js';
 export * from './import.js';
+export * from './docs.js';

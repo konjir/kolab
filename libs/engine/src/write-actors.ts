@@ -191,6 +191,13 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   claimLease: { recorded: ['kolab_lease.holder'] },
   releaseLease: { recorded: ['kolab_lease.ended_by'] },
   breakLease: { recorded: ['kolab_lease.ended_by'] },
+  // Docs (migration 0066): a doc names who made and who removed it, each version who wrote it, a
+  // link who made it and who pinned it last, a settled mark who settled it, and a link's removal
+  // who removed it.
+  writeDoc: { recorded: ['doc.made_by', 'doc_version.by', 'doc_link.made_by', 'doc_link.pinned_by', 'doc_mark.settled_by', 'doc_link_removal.removed_by'] },
+  removeDoc: { recorded: ['doc.removed_by', 'doc_version.by'] },
+  rely: { recorded: ['doc_link.made_by', 'doc_link.pinned_by', 'doc_mark.settled_by'] },
+  unrely: { recorded: ['doc_link_removal.removed_by'] },
   // Hosts (migration 0055): a host and a request name their owner, the person whose session made
   // them; an answer names who answered; ending a host leaves no row, so it is audited.
   serveHost: { recorded: ['kolab_host.owner'] },

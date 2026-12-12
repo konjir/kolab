@@ -8,7 +8,8 @@ import {
 } from '@konjir/address';
 import { checkMigrations, migrate, openDb, type Db, type Listening } from '@konjir/db';
 import { log, maskTokens } from '@konjir/log';
-import { checkDraftInput, checkEvidence, checkText, checkVersion, cursorFor, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
+import { checkDraftInput, checkEvidence, checkText, checkVersion, cursorFor, keyOf, LimitError, MAX_INT_KEY, pageBothWays, pageOf, pageSize, scoped, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
+import { addressOf, applyOps, checkDocLine, checkDocName, checkOps, idsUnder, referenceOf, statementAddress, treeFingerprints, type Applied, type StatementState } from './docs.js';
 import {
   acceptanceFinding, behindScope, canonicalWork, checkEvidenceInput, checkReleaseInput, checkWork, elementFingerprint, evidenceKey, evidenceSummary, independentOf, insideRepository, isActionsRun, milestoneStates, naturalCompare, packageProgress, progressOver, sourceRefs, workDates, workProblems,
   repositoryUrl, type CheckedEvidence, type DatedPackage, type Independence, type StoredCheck, type Party, type WorkLink,
@@ -33,6 +34,10 @@ import {
 } from '@konjir/types';
 import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
 import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
+import {
+  MAX_DOC_NOTE, MAX_DOC_WRITES_PER_HOUR, MAX_DOCS, MAX_DOCS_EVER, MAX_LINK_CHANGES_PER_HOUR, MAX_LINK_NOTE, MAX_REFERENCE_LINKS, MAX_RELIES_ON, RELIED_ON_BY_SHOWN, STATEMENT_HISTORY_SHOWN,
+  type Doc, type DocLink, type DocMark, type DocMarkReason, type DocOp, type DocRelied, type DocVersion, type DocWritten, type Statement, type StatementRead,
+} from '@konjir/types';
 
 // ---------------------------------------------------------------------------
 // Row types used only inside the engine (shared types are in @konjir/types)
@@ -626,10 +631,12 @@ const DELETED_FOR_GOOD = (person: string) => `${person} deleted their account, w
  * What erasing a kolab removes besides its grants, oauth codes and sessions (eraseOwnKolab,
  * migration 0056), each by kolab_id, in this order: each before what it refers to. A host's
  * requests go with it (on delete cascade). Its members' layers of instructions, profiles and
- * memory for it go too (0065), with their history.
+ * memory for it go too (0065), with their history, and so do its docs, with their statements,
+ * links and marks (0066).
  */
 export const ERASED_WITH_KOLAB = [
   'kolab_host', 'kolab_lease', 'kolab_invitation', 'kolab_invite',
+  'doc_link_removal', 'doc_mark', 'doc_link', 'doc_statement_rev', 'doc_statement', 'doc_version', 'doc',
   'channel_mention', 'channel_read', 'channel_follow', 'channel_message', 'channel',
   'message_run', 'message_receipt', 'message', 'kolab_chat_agent', 'kolab_chat',
   'kolab_policy', 'node_name', 'outbox', 'notification_pref', 'agent_question',
@@ -4297,6 +4304,8 @@ export class Kolab {
     if (own.rows.length) await audit(tx, by, 'grant.removed', { kolab, subject: person });
     // Their leases there go, and their agents' (migration 0054): what they held is free now.
     await tx.query(`delete from kolab_lease where kolab_id = $1 and (holder = $2 or holder in (select id from actor where owner_id = $2 and kind = 'agent'))`, [kolab, person]);
+    // What they and their agents said relies on a statement there, by reference, goes (migration 0066): a reference is its maker's alone.
+    await tx.query(`delete from doc_link where kolab_id = $1 and ref is not null and (made_by = $2 or made_by in (select id from actor where owner_id = $2 and kind = 'agent'))`, [kolab, person]);
     // Their hosts there go, with every request to them (migration 0055): no one reaches their machines through this kolab now.
     await tx.query(`delete from kolab_host_request where kolab_id = $1 and owner = $2`, [kolab, person]);
     await tx.query(`delete from kolab_host where kolab_id = $1 and owner = $2`, [kolab, person]);
@@ -4510,6 +4519,8 @@ export class Kolab {
       await audit(tx, s.actor_id, 'grant.removed', { kolab: s.kolab, subject: agent, detail: { owner: s.actor_id } });
       // Its leases there go (migration 0054): what it held is free now.
       await tx.query(`delete from kolab_lease where kolab_id = $1 and holder = $2`, [s.kolab, agent]);
+      // And what it said relies on a statement there, by reference (migration 0066).
+      await tx.query(`delete from doc_link where kolab_id = $1 and ref is not null and made_by = $2`, [s.kolab, agent]);
       await tx.query(`delete from agent_question where kolab_id = $1 and agent = $2`, [s.kolab, agent]);
       await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and payload->'question'->>'agent' = $2`, [s.kolab, agent]);
       // Its sign-ins to this kolab (a grant's scope names its kolab, grantedScope), revoked.
@@ -4658,6 +4669,7 @@ export class Kolab {
       }
       // Leases and hosts of theirs in any live kolab where no grant was theirs.
       await tx.query(`delete from kolab_lease where holder = any($1::text[]) and not kj_kolab_archived(kolab_id)`, [mine]);
+      await tx.query(`delete from doc_link where ref is not null and made_by = any($1::text[]) and not kj_kolab_archived(kolab_id)`, [mine]);
       await tx.query(`delete from kolab_host_request where owner = $1 and not kj_kolab_archived(kolab_id)`, [me]);
       await tx.query(`delete from kolab_host where owner = $1 and not kj_kolab_archived(kolab_id)`, [me]);
       // Organizations and their teams.
@@ -13998,6 +14010,813 @@ export class Kolab {
     return { leases: rows.map(leaseOf) };
   }
 
+  // ---- docs, statements, links and marks (migration 0066; docs/plans/kolab-rethink.md) ----
+
+  /** In `q`, refuses a session whose actor is no member of its kolab: a reader of a public kolab holds nothing, and docs are its members'. */
+  private async docMember(q: Q, s: Session): Promise<void> {
+    if (!(await this.membersIn(q, s.kolab)).some((h) => h.id === s.actor_id)) throw new AccessError(notInDocs(s));
+  }
+
+  /**
+   * In `tx`, takes the kolab's doc lock, after the shared access lock its transaction holds, and
+   * returns the one moment the transaction stamps what it writes with. Every write of a doc or a
+   * link in a kolab runs one at a time under it: a link is pinned to a statement in another doc
+   * as it reads, and a write of that doc judges the links into it, so neither may land between
+   * the other's read and its write.
+   */
+  private async docLock(tx: Q, kolab: string): Promise<string> {
+    await tx.query(`select pg_advisory_xact_lock(hashtext('doc'), hashtext($1))`, [kolab]);
+    return (await tx.query<{ at: string }>(`select clock_timestamp()::text as at`)).rows[0].at;
+  }
+
+  /** In `q`, whom the session's work in docs is for: the person, or the person whose agent it is; an agent with no person behind it (an organization's) is its own. */
+  private async docRoot(q: Q, s: Session): Promise<string> {
+    if (s.kind !== 'agent' || !s.owner) return s.actor_id;
+    return (await q.query(`select 1 from actor where id = $1 and kind = 'person'`, [s.owner])).rows.length ? s.owner : s.actor_id;
+  }
+
+  /**
+   * In `tx`, under the doc lock at `at`, as kj_system, before a write of a doc: refuses it when the
+   * session's person and their agents have written docs MAX_DOC_WRITES_PER_HOUR times in the last
+   * hour between them, in any kolab (each version is a write).
+   */
+  private async docSpend(tx: Q, root: string, at: string): Promise<void> {
+    const w = (await tx.query<{ n: number; oldest: Date | string | null }>(
+      `select count(*)::int as n, min(v.at) as oldest from doc_version v
+        where v.at > $2::timestamptz - interval '1 hour'
+          and (v.by = $1 or v.by in (select id from actor where owner_id = $1 and kind = 'agent'))`, [root, at])).rows[0];
+    if (w.n >= this.docWrites.max) {
+      const again = new Date(new Date(w.oldest!).getTime() + 60 * 60_000).toISOString();
+      throw new LimitError(`${root} and ${root}'s agents have written docs ${w.n} times in the last hour, the most they do together (${this.docWrites.max}): try again after ${again}, and put several changes in one write`);
+    }
+  }
+  /** Writes of docs in an hour, by a person and their agents together (MAX_DOC_WRITES_PER_HOUR). */
+  readonly docWrites = { max: MAX_DOC_WRITES_PER_HOUR };
+  /** What a kolab's docs and a member's links are held to: the docs it holds at once and ever, a member's links by reference, and a person's and their agents' link changes in an hour. */
+  readonly docLimits = { docs: MAX_DOCS, docsEver: MAX_DOCS_EVER, references: MAX_REFERENCE_LINKS, linkChanges: MAX_LINK_CHANGES_PER_HOUR };
+
+  /**
+   * In `tx`, under the doc lock at `at`, as kj_system, after links were pinned or removed: refuses
+   * it all when the session's person and their agents have pinned and removed more than
+   * MAX_LINK_CHANGES_PER_HOUR links in the last hour between them, these among them, in any kolab.
+   * A link said again that changes nothing is no change.
+   */
+  private async docLinkSpend(tx: Q, root: string, at: string): Promise<void> {
+    const n = (await tx.query<{ n: number }>(
+      `with mine as (select $1::text as id union all select id from actor where owner_id = $1 and kind = 'agent')
+       select (select count(*) from doc_link l where l.pinned_by in (select id from mine) and l.pinned_at > $2::timestamptz - interval '1 hour')::int
+            + (select count(*) from doc_link_removal r where r.removed_by in (select id from mine) and r.removed_at > $2::timestamptz - interval '1 hour')::int as n`, [root, at])).rows[0].n;
+    if (n > this.docLimits.linkChanges) {
+      throw new LimitError(`${root} and ${root}'s agents would have pinned and removed ${n.toLocaleString('en')} links in the last hour, more than they do together (${this.docLimits.linkChanges.toLocaleString('en')}): try again in a while`);
+    }
+  }
+
+  /** In `q`, the doc of `kolab` named `name`, removed or not; undefined if there never was one. */
+  private async docNamed(q: Q, kolab: string, name: string): Promise<DocRow | undefined> {
+    return (await q.query<DocRow>(`select ${DOC_COLUMNS} from doc d where d.kolab_id = $1 and d.name = $2`, [kolab, name])).rows[0];
+  }
+
+  /** In `q`, the doc of `kolab` named `name` that is there to read, or refused, alike for one removed and one that never was but for saying which. */
+  private async docThere(q: Q, kolab: string, name: string): Promise<DocRow> {
+    const d = await this.docNamed(q, kolab, name);
+    if (!d) throw new TenancyError(`kolab ${kolab} has no doc ${name}: konjir_list_docs lists its docs`);
+    if (d.removed_at) throw new TenancyError(`doc ${name} of kolab ${kolab} was removed: its statements are retired, and konjir_read_statement still reads each by its address`);
+    return d;
+  }
+
+  /** In `q`, every statement doc `id` holds, retired ones too, as it is now, for a write to change: a retired one without its text, which no write reads or changes again. */
+  private async docStatements(q: Q, id: string): Promise<StatementState[]> {
+    return (await q.query<StatementRow>(
+      `select st.id, case when st.retired then '' else st.text end as text, st.parent_id, st.ord, st.retired, st.became, st.seq, st.fingerprint, st.tree_fingerprint
+         from doc_statement st where st.doc_id = $1 order by st.ord, st.id`, [id])).rows.map(stateOf);
+  }
+
+  /** In `q`, doc `d` as its readers see it: with how many statements it holds now and how many open marks wait on what they rely on. */
+  private async docOf(q: Q, d: DocRow): Promise<Doc> {
+    const c = (await q.query<{ statements: number; marks: number }>(
+      `select (select count(*)::int from doc_statement st where st.doc_id = $1 and not st.retired) as statements,
+              (select count(*)::int from doc_mark m join doc_link l on l.id = m.link_id where l.holder_doc = $1 and m.settled_at is null) as marks`, [d.id])).rows[0];
+    return {
+      name: d.name, title: d.title, owner: d.owner, version: d.seq, statements: c.statements, marks: c.marks,
+      made_by: d.made_by, made_at: iso(d.made_at)!, changed_at: iso(d.changed_at)!,
+    };
+  }
+
+  /**
+   * In `q`, the live statement an address names, with its doc, for a link's end: refused for a doc
+   * that isn't there or was removed, and for a statement that isn't there or is retired, saying
+   * what it became when its retiring said.
+   */
+  private async liveStatement(q: Q, kolab: string, a: { doc: string; id: string }, what: string): Promise<{ doc: DocRow; statement: StatementState }> {
+    const doc = await this.docNamed(q, kolab, a.doc);
+    if (!doc || doc.removed_at) throw new TenancyError(`${what}: kolab ${kolab} has no doc ${a.doc}${doc ? ' any more: it was removed' : ''}`);
+    const row = (await q.query<StatementRow>(`select ${STATEMENT_COLUMNS} from doc_statement st where st.doc_id = $1 and st.id = $2`, [doc.id, a.id])).rows[0];
+    if (!row) throw new TenancyError(`${what}: doc ${a.doc} has no statement ${a.id} (konjir_read_doc doc=${a.doc})`);
+    if (row.retired) throw new TenancyError(`${what}: ${addressOf(a.doc, a.id)} is retired${row.became?.length ? `, and lives on as ${row.became.map((b) => addressOf(a.doc, b)).join(', ')}` : ''}: nothing new relies on it`);
+    return { doc, statement: stateOf(row) };
+  }
+
+  /**
+   * In `q`, doc `doc`'s statements as its version `version` left them, by id: each one's tree
+   * fingerprint then, and whether it was retired. One that came later is absent.
+   */
+  private async treesAt(q: Q, doc: string, version: number): Promise<Map<string, { tree: string; retired: boolean }>> {
+    const rows = (await q.query<{ id: string; parent: string | null; retired: boolean; fingerprint: string }>(
+      `select distinct on (r.statement_id) r.statement_id as id, r.parent_id as parent, r.retired, r.fingerprint
+         from doc_statement_rev r where r.doc_id = $1 and r.seq <= $2 order by r.statement_id, r.seq desc`, [doc, version])).rows;
+    const trees = treeFingerprints(rows);
+    return new Map(rows.map((r) => [r.id, { tree: trees.get(r.id)!, retired: r.retired }]));
+  }
+
+  /**
+   * In `q`, under the doc lock, what each address of `asked` gives a link to pin, in their order:
+   * its doc and statement, live now, with the tree fingerprint and the version to pin. An address
+   * with no version pins the statement as it reads now. One that names the version its reader read
+   * (kj:<doc>@3#R4) pins it as that version had it, and is `stale` when it has moved since, so
+   * that its link is marked at once. Refused, naming `what`, for a doc or a statement that isn't
+   * there, was removed or is retired (saying what it became when its retiring said), and for a
+   * version the doc never had or the statement wasn't in.
+   */
+  private async pinTargets(q: Q, kolab: string, asked: { what: string; doc: string; id: string; version?: number }[]): Promise<PinTarget[]> {
+    if (!asked.length) return [];
+    const docs = new Map((await q.query<DocRow>(
+      `select ${DOC_COLUMNS} from doc d where d.kolab_id = $1 and d.name = any($2::text[])`, [kolab, [...new Set(asked.map((a) => a.doc))]])).rows.map((d) => [d.name, d]));
+    for (const a of asked) {
+      const d = docs.get(a.doc);
+      if (!d || d.removed_at) throw new TenancyError(`${a.what}: kolab ${kolab} has no doc ${a.doc}${d ? ' any more: it was removed' : ''}`);
+    }
+    const named = [...new Map(asked.map((a) => [`${a.doc} ${a.id}`, { doc: docs.get(a.doc)!.id, id: a.id }])).values()];
+    const found = new Map((await q.query<{ doc_id: string; id: string; retired: boolean; became: string[] | null; tree_fingerprint: string }>(
+      `select st.doc_id, st.id, st.retired, st.became, st.tree_fingerprint
+         from jsonb_to_recordset($1::jsonb) as x(doc text, id text) join doc_statement st on st.doc_id = x.doc and st.id = x.id`, [JSON.stringify(named)])).rows.map((r) => [`${r.doc_id} ${r.id}`, r]));
+    const then = new Map<string, Map<string, { tree: string; retired: boolean }>>();
+    const out: PinTarget[] = [];
+    for (const a of asked) {
+      const d = docs.get(a.doc)!;
+      const row = found.get(`${d.id} ${a.id}`);
+      if (!row) throw new TenancyError(`${a.what}: doc ${a.doc} has no statement ${a.id} (konjir_read_doc doc=${a.doc})`);
+      if (row.retired) throw new TenancyError(`${a.what}: ${addressOf(a.doc, a.id)} is retired${row.became?.length ? `, and lives on as ${row.became.map((b) => addressOf(a.doc, b)).join(', ')}` : ''}: nothing new relies on it`);
+      if (a.version === undefined || a.version === d.seq) { out.push({ doc: d.id, statement: a.id, tree: row.tree_fingerprint, seq: d.seq, stale: false, now: d.seq }); continue; }
+      if (a.version < 1 || a.version > d.seq) throw new TenancyError(`${a.what}: doc ${a.doc} has no version ${a.version}: its versions run from 1 to ${d.seq} (konjir_doc_history)`);
+      const key = `${d.id} ${a.version}`;
+      if (!then.has(key)) {
+        if (then.size >= PIN_VERSIONS) throw new LimitError(`${a.what}: that names more than ${PIN_VERSIONS} versions of docs to pin links at: name the version you read each doc at, or none`);
+        then.set(key, await this.treesAt(q, d.id, a.version));
+      }
+      const was = then.get(key)!.get(a.id);
+      if (!was) throw new TenancyError(`${a.what}: ${addressOf(a.doc, a.id)} wasn't in doc ${a.doc} at version ${a.version}: name the version you read it at, or none`);
+      out.push({ doc: d.id, statement: a.id, tree: was.tree, seq: a.version, stale: was.tree !== row.tree_fingerprint, now: d.seq });
+    }
+    return out;
+  }
+
+  /**
+   * In `tx`, under the doc lock at `at`, as kj_system, pins each link of `pins`, from its holder (a
+   * statement, or a member's reference) to its target as pinTargets gave it, making the link or
+   * pinning it again, by `by`. A link pinned to its statement as it reads now has its open mark
+   * settled; one pinned to a version its statement has moved from (`stale`) is marked, or keeps
+   * the mark it has, unless `judged` leaves that to judgeLinks, for a statement the same write
+   * moved. A link said again that would change nothing is left as it is. For each, in order: its
+   * id, whether it was there already, whether a mark was settled, and whether one was opened.
+   */
+  private async pinLinks(tx: Q, kolab: string, by: string, at: string, pins: Pin[]): Promise<{ id: string; repinned: boolean; settled: boolean; opened: boolean }[]> {
+    if (!pins.length) return [];
+    const asked = pins.map((p, i) => ({
+      i, holder_doc: 'ref' in p.holder ? null : p.holder.doc, holder_statement: 'ref' in p.holder ? null : p.holder.statement,
+      ref: 'ref' in p.holder ? p.holder.ref : null, made_by: 'ref' in p.holder ? p.holder.made_by : null,
+      target_doc: p.target.doc, target_statement: p.target.statement,
+    }));
+    const had = new Map((await tx.query<{ i: number; id: string; pinned_fingerprint: string; mark: string | null }>(
+      `select x.i, l.id, l.pinned_fingerprint, m.id as mark
+         from jsonb_to_recordset($2::jsonb) as x(i int, holder_doc text, holder_statement text, ref text, made_by text, target_doc text, target_statement text)
+         join doc_link l on l.target_doc = x.target_doc and l.target_statement = x.target_statement
+          and ((x.ref is null and l.holder_doc = x.holder_doc and l.holder_statement = x.holder_statement)
+            or (x.ref is not null and l.kolab_id = $1 and l.made_by = x.made_by and l.ref = x.ref))
+         left join doc_mark m on m.link_id = l.id and m.settled_at is null`, [kolab, JSON.stringify(asked)])).rows.map((r) => [r.i, r]));
+    const make: unknown[] = [], again: unknown[] = [], open: unknown[] = [], move: unknown[] = [];
+    const settle: string[] = [];
+    const out = pins.map((p, i) => {
+      const h = had.get(i);
+      const id = h?.id ?? docLinkId();
+      if (!h) make.push({ ...asked[i], id, fingerprint: p.target.tree, seq: p.target.seq, note: p.note ?? null });
+      else if (h.pinned_fingerprint !== p.target.tree || h.mark || p.note !== undefined) again.push({ id, fingerprint: p.target.tree, seq: p.target.seq, noted: p.note !== undefined, note: p.note ?? null });
+      const settled = !!h?.mark && !p.target.stale;
+      if (settled) settle.push(h!.mark!);
+      const opened = p.target.stale && !h?.mark && !p.judged;
+      if (opened) open.push({ id: docMarkId(), link: id, seq: p.target.now });
+      if (p.target.stale && h?.mark && !p.judged) move.push({ id: h.mark, seq: p.target.now });
+      return { id, repinned: !!h, settled, opened };
+    });
+    if (make.length) {
+      await tx.query(
+        `insert into doc_link(id, kolab_id, target_doc, target_statement, pinned_fingerprint, pinned_seq, pinned_at, pinned_by, holder_doc, holder_statement, ref, made_by, made_at, note)
+         select x.id, $1, x.target_doc, x.target_statement, x.fingerprint, x.seq, $2::timestamptz, $3, x.holder_doc, x.holder_statement, x.ref, coalesce(x.made_by, $3), $2::timestamptz, x.note
+           from jsonb_to_recordset($4::jsonb) as x(id text, target_doc text, target_statement text, fingerprint text, seq int, holder_doc text, holder_statement text, ref text, made_by text, note text)`,
+        [kolab, at, by, JSON.stringify(make)]);
+    }
+    if (again.length) {
+      await tx.query(
+        `update doc_link l set pinned_fingerprint = x.fingerprint, pinned_seq = x.seq, pinned_at = $1::timestamptz, pinned_by = $2, note = case when x.noted then x.note else l.note end
+           from jsonb_to_recordset($3::jsonb) as x(id text, fingerprint text, seq int, noted boolean, note text) where l.id = x.id`, [at, by, JSON.stringify(again)]);
+    }
+    if (settle.length) await tx.query(`update doc_mark set settled_at = $2::timestamptz, settled_by = $3, settled_how = 'repinned' where id = any($1::text[])`, [settle, at, by]);
+    if (open.length) {
+      await tx.query(
+        `insert into doc_mark(id, kolab_id, link_id, reason, seq, opened_at)
+         select x.id, $1, x.link, 'changed', x.seq, $2::timestamptz from jsonb_to_recordset($3::jsonb) as x(id text, link text, seq int)`, [kolab, at, JSON.stringify(open)]);
+    }
+    if (move.length) await tx.query(`update doc_mark m set reason = 'changed', seq = x.seq from jsonb_to_recordset($1::jsonb) as x(id text, seq int) where m.id = x.id`, [JSON.stringify(move)]);
+    return out;
+  }
+
+  /**
+   * In `tx`, under the doc lock at `at`, as kj_system, removes the links `ids`, and their marks
+   * with them, because a member said so (konjir_unrely, or a relies_on that names them no more):
+   * who removed each is kept under the link's id (doc_link_removal), with what it relied on and
+   * the statement that held it, never a reference's words. How many went.
+   */
+  private async dropLinks(tx: Q, by: string, at: string, ids: string[]): Promise<number> {
+    if (!ids.length) return 0;
+    return (await tx.query(
+      `with gone as (delete from doc_link where id = any($1::text[]) returning id, kolab_id, target_doc, target_statement, holder_doc, holder_statement)
+       insert into doc_link_removal(id, kolab_id, target_doc, target_statement, holder_doc, holder_statement, removed_by, removed_at)
+       select id, kolab_id, target_doc, target_statement, holder_doc, holder_statement, $2, $3::timestamptz from gone returning id`, [ids, by, at])).rows.length;
+  }
+
+  /**
+   * In `tx`, under the doc lock at `at`, as kj_system, after a write of doc `doc` left the
+   * statements `touched` as `next` has them at version `seq`: judges every link to one of them.
+   * One to a retired statement is marked `retired`; one whose pin no longer matches is marked
+   * `changed`; an open mark is moved to say the newer reason and version rather than doubled; and
+   * one whose statement reads again as it was pinned is settled, `restored`. The marks one write
+   * opens are in their links' order, oldest link first. How many marks it opened.
+   */
+  private async judgeLinks(tx: Q, kolab: string, doc: string, touched: string[], next: Map<string, StatementState>, seq: number, at: string): Promise<number> {
+    if (!touched.length) return 0;
+    const links = (await tx.query<{ id: string; target_statement: string; pinned_fingerprint: string; mark: string | null; reason: DocMarkReason | null }>(
+      `select l.id, l.target_statement, l.pinned_fingerprint, m.id as mark, m.reason
+         from doc_link l left join doc_mark m on m.link_id = l.id and m.settled_at is null
+        where l.target_doc = $1 and l.target_statement = any($2::text[]) order by l.id`, [doc, touched])).rows;
+    const open: { id: string; link: string; reason: DocMarkReason }[] = [];
+    const move: { id: string; reason: DocMarkReason }[] = [];
+    const restore: string[] = [];
+    for (const l of links) {
+      const t = next.get(l.target_statement)!;
+      const reason: DocMarkReason | null = t.retired ? 'retired' : t.tree !== l.pinned_fingerprint ? 'changed' : null;
+      if (reason && !l.mark) open.push({ id: docMarkId(), link: l.id, reason });
+      else if (reason && l.mark) move.push({ id: l.mark, reason });
+      else if (l.mark) restore.push(l.mark);
+    }
+    if (open.length) {
+      await tx.query(
+        `insert into doc_mark(id, kolab_id, link_id, reason, seq, opened_at)
+         select x.id, $1, x.link, x.reason, $2, $3::timestamptz from jsonb_to_recordset($4::jsonb) as x(id text, link text, reason text)`, [kolab, seq, at, JSON.stringify(open)]);
+    }
+    if (move.length) {
+      await tx.query(
+        `update doc_mark m set reason = x.reason, seq = $1 from jsonb_to_recordset($2::jsonb) as x(id text, reason text) where m.id = x.id`, [seq, JSON.stringify(move)]);
+    }
+    if (restore.length) {
+      await tx.query(`update doc_mark set settled_at = $2::timestamptz, settled_how = 'restored' where id = any($1::text[])`, [restore, at]);
+    }
+    return open.length;
+  }
+
+  /**
+   * In `tx`, under the doc lock at `at`, as kj_system, writes version `seq` of doc `doc` as
+   * `applied` leaves it: the version's row, each new statement, each one changed (with what the
+   * version left it as, doc_statement_rev), and each one whose place or tree fingerprint alone
+   * moved, which is no version of its own.
+   */
+  private async writeStatements(tx: Q, kolab: string, doc: string, by: string, at: string, seq: number, note: string | null, before: StatementState[], applied: Applied): Promise<void> {
+    await tx.query(`insert into doc_version(doc_id, seq, kolab_id, by, at, note) values ($1, $2, $3, $4, $5::timestamptz, $6)`, [doc, seq, kolab, by, at, note]);
+    const was = new Map(before.map((s) => [s.id, s]));
+    const row = (s: StatementState) => ({ id: s.id, seq: s.seq, ord: s.ord, text: s.text, parent_id: s.parent, retired: s.retired, became: s.became, fingerprint: s.fingerprint, tree: s.tree });
+    const added = applied.added.map((id) => row(applied.next.get(id)!));
+    const changed = [...applied.next.values()].filter((s) => {
+      const w = was.get(s.id);
+      return w && (w.seq !== s.seq || w.ord !== s.ord || w.tree !== s.tree);
+    }).map(row);
+    const shape = `x(id text, seq int, ord double precision, text text, parent_id text, retired boolean, became jsonb, fingerprint text, tree text)`;
+    const became = `case when x.became is null or jsonb_typeof(x.became) <> 'array' then null else array(select jsonb_array_elements_text(x.became)) end`;
+    if (added.length) {
+      await tx.query(
+        `insert into doc_statement(doc_id, id, kolab_id, seq, ord, text, parent_id, retired, became, fingerprint, tree_fingerprint)
+         select $1, x.id, $2, x.seq, x.ord, x.text, x.parent_id, x.retired, ${became}, x.fingerprint, x.tree from jsonb_to_recordset($3::jsonb) as ${shape}`, [doc, kolab, JSON.stringify(added)]);
+    }
+    if (changed.length) {
+      await tx.query(
+        `update doc_statement st set seq = x.seq, ord = x.ord, text = x.text, parent_id = x.parent_id, retired = x.retired, became = ${became}, fingerprint = x.fingerprint, tree_fingerprint = x.tree
+           from jsonb_to_recordset($2::jsonb) as ${shape} where st.doc_id = $1 and st.id = x.id`, [doc, JSON.stringify(changed)]);
+    }
+    const revs = [...added, ...changed].filter((r) => r.seq === seq);
+    if (revs.length) {
+      await tx.query(
+        `insert into doc_statement_rev(doc_id, statement_id, seq, kolab_id, text, parent_id, retired, became, fingerprint)
+         select $1, x.id, x.seq, $2, x.text, x.parent_id, x.retired, ${became}, x.fingerprint from jsonb_to_recordset($3::jsonb) as ${shape}`, [doc, kolab, JSON.stringify(revs)]);
+    }
+  }
+
+  /**
+   * A member writes a doc of the session's kolab (konjir_write_doc): makes it, when the kolab has
+   * none of that name and no version is given, or changes it, naming the version read, which must
+   * still be its latest. `ops` add, edit and retire statements (DocOp, applyOps), all of them or
+   * none; `title` names it for people; `note` says why, in a line. A write that changes something
+   * is one new version of the doc, there at once: no draft, no review. Then every link to a
+   * statement the write moved is judged (judgeLinks), the links a retired statement held go, and
+   * each statement given `relies_on` relies on exactly those, each pinned as it reads once the
+   * write is done, or as the version its address names had it (pinTargets). A write that would
+   * change no statement writes no version and says `changed: false`; its relies_on are still
+   * applied, each link naming who pinned it and each one dropped who removed it. Any member
+   * writes any doc; the doc is its maker's, or their person's, only for where its tasks go.
+   */
+  async writeDoc(sessionId: string, name: string, input: { title?: string | null; version?: number | null; ops?: DocOp[] | null; note?: string | null } = {}): Promise<DocWritten> {
+    checkDocName(name);
+    const ops = input.ops ?? [];
+    checkOps(ops);
+    const title = input.title === undefined ? undefined : input.title === null || input.title === '' ? null : input.title;
+    if (title !== undefined) checkDocLine('title', title, MAX_TITLE);
+    const note = input.note === undefined || input.note === null || input.note === '' ? null : input.note;
+    checkDocLine('note', note, MAX_DOC_NOTE);
+    const version = input.version ?? undefined;
+    if (version !== undefined && (!Number.isInteger(version) || version < 0 || version > MAX_INT_KEY)) throw new LimitError('version is the doc\'s version as you read it, a whole number: konjir_read_doc gives it');
+    const s = await this.session(sessionId);
+    return this.inTransaction(async (tx) => {
+      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      await this.docMember(tx, s);
+      const root = await this.docRoot(tx, s);
+      const at = await this.docLock(tx, s.kolab);
+      await tx.exec('set local role kj_system');
+      const had = await this.docNamed(tx, s.kolab, name);
+      if (had?.removed_at) throw new TenancyError(`doc ${name} of kolab ${s.kolab} was removed, and its name is kept so that its addresses never mean another doc: write under another name`);
+      if (had && version === undefined) throw new TenancyError(`doc ${name} is there already, at version ${had.seq}: a change names the version it read (version=${had.seq}), so read it first (konjir_read_doc)`);
+      if (had && version !== had.seq) throw new TenancyError(`doc ${name} is at version ${had.seq}, not ${version}: it was written since you read it. Read it again (konjir_read_doc) and write against version ${had.seq}`);
+      if (!had && version) throw new TenancyError(`kolab ${s.kolab} has no doc ${name}, so there is no version ${version} of it to change: leave version out to make it (konjir_list_docs lists the docs)`);
+      if (had && !ops.length && title === undefined) throw new LimitError(`nothing to write to doc ${name}: give ops, the changes to its statements, or a title`);
+      const before = had ? await this.docStatements(tx, had.id) : [];
+      const seq = (had?.seq ?? 0) + 1;
+      const applied = applyOps(name, before, ops, seq);
+      const retitled = !!had && title !== undefined && title !== had.title;
+      const wrote = !had || retitled || applied.added.length + applied.edited.length + applied.retired.length + applied.moved.length > 0;
+      const id = had?.id ?? ulid();
+      // What each statement given relies_on would rely on, each found live before anything is written.
+      const now = wrote ? seq : had!.seq;
+      const moved = new Set(applied.touched);
+      const was = new Map(before.map((st) => [st.id, st]));
+      const then = new Map<number, Map<string, { tree: string; retired: boolean }>>();
+      const pins: (Pin & { holder: { doc: string; statement: string } })[] = [];
+      const elsewhere: { at: number; what: string; doc: string; id: string; version?: number }[] = [];
+      for (const [holder, list] of applied.relies) {
+        const seen = new Set<string>();
+        for (const given of list) {
+          const what = `statement ${holder}'s relies_on ${given}`;
+          const a = statementAddress(given, s.kolab, what, true);
+          if (seen.has(`${a.doc} ${a.id}`)) throw new LimitError(`statement ${holder}'s relies_on names one statement twice`);
+          seen.add(`${a.doc} ${a.id}`);
+          if (a.doc !== name) {
+            elsewhere.push({ at: pins.length, what, ...a });
+            pins.push({ holder: { doc: id, statement: holder }, target: undefined as unknown as PinTarget });
+            continue;
+          }
+          if (a.id === holder) throw new LimitError(`${what}: a statement doesn't rely on itself`);
+          const t = applied.next.get(a.id);
+          if (!t) throw new TenancyError(`${what}: doc ${name} has no statement ${a.id}`);
+          if (t.retired) throw new TenancyError(`${what}: ${addressOf(name, a.id)} is retired: nothing new relies on it`);
+          if (a.version === undefined) { pins.push({ holder: { doc: id, statement: holder }, target: { doc: id, statement: a.id, tree: t.tree, seq: now, stale: false, now } }); continue; }
+          // The version its writer read, before this write: a statement this write moves is marked for it at once.
+          if (!had || a.version < 1 || a.version > had.seq) {
+            throw new TenancyError(`${what}: doc ${name} has no version ${a.version}${had ? `: its versions run from 1 to ${had.seq}` : ' yet'}. Leave the version out to rely on the statement as this write leaves it`);
+          }
+          let tree: string | undefined;
+          if (a.version === had.seq) tree = was.get(a.id)?.tree;
+          else {
+            if (!then.has(a.version)) {
+              if (then.size >= PIN_VERSIONS) throw new LimitError(`${what}: that names more than ${PIN_VERSIONS} versions of doc ${name} to pin links at: name the version you read it at, or none`);
+              then.set(a.version, await this.treesAt(tx, had.id, a.version));
+            }
+            tree = then.get(a.version)!.get(a.id)?.tree;
+          }
+          if (tree === undefined) throw new TenancyError(`${what}: ${addressOf(name, a.id)} wasn't in doc ${name} at version ${a.version}: name the version you read it at, or none`);
+          const stale = tree !== t.tree;
+          pins.push({ holder: { doc: id, statement: holder }, target: { doc: id, statement: a.id, tree, seq: a.version, stale, now }, judged: stale && moved.has(a.id) });
+        }
+      }
+      (await this.pinTargets(tx, s.kolab, elsewhere)).forEach((t, i) => { pins[elsewhere[i].at].target = t; });
+      let marked = 0;
+      if (wrote) {
+        await this.docSpend(tx, root, at);
+        if (!had) {
+          const n = (await tx.query<{ live: number; ever: number }>(`select count(*) filter (where removed_at is null)::int as live, count(*)::int as ever from doc where kolab_id = $1`, [s.kolab])).rows[0];
+          if (n.live >= this.docLimits.docs) throw new LimitError(`kolab ${s.kolab} holds ${n.live} docs, the most a kolab holds at once (${this.docLimits.docs}): add to one that is there (konjir_list_docs), or have a person remove one`);
+          if (n.ever >= this.docLimits.docsEver) throw new LimitError(`kolab ${s.kolab} has held ${n.ever.toLocaleString('en')} docs, removed ones included, the most a kolab ever holds (${this.docLimits.docsEver.toLocaleString('en')}), since a doc's name is kept for good: add to one that is there (konjir_list_docs)`);
+          await tx.query(`insert into doc(id, kolab_id, name, title, owner, seq, made_by, made_at, changed_at) values ($1, $2, $3, $4, $5, 0, $6, $7::timestamptz, $7::timestamptz)`,
+            [id, s.kolab, name, title ?? null, root, s.actor_id, at]);
+        }
+        await this.writeStatements(tx, s.kolab, id, s.actor_id, at, seq, note, before, applied);
+        await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz, title = $4 where id = $1`, [id, seq, at, title === undefined ? had?.title ?? null : title]);
+        // What a retired statement relied on, it relies on no more, as its retiring records: gone before the rest are judged, so none of them is marked.
+        if (applied.retired.length) await tx.query(`delete from doc_link where holder_doc = $1 and holder_statement = any($2::text[])`, [id, applied.retired]);
+      }
+      if (applied.relies.size) {
+        // Each statement given relies_on relies on exactly those: the links it held to any other go, and who dropped them is kept.
+        const keep = new Set(pins.map((p) => `${p.holder.statement} ${p.target.doc} ${p.target.statement}`));
+        const held = (await tx.query<{ id: string; holder_statement: string; target_doc: string; target_statement: string }>(
+          `select id, holder_statement, target_doc, target_statement from doc_link where holder_doc = $1 and holder_statement = any($2::text[])`, [id, [...applied.relies.keys()]])).rows;
+        const dropped = await this.dropLinks(tx, s.actor_id, at, held.filter((l) => !keep.has(`${l.holder_statement} ${l.target_doc} ${l.target_statement}`)).map((l) => l.id));
+        const pinned = await this.pinLinks(tx, s.kolab, s.actor_id, at, pins);
+        marked += pinned.filter((x) => x.opened).length;
+        if (dropped || pins.length) await this.docLinkSpend(tx, root, at);
+      }
+      // Last, so that a link this write pinned or dropped is judged as the write leaves it.
+      if (wrote) marked += await this.judgeLinks(tx, s.kolab, id, applied.touched, applied.next, seq, at);
+      const doc = await this.docOf(tx, (await this.docNamed(tx, s.kolab, name))!);
+      return { doc, changed: wrote, added: applied.added, edited: applied.edited, retired: applied.retired, marked };
+    }, undefined, { access: true });
+  }
+
+  /**
+   * A person who is a member removes a doc of the session's kolab (konjir_remove_doc), never an
+   * agent: every statement it holds is retired in one last version, so each link to one is marked
+   * `retired` and the links its statements held go. Its row and name stay, so its addresses still
+   * read, as retired, and never come to mean another doc.
+   */
+  async removeDoc(sessionId: string, name: string): Promise<{ removed: true; doc: string; version: number; retired: number; marked: number }> {
+    checkDocName(name);
+    const s = await this.session(sessionId);
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person removes a doc, from their own session; retire its statements with konjir_write_doc, or ask your person`);
+    return this.inTransaction(async (tx) => {
+      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      await this.docMember(tx, s);
+      const at = await this.docLock(tx, s.kolab);
+      await tx.exec('set local role kj_system');
+      const d = await this.docThere(tx, s.kolab, name);
+      const before = await this.docStatements(tx, d.id);
+      const live = before.filter((st) => !st.retired).map((st) => st.id);
+      const seq = d.seq + 1;
+      const applied = applyOps(name, before, live.map((id) => ({ op: 'retire' as const, id })), seq, Infinity);
+      await this.writeStatements(tx, s.kolab, d.id, s.actor_id, at, seq, 'removed', before, applied);
+      await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz, removed_at = $3::timestamptz, removed_by = $4 where id = $1`, [d.id, seq, at, s.actor_id]);
+      // What its statements relied on, they rely on no more, as their retiring records.
+      await tx.query(`delete from doc_link where holder_doc = $1`, [d.id]);
+      const marked = await this.judgeLinks(tx, s.kolab, d.id, applied.touched, applied.next, seq, at);
+      return { removed: true as const, doc: name, version: seq, retired: live.length, marked };
+    }, undefined, { access: true });
+  }
+
+  /** The docs of the session's kolab, by name, removed ones left out (konjir_list_docs): at most MAX_DOCS, so never paged. For members only. */
+  async listDocs(sessionId: string): Promise<{ kolab: string; docs: Doc[] }> {
+    const s = await this.session(sessionId);
+    await this.docMember(this.db, s);
+    const rows = (await this.db.query<DocRow & { statements: number; marks: number }>(
+      `select ${DOC_COLUMNS},
+              (select count(*)::int from doc_statement st where st.doc_id = d.id and not st.retired) as statements,
+              (select count(*)::int from doc_mark m join doc_link l on l.id = m.link_id where l.holder_doc = d.id and m.settled_at is null) as marks
+         from doc d where d.kolab_id = $1 and d.removed_at is null order by d.name limit $2`, [s.kolab, MAX_DOCS])).rows;
+    return {
+      kolab: s.kolab,
+      docs: rows.map((d) => ({
+        name: d.name, title: d.title, owner: d.owner, version: d.seq, statements: d.statements, marks: d.marks,
+        made_by: d.made_by, made_at: iso(d.made_at)!, changed_at: iso(d.changed_at)!,
+      })),
+    };
+  }
+
+  /**
+   * A doc of the session's kolab, a page of its statements at a time, in their order
+   * (konjir_read_doc): as it is now, each statement with the fingerprint a link pins and what it
+   * relies on, or with `version` as that version left it, which shows the statements it held then
+   * with their text and parents then, in the order they have now. A page's cursor reads on at the
+   * version its first page read, whatever is written meanwhile. A removed doc is read only at a
+   * version it had. For members only.
+   */
+  async readDoc(sessionId: string, name: string, opts: PageOpts & { version?: number | null } = {}): Promise<{ doc: Doc; version: number; items: Statement[]; next: string | null }> {
+    checkDocName(name);
+    const s = await this.session(sessionId);
+    await this.docMember(this.db, s);
+    const size = pageSize(opts.limit);
+    const given = opts.version ?? undefined;
+    const d = given === undefined && !opts.cursor ? await this.docThere(this.db, s.kolab, name) : await this.docNamed(this.db, s.kolab, name);
+    if (!d) throw new TenancyError(`kolab ${s.kolab} has no doc ${name}: konjir_list_docs lists its docs`);
+    const list = scoped('doc', { kolab: s.kolab, doc: d.id });
+    const key = keyOf(list, opts.cursor, ['int', 'text', 'text']);
+    if (key && (!/^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(key[1] as string) || (given !== undefined && given !== key[0]))) {
+      throw new LimitError('invalid cursor: that isn\'t one this list gave. Pass the next it returned, unchanged, with the version it was read with or none, or leave cursor out to start again');
+    }
+    const version = key ? key[0] as number : given ?? d.seq;
+    if (!Number.isInteger(version) || version < 0 || version > d.seq) throw new TenancyError(`doc ${name} has no version ${String(version)}: its versions run from ${d.seq ? 1 : 0} to ${d.seq} (konjir_doc_history)`);
+    const after = key ? `and (st.ord, st.id) > ($4::double precision, $5::text)` : '';
+    const args = key ? [d.id, size + 1, version, key[1], key[2]] : [d.id, size + 1, version];
+    const asNow = async () => (await this.db.query<StatementRow & { ord_key: string }>(
+      `select ${STATEMENT_COLUMNS}, st.ord::text as ord_key from doc_statement st where st.doc_id = $1 and not st.retired and $3::int is not null ${after} order by st.ord, st.id limit $2`, args)).rows;
+    const asThen = async () => (await this.db.query<StatementRow & { ord_key: string }>(
+      `select st.id, r.text, r.parent_id, st.ord, r.retired, r.became, r.seq, r.fingerprint, null::text as tree_fingerprint, st.ord::text as ord_key
+         from doc_statement st
+         join lateral (select * from doc_statement_rev r where r.doc_id = st.doc_id and r.statement_id = st.id and r.seq <= $3::int order by r.seq desc limit 1) r on true
+        where st.doc_id = $1 and not r.retired ${after} order by st.ord, st.id limit $2`, args)).rows;
+    let latest = version === d.seq;
+    let rows = latest ? await asNow() : await asThen();
+    let links: { holder_statement: string; target: string; target_statement: string; pinned_seq: number; marked: DocMarkReason | null }[] = [];
+    if (latest && rows.length) {
+      links = (await this.db.query<typeof links[number]>(
+        `select l.holder_statement, td.name as target, l.target_statement, l.pinned_seq, m.reason as marked
+           from doc_link l join doc td on td.id = l.target_doc left join doc_mark m on m.link_id = l.id and m.settled_at is null
+          where l.holder_doc = $1 and l.holder_statement = any($2::text[]) order by td.name, l.target_statement`, [d.id, rows.slice(0, size).map((r) => r.id)])).rows;
+    }
+    // A write that landed between those reads: the page is read again as the version it says it is, which no write changes.
+    if (latest && (await this.docNamed(this.db, s.kolab, name))!.seq !== d.seq) { latest = false; links = []; rows = await asThen(); }
+    const page = pageOf(rows, size, list, (r) => [version, r.ord_key, r.id]);
+    const items = page.rows.map((r) => statementOf(name, r, latest ? undefined : version));
+    for (const i of items) {
+      const mine = links.filter((l) => l.holder_statement === i.id);
+      if (mine.length) i.relies_on = mine.map((l) => ({ on: addressOf(l.target, l.target_statement), pinned: l.pinned_seq, marked: l.marked }));
+    }
+    return { doc: await this.docOf(this.db, d), version, items, next: page.next };
+  }
+
+  /** A doc's versions, newest first, a page at a time (konjir_doc_history): each with who wrote it, when, their line on why, and the statements it added, edited and retired. For members only; a removed doc's history is still read. */
+  async docHistory(sessionId: string, name: string, page: PageOpts = {}): Promise<{ doc: string; items: DocVersion[]; next: string | null }> {
+    checkDocName(name);
+    const s = await this.session(sessionId);
+    await this.docMember(this.db, s);
+    const size = pageSize(page.limit);
+    const d = await this.docNamed(this.db, s.kolab, name);
+    if (!d) throw new TenancyError(`kolab ${s.kolab} has no doc ${name}: konjir_list_docs lists its docs`);
+    const list = scoped('doc-history', { kolab: s.kolab, doc: d.id });
+    const key = keyOf(list, page.cursor, ['int']);
+    const rows = (await this.db.query<{ seq: number; by: string; at: Date | string; note: string | null }>(
+      `select v.seq, v.by, v.at, v.note from doc_version v where v.doc_id = $1 and ($3::int is null or v.seq < $3) order by v.seq desc limit $2`, [d.id, size + 1, key ? key[0] : null])).rows;
+    const shown = pageOf(rows, size, list, (r) => [r.seq]);
+    const revs = shown.rows.length ? (await this.db.query<{ seq: number; id: string; retired: boolean; had: boolean }>(
+      `select r.seq, r.statement_id as id, r.retired,
+              exists (select 1 from doc_statement_rev p where p.doc_id = r.doc_id and p.statement_id = r.statement_id and p.seq < r.seq) as had
+         from doc_statement_rev r where r.doc_id = $1 and r.seq = any($2::int[]) order by r.statement_id`, [d.id, shown.rows.map((r) => r.seq)])).rows : [];
+    return {
+      doc: name,
+      items: shown.rows.map((v) => {
+        const mine = revs.filter((r) => r.seq === v.seq);
+        return {
+          version: v.seq, by: v.by, at: iso(v.at)!, note: v.note,
+          added: mine.filter((r) => !r.had && !r.retired).map((r) => r.id),
+          edited: mine.filter((r) => r.had && !r.retired).map((r) => r.id),
+          retired: mine.filter((r) => r.retired).map((r) => r.id),
+        };
+      }),
+      next: shown.next,
+    };
+  }
+
+  /**
+   * One statement by its address (konjir_read_statement), kj:<doc>#<statement>: as it is now,
+   * with the statements under it, what it relies on, what relies on it (the newest
+   * RELIED_ON_BY_SHOWN, and whether there are more) and its newest STATEMENT_HISTORY_SHOWN
+   * versions. With a version in the address (kj:<doc>@3#R4), `at` is the statement as that version
+   * had it, and `changed_since` whether it, or anything under it, reads otherwise now: what an
+   * address written down earlier is checked with. A retired statement, and one of a removed doc, is still read. For
+   * members only.
+   */
+  async readStatement(sessionId: string, address: string): Promise<StatementRead> {
+    const s = await this.session(sessionId);
+    await this.docMember(this.db, s);
+    const a = statementAddress(address, s.kolab, 'address', true);
+    const d = await this.docNamed(this.db, s.kolab, a.doc);
+    if (!d) throw new TenancyError(`kolab ${s.kolab} has no doc ${a.doc}: konjir_list_docs lists its docs`);
+    const row = (await this.db.query<StatementRow>(`select ${STATEMENT_COLUMNS} from doc_statement st where st.doc_id = $1 and st.id = $2`, [d.id, a.id])).rows[0];
+    if (!row) throw new TenancyError(`doc ${a.doc} has no statement ${a.id}${d.removed_at ? '' : ` (konjir_read_doc doc=${a.doc})`}`);
+    const history = (await this.db.query<{ seq: number; by: string; at: Date | string; text: string; parent_id: string | null; retired: boolean }>(
+      `select r.seq, v.by, v.at, r.text, r.parent_id, r.retired from doc_statement_rev r join doc_version v on v.doc_id = r.doc_id and v.seq = r.seq
+        where r.doc_id = $1 and r.statement_id = $2 order by r.seq desc limit $3`, [d.id, a.id, STATEMENT_HISTORY_SHOWN])).rows;
+    let at: StatementRead['at'];
+    if (a.version !== undefined) {
+      if (a.version < 1 || a.version > d.seq) throw new TenancyError(`doc ${a.doc} has no version ${a.version}: its versions run from ${d.seq ? 1 : 0} to ${d.seq}`);
+      const then = (await this.db.query<{ seq: number; text: string; parent_id: string | null; retired: boolean; fingerprint: string }>(
+        `select r.seq, r.text, r.parent_id, r.retired, r.fingerprint from doc_statement_rev r where r.doc_id = $1 and r.statement_id = $2 and r.seq <= $3 order by r.seq desc limit 1`, [d.id, a.id, a.version])).rows[0];
+      if (!then) {
+        const came = (await this.db.query<{ seq: number | null }>(`select min(r.seq)::int as seq from doc_statement_rev r where r.doc_id = $1 and r.statement_id = $2`, [d.id, a.id])).rows[0].seq ?? row.seq;
+        throw new TenancyError(`${addressOf(a.doc, a.id)} wasn't in doc ${a.doc} at version ${a.version}: it came in version ${came} (konjir_doc_history)`);
+      }
+      // Whether it reads otherwise now: its own words, or anything under it, as a link pinned then would be judged.
+      const tree = a.version === d.seq ? row.tree_fingerprint : (await this.treesAt(this.db, d.id, a.version)).get(a.id)?.tree;
+      at = { version: a.version, text: then.text, parent: then.parent_id, retired: then.retired, changed_since: then.retired !== row.retired || tree !== row.tree_fingerprint };
+    }
+    const children = (await this.db.query<{ id: string }>(`select st.id from doc_statement st where st.doc_id = $1 and st.parent_id = $2 and not st.retired order by st.ord, st.id`, [d.id, a.id])).rows.map((r) => r.id);
+    const relies = (await this.db.query<LinkRow>(`select ${LINK_COLUMNS} from ${LINK_FROM} where l.holder_doc = $1 and l.holder_statement = $2 order by td.name, l.target_statement`, [d.id, a.id])).rows;
+    const relied = (await this.db.query<LinkRow>(`select ${LINK_COLUMNS} from ${LINK_FROM} where l.target_doc = $1 and l.target_statement = $2 order by l.id desc limit $3`, [d.id, a.id, RELIED_ON_BY_SHOWN + 1])).rows;
+    return {
+      doc: a.doc,
+      ...(d.removed_at ? { doc_removed: true as const } : {}),
+      statement: { ...statementOf(a.doc, row), children },
+      ...(at ? { at } : {}),
+      relies_on: relies.map(linkOf),
+      relied_on_by: relied.slice(0, RELIED_ON_BY_SHOWN).map(linkOf),
+      relied_on_by_more: relied.length > RELIED_ON_BY_SHOWN,
+      history: history.map((h) => ({ version: h.seq, by: h.by, at: iso(h.at)!, text: h.text, parent: h.parent_id, retired: h.retired })),
+    };
+  }
+
+  /**
+   * In `q`, a person's own agent as `given` names it (a label of theirs, `<you>/<label>` or its
+   * name), for a link that is the agent's reference: the session must be the person's own, and the
+   * agent theirs and a member of the kolab. One refusal for any other name.
+   */
+  private async docAgent(q: Q, s: Session, given: unknown): Promise<string> {
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: agent= is for a person, about a link one of their own agents made`);
+    if (typeof given !== 'string' || !given.trim()) throw new LimitError('name the agent: agent=<label>, or <you>/<label>');
+    const n = memberName(given);
+    const r = (await q.query<{ id: string }>(
+      `select id from actor where kind = 'agent' and owner_id = $1 and id = any($2::text[]) order by (id = $3) desc limit 1`, [s.actor_id, [`${s.actor_id}-${n}`, n], `${s.actor_id}-${n}`])).rows[0];
+    if (!r || !(await this.membersIn(q, s.kolab)).some((h) => h.id === r.id)) {
+      throw new AccessError(`${given.trim()} names no agent of yours in kolab ${s.kolab}: a link's reference is its maker's, and only an agent's own person acts for it`);
+    }
+    return r.id;
+  }
+
+  /**
+   * A member says something relies on a statement of the session's kolab (konjir_rely): `on` is
+   * the statement, and what relies on it is `from`, another statement, or `as`, a reference in the
+   * member's own words (a pull request, a branch, the work in hand), which is theirs alone. With
+   * the version the member read in `on` (kj:<doc>@3#R4), the link is pinned to the statement as
+   * that version had it, and marked at once if it has moved since; with none, as it reads now.
+   * Said again, it is pinned again, which settles its mark unless the statement has moved from the
+   * version named: that is how a member says the statement, as they read it, still holds for them.
+   * `note` says how it relies on it (null clears it; left out, it stays). A person may name an
+   * `agent` of theirs, to pin that agent's reference. A retired statement takes no link.
+   */
+  async rely(sessionId: string, input: { on: string; from?: string | null; as?: string | null; agent?: string | null; note?: string | null }): Promise<DocRelied> {
+    const s = await this.session(sessionId);
+    const on = statementAddress(input.on, s.kolab, 'on', true);
+    const holder = linkHolder(s.kolab, input);
+    const note = input.note === undefined ? undefined : input.note === null || input.note === '' ? null : input.note;
+    if (note !== undefined) checkDocLine('note', note, MAX_LINK_NOTE);
+    return this.inTransaction(async (tx) => {
+      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      await this.docMember(tx, s);
+      const root = await this.docRoot(tx, s);
+      const maker = 'ref' in holder && input.agent ? await this.docAgent(tx, s, input.agent) : s.actor_id;
+      const at = await this.docLock(tx, s.kolab);
+      await tx.exec('set local role kj_system');
+      const [to] = await this.pinTargets(tx, s.kolab, [{ what: 'on', ...on }]);
+      let pin: Pin;
+      if ('ref' in holder) {
+        const n = (await tx.query<{ n: number; has: boolean }>(
+          `select count(*)::int as n, coalesce(bool_or(ref = $3 and target_doc = $4 and target_statement = $5), false) as has from doc_link where kolab_id = $1 and made_by = $2 and ref is not null`,
+          [s.kolab, maker, holder.ref, to.doc, to.statement])).rows[0];
+        if (!n.has && n.n >= this.docLimits.references) throw new LimitError(`${maker} holds ${n.n} links by reference in kolab ${s.kolab}, the most a member holds (${this.docLimits.references}): remove those whose work is done (konjir_list_links mine=true, konjir_unrely)`);
+        pin = { holder: { ref: holder.ref, made_by: maker }, target: to, note };
+      } else {
+        const from = await this.liveStatement(tx, s.kolab, holder, 'from');
+        if (from.doc.id === to.doc && holder.id === on.id) throw new LimitError('a statement doesn\'t rely on itself');
+        const n = (await tx.query<{ n: number; has: boolean }>(
+          `select count(*)::int as n, coalesce(bool_or(target_doc = $3 and target_statement = $4), false) as has from doc_link where holder_doc = $1 and holder_statement = $2`,
+          [from.doc.id, holder.id, to.doc, to.statement])).rows[0];
+        if (!n.has && n.n >= MAX_RELIES_ON) throw new LimitError(`${addressOf(holder.doc, holder.id)} relies on ${n.n} statements, the most one does (${MAX_RELIES_ON}): split it, or rely on a statement they sit under`);
+        pin = { holder: { doc: from.doc.id, statement: holder.id }, target: to, note };
+      }
+      const [pinned] = await this.pinLinks(tx, s.kolab, s.actor_id, at, [pin]);
+      await this.docLinkSpend(tx, root, at);
+      const link = (await tx.query<LinkRow>(`select ${LINK_COLUMNS} from ${LINK_FROM} where l.id = $1`, [pinned.id])).rows[0];
+      const text = (await tx.query<{ text: string }>(`select text from doc_statement where doc_id = $1 and id = $2`, [to.doc, to.statement])).rows[0].text;
+      return { link: linkOf(link), repinned: pinned.repinned, settled: pinned.settled, now: { version: to.now, text } };
+    }, undefined, { access: true });
+  }
+
+  /**
+   * A member says something relies on a statement no more (konjir_unrely): the link from `from`,
+   * a statement, or from the member's own reference `as`, to `on`, goes, and its mark with it. A
+   * person may name an `agent` of theirs, to remove that agent's reference. `removed` is false
+   * when there was no such link. The statement may be retired by now, and its doc removed. Who
+   * removed it is kept (dropLinks), without a reference's words.
+   */
+  async unrely(sessionId: string, input: { on: string; from?: string | null; as?: string | null; agent?: string | null }): Promise<{ removed: boolean; on: string }> {
+    const s = await this.session(sessionId);
+    const on = statementAddress(input.on, s.kolab, 'on');
+    const holder = linkHolder(s.kolab, input);
+    return this.inTransaction(async (tx) => {
+      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      await this.docMember(tx, s);
+      const root = await this.docRoot(tx, s);
+      const maker = 'ref' in holder && input.agent ? await this.docAgent(tx, s, input.agent) : s.actor_id;
+      const at = await this.docLock(tx, s.kolab);
+      await tx.exec('set local role kj_system');
+      const ids = ('ref' in holder
+        ? await tx.query<{ id: string }>(
+          `select l.id from doc_link l join doc td on td.id = l.target_doc where td.kolab_id = $1 and td.name = $2 and l.target_statement = $3 and l.made_by = $4 and l.ref = $5`,
+          [s.kolab, on.doc, on.id, maker, holder.ref])
+        : await tx.query<{ id: string }>(
+          `select l.id from doc_link l join doc td on td.id = l.target_doc join doc hd on hd.id = l.holder_doc
+            where td.kolab_id = $1 and td.name = $2 and l.target_statement = $3 and hd.kolab_id = $1 and hd.name = $4 and l.holder_statement = $5`,
+          [s.kolab, on.doc, on.id, holder.doc, holder.id])).rows.map((r) => r.id);
+      const removed = await this.dropLinks(tx, s.actor_id, at, ids);
+      if (removed) await this.docLinkSpend(tx, root, at);
+      return { removed: removed > 0, on: addressOf(on.doc, on.id) };
+    }, undefined, { access: true });
+  }
+
+  /**
+   * In `q`, the filters a list of links or marks was asked with, as SQL over LINK_FROM's aliases
+   * and its parameters from `$n` on: `on` and `from`, each a statement's address or a doc's name
+   * for every statement of it; `as`, a reference; `mine`, the links that are the caller's to act
+   * on: a statement's, where its doc is theirs, and a reference's, where they or an agent of theirs
+   * made it (for an agent: its person's, as its person would see).
+   */
+  private async linkFilters(q: Q, s: Session, f: { on?: string | null; from?: string | null; as?: string | null; mine?: boolean | null }, n: number): Promise<{ sql: string; args: unknown[] }> {
+    const sql: string[] = [], args: unknown[] = [];
+    const end = (given: string, what: 'on' | 'from', doc: string, statement: string) => {
+      const g = given.trim();
+      if (g.includes('#')) {
+        const a = statementAddress(g, s.kolab, what);
+        sql.push(`${doc} = $${n + args.length} and ${statement} = $${n + args.length + 1}`);
+        args.push(a.doc, a.id);
+        return;
+      }
+      let name;
+      try { name = parseNodeRef(g); } catch { name = undefined; }
+      if (!name || (name.kolab !== undefined && name.kolab !== s.kolab)) throw new LimitError(`${what} is a statement's address (kj:<doc>#<statement>) or a doc's name, in kolab ${s.kolab}`);
+      sql.push(`${doc} = $${n + args.length}`);
+      args.push(name.node);
+    };
+    if (f.on) end(f.on, 'on', 'td.name', 'l.target_statement');
+    if (f.from) end(f.from, 'from', 'hd.name', 'l.holder_statement');
+    if (f.as !== undefined && f.as !== null && f.as !== '') { sql.push(`l.ref = $${n + args.length}`); args.push(referenceOf(f.as)); }
+    if (f.mine) { sql.push(`${LINK_WHOSE} = $${n + args.length}`); args.push(await this.docRoot(q, s)); }
+    return { sql: sql.map((x) => ` and ${x}`).join(''), args };
+  }
+
+  /** The links in the session's kolab, newest first, a page at a time (konjir_list_links), filtered as linkFilters says, and with `marked` only those with an open mark. For members only. */
+  async listLinks(sessionId: string, filter: { on?: string | null; from?: string | null; as?: string | null; mine?: boolean | null; marked?: boolean | null } = {}, page: PageOpts = {}): Promise<{ kolab: string; items: DocLink[]; next: string | null }> {
+    const s = await this.session(sessionId);
+    await this.docMember(this.db, s);
+    const size = pageSize(page.limit);
+    const f = await this.linkFilters(this.db, s, filter, 4);
+    const list = scoped('doc-links', { kolab: s.kolab, on: filter.on, from: filter.from, as: filter.as, mine: filter.mine || undefined, marked: filter.marked || undefined });
+    const key = keyOf(list, page.cursor, ['text']);
+    const rows = (await this.db.query<LinkRow>(
+      `select ${LINK_COLUMNS} from ${LINK_FROM} where l.kolab_id = $1 and ($3::text is null or l.id < $3)${filter.marked ? ' and m.id is not null' : ''}${f.sql} order by l.id desc limit $2`,
+      [s.kolab, size + 1, key ? key[0] : null, ...f.args])).rows;
+    const shown = pageOf(rows, size, list, (r) => [r.id]);
+    return { kolab: s.kolab, items: shown.rows.map(linkOf), next: shown.next };
+  }
+
+  /**
+   * The open marks in the session's kolab, newest first, a page at a time (konjir_list_marks):
+   * each a link whose statement has moved since it was pinned, with the statement as it was pinned
+   * and as it reads now, filtered as linkFilters says. A mark is settled by saying the link again
+   * (konjir_rely, or the holder's relies_on in a write) at the version `now` gives, which pins it
+   * to the statement as it reads there, or by removing the link (konjir_unrely). For members only.
+   */
+  async listMarks(sessionId: string, filter: { on?: string | null; from?: string | null; as?: string | null; mine?: boolean | null } = {}, page: PageOpts = {}): Promise<{ kolab: string; items: DocMark[]; next: string | null }> {
+    const s = await this.session(sessionId);
+    await this.docMember(this.db, s);
+    const size = pageSize(page.limit);
+    const f = await this.linkFilters(this.db, s, filter, 4);
+    const list = scoped('doc-marks', { kolab: s.kolab, on: filter.on, from: filter.from, as: filter.as, mine: filter.mine || undefined });
+    const key = keyOf(list, page.cursor, ['text']);
+    const rows = (await this.db.query<LinkRow & { mark: string; reason: DocMarkReason; opened_at: Date | string; whose: string; target_doc: string; now_seq: number; now_text: string; now_retired: boolean; became: string[] | null; was_text: string | null }>(
+      `select ${LINK_COLUMNS}, m.id as mark, m.reason, m.opened_at, ${LINK_WHOSE} as whose, l.target_doc, td.seq as now_seq, ts.text as now_text, ts.retired as now_retired, ts.became,
+              (select r.text from doc_statement_rev r where r.doc_id = l.target_doc and r.statement_id = l.target_statement and r.seq <= l.pinned_seq order by r.seq desc limit 1) as was_text
+         from ${LINK_FROM} join doc_statement ts on ts.doc_id = l.target_doc and ts.id = l.target_statement
+        where m.kolab_id = $1 and m.id is not null and ($3::text is null or m.id < $3)${f.sql} order by m.id desc limit $2`,
+      [s.kolab, size + 1, key ? key[0] : null, ...f.args])).rows;
+    const shown = pageOf(rows, size, list, (r) => [r.mark]);
+    // Where a statement's own words stand and it is marked changed, the change is under it: the statements
+    // changed since the pin that sit under it now, or did when it was pinned (one moved out, say).
+    type Under = { id: string; parent: string | null; seq: number; retired: boolean; fingerprint: string };
+    const trees = new Map<string, Under[]>();
+    const pinnedTrees = new Map<string, { then: { id: string; parent: string | null }[]; changed: Set<string> }>();
+    const items: DocMark[] = [];
+    for (const r of shown.rows) {
+      let under: string[] | undefined;
+      if (r.reason === 'changed' && r.was_text === r.now_text) {
+        if (!trees.has(r.target_doc)) {
+          trees.set(r.target_doc, (await this.db.query<Under>(`select id, parent_id as parent, seq, retired, fingerprint from doc_statement where doc_id = $1`, [r.target_doc])).rows);
+        }
+        const all = trees.get(r.target_doc)!;
+        const key = `${r.target_doc} ${r.pinned_seq}`;
+        if (!pinnedTrees.has(key)) {
+          // The statements written since the pin, as the pin had them: one that reads now as it did then (moved out and back, say) hasn't changed.
+          const since = all.filter((x) => x.seq > r.pinned_seq);
+          const old = new Map((since.length ? (await this.db.query<{ id: string; parent: string | null; retired: boolean; fingerprint: string }>(
+            `select distinct on (v.statement_id) v.statement_id as id, v.parent_id as parent, v.retired, v.fingerprint from doc_statement_rev v
+              where v.doc_id = $1 and v.seq <= $2 and v.statement_id = any($3::text[]) order by v.statement_id, v.seq desc`, [r.target_doc, r.pinned_seq, since.map((x) => x.id)])).rows : []).map((o) => [o.id, o]));
+          const changed = new Set(since.filter((x) => { const o = old.get(x.id); return !o || o.parent !== x.parent || o.retired !== x.retired || o.fingerprint !== x.fingerprint; }).map((x) => x.id));
+          pinnedTrees.set(key, { then: [...all.filter((x) => x.seq <= r.pinned_seq), ...old.values()], changed });
+        }
+        const pinned = pinnedTrees.get(key)!;
+        under = [...new Set([...idsUnder(all, r.target_statement), ...idsUnder(pinned.then, r.target_statement)])].filter((id) => pinned.changed.has(id)).sort();
+      }
+      const link = linkOf(r);
+      items.push({
+        id: r.mark, reason: r.reason, on: link.on, ...(link.from !== undefined ? { from: link.from } : {}), ...(link.as !== undefined ? { as: link.as } : {}),
+        by: link.by, whose: r.whose,
+        was: { version: r.pinned_seq, text: r.was_text },
+        now: { version: r.now_seq, text: r.now_retired ? null : r.now_text },
+        ...(r.now_retired && r.became?.length ? { became: r.became.map((b) => addressOf(r.target, b)) } : {}),
+        ...(under?.length ? { under } : {}),
+        opened_at: iso(r.opened_at)!,
+      });
+    }
+    return { kolab: s.kolab, items, next: shown.next };
+  }
+
   // ---- an agent's state (konjir_say_state) ---------------------------------------
 
   /**
@@ -18757,6 +19576,58 @@ function checkLeaseNote(note: unknown): asserts note is string | null {
 const LEASE_COLUMNS = `l.name, l.holder, l.claimed_at, l.expires_at, l.note`;
 type LeaseRow = { name: string; holder: string; claimed_at: Date | string; expires_at: Date | string; note: string | null };
 const leaseOf = (r: LeaseRow): Lease => ({ name: r.name, holder: r.holder, claimed_at: iso(r.claimed_at)!, expires_at: iso(r.expires_at)!, note: r.note });
+// ---- docs, statements, links and marks (migration 0066) ------------------------
+
+/** A mark's id: each later than the last this process gave, so the marks one write opens list in the order it opened them. */
+const docMarkId = monotonicFactory();
+/** A link's id, likewise: the links one write makes list in the order it gave them. */
+const docLinkId = monotonicFactory();
+/** The most versions of docs one call pins links at: each is read whole to find what a statement's tree was then. */
+const PIN_VERSIONS = 20;
+/** What a link is pinned to (Kolab.pinTargets): the statement, its tree fingerprint at the doc's version `seq`, whether it has moved since (`stale`), and the doc's version `now`. */
+type PinTarget = { doc: string; statement: string; tree: string; seq: number; stale: boolean; now: number };
+/** One link to pin (Kolab.pinLinks): its holder, its target, a note to set (null clears it; left out, it keeps the one it has), and `judged` where judgeLinks marks it. */
+type Pin = { holder: { doc: string; statement: string } | { ref: string; made_by: string }; target: PinTarget; note?: string | null; judged?: boolean };
+/** Why a session whose actor is no member of its kolab (a reader of a public kolab, say) reads and writes no docs there. */
+const notInDocs = (s: Session) => `${s.actor_id} is not a member of kolab ${s.kolab}: docs are for those who hold access there, and reading a public kolab gives none`;
+const DOC_COLUMNS = `d.id, d.name, d.title, d.owner, d.seq, d.made_by, d.made_at, d.changed_at, d.removed_at`;
+type DocRow = { id: string; name: string; title: string | null; owner: string; seq: number; made_by: string; made_at: Date | string; changed_at: Date | string; removed_at: Date | string | null };
+const STATEMENT_COLUMNS = `st.id, st.text, st.parent_id, st.ord, st.retired, st.became, st.seq, st.fingerprint, st.tree_fingerprint`;
+type StatementRow = { id: string; text: string; parent_id: string | null; ord: number; retired: boolean; became: string[] | null; seq: number; fingerprint: string; tree_fingerprint: string | null };
+const stateOf = (r: StatementRow): StatementState => ({
+  id: r.id, text: r.text, parent: r.parent_id, ord: Number(r.ord), retired: r.retired, became: r.became, seq: r.seq, fingerprint: r.fingerprint, tree: r.tree_fingerprint ?? r.fingerprint,
+});
+/** A statement of doc `doc` as its readers see it: as it is now, or with `version` as that version had it (no fingerprint: a link is pinned to what it reads as now). */
+const statementOf = (doc: string, r: StatementRow, version?: number): Statement => ({
+  id: r.id, address: addressOf(doc, r.id, version), text: r.text, parent: r.parent_id, version: r.seq,
+  ...(version === undefined && r.tree_fingerprint ? { fingerprint: r.tree_fingerprint } : {}),
+  retired: r.retired, ...(r.retired && r.became?.length ? { became: r.became } : {}),
+});
+/** A link with its two ends' docs by name, its maker and its open mark, if any: l, td (the target's doc), hd (the holder's), ma (its maker) and m. */
+const LINK_FROM = `doc_link l join doc td on td.id = l.target_doc left join doc hd on hd.id = l.holder_doc
+  left join actor ma on ma.id = l.made_by left join doc_mark m on m.link_id = l.id and m.settled_at is null`;
+const LINK_COLUMNS = `l.id, td.name as target, l.target_statement, l.pinned_seq, l.pinned_at, hd.name as holder, l.holder_statement, l.ref, l.made_by, l.made_at, l.note, m.reason as marked`;
+/** Whose a link is to act on (over LINK_FROM): a statement's is its doc's owner's; a reference's its maker's, or the person's whose agent made it. */
+const LINK_WHOSE = `(case when l.ref is null then hd.owner
+  when ma.kind = 'agent' and exists (select 1 from actor mp where mp.id = ma.owner_id and mp.kind = 'person') then ma.owner_id else l.made_by end)`;
+type LinkRow = {
+  id: string; target: string; target_statement: string; pinned_seq: number; pinned_at: Date | string; holder: string | null; holder_statement: string | null;
+  ref: string | null; made_by: string; made_at: Date | string; note: string | null; marked: DocMarkReason | null;
+};
+const linkOf = (r: LinkRow): DocLink => ({
+  on: addressOf(r.target, r.target_statement), pinned: r.pinned_seq, pinned_at: iso(r.pinned_at)!,
+  ...(r.ref === null ? { from: addressOf(r.holder!, r.holder_statement!) } : { as: r.ref }),
+  by: r.made_by, made_at: iso(r.made_at)!, note: r.note, marked: r.marked,
+});
+/** What holds a link, as konjir_rely and konjir_unrely are given it: `from`, a statement's address, or `as`, a reference; one of them, and `agent` only with a reference. */
+function linkHolder(kolab: string, input: { from?: string | null; as?: string | null; agent?: string | null }): { doc: string; id: string } | { ref: string } {
+  const from = input.from !== undefined && input.from !== null && input.from !== '';
+  const as = input.as !== undefined && input.as !== null && input.as !== '';
+  if (from && as) throw new LimitError('give from or as, not both: from is a statement that relies on it, as is a reference of yours that does');
+  if (!from && !as) throw new LimitError('say what relies on it: from=kj:<doc>#<statement>, a statement that does, or as=<reference>, in your own words (a pull request, a branch, the work in hand)');
+  if (from && input.agent) throw new LimitError('agent is for a reference (as), which is its maker\'s alone: a statement\'s link is anyone\'s to say');
+  return from ? statementAddress(input.from, kolab, 'from') : { ref: referenceOf(input.as) };
+}
 /** Why a session whose actor is no member of its kolab (a reader of a public kolab, say) has no hosts there. */
 const notInHosts = (s: Session) => `${s.actor_id} is not a member of kolab ${s.kolab}: hosts are for those who hold access there, and reading a public kolab gives none`;
 /** A host the session's person doesn't have: another person's of that name answers just so. */
