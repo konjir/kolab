@@ -5,11 +5,13 @@ import { decodeTime, monotonicFactory, ulid } from 'ulid';
 import {
   type Address, type QuoteSelector, fingerprint, formatAddress, isKolabName, isNodeName, MAX_QUOTE, UNSAFE_NAME_CHAR, normalize, parseAddress,
   parseNodeRef, resolveSpan,
+  exactResolver, selectorAt,
 } from '@konjir/address';
 import { checkMigrations, migrate, openDb, type Db, type Listening } from '@konjir/db';
 import { log, maskTokens } from '@konjir/log';
 import { checkDraftInput, checkEvidence, checkText, checkVersion, cursorFor, keyOf, LimitError, MAX_INT_KEY, pageBothWays, pageOf, pageSize, scoped, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
 import { addressOf, applyOps, checkDocLine, checkDocName, checkOps, idsUnder, marksMessage, referenceOf, statementAddress, treeFingerprints, type Applied, type MarksCause, type StatementState, type ToldMark } from './docs.js';
+import { analysisMessage, checkAnalysis, checkSourceName, checkSourceText, freshPassages, locatorOf, passagePage, passagesOf, sameWords, sourceHash, sourceMessage } from './sources.js';
 import {
   acceptanceFinding, behindScope, canonicalWork, checkEvidenceInput, checkReleaseInput, checkWork, elementFingerprint, evidenceKey, evidenceSummary, independentOf, insideRepository, isActionsRun, milestoneStates, naturalCompare, packageProgress, progressOver, sourceRefs, workDates, workProblems,
   repositoryUrl, type CheckedEvidence, type DatedPackage, type Independence, type StoredCheck, type Party, type WorkLink,
@@ -36,6 +38,8 @@ import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, SearchExc
 import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
 import {
   MAX_DOC_NOTE, MAX_DOC_WRITES_PER_HOUR, MAX_DOCS, MAX_DOCS_EVER, MAX_LINK_CHANGES_PER_HOUR, MAX_LINK_NOTE, MAX_REFERENCE_LINKS, MAX_RELIES_ON, RELIED_ON_BY_SHOWN, STATEMENT_HISTORY_SHOWN,
+  MAX_SOURCE_PUTS_PER_HOUR, MAX_SOURCES, SUSPECTS_SHOWN, SUSPECTS_SHOWN_MAX,
+  type AnalysisAdd, type Analysed, type DocAdopted, type DocReverted, type DocSource, type Quote, type SourcePut, type SourceRead, type Suspect, type Verdict,
   DOC_TASKS, KOLAB_CHANNEL, MARKS_NAMED, type Doc, type DocDelegate, type DocLink, type DocMark, type DocMarkReason, type DocOp, type DocRelied, type DocTask, type DocVersion, type DocWritten, type Statement, type StatementRead,
 } from '@konjir/types';
 
@@ -636,6 +640,7 @@ const DELETED_FOR_GOOD = (person: string) => `${person} deleted their account, w
  */
 export const ERASED_WITH_KOLAB = [
   'kolab_host', 'kolab_lease', 'kolab_invitation', 'kolab_invite',
+  'doc_suspect', 'doc_evidence', 'doc_source_put', 'doc_source',
   'doc_delegate', 'doc_link_removal', 'doc_mark', 'doc_link', 'doc_statement_rev', 'doc_statement', 'doc_version', 'doc',
   'channel_mention', 'channel_read', 'channel_follow', 'channel_message', 'channel',
   'message_run', 'message_receipt', 'message', 'kolab_chat_agent', 'kolab_chat',
@@ -14318,40 +14323,21 @@ export class Kolab {
    * person's write causes is in no agent's run. One an agent's write causes counts in that agent's
    * run (countRun), as a message of its own would, so past the kolab's agent_reply_cap it wakes no
    * agent: two agents' docs that rely on each other can't wake each other without end. #kolab is
-   * made here the first time, by no one, over MAX_CHANNELS if need be; no one follows it unasked.
-   * Returns what was sent, for this process's listeners once the write commits, and whether a push
-   * job was queued.
+   * made the first time Kolab speaks (kolabSays), by no one, over MAX_CHANNELS if need be; no one
+   * follows it unasked.
    */
   private async tellMarks(tx: Q, signal: Signal, s: Session, cause: MarksCause, opened: string[]): Promise<Said> {
-    const none: Said = { told: [], queued: false };
-    if (!opened.length) return none;
+    if (!opened.length) return { told: [], queued: false };
     // As Kolab's own login, which reads who is a member and who owns the team.
     await tx.exec('set local role none');
     const rows = (await tx.query<{ reason: DocMarkReason; made_by: string; ref: string | null; pinned_seq: number; target: string; target_statement: string; holder: string | null; holder_statement: string | null; whose: string }>(
       `select m.reason, l.made_by, l.ref, l.pinned_seq, td.name as target, l.target_statement, hd.name as holder, l.holder_statement, ${LINK_WHOSE} as whose
          from ${LINK_FROM} where m.id = any($1::text[]) order by l.id`, [opened])).rows;
-    const members = await this.membersIn(tx, s.kolab);
-    const people = new Set(members.filter((h) => h.kind === 'person').map((h) => h.id));
-    const agents = new Set(members.filter((h) => h.kind === 'agent').map((h) => h.id));
-    const delegates = new Map((await tx.query<{ person: string; agent: string }>(
-      `select person, agent from doc_delegate where kolab_id = $1 and task = 'reconcile'`, [s.kolab])).rows.map((r) => [r.person, r.agent]));
-    let owner: string | null | undefined;
-    const teamOwner = async () => owner !== undefined ? owner : owner = (await tx.query<{ id: string }>(
-      `select a.id from actor a
-        where a.id = any($2::text[])
-          and exists (select 1 from kolab k left join org_member m on m.org_id = k.owner_id and m.user_id = a.id
-                       where k.id = $1 and (k.owner_id = a.id or m.role = 'owner'))
-        order by a.id limit 1`, [s.kolab, [...people]])).rows[0]?.id ?? null;
+    const team = await this.docTeam(tx, s.kolab);
     const theirs = new Map<string, ToldMark[]>();
     for (const r of rows) {
-      let who: string | null;
-      if (agents.has(r.made_by)) who = r.made_by;
-      else {
-        // Whose it is, an agent with no person behind it among them; a statement's link outlives its doc's owner, a reference never its maker.
-        const holder = people.has(r.whose) || agents.has(r.whose) ? r.whose : r.ref === null ? await teamOwner() : null;
-        const delegate = holder === null ? undefined : delegates.get(holder);
-        who = delegate !== undefined && agents.has(delegate) ? delegate : holder;
-      }
+      // A statement's link outlives its doc's owner; a reference never its maker.
+      const who = team.agents.has(r.made_by) ? r.made_by : await team.does('reconcile', r.whose, r.ref === null);
       if (who === null || who === s.actor_id) continue;
       const mark: ToldMark = {
         from: r.ref === null ? addressOf(r.holder!, r.holder_statement!) : null, as: r.ref, of: r.ref !== null && r.made_by !== who ? r.made_by : null,
@@ -14359,8 +14345,49 @@ export class Kolab {
       };
       theirs.set(who, [...(theirs.get(who) ?? []), mark]);
     }
-    if (!theirs.size) { await tx.exec('set local role kj_system'); return none; }
     await tx.exec('set local role kj_system');
+    return this.kolabSays(tx, signal, s, team.members, [...theirs].map(([to, marks]) => ({ to, body: marksMessage({ to, by: s.actor_id, cause, marks }) })));
+  }
+
+  /**
+   * In `q`, as Kolab's own login: a kolab's members, and `does`, who does a kind of task for
+   * `whose` it is: they themselves, a person or an agent with no person behind it, while a
+   * member; with them gone and `orOwner`, a person who owns the team, the first by name; and in
+   * that one's place the agent they chose for the task (doc_delegate), while it is a member.
+   * Null when there is no one.
+   */
+  private async docTeam(q: Q, kolab: string) {
+    const members = await this.membersIn(q, kolab);
+    const people = new Set(members.filter((h) => h.kind === 'person').map((h) => h.id));
+    const agents = new Set(members.filter((h) => h.kind === 'agent').map((h) => h.id));
+    const delegates = new Map((await q.query<{ person: string; task: DocTask; agent: string }>(
+      `select person, task, agent from doc_delegate where kolab_id = $1`, [kolab])).rows.map((r) => [`${r.task} ${r.person}`, r.agent]));
+    let owner: string | null | undefined;
+    const teamOwner = async () => owner !== undefined ? owner : owner = (await q.query<{ id: string }>(
+      `select a.id from actor a
+        where a.id = any($2::text[])
+          and exists (select 1 from kolab k left join org_member m on m.org_id = k.owner_id and m.user_id = a.id
+                       where k.id = $1 and (k.owner_id = a.id or m.role = 'owner'))
+        order by a.id limit 1`, [kolab, [...people]])).rows[0]?.id ?? null;
+    const holder = async (whose: string, orOwner: boolean) => people.has(whose) || agents.has(whose) ? whose : orOwner ? teamOwner() : null;
+    const does = async (task: DocTask, whose: string, orOwner: boolean): Promise<string | null> => {
+      const h = await holder(whose, orOwner);
+      const delegate = h === null ? undefined : delegates.get(`${task} ${h}`);
+      return delegate !== undefined && agents.has(delegate) ? delegate : h;
+    };
+    return { members, agents, holder, does };
+  }
+
+  /**
+   * In `tx`, under the doc lock, as kj_system: Kolab says each of `posts` in the kolab's #kolab
+   * channel, mentioning whom it is to, because of what the session's actor did. From no member,
+   * with who caused it (caused_by), who is signalled and pushed none of it. One a person caused
+   * is in no agent's run; one an agent caused counts in that agent's run (countRun), once for
+   * them all. What was sent, for this process's listeners once the transaction commits, and
+   * whether a push job was queued.
+   */
+  private async kolabSays(tx: Q, signal: Signal, s: Session, members: Awaited<ReturnType<Kolab['membersIn']>>, posts: { to: string; body: string }[]): Promise<Said> {
+    if (!posts.length) return { told: [], queued: false };
     await tx.query(`insert into channel(id, kolab_id, name, made_by) values ($1, $2, $3, null) on conflict (kolab_id, name) do nothing`, [ulid(), s.kolab, KOLAB_CHANNEL]);
     // The channel's row, as Kolab's own login: its messages are numbered one at a time, as a member's send numbers them.
     await tx.exec('set local role none');
@@ -14372,20 +14399,19 @@ export class Kolab {
     const following = new Set((await tx.query<{ actor_id: string }>(`select actor_id from channel_follow where channel_id = $1 and following`, [c.id])).rows.map((r) => r.actor_id));
     const told: SentMessage[] = [];
     let queued = false;
-    for (const [who, marks] of theirs) {
-      const body = marksMessage({ to: who, by: s.actor_id, cause, marks });
+    for (const { to, body } of posts) {
       const fresh = ulid();
       const id = last !== undefined && fresh <= last ? ulid(decodeTime(last) + 1) : fresh;
       last = id;
       await tx.query(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, reply_to, agent_run, nonce, caused_by) values ($1, $2, $3, null, $4, null, $5, null, $6)`, [id, s.kolab, c.id, body, run, s.actor_id]);
-      await tx.query(`insert into channel_mention(message_id, channel_id, kolab_id, actor_id) values ($1, $2, $3, $4)`, [id, c.id, s.kolab, who]);
+      await tx.query(`insert into channel_mention(message_id, channel_id, kolab_id, actor_id) values ($1, $2, $3, $4)`, [id, c.id, s.kolab, to]);
       // Whoever follows #kolab hears it too, and an agent's owner, who reads what mentions it: but the one whose doing it is.
-      const signalled = members.map((h) => h.id).filter((h) => h !== s.actor_id && (h === who || following.has(h)));
-      const reader = readers.get(who);
+      const signalled = members.map((h) => h.id).filter((h) => h !== s.actor_id && (h === to || following.has(h)));
+      const reader = readers.get(to);
       const heard = [...new Set([...signalled, ...(reader && reader !== s.actor_id ? [reader] : [])])];
       for (const a of heard) await signal({ inbox: 'actor', kolab: s.kolab, actor: a });
       queued = await this.enqueuePush(tx, { kind: 'channel', kolab: s.kolab, id, recipients: heard }) || queued;
-      told.push({ kind: 'channel', kolab: s.kolab, id, from: SYSTEM_ACTOR, channel: KOLAB_CHANNEL, channel_id: c.id, message: body, mentions: [who], recipients: signalled, caused_by: s.actor_id });
+      told.push({ kind: 'channel', kolab: s.kolab, id, from: SYSTEM_ACTOR, channel: KOLAB_CHANNEL, channel_id: c.id, message: body, mentions: [to], recipients: signalled, caused_by: s.actor_id });
     }
     return { told, queued };
   }
@@ -14496,6 +14522,7 @@ export class Kolab {
       const before = had ? await this.docStatements(tx, had.id) : [];
       const seq = (had?.seq ?? 0) + 1;
       const applied = applyOps(name, before, ops, seq);
+      if (had) await this.refuseDerived(tx, had, before, applied);
       const retitled = !!had && title !== undefined && title !== had.title;
       const wrote = !had || retitled || applied.added.length + applied.edited.length + applied.retired.length + applied.moved.length > 0;
       const id = had?.id ?? ulid();
@@ -14545,13 +14572,7 @@ export class Kolab {
       let marked = 0;
       if (wrote) {
         await this.docSpend(tx, root, at);
-        if (!had) {
-          const n = (await tx.query<{ live: number; ever: number }>(`select count(*) filter (where removed_at is null)::int as live, count(*)::int as ever from doc where kolab_id = $1`, [s.kolab])).rows[0];
-          if (n.live >= this.docLimits.docs) throw new LimitError(`kolab ${s.kolab} holds ${n.live} docs, the most a kolab holds at once (${this.docLimits.docs}): add to one that is there (konjir_list_docs), or have a person remove one`);
-          if (n.ever >= this.docLimits.docsEver) throw new LimitError(`kolab ${s.kolab} has held ${n.ever.toLocaleString('en')} docs, removed ones included, the most a kolab ever holds (${this.docLimits.docsEver.toLocaleString('en')}), since a doc's name is kept for good: add to one that is there (konjir_list_docs)`);
-          await tx.query(`insert into doc(id, kolab_id, name, title, owner, seq, made_by, made_at, changed_at) values ($1, $2, $3, $4, $5, 0, $6, $7::timestamptz, $7::timestamptz)`,
-            [id, s.kolab, name, title ?? null, root, s.actor_id, at]);
-        }
+        if (!had) await this.makeDoc(tx, s, root, at, name, title ?? null, id);
         await this.writeStatements(tx, s.kolab, id, s.actor_id, at, seq, note, before, applied);
         await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz, title = $4, placed_seq = case when $5::boolean then $2 else placed_seq end where id = $1`,
           [id, seq, at, title === undefined ? had?.title ?? null : title, applied.replaced]);
@@ -14614,8 +14635,10 @@ export class Kolab {
       const applied = applyOps(name, before, live.map((id) => ({ op: 'retire' as const, id })), seq, Infinity);
       await this.writeStatements(tx, s.kolab, d.id, s.actor_id, at, seq, 'removed', before, applied);
       await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz, removed_at = $3::timestamptz, removed_by = $4 where id = $1`, [d.id, seq, at, s.actor_id]);
-      // What its statements relied on, they rely on no more, as their retiring records.
+      // What its statements relied on, they rely on no more, as their retiring records; nor do they restate a source.
       await tx.query(`delete from doc_link where holder_doc = $1`, [d.id]);
+      await tx.query(`update doc_evidence set to_seq = $2 where doc_id = $1 and to_seq is null`, [d.id, seq]);
+      await tx.query(`delete from doc_suspect where doc_id = $1`, [d.id]);
       const opened = await this.judgeLinks(tx, s.kolab, d.id, applied.touched, applied.next, seq, at);
       said = await this.tellMarks(tx, signal, s, { kind: 'removed', doc: name, version: seq, note: null }, opened);
       return { removed: true as const, doc: name, version: seq, retired: live.length, marked: opened.length };
@@ -14664,6 +14687,8 @@ export class Kolab {
     if (key && (!/^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(key[1] as string) || (given !== undefined && given !== key[0]))) {
       throw new LimitError('invalid cursor: that isn\'t one this list gave. Pass the next it returned, unchanged, with the version it was read with or none, or leave cursor out to start again');
     }
+    // A doc no write has reached yet, made by a put of a source or with a title alone, holds nothing.
+    if (d.seq === 0 && given === undefined && !key) return { doc: await this.docOf(this.db, d), version: 0, items: [], next: null };
     const version = key ? key[0] as number : given ?? d.seq;
     if (!Number.isInteger(version) || version < 1 || version > d.seq) throw new TenancyError(`doc ${name} has no version ${String(version)}: its versions run from 1 to ${d.seq} (konjir_doc_history)`);
     if (key && d.placed_seq > version) throw new LimitError(`doc ${name}'s statements were put in another order in version ${d.placed_seq}, after the version this cursor reads (${version}), so its pages no longer line up: leave cursor out and read it again`);
@@ -14864,6 +14889,511 @@ export class Kolab {
       }
       return { kolab: s.kolab, person: s.actor_id, delegates: await this.delegatesOf(tx, s.kolab, s.actor_id, members) };
     }, undefined, { access: true });
+  }
+
+  // ---- sources, evidence and analysis (migration 0068; docs/plans/kolab-rethink.md, step 3) ----
+
+  /** Puts of sources with other text in an hour, by a person and their agents together (MAX_SOURCE_PUTS_PER_HOUR). */
+  readonly sourcePuts = { max: MAX_SOURCE_PUTS_PER_HOUR };
+
+  /** In `q`, doc `d`'s source `name`, or refused. */
+  private async sourceOf(q: Q, d: DocRow, name: string): Promise<SourceRow> {
+    const r = (await q.query<SourceRow>(`select ${SOURCE_COLUMNS} from doc_source so where so.doc_id = $1 and so.name = $2`, [d.id, name])).rows[0];
+    if (!r) throw new TenancyError(`doc ${d.name} has no source ${name}: konjir_list_sources doc=${d.name} lists its sources, and konjir_put_source gives it one`);
+    return r;
+  }
+
+  /**
+   * In `tx`, before a write changes doc `d` as `applied` says: refuses it when it would change the
+   * words of a derived statement, or retire one. A statement with evidence restates its source,
+   * and its source changes it, through an analysis; a member who would say otherwise adopts it
+   * first. Its place and what it sits under are anyone's to change.
+   */
+  private async refuseDerived(tx: Q, d: DocRow, before: StatementState[], applied: Applied): Promise<void> {
+    const was = new Map(before.map((st) => [st.id, st]));
+    const worded = [...applied.edited.filter((id) => was.get(id)?.text !== applied.next.get(id)?.text), ...applied.retired];
+    if (!worded.length) return;
+    const derived = (await tx.query<{ statement_id: string; source: string }>(
+      `select e.statement_id, min(e.source) as source from doc_evidence e where e.doc_id = $1 and e.to_seq is null and e.statement_id = any($2::text[]) group by e.statement_id order by e.statement_id limit 1`,
+      [d.id, worded])).rows[0];
+    if (derived) {
+      throw new LimitError(`${addressOf(d.name, derived.statement_id)} restates source ${derived.source}, which changes it through an analysis (konjir_analyse) and nothing else: to change or retire it by hand, adopt it first (konjir_adopt), which keeps its text and lets go of its source`);
+    }
+  }
+
+  /**
+   * In `tx`, as kj_system: which of `statements` of doc `doc` are suspect in each source, by the
+   * evidence they hold now against each source's text as it is: one whose quote isn't there word
+   * for word, or whose source is gone. Their doc_suspect rows are made, keeping an earlier
+   * `since`, and those of the rest removed. How many are suspect, by source.
+   */
+  private async judgeEvidence(tx: Q, kolab: string, doc: string, statements: string[] | null, only?: string): Promise<Map<string, number>> {
+    const rows = (await tx.query<{ statement_id: string; source: string; exact: string; prefix: string; suffix: string }>(
+      `select e.statement_id, e.source, e.exact, e.prefix, e.suffix from doc_evidence e
+        where e.doc_id = $1 and e.to_seq is null and ($2::text[] is null or e.statement_id = any($2::text[])) and ($3::text is null or e.source = $3)`, [doc, statements, only ?? null])).rows;
+    const sources = new Map((await tx.query<{ name: string; seq: number; gone: boolean; text: string }>(
+      `select name, seq, gone, text from doc_source where doc_id = $1 and name = any($2::text[])`, [doc, [...new Set(rows.map((r) => r.source))]])).rows.map((r) => [r.name, r]));
+    const resolvers = new Map<string, (q: Quote) => boolean>();
+    const bad = new Map<string, Set<string>>(), seen = new Map<string, Set<string>>();
+    for (const r of rows) {
+      const src = sources.get(r.source)!;
+      if (!resolvers.has(r.source)) resolvers.set(r.source, src.gone ? () => false : exactResolver(src.text));
+      if (!seen.has(r.source)) { seen.set(r.source, new Set()); bad.set(r.source, new Set()); }
+      seen.get(r.source)!.add(r.statement_id);
+      if (!resolvers.get(r.source)!(r)) bad.get(r.source)!.add(r.statement_id);
+    }
+    // Suspect no more: those judged whose words are there, and those that hold no evidence in the source now.
+    await tx.query(
+      `delete from doc_suspect u where u.doc_id = $1 and ($2::text[] is null or u.statement_id = any($2::text[])) and ($3::text is null or u.source = $3)
+          and not exists (select 1 from jsonb_to_recordset($4::jsonb) as x(source text, id text) where x.source = u.source and x.id = u.statement_id)`,
+      [doc, statements, only ?? null, JSON.stringify([...bad].flatMap(([source, ids]) => [...ids].map((id) => ({ source, id }))))]);
+    const out = new Map<string, number>();
+    for (const [source, ids] of bad) {
+      if (!ids.size) continue;
+      await tx.query(
+        `insert into doc_suspect(doc_id, statement_id, source, kolab_id, since) select $1, unnest($2::text[]), $3, $4, $5
+         on conflict (doc_id, source, statement_id) do nothing`, [doc, [...ids], source, kolab, sources.get(source)!.seq]);
+      out.set(source, ids.size);
+    }
+    return out;
+  }
+
+  /**
+   * A member gives a doc of the session's kolab a source by name, or puts it again
+   * (konjir_put_source): its text as it reads now, from anywhere, with an opaque `locator` saying
+   * where; or `gone`, when it is no more. Kolab keeps the text as a snapshot and nothing else
+   * about the source, and never fetches. Text that is the text it holds, whitespace aside, changes
+   * nothing and tells no one, so a source can be put as often as it is looked at. Other text is
+   * one more snapshot: each statement whose evidence in the source isn't in it word for word is
+   * suspect (it still reads as it did, and its links are marked only by the verdict an analysis
+   * gives it), and Kolab tells whoever analyses the doc's sources, in #kolab: the doc's owner, or
+   * the agent they chose for it. A doc the kolab doesn't have is made, empty. A person and their
+   * agents put sources with other text at most MAX_SOURCE_PUTS_PER_HOUR times an hour.
+   */
+  async putSource(sessionId: string, docName: string, source: string, input: { text?: string | null; locator?: string | null; gone?: boolean | null } = {}): Promise<SourcePut> {
+    checkDocName(docName);
+    checkSourceName(source);
+    const gone = input.gone === true;
+    if (gone && input.text) throw new LimitError('give text, or gone=true, not both');
+    if (!gone) checkSourceText(input.text);
+    const text = gone ? '' : input.text as string;
+    const locator = input.locator === undefined ? undefined : locatorOf(input.locator);
+    const hash = gone ? '' : sourceHash(text);
+    const s = await this.session(sessionId);
+    let said: Said = { told: [], queued: false };
+    const put = await this.inTransaction(async (tx, signal): Promise<SourcePut> => {
+      said = { told: [], queued: false };
+      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      await this.docMember(tx, s);
+      const root = await this.docRoot(tx, s);
+      const at = await this.docLock(tx, s.kolab);
+      await tx.exec('set local role kj_system');
+      let d = await this.docNamed(tx, s.kolab, docName);
+      if (d?.removed_at) throw new TenancyError(`doc ${docName} of kolab ${s.kolab} was removed, and its name is kept so that its addresses never mean another doc: put the source to a doc of another name`);
+      const had = d ? (await tx.query<{ seq: number; hash: string; gone: boolean; locator: string | null }>(
+        `select seq, hash, gone, locator from doc_source where doc_id = $1 and name = $2`, [d.id, source])).rows[0] : undefined;
+      const suspectsNow = async (doc: string) => (await tx.query<{ n: number }>(`select count(*)::int as n from doc_suspect where doc_id = $1 and source = $2`, [doc, source])).rows[0].n;
+      if (had && had.gone === gone && had.hash === hash) {
+        if (locator !== undefined && locator !== had.locator) await tx.query(`update doc_source set locator = $3 where doc_id = $1 and name = $2`, [d!.id, source, locator]);
+        return { doc: docName, source, changed: false, snapshot: had.seq, suspects: await suspectsNow(d!.id), told: null };
+      }
+      if (!had && gone) throw new TenancyError(`doc ${docName} has no source ${source} to put as gone${d ? `: konjir_list_sources doc=${docName} lists its sources` : ''}`);
+      const puts = (await tx.query<{ n: number; oldest: Date | string | null }>(
+        `select count(*)::int as n, min(p.put_at) as oldest from doc_source_put p
+          where p.put_at > $2::timestamptz - interval '1 hour'
+            and (p.put_by = $1 or p.put_by in (select id from actor where owner_id = $1 and kind = 'agent'))`, [root, at])).rows[0];
+      if (puts.n >= this.sourcePuts.max) {
+        throw new LimitError(`${root} and ${root}'s agents have put sources with other text ${puts.n} times in the last hour, the most they do together (${this.sourcePuts.max}): try again after ${new Date(new Date(puts.oldest!).getTime() + 60 * 60_000).toISOString()}`);
+      }
+      if (!d) {
+        await this.makeDoc(tx, s, root, at, docName, null);
+        d = (await this.docNamed(tx, s.kolab, docName))!;
+      }
+      if (!had) {
+        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from doc_source where doc_id = $1`, [d.id])).rows[0].n;
+        if (n >= MAX_SOURCES) throw new LimitError(`doc ${docName} has ${n} sources, the most a doc has (${MAX_SOURCES}): put this text under one of them (konjir_list_sources), or in another doc`);
+      }
+      const seq = (had?.seq ?? 0) + 1;
+      await tx.query(
+        `insert into doc_source(doc_id, name, kolab_id, locator, seq, text, hash, gone, put_by, put_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz)
+         on conflict (doc_id, name) do update set seq = excluded.seq, text = excluded.text, hash = excluded.hash, gone = excluded.gone, put_by = excluded.put_by, put_at = excluded.put_at,
+           locator = case when $11::boolean then excluded.locator else doc_source.locator end`,
+        [d.id, source, s.kolab, locator ?? null, seq, text, hash, gone, s.actor_id, at, locator !== undefined]);
+      await tx.query(`insert into doc_source_put(doc_id, source, seq, kolab_id, hash, gone, put_by, put_at) values ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz)`, [d.id, source, seq, s.kolab, hash, gone, s.actor_id, at]);
+      const suspects = (await this.judgeEvidence(tx, s.kolab, d.id, null, source)).get(source) ?? 0;
+      await tx.exec('set local role none');
+      const team = await this.docTeam(tx, s.kolab);
+      const who = await team.does('analyse', d.owner, true);
+      await tx.exec('set local role kj_system');
+      const told = who !== null && who !== s.actor_id ? who : null;
+      if (told) said = await this.kolabSays(tx, signal, s, team.members, [{ to: told, body: sourceMessage({ to: told, by: s.actor_id, doc: docName, source, snapshot: seq, first: !had, gone, suspects }) }]);
+      return { doc: docName, source, changed: true, snapshot: seq, suspects, told };
+    }, undefined, { access: true });
+    this.afterMarks(said);
+    return put;
+  }
+
+  /** In `tx`, under the doc lock at `at`, as kj_system: makes a doc of the session's kolab, empty, at version 0, for `root`, within what a kolab holds at once and ever. */
+  private async makeDoc(tx: Q, s: Session, root: string, at: string, name: string, title: string | null, id = ulid()): Promise<string> {
+    const n = (await tx.query<{ live: number; ever: number }>(`select count(*) filter (where removed_at is null)::int as live, count(*)::int as ever from doc where kolab_id = $1`, [s.kolab])).rows[0];
+    if (n.live >= this.docLimits.docs) throw new LimitError(`kolab ${s.kolab} holds ${n.live} docs, the most a kolab holds at once (${this.docLimits.docs}): add to one that is there (konjir_list_docs), or have a person remove one`);
+    if (n.ever >= this.docLimits.docsEver) throw new LimitError(`kolab ${s.kolab} has held ${n.ever.toLocaleString('en')} docs, removed ones included, the most a kolab ever holds (${this.docLimits.docsEver.toLocaleString('en')}), since a doc's name is kept for good: add to one that is there (konjir_list_docs)`);
+    await tx.query(`insert into doc(id, kolab_id, name, title, owner, seq, made_by, made_at, changed_at) values ($1, $2, $3, $4, $5, 0, $6, $7::timestamptz, $7::timestamptz)`, [id, s.kolab, name, title, root, s.actor_id, at]);
+    return id;
+  }
+
+  /** A doc's sources, by name (konjir_list_sources), with the doc's version: at most MAX_SOURCES, so never paged. For members only. */
+  async listSources(sessionId: string, docName: string): Promise<{ doc: string; version: number; sources: DocSource[] }> {
+    checkDocName(docName);
+    const s = await this.session(sessionId);
+    await this.docMember(this.db, s);
+    const d = await this.docThere(this.db, s.kolab, docName);
+    const rows = (await this.db.query<SourceRow>(`select ${SOURCE_COLUMNS} from doc_source so where so.doc_id = $1 order by so.name limit $2`, [d.id, MAX_SOURCES])).rows;
+    return { doc: docName, version: d.seq, sources: rows.map((r) => sourceView(docName, r)) };
+  }
+
+  /**
+   * A source's text, a page of passages at a time (konjir_read_source): its lines, numbered, a
+   * long line cut into several. With `show` new, the default, only the passages that weren't in
+   * the snapshot last analysed, wherever they stood then: text passed over before and unchanged
+   * is not shown again. With all, every passage. `after` reads on from a passage. For members only.
+   */
+  async readSource(sessionId: string, docName: string, source: string, opts: { show?: 'new' | 'all' | null; after?: number | null } = {}): Promise<SourceRead> {
+    checkDocName(docName);
+    checkSourceName(source);
+    const show = opts.show ?? 'new';
+    if (show !== 'new' && show !== 'all') throw new LimitError('show is new (the passages not in the snapshot last analysed) or all');
+    const after = opts.after ?? 0;
+    if (!Number.isInteger(after) || after < 0 || after > MAX_INT_KEY) throw new LimitError('after is a passage\'s number, as next_after gave it');
+    const s = await this.session(sessionId);
+    await this.docMember(this.db, s);
+    const d = await this.docThere(this.db, s.kolab, docName);
+    const r = await this.sourceOf(this.db, d, source);
+    const t = (await this.db.query<{ text: string; analysed_text: string }>(`select text, analysed_text from doc_source where doc_id = $1 and name = $2`, [d.id, source])).rows[0];
+    const passages = passagesOf(t.text);
+    const numbers = show === 'all' ? passages.map((_, i) => i + 1) : freshPassages(t.text, t.analysed_text);
+    return { source: sourceView(docName, r), version: d.seq, show, ...passagePage(passages, numbers, after) };
+  }
+
+  /**
+   * The statements of a doc that are suspect in one of its sources, by id, a page at a time
+   * (konjir_list_suspects): each with its text and each quote of its evidence there, and how the
+   * source's text has that quote now (resolveSpan): exact, the words still there; fuzzy, words
+   * near them, with a quote of those ready to give as evidence; orphan, nothing like them. At
+   * most SUSPECTS_SHOWN_MAX at once, since each is matched as it is read. For members only.
+   */
+  async listSuspects(sessionId: string, docName: string, source: string, page: PageOpts = {}): Promise<{ doc: string; source: string; snapshot: number; version: number; items: Suspect[]; next: string | null }> {
+    checkDocName(docName);
+    checkSourceName(source);
+    const size = page.limit === undefined || page.limit === null ? SUSPECTS_SHOWN : Math.min(pageSize(page.limit), SUSPECTS_SHOWN_MAX);
+    const s = await this.session(sessionId);
+    await this.docMember(this.db, s);
+    const d = await this.docThere(this.db, s.kolab, docName);
+    const r = await this.sourceOf(this.db, d, source);
+    const list = scoped('doc-suspects', { kolab: s.kolab, doc: docName, source });
+    const key = keyOf(list, page.cursor, ['text']);
+    const rows = (await this.db.query<{ id: string; text: string }>(
+      `select u.statement_id as id, st.text from doc_suspect u join doc_statement st on st.doc_id = u.doc_id and st.id = u.statement_id
+        where u.doc_id = $1 and u.source = $2 and ($3::text is null or u.statement_id collate "C" > $3 collate "C") order by u.statement_id collate "C" limit $4`,
+      [d.id, source, key ? key[0] : null, size + 1])).rows;
+    const shown = pageOf(rows, size, list, (x) => [x.id]);
+    const evidence = (await this.db.query<{ statement_id: string; exact: string; prefix: string; suffix: string }>(
+      `select e.statement_id, e.exact, e.prefix, e.suffix from doc_evidence e
+        where e.doc_id = $1 and e.source = $2 and e.to_seq is null and e.statement_id = any($3::text[]) order by e.statement_id, e.from_seq, e.n`, [d.id, source, shown.rows.map((x) => x.id)])).rows;
+    const text = r.gone ? '' : (await this.db.query<{ text: string }>(`select text from doc_source where doc_id = $1 and name = $2`, [d.id, source])).rows[0].text;
+    const items = shown.rows.map((x): Suspect => ({
+      id: x.id, address: addressOf(docName, x.id), text: x.text,
+      evidence: evidence.filter((e) => e.statement_id === x.id).map((e) => {
+        const q = quoteOf(e);
+        const found = r.gone ? { status: 'orphan' as const } : resolveSpan(text, q);
+        return {
+          ...q,
+          found: found.status === 'fuzzy' ? { status: 'fuzzy' as const, similarity: Math.round(found.similarity * 100) / 100, quote: selectorAt(text, found.start, found.end) } : { status: found.status },
+        };
+      }),
+    }));
+    return { doc: docName, source, snapshot: r.seq, version: d.seq, items, next: shown.next };
+  }
+
+  /**
+   * A member analyses a source of a doc of the session's kolab (konjir_analyse): says what became
+   * of each suspect statement, and adds statements for what the source says that none does. It
+   * names the source's snapshot and the doc's version it read, and is refused if either has moved.
+   * A verdict is keep (the statement stands as it reads, with the words of the source it restates
+   * now), revise (new text, which marks its links), retire, or split (retired, naming the
+   * statements this analysis adds that it became). Only a suspect statement takes a verdict: an
+   * analysis can't touch what its source's change didn't flag. Every quote given as evidence is in
+   * the snapshot word for word (exactResolver). It applies at once, as one version of the doc, and
+   * konjir_revert_doc undoes it. With `done` (the default) every suspect has its verdict, and the
+   * snapshot is analysed through: what none of its statements restates was passed over, and isn't
+   * shown as new again. With done false, the analysis goes on in another. The doc's owner is told
+   * in #kolab of each statement kept though the words it quoted changed, the one verdict no mark
+   * tells anyone of.
+   */
+  async analyse(sessionId: string, docName: string, input: { source: string; snapshot: number; version: number; verdicts?: Verdict[] | null; add?: AnalysisAdd[] | null; done?: boolean | null; note?: string | null }): Promise<Analysed> {
+    checkDocName(docName);
+    checkSourceName(input.source);
+    const source = input.source;
+    const shape = checkAnalysis({ verdicts: input.verdicts ?? undefined, add: input.add ?? undefined });
+    const done = input.done !== false;
+    const note = input.note === undefined || input.note === null || input.note === '' ? null : input.note;
+    checkDocLine('note', note, MAX_DOC_NOTE);
+    for (const [k, v] of [['snapshot', input.snapshot], ['version', input.version]] as const) {
+      if (!Number.isInteger(v) || v < 0 || v > MAX_INT_KEY) throw new LimitError(`${k} is a whole number: konjir_list_sources gives the doc's version and each source's snapshot`);
+    }
+    const s = await this.session(sessionId);
+    let said: Said = { told: [], queued: false };
+    const analysed = await this.inTransaction(async (tx, signal): Promise<Analysed> => {
+      said = { told: [], queued: false };
+      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      await this.docMember(tx, s);
+      const root = await this.docRoot(tx, s);
+      const at = await this.docLock(tx, s.kolab);
+      await tx.exec('set local role kj_system');
+      const d = await this.docThere(tx, s.kolab, docName);
+      const src = (await tx.query<{ seq: number; gone: boolean; text: string }>(`select seq, gone, text from doc_source where doc_id = $1 and name = $2`, [d.id, source])).rows[0];
+      if (!src) throw new TenancyError(`doc ${docName} has no source ${source}: konjir_list_sources doc=${docName} lists its sources`);
+      if (input.version !== d.seq) throw new TenancyError(`doc ${docName} is at version ${d.seq}, not ${input.version}: it was written since you read it. Read it again (konjir_list_suspects, konjir_read_doc) and analyse against version ${d.seq}`);
+      if (input.snapshot !== src.seq) throw new TenancyError(`source ${source} of doc ${docName} is at snapshot ${src.seq}, not ${input.snapshot}: it was put again since you read it. Read it again (konjir_list_suspects, konjir_read_source) and analyse snapshot ${src.seq}`);
+      const suspects = new Set((await tx.query<{ statement_id: string }>(`select statement_id from doc_suspect where doc_id = $1 and source = $2`, [d.id, source])).rows.map((r) => r.statement_id));
+      for (const v of shape.verdicts) {
+        if (!suspects.has(v.id)) throw new LimitError(`${addressOf(docName, v.id)} isn't suspect in source ${source}: an analysis gives a verdict only to a statement its source's change flagged (konjir_list_suspects)`);
+      }
+      const left = suspects.size - shape.verdicts.length;
+      if (done && left > 0) throw new LimitError(`${left.toLocaleString('en')} of doc ${docName}'s statements would still be suspect in source ${source}: give each a verdict (konjir_list_suspects), or say done=false to go on in another analysis`);
+      if (!done && !shape.verdicts.length && !shape.add.length) throw new LimitError('nothing to analyse: give verdicts, new statements (add), or leave done to say the snapshot is analysed through');
+      // Every quote is in the snapshot, word for word; a source that is gone holds none.
+      const resolves = src.gone ? () => false : exactResolver(src.text);
+      const quoted = (quotes: Quote[], what: string) => {
+        for (const q of quotes) {
+          if (resolves(q)) continue;
+          throw new LimitError(src.gone ? `${what}: source ${source} is gone, so nothing quotes it. Retire the statement, keep it without evidence when another source still says it, or adopt it (konjir_adopt)`
+            : `${what}'s evidence ${JSON.stringify([...q.exact].slice(0, 60).join(''))} isn't in source ${source} at snapshot ${src.seq} word for word${q.prefix || q.suffix ? ', where its prefix or suffix agrees' : ''}: quote the source's own words (konjir_list_suspects gives a quote of what each suspect's words read as now, konjir_read_source the text)`);
+        }
+      };
+      const current = new Map<string, { source: string; exact: string }[]>();
+      for (const e of (await tx.query<{ statement_id: string; source: string; exact: string }>(
+        `select statement_id, source, exact from doc_evidence where doc_id = $1 and to_seq is null and statement_id = any($2::text[]) order by from_seq, n`, [d.id, shape.verdicts.map((v) => v.id)])).rows) {
+        current.set(e.statement_id, [...(current.get(e.statement_id) ?? []), e]);
+      }
+      for (const v of shape.verdicts) {
+        if (v.evidence) quoted(v.evidence, `statement ${v.id}`);
+        else if (v.verdict === 'keep' && !(current.get(v.id) ?? []).some((e) => e.source !== source)) {
+          throw new LimitError(`statement ${v.id}: a keep verdict gives the words of source ${source} it restates now (evidence)${src.gone ? `; ${source} is gone and no other source says it, so retire it, or adopt it (konjir_adopt) to keep it as authored` : ''}`);
+        }
+      }
+      shape.add.forEach((a, i) => quoted(a.evidence, `new statement ${a.id ?? i + 1}`));
+      const before = await this.docStatements(tx, d.id);
+      const seq = d.seq + 1;
+      const ops: DocOp[] = [
+        ...shape.add.map((a): DocOp => ({ op: 'add', text: a.text, ...(a.id !== undefined ? { id: a.id } : {}), ...(a.parent !== undefined ? { parent: a.parent } : {}), ...(a.after !== undefined ? { after: a.after } : {}) })),
+        ...shape.verdicts.flatMap((v): DocOp[] => v.verdict === 'revise' ? [{ op: 'edit', id: v.id, text: v.text! }]
+          : v.verdict === 'retire' ? [{ op: 'retire', id: v.id }] : v.verdict === 'split' ? [{ op: 'retire', id: v.id, became: v.became! }] : []),
+      ];
+      const applied = applyOps(docName, before, ops, seq);
+      await this.docSpend(tx, root, at);
+      await this.writeStatements(tx, s.kolab, d.id, s.actor_id, at, seq, note ?? `analysis of ${source} at snapshot ${src.seq}`, before, applied);
+      await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz, placed_seq = case when $4::boolean then $2 else placed_seq end where id = $1`, [d.id, seq, at, applied.replaced]);
+      if (applied.retired.length) await tx.query(`delete from doc_link where holder_doc = $1 and holder_statement = any($2::text[])`, [d.id, applied.retired]);
+      // Evidence: a kept or revised statement's in this source is what the verdict gives; a retired one's is over, in every source.
+      const worded = shape.verdicts.filter((v) => v.verdict === 'keep' || v.verdict === 'revise');
+      await tx.query(
+        `update doc_evidence set to_seq = $2 where doc_id = $1 and to_seq is null and ((source = $3 and statement_id = any($4::text[])) or statement_id = any($5::text[]))`,
+        [d.id, seq, source, worded.map((v) => v.id), applied.retired]);
+      const given = [
+        ...worded.flatMap((v) => (v.evidence ?? []).map((q, n) => ({ id: v.id, n, exact: q.exact, prefix: q.prefix ?? '', suffix: q.suffix ?? '' }))),
+        ...shape.add.flatMap((a, i) => a.evidence.map((q, n) => ({ id: applied.added[i], n, exact: q.exact, prefix: q.prefix ?? '', suffix: q.suffix ?? '' }))),
+      ];
+      if (given.length) {
+        await tx.query(
+          `insert into doc_evidence(doc_id, statement_id, from_seq, n, kolab_id, source, exact, prefix, suffix)
+           select $1, x.id, $2, x.n, $3, $4, x.exact, x.prefix, x.suffix from jsonb_to_recordset($5::jsonb) as x(id text, n int, exact text, prefix text, suffix text)`,
+          [d.id, seq, s.kolab, source, JSON.stringify(given)]);
+      }
+      await tx.query(`delete from doc_suspect where doc_id = $1 and ((source = $2 and statement_id = any($3::text[])) or statement_id = any($4::text[]))`, [d.id, source, shape.verdicts.map((v) => v.id), applied.retired]);
+      if (done) {
+        await tx.query(`update doc_source set analysed_seq = seq, analysed_text = text, analysed_by = $3, analysed_at = $4::timestamptz where doc_id = $1 and name = $2`, [d.id, source, s.actor_id, at]);
+      }
+      const opened = await this.judgeLinks(tx, s.kolab, d.id, applied.touched, applied.next, seq, at);
+      said = await this.tellMarks(tx, signal, s, { kind: 'changed', doc: docName, version: seq, note }, opened);
+      const revised = shape.verdicts.filter((v) => v.verdict === 'revise' && applied.edited.includes(v.id)).map((v) => v.id);
+      const kept = worded.filter((v) => !revised.includes(v.id)).map((v) => v.id);
+      const keptEdited = worded.filter((v) => kept.includes(v.id) && v.evidence).flatMap((v) => {
+        const was = (current.get(v.id) ?? []).filter((e) => e.source === source);
+        return sameWords(was, v.evidence!) ? [] : [{ id: v.id, was: was.map((e) => e.exact), now: v.evidence!.map((q) => q.exact) }];
+      });
+      if (keptEdited.length) {
+        await tx.exec('set local role none');
+        const team = await this.docTeam(tx, s.kolab);
+        const owner = await team.holder(d.owner, true);
+        await tx.exec('set local role kj_system');
+        if (owner !== null && owner !== s.actor_id) {
+          const more = await this.kolabSays(tx, signal, s, team.members, [{ to: owner, body: analysisMessage({ to: owner, by: s.actor_id, doc: docName, source, version: seq, kept: keptEdited }) }]);
+          said = { told: [...said.told, ...more.told], queued: said.queued || more.queued };
+        }
+      }
+      return {
+        doc: await this.docOf(tx, (await this.docNamed(tx, s.kolab, docName))!), source, snapshot: src.seq,
+        kept, revised, retired: applied.retired, added: applied.added, kept_edited: keptEdited, suspects_left: left, analysed: done, marked: opened.length,
+      };
+    }, undefined, { access: true });
+    this.afterMarks(said);
+    return analysed;
+  }
+
+  /**
+   * A member adopts a derived statement of the session's kolab (konjir_adopt): it keeps its text
+   * and its address, lets go of its evidence, and is authored from then on, so its sources'
+   * later changes no longer reach it and any member edits it. That is how a source is overruled.
+   * One version of the doc, which changes no statement's words.
+   */
+  async adopt(sessionId: string, address: string): Promise<DocAdopted> {
+    const s = await this.session(sessionId);
+    const a = statementAddress(address, s.kolab, 'statement');
+    return this.inTransaction(async (tx) => {
+      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      await this.docMember(tx, s);
+      const root = await this.docRoot(tx, s);
+      const at = await this.docLock(tx, s.kolab);
+      await tx.exec('set local role kj_system');
+      const { doc: d } = await this.liveStatement(tx, s.kolab, a, 'statement');
+      const sources = (await tx.query<{ source: string }>(`select distinct source from doc_evidence where doc_id = $1 and statement_id = $2 and to_seq is null order by source`, [d.id, a.id])).rows.map((r) => r.source);
+      if (!sources.length) throw new LimitError(`${addressOf(a.doc, a.id)} is authored already: it restates no source, and any member edits it (konjir_write_doc)`);
+      await this.docSpend(tx, root, at);
+      const seq = d.seq + 1;
+      await tx.query(`insert into doc_version(doc_id, seq, kolab_id, by, at, note) values ($1, $2, $3, $4, $5::timestamptz, $6)`, [d.id, seq, s.kolab, s.actor_id, at, `adopted ${a.id}, which restated ${sources.join(', ')}`]);
+      await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz where id = $1`, [d.id, seq, at]);
+      await tx.query(`update doc_evidence set to_seq = $3 where doc_id = $1 and statement_id = $2 and to_seq is null`, [d.id, a.id, seq]);
+      await tx.query(`delete from doc_suspect where doc_id = $1 and statement_id = $2`, [d.id, a.id]);
+      return { doc: await this.docOf(tx, (await this.docNamed(tx, s.kolab, a.doc))!), statement: addressOf(a.doc, a.id), version: seq, sources };
+    }, undefined, { access: true });
+  }
+
+  /**
+   * A member reverts one version of a doc of the session's kolab (konjir_revert_doc), an analysis
+   * or any other write: in one new version, each statement that version changed reads as it did
+   * before it, with the evidence it had then, and each it added is retired. A statement it
+   * retired is live again, at the address it always had. Refused when a statement it changed has
+   * changed again since (revert the later version first), or when what a statement sat under is
+   * retired now. Statements stay in the order they are in. Links are judged as for any write: one marked by the version settles, restored,
+   * when its statement reads again as it was pinned; the links a statement held when the version
+   * retired it are not made again. A restored statement whose evidence isn't in its source as that
+   * reads today is suspect, and whoever analyses the doc's sources is told. A source the version
+   * gave evidence in counts as never analysed, so all of its text is read as new again.
+   */
+  async revertDoc(sessionId: string, docName: string, version: number): Promise<DocReverted> {
+    checkDocName(docName);
+    if (!Number.isInteger(version) || version < 1 || version > MAX_INT_KEY) throw new LimitError('version is the version to undo, a whole number from 1: konjir_doc_history lists them');
+    const s = await this.session(sessionId);
+    let said: Said = { told: [], queued: false };
+    const reverted = await this.inTransaction(async (tx, signal): Promise<DocReverted> => {
+      said = { told: [], queued: false };
+      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      await this.docMember(tx, s);
+      const root = await this.docRoot(tx, s);
+      const at = await this.docLock(tx, s.kolab);
+      await tx.exec('set local role kj_system');
+      const d = await this.docThere(tx, s.kolab, docName);
+      if (version > d.seq) throw new TenancyError(`doc ${docName} has no version ${version}: its versions run from 1 to ${d.seq} (konjir_doc_history)`);
+      const worded = (await tx.query<{ statement_id: string }>(`select statement_id from doc_statement_rev where doc_id = $1 and seq = $2`, [d.id, version])).rows.map((r) => r.statement_id);
+      const evidenced = (await tx.query<{ statement_id: string }>(`select distinct statement_id from doc_evidence where doc_id = $1 and (from_seq = $2 or to_seq = $2)`, [d.id, version])).rows.map((r) => r.statement_id);
+      const all = [...new Set([...worded, ...evidenced])];
+      if (!all.length) throw new LimitError(`version ${version} of doc ${docName} changed no statement and no evidence, so there is nothing to revert (konjir_doc_history)`);
+      const later = (await tx.query<{ id: string }>(
+        `select distinct x.id from (
+           select statement_id as id from doc_statement_rev where doc_id = $1 and seq > $2 and statement_id = any($3::text[])
+           union select statement_id from doc_evidence where doc_id = $1 and (from_seq > $2 or to_seq > $2) and statement_id = any($3::text[])) x order by x.id limit 6`, [d.id, version, all])).rows.map((r) => r.id);
+      if (later.length) {
+        throw new TenancyError(`${later.slice(0, 5).map((id) => addressOf(docName, id)).join(', ')}${later.length > 5 ? ' and more' : ''} changed again after version ${version} of doc ${docName}: revert the later version first (konjir_doc_history), or write the change by hand`);
+      }
+      const before = await this.docStatements(tx, d.id);
+      const prev = new Map((await tx.query<{ id: string; text: string; parent_id: string | null; retired: boolean; became: string[] | null; fingerprint: string }>(
+        `select distinct on (statement_id) statement_id as id, text, parent_id, retired, became, fingerprint from doc_statement_rev
+          where doc_id = $1 and seq < $2 and statement_id = any($3::text[]) order by statement_id, seq desc`, [d.id, version, worded])).rows.map((r) => [r.id, r]));
+      const seq = d.seq + 1;
+      const next = new Map(before.map((st) => [st.id, { ...st }]));
+      const restored: string[] = [], retired: string[] = [];
+      for (const id of worded) {
+        const cur = next.get(id)!;
+        const p = prev.get(id);
+        if (!p) {
+          // The version added it: it goes.
+          if (!cur.retired) { next.set(id, { ...cur, retired: true, became: null, seq }); retired.push(id); }
+          continue;
+        }
+        const same = !cur.retired && !p.retired && cur.fingerprint === p.fingerprint && cur.parent === p.parent_id;
+        if (same || (cur.retired && p.retired)) continue;
+        next.set(id, { ...cur, text: p.text, parent: p.parent_id, retired: p.retired, became: p.retired ? p.became : null, fingerprint: p.fingerprint, seq });
+        (p.retired ? retired : restored).push(id);
+      }
+      // What a live statement sits under is live, and nothing sits under itself.
+      for (const st of next.values()) {
+        if (st.retired || st.parent === null) continue;
+        const parent = next.get(st.parent);
+        if (!parent || parent.retired) throw new LimitError(`reverting version ${version} of doc ${docName} would leave ${addressOf(docName, st.id)} under ${addressOf(docName, st.parent)}, which is retired: write the change by hand (konjir_write_doc)`);
+        const seen = new Set([st.id]);
+        for (let up: string | null = st.parent; up !== null; up = next.get(up)?.parent ?? null) {
+          if (seen.has(up)) throw new LimitError(`reverting version ${version} of doc ${docName} would put ${addressOf(docName, st.id)} under itself: write the change by hand (konjir_write_doc)`);
+          seen.add(up);
+        }
+      }
+      const trees = treeFingerprints(next.values());
+      const was = new Map(before.map((st) => [st.id, st]));
+      const touched: string[] = [];
+      for (const st of next.values()) {
+        st.tree = trees.get(st.id)!;
+        const w = was.get(st.id)!;
+        if (w.tree !== st.tree || w.retired !== st.retired) touched.push(st.id);
+      }
+      const applied: Applied = { next, added: [], edited: restored, retired, moved: [], touched, relies: new Map(), replaced: false };
+      await this.docSpend(tx, root, at);
+      await this.writeStatements(tx, s.kolab, d.id, s.actor_id, at, seq, `reverts version ${version}`, before, applied);
+      await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz where id = $1`, [d.id, seq, at]);
+      if (retired.length) await tx.query(`delete from doc_link where holder_doc = $1 and holder_statement = any($2::text[])`, [d.id, retired]);
+      // Evidence: a statement whose evidence the version changed holds what it held before it, if it is live; a retired one holds none.
+      const then = (await tx.query<{ statement_id: string; source: string; exact: string; prefix: string; suffix: string }>(
+        `select statement_id, source, exact, prefix, suffix from doc_evidence
+          where doc_id = $1 and statement_id = any($2::text[]) and from_seq < $3 and (to_seq is null or to_seq >= $3) order by statement_id, from_seq, n`, [d.id, evidenced, version])).rows;
+      // A source the version gave evidence in was analysed by it: what it passed over is to be read again.
+      await tx.query(
+        `update doc_source so set analysed_seq = 0, analysed_text = '', analysed_by = null, analysed_at = null
+          where so.doc_id = $1 and exists (select 1 from doc_evidence e where e.doc_id = so.doc_id and e.source = so.name and e.from_seq = $2)`, [d.id, version]);
+      await tx.query(`update doc_evidence set to_seq = $3 where doc_id = $1 and statement_id = any($2::text[]) and to_seq is null`, [d.id, [...new Set([...evidenced, ...retired])], seq]);
+      const counts = new Map<string, number>();
+      const again = then.filter((e) => !next.get(e.statement_id)!.retired).map((e) => {
+        const n = counts.get(e.statement_id) ?? 0;
+        counts.set(e.statement_id, n + 1);
+        return { id: e.statement_id, n, source: e.source, exact: e.exact, prefix: e.prefix, suffix: e.suffix };
+      });
+      if (again.length) {
+        await tx.query(
+          `insert into doc_evidence(doc_id, statement_id, from_seq, n, kolab_id, source, exact, prefix, suffix)
+           select $1, x.id, $2, x.n, $3, x.source, x.exact, x.prefix, x.suffix from jsonb_to_recordset($4::jsonb) as x(id text, n int, source text, exact text, prefix text, suffix text)`,
+          [d.id, seq, s.kolab, JSON.stringify(again)]);
+      }
+      const suspect = await this.judgeEvidence(tx, s.kolab, d.id, all);
+      const opened = await this.judgeLinks(tx, s.kolab, d.id, touched, next, seq, at);
+      said = await this.tellMarks(tx, signal, s, { kind: 'changed', doc: docName, version: seq, note: `reverts version ${version}` }, opened);
+      if (suspect.size) {
+        await tx.exec('set local role none');
+        const team = await this.docTeam(tx, s.kolab);
+        const who = await team.does('analyse', d.owner, true);
+        await tx.exec('set local role kj_system');
+        if (who !== null && who !== s.actor_id) {
+          const snapshots = new Map((await tx.query<{ name: string; seq: number; gone: boolean }>(`select name, seq, gone from doc_source where doc_id = $1 and name = any($2::text[])`, [d.id, [...suspect.keys()]])).rows.map((r) => [r.name, r]));
+          const more = await this.kolabSays(tx, signal, s, team.members, [...suspect].sort(([x], [y]) => (x < y ? -1 : 1)).map(([source, n]) => ({
+            to: who, body: sourceMessage({ to: who, by: s.actor_id, doc: docName, source, snapshot: snapshots.get(source)!.seq, first: false, gone: snapshots.get(source)!.gone, suspects: n, reverted: version }),
+          })));
+          said = { told: [...said.told, ...more.told], queued: said.queued || more.queued };
+        }
+      }
+      return {
+        doc: await this.docOf(tx, (await this.docNamed(tx, s.kolab, docName))!), reverted: version, restored, retired, marked: opened.length,
+        suspects: [...suspect.values()].reduce((x, y) => x + y, 0),
+      };
+    }, undefined, { access: true });
+    this.afterMarks(said);
+    return reverted;
   }
 
   /**
@@ -19836,6 +20366,16 @@ type PinTarget = { doc: string; statement: string; tree: string; seq: number; st
 /** One link to pin (Kolab.pinLinks): its holder, its target, a note to set (null clears it; left out, it keeps the one it has), and `judged` where judgeLinks marks it. */
 type Pin = { holder: { doc: string; statement: string } | { ref: string; made_by: string }; target: PinTarget; note?: string | null; judged?: boolean };
 /** Why a session whose actor is no member of its kolab (a reader of a public kolab, say) reads and writes no docs there. */
+/** A doc's source as it is listed: `so`, with how many statements hold evidence in it now and how many of those are suspect. */
+const SOURCE_COLUMNS = `so.name, so.locator, so.seq, so.gone, length(so.text)::int as chars, so.put_by, so.put_at, so.analysed_seq,
+  (select count(distinct e.statement_id)::int from doc_evidence e where e.doc_id = so.doc_id and e.source = so.name and e.to_seq is null) as statements,
+  (select count(*)::int from doc_suspect u where u.doc_id = so.doc_id and u.source = so.name) as suspects`;
+type SourceRow = { name: string; locator: string | null; seq: number; gone: boolean; chars: number; put_by: string; put_at: Date | string; analysed_seq: number; statements: number; suspects: number };
+const sourceView = (doc: string, r: SourceRow): DocSource => ({
+  doc, source: r.name, locator: r.locator, snapshot: r.seq, gone: r.gone, chars: r.chars, put_by: r.put_by, put_at: iso(r.put_at)!, analysed: r.analysed_seq, statements: r.statements, suspects: r.suspects,
+});
+/** A stored quote as a selector: an empty prefix or suffix is none. */
+const quoteOf = (e: { exact: string; prefix: string; suffix: string }): Quote => ({ exact: e.exact, ...(e.prefix ? { prefix: e.prefix } : {}), ...(e.suffix ? { suffix: e.suffix } : {}) });
 /** What Kolab said in a transaction, for this process's listeners once it commits, and whether a push job was queued for it. */
 type Said = { told: SentMessage[]; queued: boolean };
 const notInDocs = (s: Session) => `${s.actor_id} is not a member of kolab ${s.kolab}: docs are for those who hold access there, and reading a public kolab gives none`;

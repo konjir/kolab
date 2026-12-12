@@ -298,7 +298,7 @@ export interface ToldMark {
 export type MarksCause = { kind: 'changed' | 'removed'; doc: string; version: number; note: string | null } | { kind: 'pinned' };
 
 /** A member's words as Kolab's message carries them: with no character that hides or reorders text (zero-width and bidirectional controls), quoted, and cut to `max` characters. */
-const quoted = (words: string, max: number) => {
+export const quoted = (words: string, max: number) => {
   const c = [...words.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g, '')];
   return JSON.stringify(c.length > max ? `${c.slice(0, max).join('')}…` : c.join(''));
 };

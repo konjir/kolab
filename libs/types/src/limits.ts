@@ -466,6 +466,27 @@ export const MAX_LINK_CHANGES_PER_HOUR = 5000;
 /** How many of a statement's versions, and of the links that rely on it, one read of it shows. */
 export const STATEMENT_HISTORY_SHOWN = 20;
 export const RELIED_ON_BY_SHOWN = 100;
+/** The most sources a doc has, and the longest a source's name and its locator are. */
+export const MAX_SOURCES = 20;
+export const MAX_SOURCE_NAME = 100;
+export const MAX_LOCATOR = 500;
+/** The longest text a source is put with, in characters. */
+export const MAX_SOURCE_TEXT = 200_000;
+/** The most times a person and their agents put a source with new text in an hour between them, across every kolab. */
+export const MAX_SOURCE_PUTS_PER_HOUR = 120;
+/** The most quotes of one source a statement has as evidence, the longest a quote is, and the longest its prefix and its suffix are. */
+export const MAX_QUOTES = 5;
+export const MAX_EVIDENCE_QUOTE = 1000;
+export const MAX_QUOTE_CONTEXT = 200;
+/** How many suspect statements konjir_list_suspects shows at once without a limit, and at most: each is matched against the source's text as it is read. */
+export const SUSPECTS_SHOWN = 10;
+export const SUSPECTS_SHOWN_MAX = 20;
+/** A source is read in passages: its lines, a longer line cut every SOURCE_PASSAGE characters; and at most SOURCE_PAGE_CHARS characters of them at once. */
+export const SOURCE_PASSAGE = 2000;
+export const SOURCE_PAGE_CHARS = 20_000;
+/** What an analysis says became of a suspect statement: keep (the meaning stands, with its evidence anchored again), revise (new text), retire, or split (retired, with the statements it became). */
+export const ANALYSIS_VERDICTS = ['keep', 'revise', 'retire', 'split'] as const;
+export type AnalysisVerdict = typeof ANALYSIS_VERDICTS[number];
 /** The kinds of task a person gives an agent of theirs in a kolab (doc_delegate_task_check): reconcile, a mark on a link that is theirs to act on; analyse, a source of a doc of theirs put with new text. */
 export const DOC_TASKS = ['analyse', 'reconcile'] as const;
 export type DocTask = typeof DOC_TASKS[number];
