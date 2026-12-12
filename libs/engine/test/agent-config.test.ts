@@ -608,6 +608,18 @@ test('no agent brings back through a team\'s layer a profile its person removed,
   expect((await kolab.readAgentConfig(annAgent, 't')).profile).toBeNull();
   // Its person may.
   expect((await kolab.setProfile(ann, 'r', { instructions: 'Back.' }, undefined, 'team')).profile).toMatchObject({ version: 1 });
+  // Nor through the base: one removed from hub's layer alone isn't made in every team, named or not, as konnect_profile_set would.
+  await kolab.setProfile(ann, 'u', { instructions: 'U.' }, undefined, 'team');
+  await kolab.removeProfile(ann, 'u', 'team');
+  expect(await rejection(kolab.setProfile(annAgent, 'u', { instructions: 'Back.' }))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile u in hub: only ann makes it again/);
+  expect(await rejection(kolab.setProfile(annAgent, 'u', { instructions: 'Back.' }, undefined, 'base'))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile u in hub/);
+  await kolab.createKolab('bos', { owner: 'bo' });
+  await kolab.grant('bos', 'ann', 'write');
+  await kolab.addActor('ann-bos', { owner: 'ann' });
+  await kolab.grant('bos', 'ann-bos', 'write');
+  expect((await kolab.readAgentConfig(await kolab.openSession('ann-bos', 'engineer', { kolab: 'bos' }), 'u')).profile).toBeNull();
+  // Its person may make it in every team.
+  expect((await kolab.setProfile(ann, 'u', { instructions: 'Everywhere.' })).profile).toMatchObject({ version: 1 });
 });
 
 test('removing a profile from a team\'s layer takes that layer\'s notes of it with it, while the base\'s profile lives; putting it back brings them back, and they go for good with it', async () => {
@@ -624,8 +636,13 @@ test('removing a profile from a team\'s layer takes that layer\'s notes of it wi
   expect((await kolab.listProfiles(annAgent)).profiles).toStrictEqual([expect.objectContaining({ name: 'q', notes: 1 })]);
   expect(await rejection(kolab.readNote(annAgent, 'tn', 'q'))).toMatch(/there is no note tn/);
   expect(await rejection(kolab.readNote(annAgent, 'tn', 'q', 'team'))).toMatch(/ann has no profile q/);
-  // An agent's new note of q now goes to the base, where q's notes are read.
-  expect((await kolab.writeNote(annAgent, { profile: 'q', name: 'after', summary: 's', text: 't' })).note.from).toBe('base');
+  // An agent's new note of q goes nowhere unasked: its notes here are the base's alone, and it keeps one there only by saying so.
+  expect(await rejection(kolab.writeNote(annAgent, { profile: 'q', name: 'after', summary: 's', text: 't' }))).toMatch(/TenancyError: ann removed profile q in hub, so its notes here are those kept in every team alone: name layer base to keep this one there \(konnect_memory_write with everywhere: true\)/);
+  expect((await kolab.writeNote(annAgent, { profile: 'q', name: 'after', summary: 's', text: 't', layer: 'base' })).note.from).toBe('base');
+  // Its person's goes to the base, as ever; and a note of the base's is edited where it is.
+  expect((await kolab.writeNote(ann, { profile: 'q', name: 'mine', summary: 's', text: 't' })).note.from).toBe('base');
+  expect((await kolab.writeNote(annAgent, { profile: 'q', name: 'bn', summary: 's', text: 'edited', version: 1 })).note.from).toBe('base');
+  await kolab.removeNote(ann, 'mine', 'q');
   await kolab.revertConfig(ann, { profile: 'q', layer: 'team', version: 1 });
   expect(await names()).toStrictEqual(['after base', 'bn base', 'tn hub']);
   // Removed again and kept past its days, its notes in the team's layer go for good, whatever the base has.

@@ -293,10 +293,10 @@ async function schedule(ctx: Ctx, rest: string[]) {
     const r = await withClient(ctx, async (c) => {
       const { all, at } = await read(c);
       if (!all.some((s) => s.name === named)) return undefined;
-      return c.setProfile(name, { schedules: all.filter((s) => s.name !== named) }, at.version, at.layer);
+      return { ...await c.setProfile(name, { schedules: all.filter((s) => s.name !== named) }, at.version, at.layer), where: at.layer ? ` in ${c.team}'s layer` : '' };
     });
     if (!r) throw new Refused(`profile ${name} has no schedule ${named}: konnect profile schedule list ${name} shows its schedules`);
-    ctx.print({ removed: true, profile: name, version: r.profile.version }, () => `Removed the schedule ${named} from profile ${name} (version ${r.profile.version}).`);
+    ctx.print({ removed: true, profile: name, version: r.profile.version }, () => `Removed the schedule ${named} from profile ${name}${r.where} (version ${r.profile.version}).`);
     return;
   }
 
@@ -312,10 +312,10 @@ async function schedule(ctx: Ctx, rest: string[]) {
     const { all: list, at } = await read(c);
     const there = list.some((s) => s.name === named);
     if (!there && list.length >= MAX_SCHEDULES) throw new Refused(`profile ${name} has ${list.length} schedules, the most one keeps (${MAX_SCHEDULES}): remove one first with konnect profile schedule remove ${name} <schedule>`);
-    return { ...await c.setProfile(name, { schedules: [...list.filter((s) => s.name !== named), set] }, at.version, at.layer), there };
+    return { ...await c.setProfile(name, { schedules: [...list.filter((s) => s.name !== named), set] }, at.version, at.layer), there, where: at.layer ? ` in ${c.team}'s layer` : '' };
   });
   ctx.print({ profile: name, schedule: set, version: r.profile.version }, () => [
-    `The schedule ${named} is ${r.there ? 'written over' : 'set'} in profile ${name} (version ${r.profile.version}): ${timeSays(set)}.`,
+    `The schedule ${named} is ${r.there ? 'written over' : 'set'} in profile ${name}${r.where} (version ${r.profile.version}): ${timeSays(set)}.`,
     'It fires in an agent that runs with the profile, as a turn of its own, which your model is paid for each time. While no such agent runs nothing fires and nothing is made up, unless a machine of yours that hosts remembers the agent (konnect host list): it starts it when the schedule comes due.',
   ].join('\n'));
 }

@@ -12537,7 +12537,7 @@ export class Kolab {
    * to the base. The person's own instructions are words alone, so nothing else is set there. A
    * person keeps MAX_PROFILES in each layer. Naming a profile that was removed makes it anew, its
    * notes back with it, by the person alone: an agent makes again neither one removed from the
-   * layer it writes nor, in a team's layer, one removed from the base. A write that names no layer
+   * layer it writes nor one removed from the other layer. A write that names no layer
    * never makes in the base a profile the team's layer alone has, which every team would then see:
    * it is refused, saying to write it there, or to name the base. Spends the config budget (configSpend), and tells the person's and their
    * agents' listeners.
@@ -12569,9 +12569,10 @@ export class Kolab {
       const old = rows.find((r) => r.layer === key);
       const other = rows.find((r) => r.layer !== key);
       if (agent && old?.removed) throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed ${profileWord(name, key)}: only ${owner} puts it back (konjir_revert_config), from their own sign-in`);
-      // Nor brings one back through the team's layer: a profile its person removed from the base stays gone in every team.
-      if (agent && key !== '' && !(old && !old.removed) && other?.removed) {
-        throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed ${profileWord(name)}: only ${owner} makes it again, or puts it back (konjir_revert_config), from their own sign-in`);
+      // Nor brings one back through the other layer: a profile its person removed from the base stays gone in every team, and one
+      // they removed from this team's layer isn't made again in every team behind it.
+      if (agent && !(old && !old.removed) && other?.removed) {
+        throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed ${profileWord(name, other.layer)}: only ${owner} makes it again, or puts it back (konjir_revert_config), from their own sign-in`);
       }
       const live = old && !old.removed ? old : undefined;
       // A write that names no layer never makes in every team a profile this team's layer alone has: it is read from there.
@@ -12770,8 +12771,12 @@ export class Kolab {
       if (!layers.length) throw new TenancyError(noProfile(owner, scope));
       const there = only ? undefined : (await tx.query<{ layer: string }>(
         `select layer from agent_note where owner = $1 and layer = any($2::text[]) and profile = $3 and name = $4 and not removed order by layer desc limit 1`, [owner, layers, scope, name])).rows[0];
-      // A new note: an agent's in the team's layer and its person's in the base, each where the scope's notes are read.
-      const fresh = agent ? (layers.includes(s.kolab) ? s.kolab : '') : (layers.includes('') ? '' : s.kolab);
+      // A new note: an agent's in the team's layer and its person's in the base, each where the scope's notes are read. An agent's
+      // goes to the base only when it says so: a profile its person removed from this team's layer takes no new note here.
+      if (agent && !only && !there && !layers.includes(s.kolab)) {
+        throw new TenancyError(`${owner} removed ${profileWord(scope, s.kolab)}, so its notes here are those kept in every team alone: name layer base to keep this one there (konnect_memory_write with everywhere: true)`);
+      }
+      const fresh = agent ? s.kolab : (layers.includes('') ? '' : s.kolab);
       const key = only ? layerKey(s, only) : there ? there.layer : fresh;
       if (!layers.includes(key)) throw new TenancyError(noProfile(owner, scope));
       const old = (await tx.query<NoteRow>(
