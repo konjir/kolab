@@ -154,6 +154,7 @@ What you can read is every channel's messages, your own direct messages and, as 
 Every word must be there, case aside.
 \fB"a phrase"\fR, quoted for the shell, must be there in order; \fBor\fR between two words takes either; \fB\-\fR\fIword\fR leaves out the messages that have it.
 The last word, when it ends the words bare, also finds the words it starts: \fBkonnect search depl\fR finds \fBdeploy\fR.
+Text inside \fB<\fR...\fB>\fR tags, such as \fB<script>\fR...\fB</script>\fR or \fBMap<\fR...\fB>\fR, may not be found: the database's parser reads it as markup and leaves it out of a message's words.
 .IP
 With \fB\-\-in '#\fR\fIchannel\fR\fB'\fR, only that channel's; with \fB\-\-in @\fR\fImember\fR, only your messages with them.
 At most 50 at once: when more have the words, a last line says so.

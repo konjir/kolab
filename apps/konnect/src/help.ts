@@ -16,7 +16,8 @@ const MESSAGES = `  konnect status                    what is unread for you, an
                                     or between two words, -word leaves one out; the last word may
                                     be the start of one. Changes nothing. -n <count> at most this
                                     many (20; 50 at most); --in '#channel' or --in @member searches
-                                    only there (with @member, your messages with them)
+                                    only there (with @member, your messages with them). Text inside
+                                    <…> tags (<script>…</script>, Map<…>) may not be found
   konnect watch [<from>]            print messages as they arrive, until interrupted; changes nothing
   konnect login [<team>]            log in with GitHub, in the browser: to the team named, or to one
                                     you pick there from your invitations and teams
