@@ -10,6 +10,7 @@ import { displayOf } from '@/kolab/names';
 import { conversationHref, memberHref, openTeam } from '@/routes';
 import { FAMILIES, RADII, useAppTheme } from '@/theme';
 import { Body, Button, Hint, ListRow, Problem, Row, Screen, Section } from '@/ui';
+import { liveKeys } from '@/kolab/live';
 
 /**
  * Team settings (phase 5), from the team menu: invite people by their GitHub usernames, see and
@@ -39,7 +40,7 @@ export default function TeamSettings() {
 
   const run = async (what: string, f: () => Promise<string | void>) => {
     setBusy(what); setProblem(undefined); setSaid(undefined);
-    try { const s = await f(); if (s) setSaid(s); await qc.invalidateQueries({ queryKey: [team] }); } catch (e) { setProblem((e as Error).message); } finally { setBusy(undefined); }
+    try { const s = await f(); if (s) setSaid(s); await qc.invalidateQueries({ queryKey: [team], predicate: liveKeys }); } catch (e) { setProblem((e as Error).message); } finally { setBusy(undefined); }
   };
   const ask = (title: string, message: string, yes: string, f: () => void) => askFirst(title, message, yes, f, { destructive: true });
   // A member's actions, as the platform offers a choice (dialogs.tsx).

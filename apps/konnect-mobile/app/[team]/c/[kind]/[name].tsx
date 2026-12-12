@@ -18,7 +18,7 @@ import { isAgent, useAgentConversation, useAnswers, useApi, useChannels, useConv
 import { agentsIn, at, disclosureOf, marksRead, onlyAgent, ownAgents, readingAs, readOnlyBanner } from '@/kolab/your-agents';
 import { Button } from '@/ui';
 import { displayName, handleOf, isGone, mentionsIn, senderName } from '@/kolab/names';
-import { nonce, quoteOf, rowsOf, type Msg, type Row } from '@/kolab/thread';
+import { keepsPlace, nonce, quoteOf, rowsOf, type Msg, type Row } from '@/kolab/thread';
 import { readThrough } from '@/kolab/unread';
 import { Markdown } from '@/markdown';
 import { conversationHref, memberHref, teamHref } from '@/routes';
@@ -148,6 +148,10 @@ export default function Conversation() {
     scrolls.current.forEach(clearTimeout);
     scrolls.current = [setTimeout(to, 50), setTimeout(() => { to(); setSettled(target); }, 400)];
   }, [target, atRow]);
+  // Whether newer pages remained at the render before: the one that brings the last of them keeps
+  // its place too.
+  const hadNewer = useRef(false);
+  useEffect(() => { hadNewer.current = !!hasPreviousPage; });
   const atMessage = !target || settled === target;
   const newer = () => {
     if (hasPreviousPage && !isFetchingPreviousPage && !isFetchPreviousPageError && atMessage) void fetchPreviousPage();
@@ -336,11 +340,11 @@ export default function Conversation() {
         testID="messages"
         data={rows}
         inverted
-        // Newer pages come in at the newest end: kept in place there, in a browser too, for as long
-        // as the conversation is open at its message, the render that brings the last newer page
-        // among them; but only once the list is at the message, which a browser's keeping of its
-        // place would otherwise hold it away from. Sending leaves the message for the newest.
-        maintainVisibleContentPosition={target && settled === target ? undefined : KEEP_PLACE}
+        // Newer pages come in at the newest end: kept in place there, in a browser too (keepsPlace).
+        // hadNewer is read here on purpose: it lags hasPreviousPage by one render, the one that
+        // brings the last newer page, and the next render (what is new arriving) reads it false.
+        // eslint-disable-next-line react-hooks/refs
+        maintainVisibleContentPosition={keepsPlace({ atMessage: !!target && settled === target, hasNewer: !!hasPreviousPage, hadNewer: hadNewer.current }) ? undefined : KEEP_PLACE}
         keyExtractor={(r) => r.key}
         getItemType={(r) => r.type}
         renderItem={renderRow}
