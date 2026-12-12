@@ -566,6 +566,36 @@ describe('a version', () => {
   });
 });
 
+describe('a server from before layers (docs/plans/konnect-links-search-layers.md, part 3)', () => {
+  test('shows no switch, no team\'s instructions and no layer marks, and is sent no layer', async () => {
+    await render(app(<Instructions />));
+    await settle();
+    expect(screen.getByTestId('instructions-text')).toBeTruthy();
+    expect(screen.queryByTestId('team-instructions-text')).toBeNull();
+    expect(screen.queryByTestId('new-note-layer-base')).toBeNull();
+    expect(screen.queryByTestId('history-layer-base')).toBeNull();
+    expect(screen.queryByText(/only/)).toBeNull();
+    await cleanup(); qc?.clear();
+    mockParams = { name: 'reviewer' };
+    await render(app(<AgentProfileScreen />));
+    await settle();
+    expect(screen.queryByTestId('layer-base')).toBeNull();
+    expect(screen.queryByTestId(/^use-base-/)).toBeNull();
+    expect(screen.getByText('Save')).toBeTruthy();
+    await cleanup(); qc?.clear();
+    await render(app(<AgentProfiles />));
+    await settle();
+    expect(screen.queryByTestId('new-profile-layer-base')).toBeNull();
+    await cleanup(); qc?.clear();
+    mockParams = { name: 'deploy' };
+    await render(app(<Note />));
+    await settle();
+    expect(screen.queryByTestId('note-move')).toBeNull();
+    expect(screen.getByText('A note in your memory.')).toBeTruthy();
+    expect(mockCalls.some((c) => 'layer' in c.args)).toBe(false);
+  });
+});
+
 describe('Activity', () => {
   test('lists what the person\'s agents changed under Your agents, each opening the version it wrote', async () => {
     await render(app(<Activity />));

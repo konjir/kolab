@@ -193,6 +193,39 @@ test('a tab whose team the sign-in left says so, and switches back, or by the te
   await other.close();
 });
 
+test('instructions and a note for one team alone show in that team, marked, and in no other (part 3\'s layers)', async () => {
+  const words = `In hub alone, ${Date.now().toString(36)}.`;
+  const note = `hub-${Date.now().toString(36)}`;
+  await page.goto('/hub/instructions');
+  await expect(page.getByTestId('team-instructions-text')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Added for hub alone, read after every team\'s: where the two disagree, these win.')).toBeVisible();
+  await page.getByTestId('team-instructions-text').fill(words);
+  await page.getByTestId('team-instructions-save').click();
+  await expect(page.getByTestId('team-instructions-save')).toHaveText('Saved', { timeout: 15_000 });
+  // A note of the person's own memory, for hub alone.
+  await page.getByTestId('new-note').fill(note);
+  await page.getByTestId('new-note-layer-team').click();
+  await page.getByTestId('new-note-add').click();
+  await expect(page).toHaveURL(new RegExp(`/hub/note\\?.*layer=team`));
+  await page.getByTestId('note-summary').fill('Only for hub');
+  await page.getByTestId('note-text').fill('Kept in hub alone.');
+  await page.getByTestId('note-save').click();
+  await expect(page.getByText('A note in your memory, for hub only.')).toBeVisible({ timeout: 15_000 });
+  // Read again from Kolab, it is there, and marked as hub's.
+  await page.goto('/hub/instructions');
+  await expect(page.getByTestId('team-instructions-text')).toHaveValue(words, { timeout: 15_000 });
+  await expect(page.getByTestId(`note-${note}`)).toContainText('hub only: Only for hub');
+  // Another team of the person's sees neither: its own layer is empty.
+  await page.goto(`/${made}/instructions`);
+  await expect(page.getByTestId('team-instructions-text')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(`Added for ${made} alone, read after every team's: where the two disagree, these win.`)).toBeVisible();
+  await expect(page.getByTestId('team-instructions-text')).toHaveValue('');
+  await expect(page.getByTestId(`note-${note}`)).toHaveCount(0);
+  // And back to hub, where the tests after begin.
+  await page.goto('/hub');
+  await expect(page.getByTestId('team-switcher')).toContainText('hub', { timeout: 15_000 });
+});
+
 test('a second tab is signed in already, and signing out in one signs out the other', async () => {
   const second = await context.newPage();
   const saidThere = watch(second);

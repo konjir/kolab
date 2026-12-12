@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/auth/AuthProvider';
 import { byOf } from '@/config-ui';
 import { confirm } from '@/dialogs';
-import { ACT_FOR_CHOICES, doneOf, LEVEL_CHOICES, schedulesIn, whatOf, type ConfigVersion, saidOf } from '@/kolab/agent-config';
+import { ACT_FOR_CHOICES, doneOf, layerOf, LEVEL_CHOICES, PROFILE_FIELD_WORDS, schedulesIn, whatOf, type ConfigLayer, type ConfigTarget, type ConfigVersion, saidOf } from '@/kolab/agent-config';
 import { whenOf } from '@/kolab/schedules';
 import { useConfigApi, useConfigVersion, useMembers } from '@/kolab/hooks';
 import { Body, Button, Hint, Notice, Problem, Row, Screen, Section } from '@/ui';
@@ -22,8 +22,13 @@ function Held({ v }: { v: ConfigVersion }) {
       </>
     );
   }
+  // A team's layer's version keeps the fields it set alone: the rest were every team's.
+  const sets = (c as { sets?: (keyof typeof PROFILE_FIELD_WORDS)[] }).sets;
   return (
     <>
+      {v.profile !== '' && sets && (
+        <Notice icon="team">{sets.length ? `It set ${sets.map((f) => PROFILE_FIELD_WORDS[f]).join(', ')} for ${v.from} only; the rest was every team's.` : `It set nothing for ${v.from}: all of it was every team's.`}</Notice>
+      )}
       {v.profile !== '' && <Section title="What it is for"><Hint>{c.purpose || 'Nothing.'}</Hint></Section>}
       <Section title="Instructions"><Hint>{c.instructions || 'Nothing.'}</Hint></Section>
       {v.profile !== '' && (
@@ -57,8 +62,10 @@ function Held({ v }: { v: ConfigVersion }) {
  * rows lead.
  */
 export default function ConfigVersionScreen() {
-  const p = useLocalSearchParams<{ profile?: string; note?: string; version: string }>();
-  const target = { profile: p.profile ?? '', ...(p.note ? { note: p.note } : {}) };
+  const p = useLocalSearchParams<{ profile?: string; note?: string; version: string; layer?: string }>();
+  // The layer it was written in (versionHref's), put back in that layer; none from before layers.
+  const layer: ConfigLayer | undefined = p.layer === 'base' || p.layer === 'team' ? p.layer : undefined;
+  const target: ConfigTarget = { profile: p.profile ?? '', ...(p.note ? { note: p.note } : {}), ...(layer ? { layer } : {}) };
   const version = Number(p.version) || 0;
   const auth = useAuth();
   const team = auth.current?.team;
@@ -70,13 +77,16 @@ export default function ConfigVersionScreen() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [done, setDone] = useState<string>();
-  const what = whatOf(target);
+  // The layer it says it was written in, where the address named none (an older link).
+  const from = v?.from ?? (layer === 'team' ? team : layer);
+  const what = whatOf({ ...target, from });
+  const into = layer ?? layerOf(v?.from);
 
-  const putBack = (n: number, title: string) => confirm(title, `What version ${n} of ${what} held is written again, as a new version; nothing is lost, and this can be put back too.`, 'Put it back', () => void (async () => {
+  const putBack = (n: number, title: string) => confirm(title, `What version ${n} of ${what} held is written again, as a new version${into ? `, ${into === 'base' ? 'for every team' : `for ${team ?? ''} only`}` : ''}; nothing is lost, and this can be put back too.`, 'Put it back', () => void (async () => {
     if (!team) return;
     setBusy(true); setProblem(undefined); setDone(undefined);
     try {
-      const r = await (await api(team)).revert(target, n);
+      const r = await (await api(team)).revert({ ...target, ...(into ? { layer: into } : {}) }, n);
       setDone(`Version ${n} of ${what} is back, as version ${(r.note ?? r.profile)?.version}.`);
       void qc.invalidateQueries({ queryKey: [team, 'config'] });
     } catch (e) { setProblem(saidOf(e)); } finally { setBusy(false); }

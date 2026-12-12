@@ -5,7 +5,7 @@ import type { Member } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { kolab, KolabLacks, type KolabApi } from './api';
 import { agentsApi, readersOf, type AgentsApi } from './agents';
-import { configApi, type ConfigApi, type ConfigTarget } from './agent-config';
+import { configApi, type ConfigApi, type ConfigLayer, type ConfigTarget } from './agent-config';
 import { CAN_PAIR, hostsApi, pairedHosts, pairingOf, type Host, type HostsApi, type Mine } from './hosts';
 import { questionsApi, type QuestionsApi } from './questions';
 import type { Msg } from './thread';
@@ -138,10 +138,13 @@ export function useHasConfig(team: string | undefined) {
   return useQuery({ queryKey: [team, 'config', 'has'], enabled: !!team, staleTime: Infinity, queryFn: async () => (await api(team!)).has() }).data === true;
 }
 
-/** The person's own instructions and memory index and, with `profile`, that profile and its notes. */
-export function useAgentConfig(team: string | undefined, profile = '') {
+/**
+ * The person's own instructions and memory index and, with `profile`, that profile and its notes:
+ * merged, or with `layer` that layer's alone (keyed with it).
+ */
+export function useAgentConfig(team: string | undefined, profile = '', layer?: ConfigLayer, enabled = true) {
   const api = useConfigApi();
-  return useQuery({ queryKey: [team, 'config', 'read', profile], enabled: !!team, queryFn: () => orLacking(async () => (await api(team!)).read(profile)) });
+  return useQuery({ queryKey: [team, 'config', 'read', profile, ...(layer ? [layer] : [])], enabled: !!team && enabled, queryFn: () => orLacking(async () => (await api(team!)).read(profile, layer)) });
 }
 
 export function useProfiles(team: string | undefined) {
@@ -149,27 +152,27 @@ export function useProfiles(team: string | undefined) {
   return useQuery({ queryKey: [team, 'config', 'profiles'], enabled: !!team, queryFn: () => orLacking(async () => (await api(team!)).profiles()) });
 }
 
-/** One scope's notes: the person's own (''), or a profile's. */
-export function useNotes(team: string | undefined, profile = '') {
+/** One scope's notes: the person's own (''), or a profile's; merged, or with `layer` that layer's alone. */
+export function useNotes(team: string | undefined, profile = '', layer?: ConfigLayer, enabled = true) {
   const api = useConfigApi();
-  return useQuery({ queryKey: [team, 'config', 'notes', profile], enabled: !!team, queryFn: () => orLacking(async () => (await api(team!)).notes(profile)) });
+  return useQuery({ queryKey: [team, 'config', 'notes', profile, ...(layer ? [layer] : [])], enabled: !!team && enabled, queryFn: () => orLacking(async () => (await api(team!)).notes(profile, layer)) });
 }
 
-export function useNote(team: string | undefined, profile: string, name: string, enabled = true) {
+export function useNote(team: string | undefined, profile: string, name: string, enabled = true, layer?: ConfigLayer) {
   const api = useConfigApi();
-  return useQuery({ queryKey: [team, 'config', 'note', profile, name], enabled: !!team && !!name && enabled, queryFn: () => orLacking(async () => (await api(team!)).note(profile, name)) });
+  return useQuery({ queryKey: [team, 'config', 'note', profile, name, ...(layer ? [layer] : [])], enabled: !!team && !!name && enabled, queryFn: () => orLacking(async () => (await api(team!)).note(profile, name, layer)) });
 }
 
 /** A profile's or a note's history, newest first. */
 export function useConfigVersions(team: string | undefined, target: ConfigTarget, enabled = true) {
   const api = useConfigApi();
-  return useQuery({ queryKey: [team, 'config', 'versions', target.profile, target.note ?? ''], enabled: !!team && enabled, queryFn: () => orLacking(async () => (await api(team!)).versions(target)) });
+  return useQuery({ queryKey: [team, 'config', 'versions', target.profile, target.note ?? '', ...(target.layer ? [target.layer] : [])], enabled: !!team && enabled, queryFn: () => orLacking(async () => (await api(team!)).versions(target)) });
 }
 
 /** One version, with what it held. */
 export function useConfigVersion(team: string | undefined, target: ConfigTarget, version: number) {
   const api = useConfigApi();
-  return useQuery({ queryKey: [team, 'config', 'version', target.profile, target.note ?? '', version], enabled: !!team && version > 0, queryFn: () => orLacking(async () => (await api(team!)).version(target, version)) });
+  return useQuery({ queryKey: [team, 'config', 'version', target.profile, target.note ?? '', version, ...(target.layer ? [target.layer] : [])], enabled: !!team && version > 0, queryFn: () => orLacking(async () => (await api(team!)).version(target, version)) });
 }
 
 /** The person's latest writes to all of it, theirs and their agents'. */

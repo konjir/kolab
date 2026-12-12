@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CONFIG_REMOVED_KEPT_DAYS } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
-import { Field, HistorySection, Moved, useDraft } from '@/config-ui';
+import { Field, HistorySection, LayerSwitch, Moved, useDraft, useHasLayers } from '@/config-ui';
 import { confirm } from '@/dialogs';
-import { isOver, isStale, type AgentNote, LIMITS, saidOf } from '@/kolab/agent-config';
-import { useConfigApi, useNote } from '@/kolab/hooks';
+import { isOver, isStale, layerOf, noteHref, otherLayer, type AgentNote, type ConfigLayer, LIMITS, saidOf } from '@/kolab/agent-config';
+import { useAgentConfig, useConfigApi, useNote } from '@/kolab/hooks';
 import { Body, Button, Hint, Notice, Problem, Row, Screen, Section } from '@/ui';
 
 interface NoteDraft { summary: string; text: string }
@@ -18,17 +18,37 @@ const EMPTY: NoteDraft = { summary: '', text: '' };
  * read, edited and removed, with its history. `fresh` is one being written for the first time. A
  * save names the version read, and one refused because the note was written meanwhile offers to
  * reload.
+ *
+ * Against a server with a layer per team (docs/plans/konnect-links-search-layers.md, part 3), a
+ * note is every team's or this team's alone, and says which. Without `layer` it is the one agents
+ * here read, a team's hiding every team's of its name, which it says, and leads to; with it, that
+ * layer's (every team's, hidden here, say). A fresh one goes to the layer chosen. Moving a note to
+ * the other layer writes it there and then removes it here.
  */
 export default function Note() {
-  const { name = '', profile = '', fresh } = useLocalSearchParams<{ name: string; profile?: string; fresh?: string }>();
+  const { name = '', profile = '', fresh, layer: asked } = useLocalSearchParams<{ name: string; profile?: string; fresh?: string; layer?: string }>();
   const auth = useAuth();
   const team = auth.current?.team;
+  const here = team ?? '';
   const router = useRouter();
   const api = useConfigApi();
   const qc = useQueryClient();
+  const layered = useHasLayers(team);
   const [made, setMade] = useState(false);
   const isNew = fresh === '1' && !made;
-  const note = useNote(team, profile, name, !isNew);
+  // The layer this screen reads: the one asked for, or once a fresh note is saved, the one it was written in.
+  const [pinned, setPinned] = useState<ConfigLayer | undefined>(asked === 'base' || asked === 'team' ? asked : undefined);
+  const note = useNote(team, profile, name, !isNew, pinned);
+  // A fresh note's layer, chosen here; a profile's notes go only where that profile is.
+  const [chosen, setChosen] = useState<ConfigLayer>(pinned ?? 'base');
+  const scope = useAgentConfig(team, profile, undefined, layered && isNew && !!profile);
+  const scopeLayers: ConfigLayer[] = !profile ? ['base', 'team'] : scope.data?.profile ? [...(scope.data.profile.version > 0 ? ['base' as const] : []), 'team' as const] : ['base', 'team'];
+  const at: ConfigLayer | undefined = !layered ? undefined : isNew ? (scopeLayers.includes(chosen) ? chosen : scopeLayers[0]) : layerOf(note.data?.from) ?? pinned;
+  // Every team's of its name, which a team's note hides; and, opening every team's, the team's that hides it.
+  const base = useNote(team, profile, name, layered && !isNew && at === 'team', 'base');
+  const shown = useNote(team, profile, name, layered && !isNew && pinned === 'base');
+  const hides = at === 'team' && !!base.data;
+  const hidden = pinned === 'base' && layerOf(shown.data?.from) === 'team';
   const read = isNew ? { version: 0, value: EMPTY } : note.data ? { version: note.data.version, value: { summary: note.data.summary, text: note.data.text } } : undefined;
   const d = useDraft(read, sameNote);
   const [busy, setBusy] = useState(false);
@@ -38,6 +58,8 @@ export default function Note() {
   const draft = d.draft;
   const set = (change: Partial<NoteDraft>) => { if (draft) d.set({ ...draft, ...change }); setSaved(false); };
   const where = profile ? `${profile}'s memory` : 'your memory';
+  const layerWords = (l: ConfigLayer) => (l === 'base' ? 'for every team' : `for ${here} only`);
+  const refresh = () => void qc.invalidateQueries({ queryKey: [team, 'config'] });
 
   const save = async () => {
     if (!team || !d.base || !draft || !d.dirty) return;
@@ -47,12 +69,15 @@ export default function Note() {
     if (isOver(draft.text, LIMITS.note)) { setProblem(`A note is at most ${LIMITS.note.toLocaleString()} characters.`); return; }
     setBusy(true); setProblem(undefined); setSaved(false);
     try {
-      const r = await (await api(team)).writeNote(profile, name, summary, draft.text, d.base.version);
+      const r = await (await api(team)).writeNote(profile, name, summary, draft.text, d.base.version, at);
       d.adopt({ version: r.note.version, value: { summary: r.note.summary, text: draft.text } });
       const kept: AgentNote = { ...r.note, text: draft.text };
-      qc.setQueryData([team, 'config', 'note', profile, name], kept);
+      // Kept where this screen reads it next: a fresh note's layer, as it is pinned to now.
+      const readFrom = isNew ? at : pinned;
+      qc.setQueryData([team, 'config', 'note', profile, name, ...(readFrom ? [readFrom] : [])], kept);
+      if (isNew && at) setPinned(at);
       setMade(true); setSaved(true);
-      void qc.invalidateQueries({ queryKey: [team, 'config'] });
+      refresh();
     } catch (e) {
       if (isStale(e)) setStale(true); else setProblem(saidOf(e));
     } finally { setBusy(false); }
@@ -60,24 +85,59 @@ export default function Note() {
   const reload = async () => {
     setProblem(undefined);
     // A note first written here that someone wrote meanwhile: there is one to read now.
-    const n = isNew && team ? await (await api(team)).note(profile, name).catch(() => undefined) : (await note.refetch()).data;
-    if (n) { d.adopt({ version: n.version, value: { summary: n.summary, text: n.text } }); setStale(false); setMade(true); }
+    const n = isNew && team ? await (await api(team)).note(profile, name, at).catch(() => undefined) : (await note.refetch()).data;
+    if (n) { d.adopt({ version: n.version, value: { summary: n.summary, text: n.text } }); setStale(false); setMade(true); if (isNew && at) setPinned(at); }
   };
-  const remove = () => confirm(`Remove note ${name}?`, `It leaves ${where}, and no agent is shown it. It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: its history puts it back.`, 'Remove', () => void (async () => {
+  const remove = () => confirm(`Remove note ${name}?`, `It leaves ${where}${at ? ` ${layerWords(at)}` : ''}, and no agent is shown it${hides ? `: agents in ${here} read every team's ${name} again` : ''}. It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: its history puts it back.`, 'Remove', () => void (async () => {
     if (!team) return;
     setBusy(true); setProblem(undefined);
     try {
-      await (await api(team)).removeNote(profile, name);
-      void qc.invalidateQueries({ queryKey: [team, 'config'] });
+      await (await api(team)).removeNote(profile, name, at);
+      refresh();
       router.back();
     } catch (e) { setProblem(saidOf(e)); setBusy(false); }
   })(), { destructive: true });
+  // Moving is a copy to the other layer, then a removal here: what the other layer had of its name is replaced.
+  const to = at ? otherLayer(at) : undefined;
+  const replaces = at === 'team' ? hides : hidden;
+  const move = () => to && note.data && confirm(`Move note ${name} ${layerWords(to)}?`,
+    `It is written ${layerWords(to)}, and then removed ${layerWords(at!)}.${replaces ? ` It replaces the note ${name} ${layerWords(to)}, whose history keeps what it held.` : ''}${to === 'base' ? ' Your agents in every team are shown it.' : ` Only your agents in ${here} are shown it.`}`,
+    'Move', () => void (async () => {
+      if (!team || !note.data) return;
+      setBusy(true); setProblem(undefined);
+      try {
+        const k = await api(team);
+        const there = await k.note(profile, name, to).catch(() => undefined);
+        await k.writeNote(profile, name, note.data.summary, note.data.text, there?.version, to);
+        await k.removeNote(profile, name, at);
+        refresh();
+        router.replace(noteHref(here, profile, name, false, to));
+      } catch (e) { setProblem(saidOf(e)); } finally { setBusy(false); }
+    })());
 
   return (
     <Screen title={name} testID="note">
       <Stack.Screen options={{ headerShown: true, title: '' }} />
       {note.data === null && <Notice icon="update">konnect&apos;s server is older than this app: it keeps no memory yet.</Notice>}
-      <Body>A note in {where}{isNew ? ', not saved yet' : ''}.</Body>
+      <Body>{`A note in ${where}${at ? `, ${layerWords(at)}` : ''}${isNew ? ', not saved yet' : ''}.`}</Body>
+      {hides && (
+        <>
+          <Notice icon="team">{`It hides your note ${name} for every team: agents in ${here} read this one.`}</Notice>
+          <Row testID="open-hidden" icon="note" label={`Every team's ${name}`} chevron onPress={() => router.push(noteHref(here, profile, name, false, 'base'))} />
+        </>
+      )}
+      {hidden && (
+        <>
+          <Notice icon="team">{`Hidden in ${here}: your note ${name} for ${here} only is the one agents here read.`}</Notice>
+          <Row testID="open-hiding" icon="note" label={`${here}'s ${name}`} chevron onPress={() => router.push(noteHref(here, profile, name, false, 'team'))} />
+        </>
+      )}
+      {layered && isNew && scopeLayers.length > 1 && (
+        <Section title="Kept for">
+          <LayerSwitch team={team} testID="note-layer" value={at!} onChange={setChosen} layers={scopeLayers} />
+          <Hint>{at === 'base' ? 'Your agents in every team are shown it.' : `Only your agents in ${here} are shown it; one of its name for every team is hidden here.`}</Hint>
+        </Section>
+      )}
       {note.error && <Problem>{saidOf(note.error)}</Problem>}
       {note.isLoading && <Hint>Reading…</Hint>}
       {d.base && draft && (
@@ -94,9 +154,10 @@ export default function Note() {
         </>
       )}
       {problem && <Problem>{problem}</Problem>}
-      {!isNew && <HistorySection team={team} target={{ profile, note: name }} />}
+      {!isNew && <HistorySection team={team} target={{ profile, note: name, ...(at ? { layer: at } : {}) }} />}
       {!isNew && !!note.data && (
-        <Section title="Remove">
+        <Section title={to ? 'Move or remove' : 'Remove'}>
+          {to && !d.dirty && <Row testID="note-move" icon="team" label={`Move it ${layerWords(to)}`} onPress={busy ? undefined : move} />}
           <Row testID="note-remove" icon="delete" destructive label="Remove note" onPress={busy ? undefined : remove} />
         </Section>
       )}
