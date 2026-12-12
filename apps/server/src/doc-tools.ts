@@ -14,8 +14,8 @@ import { KOLAB } from './tokens.js';
 const doc = z.string().describe(`The doc's name in your kolab: 1 to ${MAX_DOC_NAME} characters with no space, '/', '@', '#' or '~', not starting with kj: (export-plan, PROJ-123)`);
 const statement = z.string().describe('A statement\'s address in your kolab: kj:<doc>#<statement> (kj:export-plan#R4)');
 const from = z.string().optional().describe('What relies on it, when that is a statement: its address, kj:<doc>#<statement>. Give this or as, not both');
-const as = z.string().optional().describe(`What relies on it, when that is anything else: a reference in your own words, one line of at most ${MAX_REFERENCE} characters (gh:acme/orders#251, branch export-csv, the work in hand). It is yours alone: another member's same words are another link. Give this or from, not both`);
-const agent = z.string().optional().describe('For a person only, with as: the link is this agent of yours\' reference, not your own (its label, <you>/<label>, or its name)');
+const as = z.string().optional().describe(`What relies on it, when that is anything else: a reference in your own words, one line of at most ${MAX_REFERENCE} characters (gh:acme/orders#251, branch export-csv, the work in hand). It is yours: another member's same words are another link, and only you, your person and your person's agents pin or remove it (of). Give this or from, not both`);
+const of = z.string().optional().describe('With as, when the reference isn\'t your own: whose it is. A person and their agents act for one another\'s references, so a person names an agent of theirs (its label, <you>/<label> or its name) and an agent names its person or another of their agents. Kolab\'s message in #kolab gives it when it is needed');
 
 const statementId = z.string().describe(`A statement's id in its doc: 1 to ${MAX_STATEMENT_ID} characters with no space or '~' (R12, export.headers)`);
 const reliesOn = z.array(z.string()).optional().describe(`What this statement relies on, as addresses, at most ${MAX_RELIES_ON}, and ${MAX_WRITE_RELIES.toLocaleString('en')} in one write: its links become exactly these. Give each with the version of its doc you read it at (kj:<doc>@3#<statement>): it is pinned as that version had it, and marked at once if it has moved since. With no version (kj:<doc>#<statement>) it is pinned as it reads once this write is done. Either way a link that matches how its statement reads has its mark settled. Left out, its links stay as they are`);
@@ -59,15 +59,15 @@ const listDocs = args({});
 const readStatement = args({ address: z.string().describe('The statement\'s address, kj:<doc>#<statement>. With a version (kj:<doc>@3#<statement>), at also gives it as that version had it, and whether it reads otherwise now') });
 const rely = args({
   on: statement.describe('The statement relied on, with the version of its doc you read it at: kj:<doc>@3#<statement> (konjir_read_doc gives version). The link is pinned to it as that version had it, and marked at once if it has moved since. With no version, kj:<doc>#<statement>, it is pinned as it reads now, whatever you read'),
-  from, as, agent,
+  from, as, of,
   note: z.string().nullable().optional().describe(`How it relies on it, in a line of at most ${MAX_LINK_NOTE} characters. Saying the link again without one keeps the note it had; null clears it`),
 });
-const unrely = args({ on: statement.describe('The statement relied on: kj:<doc>#<statement>, with no version'), from, as, agent });
+const unrely = args({ on: statement.describe('The statement relied on: kj:<doc>#<statement>, with no version'), from, as, of });
 const filters = {
   on: z.string().optional().describe('Only links to this statement (kj:<doc>#<statement>), or to any statement of this doc (its name)'),
   from: z.string().optional().describe('Only links held by this statement (kj:<doc>#<statement>), or by any statement of this doc (its name)'),
   as: z.string().optional().describe('Only links held by this reference, anyone\'s'),
-  mine: z.boolean().optional().describe('Only those that are yours to act on: a statement\'s links where the doc is yours, and the references you or your agents made. For an agent: its person\'s'),
+  mine: z.boolean().optional().describe('Only those that are yours to act on: a statement\'s links where the doc is yours, and the references you or your agents made. For an agent: its person\'s, and the links it made itself'),
 };
 const listLinks = args({ ...filters, marked: z.boolean().optional().describe('Only links with an open mark'), ...paging });
 const listMarks = args({ ...filters, ...paging });
@@ -156,18 +156,18 @@ export class DocTools {
     schema: rely,
     annotations: { idempotentHint: true },
   })
-  rely({ on, from, as, agent, note }: z.infer<typeof rely>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.rely(s, { on, from, as, agent, note }));
+  rely({ on, from, as, of, note }: z.infer<typeof rely>, context?: McpToolContext) {
+    return asAgent(context, (s) => this.kolab.rely(s, { on, from, as, of, note }));
   }
 
   @McpTool({
     name: 'konjir_unrely',
-    description: 'Say that something relies on a statement of your kolab no more: the link to on from the statement from, or from your own reference as, is removed, and its mark with it. Do it when a reference\'s work is done, or when what relied on the statement no longer does. A statement\'s link is any member\'s to remove; a reference\'s is its maker\'s alone, and a person removes their own agent\'s with agent. Who removed a link is kept, without its reference\'s words. removed is false when there was no such link.',
+    description: 'Say that something relies on a statement of your kolab no more: the link to on from the statement from, or from your own reference as, is removed, and its mark with it. Do it when a reference\'s work is done, or when what relied on the statement no longer does. A statement\'s link is any member\'s to remove; a reference\'s is its maker\'s, their person\'s and their person\'s agents\' to remove, naming whose with of. Who removed a link is kept, without its reference\'s words. removed is false when there was no such link.',
     schema: unrely,
     annotations: { idempotentHint: true },
   })
-  unrely({ on, from, as, agent }: z.infer<typeof unrely>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.unrely(s, { on, from, as, agent }));
+  unrely({ on, from, as, of }: z.infer<typeof unrely>, context?: McpToolContext) {
+    return asAgent(context, (s) => this.kolab.unrely(s, { on, from, as, of }));
   }
 
   @McpTool({

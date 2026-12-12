@@ -71,7 +71,7 @@ test('a person and an agent write a doc, rely on its statements, and are marked 
   expect(await call(agent, 'rely', { on: 'kj:export@1#s1', as: 'branch purge-job' })).toMatchObject({ link: { pinned: 1, marked: 'changed', note: 'the nightly purge' }, settled: false, now: { version: 2, text: 'An export is kept for 90 days.' } });
   expect(await call(agent, 'rely', { on: 'kj:export@2#s1', as: 'branch purge-job', note: null })).toMatchObject({ link: { pinned: 2, marked: null, note: null }, repinned: true, settled: true });
   expect(await call(agent, 'list_marks', {})).toStrictEqual({ kolab: 'hub', items: [], next: null });
-  expect(await call(ann, 'unrely', { on: 'kj:export#s1', as: 'branch purge-job', agent: 'claude' })).toStrictEqual({ removed: true, on: 'kj:export#s1' });
+  expect(await call(ann, 'unrely', { on: 'kj:export#s1', as: 'branch purge-job', of: 'claude' })).toStrictEqual({ removed: true, on: 'kj:export#s1' });
   expect(await call(ann, 'doc_history', { doc: 'export' })).toMatchObject({ doc: 'export', items: [{ version: 2, by: 'ann', edited: ['s1'] }, { version: 1, by: 'ann-claude', note: 'from PROJ-123', added: ['R1', 's1'] }] });
 
   // Stale, malformed and outside.

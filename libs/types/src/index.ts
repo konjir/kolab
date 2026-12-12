@@ -1125,7 +1125,9 @@ export interface PushNotification {
  */
 export type SentMessage =
   | { kind: 'dm'; kolab: string; id: string; from: string; to: string; message: string; recipients: string[] }
-  | { kind: 'channel'; kolab: string; id: string; from: string; channel: string; channel_id: string; message: string; mentions: string[]; recipients: string[] };
+  | { kind: 'channel'; kolab: string; id: string; from: string; channel: string; channel_id: string; message: string; mentions: string[]; recipients: string[];
+      /** For a message of Kolab's own (from SYSTEM_ACTOR): the member whose write made Kolab say it, who is told nothing of it. */
+      caused_by?: string };
 /** A member of a kolab, as another member sees them: who they can send a message to. */
 export interface Member {
   actor: string; kind: ActorKind;

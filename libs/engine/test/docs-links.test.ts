@@ -56,7 +56,7 @@ test('a link names the version its maker read: a statement that moved since is m
   // Said again with nothing to change, nothing is written: the link is as its agent pinned it.
   const pin = () => kolab.db.query(`select pinned_at, pinned_seq, pinned_by from doc_link where ref = 'branch purge' and target_statement = 'R3'`).then((r) => r.rows[0]);
   const before = await pin();
-  expect(await kolab.rely(bo, { on: 'kj:export#R3', as: 'branch purge', agent: 'claude' })).toMatchObject({ repinned: true, settled: false });
+  expect(await kolab.rely(bo, { on: 'kj:export#R3', as: 'branch purge', of: 'claude' })).toMatchObject({ repinned: true, settled: false });
   expect(await pin()).toStrictEqual(before);
   expect(before).toMatchObject({ pinned_seq: 3, pinned_by: 'bo-claude' });
   // A version the doc never had, and one the statement wasn't in.
@@ -262,13 +262,13 @@ test('of two writes of one version one lands and the other is refused; a link sa
   expect((await kolab.listLinks(ann, { as: 'pr 2' })).items).toHaveLength(1);
 });
 
-test('an agent removed takes its references; agent= names a member; a note is kept, changed or cleared; a removed doc is read at a version it had', async () => {
+test('an agent removed takes its references; of= names a member; a note is kept, changed or cleared; a removed doc is read at a version it had', async () => {
   const { kolab, ann, bo, boAgent } = await withExport();
   await kolab.rely(boAgent, { on: 'kj:export#R1', as: 'branch a' });
   await kolab.rely(bo, { on: 'kj:export#R1', as: 'branch a', note: 'the exporter' });
   // An agent of Bo's that holds nothing in hub is none to act for there.
   await kolab.addActor('bo-scout', { owner: 'bo' });
-  expect(await rejection(kolab.rely(bo, { on: 'kj:export#R2', as: 'x', agent: 'scout' }))).toMatch(/^AccessError: scout names no agent of yours in kolab hub/);
+  expect(await rejection(kolab.rely(bo, { on: 'kj:export#R2', as: 'x', of: 'scout' }))).toMatch(/^AccessError: scout names no one whose references are yours to act on in kolab hub/);
   // A note stays when the link is said again without one, changes with one, and is cleared with null.
   const note = async () => (await kolab.listLinks(bo, { mine: true, as: 'branch a' })).items.filter((l) => l.by === 'bo').map((l) => l.note);
   await kolab.rely(bo, { on: 'kj:export#R1', as: 'branch a' });

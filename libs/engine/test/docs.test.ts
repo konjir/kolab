@@ -234,13 +234,13 @@ test('a reference is its maker\'s alone; a person acts for their own agent\'s; a
   expect((await kolab.listLinks(ann, { on: 'kj:export#R1' })).items.map((l) => l.by)).toStrictEqual(['ann-claude', 'bo-claude']);
   expect((await kolab.listLinks(ann, { mine: true })).items.map((l) => l.by)).toStrictEqual(['ann-claude']);
   expect((await kolab.listLinks(ann, { as: 'branch export-csv', on: 'export' })).items).toHaveLength(2);
-  // Ann's own reference of the same words is another link; she can't remove Bo's agent's, and Bo can.
+  // Ann's own reference of the same words is another link; neither she nor her agent can remove Bo's agent's, and Bo can.
   expect(await kolab.unrely(ann, { on: 'kj:export#R1', as: 'branch export-csv' })).toStrictEqual({ removed: false, on: 'kj:export#R1' });
-  expect(await rejection(kolab.unrely(ann, { on: 'kj:export#R1', as: 'branch export-csv', agent: 'bo-claude' }))).toMatch(/^AccessError: bo-claude names no agent of yours/);
-  expect(await rejection(kolab.unrely(boAgent, { on: 'kj:export#R1', as: 'branch export-csv', agent: 'claude' }))).toMatch(/^AccessError: bo-claude is an agent: agent= is for a person/);
+  expect(await rejection(kolab.unrely(ann, { on: 'kj:export#R1', as: 'branch export-csv', of: 'bo-claude' }))).toMatch(/^AccessError: bo-claude names no one whose references are yours to act on in kolab hub/);
+  expect(await rejection(kolab.unrely(annAgent, { on: 'kj:export#R1', as: 'branch export-csv', of: 'bo' }))).toMatch(/^AccessError: bo names no one whose references are yours to act on/);
   await kolab.writeDoc(ann, 'export', { version: 1, ops: [{ op: 'edit', id: 'R1', text: 'A member exports their own orders as CSV.' }] });
-  expect(await kolab.rely(bo, { on: 'kj:export#R1', as: 'branch export-csv', agent: 'claude' })).toMatchObject({ link: { by: 'bo-claude', pinned: 2 }, repinned: true, settled: true });
-  expect(await kolab.unrely(bo, { on: 'kj:export#R1', as: 'branch export-csv', agent: 'bo/claude' })).toStrictEqual({ removed: true, on: 'kj:export#R1' });
+  expect(await kolab.rely(bo, { on: 'kj:export#R1', as: 'branch export-csv', of: 'claude' })).toMatchObject({ link: { by: 'bo-claude', pinned: 2 }, repinned: true, settled: true });
+  expect(await kolab.unrely(bo, { on: 'kj:export#R1', as: 'branch export-csv', of: 'bo/claude' })).toStrictEqual({ removed: true, on: 'kj:export#R1' });
   // The removal names the person who removed their agent's reference, and none of its words.
   expect((await kolab.db.query(`select to_jsonb(r) - 'id' - 'removed_at' - 'target_doc' as r from doc_link_removal r where r.removed_by = 'bo'`)).rows.map((x) => (x as { r: unknown }).r))
     .toStrictEqual([{ kolab_id: expect.any(String), target_statement: 'R1', holder_doc: null, holder_statement: null, removed_by: 'bo' }]);

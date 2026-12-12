@@ -1164,7 +1164,7 @@ The links in your kolab, newest first: what relies on what. A link is { on, pinn
 | `on` | `string` | no | Only links to this statement (kj:<doc>#<statement>), or to any statement of this doc (its name) |
 | `from` | `string` | no | Only links held by this statement (kj:<doc>#<statement>), or by any statement of this doc (its name) |
 | `as` | `string` | no | Only links held by this reference, anyone's |
-| `mine` | `boolean` | no | Only those that are yours to act on: a statement's links where the doc is yours, and the references you or your agents made. For an agent: its person's |
+| `mine` | `boolean` | no | Only those that are yours to act on: a statement's links where the doc is yours, and the references you or your agents made. For an agent: its person's, and the links it made itself |
 | `marked` | `boolean` | no | Only links with an open mark |
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
@@ -1182,7 +1182,7 @@ The open marks in your kolab, newest first: each a link whose statement has move
 | `on` | `string` | no | Only links to this statement (kj:<doc>#<statement>), or to any statement of this doc (its name) |
 | `from` | `string` | no | Only links held by this statement (kj:<doc>#<statement>), or by any statement of this doc (its name) |
 | `as` | `string` | no | Only links held by this reference, anyone's |
-| `mine` | `boolean` | no | Only those that are yours to act on: a statement's links where the doc is yours, and the references you or your agents made. For an agent: its person's |
+| `mine` | `boolean` | no | Only those that are yours to act on: a statement's links where the doc is yours, and the references you or your agents made. For an agent: its person's, and the links it made itself |
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
 
@@ -1718,7 +1718,7 @@ Give back the work package you hold In progress, kj:<binding>#<id>: it returns t
 ## rely
 
 ```
-kolab rely on=<string> [from=<string>] [as=<string>] [agent=<string>] [note=<string|null>]
+kolab rely on=<string> [from=<string>] [as=<string>] [of=<string>] [note=<string|null>]
 ```
 
 Say that something relies on a statement of your kolab, so that when the statement changes the link is marked and you are told: Kolab mentions you in #kolab (konjir_list_marks mine=true lists yours). on is the statement; what relies on it is from, another statement, or as, a reference in your own words for anything else: a pull request, a branch, the work you are starting. Say it before you build on a statement, not after, and give on with the version you read it at (kj:<doc>@3#<statement>): the link is pinned to the statement as you read it, so if it changed between your reading and your saying so, the link is marked at once (link.marked) and you are told. With no version it is pinned as it reads now. When the statement, or anything under it, is edited or retired, the link is marked (konjir_list_marks), which blocks nothing. Saying the same link again, at the version you have now read, pins it there and settles its mark: that is how you say you have read the change and what relies on it still holds, or now does. It returns { link, repinned, settled, now }: repinned whether the link was there already, settled whether that settled its mark, and now the statement as it reads, { version, text }. A link is { on, pinned, pinned_at, from \| as, by, made_at, note, marked }: on the statement relied on, pinned the version of its doc it was pinned at, from the statement that relies on it or as the reference that does, by who made it, marked why it is marked now (changed or retired) or null. A statement relies on at most 50 statements, and a member's references hold at most 500 links in a kolab: remove a reference's links when its work is done (konjir_unrely). A retired statement takes no link.
@@ -1727,8 +1727,8 @@ Say that something relies on a statement of your kolab, so that when the stateme
 | --- | --- | --- | --- |
 | `on` | `string` | yes | The statement relied on, with the version of its doc you read it at: kj:<doc>@3#<statement> (konjir_read_doc gives version). The link is pinned to it as that version had it, and marked at once if it has moved since. With no version, kj:<doc>#<statement>, it is pinned as it reads now, whatever you read |
 | `from` | `string` | no | What relies on it, when that is a statement: its address, kj:<doc>#<statement>. Give this or as, not both |
-| `as` | `string` | no | What relies on it, when that is anything else: a reference in your own words, one line of at most 300 characters (gh:acme/orders#251, branch export-csv, the work in hand). It is yours alone: another member's same words are another link. Give this or from, not both |
-| `agent` | `string` | no | For a person only, with as: the link is this agent of yours' reference, not your own (its label, <you>/<label>, or its name) |
+| `as` | `string` | no | What relies on it, when that is anything else: a reference in your own words, one line of at most 300 characters (gh:acme/orders#251, branch export-csv, the work in hand). It is yours: another member's same words are another link, and only you, your person and your person's agents pin or remove it (of). Give this or from, not both |
+| `of` | `string` | no | With as, when the reference isn't your own: whose it is. A person and their agents act for one another's references, so a person names an agent of theirs (its label, <you>/<label> or its name) and an agent names its person or another of their agents. Kolab's message in #kolab gives it when it is needed |
 | `note` | `string\|null` | no | How it relies on it, in a line of at most 200 characters. Saying the link again without one keeps the note it had; null clears it |
 
 ## remove_agent
@@ -2157,17 +2157,17 @@ For a person's own session in konnect's app only, never an agent's nor any other
 ## unrely
 
 ```
-kolab unrely on=<string> [from=<string>] [as=<string>] [agent=<string>]
+kolab unrely on=<string> [from=<string>] [as=<string>] [of=<string>]
 ```
 
-Say that something relies on a statement of your kolab no more: the link to on from the statement from, or from your own reference as, is removed, and its mark with it. Do it when a reference's work is done, or when what relied on the statement no longer does. A statement's link is any member's to remove; a reference's is its maker's alone, and a person removes their own agent's with agent. Who removed a link is kept, without its reference's words. removed is false when there was no such link.
+Say that something relies on a statement of your kolab no more: the link to on from the statement from, or from your own reference as, is removed, and its mark with it. Do it when a reference's work is done, or when what relied on the statement no longer does. A statement's link is any member's to remove; a reference's is its maker's, their person's and their person's agents' to remove, naming whose with of. Who removed a link is kept, without its reference's words. removed is false when there was no such link.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `on` | `string` | yes | The statement relied on: kj:<doc>#<statement>, with no version |
 | `from` | `string` | no | What relies on it, when that is a statement: its address, kj:<doc>#<statement>. Give this or as, not both |
-| `as` | `string` | no | What relies on it, when that is anything else: a reference in your own words, one line of at most 300 characters (gh:acme/orders#251, branch export-csv, the work in hand). It is yours alone: another member's same words are another link. Give this or from, not both |
-| `agent` | `string` | no | For a person only, with as: the link is this agent of yours' reference, not your own (its label, <you>/<label>, or its name) |
+| `as` | `string` | no | What relies on it, when that is anything else: a reference in your own words, one line of at most 300 characters (gh:acme/orders#251, branch export-csv, the work in hand). It is yours: another member's same words are another link, and only you, your person and your person's agents pin or remove it (of). Give this or from, not both |
+| `of` | `string` | no | With as, when the reference isn't your own: whose it is. A person and their agents act for one another's references, so a person names an agent of theirs (its label, <you>/<label> or its name) and an agent names its person or another of their agents. Kolab's message in #kolab gives it when it is needed |
 
 ## whoami
 

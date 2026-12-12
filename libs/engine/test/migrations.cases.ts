@@ -32,6 +32,7 @@ const UNDO_0060 = `${UNDO_0060_SCHEMA}
 const UNDO_0067 = String.raw`drop table doc_delegate;
   alter table channel drop constraint channel_made_by;
   alter table channel add constraint channel_made_by check (made_by is not null or name = 'general');
+  alter table channel_message drop column caused_by;
   alter table channel_message alter column sent_by set not null;
   delete from kj_migration where version = 67;`;
 /** Undoes 0066 on a database at 0066. */
@@ -3560,7 +3561,9 @@ test('a database at 0066 reaches 0067: a channel message may have no sender, #ko
     // After it: #kolab by no one, and no other; a message from no member.
     await db.exec(`insert into channel(id, kolab_id, name, made_by) values ('c2', 'anns', 'kolab', null)`);
     expect(await rejection(db.exec(`insert into channel(id, kolab_id, name, made_by) values ('c3', 'anns', 'random', null)`))).toMatch(/channel_made_by/);
-    await db.exec(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, agent_run) values ('m2', 'anns', 'c2', null, 'Marked.', 0)`);
+    await db.exec(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, agent_run, caused_by) values ('m2', 'anns', 'c2', null, 'Marked.', 0, 'ann')`);
+    // Only Kolab's own message says who caused it.
+    expect(await rejection(db.exec(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, agent_run, caused_by) values ('m3', 'anns', 'c2', 'ann', 'Hi.', 0, 'ann')`))).toMatch(/channel_message_caused_by/);
     // A delegate: one agent for each of a person's tasks in a kolab, of the tasks there are.
     const delegate = (task: string, agent = 'ann-claude') => db.exec(`insert into doc_delegate(kolab_id, person, task, agent, set_by) values ('anns', 'ann', '${task}', '${agent}', 'ann')`);
     await delegate('reconcile');
@@ -3724,7 +3727,9 @@ test('a database at 0063 with messages reaches 0064: two indexes for searching m
     const before = [(await db.query(`select * from message order by id`)).rows, (await db.query(`select * from channel_message order by id`)).rows];
     expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [64, 65, 66, 67] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
-    expect([(await db.query(`select * from message order by id`)).rows, (await db.query(`select * from channel_message order by id`)).rows]).toStrictEqual(before);
+    // But the column 0067 adds since, null in each: who caused a message of Kolab's own.
+    expect([(await db.query(`select * from message order by id`)).rows, (await db.query(`select * from channel_message order by id`)).rows])
+      .toStrictEqual([before[0], before[1].map((m) => ({ ...(m as object), caused_by: null }))]);
     const idx = (await db.query<{ indexname: string; indexdef: string }>(`select indexname, indexdef from pg_indexes where indexname in ('message_body_search', 'channel_message_body_search') order by indexname`)).rows;
     expect(idx.map((i) => [i.indexname, /USING gin \(to_tsvector\('simple'::regconfig, body\)\)/.test(i.indexdef)])).toStrictEqual([['channel_message_body_search', true], ['message_body_search', true]]);
     expect((await db.query<{ indexdef: string }>(`select indexdef from pg_indexes where indexname = 'channel_message_kolab'`)).rows.map((i) => i.indexdef))

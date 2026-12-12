@@ -4,8 +4,9 @@
 -- When a write of a doc marks a link (0066), Kolab says so in the kolab's #kolab channel, mentioning
 -- the member who is to act, so that waking, push and unread mentions work as for any mention.
 --
---   channel_message.sent_by  may be null: the message is Kolab's own, from no member. It is counted
---                            in no agent's run and starts none again.
+--   channel_message.sent_by  may be null: the message is Kolab's own, from no member.
+--   channel_message.caused_by  the member whose write made Kolab say it, who is told nothing of
+--                            it; null for a member's own message.
 --   channel.made_by          may be null for `kolab` as for `general`: Kolab makes #kolab the first
 --                            time it speaks in a kolab that has none. One a member made is used as it is.
 --   doc_delegate             a person's choice, in one kolab, of an agent of theirs for a kind of
@@ -13,13 +14,16 @@
 --                            (a source of a doc of theirs was put with new text). With none, the
 --                            task is the person's own.
 --
--- One column loses its not-null and one check is widened, neither reading a row; and one new table.
--- No row that exists changes, so it can neither refuse a database nor change what is in one, and
--- needs no preflight.
-alter table channel_message alter column sent_by drop not null;
-
+-- One check is widened, which reads each channel once (a kolab holds at most 200); one column loses
+-- its not-null and one is added, null in every row, neither reading a row; and one new table. No
+-- row that exists changes, so it can neither refuse a database nor change what is in one, and
+-- needs no preflight. channel before channel_message, the order a send locks them in.
 alter table channel drop constraint channel_made_by;
 alter table channel add constraint channel_made_by check (made_by is not null or name in ('general', 'kolab'));
+
+alter table channel_message alter column sent_by drop not null;
+alter table channel_message add column caused_by text references actor(id) on update cascade,
+  add constraint channel_message_caused_by check (caused_by is null or sent_by is null);
 
 create table doc_delegate (
   kolab_id text not null references kolab(id),

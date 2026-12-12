@@ -9,7 +9,7 @@ import {
 import { checkMigrations, migrate, openDb, type Db, type Listening } from '@konjir/db';
 import { log, maskTokens } from '@konjir/log';
 import { checkDraftInput, checkEvidence, checkText, checkVersion, cursorFor, keyOf, LimitError, MAX_INT_KEY, pageBothWays, pageOf, pageSize, scoped, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
-import { addressOf, applyOps, checkDocLine, checkDocName, checkOps, idsUnder, marksMessage, referenceOf, statementAddress, treeFingerprints, type Applied, type StatementState, type ToldMark } from './docs.js';
+import { addressOf, applyOps, checkDocLine, checkDocName, checkOps, idsUnder, marksMessage, referenceOf, statementAddress, treeFingerprints, type Applied, type MarksCause, type StatementState, type ToldMark } from './docs.js';
 import {
   acceptanceFinding, behindScope, canonicalWork, checkEvidenceInput, checkReleaseInput, checkWork, elementFingerprint, evidenceKey, evidenceSummary, independentOf, insideRepository, isActionsRun, milestoneStates, naturalCompare, packageProgress, progressOver, sourceRefs, workDates, workProblems,
   repositoryUrl, type CheckedEvidence, type DatedPackage, type Independence, type StoredCheck, type Party, type WorkLink,
@@ -5554,6 +5554,7 @@ export class Kolab {
       await this.moveAppGrantsIn(tx, endedIds, by);
       const ended = endedIds.length;
       await this.releaseLostWorkIn(tx, signal);
+      await this.dropLostDocsIn(tx, holders);
       return { kolabs, agents, ended, catchUps };
     });
     if (r.catchUps.length) this.wake();
@@ -5966,6 +5967,7 @@ export class Kolab {
       await this.moveAppGrantsIn(tx, endedIds, by);
       const ended = endedIds.length;
       await this.releaseLostWorkIn(tx, signal);
+      await this.dropLostDocsIn(tx, holders);
       return { ended, catchUps };
     });
     if (r.catchUps.length) this.wake();
@@ -5988,6 +5990,7 @@ export class Kolab {
       await this.moveAppGrantsIn(tx, endedIds, SYSTEM_ACTOR);
       const ended = endedIds.length;
       await this.releaseLostWorkIn(tx, signal);
+      await this.dropLostDocsIn(tx, holders);
       return { ended, catchUps };
     });
     if (r.catchUps.length) this.wake();
@@ -11987,7 +11990,8 @@ export class Kolab {
    */
   private async channelCounts(q: Q, s: Session, page: { after?: string; limit?: number } = {}) {
     return (await q.query<ChannelCountRow>(CHANNEL_COUNTS_SQL,
-      [s.kolab, s.actor_id, GENERAL_CHANNEL, UNREAD_COUNT_CEILING + 1, page.after ?? null, page.limit ?? MAX_CHANNELS, s.kind === 'agent', UNREAD_SCAN])).rows;
+      // One more than members make: #kolab, which Kolab makes over the most (tellMarks).
+      [s.kolab, s.actor_id, GENERAL_CHANNEL, UNREAD_COUNT_CEILING + 1, page.after ?? null, page.limit ?? MAX_CHANNELS + 1, s.kind === 'agent', UNREAD_SCAN])).rows;
   }
 
   /**
@@ -13545,8 +13549,8 @@ export class Kolab {
       const member = (await this.membersIn(this.db, m.kolab_id)).some((h) => h.id === m.sent_to);
       return { kind: 'dm', kolab: m.kolab_id, id, from: m.sent_by, to: m.sent_to, message: m.body, recipients: member ? [m.sent_to] : [] };
     }
-    const m = (await this.db.query<{ kolab_id: string; channel_id: string; channel: string; sent_by: string; body: string; mentions: string[] | null }>(
-      `select m.kolab_id, m.channel_id, c.name as channel, coalesce(m.sent_by, '${SYSTEM_ACTOR}') as sent_by, m.body,
+    const m = (await this.db.query<{ kolab_id: string; channel_id: string; channel: string; sent_by: string; caused_by: string | null; body: string; mentions: string[] | null }>(
+      `select m.kolab_id, m.channel_id, c.name as channel, coalesce(m.sent_by, '${SYSTEM_ACTOR}') as sent_by, m.caused_by, m.body,
               array(select x.actor_id from channel_mention x where x.message_id = m.id order by x.actor_id) as mentions
          from channel_message m join channel c on c.id = m.channel_id where m.id = $1`, [id])).rows[0];
     if (!m) return undefined;
@@ -13554,8 +13558,8 @@ export class Kolab {
     const choices = new Map((await this.db.query<{ actor_id: string; following: boolean }>(
       `select actor_id, following from channel_follow where channel_id = $1`, [m.channel_id])).rows.map((r) => [r.actor_id, r.following]));
     const recipients = (await this.membersIn(this.db, m.kolab_id)).map((h) => h.id)
-      .filter((h) => h !== m.sent_by && ((choices.get(h) ?? m.channel === GENERAL_CHANNEL) || mentions.includes(h)));
-    return { kind: 'channel', kolab: m.kolab_id, id, from: m.sent_by, channel: m.channel, channel_id: m.channel_id, message: m.body, mentions, recipients };
+      .filter((h) => h !== m.sent_by && h !== m.caused_by && ((choices.get(h) ?? m.channel === GENERAL_CHANNEL) || mentions.includes(h)));
+    return { kind: 'channel', kolab: m.kolab_id, id, from: m.sent_by, channel: m.channel, channel_id: m.channel_id, message: m.body, mentions, recipients, ...(m.caused_by ? { caused_by: m.caused_by } : {}) };
   }
 
   /**
@@ -13568,7 +13572,8 @@ export class Kolab {
    * skipped (they see it there); one listening in another team is not.
    */
   private async pushNotifications(m: SentMessage): Promise<PushNotification[]> {
-    const recipients = [...new Set(m.recipients)].filter((r) => r !== m.from);
+    const cause = m.kind === 'channel' ? m.caused_by : undefined;
+    const recipients = [...new Set(m.recipients)].filter((r) => r !== m.from && r !== cause);
     if (!recipients.length) return [];
     const listening = this.push.listening?.() ?? [];
     const rows = (await this.db.query<{ actor: string; level: NotificationLevel; muted: boolean; hide: boolean; listening: boolean }>(
@@ -13611,7 +13616,8 @@ export class Kolab {
   private async agentPushes(m: SentMessage, already: string[], held: Set<string>): Promise<PushNotification[]> {
     const concerned = [m.from, ...(m.kind === 'dm' ? [m.to] : m.mentions)];
     const readers = await this.readersAmong(this.db, m.kolab, concerned);
-    const owners = [...new Set(readers.values())].filter((o) => o !== m.from && !already.includes(o));
+    // Nor the member whose write made Kolab say it: it is their own doing.
+    const owners = [...new Set(readers.values())].filter((o) => o !== m.from && !(m.kind === 'channel' && o === m.caused_by) && !already.includes(o));
     if (!owners.length) return [];
     const listening = this.push.listening?.() ?? [];
     const rows = new Map((await this.db.query<{ actor: string; level: NotificationLevel; hide: boolean; agents: Record<string, string>; listening: boolean; muted: boolean }>(
@@ -14187,9 +14193,9 @@ export class Kolab {
    * settled; one pinned to a version its statement has moved from (`stale`) is marked, or keeps
    * the mark it has, unless `judged` leaves that to judgeLinks, for a statement the same write
    * moved. A link said again that would change nothing is left as it is. For each, in order: its
-   * id, whether it was there already, whether a mark was settled, and whether one was opened.
+   * id, whether it was there already, whether a mark was settled, and the mark it opened, if any.
    */
-  private async pinLinks(tx: Q, kolab: string, by: string, at: string, pins: Pin[]): Promise<{ id: string; repinned: boolean; settled: boolean; opened: boolean }[]> {
+  private async pinLinks(tx: Q, kolab: string, by: string, at: string, pins: Pin[]): Promise<{ id: string; repinned: boolean; settled: boolean; opened: string | null }[]> {
     if (!pins.length) return [];
     const asked = pins.map((p, i) => ({
       i, holder_doc: 'ref' in p.holder ? null : p.holder.doc, holder_statement: 'ref' in p.holder ? null : p.holder.statement,
@@ -14212,8 +14218,8 @@ export class Kolab {
       else if (h.pinned_fingerprint !== p.target.tree || h.mark || p.note !== undefined) again.push({ id, fingerprint: p.target.tree, seq: p.target.seq, noted: p.note !== undefined, note: p.note ?? null });
       const settled = !!h?.mark && !p.target.stale;
       if (settled) settle.push(h!.mark!);
-      const opened = p.target.stale && !h?.mark && !p.judged;
-      if (opened) open.push({ id: docMarkId(), link: id, seq: p.target.now });
+      const opened = p.target.stale && !h?.mark && !p.judged ? docMarkId() : null;
+      if (opened) open.push({ id: opened, link: id, seq: p.target.now });
       if (p.target.stale && h?.mark && !p.judged) move.push({ id: h.mark, seq: p.target.now });
       return { id, repinned: !!h, settled, opened };
     });
@@ -14293,16 +14299,20 @@ export class Kolab {
   }
 
   /**
-   * In `tx`, under the doc lock, as kj_system, after the session's actor wrote `change` and its
-   * judging opened the marks `opened`: Kolab says so in the kolab's #kolab channel
+   * In `tx`, under the doc lock, as kj_system, after the session's actor did `cause` (wrote a doc,
+   * removed one, or pinned links at a version their statements had moved from) and that opened
+   * the marks `opened`: Kolab says so in the kolab's #kolab channel
    * (KOLAB_CHANNEL), one message for each member who is to settle some of them, naming them and
    * mentioning that member, so it reaches them as any mention does: unread, pushed, and waking an
    * agent. Who settles a mark (docs/plans/kolab-rethink.md, "Whose mark"): the agent that made
-   * its link, while it is a member; else the person the link is for (LINK_WHOSE), or with that
-   * person no longer a member, a person who owns the team; and in that person's place the agent
-   * they chose for reconciling (doc_delegate), while it is a member. The writer is told nothing of
-   * marks that are their own to settle: the write's answer counts them. A mark already open that
-   * the write moved is not told again: its link, said at the version first read, is marked at once.
+   * its link, while it is a member; else whose the link is (LINK_WHOSE), while a member; with
+   * them gone, a person who owns the team, for a statement's link alone, since a reference goes
+   * with its maker; and in a person's place the agent they chose for reconciling (doc_delegate),
+   * while it is a member, which pins and removes its person's references as its own (of=,
+   * referenceMaker). The one who caused it is told nothing of marks that are their own to settle,
+   * which their answer counts, nor signalled or pushed any of these messages (caused_by). A mark
+   * already open that the write moved is not told again: its link, said at the version first
+   * read, is marked at once.
    *
    * The message is Kolab's own, from no member (sent_by null, read as SYSTEM_ACTOR). One a
    * person's write causes is in no agent's run. One an agent's write causes counts in that agent's
@@ -14312,13 +14322,13 @@ export class Kolab {
    * Returns what was sent, for this process's listeners once the write commits, and whether a push
    * job was queued.
    */
-  private async tellMarks(tx: Q, signal: Signal, s: Session, change: { doc: string; version: number; note: string | null; removed: boolean }, opened: string[]): Promise<{ told: SentMessage[]; queued: boolean }> {
-    const none = { told: [], queued: false };
+  private async tellMarks(tx: Q, signal: Signal, s: Session, cause: MarksCause, opened: string[]): Promise<Said> {
+    const none: Said = { told: [], queued: false };
     if (!opened.length) return none;
     // As Kolab's own login, which reads who is a member and who owns the team.
     await tx.exec('set local role none');
-    const rows = (await tx.query<{ reason: DocMarkReason; made_by: string; ref: string | null; pinned_seq: number; target_statement: string; holder: string | null; holder_statement: string | null; whose: string }>(
-      `select m.reason, l.made_by, l.ref, l.pinned_seq, l.target_statement, hd.name as holder, l.holder_statement, ${LINK_WHOSE} as whose
+    const rows = (await tx.query<{ reason: DocMarkReason; made_by: string; ref: string | null; pinned_seq: number; target: string; target_statement: string; holder: string | null; holder_statement: string | null; whose: string }>(
+      `select m.reason, l.made_by, l.ref, l.pinned_seq, td.name as target, l.target_statement, hd.name as holder, l.holder_statement, ${LINK_WHOSE} as whose
          from ${LINK_FROM} where m.id = any($1::text[]) order by l.id`, [opened])).rows;
     const members = await this.membersIn(tx, s.kolab);
     const people = new Set(members.filter((h) => h.kind === 'person').map((h) => h.id));
@@ -14326,7 +14336,7 @@ export class Kolab {
     const delegates = new Map((await tx.query<{ person: string; agent: string }>(
       `select person, agent from doc_delegate where kolab_id = $1 and task = 'reconcile'`, [s.kolab])).rows.map((r) => [r.person, r.agent]));
     let owner: string | null | undefined;
-    const teamOwner = async () => owner ??= (await tx.query<{ id: string }>(
+    const teamOwner = async () => owner !== undefined ? owner : owner = (await tx.query<{ id: string }>(
       `select a.id from actor a
         where a.id = any($2::text[])
           and exists (select 1 from kolab k left join org_member m on m.org_id = k.owner_id and m.user_id = a.id
@@ -14337,14 +14347,15 @@ export class Kolab {
       let who: string | null;
       if (agents.has(r.made_by)) who = r.made_by;
       else {
-        const person = people.has(r.whose) ? r.whose : await teamOwner();
-        const delegate = person === null ? undefined : delegates.get(person);
-        who = delegate !== undefined && agents.has(delegate) ? delegate : person;
+        // Whose it is, an agent with no person behind it among them; a statement's link outlives its doc's owner, a reference never its maker.
+        const holder = people.has(r.whose) || agents.has(r.whose) ? r.whose : r.ref === null ? await teamOwner() : null;
+        const delegate = holder === null ? undefined : delegates.get(holder);
+        who = delegate !== undefined && agents.has(delegate) ? delegate : holder;
       }
       if (who === null || who === s.actor_id) continue;
       const mark: ToldMark = {
-        from: r.ref === null ? addressOf(r.holder!, r.holder_statement!) : null, as: r.ref,
-        on: addressOf(change.doc, r.target_statement), pinned: r.pinned_seq, reason: r.reason,
+        from: r.ref === null ? addressOf(r.holder!, r.holder_statement!) : null, as: r.ref, of: r.ref !== null && r.made_by !== who ? r.made_by : null,
+        on: addressOf(r.target, r.target_statement), pinned: r.pinned_seq, reason: r.reason,
       };
       theirs.set(who, [...(theirs.get(who) ?? []), mark]);
     }
@@ -14358,25 +14369,46 @@ export class Kolab {
     const run = s.kind === 'agent' ? await this.countRun(tx, s, true) : 0;
     let last = (await tx.query<{ id: string }>(`select id from channel_message where channel_id = $1 order by id desc limit 1`, [c.id])).rows[0]?.id;
     const readers = readersOf(members);
+    const following = new Set((await tx.query<{ actor_id: string }>(`select actor_id from channel_follow where channel_id = $1 and following`, [c.id])).rows.map((r) => r.actor_id));
     const told: SentMessage[] = [];
     let queued = false;
     for (const [who, marks] of theirs) {
-      const body = marksMessage({ to: who, by: s.actor_id, ...change, marks });
+      const body = marksMessage({ to: who, by: s.actor_id, cause, marks });
       const fresh = ulid();
       const id = last !== undefined && fresh <= last ? ulid(decodeTime(last) + 1) : fresh;
       last = id;
-      await tx.query(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, reply_to, agent_run, nonce) values ($1, $2, $3, null, $4, null, $5, null)`, [id, s.kolab, c.id, body, run]);
+      await tx.query(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, reply_to, agent_run, nonce, caused_by) values ($1, $2, $3, null, $4, null, $5, null, $6)`, [id, s.kolab, c.id, body, run, s.actor_id]);
       await tx.query(`insert into channel_mention(message_id, channel_id, kolab_id, actor_id) values ($1, $2, $3, $4)`, [id, c.id, s.kolab, who]);
-      // Whoever follows #kolab hears it too, and an agent's owner, who reads what mentions it.
-      const choices = new Map((await tx.query<{ actor_id: string; following: boolean }>(
-        `select actor_id, following from channel_follow where channel_id = $1`, [c.id])).rows.map((r) => [r.actor_id, r.following]));
-      const signalled = members.map((h) => h.id).filter((h) => h === who || choices.get(h) === true);
+      // Whoever follows #kolab hears it too, and an agent's owner, who reads what mentions it: but the one whose doing it is.
+      const signalled = members.map((h) => h.id).filter((h) => h !== s.actor_id && (h === who || following.has(h)));
       const reader = readers.get(who);
-      for (const a of new Set([...signalled, ...(reader ? [reader] : [])])) await signal({ inbox: 'actor', kolab: s.kolab, actor: a });
-      queued = await this.enqueuePush(tx, { kind: 'channel', kolab: s.kolab, id, recipients: [...new Set([...signalled, ...(reader ? [reader] : [])])] }) || queued;
-      told.push({ kind: 'channel', kolab: s.kolab, id, from: SYSTEM_ACTOR, channel: KOLAB_CHANNEL, channel_id: c.id, message: body, mentions: [who], recipients: signalled });
+      const heard = [...new Set([...signalled, ...(reader && reader !== s.actor_id ? [reader] : [])])];
+      for (const a of heard) await signal({ inbox: 'actor', kolab: s.kolab, actor: a });
+      queued = await this.enqueuePush(tx, { kind: 'channel', kolab: s.kolab, id, recipients: heard }) || queued;
+      told.push({ kind: 'channel', kolab: s.kolab, id, from: SYSTEM_ACTOR, channel: KOLAB_CHANNEL, channel_id: c.id, message: body, mentions: [who], recipients: signalled, caused_by: s.actor_id });
     }
     return { told, queued };
+  }
+
+  /**
+   * In `tx`, after a change of access that could have taken membership of a kolab from any of
+   * `holders` (holdersOf), as Kolab's own login: one who is a member no more has their references
+   * there removed, which are their maker's alone, and is no one's delegate there, nor has one, so
+   * neither comes back unasked with a grant made again. Archived kolabs are left as they are.
+   */
+  private async dropLostDocsIn(tx: Q, holders: string[]): Promise<void> {
+    if (!holders.length) return;
+    const pairs = (await tx.query<{ actor: string; kolab_id: string }>(
+      `select distinct x.actor, x.kolab_id from (
+         select made_by as actor, kolab_id from doc_link where ref is not null and made_by = any($1::text[])
+         union select person, kolab_id from doc_delegate where person = any($1::text[])
+         union select agent, kolab_id from doc_delegate where agent = any($1::text[])) x
+        where not kj_kolab_archived(x.kolab_id)`, [holders])).rows;
+    for (const p of pairs) {
+      if ((await holderRows(tx, p.kolab_id, undefined, p.actor)).some((h) => h.rank > 0)) continue;
+      await tx.query(`delete from doc_link where kolab_id = $1 and ref is not null and made_by = $2`, [p.kolab_id, p.actor]);
+      await tx.query(`delete from doc_delegate where kolab_id = $1 and (person = $2 or agent = $2)`, [p.kolab_id, p.actor]);
+    }
   }
 
   /**
@@ -14446,9 +14478,10 @@ export class Kolab {
     const version = input.version ?? undefined;
     if (version !== undefined && (!Number.isInteger(version) || version < 0 || version > MAX_INT_KEY)) throw new LimitError('version is the doc\'s version as you read it, a whole number: konjir_read_doc gives it');
     const s = await this.session(sessionId);
-    let said: { told: SentMessage[]; queued: boolean } = { told: [], queued: false };
+    let said: Said = { told: [], queued: false };
     const written = await this.inTransaction(async (tx, signal) => {
       said = { told: [], queued: false };
+      const pinned: string[] = [];
       if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
       await this.docMember(tx, s);
       const root = await this.docRoot(tx, s);
@@ -14531,16 +14564,19 @@ export class Kolab {
         const held = (await tx.query<{ id: string; holder_statement: string; target_doc: string; target_statement: string }>(
           `select id, holder_statement, target_doc, target_statement from doc_link where holder_doc = $1 and holder_statement = any($2::text[])`, [id, [...applied.relies.keys()]])).rows;
         const dropped = await this.dropLinks(tx, s.actor_id, at, held.filter((l) => !keep.has(`${l.holder_statement} ${l.target_doc} ${l.target_statement}`)).map((l) => l.id));
-        const pinned = await this.pinLinks(tx, s.kolab, s.actor_id, at, pins);
-        marked += pinned.filter((x) => x.opened).length;
+        pinned.push(...(await this.pinLinks(tx, s.kolab, s.actor_id, at, pins)).flatMap((x) => x.opened ?? []));
+        marked += pinned.length;
         if (dropped || pins.length) await this.docLinkSpend(tx, root, at);
       }
       // Last, so that a link this write pinned or dropped is judged as the write leaves it.
       if (wrote) {
         const opened = await this.judgeLinks(tx, s.kolab, id, applied.touched, applied.next, seq, at);
         marked += opened.length;
-        said = await this.tellMarks(tx, signal, s, { doc: name, version: seq, note, removed: false }, opened);
+        said = await this.tellMarks(tx, signal, s, { kind: 'changed', doc: name, version: seq, note }, opened);
       }
+      // A statement's link said at a version its statement had moved from is its doc's owner's to settle, who is told when that isn't the writer.
+      const more = await this.tellMarks(tx, signal, s, { kind: 'pinned' }, pinned);
+      said = { told: [...said.told, ...more.told], queued: said.queued || more.queued };
       const doc = await this.docOf(tx, (await this.docNamed(tx, s.kolab, name))!);
       return { doc, changed: wrote, added: applied.added, edited: applied.edited, retired: applied.retired, marked };
     }, undefined, { access: true });
@@ -14549,7 +14585,7 @@ export class Kolab {
   }
 
   /** Once a write that told of its marks has committed: the push worker is woken, and this process's listeners hear each message. */
-  private afterMarks(said: { told: SentMessage[]; queued: boolean }) {
+  private afterMarks(said: Said) {
     if (said.queued) this.wake();
     for (const m of said.told) this.tellSent(m);
   }
@@ -14564,7 +14600,7 @@ export class Kolab {
     checkDocName(name);
     const s = await this.session(sessionId);
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person removes a doc, from their own session; retire its statements with konjir_write_doc, or ask your person`);
-    let said: { told: SentMessage[]; queued: boolean } = { told: [], queued: false };
+    let said: Said = { told: [], queued: false };
     const removed = await this.inTransaction(async (tx, signal) => {
       said = { told: [], queued: false };
       if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
@@ -14581,7 +14617,7 @@ export class Kolab {
       // What its statements relied on, they rely on no more, as their retiring records.
       await tx.query(`delete from doc_link where holder_doc = $1`, [d.id]);
       const opened = await this.judgeLinks(tx, s.kolab, d.id, applied.touched, applied.next, seq, at);
-      said = await this.tellMarks(tx, signal, s, { doc: name, version: seq, note: null, removed: true }, opened);
+      said = await this.tellMarks(tx, signal, s, { kind: 'removed', doc: name, version: seq, note: null }, opened);
       return { removed: true as const, doc: name, version: seq, retired: live.length, marked: opened.length };
     }, undefined, { access: true });
     this.afterMarks(said);
@@ -14749,15 +14785,23 @@ export class Kolab {
   }
 
   /**
-   * In `q`, a person's own agent as `given` names it (a label of theirs, `<you>/<label>` or its
-   * name), for a link that is the agent's reference: the session must be the person's own, and the
-   * agent theirs and a member of the kolab. One refusal for any other name.
+   * In `q`, whose reference a link is when the caller says it isn't their own (`of`): a reference
+   * is its maker's, and a person and their agents act for one another's, so a person settles what
+   * their agent relied on and their delegate what they did. `given` names the person, or an agent
+   * of theirs by its label, `<person>/<label>` or its name; it must be of the caller's own family
+   * (the person the caller is or works for, and that person's agents) and a member of the kolab.
+   * One refusal for any other name.
    */
-  private async docAgent(q: Q, s: Session, given: unknown): Promise<string> {
-    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: agent= is for a person, about a link one of their own agents made`);
-    const id = await this.ownAgentIn(q, s, given);
-    if (id === undefined) throw new AccessError(`${String(given).trim()} names no agent of yours in kolab ${s.kolab}: a link's reference is its maker's, and only an agent's own person acts for it`);
-    return id;
+  private async referenceMaker(q: Q, s: Session, given: unknown): Promise<string> {
+    if (typeof given !== 'string' || !given.trim()) throw new LimitError('name whose reference it is: of=<label>, <person>/<label>, or their name');
+    const root = await this.docRoot(q, s);
+    const n = memberName(given);
+    const r = (await q.query<{ id: string }>(
+      `select id from actor where (id = $1 or (owner_id = $1 and kind = 'agent')) and id = any($2::text[]) order by (id = $3) desc limit 1`, [root, [`${root}-${n}`, n], `${root}-${n}`])).rows[0];
+    if (!r || !(await this.membersIn(q, s.kolab)).some((h) => h.id === r.id)) {
+      throw new AccessError(`${given.trim()} names no one whose references are yours to act on in kolab ${s.kolab}: a reference is its maker's, their person's and their person's other agents', while they are members`);
+    }
+    return r.id;
   }
 
   /** In `q`, the agent of the session's person that `given` names (a label of theirs, `<you>/<label>` or its name), if it is theirs and a member of the kolab. */
@@ -14833,17 +14877,19 @@ export class Kolab {
    * `note` says how it relies on it (null clears it; left out, it stays). A person may name an
    * `agent` of theirs, to pin that agent's reference. A retired statement takes no link.
    */
-  async rely(sessionId: string, input: { on: string; from?: string | null; as?: string | null; agent?: string | null; note?: string | null }): Promise<DocRelied> {
+  async rely(sessionId: string, input: { on: string; from?: string | null; as?: string | null; of?: string | null; note?: string | null }): Promise<DocRelied> {
     const s = await this.session(sessionId);
     const on = statementAddress(input.on, s.kolab, 'on', true);
     const holder = linkHolder(s.kolab, input);
     const note = input.note === undefined ? undefined : input.note === null || input.note === '' ? null : input.note;
     if (note !== undefined) checkDocLine('note', note, MAX_LINK_NOTE);
-    return this.inTransaction(async (tx) => {
+    let said: Said = { told: [], queued: false };
+    const relied = await this.inTransaction(async (tx, signal) => {
+      said = { told: [], queued: false };
       if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
       await this.docMember(tx, s);
       const root = await this.docRoot(tx, s);
-      const maker = 'ref' in holder && input.agent ? await this.docAgent(tx, s, input.agent) : s.actor_id;
+      const maker = 'ref' in holder && input.of ? await this.referenceMaker(tx, s, input.of) : s.actor_id;
       const at = await this.docLock(tx, s.kolab);
       await tx.exec('set local role kj_system');
       const [to] = await this.pinTargets(tx, s.kolab, [{ what: 'on', ...on }]);
@@ -14867,8 +14913,12 @@ export class Kolab {
       await this.docLinkSpend(tx, root, at);
       const link = (await tx.query<LinkRow>(`select ${LINK_COLUMNS} from ${LINK_FROM} where l.id = $1`, [pinned.id])).rows[0];
       const text = (await tx.query<{ text: string }>(`select text from doc_statement where doc_id = $1 and id = $2`, [to.doc, to.statement])).rows[0].text;
+      // Marked at once, and someone else's to settle (a statement in another's doc, a reference of the caller's person): they are told.
+      if (pinned.opened) said = await this.tellMarks(tx, signal, s, { kind: 'pinned' }, [pinned.opened]);
       return { link: linkOf(link), repinned: pinned.repinned, settled: pinned.settled, now: { version: to.now, text } };
     }, undefined, { access: true });
+    this.afterMarks(said);
+    return relied;
   }
 
   /**
@@ -14878,7 +14928,7 @@ export class Kolab {
    * when there was no such link. The statement may be retired by now, and its doc removed. Who
    * removed it is kept (dropLinks), without a reference's words.
    */
-  async unrely(sessionId: string, input: { on: string; from?: string | null; as?: string | null; agent?: string | null }): Promise<{ removed: boolean; on: string }> {
+  async unrely(sessionId: string, input: { on: string; from?: string | null; as?: string | null; of?: string | null }): Promise<{ removed: boolean; on: string }> {
     const s = await this.session(sessionId);
     const on = statementAddress(input.on, s.kolab, 'on');
     const holder = linkHolder(s.kolab, input);
@@ -14886,7 +14936,7 @@ export class Kolab {
       if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
       await this.docMember(tx, s);
       const root = await this.docRoot(tx, s);
-      const maker = 'ref' in holder && input.agent ? await this.docAgent(tx, s, input.agent) : s.actor_id;
+      const maker = 'ref' in holder && input.of ? await this.referenceMaker(tx, s, input.of) : s.actor_id;
       const at = await this.docLock(tx, s.kolab);
       await tx.exec('set local role kj_system');
       const ids = ('ref' in holder
@@ -14929,8 +14979,8 @@ export class Kolab {
     if (f.on) end(f.on, 'on', 'td.name', 'l.target_statement');
     if (f.from) end(f.from, 'from', 'hd.name', 'l.holder_statement');
     if (f.as !== undefined && f.as !== null && f.as !== '') { sql.push(`l.ref = $${n + args.length}`); args.push(referenceOf(f.as)); }
-    // Yours: those for you or the person you work for, and those you made yourself, which are yours to settle (tellMarks).
-    if (f.mine) { sql.push(`(${LINK_WHOSE} = $${n + args.length} or l.made_by = $${n + args.length + 1})`); args.push(await this.docRoot(q, s), s.actor_id); }
+    // Yours: those for you or the person you work for, and those an agent made itself, which are its own to settle (tellMarks).
+    if (f.mine) { sql.push(`(${LINK_WHOSE} = $${n + args.length} or (l.made_by = $${n + args.length + 1} and ma.kind = 'agent'))`); args.push(await this.docRoot(q, s), s.actor_id); }
     return { sql: sql.map((x) => ` and ${x}`).join(''), args };
   }
 
@@ -19786,6 +19836,8 @@ type PinTarget = { doc: string; statement: string; tree: string; seq: number; st
 /** One link to pin (Kolab.pinLinks): its holder, its target, a note to set (null clears it; left out, it keeps the one it has), and `judged` where judgeLinks marks it. */
 type Pin = { holder: { doc: string; statement: string } | { ref: string; made_by: string }; target: PinTarget; note?: string | null; judged?: boolean };
 /** Why a session whose actor is no member of its kolab (a reader of a public kolab, say) reads and writes no docs there. */
+/** What Kolab said in a transaction, for this process's listeners once it commits, and whether a push job was queued for it. */
+type Said = { told: SentMessage[]; queued: boolean };
 const notInDocs = (s: Session) => `${s.actor_id} is not a member of kolab ${s.kolab}: docs are for those who hold access there, and reading a public kolab gives none`;
 const DOC_COLUMNS = `d.id, d.name, d.title, d.owner, d.seq, d.placed_seq, d.made_by, d.made_at, d.changed_at, d.removed_at`;
 type DocRow = { id: string; name: string; title: string | null; owner: string; seq: number; placed_seq: number; made_by: string; made_at: Date | string; changed_at: Date | string; removed_at: Date | string | null };
@@ -19817,12 +19869,12 @@ const linkOf = (r: LinkRow): DocLink => ({
   by: r.made_by, made_at: iso(r.made_at)!, note: r.note, marked: r.marked,
 });
 /** What holds a link, as konjir_rely and konjir_unrely are given it: `from`, a statement's address, or `as`, a reference; one of them, and `agent` only with a reference. */
-function linkHolder(kolab: string, input: { from?: string | null; as?: string | null; agent?: string | null }): { doc: string; id: string } | { ref: string } {
+function linkHolder(kolab: string, input: { from?: string | null; as?: string | null; of?: string | null }): { doc: string; id: string } | { ref: string } {
   const from = input.from !== undefined && input.from !== null && input.from !== '';
   const as = input.as !== undefined && input.as !== null && input.as !== '';
   if (from && as) throw new LimitError('give from or as, not both: from is a statement that relies on it, as is a reference of yours that does');
   if (!from && !as) throw new LimitError('say what relies on it: from=kj:<doc>#<statement>, a statement that does, or as=<reference>, in your own words (a pull request, a branch, the work in hand)');
-  if (from && input.agent) throw new LimitError('agent is for a reference (as), which is its maker\'s alone: a statement\'s link is anyone\'s to say');
+  if (from && input.of) throw new LimitError('of is for a reference (as), which is its maker\'s: a statement\'s link is anyone\'s to say');
   return from ? statementAddress(input.from, kolab, 'from') : { ref: referenceOf(input.as) };
 }
 /** Why a session whose actor is no member of its kolab (a reader of a public kolab, say) has no hosts there. */

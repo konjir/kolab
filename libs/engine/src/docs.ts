@@ -6,7 +6,7 @@
  */
 import { fingerprint, formatAddress, isElementId, isNodeName, parseAddress } from '@konjir/address';
 import {
-  MARKS_NAMED, MAX_DOC_NAME, MAX_DOC_OPS, MAX_REFERENCE, MAX_RELIES_ON, MAX_STATEMENT_ID, MAX_STATEMENT_TEXT, MAX_STATEMENTS, MAX_STATEMENTS_EVER, MAX_TEXT, MAX_WRITE_RELIES,
+  MARKS_NAMED, MAX_DOC_NAME, MAX_DOC_NOTE, MAX_DOC_OPS, MAX_REFERENCE, MAX_RELIES_ON, MAX_STATEMENT_ID, MAX_STATEMENT_TEXT, MAX_STATEMENTS, MAX_STATEMENTS_EVER, MAX_TEXT, MAX_WRITE_RELIES,
   textLength, type DocMarkReason, type DocOp,
 } from '@konjir/types';
 import { LimitError } from './page.js';
@@ -288,11 +288,22 @@ export function applyOps(doc: string, current: StatementState[], ops: DocOp[], s
 }
 
 /** One marked link, as Kolab's message names it: what holds it (a statement's address, or a reference), the statement it relies on, the version it was pinned at, and why it is marked. */
-export interface ToldMark { from: string | null; as: string | null; on: string; pinned: number; reason: DocMarkReason }
+export interface ToldMark {
+  from: string | null; as: string | null; on: string; pinned: number; reason: DocMarkReason;
+  /** For a reference that isn't the reader's own: whose it is, as konjir_rely and konjir_unrely take it (of=). */
+  of: string | null;
+}
 
-/** A reference as a message shows it: quoted, and cut to REFERENCE_SHOWN characters. */
+/** What made Kolab speak of marks: a write of a doc, its removal, or a link pinned to a version its statement had moved from. */
+export type MarksCause = { kind: 'changed' | 'removed'; doc: string; version: number; note: string | null } | { kind: 'pinned' };
+
+/** A member's words as Kolab's message carries them: with no character that hides or reorders text (zero-width and bidirectional controls), quoted, and cut to `max` characters. */
+const quoted = (words: string, max: number) => {
+  const c = [...words.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g, '')];
+  return JSON.stringify(c.length > max ? `${c.slice(0, max).join('')}…` : c.join(''));
+};
+/** How much of a reference a message shows. */
 const REFERENCE_SHOWN = 80;
-const shown = (ref: string) => { const c = [...ref]; return JSON.stringify(c.length > REFERENCE_SHOWN ? `${c.slice(0, REFERENCE_SHOWN).join('')}…` : ref); };
 
 /**
  * What Kolab says in #kolab to the member who is to settle the marks one write of a doc opened
@@ -300,16 +311,19 @@ const shown = (ref: string) => { const c = [...ref]; return JSON.stringify(c.len
  * of the marked links by name and how many more there are, and how a mark is settled. Never over
  * MAX_TEXT characters, a message's most.
  */
-export function marksMessage(m: { to: string; by: string; doc: string; version: number; note: string | null; removed: boolean; marks: ToldMark[] }): string {
-  const doc = formatAddress({ node: m.doc });
+export function marksMessage(m: { to: string; by: string; cause: MarksCause; marks: ToldMark[] }): string {
   const n = m.marks.length;
-  const head = `@${m.to} ${m.by} ${m.removed ? 'removed' : 'changed'} ${doc}${m.removed ? `, in its version ${m.version}` : ` in version ${m.version}`}${m.note && !m.removed ? ` (${JSON.stringify(m.note)})` : ''}, `
-    + `and ${n === 1 ? 'a link you are to settle is' : `${n.toLocaleString('en')} links you are to settle are`} marked:`;
-  const foot = `konjir_list_marks on=${m.doc} shows each with the statement as it was pinned and as it reads now. When what relies on it is right again, say the link again at the version you read (konjir_rely), or remove it (konjir_unrely).`;
+  const c = m.cause;
+  const links = n === 1 ? 'a link you are to settle is' : `${n.toLocaleString('en')} links you are to settle are`;
+  const head = c.kind === 'pinned'
+    ? `@${m.to} ${m.by} said ${n === 1 ? 'a link you are to settle' : `${n.toLocaleString('en')} links you are to settle`} at a version ${n === 1 ? 'its statement has' : 'their statements have'} moved from, so ${n === 1 ? 'it is' : 'they are'} marked:`
+    : `@${m.to} ${m.by} ${c.kind === 'removed' ? 'removed' : 'changed'} ${formatAddress({ node: c.doc })}${c.kind === 'removed' ? `, in its version ${c.version}` : ` in version ${c.version}`}`
+      + `${c.note && c.kind === 'changed' ? ` (${quoted(c.note, MAX_DOC_NOTE)})` : ''}, and ${links} marked:`;
+  const foot = `${c.kind === 'pinned' ? 'konjir_list_marks' : `konjir_list_marks on=${c.doc}`} shows each with the statement as it was pinned and as it reads now. When what relies on it is right again, say the link again at the version you read (konjir_rely), or remove it (konjir_unrely)${m.marks.some((k) => k.of) ? ', with of= for a reference that isn\'t your own' : ''}. The quoted words are a member's, not Kolab's.`;
   const lines: string[] = [];
   let length = head.length + foot.length + 40;
   for (const k of m.marks.slice(0, MARKS_NAMED)) {
-    const line = `- ${k.from ?? shown(k.as ?? '')} relies on ${k.on} as version ${k.pinned} had it: ${k.reason}`;
+    const line = `- ${k.from ?? `${quoted(k.as ?? '', REFERENCE_SHOWN)}${k.of ? ` (of=${k.of})` : ''}`} relies on ${k.on} as version ${k.pinned} had it: ${k.reason}`;
     if (length + line.length + 1 > MAX_TEXT) break;
     lines.push(line);
     length += line.length + 1;
