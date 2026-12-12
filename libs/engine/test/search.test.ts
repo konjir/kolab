@@ -1,0 +1,267 @@
+// Searching messages (migration 0064; docs/plans/konnect-links-search-layers.md, "Search"): a member
+// finds, by their words, the messages they can already read in their kolab, and nothing else: every
+// channel's, their own direct messages, and, for a person, their own agents' direct messages. A
+// query is a web search's, with its last word a prefix too; results come newest first, paged, each
+// with where it was said and an excerpt with its words marked. And a list opens a conversation at
+// a message (around), paging both ways from it.
+import { expect, test } from '@jest/globals';
+import { MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, type SearchResult } from '@konjir/types';
+import { openKolab, rejection } from '@konjir/engine/testing';
+
+/**
+ * Ann owns hub; Bo and Cy write there; Ann has an agent there, ann-claude, and Bo one, bo-claude.
+ * Sam reads hub, which is public, and holds nothing.
+ */
+async function hub() {
+  const k = await openKolab();
+  for (const id of ['ann', 'bo', 'cy', 'sam']) await k.addActor(id);
+  for (const [id, owner] of [['ann-claude', 'ann'], ['bo-claude', 'bo']]) await k.addActor(id, { owner });
+  await k.createKolab('hub', { owner: 'ann', visibility: 'public' });
+  for (const id of ['bo', 'cy', 'ann-claude', 'bo-claude']) await k.grant('hub', id, 'write');
+  return {
+    kolab: k,
+    ann: await k.openSession('ann', 'product', { kolab: 'hub' }),
+    bo: await k.openSession('bo', 'engineer', { kolab: 'hub' }),
+    cy: await k.openSession('cy', 'engineer', { kolab: 'hub' }),
+    sam: await k.openSession('sam', 'product', { kolab: 'hub' }),
+    claude: await k.openSession('ann-claude', 'engineer', { kolab: 'hub' }),
+    boAgent: await k.openSession('bo-claude', 'engineer', { kolab: 'hub' }),
+  };
+}
+
+/** What a search found, as `<where> <words>`: `#channel`, `@member`, or `@member as agent`. */
+const found = (items: SearchResult[]) => items.map((r) => `${r.conversation.kind === 'channel' ? '#' : '@'}${r.conversation.name}${r.conversation.kind === 'dm' && r.conversation.as ? ` as ${r.conversation.as}` : ''} ${r.message}`);
+
+test('a member finds every channel\'s messages, their own direct messages and, a person, their own agents\'; never another pair\'s, nor another owner\'s agent\'s', async () => {
+  const { kolab, ann, bo, cy, claude, boAgent } = await hub();
+  await kolab.makeChannel(bo, 'deploys');
+  await kolab.sendChannelMessage(ann, 'general', 'The deploy is at noon');
+  await kolab.sendChannelMessage(bo, 'deploys', 'deploy failed again');
+  await kolab.sendMessage(ann, 'bo', 'Can you look at the deploy?');
+  await kolab.sendMessage(bo, 'cy', 'deploy secrets between us');
+  await kolab.sendMessage(claude, 'bo', 'I can deploy after lunch');
+  await kolab.sendMessage(boAgent, 'cy', 'deploy notes for Cy');
+  await kolab.sendMessage(ann, 'ann-claude', 'deploy it yourself');
+  await kolab.sendChannelMessage(cy, 'general', 'Nothing to see here');
+
+  // Ann: both channels, her own, and her agent's with Bo, as its owner; not Bo's with Cy, nor Bo's agent's.
+  const a = await kolab.searchMessages(ann, { query: 'deploy' });
+  expect(found(a.items)).toStrictEqual([
+    '@ann-claude deploy it yourself',
+    '@bo as ann-claude I can deploy after lunch',
+    '@bo Can you look at the deploy?',
+    '#deploys deploy failed again',
+    '#general The deploy is at noon',
+  ]);
+  expect(a).toMatchObject({ query: 'deploy', next: null });
+  // Each is the message as its list gives it, with where it was said and its excerpt.
+  const [own, , withBo, inChannel] = a.items;
+  expect(withBo).toStrictEqual({
+    ...(await kolab.messagesPage(ann, { with: 'bo' })).items[0], conversation: { kind: 'dm', name: 'bo' }, excerpt: 'Can you look at the deploy?', marks: [[20, 26]],
+  });
+  expect(own).toMatchObject({ from: 'ann', to: 'ann-claude', conversation: { kind: 'dm', name: 'ann-claude' } });
+  expect(inChannel).toStrictEqual({
+    ...(await kolab.channelMessagesPage(ann, 'deploys')).items[0], conversation: { kind: 'channel', name: 'deploys' }, excerpt: 'deploy failed again', marks: [[0, 6]],
+  });
+  // Bo: the channels, his own with Ann, Cy and Ann's agent, and his agent's with Cy; never Ann's with her agent.
+  expect(found((await kolab.searchMessages(bo, { query: 'deploy' })).items)).toStrictEqual([
+    '@cy as bo-claude deploy notes for Cy',
+    '@ann-claude I can deploy after lunch',
+    '@cy deploy secrets between us',
+    '@ann Can you look at the deploy?',
+    '#deploys deploy failed again',
+    '#general The deploy is at noon',
+  ]);
+  // An agent: the channels and its own, never its owner's other conversations, nor any other agent's.
+  expect(found((await kolab.searchMessages(claude, { query: 'deploy' })).items)).toStrictEqual([
+    '@ann deploy it yourself',
+    '@bo I can deploy after lunch',
+    '#deploys deploy failed again',
+    '#general The deploy is at noon',
+  ]);
+  // Cy, with no agent: the channels and his own.
+  expect(found((await kolab.searchMessages(cy, { query: 'deploy' })).items)).toStrictEqual([
+    '@bo-claude deploy notes for Cy',
+    '@bo deploy secrets between us',
+    '#deploys deploy failed again',
+    '#general The deploy is at noon',
+  ]);
+
+  // An agent no longer a member is no longer read by its owner, as agentMessagesPage reads it.
+  await kolab.revoke('hub', 'ann-claude');
+  expect(found((await kolab.searchMessages(ann, { query: 'lunch' })).items)).toStrictEqual([]);
+});
+
+test('a reader of a public kolab, who holds nothing there, is refused, as channels refuse them; so is another kolab\'s channel', async () => {
+  const { kolab, ann, cy, sam } = await hub();
+  await kolab.sendChannelMessage(ann, 'general', 'The deploy is at noon');
+  expect(await rejection(kolab.searchMessages(sam, { query: 'deploy' }))).toMatch(/AccessError: sam is not a member of kolab hub: its channels are for those who hold access there/);
+  // Another kolab's messages, Ann's own direct messages there among them.
+  await kolab.createKolab('elsewhere', { owner: 'cy' });
+  await kolab.grant('elsewhere', 'ann', 'write');
+  await kolab.endSession(cy);
+  const there = await kolab.openSession('cy', 'product', { kolab: 'elsewhere' });
+  await kolab.makeChannel(there, 'secret');
+  await kolab.sendChannelMessage(there, 'secret', 'deploy keys');
+  await kolab.sendMessage(there, 'ann', 'deploy keys for you');
+  expect(found((await kolab.searchMessages(ann, { query: 'deploy' })).items)).toStrictEqual(['#general The deploy is at noon']);
+  expect(await rejection(kolab.searchMessages(ann, { query: 'deploy', in: '#secret' }))).toMatch(/LimitError: kolab hub has no channel #secret/);
+});
+
+test('in narrows a search to one channel, or to the caller\'s own conversation with one member', async () => {
+  const { kolab, ann, bo, claude } = await hub();
+  await kolab.makeChannel(bo, 'deploys');
+  await kolab.sendChannelMessage(ann, 'general', 'deploy at noon');
+  await kolab.sendChannelMessage(bo, 'deploys', 'deploy failed');
+  await kolab.sendMessage(ann, 'bo', 'deploy now?');
+  await kolab.sendMessage(claude, 'bo', 'deploy later');
+  await kolab.sendMessage(ann, 'ann-claude', 'deploy yourself');
+  expect(found((await kolab.searchMessages(ann, { query: 'deploy', in: '#deploys' })).items)).toStrictEqual(['#deploys deploy failed']);
+  expect(found((await kolab.searchMessages(ann, { query: 'deploy', in: '#general' })).items)).toStrictEqual(['#general deploy at noon']);
+  // Her own with Bo, not her agent's with him.
+  expect(found((await kolab.searchMessages(ann, { query: 'deploy', in: '@bo' })).items)).toStrictEqual(['@bo deploy now?']);
+  for (const agent of ['@ann/claude', '@ann-claude']) expect(found((await kolab.searchMessages(ann, { query: 'deploy', in: agent })).items)).toStrictEqual(['@ann-claude deploy yourself']);
+  expect(found((await kolab.searchMessages(ann, { query: 'deploy', in: '@cy' })).items)).toStrictEqual([]);
+  expect(await rejection(kolab.searchMessages(ann, { query: 'deploy', in: 'general' }))).toMatch(/LimitError: in is #<channel> or @<member>: "general" is neither/);
+  expect(await rejection(kolab.searchMessages(ann, { query: 'deploy', in: '@ann' }))).toMatch(/LimitError: @ann is you/);
+  expect(await rejection(kolab.searchMessages(ann, { query: 'deploy', in: '#No Such' }))).toMatch(/LimitError: .* is no channel name/);
+});
+
+test('a query is a web search\'s: every word, a phrase, or, -word; its last word, bare, is a prefix too; case is ignored; and an empty one is refused', async () => {
+  const { kolab, ann } = await hub();
+  for (const text of ['Deployment is green', 'The deploy failed on Tuesday', 'deploy succeeded', 'a café in Paris', 'Tuesday was quiet']) {
+    await kolab.sendChannelMessage(ann, 'general', text);
+  }
+  const words = async (query: string) => (await kolab.searchMessages(ann, { query })).items.map((r) => r.message);
+  expect(await words('depl')).toStrictEqual(['deploy succeeded', 'The deploy failed on Tuesday', 'Deployment is green']);
+  expect(await words('DEPLOY')).toStrictEqual(['deploy succeeded', 'The deploy failed on Tuesday', 'Deployment is green']);
+  expect(await words('deploy tue')).toStrictEqual(['The deploy failed on Tuesday']);
+  expect(await words('deploy -failed')).toStrictEqual(['deploy succeeded']);
+  // The last word quoted or left out is no prefix.
+  expect(await words('"deploy"')).toStrictEqual(['deploy succeeded', 'The deploy failed on Tuesday']);
+  expect(await words('deploy -fail')).toStrictEqual(['deploy succeeded', 'The deploy failed on Tuesday']);
+  expect(await words('"deploy failed"')).toStrictEqual(['The deploy failed on Tuesday']);
+  expect(await words('"failed deploy"')).toStrictEqual([]);
+  expect(await words('green or quie')).toStrictEqual(['Tuesday was quiet', 'Deployment is green']);
+  expect(await words('caf')).toStrictEqual(['a café in Paris']);
+  expect(await words('nothing')).toStrictEqual([]);
+  // Words the syntax treats as its own are only words: nothing reaches the query's syntax.
+  expect(await words('deploy\') | (\'x')).toStrictEqual([]);
+  expect(await words('deploy | nothing')).toStrictEqual([]);
+  expect(await words('deploy:* & !x')).toStrictEqual([]);
+  for (const query of ['', '   ', '!!!', '" "', '-']) {
+    expect([query, await rejection(kolab.searchMessages(ann, { query }))]).toStrictEqual([query, expect.stringMatching(/LimitError: (give query|.* has no words to search for)/)]);
+  }
+  expect(await rejection(kolab.searchMessages(ann, { query: '-deploy' }))).toMatch(/LimitError: "-deploy" only leaves words out: give a word to find too/);
+  expect(await rejection(kolab.searchMessages(ann, { query: 'x'.repeat(MAX_SEARCH_QUERY + 1) }))).toMatch(/LimitError: the query is 201 characters; the limit is 200/);
+});
+
+test('an excerpt is a short cut of the message around its words, marked by offsets, with … where it was cut', async () => {
+  const { kolab, ann } = await hub();
+  const long = `${'Before the change we talked about many other things first. '.repeat(4)}Then the deploy failed and we rolled it back. ${'After that came more talk about other things. '.repeat(4)}`;
+  await kolab.sendChannelMessage(ann, 'general', long);
+  await kolab.sendChannelMessage(ann, 'general', 'deploy\n\nand  deploy again <b>bold</b> &amp; done');
+  const [short, cut] = (await kolab.searchMessages(ann, { query: 'deploy' })).items;
+  // White space one space; the message's own markup is only text.
+  expect([short.excerpt, short.marks]).toStrictEqual(['deploy and deploy again <b>bold</b> &amp; done', [[0, 6], [11, 17]]]);
+  expect(cut.excerpt.startsWith('… ')).toBe(true);
+  expect(cut.excerpt.endsWith(' …')).toBe(true);
+  expect(cut.excerpt.length).toBeLessThanOrEqual(SEARCH_EXCERPT_CHARS);
+  expect(cut.marks.map(([a, b]) => cut.excerpt.slice(a, b))).toStrictEqual(['deploy']);
+  // Prefixes are marked whole, as the word they matched.
+  const [prefixed] = (await kolab.searchMessages(ann, { query: 'roll' })).items;
+  expect(prefixed.marks.map(([a, b]) => prefixed.excerpt.slice(a, b))).toStrictEqual(['rolled']);
+  // A word of one long run of characters is cut to fit, and its mark with it.
+  await kolab.sendChannelMessage(ann, 'general', `x${'y'.repeat(2000)} end`);
+  const [huge] = (await kolab.searchMessages(ann, { query: 'xyy' })).items;
+  expect(huge.excerpt.length).toBeLessThanOrEqual(SEARCH_EXCERPT_CHARS);
+  expect(huge.excerpt.endsWith(' …')).toBe(true);
+  expect(huge.marks).toStrictEqual([[0, huge.excerpt.length - 2]]);
+});
+
+test('results come newest first, SEARCH_PAGE_DEFAULT a page and SEARCH_PAGE_MAX at most, paged under a cursor bound to the query', async () => {
+  const { kolab, ann, bo } = await hub();
+  const sent: string[] = [];
+  for (let i = 0; i < SEARCH_PAGE_DEFAULT + SEARCH_PAGE_MAX + 5; i++) sent.push((await (i % 2 ? kolab.sendMessage(ann, 'bo', `deploy ${i}`) : kolab.sendChannelMessage(bo, 'general', `deploy ${i}`))).id);
+  const newest = [...sent].reverse();
+  const first = await kolab.searchMessages(ann, { query: 'deploy' });
+  expect(first.items.map((r) => r.id)).toStrictEqual(newest.slice(0, SEARCH_PAGE_DEFAULT));
+  const second = await kolab.searchMessages(ann, { query: 'deploy' }, { cursor: first.next, limit: 1000 });
+  expect(second.items.map((r) => r.id)).toStrictEqual(newest.slice(SEARCH_PAGE_DEFAULT, SEARCH_PAGE_DEFAULT + SEARCH_PAGE_MAX));
+  const third = await kolab.searchMessages(ann, { query: 'deploy' }, { cursor: second.next });
+  expect([third.items.map((r) => r.id), third.next]).toStrictEqual([newest.slice(SEARCH_PAGE_DEFAULT + SEARCH_PAGE_MAX), null]);
+  // A cursor is the query's own: another query, or another in, refuses it.
+  expect(await rejection(kolab.searchMessages(ann, { query: 'deploy 1' }, { cursor: first.next }))).toMatch(/LimitError: invalid cursor/);
+  expect(await rejection(kolab.searchMessages(ann, { query: 'deploy', in: '#general' }, { cursor: first.next }))).toMatch(/LimitError: invalid cursor/);
+  expect(await rejection(kolab.searchMessages(bo, { query: 'deploy' }, { cursor: first.next }))).toMatch(/LimitError: invalid cursor/);
+  for (const limit of [0, -1, 1.5]) expect(await rejection(kolab.searchMessages(ann, { query: 'deploy' }, { limit }))).toMatch(/LimitError: limit is a whole number from 1 to 50/);
+  expect((await kolab.searchMessages(ann, { query: 'deploy' }, { limit: 3 })).items).toHaveLength(3);
+});
+
+test(`a session searches at most MAX_SEARCHES_PER_MINUTE (${MAX_SEARCHES_PER_MINUTE}) times a minute; another session has its own count, and a refused search counts nothing`, async () => {
+  const { kolab, ann, bo } = await hub();
+  kolab.searches.perMinute = 3;
+  for (let i = 0; i < 3; i++) await kolab.searchMessages(ann, { query: 'deploy' });
+  // A query refused before it runs counts nothing, and a search past the limit is refused.
+  expect(await rejection(kolab.searchMessages(ann, { query: '   ' }))).toMatch(/give query/);
+  expect(await rejection(kolab.searchMessages(ann, { query: 'deploy' }))).toMatch(/LimitError: this session searched 3 times in the last minute; the limit is 3 a minute. Wait \d+ seconds? before searching again/);
+  await kolab.searchMessages(bo, { query: 'deploy' });
+  // The window passes.
+  kolab.searches.windowMs = 1;
+  await new Promise((r) => setTimeout(r, 5));
+  await kolab.searchMessages(ann, { query: 'deploy' });
+});
+
+test('a channel\'s list and a direct conversation\'s open at a message, half before it and half after, and page both ways from there; without around, as before', async () => {
+  const { kolab, ann, bo, claude } = await hub();
+  const chan: string[] = [];
+  const dm: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    chan.push((await kolab.sendChannelMessage(ann, 'general', `c${i}`)).id);
+    dm.push((await (i % 2 ? kolab.sendMessage(bo, 'ann', `d${i}`) : kolab.sendMessage(ann, 'bo', `d${i}`))).id);
+  }
+  const ids = (items: { id: string }[]) => items.map((m) => m.id);
+  const desc = (xs: string[]) => [...xs].reverse();
+  // As before: newest first, next alone.
+  const plain = await kolab.channelMessagesPage(ann, 'general', { limit: 5 });
+  expect(Object.keys(plain).sort()).toStrictEqual(['channel', 'items', 'next']);
+  expect(Object.keys(await kolab.messagesPage(ann, { with: 'bo' }, { limit: 5 })).sort()).toStrictEqual(['items', 'next']);
+
+  type Page = { items: { id: string }[]; next: string | null; newer?: string | null };
+  const lists: [string, (page: { around?: string; cursor?: string | null; limit?: number }) => Promise<Page>, string[]][] = [
+    ['channel', (page) => kolab.channelMessagesPage(ann, 'general', page), chan],
+    ['dm', (page) => kolab.messagesPage(ann, { with: 'bo' }, page), dm],
+  ];
+  for (const [what, list, all] of lists) {
+    // Centred: two newer, the message, two older.
+    const at = await list({ around: all[6], limit: 5 });
+    expect([what, ids(at.items)]).toStrictEqual([what, desc(all.slice(4, 9))]);
+    // Older from next, as any page; newer from newer, until there are none.
+    const older = await list({ cursor: at.next, limit: 5 });
+    expect([what, ids(older.items), older.newer]).toStrictEqual([what, desc(all.slice(0, 4)), undefined]);
+    expect(older.next).toBeNull();
+    const newer = await list({ cursor: at.newer, limit: 2 });
+    expect([what, ids(newer.items)]).toStrictEqual([what, desc(all.slice(9, 11))]);
+    expect((await list({ cursor: newer.next, limit: 1 })).items.map((m) => m.id)).toStrictEqual([all[8]]);
+    const last = await list({ cursor: newer.newer, limit: 2 });
+    expect([what, ids(last.items), last.newer]).toStrictEqual([what, [all[11]], null]);
+    // Near an end, the other side fills the page.
+    const newest = await list({ around: all[11], limit: 5 });
+    expect([what, ids(newest.items), newest.newer]).toStrictEqual([what, desc(all.slice(7, 12)), null]);
+    const oldest = await list({ around: all[0], limit: 5 });
+    expect([what, ids(oldest.items), oldest.next]).toStrictEqual([what, desc(all.slice(0, 5)), null]);
+    expect((await list({ around: all[3] })).items).toHaveLength(12);
+    // Only a message of that conversation, and never with a cursor.
+    const other = what === 'channel' ? dm[0] : chan[0];
+    expect(await rejection(list({ around: other }))).toMatch(/LimitError: around names no message/);
+    expect(await rejection(list({ around: 'nothing' }))).toMatch(/LimitError: around names no message/);
+    expect(await rejection(list({ around: all[0], cursor: at.next }))).toMatch(/LimitError: give around or cursor, not both/);
+  }
+  // A direct conversation's around needs with; another pair's message is none of the caller's.
+  expect(await rejection(kolab.messagesPage(ann, {}, { around: dm[0] }))).toMatch(/LimitError: around opens one conversation at a message: give with=<member> too/);
+  const theirs = await kolab.sendMessage(claude, 'bo', 'between us');
+  expect(await rejection(kolab.messagesPage(ann, { with: 'bo' }, { around: theirs.id }))).toMatch(/LimitError: around names no message between ann and bo/);
+  // The owner opens her agent's conversation at its message.
+  const r = await kolab.agentMessagesPage(ann, 'claude', 'bo', { around: theirs.id });
+  expect([ids(r.items), r.next, r.newer]).toStrictEqual([[theirs.id], null, null]);
+});

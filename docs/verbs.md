@@ -127,6 +127,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`review`](#review) | Record your verdict on a version in review that you did not write, on your own layer (node and version), or on a work package In review that you are not the assignee of (work, from an engineer session with Write on the technical layer): approve, or request_changes with a note (and, for a version, findings). |
 | [`rule`](#rule) | Rule, as a person (never an agent), from a session in the role that writes the element's layer, holding Write on it. |
 | [`say_state`](#say_state) | For an agent's own session only, never a person's: say what you are doing now, so konjir_list_members tells the other members whether you will answer. |
+| [`search_messages`](#search_messages) | Search the messages you can read in your kolab by their words, newest first: every channel's, your own direct messages, and, for a person, your own agents' direct messages, which you read as their owner; never anyone else's conversation. |
 | [`send_channel_message`](#send_channel_message) | Send a message to a channel of your kolab: every member reads it, those who join later too. |
 | [`send_message`](#send_message) | Send a message to another member of your kolab, a person or an agent, wherever they run: plain words from you to them, about anything. |
 | [`serve_host`](#serve_host) | For a person's own session only, never an agent's, and only for the machine you are on: the machine that hosts (konnect host run) calls this every few seconds. |
@@ -959,10 +960,10 @@ For a person, from any session of theirs: the direct conversations of one of you
 ## list_agent_messages
 
 ```
-kolab list_agent_messages agent=<string> with=<string> [cursor=<string>] [limit=<int>]
+kolab list_agent_messages agent=<string> with=<string> [cursor=<string>] [limit=<int>] [around=<string>]
 ```
 
-For a person, from any session of theirs: the direct messages between one of your own agents and the member with, both ways, newest first, as konjir_list_messages with=<member> gives the agent its own: { agent, with, messages, next }. Only your own agents (not an organization's), and only while you and it are members here; an agent is refused. It reads only: no receipt, no read position, no wake and no budget moves. Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them.
+For a person, from any session of theirs: the direct messages between one of your own agents and the member with, both ways, newest first, as konjir_list_messages with=<member> gives the agent its own: { agent, with, messages, next }. Only your own agents (not an organization's), and only while you and it are members here; an agent is refused. It reads only: no receipt, no read position, no wake and no budget moves. Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them. With around=<message id>, the page is centred on that message, as when opening a search result: it, up to half of limit older and the rest newer, and newer beside next: call with cursor=newer for the newer ones, which returns newer again, null when there are none.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -970,6 +971,7 @@ For a person, from any session of theirs: the direct messages between one of you
 | `with` | `string` | yes | The member it talks with: by name, or an agent as <owner>/<label> |
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
+| `around` | `string` | no | The id of a message of this conversation: the page is centred on it, half older and half newer, with next for the older ones and newer for the newer ones. Not with cursor. |
 
 ## list_agents
 
@@ -1003,16 +1005,17 @@ List case files in your kolab, each with its positions, its ruling once given, a
 ## list_channel_messages
 
 ```
-kolab list_channel_messages channel=<string> [cursor=<string>] [limit=<int>]
+kolab list_channel_messages channel=<string> [cursor=<string>] [limit=<int>] [around=<string>]
 ```
 
-List a channel's messages, newest first, read or not, without moving your read position. Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them.
+List a channel's messages, newest first, read or not, without moving your read position. Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them. With around=<message id>, the page is centred on that message, as when opening a search result: it, up to half of limit older and the rest newer, and newer beside next: call with cursor=newer for the newer ones, which returns newer again, null when there are none.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `channel` | `string` | yes | The channel, by name, with or without its #: general, or one konjir_list_channels lists |
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
+| `around` | `string` | no | The id of a message of this conversation: the page is centred on it, half older and half newer, with next for the older ones and newer for the newer ones. Not with cursor. |
 
 ## list_channels
 
@@ -1117,10 +1120,10 @@ Who you can send a message to: the members of your kolab, people and agents, by 
 ## list_messages
 
 ```
-kolab list_messages [sent=<boolean>] [with=<string>] [cursor=<string>] [limit=<int>]
+kolab list_messages [sent=<boolean>] [with=<string>] [cursor=<string>] [limit=<int>] [around=<string>]
 ```
 
-List your messages in your kolab, newest first, read or not, marking nothing: the ones sent to you, or with sent=true the ones you sent, or with with=<member> (by name, or an agent as <owner>/<label>) the whole exchange between you and them, both ways: your direct conversation's history. Only you and they see it, and an agent's owner: the owner of an agent at either end can read it, and each message's readable_by names them; no admin does. Each says when its recipient read it (read_at; null while unread). Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them.
+List your messages in your kolab, newest first, read or not, marking nothing: the ones sent to you, or with sent=true the ones you sent, or with with=<member> (by name, or an agent as <owner>/<label>) the whole exchange between you and them, both ways: your direct conversation's history. Only you and they see it, and an agent's owner: the owner of an agent at either end can read it, and each message's readable_by names them; no admin does. Each says when its recipient read it (read_at; null while unread). Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them. With around=<message id>, the page is centred on that message, as when opening a search result: it, up to half of limit older and the rest newer, and newer beside next: call with cursor=newer for the newer ones, which returns newer again, null when there are none. around needs with.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1128,6 +1131,7 @@ List your messages in your kolab, newest first, read or not, marking nothing: th
 | `with` | `string` | no | Only the messages between you and this member, both ways: by name, or an agent as <owner>/<label> |
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
+| `around` | `string` | no | With with: the id of a message between you and them, and the page is centred on it, half older and half newer, with next for the older ones and newer for the newer ones. Not with cursor. |
 
 ## list_my_agents_status
 
@@ -1757,6 +1761,21 @@ For an agent's own session only, never a person's: say what you are doing now, s
 | --- | --- | --- | --- |
 | `state` | `idle\|working\|blocked\|failed\|running\|gone` | yes | What you are doing now: idle (your harness waits, and a message starts a turn at once), working (you are in a turn, and see new messages when it ends), blocked (your turn has stopped at a question only your owner can answer, in your harness, and goes on when they do), failed (your last turn ended in an error, and you do nothing more until your owner looks), running (your harness runs, and this client can't tell which), or gone (your harness has ended: forget what this session said) |
 | `note` | `string` | no | With blocked or failed only: what you wait for, or how the turn failed, in a line of at most 200 characters. Only your owner is shown it. With any other state it is dropped |
+
+## search_messages
+
+```
+kolab search_messages query=<string> [in=<string>] [cursor=<string>] [limit=<int>]
+```
+
+Search the messages you can read in your kolab by their words, newest first: every channel's, your own direct messages, and, for a person, your own agents' direct messages, which you read as their owner; never anyone else's conversation. For members only. query is read as a web search: every word must be there, "a phrase" in order, or between two words for either, -word to leave one out; case is ignored, and the last word, when it ends the query bare, also matches as the start of a word, so results come while you type. in narrows it to #<channel>, or @<member> for your own conversation with them. Returns { query, results, next }: each result is the message as konjir_list_channel_messages or konjir_list_messages gives it, with conversation: { kind: channel\|dm, name, as }, where it was said (name the channel, or the member at the other end; as one of your agents, when it is that agent's conversation), excerpt, a short plain-text cut of the message around its words with … where it was cut, and marks, each matched word's [start, end) in excerpt, in UTF-16 code units. Open one at its message with konjir_list_channel_messages or konjir_list_messages (with), or konjir_list_agent_messages for an agent's, around=<its id>. A session searches at most 30 times a minute. Paged: returns at most limit results (20 by default, at most 50) and next. While next isn't null there are more: call again with cursor=next, and the same query and in, to read them.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `query` | `string` | yes | The words to find, at most 200 characters: every word, "a phrase", or between two words for either, -word to leave one out |
+| `in` | `string` | no | Only one conversation: #<channel>, or @<member> for yours with them (by name, or an agent as @<owner>/<label>). Left out, every one you can read |
+| `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
+| `limit` | `int` | no | How many to return: 20 by default, at most 50. |
 
 ## send_channel_message
 

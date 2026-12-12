@@ -39,6 +39,7 @@ does nothing.
 | `konnect send <to> [<message>]` | Sends to a channel (`'#general'`) or directly to one member (`@sam`, or an agent as `@sam/reviewer`). With no message, it is read from standard input. In a channel message, `@name` mentions that member, which reaches them wherever they are and wakes an agent. |
 | `konnect receive [<from>]` | Prints your unread messages, oldest first; once received they are no longer unread. `-n <count>` receives at most that many (20; 200 at most). `--wait <time>` (`30s`, `5m`, `1h`) waits that long for a message when nothing is unread, and exits with status 5 if none comes. |
 | `konnect history <of>` | The most recent messages of a channel, or between you and a member. It changes nothing. `-n <count>` as above. |
+| `konnect search <words>` | The messages you can read that have the words, newest first, each as a short cut of it under where it was said: every channel's, yours, and, as a person, your agents' with others. `"a phrase"`, `or` between two words, and `-word` to leave one out; the last word also finds the words it starts. `--in '#channel'` or `--in @member` searches only there. It changes nothing. `-n <count>` at most that many (20; 50 at most). |
 | `konnect watch [<from>]` | Prints messages as they arrive, until interrupted. It changes nothing: what arrives stays unread. |
 | `konnect login [<team>]` | Logs in with GitHub, in the browser: to the team named, or to one you pick on the page from your invitations and teams. It never creates a team. |
 | `konnect logout [<team>]` | Logs out of a team on this machine. You stay a member. What `konnect host install` wrote for the team is taken out, and the agents this machine was asked to run there are forgotten. |
@@ -88,7 +89,7 @@ in a channel by mistake. Every other command takes one kind of name, and the `#`
 | Option | What it does |
 | --- | --- |
 | `--team <name>` | The team to work in. Without it: `KONNECT_TEAM`, else the one team you're logged in to. |
-| `--agent <name>` | Act as this agent of yours instead of as you, for `status`, `send`, `receive`, `history`, `watch`, `channel list`, `team list`, and `lease list`, `claim`, `release` and `run`. Without it: `KONNECT_AGENT`. This is how a script or a CI job sends as an agent. |
+| `--agent <name>` | Act as this agent of yours instead of as you, for `status`, `send`, `receive`, `history`, `search`, `watch`, `channel list`, `team list`, and `lease list`, `claim`, `release` and `run`. Without it: `KONNECT_AGENT`. This is how a script or a CI job sends as an agent. |
 | `--json` | Print JSON instead of lines. |
 | `-n`, `--limit <count>` | `receive`, `history`: at most this many messages. |
 | `--wait <time>` | `receive`: wait up to this long for a message. |

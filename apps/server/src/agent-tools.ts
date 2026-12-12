@@ -5,14 +5,14 @@ import { args } from './args.js';
 import { DEFAULT_TAKE_KINDS, GateError, Kolab, LimitError, MAX_OWN_SESSIONS, SPLIT_STEP, cursorFor, keyOf } from '@konjir/engine';
 import { formatAddress, parseAddress, parseNodeRef } from '@konjir/address';
 import {
-  ACCEPTANCE_RESULTS, CASE_FILE_STATES, DELTA_KINDS, JOB_ENDS, JOB_KINDS, JOB_LIMITS, EDGE_KINDS, EVIDENCE_KINDS, FINDING_KINDS, KINDS, MAX_EVIDENCE_CHECKS, MAX_EVIDENCE_FILES, MAX_EVIDENCE_PER_CALL, MAX_EVIDENCE_URL, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_MENTIONS, MAX_AGENT_REPLY_CAP, DEFAULT_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, SAID_STATES, AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATE_NOTE, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KINDS, HOST_REQUESTS_AT_ONCE, HOST_FORGOTTEN_DAYS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, MAX_HOST_BODY, MAX_HOST_RESULT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, MAX_ELEMENT_TEXT, MAX_ELEMENTS, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_VERSION_BYTES, OVERRIDE_RESOLUTIONS,
+  ACCEPTANCE_RESULTS, CASE_FILE_STATES, DELTA_KINDS, JOB_ENDS, JOB_KINDS, JOB_LIMITS, EDGE_KINDS, EVIDENCE_KINDS, FINDING_KINDS, KINDS, MAX_EVIDENCE_CHECKS, MAX_EVIDENCE_FILES, MAX_EVIDENCE_PER_CALL, MAX_EVIDENCE_URL, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_MENTIONS, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, MAX_AGENT_REPLY_CAP, DEFAULT_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, SAID_STATES, AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATE_NOTE, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KINDS, HOST_REQUESTS_AT_ONCE, HOST_FORGOTTEN_DAYS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, MAX_HOST_BODY, MAX_HOST_RESULT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, MAX_ELEMENT_TEXT, MAX_ELEMENTS, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_VERSION_BYTES, OVERRIDE_RESOLUTIONS,
   POSITION_VERDICTS, QUERY_KINDS, QUERY_STATES, READ_NODE_PAGE, REVIEW_VERDICTS, RULING_EFFECTS, THREADS_PER_ELEMENT, WORK_LEASE_MINUTES, WORK_STATES, type EdgeKind, type GateResult,
   FUNCTIONAL_ANSWERERS, MAX_AGENT_STATES, MAX_CITES, VERSION_APPROVERS, WORK_APPROVERS,
   nobodyCanReview, notAKind,
 } from '@konjir/types';
 import { linkRef, toLinkRef } from './link-refs.js';
 import { workInput } from './work-input.js';
-import { PAGED, paging } from './paging.js';
+import { AROUND, PAGED, around, paging } from './paging.js';
 import { asAgent, thread } from './results.js';
 import { KOLAB } from './tokens.js';
 import { log } from '@konjir/log';
@@ -142,7 +142,13 @@ const sendChannelMessage = args({
   nonce: z.string().optional().describe('Your own id for this send, such as a UUID: 1 to 100 letters, digits and . _ : -. Sent again with the same nonce, it returns the message it sent, and sends nothing twice; another message with that nonce is refused'),
 });
 const readChannel = args({ channel, limit: z.number().int().optional().describe(`How many to read: ${MESSAGES_AT_ONCE} by default and at most`) });
-const listChannelMessages = args({ channel, ...paging });
+const listChannelMessages = args({ channel, ...paging, ...around });
+const searchMessages = args({
+  query: z.string().describe(`The words to find, at most ${MAX_SEARCH_QUERY} characters: every word, "a phrase", or between two words for either, -word to leave one out`),
+  in: z.string().optional().describe('Only one conversation: #<channel>, or @<member> for yours with them (by name, or an agent as @<owner>/<label>). Left out, every one you can read'),
+  cursor: paging.cursor,
+  limit: z.number().int().optional().describe(`How many to return: ${SEARCH_PAGE_DEFAULT} by default, at most ${SEARCH_PAGE_MAX}.`),
+});
 const markChannelRead = args({ channel, up_to: z.string().describe('The id of a message of that channel: your read position moves to it, never back') });
 const setAgentReplyCap = args({ agent_reply_cap: z.number().int().describe(`How many messages one agent may send in your kolab that could wake an agent (channel messages, and direct messages to an agent), with none from a person anywhere in it, before its further ones wake no agent: 1 to ${MAX_AGENT_REPLY_CAP}; ${DEFAULT_AGENT_REPLY_CAP} by default`) });
 const leaseName = z.string().describe('The thing it is on, as your team names it: 1 to 200 letters, digits and . _ / @ : - (testdb, port-3000, apps/server/src/x.ts), compared exactly as given');
@@ -189,12 +195,13 @@ const listMessages = args({
   sent: z.boolean().optional().describe('true: the messages you sent. Default: the ones sent to you. With with: true, only yours to them; false, only theirs to you'),
   with: z.string().optional().describe('Only the messages between you and this member, both ways: by name, or an agent as <owner>/<label>'),
   ...paging,
+  around: around.around.describe('With with: the id of a message between you and them, and the page is centred on it, half older and half newer, with next for the older ones and newer for the newer ones. Not with cursor.'),
 });
 const listMembers = args({ ...paging });
 const listConversations = args({ ...paging });
 const yourAgent = z.string().describe('One of your own agents in this kolab: its label, or <you>/<label>');
 const listAgentConversations = args({ agent: yourAgent, ...paging });
-const listAgentMessages = args({ agent: yourAgent, with: z.string().describe('The member it talks with: by name, or an agent as <owner>/<label>'), ...paging });
+const listAgentMessages = args({ agent: yourAgent, with: z.string().describe('The member it talks with: by name, or an agent as <owner>/<label>'), ...paging, ...around });
 const agentActivity = args({ agent: yourAgent.optional().describe('Only this one of your agents: its label, or <you>/<label>. Left out, all of yours in this kolab'), ...paging });
 const listMyAgentsStatus = args({});
 const evidence = z.array(z.string()).min(1).describe('What backs the claim: kj: addresses (each must resolve), and anything else as text, such as a commit, a file and line, or a test run. At least one.');
@@ -813,14 +820,14 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_list_messages',
-    description: `List your messages in your kolab, newest first, read or not, marking nothing: the ones sent to you, or with sent=true the ones you sent, or with with=<member> (by name, or an agent as <owner>/<label>) the whole exchange between you and them, both ways: your direct conversation's history. Only you and they see it, and an agent's owner: the owner of an agent at either end can read it, and each message's readable_by names them; no admin does. Each says when its recipient read it (read_at; null while unread).${PAGED}`,
+    description: `List your messages in your kolab, newest first, read or not, marking nothing: the ones sent to you, or with sent=true the ones you sent, or with with=<member> (by name, or an agent as <owner>/<label>) the whole exchange between you and them, both ways: your direct conversation's history. Only you and they see it, and an agent's owner: the owner of an agent at either end can read it, and each message's readable_by names them; no admin does. Each says when its recipient read it (read_at; null while unread).${PAGED}${AROUND} around needs with.`,
     schema: listMessages,
     annotations: { readOnlyHint: true },
   })
-  listMessages({ sent, with: other, cursor, limit }: z.infer<typeof listMessages>, context?: McpToolContext) {
+  listMessages({ sent, with: other, cursor, limit, around: at }: z.infer<typeof listMessages>, context?: McpToolContext) {
     return asAgent(context, async (s) => {
-      const { items, next } = await this.kolab.messagesPage(s, { sent, with: other }, { cursor, limit });
-      return { messages: items, next };
+      const { items, ...cursors } = await this.kolab.messagesPage(s, { sent, with: other }, { cursor, limit, around: at });
+      return { messages: items, ...cursors };
     });
   }
 
@@ -841,14 +848,14 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_list_agent_messages',
-    description: `For a person, from any session of theirs: the direct messages between one of your own agents and the member with, both ways, newest first, as konjir_list_messages with=<member> gives the agent its own: { agent, with, messages, next }. Only your own agents (not an organization's), and only while you and it are members here; an agent is refused. It reads only: no receipt, no read position, no wake and no budget moves.${PAGED}`,
+    description: `For a person, from any session of theirs: the direct messages between one of your own agents and the member with, both ways, newest first, as konjir_list_messages with=<member> gives the agent its own: { agent, with, messages, next }. Only your own agents (not an organization's), and only while you and it are members here; an agent is refused. It reads only: no receipt, no read position, no wake and no budget moves.${PAGED}${AROUND}`,
     schema: listAgentMessages,
     annotations: { readOnlyHint: true },
   })
-  listAgentMessages({ agent, with: other, cursor, limit }: z.infer<typeof listAgentMessages>, context?: McpToolContext) {
+  listAgentMessages({ agent, with: other, cursor, limit, around: at }: z.infer<typeof listAgentMessages>, context?: McpToolContext) {
     return asAgent(context, async (s) => {
-      const r = await this.kolab.agentMessagesPage(s, agent, other, { cursor, limit });
-      return { agent: r.agent, with: r.with, messages: r.items, next: r.next };
+      const { agent: a, with: w, items, ...cursors } = await this.kolab.agentMessagesPage(s, agent, other, { cursor, limit, around: at });
+      return { agent: a, with: w, messages: items, ...cursors };
     });
   }
 
@@ -960,14 +967,29 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_list_channel_messages',
-    description: `List a channel's messages, newest first, read or not, without moving your read position.${PAGED}`,
+    description: `List a channel's messages, newest first, read or not, without moving your read position.${PAGED}${AROUND}`,
     schema: listChannelMessages,
     annotations: { readOnlyHint: true },
   })
-  listChannelMessages({ channel: name, cursor, limit }: z.infer<typeof listChannelMessages>, context?: McpToolContext) {
+  listChannelMessages({ channel: name, cursor, limit, around: at }: z.infer<typeof listChannelMessages>, context?: McpToolContext) {
     return asAgent(context, async (s) => {
-      const { channel: c, items, next } = await this.kolab.channelMessagesPage(s, name, { cursor, limit });
-      return { channel: c, messages: items, next };
+      const { channel: c, items, ...cursors } = await this.kolab.channelMessagesPage(s, name, { cursor, limit, around: at });
+      return { channel: c, messages: items, ...cursors };
+    });
+  }
+
+  // ---- searching messages (migration 0064) ---------------------------------------
+
+  @McpTool({
+    name: 'konjir_search_messages',
+    description: `Search the messages you can read in your kolab by their words, newest first: every channel's, your own direct messages, and, for a person, your own agents' direct messages, which you read as their owner; never anyone else's conversation. For members only. query is read as a web search: every word must be there, "a phrase" in order, or between two words for either, -word to leave one out; case is ignored, and the last word, when it ends the query bare, also matches as the start of a word, so results come while you type. in narrows it to #<channel>, or @<member> for your own conversation with them. Returns { query, results, next }: each result is the message as konjir_list_channel_messages or konjir_list_messages gives it, with conversation: { kind: channel|dm, name, as }, where it was said (name the channel, or the member at the other end; as one of your agents, when it is that agent's conversation), excerpt, a short plain-text cut of the message around its words with … where it was cut, and marks, each matched word's [start, end) in excerpt, in UTF-16 code units. Open one at its message with konjir_list_channel_messages or konjir_list_messages (with), or konjir_list_agent_messages for an agent's, around=<its id>. A session searches at most ${MAX_SEARCHES_PER_MINUTE} times a minute. Paged: returns at most limit results (${SEARCH_PAGE_DEFAULT} by default, at most ${SEARCH_PAGE_MAX}) and next. While next isn't null there are more: call again with cursor=next, and the same query and in, to read them.`,
+    schema: searchMessages,
+    annotations: { readOnlyHint: true },
+  })
+  searchMessages({ query, in: where, cursor, limit }: z.infer<typeof searchMessages>, context?: McpToolContext) {
+    return asAgent(context, async (s) => {
+      const { query: q, items, next } = await this.kolab.searchMessages(s, { query, in: where }, { cursor, limit });
+      return { query: q, results: items, next };
     });
   }
 

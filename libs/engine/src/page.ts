@@ -14,6 +14,8 @@ export class LimitError extends Error { name = 'LimitError'; }
 
 /** What a list's caller asks for: where to start (a `next` it was given) and how many. */
 export interface PageOpts { cursor?: string | null; limit?: number | null }
+/** A conversation's page as its caller asks for it: as PageOpts, or centred on the message `around` (pageBothWays). */
+export interface AroundOpts extends PageOpts { around?: string | null }
 
 /** The page size asked for, checked: PAGE_DEFAULT by default, at most PAGE_MAX. */
 export function pageSize(limit?: number | null): number {
@@ -99,6 +101,79 @@ export function pageOf<T>(rows: T[], limit: number, list: string, key: (r: T) =>
   if (rows.length <= limit) return { rows, next: null };
   const shown = rows.slice(0, limit);
   return { rows: shown, next: cursorFor(list, key(shown[shown.length - 1])) };
+}
+
+/**
+ * Which way a conversation's rows are read from a message id (pageBothWays): `<` the older ones,
+ * newest first; `>` the newer ones, oldest first; `=` that message alone.
+ */
+export type Toward = '<' | '>' | '=';
+/** A conversation's rows from `id` (all of them for null, newest first), `toward` as Toward says, at most `n`. */
+export type ReadToward<R> = (toward: Toward, id: string | null, n: number) => Promise<R[]>;
+
+/** The list a cursor toward newer rows belongs to: its own, so it is never taken for one toward older rows. */
+const newerList = (list: string) => `${list}+newer`;
+
+/**
+ * One page of a conversation's messages, newest first, keyed by their ids (ULIDs, which sort as
+ * they were sent), read with `read`:
+ *
+ * - with neither `around` nor `cursor`, the newest `size`, and `next` for the older ones;
+ * - with `cursor` a `next`, the `size` older than it, and `next` again;
+ * - with `around` a message's id, a page centred on it: that message, up to half of `size` older
+ *   and the rest newer (more of one side when the other has fewer), with `next` toward older and
+ *   `newer` toward newer, each null when there are none;
+ * - with `cursor` a `newer`, the `size` newer than it, with `newer` again and `next` from the
+ *   oldest of them.
+ *
+ * `newer` is there only when `around` or a `newer` was given, so a list read as before answers as
+ * before. `missing` is the refusal for an `around` that names no message of the conversation.
+ */
+export async function pageBothWays<R extends { id: string }>(
+  read: ReadToward<R>, list: string, page: AroundOpts, size: number, missing: () => Error,
+): Promise<{ rows: R[]; next: string | null; newer?: string | null }> {
+  const around = page.around === undefined || page.around === null ? null : page.around;
+  if (around !== null) {
+    if (page.cursor !== undefined && page.cursor !== null && page.cursor !== '') throw new LimitError('give around or cursor, not both: around opens a conversation at a message, and its next and newer page on from there');
+    if (typeof around !== 'string' || !around || around.length > 2048) throw missing();
+    const [at] = await read('=', around, 1);
+    if (!at) throw missing();
+    const older = await read('<', around, size);
+    const later = await read('>', around, size);
+    // Half each side, the older side the larger when size is even, and what one side lacks to the other.
+    const wantNewer = Math.floor((size - 1) / 2);
+    const takeNewer = Math.min(later.length, wantNewer + Math.max(0, size - 1 - wantNewer - older.length));
+    const takeOlder = Math.min(older.length, size - 1 - takeNewer);
+    const rows = [...later.slice(0, takeNewer).reverse(), at, ...older.slice(0, takeOlder)];
+    return {
+      rows,
+      next: older.length > takeOlder ? cursorFor(list, [rows[rows.length - 1].id]) : null,
+      newer: later.length > takeNewer ? cursorFor(newerList(list), [rows[0].id]) : null,
+    };
+  }
+  const toNewer = directedKeyOf(list, page.cursor);
+  if (toNewer?.newer) {
+    const later = await read('>', toNewer.id, size + 1);
+    const rows = later.slice(0, size).reverse();
+    return {
+      rows,
+      next: rows.length ? cursorFor(list, [rows[rows.length - 1].id]) : null,
+      newer: later.length > size ? cursorFor(newerList(list), [rows[0].id]) : null,
+    };
+  }
+  const { rows, next } = pageOf(await read('<', toNewer?.id ?? null, size + 1), size, list, (r) => [r.id]);
+  return { rows, next };
+}
+
+/** The id a conversation's cursor carries, and whether it pages toward newer messages (pageBothWays); undefined for the first page. */
+function directedKeyOf(list: string, cursor: string | null | undefined): { id: string; newer: boolean } | undefined {
+  if (cursor === undefined || cursor === null || cursor === '') return undefined;
+  try {
+    return { id: keyOf(list, cursor, ['text'])![0] as string, newer: false };
+  } catch (e) {
+    if (!(e instanceof LimitError)) throw e;
+  }
+  return { id: keyOf(newerList(list), cursor, ['text'])![0] as string, newer: true };
 }
 
 /** Refuses a text over `max` characters, naming what it is. */

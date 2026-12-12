@@ -5,14 +5,15 @@
  *   konnect send <to> [<message>]   to a channel or a member
  *   konnect receive [<from>]        your unread, oldest first; then no longer unread
  *   konnect history <of>            recent messages; changes nothing
+ *   konnect search <words>          the messages you can read that have the words; changes nothing
  */
 import { NotYet, Refused, SignInError, type AgentStatus, type TeamClient } from './client.js';
 import { leftAfter, readAll, readOne, send, targetOf, type Block, type Sent, type Target } from './chat.js';
 import type { Ctx } from './context.js';
 import { UsageError, WaitRanOut } from './errors.js';
-import { counted, formatMessage, printable, shownActor, shownName, unreadLine, type Member } from './names.js';
+import { counted, formatMessage, printable, shownActor, shownName, unreadLine, type Found, type Member } from './names.js';
 
-/** How many `receive` and `history` give unless told. */
+/** How many `receive`, `history` and `search` give unless told. */
 export const AT_ONCE = 20;
 /** How often `--wait` looks for a message. */
 const LOOK_EVERY_MS = 2_000;
@@ -233,4 +234,52 @@ export async function history(ctx: Ctx, rest: string[]) {
     }
     ctx.print(ms, () => (ms.length ? show(ms) : `No messages between you and ${printable(of.given)} yet.`));
   } finally { await client.close(); }
+}
+
+/** The most a search gives at once (SEARCH_PAGE_MAX). */
+const SEARCH_AT_ONCE = 50;
+
+export async function search(ctx: Ctx, rest: string[]) {
+  const query = rest.join(' ').trim();
+  if (!query) throw new UsageError('konnect search <words>: say what to search for');
+  const within = ctx.args.in !== undefined ? target(ctx.args.in, 'search --in') : undefined;
+  const limit = ctx.args.limit ?? AT_ONCE;
+  const team = ctx.team();
+  const client = await ctx.open(team);
+  try {
+    const members = ctx.json ? [] : await client.members().catch(() => [] as Member[]);
+    let r;
+    try {
+      r = await client.search(query, limit, within === undefined ? undefined : within.kind === 'channel' ? `#${within.channel}` : `@${within.to}`);
+    } catch (e) {
+      if (e instanceof Refused && /has no channel #/.test(e.message) && within?.kind === 'channel') throw new Refused(`team ${team} has no channel #${within.channel}: konnect channel list lists them`);
+      throw e;
+    }
+    const { found, more } = r;
+    const where = within === undefined ? '' : within.kind === 'channel' ? ` in #${within.channel}` : ` between you and ${printable(within.given)}`;
+    ctx.print(found, () => {
+      if (!found.length) return `No messages${where} have ${printable(JSON.stringify(query))}.`;
+      // Newest first, under where each was said, said once for those found together there.
+      const blocks: string[] = [];
+      let heading = '';
+      for (const m of found) {
+        const h = placeOf(m, members);
+        const shown = formatMessage({ from: m.from, message: m.excerpt, sent_at: m.sent_at }, members);
+        blocks.push(h === heading ? shown : `${h}\n${shown}`);
+        heading = h;
+      }
+      const tail = !more ? [] : [limit < SEARCH_AT_ONCE
+        ? `(More have them: -n <count> shows up to ${SEARCH_AT_ONCE}, or more words find fewer)`
+        : '(More have them: more words, or --in, find fewer)'];
+      return [blocks.join('\n\n'), ...tail].join('\n\n');
+    });
+  } finally { await client.close(); }
+}
+
+/** Where a search found a message, as a heading: '#channel', @member for yours with them, or an agent of yours and @member for its. */
+function placeOf(m: Found, members: Member[]): string {
+  const c = m.conversation;
+  if (c.kind === 'channel') return `#${printable(c.name)}`;
+  const other = `@${printable(shownActor(c.name, members))}`;
+  return c.as ? `@${printable(shownActor(c.as, members))} and ${other}` : other;
 }

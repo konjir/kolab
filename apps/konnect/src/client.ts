@@ -10,7 +10,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StoredLogin, safeUrl } from '@konjir/login';
 import type { AgentConfig, ConfigVersion, Note, NoteLine, Profile, ProfileChanges, ProfileLine } from './config.js';
-import type { AgentState, Channel, ChannelMessage, Member, Message } from './names.js';
+import type { AgentState, Channel, ChannelMessage, Found, Member, Message } from './names.js';
 
 /** What a server that can't do something yet answers, said plainly. */
 export class NotYet extends Error {}
@@ -234,6 +234,12 @@ export class TeamClient {
   /** konjir_list_channel_messages: the newest `limit` (one page, at most 200), newest first, marking nothing. */
   async channelHistory(channel: string, limit: number): Promise<ChannelMessage[]> {
     return (await this.call<{ messages: ChannelMessage[] }>('konjir_list_channel_messages', { channel, limit })).messages;
+  }
+
+  /** konjir_search_messages: the newest `limit` messages the session reads whose words match `query`, in one conversation with `within` ('#channel' or '@member'); whether more match. */
+  async search(query: string, limit: number, within?: string): Promise<{ found: Found[]; more: boolean }> {
+    const r = await this.newer<{ results: Found[]; next: string | null }>('konjir_search_messages', { query, limit, ...(within ? { in: within } : {}) }, 'search messages');
+    return { found: r.results, more: r.next !== null };
   }
 
   /**
