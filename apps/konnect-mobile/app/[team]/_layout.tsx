@@ -35,10 +35,11 @@ export default function TeamLayout() {
   const options = useStackOptions();
   const mine = useMyTeams();
   // A screen's name, which isn't the sign-in's team: an old address unless it is one of the
-  // person's teams, which is known once their teams are read (or can't be).
+  // person's teams, which is known once their teams are read, or can't be (Kolab failing, or
+  // offline: the read waits for the network, paused). Unread, it is an old address.
   const named = isTeamScreen(team) && team !== current;
   const teams = mine.data?.teams.map((t) => t.kolab) ?? [];
-  const decided = !named || !!mine.data || !!mine.error;
+  const decided = !named || !!mine.data || !!mine.error || mine.isPaused;
   const old = named && decided && !teams.includes(team);
   const here = `${path}${queryOf(params, ['team'])}`;
   const showing = useFollowAddress(team, decided && !old);
@@ -77,6 +78,7 @@ type Showing =
   | { is: 'not-in'; canSwitch: boolean }
   | { is: 'moved-on'; back?: () => void }
   | { is: 'gone' }
+  | { is: 'offline'; again: () => void }
   | { is: 'failed'; why: string; again: () => void };
 
 /**
@@ -125,6 +127,8 @@ function useFollowAddress(team: string, follow: boolean): Showing {
   if (!follow || current === team) return { is: 'here' };
   if (failed) return { is: 'failed', why: failed, again };
   if (seen) return fresh && !member ? { is: 'gone' } : { is: 'moved-on', ...(fresh && member ? { back: again } : {}) };
+  // Offline: whether the person is in the team can't be read, so no switch is asked for.
+  if (mine.isPaused && !fresh) return { is: 'offline', again: () => { if (current) reread(current); } };
   if (mine.error && !fresh) return { is: 'failed', why: (mine.error as Error).message, again: () => { if (current) reread(current); } };
   if (!fresh || member) return { is: 'switching' };
   return { is: 'not-in', canSwitch: !!mine.data?.switching };
@@ -159,6 +163,14 @@ function Elsewhere({ team, current, showing }: { team: string; current: string; 
         <>
           {title(`You're no longer in ${team}`)}
           {words(`You left ${team}, or it was archived or removed, so its conversations aren't yours to read now.`)}
+          {toCurrent}
+        </>
+      )}
+      {showing.is === 'offline' && (
+        <>
+          {title(`Can't reach Kolab to open ${team}`)}
+          {words('You\'re offline. It opens once you\'re back online, or now with Retry.')}
+          <Button testID="switch-retry" label="Retry" onPress={showing.again} />
           {toCurrent}
         </>
       )}

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
@@ -29,8 +30,10 @@ const team = (kolab: string, current = false) => ({ kolab, role: 'product', owne
 let mockSwitch: (kolab: string) => Promise<{ kolab: string; role: string }>;
 // The team Kolab's token endpoint names in a refreshed token's scope (where the grant is).
 let mockGrant = 'hub';
+// Offline: Kolab can't be reached, so the person's teams can't be read.
+let mockOffline = false;
 const mockAdapter: TeamsAdapter = {
-  list: async () => mockTeams,
+  list: async () => { if (mockOffline) throw new TypeError('Network request failed'); return mockTeams; },
   switchTo: (_c, kolab) => mockSwitch(kolab),
   accept: async () => { throw new Error('not here'); },
   decline: async () => undefined,
@@ -61,6 +64,8 @@ let realFetch: typeof fetch;
 beforeEach(() => {
   mockStored.clear();
   mockLaunchTap = null;
+  mockOffline = false;
+  onlineManager.setOnline(true);
   queryClient.clear();
   mockSwitch = () => new Promise(() => undefined);
   mockGrant = 'hub';
@@ -330,5 +335,49 @@ describe('when the sign-in moves', () => {
     mockLaunchTap = { notification: { request: { identifier: 'n3', content: { data: { team: 'hub', channel: 'ops', message_id: '01M1' } } }, date: 3 } };
     await renderRouter(routes(), { initialUrl: '/' });
     expect(await shown()).toEqual({ team: 'hub', kind: 'channel', name: 'ops', message: '01M1' });
+  }, ROUTER_MS);
+});
+
+describe('offline, the person\'s teams unread', () => {
+  const offline = () => { mockOffline = true; onlineManager.setOnline(false); };
+
+  test('an old address opens in the sign-in\'s team', async () => {
+    mockKv = storeWith('hub');
+    mockTeams = { teams: [team('hub', true)], invitations: [], switching: true };
+    offline();
+    await renderRouter(routes(), { initialUrl: '/dms' });
+    expect(await screen.findByTestId('dms', {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen).toHavePathname('/hub/dms');
+  }, ROUTER_MS);
+
+  test('an old conversation address opens in the sign-in\'s team, query kept', async () => {
+    mockKv = storeWith('hub');
+    mockTeams = { teams: [team('hub', true)], invitations: [], switching: true };
+    offline();
+    await renderRouter(routes(), { initialUrl: '/c/channel/general?message=01M1' });
+    expect(await shown()).toEqual({ team: 'hub', kind: 'channel', name: 'general', message: '01M1' });
+  }, ROUTER_MS);
+
+  test('a link to another team says Kolab can\'t be reached, and opens it once online', async () => {
+    mockKv = storeWith('hub');
+    mockTeams = { teams: [team('hub', true), team('side')], invitations: [], switching: true };
+    mockSwitch = switches;
+    offline();
+    await renderRouter(routes(), { initialUrl: '/side/c/channel/ops' });
+    expect(await screen.findByText('Can\'t reach Kolab to open side', {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.getByTestId('switch-retry')).toBeTruthy();
+    expect(screen).toHavePathname('/side/c/channel/ops');
+    mockOffline = false;
+    await act(async () => { onlineManager.setOnline(true); });
+    expect(await shown()).toEqual({ team: 'side', kind: 'channel', name: 'ops' });
+  }, ROUTER_MS);
+
+  test('a link to nothing in the app goes to the sign-in\'s team', async () => {
+    mockKv = storeWith('hub');
+    mockTeams = { teams: [team('hub', true)], invitations: [], switching: true };
+    offline();
+    await renderRouter(routes(), { initialUrl: '/hub/c/channel/general/what/else' });
+    expect(await screen.findByTestId('home', {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen).toHavePathname('/hub');
   }, ROUTER_MS);
 });
