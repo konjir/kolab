@@ -17,7 +17,7 @@ import { DID_OUTCOMES, jobKinds, jobMachine, jobOutcome, poolLabel, type JobDid 
 import { parseImportFile, type ImportFile, type ImportOutcome, type ImportReport, type ImportRuling, type ImportStep } from './import.js';
 import { fillPlaybook, jobInstructions, oneLineId, quoteText, SPLIT_STEP, UnsafeSpecificError, type BriefOf } from './playbooks.js';
 import {
-  ACCESS_LEVELS, ADMIN_DOER, FINDING_KINDS, MAX_CITES, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_SCAN_CAP, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS, HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR, type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_PERMISSION_RULES, MAX_PERMISSION_RULE, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY, MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_HOUR, MAX_QUESTIONS_PER_AGENT_HOUR, MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY, MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion, AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_ELEMENT_TEXT, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_FINDINGS, MAX_KOLAB_TITLE, MAX_NAME, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_TITLE, INVITE_LEVELS, isInboxEvent, KINDS, KIND_WORDS, notAKind, variantKindAllowed, LAYERS, LAYER_OF_KIND, PARENT_KIND, LAYER_OF_ROLE, nobodyCanReview, ORG_ROLES, PLAN_RETIRED, POSITION_VERDICTS, ROLES, ROLE_OF_LAYER, RULING_EFFECTS, RULING_REF, textLength, VISIBILITIES,
+  ACCESS_LEVELS, ADMIN_DOER, FINDING_KINDS, MAX_CITES, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_SCAN_CAP, SEARCH_SPLIT_ACTORS, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS, HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR, type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_PERMISSION_RULES, MAX_PERMISSION_RULE, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY, MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_HOUR, MAX_QUESTIONS_PER_AGENT_HOUR, MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY, MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion, AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_ELEMENT_TEXT, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_FINDINGS, MAX_KOLAB_TITLE, MAX_NAME, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_TITLE, INVITE_LEVELS, isInboxEvent, KINDS, KIND_WORDS, notAKind, variantKindAllowed, LAYERS, LAYER_OF_KIND, PARENT_KIND, LAYER_OF_ROLE, nobodyCanReview, ORG_ROLES, PLAN_RETIRED, POSITION_VERDICTS, ROLES, ROLE_OF_LAYER, RULING_EFFECTS, RULING_REF, textLength, VISIBILITIES,
   type OutboxKind, type OutboxState,
   type CaseFileState, type CaseFileView, type PositionVerdict, type RulingEffect, type RulingView,
   type Access, type AccessHolder, type AccessLevel, type AccessSource, type KolabAccessView, type InviteLevel, type InvitePreview, type InviteView, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind, type Archivable, type ArchiveTarget, type Author, type KolabRow, type OrgRole, type Visibility,
@@ -12354,7 +12354,8 @@ export class Kolab {
     // Each side's matches from its words' index (0064), or newest first when they are many; then the newest of both (searchSql).
     const actors = [s.actor_id, ...mine];
     const found = (await this.db.query<{ kind: 'channel' | 'dm'; id: string }>(searchSql(actors.length),
-      [s.kolab, tsq.q, other === null, channel?.id ?? null, actors, other, before ?? null, size + 1, this.searches.scanCap + 1, ...actors])).rows;
+      [s.kolab, tsq.q, other === null, channel?.id ?? null, actors, other, before ?? null, size + 1, this.searches.scanCap + 1,
+        ...(actors.length > SEARCH_SPLIT_ACTORS ? [] : actors)])).rows;
     const { rows: shown, next } = pageOf(found, size, list, (r) => [r.id]);
     const ids = (kind: 'channel' | 'dm') => shown.filter((r) => r.kind === kind).map((r) => r.id);
     const chans = new Map((await this.db.query<ChannelMessageRow & { headline: string }>(
@@ -18443,7 +18444,8 @@ const AGENT_START = (channel: string, actor: string) => `(select case when fm.fi
  * searches `actors` actors' direct messages: $1 the kolab, $2 the tsquery, $3 whether channels are
  * searched, $4 one channel's id or null, $5 the actors whose direct messages are searched, $6 the
  * member at the other end or null, $7 the cursor's id or null, $8 how many, $9 SEARCH_SCAN_CAP + 1,
- * and from $10 each of $5's actors alone, so Postgres plans each with what it knows of that actor.
+ * and, for SEARCH_SPLIT_ACTORS actors or fewer, from $10 each of $5's actors alone, so Postgres
+ * plans each with what it knows of that actor; more are read together, as $5.
  *
  * Each side, channels and direct messages, first reads its matches from its words' index (0064),
  * $9 at most, in no order, and only then sorts them: Postgres can't tell how many a prefix
@@ -18455,6 +18457,10 @@ const AGENT_START = (channel: string, actor: string) => `(select case when fm.fi
  * finds a page soon, so it is read that way instead. That walk names its words as `m.body || ''`,
  * which the words' index is not on, so Postgres can't choose to read every match from it and sort
  * them after all.
+ *
+ * A known cost: a walk is short when its words are common among the newest messages, but words with
+ * $9 matches or more, all of them old, are walked to through every newer message, a time that grows
+ * with the kolab (about 130 ms at 60,000 messages). Accepted for now.
  */
 export function searchSql(actors: number): string {
   // One actor's direct messages, sent and received apart, their words matched as `words`, each read up to `limit`.
@@ -18466,7 +18472,9 @@ export function searchSql(actors: number): string {
       (select m.id from message m
         where ${gate} and m.kolab_id = $1 and m.sent_to = ${actor} and not m.sent_by = any($5::text[]) and ($6::text is null or m.sent_by = $6)
           and ($7::text is null or m.id < $7) and ${words} ${order} limit ${limit})`;
-  const each = (f: (actor: string) => string) => Array.from({ length: actors }, (_, i) => f(`$${10 + i}::text`)).join('\n      union all');
+  // Each actor alone (`= $10`), or, past SEARCH_SPLIT_ACTORS, all of them as one (`= any($5)`).
+  const each = (f: (actor: string) => string) => actors > SEARCH_SPLIT_ACTORS ? f('any($5::text[])')
+    : Array.from({ length: actors }, (_, i) => f(`$${10 + i}::text`)).join('\n      union all');
   const matched = `to_tsvector('simple', m.body) @@ $2::tsquery`;
   const walked = `to_tsvector('simple', m.body || '') @@ $2::tsquery`;
   return `with c as materialized (

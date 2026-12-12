@@ -209,6 +209,12 @@ export const SEARCH_EXCERPT_CHARS = 300;
  * page soon, so it is read that way instead (SEARCH_SQL).
  */
 export const SEARCH_SCAN_CAP = 5000;
+/**
+ * The actors whose direct messages a search reads one by one at most (searchSql), each planned by
+ * what Postgres knows of them. More (a person with many agents) are read together, as one array:
+ * planning one by one grows with each, to a second for a thousand.
+ */
+export const SEARCH_SPLIT_ACTORS = 16;
 
 // ---- push notifications to konnect's phone app (migration 0058) ----
 

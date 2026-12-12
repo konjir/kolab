@@ -5,7 +5,7 @@
 // with where it was said and an excerpt with its words marked. And a list opens a conversation at
 // a message (around), paging both ways from it.
 import { expect, test } from '@jest/globals';
-import { MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, type SearchResult } from '@konjir/types';
+import { MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, SEARCH_SPLIT_ACTORS, type SearchResult } from '@konjir/types';
 import { openKolab, rejection } from '@konjir/engine/testing';
 import { searchSql } from '@konjir/engine';
 
@@ -364,4 +364,43 @@ test('a search reads a bounded number of messages, whether its words are rare or
   expect(rare.items).toStrictEqual(['channel zebras, again', ...zebras('dm', 40000, 35000, 30000, 25000)]);
   expect((await found('zeb', { cursor: rare.next })).items).toStrictEqual([...zebras('dm', 20000, 15000, 10000, 5000), ...zebras('channel', 40000)]);
   expect((await found('"zebra"', { in: '#general' })).items).toStrictEqual(zebras('channel', 40000, 35000, 30000, 25000, 20000));
+});
+
+test('a person with more agents than SEARCH_SPLIT_ACTORS finds the same: every agent\'s direct messages, once each, newest first, paged, whether its words are read from their index or walked to', async () => {
+  const { kolab, ann } = await hub();
+  const agents = Array.from({ length: SEARCH_SPLIT_ACTORS + 4 }, (_, i) => `ann-a${String(i + 1).padStart(2, '0')}`);
+  for (const id of agents) {
+    await kolab.addActor(id, { owner: 'ann' });
+    await kolab.grant('hub', id, 'write');
+  }
+  // Each agent with Bo both ways, with Ann, and with the next agent (one message, two of hers); and some not hers.
+  const rows: [string, string, string][] = [];
+  agents.forEach((a, i) => {
+    rows.push([a, 'bo', `deploy from ${a}`], ['bo', a, `deploy to ${a}`], ['ann', a, `deploy for ${a}`], [a, 'bo', `nothing from ${a}`]);
+    if (i + 1 < agents.length) rows.push([a, agents[i + 1], `deploy between ${a}`]);
+  });
+  rows.push(['bo-claude', 'cy', 'deploy not hers'], ['bo', 'cy', 'deploy not hers either']);
+  await kolab.db.query(`insert into message(id, kolab_id, sent_by, sent_to, body)
+    select '00M' || lpad(n::text, 5, '0'), 'hub', r[1], r[2], r[3] from unnest($1::text[]) with ordinality as x(j, n), lateral (select string_to_array(j, '|') as r) y`,
+  [rows.map((r) => r.join('|'))]);
+  const expected = rows.map((r, n) => ({ r, id: `00M${String(n + 1).padStart(5, '0')}` }))
+    .filter(({ r }) => r[2].startsWith('deploy') && !r[2].includes('not hers')).map(({ id }) => id).sort().reverse();
+  expect(expected).toHaveLength(agents.length * 4 - 1);
+  kolab.searches.perMinute = 1000;
+  // Every page read with the cap's either side of the matches, and switching between them page to page.
+  for (const caps of [[1000], [3], [1000, 3], [3, 1000]]) {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; ; page++) {
+      kolab.searches.scanCap = caps[page % caps.length];
+      const r = await kolab.searchMessages(ann, { query: 'deploy' }, { limit: 7, cursor });
+      ids.push(...r.items.map((m) => m.id));
+      if (!r.next) break;
+      cursor = r.next;
+    }
+    expect([caps, ids]).toStrictEqual([caps, expected]);
+  }
+  // And in narrows it to her own conversation with one of them, as for anyone.
+  kolab.searches.scanCap = 3;
+  expect((await kolab.searchMessages(ann, { query: 'deploy', in: `@${agents.at(-1)}` })).items.map((m) => m.message)).toStrictEqual([`deploy for ${agents.at(-1)}`]);
 });
