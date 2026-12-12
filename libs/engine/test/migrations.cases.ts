@@ -31,6 +31,7 @@ const UNDO_0060 = `${UNDO_0060_SCHEMA}
 /** Undoes 0064 on a database at 0064. */
 const UNDO_0064 = String.raw`drop index message_body_search;
   drop index channel_message_body_search;
+  drop index channel_message_kolab;
   delete from kj_migration where version = 64;`;
 /** Undoes 0063 on a database at 0063. */
 const UNDO_0063 = String.raw`drop table agent_question;
@@ -3438,7 +3439,7 @@ test('0060 refuses a database where an actor\'s or account\'s id starts with del
   });
 });
 
-test('a database at 0063 with messages reaches 0064: two indexes for searching messages by their words, which a search uses, and nothing that exists changes', async () => {
+test('a database at 0063 with messages reaches 0064: two indexes for searching messages by their words, which a search uses, and one of a kolab\'s channel messages by id, and nothing that exists changes', async () => {
   const at = MIGRATIONS.findIndex((x) => x.name === 'message_search');
   expect(MIGRATIONS[at].version).toBe(64);
   await withDb(async (db) => {
@@ -3456,6 +3457,8 @@ test('a database at 0063 with messages reaches 0064: two indexes for searching m
     expect([(await db.query(`select * from message order by id`)).rows, (await db.query(`select * from channel_message order by id`)).rows]).toStrictEqual(before);
     const idx = (await db.query<{ indexname: string; indexdef: string }>(`select indexname, indexdef from pg_indexes where indexname in ('message_body_search', 'channel_message_body_search') order by indexname`)).rows;
     expect(idx.map((i) => [i.indexname, /USING gin \(to_tsvector\('simple'::regconfig, body\)\)/.test(i.indexdef)])).toStrictEqual([['channel_message_body_search', true], ['message_body_search', true]]);
+    expect((await db.query<{ indexdef: string }>(`select indexdef from pg_indexes where indexname = 'channel_message_kolab'`)).rows.map((i) => i.indexdef))
+      .toStrictEqual([expect.stringMatching(/ON public\.channel_message USING btree \(kolab_id, id\)$/)]);
     // A search's own expression finds its words from the index.
     await db.exec(`set enable_seqscan = off`);
     for (const [table, index] of [['message', 'message_body_search'], ['channel_message', 'channel_message_body_search']]) {

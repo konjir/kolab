@@ -11,12 +11,18 @@
 --
 --   message_body_search          direct messages (0050), by the words of their body
 --   channel_message_body_search  channel messages (0052), by the words of their body
+--   channel_message_kolab        channel messages by kolab, newest last
+--
+-- A search reads a few thousand matches from the words' index at most. Words common enough to
+-- match more are found sooner by walking the messages newest first: a kolab's channel messages by
+-- the last index, as direct messages already are by message_by and message_to (0050).
 --
 -- Both tables are append-only (message_fixed, channel_message_fixed), so an index is all a search
 -- needs: no column to keep in step. Building them holds writes to the two tables while it runs,
 -- once, as any index made in the runner's transaction does.
 --
--- Two new indexes. No row or table changes, so it needs no preflight.
+-- Three new indexes. No row or table changes, so it needs no preflight.
 
 create index message_body_search on message using gin (to_tsvector('simple', body));
 create index channel_message_body_search on channel_message using gin (to_tsvector('simple', body));
+create index channel_message_kolab on channel_message(kolab_id, id);

@@ -7,7 +7,7 @@
 import { expect, test } from '@jest/globals';
 import { MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, type SearchResult } from '@konjir/types';
 import { openKolab, rejection } from '@konjir/engine/testing';
-import { SEARCH_SQL } from '@konjir/engine';
+import { searchSql } from '@konjir/engine';
 
 /**
  * Ann owns hub; Bo and Cy write there; Ann has an agent there, ann-claude, and Bo one, bo-claude.
@@ -137,6 +137,8 @@ test('a query is a web search\'s: every word, a phrase, or, -word; its last word
   expect(await words('depl')).toStrictEqual(['deploy succeeded', 'The deploy failed on Tuesday', 'Deployment is green']);
   expect(await words('DEPLOY')).toStrictEqual(['deploy succeeded', 'The deploy failed on Tuesday', 'Deployment is green']);
   expect(await words('deploy tue')).toStrictEqual(['The deploy failed on Tuesday']);
+  // A last word of one character is no prefix: it would find nearly every message.
+  expect(await words('deploy t')).toStrictEqual([]);
   expect(await words('deploy -failed')).toStrictEqual(['deploy succeeded']);
   // The last word quoted or left out is no prefix.
   expect(await words('"deploy"')).toStrictEqual(['deploy succeeded', 'The deploy failed on Tuesday']);
@@ -292,29 +294,74 @@ test('a channel\'s list and a direct conversation\'s open at a message, half bef
   expect([ids(r.items), r.next, r.newer]).toStrictEqual([[theirs.id], null, null]);
 });
 
-test('a search, a prefix\'s included, starts from its words\' index, never from a walk of every kolab\'s messages newest first', async () => {
+test('a search reads a bounded number of messages, whether its words are rare or common, exact or a prefix: rare ones from their words\' index, common ones newest first', async () => {
   const { kolab, ann } = await hub();
   await kolab.createKolab('other', { owner: 'bo' });
-  // Many messages in two kolabs, few of them matching: where a walk down the ids would look cheapest. Their ids
-  // sort before any sent now, as older ones' do.
+  // Many messages in two kolabs, every one with the same few words and a few with a rare one: in this
+  // kolab, in #general and to ann; in the other, as many. Their ids sort before any sent now, as older ones' do.
+  const body = `case when g % 5000 = 0 then 'zebra crossing ' || g else 'nothing much ' || g end`;
   await kolab.db.query(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, agent_run)
-    select '00C' || lpad(g::text, 8, '0'), k, 'general:' || k, 'bo', case when g % 5000 = 0 then 'zebra crossing ' || g else 'nothing much ' || g end, 0
+    select '00C' || lpad(g::text, 8, '0'), k, 'general:' || k, 'bo', ${body}, 0
       from generate_series(1, 40000) g cross join lateral (select case when g % 2 = 0 then 'hub' else 'other' end as k) z`);
   await kolab.db.query(`insert into message(id, kolab_id, sent_by, sent_to, body)
-    select '00D' || lpad(g::text, 8, '0'), k, 'bo', 'cy', case when g % 5000 = 0 then 'zebra crossing ' || g else 'nothing much ' || g end
+    select '00D' || lpad(g::text, 8, '0'), k, 'bo', case when k = 'hub' then 'ann' else 'cy' end, ${body}
       from generate_series(1, 40000) g cross join lateral (select case when g % 2 = 0 then 'hub' else 'other' end as k) z`);
+  await kolab.sendChannelMessage(ann, 'general', 'zebras, again');
   await kolab.db.query('analyze channel_message');
   await kolab.db.query('analyze message');
-  for (const q of [`'zeb':*`, `'zebra'`, `'n':*`]) {
-    const plan = (await kolab.db.query<{ 'QUERY PLAN': string }>(`explain ${SEARCH_SQL}`, ['hub', q, true, null, ['bo', 'cy'], null, null, 21])).rows.map((r) => r['QUERY PLAN']).join('\n');
-    expect([q, plan]).toStrictEqual([q, expect.stringContaining('Bitmap Index Scan on channel_message_body_search')]);
-    expect([q, plan]).toStrictEqual([q, expect.stringContaining('Bitmap Index Scan on message_body_search')]);
-    expect([q, plan]).toStrictEqual([q, expect.not.stringMatching(/_pkey/)]);
+  const cap = 500;
+  kolab.searches.scanCap = cap;
+  kolab.searches.perMinute = 1000;
+
+  // The rows each table's scans read, from the plan Postgres ran: every row a scan returned or tested and dropped.
+  type Plan = { 'Node Type': string; 'Relation Name'?: string; 'Actual Rows'?: number; 'Actual Loops'?: number; 'Rows Removed by Filter'?: number; 'Rows Removed by Index Recheck'?: number; 'Index Name'?: string; Plans?: Plan[] };
+  const run = async (q: string, channel: string | null) => {
+    const [{ 'QUERY PLAN': [{ Plan: plan }] }] = (await kolab.db.query<{ 'QUERY PLAN': [{ Plan: Plan }] }>(`explain (analyze, format json) ${searchSql(1)}`,
+      ['hub', q, true, channel, ['ann'], null, null, 6, cap + 1, 'ann'])).rows;
+    const read: Record<string, number> = {};
+    const indexes = new Set<string>();
+    const walk = (n: Plan) => {
+      if (n['Index Name']) indexes.add(n['Index Name']);
+      if (n['Relation Name'] && n['Node Type'] !== 'Bitmap Index Scan') {
+        read[n['Relation Name']] = (read[n['Relation Name']] ?? 0) + (n['Actual Rows'] ?? 0) * (n['Actual Loops'] ?? 1) + (n['Rows Removed by Filter'] ?? 0) + (n['Rows Removed by Index Recheck'] ?? 0);
+      }
+      n.Plans?.forEach(walk);
+    };
+    walk(plan);
+    return { read, indexes: [...indexes].sort() };
+  };
+  const found = async (query: string, more: { in?: string; cursor?: string | null } = {}) => {
+    const r = await kolab.searchMessages(ann, { query, in: more.in }, { limit: 5, cursor: more.cursor ?? undefined });
+    return { items: r.items.map((x) => `${x.conversation.kind} ${x.message}`), next: r.next };
+  };
+  const much = (kind: string, from: number) => [0, 2, 4, 6, 8].map((d) => `${kind} nothing much ${from - d}`);
+  const zebras = (kind: string, ...gs: number[]) => gs.map((g) => `${kind} zebra crossing ${g}`);
+
+  for (const [query, q, rare] of [['"much"', `'much'`, false], ['"zebra"', `'zebra'`, true], ['no', `'no':*`, false], ['zeb', `'zeb':*`, true]] as const) {
+    for (const channel of [null, 'general:hub']) {
+      const { read, indexes } = await run(q, channel);
+      // Never more than a few times the cap from a table of 40,000, whichever way it was read.
+      expect([query, channel, Object.values(read).every((n) => n <= 3 * cap)]).toStrictEqual([query, channel, true]);
+      // Rare words from their words' index; common ones newest first, by the kolab's or ann's own index, never every kolab's.
+      if (rare) expect([query, channel, indexes.some((i) => i.endsWith('_body_search'))]).toStrictEqual([query, channel, true]);
+      else {
+        // (In #general, half of both tables, any walk of its ids is as short: which one is Postgres's to choose.)
+        if (!channel) expect([query, indexes]).toStrictEqual([query, expect.arrayContaining(['channel_message_kolab', 'message_by', 'message_to'])]);
+        expect([query, channel, indexes.filter((i) => /_pkey$|_kolab_key$/.test(i))]).toStrictEqual([query, channel, []]);
+      }
+    }
   }
-  // And what it finds is this kolab's alone, newest first, paged.
-  await kolab.sendChannelMessage(ann, 'general', 'zebras, again');
-  const first = await kolab.searchMessages(ann, { query: 'zeb', in: '#general' }, { limit: 5 });
-  expect(first.items.map((r) => r.message)).toStrictEqual(['zebras, again', 'zebra crossing 40000', 'zebra crossing 35000', 'zebra crossing 30000', 'zebra crossing 25000']);
-  expect((await kolab.searchMessages(ann, { query: 'zeb', in: '#general' }, { cursor: first.next, limit: 5 })).items.map((r) => r.message))
-    .toStrictEqual(['zebra crossing 20000', 'zebra crossing 15000', 'zebra crossing 10000', 'zebra crossing 5000']);
+  // And what they find is this kolab's alone, ann's to read, newest first, and paged.
+  for (const query of ['"much"', 'no']) {
+    const first = await found(query);
+    expect([query, first.items]).toStrictEqual([query, much('dm', 39998)]);
+    expect([query, (await found(query, { cursor: first.next })).items]).toStrictEqual([query, much('dm', 39988)]);
+    const chan = await found(query, { in: '#general' });
+    expect([query, chan.items]).toStrictEqual([query, much('channel', 39998)]);
+    expect([query, (await found(query, { in: '#general', cursor: chan.next })).items]).toStrictEqual([query, much('channel', 39988)]);
+  }
+  const rare = await found('zeb');
+  expect(rare.items).toStrictEqual(['channel zebras, again', ...zebras('dm', 40000, 35000, 30000, 25000)]);
+  expect((await found('zeb', { cursor: rare.next })).items).toStrictEqual([...zebras('dm', 20000, 15000, 10000, 5000), ...zebras('channel', 40000)]);
+  expect((await found('"zebra"', { in: '#general' })).items).toStrictEqual(zebras('channel', 40000, 35000, 30000, 25000, 20000));
 });

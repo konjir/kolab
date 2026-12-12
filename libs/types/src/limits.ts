@@ -203,6 +203,12 @@ export const MAX_SEARCH_QUERY = 200;
 export const MAX_SEARCHES_PER_MINUTE = 30;
 /** Characters a search result's excerpt runs to at most, its ellipses included. */
 export const SEARCH_EXCERPT_CHARS = 300;
+/**
+ * The matches a search reads from its words' index on each side, channels and direct messages, at
+ * most. A side with more has words common enough that walking its messages newest first finds a
+ * page soon, so it is read that way instead (SEARCH_SQL).
+ */
+export const SEARCH_SCAN_CAP = 5000;
 
 // ---- push notifications to konnect's phone app (migration 0058) ----
 
