@@ -45,13 +45,15 @@ export function Field({ testID, label, value, onChange, placeholder, max, lines,
  * replaces a draft nobody touched; a draft that was changed stays, and `moved` says so. An older
  * one never does: what was just saved stays while the cache catches up, or if it can't.
  */
-export function useDraft<T>(read: { version: number; value: T } | undefined, equal: (a: T, b: T) => boolean) {
+export function useDraft<T>(read: { version: number; value: T } | undefined, equal: (a: T, b: T) => boolean,
+  /** Whether `read` is newer than what the draft was read at, where one version number can't say (a profile's two layers). */
+  isNewer?: (read: T, base: T) => boolean) {
   const [base, setBase] = useState(read);
   const [draft, setDraft] = useState(read?.value);
   const dirty = base !== undefined && draft !== undefined && !equal(base.value, draft);
   // Only a newer one: just after a save the cache still holds the version before, which must not
   // take the saved draft back.
-  const newer = !!read && !!base && read.version > base.version;
+  const newer = !!read && !!base && (isNewer ? isNewer(read.value, base.value) : read.version > base.version);
   if (read && (!base || (newer && !dirty))) { setBase(read); setDraft(read.value); }
   return {
     base, draft, dirty, set: setDraft,
@@ -78,6 +80,24 @@ export function Moved({ what, onReload }: { what: string; onReload: () => void }
  */
 export function useHasLayers(team: string | undefined): boolean {
   return hasLayers(useAgentConfig(team).data);
+}
+
+/**
+ * The layers a scope's notes are read and written in here (the server's noteLayers): the person's
+ * own memory, both; a profile's, the base while the base has it, and the team's unless the team's
+ * layer removed it, which its history there says (its newest version is the removal). None while
+ * the profile isn't read yet, or isn't there; `enabled` false, none either.
+ */
+export function useScopeLayers(team: string | undefined, profile: string, enabled = true): ConfigLayer[] | undefined {
+  const config = useAgentConfig(team, profile, undefined, enabled && !!profile);
+  const p = config.data?.profile;
+  // Only asked when the team's layer has no live profile of the name: removed there, or never written.
+  const teamHistory = useConfigVersions(team, { profile, layer: 'team' }, enabled && !!profile && !!p && !(p.team_version ?? 0));
+  if (!enabled) return undefined;
+  if (!profile) return ['base', 'team'];
+  if (!p) return undefined;
+  const removedHere = !(p.team_version ?? 0) && !!teamHistory.data?.[0]?.removed;
+  return [...(p.version > 0 ? ['base' as const] : []), ...(removedHere ? [] : ['team' as const])];
 }
 
 /**

@@ -3,12 +3,12 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CONFIG_REMOVED_KEPT_DAYS } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
-import { Field, HistorySection, LayerSwitch, Moved, NotesSection, useDraft } from '@/config-ui';
+import { Field, HistorySection, LayerSwitch, Moved, NotesSection, useDraft, useScopeLayers } from '@/config-ui';
 import { RunAgent } from '@/RunAgent';
 import { SchedulesSection } from '@/Schedules';
 import { confirm } from '@/dialogs';
 import {
-  ACT_FOR_CHOICES, afterWrite, changesOf, draftOf, draftProblem, FIELD_OF, hasLayers, isStale, isTeamOnly, LEVEL_CHOICES, LEVEL_EXPLAINED, LIMITS, teamFields,
+  ACT_FOR_CHOICES, afterWrite, changesFor, changesOf, draftOf, draftProblem, FIELD_OF, hasLayers, isStale, isTeamOnly, LEVEL_CHOICES, LEVEL_EXPLAINED, LIMITS, teamFields,
   type AgentConfig, type AgentProfile, type ConfigLayer, type ProfileDraft, type ProfileField, saidOf, schedulesIn,
 } from '@/kolab/agent-config';
 import { useAgentConfig, useConfigApi } from '@/kolab/hooks';
@@ -18,8 +18,17 @@ import { Body, Button, ChoiceRow, Hint, Notice, Problem, Row, Screen, Section } 
 type Draft = ProfileDraft & { read: AgentProfile };
 const sameDraft = (a: Draft, b: Draft) => Object.keys(changesOf(a, b)).length === 0;
 const valueOf = (p: AgentProfile): Draft => ({ ...draftOf(p), read: p });
-/** One number that grows with a write to either layer, for the draft to tell a newer read by. */
-const versionOf = (p: AgentProfile) => p.version + (p.team_version ?? 0);
+/** The draft's version is the base's; whether a read is newer is told by both layers' (isNewer). */
+const versionOf = (p: AgentProfile) => p.version;
+/**
+ * Whether a read is newer than the one the draft was read at, by either layer's version: a write
+ * to either counts it up, and a layer removed elsewhere takes it to 0 (one the draft read only the
+ * base or the team of then).
+ */
+const isNewer = (r: Draft, b: Draft) => {
+  const [rv, bv, rt, bt] = [r.read.version, b.read.version, r.read.team_version ?? 0, b.read.team_version ?? 0];
+  return rv > bv || rt > bt || (rv === 0 && bv > 0) || (rt === 0 && bt > 0);
+};
 
 /**
  * A profile: what it is for, what its agent is told, whose messages it carries out, the agents of
@@ -46,7 +55,7 @@ export default function AgentProfileScreen() {
   const only = layered && isTeamOnly(profile);
   const [chosen, setChosen] = useState<ConfigLayer>(asked === 'team' ? 'team' : 'base');
   const layer: ConfigLayer | undefined = !layered ? undefined : only ? 'team' : chosen;
-  const d = useDraft<Draft>(profile ? { version: versionOf(profile), value: valueOf(profile) } : undefined, sameDraft);
+  const d = useDraft<Draft>(profile ? { version: versionOf(profile), value: valueOf(profile) } : undefined, sameDraft, isNewer);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [stale, setStale] = useState(false);
@@ -62,15 +71,31 @@ export default function AgentProfileScreen() {
   };
   const refresh = () => void qc.invalidateQueries({ queryKey: [team, 'config'] });
   const here = team ?? '';
+  const noteLayers = useScopeLayers(team, name, layered && !!profile);
+  /**
+   * The switch: a draft is of the layer it was made in, so with one unsaved it asks first, and
+   * switching drops it: a value typed for this team never goes to every team by a later Save.
+   */
+  const switchTo = (l: ConfigLayer) => {
+    if (l === chosen) return;
+    if (!d.dirty || !d.base) { setChosen(l); return; }
+    const was = d.base;
+    confirm('Discard your changes?', `They were for ${chosen === 'base' ? 'every team' : `${here} only`}, and aren't saved. Save them first to keep them.`, 'Discard', () => {
+      d.adopt(was); setChosen(l); setSaved(false); setProblem(undefined);
+    }, { destructive: true });
+  };
 
   const save = async () => {
     if (!team || !d.base || !draft || !d.dirty) return;
     const wrong = draftProblem(draft);
     if (wrong) { setProblem(wrong); return; }
+    const was = d.base.value.read;
+    // Never, to every team, a field this team sets: the form showed the team's value of it.
+    const changes = changesFor(changesOf(d.base.value, draft), layer, layered && !only ? teamFields(was) : []);
+    if (!Object.keys(changes).length) { setProblem(`Nothing here is every team's to save: what you changed is set for ${here} only. Switch to ${here} only to save it there.`); return; }
     setBusy(true); setProblem(undefined); setSaved(false);
     try {
-      const was = d.base.value.read;
-      const r = await (await api(team)).setProfile(name, changesOf(d.base.value, draft), layer === 'team' ? was.team_version : was.version, layer);
+      const r = await (await api(team)).setProfile(name, changes, layer === 'team' ? was.team_version : was.version, layer);
       const now = afterWrite(was, r.profile, layer, team);
       d.adopt({ version: versionOf(now), value: valueOf(now) });
       qc.setQueryData<AgentConfig | null>([team, 'config', 'read', name], (c) => c && { ...c, profile: now });
@@ -101,7 +126,7 @@ export default function AgentProfileScreen() {
   const removal = !layered ? { label: 'Remove profile', title: `Remove profile ${name}?`, says: `No agent started after this runs with it, and its notes go with it.` }
     : only ? { label: 'Remove profile', title: `Remove profile ${name}?`, says: `It is ${here}'s alone: no agent started here after this runs with it, and its notes here go with it.` }
       : layer === 'base' ? { label: 'Remove profile from every team', title: `Remove profile ${name} from every team?`, says: `No agent started after this runs with every team's ${name}, and every team's notes of it go with it${profile?.team_version ? `; what ${here} sets of it stays, as a profile ${here} alone has` : ''}.` }
-        : profile?.team_version ? { label: `Remove what ${here} sets`, title: `Remove what ${here} sets of ${name}?`, says: `Its agents here run with every team's profile again, and its notes for ${here} go.` } : undefined;
+        : teamFields(profile).length ? { label: `Remove what ${here} sets`, title: `Remove what ${here} sets of ${name}?`, says: `Its agents here run with every team's profile again, and its notes for ${here} go.` } : undefined;
   const remove = () => removal && confirm(removal.title, `${removal.says} It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: its history, on this screen, puts it${removal.says.includes('notes') ? ' and its notes' : ''} back.`, 'Remove', () => void (async () => {
     if (!team) return;
     setBusy(true); setProblem(undefined);
@@ -132,7 +157,7 @@ export default function AgentProfileScreen() {
       {only && <Notice icon="team">{`Only in ${here}: your other teams have no profile ${name}. What you save here is ${here}'s alone.`}</Notice>}
       {layered && !only && (
         <Section title="Where a save goes">
-          <LayerSwitch team={team} value={chosen} onChange={setChosen} />
+          <LayerSwitch team={team} value={chosen} onChange={switchTo} />
           <Hint>{chosen === 'base'
             ? `This profile in every team you are in. What ${here} sets of it stays ${here}'s.`
             : `Set for ${here} only, field by field, over every team's: an agent here runs with these where they differ.`}</Hint>
@@ -184,7 +209,7 @@ export default function AgentProfileScreen() {
       )}
       {problem && <Problem>{problem}</Problem>}
       {profile && <RunAgent team={team} profile={name} />}
-      {profile && <NotesSection team={team} profile={name} title="Its memory" layers={layered ? [...(profile.version > 0 ? ['base' as const] : []), 'team' as const] : undefined} />}
+      {profile && <NotesSection team={team} profile={name} title="Its memory" layers={layered ? noteLayers : undefined} />}
       {!lacking && <HistorySection team={team} target={{ profile: name, ...(layer ? { layer } : {}) }} />}
       {profile && removal && (
         <Section title="Remove">

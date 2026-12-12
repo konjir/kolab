@@ -152,10 +152,30 @@ export const countOf = (text: string, max: number) => `${textLength(text).toLoca
 /**
  * True when the server refused a write because what it read is no longer the newest ("… is at
  * version 4 now, and this write read version 3: read it again…"), or because it named no version
- * of something that is there by now ("… is at version 2: name the version you read…"): the
- * screen offers to reload.
+ * of something that is there by now ("… is at version 2: name the version you read…"), or because
+ * what it read is gone meanwhile ("there is no profile x in hub to have read at version 2…", its
+ * layer removed elsewhere): the screen offers to reload.
  */
-export const isStale = (e: unknown) => e instanceof KolabRefused && /\b(is|are) at version \d+/.test(e.message);
+export const isStale = (e: unknown) => e instanceof KolabRefused && /\b(is|are) at version \d+|\bthere is no .+ to have read at version \d+/.test(e.message);
+
+/**
+ * True when the server refused a note at a profile's scope because the profile isn't where the
+ * note was to go ("ann has no profile reviewer…"): in a team's layer, one the person removed there.
+ */
+export const isNoProfile = (e: unknown, profile: string) => !!profile && e instanceof KolabRefused && new RegExp(`\\bhas no profile ${profile}\\b`).test(e.message);
+
+/** True when the server said there is no such note ("there is no note deploy in ann's own memory…"); any other failure is not that. */
+export const isNoNote = (e: unknown) => e instanceof KolabRefused && /\bthere is no note \S+ in\b/.test(e.message);
+
+/**
+ * What a profile's write to `layer` may change, of `changes`: in every team's (the base), never a
+ * field this team's layer sets (`teamSets`), which the form showed the team's value of, so a
+ * team's value never lands in every team.
+ */
+export function changesFor(changes: ProfileChanges, layer: ConfigLayer | undefined, teamSets: readonly ProfileField[]): ProfileChanges {
+  if (layer !== 'base') return changes;
+  return Object.fromEntries(Object.entries(changes).filter(([k]) => !teamSets.includes(k as ProfileField))) as ProfileChanges;
+}
 
 /**
  * What went wrong, for a person to read: the server words its refusals for whoever calls its

@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CONFIG_REMOVED_KEPT_DAYS } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
-import { Field, HistorySection, LayerSwitch, Moved, useDraft, useHasLayers } from '@/config-ui';
+import { Field, HistorySection, LayerSwitch, Moved, useDraft, useHasLayers, useScopeLayers } from '@/config-ui';
 import { confirm } from '@/dialogs';
-import { isOver, isStale, layerOf, noteHref, otherLayer, type AgentNote, type ConfigLayer, LIMITS, saidOf } from '@/kolab/agent-config';
-import { useAgentConfig, useConfigApi, useNote } from '@/kolab/hooks';
+import { isNoNote, isNoProfile, isOver, isStale, layerOf, noteHref, otherLayer, type AgentNote, type ConfigLayer, LIMITS, saidOf } from '@/kolab/agent-config';
+import { useConfigApi, useNote } from '@/kolab/hooks';
 import { Body, Button, Hint, Notice, Problem, Row, Screen, Section } from '@/ui';
 
 interface NoteDraft { summary: string; text: string }
@@ -41,9 +41,10 @@ export default function Note() {
   const note = useNote(team, profile, name, !isNew, pinned);
   // A fresh note's layer, chosen here; a profile's notes go only where that profile is.
   const [chosen, setChosen] = useState<ConfigLayer>(pinned ?? 'base');
-  const scope = useAgentConfig(team, profile, undefined, layered && isNew && !!profile);
-  const scopeLayers: ConfigLayer[] = !profile ? ['base', 'team'] : scope.data?.profile ? [...(scope.data.profile.version > 0 ? ['base' as const] : []), 'team' as const] : ['base', 'team'];
-  const at: ConfigLayer | undefined = !layered ? undefined : isNew ? (scopeLayers.includes(chosen) ? chosen : scopeLayers[0]) : layerOf(note.data?.from) ?? pinned;
+  // The layers this scope's notes may be in here (the server's): a fresh note's choice, and where one moves to.
+  const known = useScopeLayers(team, profile, layered);
+  const scopeLayers: ConfigLayer[] = known ?? (profile ? [] : ['base', 'team']);
+  const at: ConfigLayer | undefined = !layered ? undefined : isNew ? (scopeLayers.length && !scopeLayers.includes(chosen) ? scopeLayers[0] : chosen) : layerOf(note.data?.from) ?? pinned;
   // Every team's of its name, which a team's note hides; and, opening every team's, the team's that hides it.
   const base = useNote(team, profile, name, layered && !isNew && at === 'team', 'base');
   const shown = useNote(team, profile, name, layered && !isNew && pinned === 'base');
@@ -60,6 +61,10 @@ export default function Note() {
   const where = profile ? `${profile}'s memory` : 'your memory';
   const layerWords = (l: ConfigLayer) => (l === 'base' ? 'for every team' : `for ${here} only`);
   const refresh = () => void qc.invalidateQueries({ queryKey: [team, 'config'] });
+  /** A refusal in words; a profile's note refused in the team's layer because the person removed the profile there says that. */
+  const refusal = (e: unknown, l: ConfigLayer | undefined) => (l === 'team' && isNoProfile(e, profile)
+    ? `${profile} was removed from ${here}'s settings, so its notes here are every team's alone: keep this one for every team, or put ${profile} back for ${here} from its history.`
+    : saidOf(e));
 
   const save = async () => {
     if (!team || !d.base || !draft || !d.dirty) return;
@@ -79,7 +84,7 @@ export default function Note() {
       setMade(true); setSaved(true);
       refresh();
     } catch (e) {
-      if (isStale(e)) setStale(true); else setProblem(saidOf(e));
+      if (isStale(e)) setStale(true); else setProblem(refusal(e, at));
     } finally { setBusy(false); }
   };
   const reload = async () => {
@@ -98,21 +103,31 @@ export default function Note() {
     } catch (e) { setProblem(saidOf(e)); setBusy(false); }
   })(), { destructive: true });
   // Moving is a copy to the other layer, then a removal here: what the other layer had of its name is replaced.
-  const to = at ? otherLayer(at) : undefined;
+  // Only to a layer this scope's notes are in here: never every team's for a profile only this team has,
+  // nor this team's for one its layer removed.
+  const to = at && scopeLayers.includes(otherLayer(at)) ? otherLayer(at) : undefined;
   const replaces = at === 'team' ? hides : hidden;
   const move = () => to && note.data && confirm(`Move note ${name} ${layerWords(to)}?`,
     `It is written ${layerWords(to)}, and then removed ${layerWords(at!)}.${replaces ? ` It replaces the note ${name} ${layerWords(to)}, whose history keeps what it held.` : ''}${to === 'base' ? ' Your agents in every team are shown it.' : ` Only your agents in ${here} are shown it.`}`,
     'Move', () => void (async () => {
-      if (!team || !note.data) return;
+      if (!team || !note.data || !at) return;
       setBusy(true); setProblem(undefined);
       try {
         const k = await api(team);
-        const there = await k.note(profile, name, to).catch(() => undefined);
+        // What the other layer has of its name, whose version the write names: none only when the server says there is none.
+        const there = await k.note(profile, name, to).catch((e: unknown) => { if (isNoNote(e)) return undefined; throw e; });
         await k.writeNote(profile, name, note.data.summary, note.data.text, there?.version, to);
-        await k.removeNote(profile, name, at);
+        try {
+          await k.removeNote(profile, name, at);
+        } catch (e) {
+          // Written there and still here: both show, and the person removes one.
+          refresh();
+          setProblem(`Note ${name} is now ${layerWords(to)} and still ${layerWords(at)}: removing it here failed (${saidOf(e)}). Remove one of them.`);
+          return;
+        }
         refresh();
         router.replace(noteHref(here, profile, name, false, to));
-      } catch (e) { setProblem(saidOf(e)); } finally { setBusy(false); }
+      } catch (e) { setProblem(refusal(e, to)); } finally { setBusy(false); }
     })());
 
   return (

@@ -5,7 +5,7 @@ import { CONFIG_REMOVED_KEPT_DAYS, MAX_PROFILES } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { changeLine, Field, LayerSwitch, useHasLayers } from '@/config-ui';
 import {
-  asName, isTeamOnly, layerOf, removedProfiles, profileHref, profileNameProblem, versionHref, whatOf, saidOf, type AgentProfileLine, type ConfigLayer,
+  asName, isTeamOnly, layerOf, teamFields, removedProfiles, profileHref, profileNameProblem, versionHref, whatOf, saidOf, type AgentProfileLine, type ConfigLayer,
 } from '@/kolab/agent-config';
 import { useConfigApi, useConfigChanges, useMembers, useProfiles } from '@/kolab/hooks';
 import { Body, Hint, ListRow, Notice, Problem, Row, Screen, Section } from '@/ui';
@@ -55,7 +55,7 @@ export default function AgentProfiles() {
     } catch (e) { setProblem(saidOf(e)); } finally { setBusy(false); }
   };
   /** What a profile's row says of its layers: one only this team has, or one whose fields this team sets some of. */
-  const layersOf = (p: AgentProfileLine) => !p.from ? undefined : isTeamOnly(p) ? `${here} only` : (p.team_version ?? 0) > 0 ? `${here} sets some` : undefined;
+  const layersOf = (p: AgentProfileLine) => !p.from ? undefined : isTeamOnly(p) ? `${here} only` : teamFields(p).length ? `${here} sets some` : undefined;
 
   return (
     <Screen title="Profiles" testID="agent-profiles">

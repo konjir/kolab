@@ -50,6 +50,10 @@ let mockOwn: Record<Layer, { text: string; version: number }>;
 let mockProfiles: Record<Layer, Record<string, Row>>;
 let mockNotes: Record<Layer, Record<string, Record<string, NoteRow>>>;
 let mockVersions: ConfigVersion[];
+/** Profiles the person removed from the team's layer: a note there is refused, as the server refuses it. */
+let mockRemovedInTeam: Set<string>;
+/** Set, a note's removal, or a read of one layer's note, fails as a server error would. */
+let mockFail: { remove?: boolean; read?: boolean };
 const mockRefuse = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] });
 const mockFrom = (l: Layer) => (l === 'base' ? 'base' : mockTeam);
 function mockMerged(name: string): AgentProfile | null {
@@ -104,6 +108,7 @@ jest.mock('../src/auth/mcp', () => ({
           }
           if (!layer && !mockProfiles.base[n] && mockProfiles.team[n]) return mockRefuse(`TenancyError: profile ${n} is in ann's layer for ${mockTeam} alone: write it there (layer team), or name layer base to make one of its name in every team`);
           const old = mockProfiles[on][n];
+          if (!old && version) return mockRefuse(`TenancyError: there is no profile ${n} in ${mockTeam} to have read at version ${String(version)}: leave version out to make it`);
           if ((version ?? 0) !== (old?.version ?? 0)) return mockRefuse(`LimitError: profile ${n} is at version ${old?.version ?? 0} now, and this write read version ${String(version)}: read it again`);
           const sets = on === 'team' ? mockFields.filter((f) => (old?.sets?.includes(f) || f in changes) && !useBase?.includes(f)) : undefined;
           const row = { ...mockEmpty, ...old, ...changes, name: n, version: (old?.version ?? 0) + 1, updated_by: 'ann', updated_at: '2026-12-11T11:00:00Z', ...(sets ? { sets } : {}) } as Row;
@@ -113,6 +118,7 @@ jest.mock('../src/auth/mcp', () => ({
         case 'konjir_remove_profile': { const on: Layer = layer ?? 'base'; const had = !!mockProfiles[on][args.name as string]; delete mockProfiles[on][args.name as string]; return ok({ removed: had }); }
         case 'konjir_list_notes': return ok({ notes: mockNoteLines(scope, layer ? [layer] : ['base', 'team']) });
         case 'konjir_read_note': {
+          if (mockFail.read && layer) return mockRefuse('LimitError: Kolab is busy: try again in a minute');
           const at: Layer | undefined = layer ?? (mockNotes.team[scope]?.[args.name as string] ? 'team' : mockNotes.base[scope]?.[args.name as string] ? 'base' : undefined);
           const n = at && mockNotes[at][scope]?.[args.name as string];
           if (!at || !n) return mockRefuse(`TenancyError: there is no note ${String(args.name)} in ann's own memory: konjir_list_notes lists them`);
@@ -121,12 +127,14 @@ jest.mock('../src/auth/mcp', () => ({
         case 'konjir_write_note': {
           const n = args.name as string;
           const at: Layer = layer ?? (mockNotes.team[scope]?.[n] ? 'team' : 'base');
+          if (at === 'team' && mockRemovedInTeam.has(scope)) return mockRefuse(`TenancyError: ann has no profile ${scope}: konjir_list_profiles lists them`);
           const old = mockNotes[at][scope]?.[n];
           if ((args.version ?? 0) !== (old?.version ?? 0)) return mockRefuse(`LimitError: note ${n} is at version ${old?.version ?? 0} now, and this write read version ${String(args.version)}: read it again`);
           (mockNotes[at][scope] ??= {})[n] = { summary: args.summary as string, text: args.text as string, version: (old?.version ?? 0) + 1 };
           return ok({ note: { profile: scope, name: n, summary: args.summary, version: (old?.version ?? 0) + 1, updated_by: 'ann', updated_at: '2026-12-11T11:00:00Z', from: mockFrom(at) }, changed: true });
         }
         case 'konjir_remove_note': {
+          if (mockFail.remove) return mockRefuse('LimitError: Kolab is busy: try again in a minute');
           const n = args.name as string;
           const at: Layer = layer ?? (mockNotes.team[scope]?.[n] ? 'team' : 'base');
           const had = !!mockNotes[at][scope]?.[n];
@@ -153,7 +161,8 @@ import AgentProfiles from '../app/[team]/agent-profiles';
 import ConfigVersionScreen from '../app/[team]/config-version';
 import Instructions from '../app/[team]/instructions';
 import Note from '../app/[team]/note';
-import { afterWrite, hasLayers, isTeamOnly, layerLabel, layerOf, noteHref, otherLayer, profileHref, teamFields, versionHref, whatOf } from '../src/kolab/agent-config';
+import { KolabRefused } from '../src/kolab/api';
+import { afterWrite, changesFor, hasLayers, isStale, isTeamOnly, layerLabel, layerOf, noteHref, otherLayer, profileHref, teamFields, versionHref, whatOf } from '../src/kolab/agent-config';
 /* eslint-enable import/first */
 
 const NS = 'konnect.kolab.konjir.com_mcp';
@@ -177,6 +186,7 @@ const REVIEWER: Row = { ...mockEmpty, name: 'reviewer', purpose: 'Reviews pull r
 
 beforeEach(() => {
   mockCalls.length = 0; mockPushed.length = 0; mockReplaced.length = 0; mockAsked.length = 0; mockParams = {};
+  mockRemovedInTeam = new Set(); mockFail = {};
   mockOwn = { base: { text: 'Ask before you push.', version: 2 }, team: { text: 'In hub, write in British English.', version: 1 } };
   mockProfiles = {
     base: { reviewer: { ...REVIEWER } },
@@ -553,5 +563,146 @@ describe('a version, with a layer for the team', () => {
     await fireEvent.press(screen.getByTestId('revert'));
     await settle();
     expect(called('konjir_revert_config')).toEqual([{ profile: '', note: 'deploy', layer: 'team', version: 2 }]);
+  });
+});
+
+// The review of PR 251: each finding, as the person would meet it.
+describe('what the review found', () => {
+  test('a value typed for the team never goes to every team: switching layers with it unsaved asks, and drops it', async () => {
+    mockParams = { name: 'reviewer' };
+    await render(app(<AgentProfileScreen />));
+    await settle();
+    await fireEvent.press(screen.getByTestId('layer-team'));
+    await fireEvent.changeText(screen.getByTestId('profile-purpose'), 'HUB ONLY SECRET');
+    await fireEvent.press(screen.getByTestId('layer-base'));
+    expect(mockAsked.at(-1)).toMatchObject({ title: 'Discard your changes?', yes: 'Discard' });
+    expect(screen.getByTestId('layer-base').props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId('profile-purpose').props.value).toBe('Reviews hub\'s pull requests');
+    await fireEvent.press(screen.getByTestId('profile-save'));
+    await settle();
+    expect(called('konjir_set_profile')).toEqual([]);
+    expect(mockCalls.some((c) => JSON.stringify(c.args).includes('HUB ONLY SECRET'))).toBe(false);
+  });
+
+  test('and a save to every team drops any change to a field the team sets, whatever the form held', () => {
+    expect(changesFor({ purpose: 'HUB ONLY SECRET', wake_on: ['builds'] }, 'base', ['purpose'])).toEqual({ wake_on: ['builds'] });
+    expect(changesFor({ purpose: 'Hub\'s' }, 'team', ['purpose'])).toEqual({ purpose: 'Hub\'s' });
+    expect(changesFor({ purpose: 'x' }, undefined, ['purpose'])).toEqual({ purpose: 'x' });
+  });
+
+  test('a note of a profile only the team has offers no move to every team', async () => {
+    mockNotes.team.triager = { labels: { summary: 'Which labels', text: 'bug, chore.', version: 1 } };
+    mockParams = { name: 'labels', profile: 'triager' };
+    await render(app(<Note />));
+    await settle();
+    expect(screen.getByText('A note in triager\'s memory, for hub only.')).toBeTruthy();
+    expect(screen.queryByTestId('note-move')).toBeNull();
+    expect(screen.getByTestId('note-remove')).toBeTruthy();
+  });
+
+  test('a profile its team\'s layer removed offers neither a team note nor a move to the team', async () => {
+    delete mockProfiles.team.reviewer;
+    mockRemovedInTeam.add('reviewer');
+    mockVersions.unshift({ from: mockTeam, kind: 'profile', profile: 'reviewer', version: 3, written_by: 'ann', by_agent: false, written_at: '2026-12-11T12:00:00Z', removed: true });
+    mockNotes.base.reviewer = { style: { summary: 'How it reviews', text: 'Kindly.', version: 1 } };
+    mockParams = { name: 'reviewer' };
+    await render(app(<AgentProfileScreen />));
+    await settle();
+    expect(screen.getByTestId('note-style')).toBeTruthy();
+    expect(screen.queryByTestId('new-note-layer-team')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('new-note'), 'tone');
+    await fireEvent.press(screen.getByTestId('new-note-add'));
+    expect(mockPushed.at(-1)).toEqual({ pathname: '/[team]/note', params: { team: mockTeam, name: 'tone', profile: 'reviewer', fresh: '1', layer: 'base' } });
+    await cleanup(); qc?.clear();
+    mockParams = { name: 'style', profile: 'reviewer' };
+    await render(app(<Note />));
+    await settle();
+    expect(screen.getByText('A note in reviewer\'s memory, for every team.')).toBeTruthy();
+    expect(screen.queryByTestId('note-move')).toBeNull();
+  });
+
+  test('a team note refused because the profile was removed from the team says so, and keeps the draft', async () => {
+    // Removed there, with no history to tell the app so: the server's refusal does.
+    mockRemovedInTeam.add('reviewer');
+    mockParams = { name: 'tone', profile: 'reviewer', fresh: '1', layer: 'team' };
+    await render(app(<Note />));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('note-summary'), 'How it sounds');
+    await fireEvent.changeText(screen.getByTestId('note-text'), 'Plain.');
+    await fireEvent.press(screen.getByTestId('note-save'));
+    await settle();
+    expect(called('konjir_write_note')).toEqual([{ name: 'tone', profile: 'reviewer', summary: 'How it sounds', text: 'Plain.', layer: 'team' }]);
+    expect(screen.getByText(/^reviewer was removed from hub's settings/)).toBeTruthy();
+    expect(screen.getByTestId('note-text').props.value).toBe('Plain.');
+  });
+
+  test('a move whose removal fails says the note is in both, and reads both again', async () => {
+    mockFail.remove = true;
+    mockParams = { name: 'style' };
+    await render(app(<Note />));
+    await settle();
+    const reads = mockCalls.length;
+    await fireEvent.press(screen.getByTestId('note-move'));
+    await settle();
+    expect(called('konjir_write_note')).toEqual([{ name: 'style', summary: 'How we write', text: 'Short sentences.', layer: 'team' }]);
+    expect(screen.getByText('Note style is now for hub only and still for every team: removing it here failed (Kolab is busy: try again in a minute). Remove one of them.')).toBeTruthy();
+    expect(mockReplaced).toEqual([]);
+    // Read again after the write: the screen's queries were refreshed.
+    expect(mockCalls.slice(reads).filter((c) => c.name === 'konjir_read_note' && !c.args.layer).length).toBeGreaterThan(0);
+  });
+
+  test('a move stops when what the other layer holds can\'t be read, rather than take it for none', async () => {
+    mockParams = { name: 'style' };
+    await render(app(<Note />));
+    await settle();
+    mockFail.read = true;
+    await fireEvent.press(screen.getByTestId('note-move'));
+    await settle();
+    expect(called('konjir_write_note')).toEqual([]);
+    expect(called('konjir_remove_note')).toEqual([]);
+    expect(screen.getByText('Kolab is busy: try again in a minute')).toBeTruthy();
+  });
+
+  test('the team\'s layer removed elsewhere: an untouched form takes what is there now', async () => {
+    mockParams = { name: 'reviewer' };
+    await render(app(<AgentProfileScreen />));
+    await settle();
+    expect(screen.getByTestId('profile-purpose').props.value).toBe('Reviews hub\'s pull requests');
+    delete mockProfiles.team.reviewer;
+    await act(async () => { await qc!.invalidateQueries({ queryKey: [mockTeam, 'config'] }); });
+    await settle();
+    expect(screen.getByTestId('profile-purpose').props.value).toBe('Reviews pull requests');
+    expect(screen.queryByTestId('use-base-purpose')).toBeNull();
+  });
+
+  test('a save to a team layer removed meanwhile is a stale read, and offers Reload', async () => {
+    expect(isStale(new KolabRefused('TenancyError: there is no profile reviewer in hub to have read at version 2: leave version out to make it'))).toBe(true);
+    mockParams = { name: 'reviewer', layer: 'team' };
+    await render(app(<AgentProfileScreen />));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('profile-wake-on'), 'hub-builds');
+    delete mockProfiles.team.reviewer;
+    await fireEvent.press(screen.getByTestId('profile-save'));
+    await settle();
+    expect(called('konjir_set_profile')).toEqual([{ name: 'reviewer', wake_on: ['hub-builds'], version: 2, layer: 'team' }]);
+    expect(screen.getByText(/Profile reviewer changed since you read it here/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('reload'));
+    await settle();
+    expect(screen.getByTestId('profile-wake-on').props.value).toBe('reviews');
+    expect(screen.getByTestId('profile-purpose').props.value).toBe('Reviews pull requests');
+  });
+
+  test('a team row that sets nothing is no override: not "sets some", and nothing of the team\'s to remove', async () => {
+    mockProfiles.team.reviewer!.sets = [];
+    await render(app(<AgentProfiles />));
+    await settle();
+    expect(screen.getByText('Reviews pull requests')).toBeTruthy();
+    expect(screen.queryByText(/hub sets some/)).toBeNull();
+    await cleanup(); qc?.clear();
+    mockParams = { name: 'reviewer', layer: 'team' };
+    await render(app(<AgentProfileScreen />));
+    await settle();
+    expect(screen.queryByTestId('profile-remove')).toBeNull();
+    expect(screen.queryByTestId(/^use-base-/)).toBeNull();
   });
 });
