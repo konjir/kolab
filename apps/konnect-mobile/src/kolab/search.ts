@@ -1,0 +1,116 @@
+/**
+ * Searching a team's messages (docs/plans/konnect-links-search-layers.md, part 2), as the app
+ * shows it: konjir_search_messages' results grouped by where they were said, each excerpt cut into
+ * the plain text and the words it matched, and where a result opens. Pure, so tested.
+ */
+import type { Member, SearchConversation, SearchResult } from '@konjir/types';
+import type { Href } from 'expo-router';
+import { conversationHref } from '@/routes';
+import { at } from './your-agents';
+
+export type { SearchConversation, SearchResult };
+
+/** How long the search screen waits after the last key before it searches as the person types. */
+export const SEARCH_AS_YOU_TYPE_MS = 300;
+
+/**
+ * Whether `query` is worth searching for as it is typed: it holds a word of two letters or digits
+ * at least. A word of one is no prefix on the server, and would find little worth the search; Enter
+ * still searches for it.
+ */
+export const searchable = (query: string | undefined) => /[\p{L}\p{N}]{2,}/u.test(query ?? '');
+
+/** The search screen's address: `/<team>/search?q=…`, with `in` (`#channel` or `@member`) when it has one; `/<team>/search` with no query yet. */
+export const searchHref = (team: string, q: string, where?: string): Href =>
+  ({ pathname: '/[team]/search', params: { team, ...(q ? { q } : {}), ...(where ? { in: where } : {}) } });
+
+/** Where a result opens: its conversation at it, marked; an agent's DM read as its owner (`as`). */
+export function resultHref(team: string, r: Pick<SearchResult, 'id' | 'conversation'>): Href {
+  const c = r.conversation;
+  return c.kind === 'channel'
+    ? conversationHref(team, 'channel', c.name, { message: r.id })
+    : conversationHref(team, 'dm', c.name, { message: r.id, ...(c.as ? { as: c.as } : {}) });
+}
+
+/** A conversation's own key among the results: one group each. */
+export const conversationKey = (c: SearchConversation) => (c.kind === 'channel' ? `#${c.name}` : `@${c.as ? `${c.as}>` : ''}${c.name}`);
+
+/** A group's heading: `#channel`, `@member`, or `@agent and @member` for one of your agents' DMs. */
+export function conversationTitle(c: SearchConversation, members: readonly Pick<Member, 'actor' | 'owner' | 'label'>[] | undefined): string {
+  if (c.kind === 'channel') return `#${c.name}`;
+  return c.as ? `${at(c.as, members)} and ${at(c.name, members)}` : at(c.name, members);
+}
+
+export interface ResultGroup { key: string; conversation: SearchConversation; results: SearchResult[] }
+
+/**
+ * The results grouped by conversation: the groups in the order their first result came (newest
+ * first, as the server sends them), and each group's results in the order they came.
+ */
+export function groupResults(results: readonly SearchResult[]): ResultGroup[] {
+  const groups = new Map<string, ResultGroup>();
+  for (const r of results) {
+    const key = conversationKey(r.conversation);
+    const g = groups.get(key);
+    if (g) { if (!g.results.some((x) => x.id === r.id)) g.results.push(r); } else groups.set(key, { key, conversation: r.conversation, results: [r] });
+  }
+  return [...groups.values()];
+}
+
+export interface ExcerptPart { text: string; mark: boolean }
+
+const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+/**
+ * An excerpt as the text between its marks and the marked words, in order, for bold to be drawn
+ * from: nothing in the excerpt is read as markup. Marks are [start, end) in UTF-16 code units. One
+ * out of order, past either end, empty or overlapping another is taken as far as it is sound, and
+ * one that would cut a character made of two code units (an emoji) takes the whole character.
+ */
+export function excerptParts(excerpt: string, marks: readonly (readonly [number, number])[] | undefined): ExcerptPart[] {
+  const n = excerpt.length;
+  const spans = (marks ?? [])
+    .map(([a, b]) => [Math.max(0, Math.min(n, Math.floor(Number(a) || 0))), Math.max(0, Math.min(n, Math.floor(Number(b) || 0)))] as [number, number])
+    .map(([a, b]) => {
+      // Never between the two halves of a surrogate pair: out to the whole character.
+      if (a > 0 && a < n && isLow(excerpt.charCodeAt(a)) && isHigh(excerpt.charCodeAt(a - 1))) a -= 1;
+      if (b > 0 && b < n && isLow(excerpt.charCodeAt(b)) && isHigh(excerpt.charCodeAt(b - 1))) b += 1;
+      return [a, b] as [number, number];
+    })
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const merged: [number, number][] = [];
+  for (const s of spans) {
+    const last = merged[merged.length - 1];
+    if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
+    else merged.push([s[0], s[1]]);
+  }
+  const parts: ExcerptPart[] = [];
+  let pos = 0;
+  for (const [a, b] of merged) {
+    if (a > pos) parts.push({ text: excerpt.slice(pos, a), mark: false });
+    parts.push({ text: excerpt.slice(a, b), mark: true });
+    pos = b;
+  }
+  if (pos < n || parts.length === 0) parts.push({ text: excerpt.slice(pos), mark: false });
+  return parts;
+}
+
+/**
+ * Searches as the person types, counted, so the app stays well under the server's 30 a minute
+ * (MAX_SEARCHES_PER_MINUTE): at most `max` in a minute, and past that the next waits for the
+ * oldest to leave the minute. Enter and paging aren't held back: the server's own refusal says so.
+ */
+export function searchBudget(max = 15, windowMs = 60_000) {
+  let sent: number[] = [];
+  return {
+    /** How long until another search fits, from `now`: 0 when one does. */
+    waitFor(now = Date.now()): number {
+      sent = sent.filter((t) => now - t < windowMs);
+      return sent.length < max ? 0 : sent[0]! + windowMs - now;
+    },
+    /** Counts a search made at `now`. */
+    took(now = Date.now()) { sent.push(now); },
+  };
+}

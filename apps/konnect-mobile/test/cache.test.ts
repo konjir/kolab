@@ -16,7 +16,7 @@ jest.mock('expo-device', () => ({ isDevice: false }));
 jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn(), AndroidImportance: {} }));
 
 // eslint-disable-next-line import/first
-import { persisterFor } from '../src/kolab/live';
+import { liveKeys, persisterFor } from '../src/kolab/live';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const snapshot = (what: string): PersistedClient => ({ timestamp: Date.now(), buster: 'v1', clientState: { mutations: [], queries: [{ queryKey: ['hub', what], queryHash: what, state: { data: what } }] } } as unknown as PersistedClient);
@@ -47,4 +47,10 @@ describe('the cache kept on the phone', () => {
     await wait(20);
     expect([...mockKept.keys()]).toEqual(['konnect.query-cache.bo']);
   });
+});
+
+test('a live update re-reads a team\'s queries but its searches, each one a search the server limits a minute', () => {
+  expect(liveKeys({ queryKey: ['hub', 'channel', 'general'] })).toBe(true);
+  expect(liveKeys({ queryKey: ['hub', 'channel', 'general', 'around', '01M'] })).toBe(true);
+  expect(liveKeys({ queryKey: ['hub', 'search', 'deploy', undefined] })).toBe(false);
 });
