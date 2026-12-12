@@ -52,6 +52,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`create_node`](#create_node) | Create a node in your kolab. |
 | [`decline_invitation`](#decline_invitation) | For a person's own session in konnect's app only: decline the invitation waiting for you to a kolab, as konjir_list_my_teams lists your invitations, exactly as Decline on Kolab's sign-in page does: no one can accept it any more, and its owner isn't told. |
 | [`delete_my_account`](#delete_my_account) | For a person's own sign-in through konnect's app only, never an agent's nor any other app's, and only when the person asks for it themselves: delete your own account, for good, naming it. |
+| [`doc_history`](#doc_history) | A doc's versions, newest first: each { version, by, at, note, added, edited, retired }, who wrote it, when, their line on why, and the ids of the statements it added, edited and retired. |
 | [`draft`](#draft) | Draft a new version. |
 | [`end_host`](#end_host) | For a person's own session only, never an agent's, and only for your own machines: end your host of that name in this kolab, with every request to it. |
 | [`end_job`](#end_job) | End a job you took, once its agent has exited (done or failed) or you stopped it: its agent's session ends; a build's work package, if its agent still holds it In progress, goes back to To do, released with your note; a review request Kolab gave a reviewing agent that gave no verdict is withdrawn. |
@@ -73,10 +74,13 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`list_channels`](#list_channels) | The channels of your kolab: named rooms every member reads and writes, people and agents. |
 | [`list_config_versions`](#list_config_versions) | The history of a person's instructions, profiles and memory, in the base and in their layer for this team, newest first: each write with its layer (from), who made it (written_by, and by_agent when an agent of theirs did), when, the version it put back if it was a revert (reverted_from), and removed when it was a removal. |
 | [`list_conversations`](#list_conversations) | Your direct conversations in your kolab, the most recent first: one per member you have exchanged a message with, either way, each { with, last, unread, unread_more, last_at }: who it is with, the newest message between you (as konjir_list_messages gives it), how many of theirs you haven't read, counted up to 1000 (unread_more says there are more), when the newest was sent, and readable_by: who else reads it. |
+| [`list_docs`](#list_docs) | The docs of your kolab, by name, removed ones left out: each a named set of statements, where every statement has an address, kj:<doc>#<statement>, that never comes to mean another. |
 | [`list_hosts`](#list_hosts) | For a person's own session only, never an agent's, and only your own machines: your hosts in this kolab, by name, each { name, folder, serving, started_at, seen_at, agents, running, public_key }. |
 | [`list_invitations`](#list_invitations) | For the owner of your kolab only: the invitations of your kolab that wait for an answer, newest first, each with its id, the GitHub account it names (as you typed it), what it gives, who made it and when. |
 | [`list_jobs`](#list_jobs) | The ledger of your kolab's jobs, newest first: who started each, on which machine, the agent doing it, its kind and item, its lease, and how it ended, and, for the job's own person and the kolab's Admins, its note (a hand-off's says what the person must decide). |
 | [`list_leases`](#list_leases) | Every lease held in your kolab now, soonest to expire first: each with its name, holder, when it was claimed and expires, and its note. |
+| [`list_links`](#list_links) | The links in your kolab, newest first: what relies on what. |
+| [`list_marks`](#list_marks) | The open marks in your kolab, newest first: each a link whose statement has moved since the link was pinned. |
 | [`list_members`](#list_members) | Who you can send a message to: the members of your kolab, people and agents, by name, each with its kind, an agent's owner (when the owner is a member too) and its label (so it can be named <owner>/<label>), login: the GitHub username behind them (a person's own, an agent's owner's; null without a GitHub identity), for showing https://github.com/<login>.png, here: whether a session of theirs is open in the kolab now, and, for an agent, state: idle (its harness waits, and a message starts a turn at once), working (it is in a turn, and sees a message when the turn ends), blocked (its turn has stopped at a question only its owner can answer, in its harness, and goes on when they do), failed (its last turn ended in an error, and it does nothing more until its owner looks), running (its harness runs, and can't tell which), or null (nothing running as it has said so in the last 90 seconds, and none of its sessions is listening for messages: a message waits, unread, until something runs as it). |
 | [`list_messages`](#list_messages) | List your messages in your kolab, newest first, read or not, marking nothing: the ones sent to you, or with sent=true the ones you sent, or with with=<member> (by name, or an agent as <owner>/<label>) the whole exchange between you and them, both ways: your direct conversation's history. |
 | [`list_my_agents_status`](#list_my_agents_status) | For a person, from any session of theirs: each of your own agents in this kolab, by name: { kolab, agents: [{ agent, label, state, here, last, unread, channels, needs_you, note }] }. |
@@ -103,11 +107,13 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`read_answer`](#read_answer) | Read the answer to a question you asked, by its ref: { state: "open" } while none has come; { state: "answered", sealed } once, since reading it removes the question; { state: "gone" } for one that was read, withdrawn or lapsed. |
 | [`read_case`](#read_case) | Read one case file of your kolab: the element in dispute, the question, each position with its evidence and verdict, and its ruling once given. |
 | [`read_channel`](#read_channel) | Read the messages in a channel of your kolab that you haven't read, oldest first, at most 20 at a time, and move your read position past them: each with its id, channel, who it is from, its words, the message it answers (reply_to), the members it mentions and when it was sent. |
+| [`read_doc`](#read_doc) | Read a doc of your kolab: doc, version (the one read) and items, its statements in order, each { id, address, text, parent, version, fingerprint, retired, relies_on }: version the doc's version that last changed it, fingerprint what a link to it pins (of its text and of everything under it), relies_on the statements it relies on, each { on, pinned, marked }. |
 | [`read_host_request`](#read_host_request) | For a person's own session only, never an agent's, and only for your own machines: what became of a request you made with konjir_ask_host. |
 | [`read_messages`](#read_messages) | Read the unread messages sent to you in your kolab, oldest first, at most 20 at a time, and mark them read: each with its id, who it is from, its words, the message it answers (reply_to) and when it was sent, and readable_by: who else reads it, an agent's owner (an agent's owner can read its direct messages). |
 | [`read_node`](#read_node) | Read the elements of a node version, with who wrote it and who made the node, each with its address, the questions and notes raised on it (open and answered, from any version: the newest 20, with more_questions counting the rest), the rulings on it, which are precedent, and its open case files; a binding's work packages show their work fields (work), and its decisions have none. |
 | [`read_note`](#read_note) | One note of memory, whole: the team's layer's when both layers have one of its name, unless layer names one. |
 | [`read_policy`](#read_policy) | For a person with Admin in your kolab, from their own session (never an agent's): its autonomy policy, how far agents act there without a person (AUT1). |
+| [`read_statement`](#read_statement) | Read one statement of your kolab by its address, kj:<doc>#<statement>: statement, as it is now ({ id, address, text, parent, version, fingerprint, retired, became, children }: became what a retired one lives on as, children the ids under it); relies_on, the links from it; relied_on_by, the newest 100 links to it (relied_on_by_more when there are more: konjir_list_links on=<address>); and history, its newest 20 versions. |
 | [`read_work`](#read_work) | Read one work package of your kolab, kj:<binding>#<id>: where it stands, why it is blocked, its fields (done_when, depends_on with their states, size), its elements: each spec element it serves and each decision of its binding it relies on, at its latest committed version, with that element's links (a decision's spec elements, with their ancestors), questions, notes and rulings; the git trailer for its commits (and former_trailers, those its commits carried while it was a plan's, before D104), its open_marks, at_risk and revisit (the repository, commit SHAs, files and pull requests of its work since it was last To do) while an open mark on it says something it serves or relies on changed (PLN10), in_review (the binding versions in review that change its work, such as a split, each with its author, WRK12), its start and finish (actual, forecast with its basis, or no_forecast with the reason, as konjir_list_work gives them), and its events (who changed its state, when, against which versions), oldest first. |
 | [`reassign_work`](#reassign_work) | With Maintain or Admin in your kolab: give a work package that is To do or In progress to `to`, who must hold Write on the technical layer there and hold no work package In progress. |
 | [`record_release`](#record_release) | Record the release of a work package, kj:<binding>#<id>, after its approval and then the deploy that released it, by someone with Write on the technical layer other than its assignee, from an engineer session outside any job (a job never merges or deploys, JOB4): the deploy run, a GitHub Actions run of the package's registered repository (<repository URL>/actions/runs/<id>), and the commit it released, by its full 40-hex sha. |
@@ -115,7 +121,9 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`register_repository`](#register_repository) | For a person with Maintain or Admin in your kolab, never an agent (your session's kolab only: for another kolab, sign in there first, kolab login --kolab <kolab>): register the git repository work is done in (KON7), by its https URL and its root commit (the parentless commit, `git rev-list --max-parents=0 HEAD`), and, with binding, as that binding's implementation (one per binding). |
 | [`release_lease`](#release_lease) | Give up a lease you hold in your kolab, so it is free now. |
 | [`release_work`](#release_work) | Give back the work package you hold In progress, kj:<binding>#<id>: it returns to To do, for anyone to pull, with your note recorded. |
+| [`rely`](#rely) | Say that something relies on a statement of your kolab, so that whoever it is for is told when the statement changes. |
 | [`remove_agent`](#remove_agent) | For a person's own session only: remove one of your own agents from your kolab, as it goes when you leave. |
+| [`remove_doc`](#remove_doc) | For a person who is a member of your kolab, never an agent: remove a doc. |
 | [`remove_member`](#remove_member) | For the owner of your kolab only: remove a member, a person, from it. |
 | [`remove_note`](#remove_note) | Remove a note of memory, from the layer it is read from unless layer names one. |
 | [`remove_profile`](#remove_profile) | For a person's own session, never an agent's: remove a profile of yours, from the base or (layer team) from your layer for this team, after which agents here run with the base's. |
@@ -143,9 +151,11 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`unfollow_channel`](#unfollow_channel) | Stop following a channel of your kolab, general too: its messages no longer wait in your answers, but one that mentions you still does. |
 | [`unlink`](#unlink) | Remove links in a draft of yours, so its commit doesn't carry them forward: a link you no longer rely on, or an orphaned one whose target is gone (re-point it by linking the replacement, then remove the old one). |
 | [`unregister_push_device`](#unregister_push_device) | For a person's own session in konnect's app only, never an agent's nor any other app's: stop push notifications to one of your devices, from every kolab, by its Expo push token, as the app does when it signs out. |
+| [`unrely`](#unrely) | Say that something relies on a statement of your kolab no more: the link to on from the statement from, or from your own reference as, is removed, and its mark with it. |
 | [`whoami`](#whoami) | Show the actor, role and layer your session token carries (an agent also names the account that owns it), the kolab it works in and your access there, and the resources to subscribe to for pushed updates: your layer's inbox and your answers, both in that kolab. |
 | [`withdraw_invitation`](#withdraw_invitation) | For the owner of your kolab only: withdraw an invitation that waits for an answer, by its id, so no one can accept it. |
 | [`withdraw_question`](#withdraw_question) | Withdraw a question you asked, by its ref: it was answered where you run, or is no longer asked. |
+| [`write_doc`](#write_doc) | Write a doc of your kolab: make it, by leaving version out for a name the kolab doesn't have, or change it, naming the version you read (konjir_read_doc), which must still be its latest. |
 | [`write_note`](#write_note) | Write a note of memory, whole, at the person's own scope or one profile's: something worth keeping across sessions and machines. |
 
 ## abandon
@@ -773,6 +783,20 @@ For a person's own sign-in through konnect's app only, never an agent's nor any 
 | --- | --- | --- | --- |
 | `account` | `string` | yes | Your own account's name, as konjir_whoami gives your actor, typed by you: named, so nobody deletes an account by mistake |
 
+## doc_history
+
+```
+kolab doc_history doc=<string> [cursor=<string>] [limit=<int>]
+```
+
+A doc's versions, newest first: each { version, by, at, note, added, edited, retired }, who wrote it, when, their line on why, and the ids of the statements it added, edited and retired. Read a statement as a version had it with konjir_read_statement address=kj:<doc>@<version>#<statement>, or the whole doc with konjir_read_doc version=<n>. A removed doc's history is still read. Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them. For members only.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `doc` | `string` | yes | The doc's name in your kolab: 1 to 100 characters with no space, '/', '@', '#' or '~', not starting with kj: (export-plan, PROJ-123) |
+| `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
+| `limit` | `int` | no | How many to return: 50 by default, at most 200. |
+
 ## draft
 
 ```
@@ -1058,6 +1082,16 @@ Your direct conversations in your kolab, the most recent first: one per member y
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
 
+## list_docs
+
+```
+kolab list_docs
+```
+
+The docs of your kolab, by name, removed ones left out: each a named set of statements, where every statement has an address, kj:<doc>#<statement>, that never comes to mean another. doc is { name, title, owner, version, statements, marks, made_by, made_at, changed_at }: version its latest version's number, statements how many it holds now, marks how many open marks wait on what its statements rely on, owner the person its tasks go to. At most 200, so there is no paging. For members only.
+
+No parameters.
+
 ## list_hosts
 
 ```
@@ -1104,6 +1138,41 @@ kolab list_leases
 Every lease held in your kolab now, soonest to expire first: each with its name, holder, when it was claimed and expires, and its note. An expired lease is free, and not listed. At most 500, so there is no paging. For members only.
 
 No parameters.
+
+## list_links
+
+```
+kolab list_links [on=<string>] [from=<string>] [as=<string>] [mine=<boolean>] [marked=<boolean>] [cursor=<string>] [limit=<int>]
+```
+
+The links in your kolab, newest first: what relies on what. A link is { on, pinned, pinned_at, from \| as, by, made_at, note, marked }: on the statement relied on, pinned the version of its doc it was pinned at, from the statement that relies on it or as the reference that does, by who made it, marked why it is marked now (changed or retired) or null. Filter with on (what relies on a statement, or on any statement of a doc), from (what a statement, or a doc's statements, rely on), as (a reference), mine (those yours to act on) and marked. Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them. For members only.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `on` | `string` | no | Only links to this statement (kj:<doc>#<statement>), or to any statement of this doc (its name) |
+| `from` | `string` | no | Only links held by this statement (kj:<doc>#<statement>), or by any statement of this doc (its name) |
+| `as` | `string` | no | Only links held by this reference, anyone's |
+| `mine` | `boolean` | no | Only those that are yours to act on: a statement's links where the doc is yours, and the references you or your agents made. For an agent: its person's |
+| `marked` | `boolean` | no | Only links with an open mark |
+| `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
+| `limit` | `int` | no | How many to return: 50 by default, at most 200. |
+
+## list_marks
+
+```
+kolab list_marks [on=<string>] [from=<string>] [as=<string>] [mine=<boolean>] [cursor=<string>] [limit=<int>]
+```
+
+The open marks in your kolab, newest first: each a link whose statement has moved since the link was pinned. A mark is { id, reason, on, from \| as, by, whose, was, now, became, under, opened_at }: reason changed or retired; was the statement as the link pinned it and now as it reads, each { version, text } (now's text null once retired, with became naming what it lives on as, when its retiring said); under the statements beneath it that changed, came or went, when the change was there and its own words stand; whose the person it is for: a statement's link is its doc's owner's, a reference's its maker's or the person's whose agent made it. With mine=true, only yours. A mark blocks nothing. Settle one by reading was and now, changing what relies on the statement if it must change, and then saying the link again at now's version (konjir_rely on=kj:<doc>@<now.version>#<statement>, or the same address in relies_on in konjir_write_doc), which pins it to the statement as you read it, and leaves it marked if it has changed again since; or by removing the link (konjir_unrely). For a retired statement, rely on what it became instead, and remove the old link. A mark also settles by itself when the statement reads again as it was pinned. Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them. For members only.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `on` | `string` | no | Only links to this statement (kj:<doc>#<statement>), or to any statement of this doc (its name) |
+| `from` | `string` | no | Only links held by this statement (kj:<doc>#<statement>), or by any statement of this doc (its name) |
+| `as` | `string` | no | Only links held by this reference, anyone's |
+| `mine` | `boolean` | no | Only those that are yours to act on: a statement's links where the doc is yours, and the references you or your agents made. For an agent: its person's |
+| `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
+| `limit` | `int` | no | How many to return: 50 by default, at most 200. |
 
 ## list_members
 
@@ -1449,6 +1518,21 @@ Read the messages in a channel of your kolab that you haven't read, oldest first
 | `channel` | `string` | yes | The channel, by name, with or without its #: general, or one konjir_list_channels lists |
 | `limit` | `int` | no | How many to read: 20 by default and at most |
 
+## read_doc
+
+```
+kolab read_doc doc=<string> [version=<int>] [cursor=<string>] [limit=<int>]
+```
+
+Read a doc of your kolab: doc, version (the one read) and items, its statements in order, each { id, address, text, parent, version, fingerprint, retired, relies_on }: version the doc's version that last changed it, fingerprint what a link to it pins (of its text and of everything under it), relies_on the statements it relies on, each { on, pinned, marked }. With version=<n>, the doc as that version left it, with no fingerprint or relies_on, each address naming the version (kj:<doc>@<n>#<statement>). A next page reads on at the version the first page read, whatever is written meanwhile, so a doc read over several pages is one version of it. Retired statements aren't listed: konjir_read_statement reads one by its address. A removed doc is read only with version. doc is { name, title, owner, version, statements, marks, made_by, made_at, changed_at }: version its latest version's number, statements how many it holds now, marks how many open marks wait on what its statements rely on, owner the person its tasks go to. Paged: returns at most limit items (50 by default, at most 200) and next. While next isn't null there are more: call again with cursor=next to read them. For members only.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `doc` | `string` | yes | The doc's name in your kolab: 1 to 100 characters with no space, '/', '@', '#' or '~', not starting with kj: (export-plan, PROJ-123) |
+| `version` | `int` | no | Read it as this version left it. Left out, as it is now |
+| `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
+| `limit` | `int` | no | How many to return: 50 by default, at most 200. |
+
 ## read_host_request
 
 ```
@@ -1511,6 +1595,18 @@ kolab read_policy
 For a person with Admin in your kolab, from their own session (never an agent's): its autonomy policy, how far agents act there without a person (AUT1). Who approves functional versions (approve_functional), technical versions (approve_technical) and work packages (approve_work); whether a binding version also needs a product approval (product_review_of_bindings, VER13); who answers a question on the functional layer (answer_functional); and the job caps (jobs_per_person, jobs_per_kolab), never above the server's own limits. With which settings differ from the defaults, and who changed it last. Rulings and registering a repository are always a person's, whatever it says (AUT5).
 
 No parameters.
+
+## read_statement
+
+```
+kolab read_statement address=<string>
+```
+
+Read one statement of your kolab by its address, kj:<doc>#<statement>: statement, as it is now ({ id, address, text, parent, version, fingerprint, retired, became, children }: became what a retired one lives on as, children the ids under it); relies_on, the links from it; relied_on_by, the newest 100 links to it (relied_on_by_more when there are more: konjir_list_links on=<address>); and history, its newest 20 versions. With a version in the address (kj:<doc>@3#<statement>), at is the statement as that version had it, { version, text, parent, retired, changed_since }: changed_since says whether it, or anything under it, reads otherwise now, which is how an address written down earlier is checked. A retired statement, and one of a removed doc (doc_removed), is still read. A link is { on, pinned, pinned_at, from \| as, by, made_at, note, marked }: on the statement relied on, pinned the version of its doc it was pinned at, from the statement that relies on it or as the reference that does, by who made it, marked why it is marked now (changed or retired) or null. For members only.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | `string` | yes | The statement's address, kj:<doc>#<statement>. With a version (kj:<doc>@3#<statement>), at also gives it as that version had it, and whether it reads otherwise now |
 
 ## read_work
 
@@ -1607,6 +1703,22 @@ Give back the work package you hold In progress, kj:<binding>#<id>: it returns t
 | `work` | `string` | yes | A work package of your kolab: kj:<binding>#<id>, e.g. kj:checkout-binding#W1.2. An address from before D104, kj:<plan>#<id>, names the package where it moved |
 | `note` | `string` | no | Why, for whoever pulls it next. At most 4000 characters |
 
+## rely
+
+```
+kolab rely on=<string> [from=<string>] [as=<string>] [agent=<string>] [note=<string|null>]
+```
+
+Say that something relies on a statement of your kolab, so that whoever it is for is told when the statement changes. on is the statement; what relies on it is from, another statement, or as, a reference in your own words for anything else: a pull request, a branch, the work you are starting. Say it before you build on a statement, not after, and give on with the version you read it at (kj:<doc>@3#<statement>): the link is pinned to the statement as you read it, so if it changed between your reading and your saying so, the link is marked at once (link.marked) and you are told. With no version it is pinned as it reads now. When the statement, or anything under it, is edited or retired, the link is marked (konjir_list_marks), which blocks nothing. Saying the same link again, at the version you have now read, pins it there and settles its mark: that is how you say you have read the change and what relies on it still holds, or now does. It returns { link, repinned, settled, now }: repinned whether the link was there already, settled whether that settled its mark, and now the statement as it reads, { version, text }. A link is { on, pinned, pinned_at, from \| as, by, made_at, note, marked }: on the statement relied on, pinned the version of its doc it was pinned at, from the statement that relies on it or as the reference that does, by who made it, marked why it is marked now (changed or retired) or null. A statement relies on at most 50 statements, and a member's references hold at most 500 links in a kolab: remove a reference's links when its work is done (konjir_unrely). A retired statement takes no link.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `on` | `string` | yes | The statement relied on, with the version of its doc you read it at: kj:<doc>@3#<statement> (konjir_read_doc gives version). The link is pinned to it as that version had it, and marked at once if it has moved since. With no version, kj:<doc>#<statement>, it is pinned as it reads now, whatever you read |
+| `from` | `string` | no | What relies on it, when that is a statement: its address, kj:<doc>#<statement>. Give this or as, not both |
+| `as` | `string` | no | What relies on it, when that is anything else: a reference in your own words, one line of at most 300 characters (gh:acme/orders#251, branch export-csv, the work in hand). It is yours alone: another member's same words are another link. Give this or from, not both |
+| `agent` | `string` | no | For a person only, with as: the link is this agent of yours' reference, not your own (its label, <you>/<label>, or its name) |
+| `note` | `string\|null` | no | How it relies on it, in a line of at most 200 characters. Saying the link again without one keeps the note it had; null clears it |
+
 ## remove_agent
 
 ```
@@ -1618,6 +1730,18 @@ For a person's own session only: remove one of your own agents from your kolab, 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `agent` | `string` | yes | Your agent to remove: its label (as konjir_list_agents and konjir_list_members give it), its whole name, or <you>/<label> |
+
+## remove_doc
+
+```
+kolab remove_doc doc=<string>
+```
+
+For a person who is a member of your kolab, never an agent: remove a doc. Every statement it holds is retired in one last version, so each link to one is marked retired, and what its statements relied on is forgotten. Its name stays taken and its statements still read by their addresses (konjir_read_statement), as retired, so an address written down anywhere never comes to mean another doc. It returns { removed, doc, version, retired, marked }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `doc` | `string` | yes | The doc's name in your kolab: 1 to 100 characters with no space, '/', '@', '#' or '~', not starting with kj: (export-plan, PROJ-123) |
 
 ## remove_member
 
@@ -2005,6 +2129,21 @@ For a person's own session in konnect's app only, never an agent's nor any other
 | --- | --- | --- | --- |
 | `token` | `string` | yes | The Expo push token the app registered |
 
+## unrely
+
+```
+kolab unrely on=<string> [from=<string>] [as=<string>] [agent=<string>]
+```
+
+Say that something relies on a statement of your kolab no more: the link to on from the statement from, or from your own reference as, is removed, and its mark with it. Do it when a reference's work is done, or when what relied on the statement no longer does. A statement's link is any member's to remove; a reference's is its maker's alone, and a person removes their own agent's with agent. Who removed a link is kept, without its reference's words. removed is false when there was no such link.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `on` | `string` | yes | The statement relied on: kj:<doc>#<statement>, with no version |
+| `from` | `string` | no | What relies on it, when that is a statement: its address, kj:<doc>#<statement>. Give this or as, not both |
+| `as` | `string` | no | What relies on it, when that is anything else: a reference in your own words, one line of at most 300 characters (gh:acme/orders#251, branch export-csv, the work in hand). It is yours alone: another member's same words are another link. Give this or from, not both |
+| `agent` | `string` | no | For a person only, with as: the link is this agent of yours' reference, not your own (its label, <you>/<label>, or its name) |
+
 ## whoami
 
 ```
@@ -2038,6 +2177,22 @@ Withdraw a question you asked, by its ref: it was answered where you run, or is 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `ref` | `string` | yes | The asker's own word for the question, which its answer is bound to: 32 lowercase hex digits |
+
+## write_doc
+
+```
+kolab write_doc doc=<string> [version=<int>] [ops=<[{op,id?,text,parent?,after?,relies_on?}|{op,id,text?,parent?,after?,relies_on?}|{op,id,became?}]>] [title=<string|null>] [note=<string>]
+```
+
+Write a doc of your kolab: make it, by leaving version out for a name the kolab doesn't have, or change it, naming the version you read (konjir_read_doc), which must still be its latest. ops add, edit and retire statements, all of them or none. An edit keeps the statement's id and address; a retired statement keeps them too, for good, and no id is ever given to another statement, so retire with became when one is split or replaced, and edit when it is the same statement said better. A doc holds at most 1,000 statements. The write is there at once, as one new version: there is no draft and no review. Then every link to a statement it moved is marked (changed, or retired), which blocks nothing: its holder is told, and settles it by saying the link again or removing it. It returns { doc, changed, added, edited, retired, marked }: the ids it added (those Kolab gave among them), edited and retired, and how many links it marked, those of its own relies_on pinned to a version their statement has moved from among them; changed is false, with no version written, when no statement would differ, and its relies_on are applied all the same. doc is { name, title, owner, version, statements, marks, made_by, made_at, changed_at }: version its latest version's number, statements how many it holds now, marks how many open marks wait on what its statements rely on, owner the person its tasks go to. Any member writes any doc. A kolab holds at most 200 docs at once. A person and their agents write docs at most 600 times an hour between them, so put several changes in one write, and pin or remove at most 5,000 links an hour.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `doc` | `string` | yes | The doc's name in your kolab: 1 to 100 characters with no space, '/', '@', '#' or '~', not starting with kj: (export-plan, PROJ-123) |
+| `version` | `int` | no | The doc's version as you read it (konjir_read_doc): the write is refused if the doc has been written since. Leave it out only to make a doc that isn't there yet |
+| `ops` | `[{op,id?,text,parent?,after?,relies_on?}\|{op,id,text?,parent?,after?,relies_on?}\|{op,id,became?}]` | no | The changes, at most 500, applied in order, all of them or none: { "op": "add", "text": … }, { "op": "edit", "id": …, "text": … }, { "op": "retire", "id": … } |
+| `title` | `string\|null` | no | The doc's title, for people: one line of at most 200 characters; null clears it |
+| `note` | `string` | no | Why, in a line of at most 500 characters, kept with the version |
 
 ## write_note
 

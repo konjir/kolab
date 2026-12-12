@@ -566,6 +566,12 @@ test('every column that names an actor is carried by a foreign key or re-keyed b
     ['evidence.files', 'paths in a repository'],
     ['review_request.findings', 'a review\'s findings: element ids and text'],
     ['version.resolves', 'the marks and case files a version resolves, by id'],
+    ['doc_link.holder_doc', 'the doc of the statement that holds a link, by its id (0066)'],
+    ['doc_link.holder_statement', 'the statement that holds a link, by its id in its doc'],
+    ['doc_link_removal.holder_doc', 'the doc of the statement that held a removed link, by its id'],
+    ['doc_link_removal.holder_statement', 'the statement that held a removed link, by its id in its doc'],
+    ['doc_statement.became', 'the ids of the statements a retired one lives on as'],
+    ['doc_statement_rev.became', 'the ids of the statements a retired one lives on as'],
   ]);
   // Every column whose name reads as an actor's, and every array and JSON column, whatever its
   // name: each is a foreign key's, re-keyed by Kolab (ACTOR_ID_COLUMNS), or reviewed above.

@@ -1190,6 +1190,154 @@ export interface Lease {
 }
 
 /**
+ * A doc in a kolab (migration 0066; docs/plans/kolab-rethink.md): a named set of statements.
+ * `version` is its latest version's number, 0 before anything was written to it; `statements`
+ * counts the ones it holds now, retired ones left out; `marks` counts the open marks on links its
+ * statements hold, which is the work waiting in it. `owner` is the person its tasks go to. Times
+ * are ISO strings.
+ */
+export interface Doc {
+  name: string;
+  title: string | null;
+  owner: string;
+  version: number;
+  statements: number;
+  marks: number;
+  made_by: string;
+  made_at: string;
+  changed_at: string;
+}
+
+/**
+ * A statement of a doc. `address` is kj:<doc>#<id>, short as its own kolab reads it; `parent` is
+ * the id of the statement it sits under, or null; `version` is the doc's version that last changed
+ * it. `fingerprint` is what a link to it pins: of its text and of everything under it, so it moves
+ * when any of that does; absent on a statement read as an earlier version had it. A retired
+ * statement keeps its id and address for good, and `became` names the statements it was split into
+ * or replaced by, when its retiring said.
+ */
+export interface Statement {
+  id: string;
+  address: string;
+  text: string;
+  parent: string | null;
+  version: number;
+  fingerprint?: string;
+  retired: boolean;
+  became?: string[];
+  /** What it relies on, on a doc's own page (konjir_read_doc): each link from it, marked or not. */
+  relies_on?: { on: string; pinned: number; marked: import('./limits.js').DocMarkReason | null }[];
+}
+
+/**
+ * A link: something relies on the statement `on`, pinned as it was at its doc's version `pinned`.
+ * Its holder is a statement (`from`, an address) or a reference (`as`: the words of `by`, the
+ * member who made it, for what relies on it, such as a pull request). `marked` says why it is
+ * marked now, or is null.
+ */
+export interface DocLink {
+  on: string;
+  pinned: number;
+  pinned_at: string;
+  from?: string;
+  as?: string;
+  by: string;
+  made_at: string;
+  note: string | null;
+  marked: import('./limits.js').DocMarkReason | null;
+}
+
+/**
+ * An open mark: the statement `on` has moved since the link from `from` or `as` was pinned. `was`
+ * is the statement as the link pinned it and `now` as it reads (its text null once retired, with
+ * `became` when its retiring said what it lives on as); `under` names the statements beneath it
+ * that changed, came or went since, when the change was there. `whose` is the person it is for: a
+ * statement's link is its doc's owner's, a reference's its maker's or their owner's.
+ */
+export interface DocMark {
+  id: string;
+  reason: import('./limits.js').DocMarkReason;
+  on: string;
+  from?: string;
+  as?: string;
+  by: string;
+  whose: string;
+  was: { version: number; text: string | null };
+  now: { version: number; text: string | null };
+  became?: string[];
+  under?: string[];
+  opened_at: string;
+}
+
+/** One version of a doc, as its history lists it: who wrote it, when, their line on why, and the statements it added, edited and retired. */
+export interface DocVersion {
+  version: number;
+  by: string;
+  at: string;
+  note: string | null;
+  added: string[];
+  edited: string[];
+  retired: string[];
+}
+
+/**
+ * One change in a write of a doc (konjir_write_doc):
+ *
+ * - `add` a statement: `id` is the writer's own, or Kolab gives one (s1, s2, …); it goes at the
+ *   doc's end, or right after the statement `after` names, or first with `after: null`.
+ * - `edit` one: any of its text, its parent (null for the top level) and its place.
+ * - `retire` one: its id and address stay, and `became` names the statements it lives on as.
+ *
+ * With `relies_on`, an add or an edit sets what the statement relies on to exactly those addresses;
+ * without it, an edit leaves its links alone. Each is pinned to its statement as it reads once the
+ * write is done, or, for an address that names the version its writer read (kj:<doc>@3#R4), as
+ * that version had it, so that a change since is marked at once.
+ */
+export type DocOp =
+  | { op: 'add'; id?: string; text: string; parent?: string | null; after?: string | null; relies_on?: string[] }
+  | { op: 'edit'; id: string; text?: string; parent?: string | null; after?: string | null; relies_on?: string[] }
+  | { op: 'retire'; id: string; became?: string[] };
+
+/** What a write of a doc did (konjir_write_doc): the doc as it is now, whether a version was written, the statements added, edited and retired, and how many links it marked: those to statements it moved, and those of its own relies_on pinned to a version their statement has moved from. */
+export interface DocWritten {
+  doc: Doc;
+  changed: boolean;
+  added: string[];
+  edited: string[];
+  retired: string[];
+  marked: number;
+}
+
+/**
+ * What saying a link did (konjir_rely): the link, whether it was there already, whether that
+ * settled its mark, and the statement relied on as it reads `now`, whatever version the link was
+ * pinned at; `link.marked` says so when that is an earlier one it has moved from.
+ */
+export interface DocRelied {
+  link: DocLink;
+  repinned: boolean;
+  settled: boolean;
+  now: { version: number; text: string };
+}
+
+/**
+ * One statement read by its address (konjir_read_statement): as it is now, with the ids of the
+ * statements under it; `at`, when the address named a version, the statement as that version had
+ * it and whether it, or anything under it, reads otherwise now; what it relies on and what relies on it; and its newest
+ * versions, newest first.
+ */
+export interface StatementRead {
+  doc: string;
+  doc_removed?: true;
+  statement: Statement & { children: string[] };
+  at?: { version: number; text: string; parent: string | null; retired: boolean; changed_since: boolean };
+  relies_on: DocLink[];
+  relied_on_by: DocLink[];
+  relied_on_by_more: boolean;
+  history: { version: number; by: string; at: string; text: string; parent: string | null; retired: boolean }[];
+}
+
+/**
  * A person's host in a kolab (migration 0055), as its owner, and only its owner, sees it: `serving`
  * is whether it was seen within HOST_FRESH_SECONDS at the moment of the call; `folder` is where it
  * runs, or null; `agents` the labels it can start and `running` those running now, as it said
