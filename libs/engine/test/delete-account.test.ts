@@ -546,6 +546,7 @@ test('every column that names an actor is carried by a foreign key or re-keyed b
     ['agent_profile.directed_by', 'labels of the person\'s own agents, not their ids, in their own profile, deleted with the person'],
     ['agent_profile.wake_on', 'channel names'],
     ['agent_profile.permissions', 'a level and a harness\'s allow rules'],
+    ['agent_profile.sets', 'the fields a team\'s layer of a profile sets (0065)'],
     ['agent_profile.schedules', 'times and words, and who said each last fired (last_run_by): the person or an agent of theirs, in the person\'s own profile, deleted with the person'],
     ['agent_profile_version.content', 'what a profile held: words, labels, channel names and a level; deleted with the person'],
     ['agent_profile_version.owner', 'its profile\'s owner, carried by its foreign key to agent_profile; deleted with the person'],

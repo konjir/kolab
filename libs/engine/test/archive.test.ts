@@ -302,9 +302,13 @@ test('an ended session in an archived kolab, or of an archived actor, never reop
 test('every table of kolab data refuses writes to an archived kolab: each has the statement-level kolab_writable triggers', async () => {
   const kolab = await openKolab();
   // Not the audit log (0024): removing a grant on an archived kolab is allowed, and is still recorded.
+  // Nor a person's layer for a team (0065): it is the person's, not the team's, and goes with their
+  // account, which an archived team must not hold back; nothing reads or writes it there meanwhile,
+  // since no session is open in an archived kolab, and erasing the team removes it.
+  const layers = ['agent_note', 'agent_note_version', 'agent_profile', 'agent_profile_version'];
   const tables = (await kolab.db.query<{ t: string }>(
     `select table_name as t from information_schema.columns
-      where table_schema = 'public' and column_name = 'kolab_id' and table_name not in ('session', 'outbox', 'audit_event') order by 1`)).rows.map((r) => r.t);
+      where table_schema = 'public' and column_name = 'kolab_id' and table_name not in ('session', 'outbox', 'audit_event') and not (table_name = any($1)) order by 1`, [layers])).rows.map((r) => r.t);
   const triggers = (await kolab.db.query<{ t: string; name: string; level: string }>(
     `select event_object_table as t, trigger_name as name, action_orientation as level from information_schema.triggers
       where trigger_name like 'kolab_writable%'`)).rows;
