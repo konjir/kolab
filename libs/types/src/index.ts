@@ -1125,7 +1125,9 @@ export interface PushNotification {
  */
 export type SentMessage =
   | { kind: 'dm'; kolab: string; id: string; from: string; to: string; message: string; recipients: string[] }
-  | { kind: 'channel'; kolab: string; id: string; from: string; channel: string; channel_id: string; message: string; mentions: string[]; recipients: string[] };
+  | { kind: 'channel'; kolab: string; id: string; from: string; channel: string; channel_id: string; message: string; mentions: string[]; recipients: string[];
+      /** For a message of Kolab's own (from SYSTEM_ACTOR): the member whose write made Kolab say it, who is told nothing of it. */
+      caused_by?: string };
 /** A member of a kolab, as another member sees them: who they can send a message to. */
 export interface Member {
   actor: string; kind: ActorKind;
@@ -1306,6 +1308,13 @@ export interface DocWritten {
   edited: string[];
   retired: string[];
   marked: number;
+}
+
+/** A person's delegate for one kind of task in a kolab: the agent of theirs it goes to, by its name and label, or null when the task is their own. */
+export interface DocDelegate {
+  task: import('./limits.js').DocTask;
+  agent: string | null;
+  label: string | null;
 }
 
 /**
@@ -1493,3 +1502,109 @@ export interface CaseFileView {
 export type * from './web.js';
 export { REFRESH_HEADER } from './web.js';
 export * from './limits.js';
+
+/** A quote of a source's text that a statement restates (W3C TextQuoteSelector): the words, and the words just before and after, which tell one occurrence from another. */
+export interface Quote { exact: string; prefix?: string; suffix?: string }
+
+/** A doc's source (konjir_list_sources): text taken from anywhere, by name. */
+export interface DocSource {
+  doc: string;
+  source: string;
+  /** Where it came from, in its putter's words (jira:PROJ-123, file:docs/x.md): Kolab never reads it. */
+  locator: string | null;
+  /** Its latest snapshot's number: each put with other text is one more. */
+  snapshot: number;
+  /** Put as gone: it has no text, and every statement with evidence in it is suspect. */
+  gone: boolean;
+  /** Its text's length, in characters. */
+  chars: number;
+  put_by: string;
+  put_at: string;
+  /** The snapshot analysed through: text of it that no statement restates was passed over, and isn't shown as new again. 0 before the first. */
+  analysed: number;
+  /** How many statements have evidence in it that holds, and how many of those are suspect. */
+  statements: number;
+  suspects: number;
+}
+
+/** What konjir_put_source did. */
+export interface SourcePut {
+  doc: string;
+  source: string;
+  /** False when the text is the text Kolab holds, whitespace aside: nothing was written, and no one was told. */
+  changed: boolean;
+  snapshot: number;
+  suspects: number;
+  /** Whom Kolab told in #kolab that it is to be analysed, when that isn't the caller. */
+  told: string | null;
+}
+
+/** A page of a source's text (konjir_read_source): its passages, in order, runs of consecutive ones joined. */
+export interface SourceRead {
+  source: DocSource;
+  /** The doc's version, which an analysis names with the source's snapshot. */
+  version: number;
+  /** `new`: only passages that weren't in the snapshot last analysed; `all`: every passage. */
+  show: 'new' | 'all';
+  passages: { from: number; to: number; text: string }[];
+  /** The passage to read on after (after=), or null at the end. */
+  next_after: number | null;
+}
+
+/** A suspect statement (konjir_list_suspects), with each quote of its evidence as the source's text has it now. */
+export interface Suspect {
+  id: string;
+  address: string;
+  text: string;
+  evidence: (Quote & {
+    /** exact: still there word for word (another quote of the statement is why it is suspect). fuzzy: near words found, with a quote of them ready to give as evidence. orphan: nothing like it. */
+    found: { status: 'exact' } | { status: 'fuzzy'; similarity: number; quote: Quote } | { status: 'orphan' };
+  })[];
+}
+
+/** One suspect statement's verdict in an analysis. */
+export interface Verdict {
+  id: string;
+  verdict: import('./limits.js').AnalysisVerdict;
+  /** revise: its new text. */
+  text?: string;
+  /** keep, revise: the quotes of the source it restates now, each there word for word. */
+  evidence?: Quote[];
+  /** split: the ids of the statements it became, added in the same analysis. */
+  became?: string[];
+}
+
+/** A statement an analysis adds, with the quotes of the source it restates. */
+export interface AnalysisAdd { id?: string; text: string; parent?: string | null; after?: string | null; evidence: Quote[] }
+
+/** What konjir_analyse did: one version of the doc. */
+export interface Analysed {
+  doc: Doc;
+  source: string;
+  snapshot: number;
+  kept: string[];
+  revised: string[];
+  retired: string[];
+  added: string[];
+  /** Each statement kept though the words it quoted changed, with the words then and now: the one verdict no mark tells anyone of. */
+  kept_edited: { id: string; was: string[]; now: string[] }[];
+  suspects_left: number;
+  /** Whether the snapshot is analysed through now. */
+  analysed: boolean;
+  marked: number;
+}
+
+/** What konjir_adopt did: the statement is authored from now on. */
+export interface DocAdopted { doc: Doc; statement: string; version: number; sources: string[] }
+
+/** What konjir_revert_doc did: one new version, in which what the version reverted changed reads as it did before it. */
+export interface DocReverted {
+  doc: Doc;
+  reverted: number;
+  /** Statements that read again as before the version reverted, and those it had added, retired now. */
+  restored: string[];
+  retired: string[];
+  marked: number;
+  /** How many of them are suspect now, their evidence not in their source as it reads today. */
+  suspects: number;
+}

@@ -2,7 +2,7 @@
 
 Lee, 2026-12-12. konnect has made the team's work faster than Kolab's process did, and the recent plans in this folder each say they run outside the kolab's planning process. What stayed in use from Kolab is its addresses: `D107`, `W2.24` and `KON5` are cited throughout `CLAUDE.md` and the commits. This plan keeps the addressing scheme and drops the rest, so that Kolab is a small addition to a konnect team. A team that never uses it sees no difference.
 
-Step 1 is built on the branch `kolab-statements` (2026-12-12): migration 0066 and ten verbs, beside what is there. Nothing else is. Like the konnect plans it runs outside the kolab's planning process; pull requests, CI, independent review and the migration snapshot still apply.
+Step 1 is merged (pull request 254, 2026-12-12): migration 0066 and ten verbs, beside what is there. Step 2 is built on the branch `kolab-delivery`: migration 0067, Kolab's messages in `#kolab`, and delegates. Nothing else is, and neither is released. Like the konnect plans it runs outside the kolab's planning process; pull requests, CI, independent review and the migration snapshot still apply.
 
 ## What Kolab becomes
 
@@ -70,9 +70,9 @@ A verdict is one of four: **keep** (the meaning stands; the evidence is anchored
 
 ## Delivery and delegates
 
-- **Kolab speaks in `#kolab`** (Lee, 2026-12-12): a built-in sender, `kolab`, posts one message for each change and holder, mentioning who is to act. Waking, push, "needs you" and search then work as they do for any mention. The sender is new: chat has no system sender today. Its messages are no agent's and no person's, so they count toward no loop cap and start none again.
+- **Kolab speaks in `#kolab`** (Lee, 2026-12-12): a built-in sender, `kolab`, posts one message for each change and holder, mentioning who is to act. Waking, push, "needs you" and search then work as they do for any mention. The sender is new: chat has no system sender today. Its messages are from no member. One a person's write causes is in no agent's run and starts none again; one an agent's write causes counts in that agent's run, as a message of its own would, so two agents whose docs rely on each other can't wake each other without end.
 - **Delegates replace roles.** Each person has, in each team, a choice of agent for two tasks: **analyse** (a source of a doc they own was put with new text) and **reconcile** (a mark on a link they hold). With none chosen the task is theirs. The agent's profile says how it does the work, as for anything else it does.
-- **Whose mark.** A link made by an agent still in the team is that agent's. Otherwise it is its owner's, and so their delegate's. A doc whose owner has left the team, or deleted their account, has its tasks go to the team's owner: step 1 leaves `doc.owner` as it was, and step 2 decides where they go.
+- **Whose mark.** A link made by an agent still in the team is that agent's. Otherwise it is its owner's, and so their delegate's. A reference is its maker's, and a person and their agents act for one another's (`of=`), so a delegate can settle what its person relied on; a reference goes with its maker when they leave. A doc whose owner has left the team, or deleted their account, has its tasks go to a person who owns the team (the first by name when several do), or their delegate: `doc.owner` stays as it was. The writer is told nothing of marks that are their own to settle, which the write's answer counts. A mark already open that a later write moves is not told again.
 
 ## What goes
 
@@ -109,7 +109,7 @@ What stays: `@konjir/address` whole, a statement's fingerprint, the judging of l
 Each ships alone, and none changes what a konnect team without a doc sees.
 
 1. **Authored statements, links and marks.** Docs, statements, versions, links held by a statement or a reference, and marks listed by a verb. No delivery yet.
-2. **Delivery.** The `kolab` sender, `#kolab`, delegates, and marks counted in "needs you".
+2. **Delivery.** The `kolab` sender, `#kolab` and delegates. A mark reaches "needs you" as the unread mention it is; nothing counts marks apart.
 3. **Sources and analysis.** `put_source`, snapshots, suspects, verdicts, adopting, and `kolab sync`.
 4. **konnect's side.** A tab for a team's docs in the app, addresses shown in messages, and the words in konnect's instructions that tell an agent to say what it relies on.
 5. **Retiring the old.** Existing kolabs' specs, bindings and work deleted, the old verbs and tables removed, and the site and the hands-on tutorial rewritten.

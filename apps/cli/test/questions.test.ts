@@ -121,8 +121,8 @@ test('a database from the previous release is migrated on open', async () => {
     // since 0006 made it.
     const keyed = ['version', 'element', 'delta', 'edge', 'invalidation', 'invalidation_cause', 'query', 'case_file', 'position', 'ruling', 'precedent'];
     const newlyRls = ['node', 'invalidation', 'invalidation_cause', 'case_file', 'position', 'ruling', 'precedent'];
-    // 0066's docs first: its tables hang off actors and kolabs.
-    await kolab.db.exec(`drop table doc_link_removal; drop table doc_mark; drop table doc_link; drop table doc_statement_rev; drop table doc_statement; drop table doc_version; drop table doc;`);
+    // 0067's delegates and 0066's docs first: their tables hang off actors and kolabs.
+    await kolab.db.exec(`drop table doc_suspect; drop table doc_evidence; drop table doc_source_put; drop table doc_source; drop table doc_delegate; drop table doc_link_removal; drop table doc_mark; drop table doc_link; drop table doc_statement_rev; drop table doc_statement; drop table doc_version; drop table doc;`);
     await kolab.db.exec(UNDO_0060_SCHEMA);
     await kolab.db.exec(`
       drop table agent_question;

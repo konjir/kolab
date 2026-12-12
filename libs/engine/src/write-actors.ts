@@ -194,10 +194,15 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   // Docs (migration 0066): a doc names who made and who removed it, each version who wrote it, a
   // link who made it and who pinned it last, a settled mark who settled it, and a link's removal
   // who removed it.
-  writeDoc: { recorded: ['doc.made_by', 'doc_version.by', 'doc_link.made_by', 'doc_link.pinned_by', 'doc_mark.settled_by', 'doc_link_removal.removed_by'] },
-  removeDoc: { recorded: ['doc.removed_by', 'doc_version.by'] },
-  rely: { recorded: ['doc_link.made_by', 'doc_link.pinned_by', 'doc_mark.settled_by'] },
+  writeDoc: { recorded: ['doc.made_by', 'doc_version.by', 'doc_link.made_by', 'doc_link.pinned_by', 'doc_mark.settled_by', 'doc_link_removal.removed_by', 'channel_message.caused_by'] },
+  removeDoc: { recorded: ['doc.removed_by', 'doc_version.by', 'channel_message.caused_by'] },
+  rely: { recorded: ['doc_link.made_by', 'doc_link.pinned_by', 'doc_mark.settled_by', 'channel_message.caused_by'] },
   unrely: { recorded: ['doc_link_removal.removed_by'] },
+  setDelegate: { recorded: ['doc_delegate.set_by'] },
+  putSource: { recorded: ['doc_source.put_by', 'doc_source_put.put_by', 'doc.made_by', 'channel_message.caused_by'] },
+  analyse: { recorded: ['doc_version.by', 'doc_source.analysed_by', 'channel_message.caused_by'] },
+  adopt: { recorded: ['doc_version.by'] },
+  revertDoc: { recorded: ['doc_version.by', 'channel_message.caused_by'] },
   // Hosts (migration 0055): a host and a request name their owner, the person whose session made
   // them; an answer names who answered; ending a host leaves no row, so it is audited.
   serveHost: { recorded: ['kolab_host.owner'] },

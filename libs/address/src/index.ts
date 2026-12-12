@@ -320,6 +320,45 @@ export function resolveSpan(haystack: string, sel: QuoteSelector): SpanResolutio
 }
 
 /**
+ * Whether a selector resolves exactly in `haystack`, as resolveSpan's `exact` does, for many
+ * selectors against one text, which is normalised and folded once: a verbatim occurrence of the
+ * quote, on whole words, where its recorded prefix or suffix still agrees, or anywhere when it
+ * recorded none.
+ */
+export function exactResolver(haystack: string): (sel: QuoteSelector) => boolean {
+  const original = normalize(haystack);
+  const text = original ? fold(original).text : '';
+  return (sel) => {
+    const quote = normalize(sel.exact);
+    if (!quote || !text) return false;
+    const exact = quote.normalize('NFC');
+    const prefix = normalize(sel.prefix ?? '').normalize('NFC');
+    const suffix = normalize(sel.suffix ?? '').normalize('NFC');
+    const at = bestVerbatim(text, exact, prefix, suffix);
+    return at >= 0 && (!(meaningful(prefix) || meaningful(suffix)) || contextAgrees(text, at, at + exact.length, prefix, suffix));
+  };
+}
+
+/** How much text on either side of a span selectorAt records as its context. */
+export const CONTEXT_CHARS = 32;
+
+/**
+ * A selector for the span of `haystack` a resolution found: `start` and `end` are offsets into
+ * the normalised text, as resolveSpan returns them. Its prefix and suffix are the words just
+ * before and after, cut at spaces, so the selector resolves exactly where it was taken.
+ */
+export function selectorAt(haystack: string, start: number, end: number): QuoteSelector {
+  const text = normalize(haystack);
+  let from = Math.max(0, start - CONTEXT_CHARS);
+  if (from > 0) { const sp = text.indexOf(' ', from); from = sp >= 0 && sp < start ? sp + 1 : start; }
+  let to = Math.min(text.length, end + CONTEXT_CHARS);
+  if (to < text.length) { const sp = text.lastIndexOf(' ', to); to = sp > end ? sp : end; }
+  const prefix = text.slice(from, start).trim();
+  const suffix = text.slice(end, to).trim();
+  return { exact: text.slice(start, end), ...(prefix ? { prefix } : {}), ...(suffix ? { suffix } : {}) };
+}
+
+/**
  * The words between an intact prefix and suffix (4a): where `prefix` stands verbatim, ending on a
  * word boundary, and `suffix` follows it within a short gap, starting on one. The nearest such
  * pair wins; none when either side is missing or says nothing.
