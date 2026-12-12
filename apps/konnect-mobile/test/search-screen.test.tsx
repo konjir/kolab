@@ -11,7 +11,11 @@ jest.mock('react-native-safe-area-context', () => jest.requireActual<{ default: 
 jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn(), AndroidImportance: {} }));
 
 // The address's params, as a store the screen reads and router.setParams writes, as expo-router's do.
-let mockParams: Record<string, string> = {};
+let mockParams: Record<string, string | string[]> = {};
+// Whether the screen is in front: a result opened over it takes it out of focus.
+let mockFocused = true;
+const mockFocusListeners = new Set<() => void>();
+const mockFocus = (on: boolean) => { mockFocused = on; mockFocusListeners.forEach((f) => f()); };
 const mockListeners = new Set<() => void>();
 const mockSetParams = jest.fn((p: Record<string, string | undefined>) => {
   const next = { ...mockParams };
@@ -21,9 +25,13 @@ const mockSetParams = jest.fn((p: Record<string, string | undefined>) => {
 });
 const mockPush = jest.fn();
 jest.mock('expo-router', () => {
-  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  const { useEffect, useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
   return {
     Stack: { Screen: () => null },
+    useFocusEffect: (f: () => (() => void) | void) => {
+      const on = useSyncExternalStore((l: () => void) => { mockFocusListeners.add(l); return () => { mockFocusListeners.delete(l); }; }, () => mockFocused);
+      useEffect(() => (on ? f() : undefined), [on, f]);
+    },
     useLocalSearchParams: () => useSyncExternalStore((f: () => void) => { mockListeners.add(f); return () => { mockListeners.delete(f); }; }, () => mockParams),
     useRouter: () => ({ push: mockPush, replace: jest.fn(), setParams: mockSetParams }),
   };
@@ -69,6 +77,7 @@ jest.mock('../src/auth/mcp', () => ({
 /* eslint-disable import/first */
 import { AuthProvider } from '../src/auth/AuthProvider';
 import Search from '../app/[team]/search';
+import { searches } from '../src/kolab/hooks';
 /* eslint-enable import/first */
 
 const NS = 'konnect.kolab.konjir.com_mcp';
@@ -97,6 +106,8 @@ beforeEach(() => {
   mockSetParams.mockClear();
   mockPush.mockClear();
   mockSecondPageOk = true;
+  mockFocused = true;
+  searches.clear();
 });
 
 describe('the search screen', () => {
@@ -116,14 +127,17 @@ describe('the search screen', () => {
     expect(screen.getByText('@ann/helper')).toBeTruthy();
   });
 
-  test('scrolling to the end reads the next page, its results joining their conversation\'s group', async () => {
+  test('scrolling to the end reads the next page, after what is shown', async () => {
     mockParams = { team: 'hub', q: 'deploy' };
     await render(app(<Search />));
     await settle();
     await fireEvent(screen.getByTestId('search-results'), 'endReached');
     await settle();
     expect(mockSearches.map((s) => s.cursor ?? null)).toEqual([null, 's2']);
-    expect(screen.getAllByRole('header').map((h) => h.props.children)).toEqual(['#general', '@bo', '@ann/helper and @bo']);
+    // A page read later never moves a row shown: its #general is a group of its own, after the rest.
+    expect(screen.getAllByRole('header').map((h) => h.props.children)).toEqual(['#general', '@bo', '@ann/helper and @bo', '#general']);
+    const ids = (screen.getByTestId('search-results').props.data as { type: string; result?: { id: string } }[]).flatMap((r) => (r.result ? [r.result.id] : []));
+    expect(ids).toEqual(['01G9', '01D8', '01A7', '01G5']);
     expect(excerpt('01G5')).toBe('an older [deploy]');
     // No more pages: the end asks for nothing more.
     await fireEvent(screen.getByTestId('search-results'), 'endReached');
@@ -225,5 +239,57 @@ describe('the search screen', () => {
       { pathname: '/[team]/c/[kind]/[name]', params: { team: 'hub', kind: 'dm', name: 'bo', message: '01D8' } },
       { pathname: '/[team]/c/[kind]/[name]', params: { team: 'hub', kind: 'dm', name: 'bo', message: '01A7', as: 'ann-helper' } },
     ]);
+  });
+
+  test('a result opened over the screen before the typing rested: nothing is put in the address of the screen in front, and coming back the field holds the query its results are for', async () => {
+    mockParams = { team: 'hub', q: 'deploy' };
+    await render(app(<Search />));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('search-field'), 'rollback');
+    await act(async () => { mockFocus(false); });
+    await settle(450);
+    expect(mockSetParams).not.toHaveBeenCalled();
+    expect(mockSearches).toHaveLength(1);
+    await act(async () => { mockFocus(true); });
+    await settle();
+    expect(screen.getByTestId('search-field').props.value).toBe('deploy');
+    expect(screen.getByTestId('result-01G9')).toBeTruthy();
+  });
+
+  test('typing past the app\'s budget a minute waits, and says so', async () => {
+    for (let i = 0; i < 15; i++) searches.took();
+    mockParams = { team: 'hub' };
+    await render(app(<Search />));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('search-field'), 'deploy');
+    await settle(450);
+    expect(screen.getByText('Waiting a moment before searching again…')).toBeTruthy();
+    expect(mockSearches).toHaveLength(0);
+    // Enter doesn't wait.
+    await fireEvent(screen.getByTestId('search-field'), 'submitEditing');
+    await settle();
+    expect(mockSearches.map((x) => x.query)).toEqual(['deploy']);
+    expect(screen.queryByText('Waiting a moment before searching again…')).toBeNull();
+  });
+
+  test('Enter on the query shown searches it afresh, from its first page alone', async () => {
+    mockParams = { team: 'hub', q: 'deploy' };
+    await render(app(<Search />));
+    await settle();
+    await fireEvent(screen.getByTestId('search-results'), 'endReached');
+    await settle();
+    expect(mockSearches).toHaveLength(2);
+    await fireEvent(screen.getByTestId('search-field'), 'submitEditing');
+    await settle();
+    expect(mockSearches.map((x) => x.cursor ?? null)).toEqual([null, 's2', null]);
+    expect(screen.queryByTestId('result-01G5')).toBeNull();
+  });
+
+  test('a query or `in` repeated in the address is taken once, the first', async () => {
+    mockParams = { team: 'hub', q: ['deploy', 'other'], in: ['#ops', '#general'] };
+    await render(app(<Search />));
+    await settle();
+    expect(screen.getByTestId('search-field').props.value).toBe('deploy');
+    expect(mockSearches).toEqual([{ query: 'deploy', limit: 20, in: '#ops' }]);
   });
 });

@@ -57,6 +57,27 @@ export function groupResults(results: readonly SearchResult[]): ResultGroup[] {
   return [...groups.values()];
 }
 
+/**
+ * The results of a search's pages, grouped page by page so that a page read later never moves a
+ * row already shown: each page's results grouped as groupResults groups them, after the pages
+ * before, and a page whose first group goes on with the conversation the last page ended with
+ * joining that group at its end. A result read twice (the pages moved under the search) shows once.
+ */
+export function groupPages(pages: readonly (readonly SearchResult[])[]): ResultGroup[] {
+  const seen = new Set<string>();
+  const out: ResultGroup[] = [];
+  for (const page of pages) {
+    const fresh = page.filter((r) => !seen.has(r.id));
+    fresh.forEach((r) => seen.add(r.id));
+    for (const g of groupResults(fresh)) {
+      const last = out[out.length - 1];
+      if (last && last.key === g.key) last.results.push(...g.results);
+      else out.push({ ...g, results: [...g.results] });
+    }
+  }
+  return out;
+}
+
 export interface ExcerptPart { text: string; mark: boolean }
 
 const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
@@ -112,5 +133,7 @@ export function searchBudget(max = 15, windowMs = 60_000) {
     },
     /** Counts a search made at `now`. */
     took(now = Date.now()) { sent.push(now); },
+    /** Forgets every search counted. */
+    clear() { sent = []; },
   };
 }

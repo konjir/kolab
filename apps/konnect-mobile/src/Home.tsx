@@ -8,6 +8,7 @@ import { Avatar, presenceOf } from '@/Avatar';
 import { useShowUnreads } from '@/device-prefs';
 import { Icon } from '@/icons';
 import { homeOf, type HomeChannel, type HomeDm } from '@/kolab/home';
+import { liveKeys } from '@/kolab/live';
 import { searchHref } from '@/kolab/search';
 import { useAgentStatus, useAnswers, useChannels, useConversations, useMembers } from '@/kolab/hooks';
 import { displayName, displayOf } from '@/kolab/names';
@@ -100,7 +101,7 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Screen header={header} testID={sidebar ? 'sidebar' : 'home'} refreshControl={<RefreshControl refreshing={channels.isRefetching} onRefresh={() => void qc.invalidateQueries({ queryKey: [team] })} />}>
+      <Screen header={header} testID={sidebar ? 'sidebar' : 'home'} refreshControl={<RefreshControl refreshing={channels.isRefetching} onRefresh={() => void qc.invalidateQueries({ queryKey: [team], predicate: liveKeys })} />}>
         <View style={styles.find}>
           <TextInput testID="jump" value={jump} onChangeText={setJump} onSubmitEditing={() => { if (searching) searchMessages(); }} placeholder="Jump to…" placeholderTextColor={colors['ink-muted']}
             autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" enterKeyHint="search"

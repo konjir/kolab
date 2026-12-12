@@ -165,7 +165,7 @@ export function useAgentConversation(team: string, agent: string | undefined, ot
   });
 }
 
-/** How long a search's results are kept as they are: a live update re-reads none of them (live.tsx). */
+/** How long a search's results are kept as they are: a live update re-reads none of them (live.tsx), nor does coming back to them. */
 export const SEARCH_STALE_MS = 5 * 60_000;
 
 /**
@@ -180,6 +180,9 @@ export function useSearch(team: string | undefined, q: string, where?: string) {
     enabled: !!team && !!q.trim(),
     staleTime: SEARCH_STALE_MS,
     retry: false,
+    // A refetch reads every page loaded again, each a search the server counts: a search is read
+    // again only when the person asks (Enter, which starts it from its first page).
+    refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }): Promise<{ results: SearchResult[]; next?: string }> => {
       searches.took();
