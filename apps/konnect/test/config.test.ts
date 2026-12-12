@@ -321,6 +321,13 @@ test('konnect mcp: the agent reads and writes its instructions, profiles and mem
     const config = readKept(configFile(file))!.config;
     expect(config).toMatchObject({ instructions: { text: 'Be brief.', version: 1 }, profile: { name: 'researcher', version: 1 } });
     expect(instructions).toBe(systemPrompt({ team: 'hub', name: 'researcher', owner: 'ann', actFor: 'me', config }));
+    // Ann has nothing in hub's layer: the service's own reading, with all that layers added to it taken away, makes the same bytes.
+    expect(config).toMatchObject({ team: 'hub', team_instructions: { text: '', version: 0 }, profile: { team_version: 0 }, notes: [{ from: 'base' }] });
+    const { team: _team, team_instructions: _words, ...unlayered } = config;
+    const { from: _from, team_version: _tv, ...plainProfile } = config.profile!;
+    const before = { ...unlayered, profile: plainProfile, notes: config.notes.map(({ from: _f, ...n }) => n) };
+    expect(Object.keys(before.profile)).not.toContain('from');
+    expect(instructions).toBe(systemPrompt({ team: 'hub', name: 'researcher', owner: 'ann', actFor: 'me', config: before }));
     expect(instructions).toContain('@ann\'s instructions, for every agent of theirs:\n\nBe brief.\n\nThe instructions of your profile researcher (Reads papers):\n\nCite sources.\n\nMemory, your owner\'s own');
 
     // konnect_instructions: what it runs under now, composed, with the versions a write names.
@@ -416,15 +423,69 @@ test('konnect mcp: the agent reads and writes its instructions, profiles and mem
   }
 });
 
-test('an agent with nothing in its team\'s layer is told as before; with something, each layer is told in its turn, and that the team\'s wins where they disagree', () => {
+test('konnect mcp and the commands write each field of a profile where it is read from: a profile only the team has, and one the team overrides, are written in the team\'s layer, never made or changed in every team behind it', async () => {
+  const { server, idp, signIn, ann: annId } = await teams();
+  const ann = machine(server.url, 'ann');
+  await signIn(ann, annId, 'hub');
+  await ann.run(['agent', 'add', 'writer', 'scout'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
+  await ann.run(['instructions', 'set', 'Be brief.']);
+  // writer: the base's, with hub's layer setting its instructions. scout: hub's layer alone.
+  await ann.run(['profile', 'set', 'writer', '--purpose', 'Writes', '--instructions', 'Plain English.']);
+  await ann.run(['profile', 'set', 'writer', '--here', '--instructions', 'In French.']);
+  await ann.run(['profile', 'set', 'scout', '--here', '--purpose', 'Scouts hub']);
+  const base = async (name: string) => JSON.parse(await ann.run(['profile', 'show', name, '--json'])).profile;
+  const inBase = async (name: string) => JSON.parse(await ann.run(['profile', 'list', '--json'])).find((p: { name: string; from?: Record<string, string> }) => p.name === name);
+
+  const w = await connectTo({ team: 'hub', url: server.url, file: `${ann.env.KONNECT_CONFIG_DIR}/agents/hub/writer.json`, label: 'writer', actFor: 'me', wake: false });
+  try {
+    expect((await call(w.c, 'konnect_profile_list')).text).toBe('scout (version 0, and 1 in hub): Scouts hub\nwriter (version 1, and 1 in hub): Writes');
+    // Instructions the team overrides: written in its layer, where they are read, naming that layer's version.
+    expect((await call(w.c, 'konnect_profile_set', { name: 'writer', version: 1, instructions: 'In French, briefly.' })).text).toBe('Profile writer is written in hub alone (version 2).');
+    expect(await base('writer')).toMatchObject({ instructions: 'In French, briefly.', from: { instructions: 'hub', purpose: 'base' }, version: 1, team_version: 2 });
+    // Its purpose is the base's: written there.
+    expect((await call(w.c, 'konnect_profile_set', { name: 'writer', version: 1, purpose: 'Writes well' })).text).toBe('Profile writer is written (version 2).');
+    // Both at once span the layers: refused, saying so, and nothing is written.
+    await expect(call(w.c, 'konnect_profile_set', { name: 'writer', version: 2, purpose: 'x', instructions: 'y' })).rejects.toThrow('profile writer\'s instructions is set in hub alone, and its purpose in every team: write them one call each, with the version of each');
+    expect(await base('writer')).toMatchObject({ purpose: 'Writes well', instructions: 'In French, briefly.', version: 2, team_version: 2 });
+    // A profile only hub has: every field is hub's, so a write never makes one in every team.
+    expect((await call(w.c, 'konnect_profile_set', { name: 'scout', version: 1, instructions: 'Look around.' })).text).toBe('Profile scout is written in hub alone (version 2).');
+    expect(await inBase('scout')).toMatchObject({ version: 0, team_version: 2 });
+    expect(await ann.run(['profile', 'list', '--json']).then((t) => JSON.parse(t).length)).toBe(2);
+    // The owner's instructions are written in every team, as ever.
+    expect((await call(w.c, 'konnect_instructions_set', { text: 'Be brief, and kind.', version: 1 })).text).toBe('Your owner\'s instructions are written (version 2).');
+    expect(await ann.run(['instructions', '--here'])).toMatch(/^You have no instructions for hub yet/);
+    // Schedules of the overridden profile: the base's (hub's layer leaves them to it).
+    expect((await call(w.c, 'konnect_schedule_set', { name: 'beat', every: '1h', words: 'Look.' })).text).toMatch(/^The schedule beat is set in profile writer \(version 3\)/);
+    expect(await base('writer')).toMatchObject({ version: 3, from: { schedules: 'base' } });
+  } finally {
+    await w.close();
+  }
+
+  // An agent that runs with the profile only hub has: its schedules are hub's.
+  const sc = await connectTo({ team: 'hub', url: server.url, file: `${ann.env.KONNECT_CONFIG_DIR}/agents/hub/scout.json`, label: 'scout', actFor: 'me', wake: false });
+  try {
+    expect((await call(sc.c, 'konnect_schedule_set', { name: 'beat', every: '1h', words: 'Scout.' })).text).toMatch(/^The schedule beat is set in profile scout in hub alone \(version 3\)/);
+    expect((await call(sc.c, 'konnect_schedule_remove', { name: 'beat' })).text).toBe('Removed the schedule beat from profile scout in hub alone (version 4).');
+    expect(await inBase('scout')).toMatchObject({ version: 0, team_version: 4 });
+  } finally {
+    await sc.close();
+  }
+
+  // The commands, without --here, the same: a profile hub alone has is set there, and so is what hub overrides.
+  expect(await ann.run(['profile', 'set', 'scout', '--purpose', 'Scouts hub well'])).toBe('Profile scout in hub\'s layer is written (version 5). An agent that is running with it is told it changed.');
+  expect(await ann.run(['profile', 'schedule', 'set', 'scout', 'tick', '--every', '2h', '--words', 'Tick.'])).toMatch(/^The schedule tick is set in profile scout \(version 6\)/);
+  expect(await ann.run(['profile', 'edit', 'writer'], { edit: editor('In French, always.') })).toBe('Profile writer\'s instructions are written in this team\'s layer (version 3). An agent that is running with it is told they changed.');
+  expect(await fails(ann.run(['profile', 'set', 'writer', '--purpose', 'x', '--instructions', 'y']))).toBe('profile writer\'s instructions is set in hub\'s layer, and its purpose in the base: set them one command each, with --here for those in hub\'s layer');
+  expect(await inBase('scout')).toMatchObject({ version: 0, team_version: 6 });
+  expect(await base('writer')).toMatchObject({ purpose: 'Writes well', instructions: 'In French, always.', version: 3, team_version: 3 });
+});
+
+test('an agent with something in its team\'s layer each layer is told in its turn, and that the team\'s wins where they disagree', () => {
   const profile = { name: 'r', purpose: '', instructions: 'Cite.', act_for: null, directed_by: [], wake_on: [], permissions: null, version: 1, updated_by: 'ann', updated_at: '' };
   const note = (name: string, from: string) => ({ profile: '', name, summary: name, version: 1, updated_by: 'ann', updated_at: '', from });
   const before: AgentConfig = { owner: 'ann', instructions: { text: 'Be brief.', version: 1 }, profile, notes: [note('style', 'base')] };
-  const base = 'base' as const;
-  const none: AgentConfig = { ...before, team: 'hub', team_instructions: { text: '', version: 0 }, profile: { ...profile, team_version: 0, from: { purpose: base, instructions: base, act_for: base, directed_by: base, wake_on: base, permissions: base, schedules: base } } };
   const opts = { team: 'hub', name: 'r', owner: 'ann', actFor: 'me' as const };
-  expect(systemPrompt({ ...opts, config: none })).toBe(systemPrompt({ ...opts, config: before }));
-  const prompt = systemPrompt({ ...opts, config: { ...none, team_instructions: { text: 'In hub, ask Bo.', version: 1 }, notes: [note('oncall', 'hub'), note('style', 'base')] } });
+  const prompt = systemPrompt({ ...opts, config: { ...before, team: 'hub', team_instructions: { text: 'In hub, ask Bo.', version: 1 }, notes: [note('oncall', 'hub'), note('style', 'base')] } });
   expect(prompt).toContain('@ann\'s instructions, for every agent of theirs:\n\nBe brief.\n\n@ann\'s instructions for hub, for every agent of theirs there:\n\nIn hub, ask Bo.\n\nThe instructions of your profile r');
   expect(prompt).toContain('Memory, your owner\'s own, which every agent of theirs reads in every team (konnect_memory_read name=<note>):\n- style: style\n\nMemory, your owner\'s own in hub, which every agent of theirs reads there (konnect_memory_read name=<note>):\n- oncall: oncall');
   expect(prompt).toMatch(/\n\nYour instructions and memory have two layers: yours in every team, and yours in hub, read after them\. Where your instructions for hub and your general instructions disagree, follow hub's\.$/);

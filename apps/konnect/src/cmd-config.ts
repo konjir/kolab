@@ -28,7 +28,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkLabel, listenList } from './agents.js';
 import { Refused, type TeamClient } from './client.js';
-import { MAX_INSTRUCTIONS, NOTE, PROFILE, inTeamLayer, worded, writer, type ConfigVersion, type Layer, type Profile, type ProfileChanges } from './config.js';
+import { MAX_INSTRUCTIONS, NOTE, PROFILE, inTeamLayer, layerFor, worded, writer, type ConfigVersion, type Layer, type Profile, type ProfileChanges } from './config.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { helpFor } from './help.js';
@@ -56,6 +56,15 @@ function agentWrites(ctx: Ctx, command: string) {
 }
 
 const none = (rest: string[], at: string) => { if (rest.length) throw new UsageError(`${at}: unknown ${printable(rest.join(' '))}`); };
+
+/** Where a write of `fields` of profile `name` goes without --here: the layer they are read from (layerFor), or a refusal that says how to write them. */
+function routed(name: string, p: Profile | null | undefined, fields: string[], team: string): { layer?: Layer; version?: number } {
+  const to = layerFor(p, fields);
+  if (to.split) {
+    throw new Refused(`profile ${name}'s ${to.split.team.join(', ')} ${to.split.team.length === 1 ? 'is' : 'are'} set in ${team}'s layer, and its ${to.split.base.join(', ')} in the base: set them one command each, with --here for those in ${team}'s layer`);
+  }
+  return to;
+}
 
 /** The layer a command reads and writes: with --here, yours for its team; otherwise none named, so the service's own (agent-config.ts). */
 const layerOf = (ctx: Ctx): Layer | undefined => (ctx.args.here ? 'team' : undefined);
@@ -370,10 +379,12 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
     const changes = changesOf(ctx, text?.replace(/\s+$/, ''));
     if (!Object.keys(changes).length) throw new UsageError(`konnect profile set ${name}: say what to set: --purpose, --instructions (or --instructions-file), --act-for, --directed-by, --wake-on, --permissions, or --clear <setting>`);
     const r = await withClient(ctx, async (c) => {
-      const there = (await c.agentConfig(name, here ?? 'base')).profile;
-      return { ...await c.setProfile(name, changes, there?.version, here), made: !there, team: c.team };
+      // With --here, the team's layer; else each field where it is read from (routed), so the write is what agents here then run with.
+      const there = (await c.agentConfig(name, here)).profile;
+      const to = here ? { layer: here, version: there?.version } : routed(name, there, Object.keys(changes), c.team);
+      return { ...await c.setProfile(name, changes, to.version, to.layer), made: !there, team: c.team, layer: to.layer };
     });
-    const where = here ? ` in ${r.team}'s layer` : '';
+    const where = r.layer ? ` in ${r.team}'s layer` : '';
     ctx.print({ profile: r.profile, changed: r.changed, made: r.made }, () => [
       r.made ? `Made profile ${name}${where} (version ${r.profile.version}). An agent runs with it when it is started with --profile ${name}, or is named ${name}.`
         : r.changed ? `Profile ${name}${where} is written (version ${r.profile.version}). An agent that is running with it is told it changed.` : `Profile ${name} says that already: nothing was written.`,
@@ -385,7 +396,10 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
   if (verb === 'edit') {
     none(rest.slice(1), 'konnect profile edit <name>');
     ctx.personOnly(`profile edit${flag}`);
-    const there = (await withClient(ctx, (c) => c.agentConfig(name, here ?? 'base'))).profile;
+    const { there, to } = await withClient(ctx, async (c) => {
+      const p = (await c.agentConfig(name, here)).profile;
+      return { there: p, to: here ? { layer: here, version: p?.version } : routed(name, p, ['instructions'], c.team) };
+    });
     const before = (there?.instructions ?? '').replace(/\s+$/, '');
     const e = await edited(ctx, `profile edit ${name}`, name, before);
     if (e.text === before && there) { e.drop(); ctx.print({ profile: there, changed: false }, () => 'Nothing changed: nothing was written.'); return; }
@@ -393,9 +407,9 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
     if (!there && !e.text) { e.drop(); ctx.print({ profile: null, changed: false, made: false }, () => `Nothing was written, so profile ${name} wasn't made.`); return; }
     if (e.text.length > MAX_INSTRUCTIONS) ctx.err(`What you wrote is kept in ${e.file}`);
     tooLong(e.text, 'a profile\'s instructions');
-    const r = await writeEdited(ctx, e, () => withClient(ctx, (c) => c.setProfile(name, { instructions: e.text }, there?.version, here)));
+    const r = await writeEdited(ctx, e, () => withClient(ctx, (c) => c.setProfile(name, { instructions: e.text }, to.version, to.layer)));
     ctx.print({ profile: r.profile, changed: r.changed, made: !there }, () => (there
-      ? `Profile ${name}'s instructions are written (version ${r.profile.version}). An agent that is running with it is told they changed.`
+      ? `Profile ${name}'s instructions are written${to.layer ? ' in this team\'s layer' : ''} (version ${r.profile.version}). An agent that is running with it is told they changed.`
       : `Made profile ${name} (version ${r.profile.version}). An agent runs with it when it is started with --profile ${name}, or is named ${name}.`));
     return;
   }

@@ -12387,7 +12387,8 @@ export class Kolab {
    * In `tx`, under `owner`'s lock at `at`, as kj_system, before a write reads anything: clears away,
    * in every layer, what was removed over CONFIG_REMOVED_KEPT_DAYS ago: notes, and profiles with
    * their notes. A note goes with its profile once no profile of its name is left in its own layer
-   * or the base, live or removed lately. Between writes, nothing reads what is that old
+   * or the base, live or removed lately, and a team's note once the team's layer removed its
+   * profile that long ago, whatever the base has. Between writes, nothing reads what is that old
    * (listConfigVersions, revertConfig).
    */
   private async configPurge(tx: Q, owner: string, at: string): Promise<void> {
@@ -12395,7 +12396,9 @@ export class Kolab {
       `delete from agent_note n where n.owner = $1 and (
          (n.removed and n.updated_at < $2::timestamptz - make_interval(days => $3))
          or (n.profile <> '' and not exists (select 1 from agent_profile p where p.owner = n.owner and p.layer in ('', n.layer) and p.name = n.profile
-                                               and not (p.removed and p.updated_at < $2::timestamptz - make_interval(days => $3)))))`, [owner, at, CONFIG_REMOVED_KEPT_DAYS]);
+                                               and not (p.removed and p.updated_at < $2::timestamptz - make_interval(days => $3))))
+         or (n.profile <> '' and n.layer <> '' and exists (select 1 from agent_profile p where p.owner = n.owner and p.layer = n.layer and p.name = n.profile
+                                               and p.removed and p.updated_at < $2::timestamptz - make_interval(days => $3))))`, [owner, at, CONFIG_REMOVED_KEPT_DAYS]);
     await tx.query(
       `delete from agent_profile where owner = $1 and removed and updated_at < $2::timestamptz - make_interval(days => $3)`, [owner, at, CONFIG_REMOVED_KEPT_DAYS]);
   }
@@ -12427,15 +12430,19 @@ export class Kolab {
 
   /**
    * In `q`, as kj_system: the layers whose notes at scope `profile` an agent in team `kolab` is
-   * shown. The person's own scope is read in both. A profile's notes are the base's while the
-   * profile is live in the base, and the team's while it is live in either: removing a profile
-   * takes its notes in that layer with it.
+   * shown, and in which a note there is read and written. The person's own scope is read in both.
+   * A profile's notes are none unless it is live in a layer; then the base's while it is live in
+   * the base, and the team's unless the team's layer removed it: removing a profile from a layer
+   * takes its notes in that layer with it, and putting it back brings them back.
    */
   private async noteLayers(q: Q, owner: string, kolab: string, profile: string): Promise<string[]> {
     if (profile === '') return ['', kolab];
-    const live = (await q.query<{ layer: string }>(
-      `select layer from agent_profile where owner = $1 and layer in ('', $2) and name = $3 and not removed`, [owner, kolab, profile])).rows.map((r) => r.layer);
-    return live.includes('') ? ['', kolab] : live.length ? [kolab] : [];
+    const rows = (await q.query<{ layer: string; removed: boolean }>(
+      `select layer, removed from agent_profile where owner = $1 and layer in ('', $2) and name = $3`, [owner, kolab, profile])).rows;
+    const base = rows.find((r) => r.layer === '');
+    const team = rows.find((r) => r.layer !== '');
+    if (!rows.some((r) => !r.removed)) return [];
+    return [...(base && !base.removed ? [''] : []), ...(!team?.removed ? [kolab] : [])];
   }
 
   /**
@@ -12498,13 +12505,16 @@ export class Kolab {
         [owner, only ? [layerKey(s, only)] : ['', s.kolab]])).rows;
       const notes = (await tx.query<{ layer: string; profile: string; name: string }>(
         `select layer, profile, name from agent_note where owner = $1 and layer in ('', $2) and profile <> '' and not removed`, [owner, s.kolab])).rows;
+      // A profile the team's layer removed shows none of that layer's notes (noteLayers).
+      const hidden = new Set((await tx.query<{ name: string }>(
+        `select name from agent_profile where owner = $1 and layer = $2 and removed`, [owner, s.kolab])).rows.map((r) => r.name));
       return {
         profiles: [...new Set(rows.map((r) => r.name))].map((name) => {
           const base = rows.find((r) => r.name === name && r.layer === '');
           const team = rows.find((r) => r.name === name && r.layer !== '');
           const p = only ? profileOf((base ?? team)!) : mergedProfile(base, team, s.kolab)!;
           // The notes its agent is shown: its layer's own, or, merged, the base's while the profile is live there and the team's, one of each name.
-          const shown = notes.filter((n) => n.profile === name && (only ? n.layer === layerKey(s, only) : n.layer !== '' || base));
+          const shown = notes.filter((n) => n.profile === name && (only ? n.layer === layerKey(s, only) : n.layer !== '' ? !hidden.has(name) : !!base));
           const { instructions, schedules, ...rest } = p;
           return { ...rest, instructions_chars: textLength(instructions), notes: new Set(shown.map((n) => n.name)).size, schedules: schedules.length };
         }),
@@ -12526,7 +12536,10 @@ export class Kolab {
    * it may do unasked: `act_for`, `directed_by` and `permissions` are the person's alone, set or left
    * to the base. The person's own instructions are words alone, so nothing else is set there. A
    * person keeps MAX_PROFILES in each layer. Naming a profile that was removed makes it anew, its
-   * notes back with it. Spends the config budget (configSpend), and tells the person's and their
+   * notes back with it, by the person alone: an agent makes again neither one removed from the
+   * layer it writes nor, in a team's layer, one removed from the base. A write that names no layer
+   * never makes in the base a profile the team's layer alone has, which every team would then see:
+   * it is refused, saying to write it there, or to name the base. Spends the config budget (configSpend), and tells the person's and their
    * agents' listeners.
    */
   async setProfile(sessionId: string, name: string, changes: ProfileChanges, version?: number | null, layer?: ConfigLayer | null, useBase?: ProfileField[] | null): Promise<{ profile: AgentProfile; changed: boolean }> {
@@ -12546,14 +12559,25 @@ export class Kolab {
     if (agent && guarded.length) {
       throw new AccessError(`${s.actor_id} is an agent: only ${owner} sets whom a profile's agent obeys and what it does unasked (${guarded.join(', ')}). Ask ${owner} to change it`);
     }
+    const named = layer !== undefined && layer !== null;
     const key = layerKey(s, on);
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
       await this.configPurge(tx, owner, at);
-      const old = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer = $2 and name = $3 for update`, [owner, key, name])).rows[0];
+      const rows = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer in ('', $2) and name = $3 for update`, [owner, s.kolab, name])).rows;
+      const old = rows.find((r) => r.layer === key);
+      const other = rows.find((r) => r.layer !== key);
       if (agent && old?.removed) throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed ${profileWord(name, key)}: only ${owner} puts it back (konjir_revert_config), from their own sign-in`);
+      // Nor brings one back through the team's layer: a profile its person removed from the base stays gone in every team.
+      if (agent && key !== '' && !(old && !old.removed) && other?.removed) {
+        throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed ${profileWord(name)}: only ${owner} makes it again, or puts it back (konjir_revert_config), from their own sign-in`);
+      }
       const live = old && !old.removed ? old : undefined;
+      // A write that names no layer never makes in every team a profile this team's layer alone has: it is read from there.
+      if (!named && !live && name !== '' && key === '' && other && !other.removed) {
+        throw new TenancyError(`${profileWord(name)} is in ${owner}'s layer for ${s.kolab} alone: write it there (layer team), or name layer base to make one of its name in every team`);
+      }
       staleCheck(profileWord(name, key), live?.version, read);
       const was: ProfileContent = live ? contentOf(live) : EMPTY_PROFILE;
       const now: ProfileContent = { ...was, ...next, ...Object.fromEntries(dropped.map((f) => [f, EMPTY_PROFILE[f]])) };
@@ -12668,11 +12692,9 @@ export class Kolab {
     });
   }
 
-  /** In `q`, as kj_system: refuses a note scope that is no live profile of `owner`'s in the base, or in `layer` ('' is always theirs). */
-  private async noteScope(q: Q, owner: string, layer: string, profile: string): Promise<void> {
-    if (profile !== '' && !(await q.query(`select 1 from agent_profile where owner = $1 and layer in ('', $2) and name = $3 and not removed`, [owner, layer, profile])).rows.length) {
-      throw new TenancyError(noProfile(owner, profile));
-    }
+  /** In `q`, as kj_system: refuses a note scope whose notes in `layer` an agent in team `kolab` is never shown (noteLayers; '' is always theirs). */
+  private async noteScope(q: Q, owner: string, kolab: string, layer: string, profile: string): Promise<void> {
+    if (profile !== '' && !(await this.noteLayers(q, owner, kolab, profile)).includes(layer)) throw new TenancyError(noProfile(owner, profile));
   }
 
   /**
@@ -12686,7 +12708,7 @@ export class Kolab {
     const only = checkLayer(layer);
     return this.asSystem(async (tx) => {
       if (only) {
-        await this.noteScope(tx, owner, layerKey(s, only), scope);
+        await this.noteScope(tx, owner, s.kolab, layerKey(s, only), scope);
         return { notes: await this.noteLines(tx, owner, scope, [layerKey(s, only)]) };
       }
       const layers = await this.noteLayers(tx, owner, s.kolab, scope);
@@ -12704,7 +12726,7 @@ export class Kolab {
     return this.asSystem(async (tx) => {
       let layers: string[];
       if (only) {
-        await this.noteScope(tx, owner, layerKey(s, only), scope);
+        await this.noteScope(tx, owner, s.kolab, layerKey(s, only), scope);
         layers = [layerKey(s, only)];
       } else {
         layers = await this.noteLayers(tx, owner, s.kolab, scope);
@@ -12743,10 +12765,15 @@ export class Kolab {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
       await this.configPurge(tx, owner, at);
+      // Only where its scope's notes are read: a profile's removed from a layer has none there, and one only the team has, none in the base.
+      const layers = await this.noteLayers(tx, owner, s.kolab, scope);
+      if (!layers.length) throw new TenancyError(noProfile(owner, scope));
       const there = only ? undefined : (await tx.query<{ layer: string }>(
-        `select layer from agent_note where owner = $1 and layer in ('', $2) and profile = $3 and name = $4 and not removed order by layer desc limit 1`, [owner, s.kolab, scope, name])).rows[0];
-      const key = only ? layerKey(s, only) : there ? there.layer : agent ? s.kolab : '';
-      await this.noteScope(tx, owner, key, scope);
+        `select layer from agent_note where owner = $1 and layer = any($2::text[]) and profile = $3 and name = $4 and not removed order by layer desc limit 1`, [owner, layers, scope, name])).rows[0];
+      // A new note: an agent's in the team's layer and its person's in the base, each where the scope's notes are read.
+      const fresh = agent ? (layers.includes(s.kolab) ? s.kolab : '') : (layers.includes('') ? '' : s.kolab);
+      const key = only ? layerKey(s, only) : there ? there.layer : fresh;
+      if (!layers.includes(key)) throw new TenancyError(noProfile(owner, scope));
       const old = (await tx.query<NoteRow>(
         `select ${NOTE_LINE_COLUMNS}, body, removed from agent_note where owner = $1 and layer = $2 and profile = $3 and name = $4 for update`, [owner, key, scope, name])).rows[0];
       const live = old && !old.removed ? old : undefined;
@@ -12798,8 +12825,9 @@ export class Kolab {
       await this.configPurge(tx, owner, at);
       const old = (await tx.query<NoteRow>(
         `select ${NOTE_LINE_COLUMNS}, body from agent_note where owner = $1 and layer = any($2::text[]) and profile = $3 and name = $4 and not removed order by layer desc limit 1 for update`,
-        [owner, only ? [layerKey(s, only)] : ['', s.kolab], scope, name])).rows[0];
-      await this.noteScope(tx, owner, old?.layer ?? (only ? layerKey(s, only) : s.kolab), scope);
+        [owner, only ? [layerKey(s, only)] : await this.noteLayers(tx, owner, s.kolab, scope), scope, name])).rows[0];
+      if (only) await this.noteScope(tx, owner, s.kolab, layerKey(s, only), scope);
+      else if (!old && !(await this.noteLayers(tx, owner, s.kolab, scope)).length) throw new TenancyError(noProfile(owner, scope));
       if (!old) return { removed: false };
       await this.configSpend(tx, owner, at, agent);
       await this.putNote(tx, owner, old.layer, scope, name, old.summary, old.body!, true, old.version + 1, s.actor_id, at);
@@ -12901,7 +12929,7 @@ export class Kolab {
         await this.signalConfig(tx, signal, s, owner, key);
         return { profile: profileOf(row) };
       }
-      await this.noteScope(tx, owner, key, t.profile);
+      await this.noteScope(tx, owner, s.kolab, key, t.profile);
       const now = (await tx.query<NoteRow>(
         `select ${NOTE_LINE_COLUMNS}, removed from agent_note where owner = $1 and layer = $2 and profile = $3 and name = $4 for update`, [owner, key, t.profile, t.note])).rows[0];
       const v = (await tx.query<{ summary: string; body: string; removed: boolean }>(
@@ -18640,7 +18668,9 @@ const profileOf = (r: ProfileRow): AgentProfile => ({
 /**
  * A profile as an agent in team `kolab` runs with it: the base's fields, with each field the team's
  * layer sets over them, and where each came from (`from`). Its version is the base's (0 when only
- * the team's layer has it), and team_version the team's layer's; null when neither has it.
+ * the team's layer has it), and team_version the team's layer's; null when neither has it. A
+ * profile only the team's layer has is the team's in every field, those it leaves empty too: there
+ * is no base to come from, and a write of any of them belongs there.
  */
 function mergedProfile(base: ProfileRow | undefined, team: ProfileRow | undefined, kolab: string): AgentProfile | null {
   if (!base && !team) return null;
@@ -18653,7 +18683,7 @@ function mergedProfile(base: ProfileRow | undefined, team: ProfileRow | undefine
     name: (b ?? t)!.name, purpose: field('purpose'), instructions: field('instructions'), act_for: field('act_for'), directed_by: field('directed_by'),
     wake_on: field('wake_on'), permissions: field('permissions'), schedules: field('schedules'),
     version: b?.version ?? 0, updated_by: latest.updated_by, updated_at: latest.updated_at,
-    from: Object.fromEntries(PROFILE_FIELDS.map((f) => [f, sets.has(f) ? kolab : 'base'])) as Record<ProfileField, string>,
+    from: Object.fromEntries(PROFILE_FIELDS.map((f) => [f, sets.has(f) || !b ? kolab : 'base'])) as Record<ProfileField, string>,
     team_version: t?.version ?? 0,
   };
 }

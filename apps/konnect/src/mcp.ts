@@ -61,7 +61,7 @@ import { spawn } from 'node:child_process';
 import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient } from './client.js';
 import { readAll, readOne, send, targetOf, type Block } from './chat.js';
 import { formatLeases, until } from './cmd-lease.js';
-import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, inTeamLayer, keepConfig, lookNow, readKept, sameBody, saidChange, worded, writer, type AgentConfig, type Profile } from './config.js';
+import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, inTeamLayer, keepConfig, layerFor, lookNow, readKept, sameBody, saidChange, worded, writer, type AgentConfig, type Profile } from './config.js';
 import { MAX_SCHEDULES, MAX_SCHEDULE_WORDS, ScheduleTimer, cronLine, localZone, schedFile, scheduleFault, schedulesOf, startCounting, timeSays, unrunnableSays, writable, type ProfileSchedule } from './schedule.js';
 import { formatChannels, formatTeam, memberJson, shownActor, type AgentState, type Member } from './names.js';
 import { systemPrompt } from './system-prompt.js';
@@ -552,6 +552,8 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     const where = (from: string | undefined) => (inTeamLayer(from) ? `in ${opts.team} alone` : 'in every team');
     /** The layer a profile's schedules come from, and the version a write of them names. */
     const scheduleLayer = (p: Profile) => (inTeamLayer(p.from?.schedules) ? { layer: 'team' as const, version: p.team_version } : { layer: undefined, version: p.version });
+    /** What a write's result says of where it went: nothing for the base, as before layers. */
+    const alone = (layer: string | undefined) => (layer ? ` in ${opts.team} alone` : '');
 
     server.registerTool('konnect_instructions', {
       description: 'What you run under now, as konnect keeps it: your owner\'s instructions for every agent of theirs, theirs for this team, the instructions of your profile, and the index of your memory (each note\'s name and one line). Your system prompt holds them as they stood when your session started; call this when you are told they changed, and work from what it gives. Each comes with its version, which a write names.',
@@ -576,8 +578,8 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     }, config(async (c) => {
       const profiles = await c.profiles();
       return {
-        text: profiles.length ? profiles.map((p) => `${p.name} (version ${p.version})${p.purpose.trim() ? `: ${p.purpose.trim()}` : ''}`).join('\n') : 'Your owner has no profiles.',
-        data: { profiles: profiles.map((p) => ({ name: p.name, purpose: p.purpose, wake_on: p.wake_on, version: p.version, instructions_chars: p.instructions_chars, notes: p.notes })) },
+        text: profiles.length ? profiles.map((p) => `${p.name} (version ${p.version}${p.team_version ? `, and ${p.team_version} in ${opts.team}` : ''})${p.purpose.trim() ? `: ${p.purpose.trim()}` : ''}`).join('\n') : 'Your owner has no profiles.',
+        data: { profiles: profiles.map((p) => ({ name: p.name, purpose: p.purpose, wake_on: p.wake_on, version: p.version, ...(p.team_version ? { team_version: p.team_version } : {}), instructions_chars: p.instructions_chars, notes: p.notes })) },
       };
     }));
 
@@ -640,7 +642,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
         const keptIn = scheduleLayer(profile);
         const r = await c.setProfile(profile.name, { schedules: [...list.filter((s) => s.name !== next.name), next] }, keptIn.version, keptIn.layer);
         await keepNow(c);
-        return { text: `The schedule ${next.name} is ${there ? 'written over' : 'set'} in profile ${r.profile.name} (version ${r.profile.version}): ${timeSays(next)}${next.while_idle ? '' : `, next ${at(schedules.when(next.name))}`}. It fires while you run, as a turn of its own; one that comes due while you aren't running is not made up, unless a machine of your owner's that hosts remembers you and starts you for it.`, data: { profile: r.profile.name, schedule: next, version: r.profile.version } };
+        return { text: `The schedule ${next.name} is ${there ? 'written over' : 'set'} in profile ${r.profile.name}${alone(keptIn.layer)} (version ${r.profile.version}): ${timeSays(next)}${next.while_idle ? '' : `, next ${at(schedules.when(next.name))}`}. It fires while you run, as a turn of its own; one that comes due while you aren't running is not made up, unless a machine of your owner's that hosts remembers you and starts you for it.`, data: { profile: r.profile.name, schedule: next, version: r.profile.version } };
       }));
 
       server.registerTool('konnect_schedule_remove', {
@@ -652,7 +654,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
         const keptIn = scheduleLayer(profile);
         const r = await c.setProfile(profile.name, { schedules: list.filter((s) => s.name !== a.name) }, keptIn.version, keptIn.layer);
         await keepNow(c);
-        return { text: `Removed the schedule ${a.name} from profile ${r.profile.name} (version ${r.profile.version}).`, data: { removed: true, version: r.profile.version } };
+        return { text: `Removed the schedule ${a.name} from profile ${r.profile.name}${alone(keptIn.layer)} (version ${r.profile.version}).`, data: { removed: true, version: r.profile.version } };
       }));
 
       server.registerTool('konnect_instructions_set', {
@@ -665,7 +667,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       }));
 
       server.registerTool('konnect_profile_set', {
-        description: `Write a profile of your owner's: what it is for, its instructions, and the channels that wake its agent. Only what you name changes. version is the one you read (konnect_instructions for your own profile, konnect_profile_list for another); leave it out to make a new profile. Whom a profile's agent obeys and what it does without asking are your owner's alone to set. Your owner sees every write, and can put an earlier one back.`,
+        description: `Write a profile of your owner's: what it is for, its instructions, and the channels that wake its agent. Only what you name changes, in the layer it comes from: in ${opts.team} alone when your owner set it there, or in every team. version is the one you read of that layer (konnect_instructions for your own profile, konnect_profile_list for another, each giving the version in ${opts.team} too when there is one); leave it out to make a new profile. What is set in ${opts.team} alone and what is set in every team are written one call each. Whom a profile's agent obeys and what it does without asking are your owner's alone to set. Your owner sees every write, and can put an earlier one back.`,
         inputSchema: z.object({
           name: z.string().describe('The profile\'s name: lowercase letters, digits and -, at most 24'),
           version: z.number().int().min(0).optional().describe('The version you read; leave out for a new profile'),
@@ -678,9 +680,11 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
         // Only these three are ever sent: nothing an agent passes sets whom a profile's agent obeys or what it does unasked.
         const changes = { ...(a.purpose !== undefined ? { purpose: a.purpose } : {}), ...(a.instructions !== undefined ? { instructions: a.instructions } : {}), ...(a.wake_on !== undefined ? { wake_on: a.wake_on.map((w) => w.replace(/^#/, '')) } : {}) };
         if (!Object.keys(changes).length) throw new Error('say what to set: purpose, instructions or wake_on');
-        const r = await c.setProfile(a.name, changes, a.version);
+        const to = layerFor((await c.agentConfig(a.name)).profile, Object.keys(changes));
+        if (to.split) throw new Error(`profile ${a.name}'s ${to.split.team.join(', ')} ${to.split.team.length === 1 ? 'is' : 'are'} set in ${opts.team} alone, and its ${to.split.base.join(', ')} in every team: write them one call each, with the version of each`);
+        const r = await c.setProfile(a.name, changes, a.version, to.layer);
         await keepNow(c);
-        return { text: r.changed ? `Profile ${r.profile.name} is written (version ${r.profile.version}).` : `Profile ${r.profile.name} says that already: nothing was written.`, data: { profile: { name: r.profile.name, purpose: r.profile.purpose, instructions: r.profile.instructions, wake_on: r.profile.wake_on, version: r.profile.version }, changed: r.changed } };
+        return { text: r.changed ? `Profile ${r.profile.name} is written${alone(to.layer)} (version ${r.profile.version}).` : `Profile ${r.profile.name} says that already: nothing was written.`, data: { profile: { name: r.profile.name, purpose: r.profile.purpose, instructions: r.profile.instructions, wake_on: r.profile.wake_on, version: r.profile.version }, changed: r.changed } };
       }));
 
       server.registerTool('konnect_memory_write', {

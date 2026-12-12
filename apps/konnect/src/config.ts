@@ -65,6 +65,20 @@ export interface AgentConfig { owner: string; team?: string; instructions: { tex
 export type Layer = 'base' | 'team';
 /** Whether a note or a profile's field is the team's layer's, not the base's. */
 export const inTeamLayer = (from: string | undefined) => from !== undefined && from !== 'base';
+/**
+ * Where a write of `fields` of profile `p`, as it is read merged, goes when it names no layer: to
+ * the layer each field comes from, so what is written is what an agent in this team then reads.
+ * The team's layer, with its version, when they all come from it (as every field of a profile
+ * only the team has does); else the base, with its version (none for a new profile). Fields from
+ * both are no one write: `split` says which are which, for the caller to say so.
+ */
+export function layerFor(p: Profile | null | undefined, fields: string[]): { layer?: Layer; version?: number; split?: undefined } | { split: { team: string[]; base: string[] } } {
+  const team = fields.filter((f) => inTeamLayer(p?.from?.[f]));
+  if (!team.length) return { version: p?.version || undefined };
+  const base = fields.filter((f) => !team.includes(f));
+  if (base.length) return { split: { team, base } };
+  return { layer: 'team', version: p?.team_version || undefined };
+}
 /** One write to a profile or a note (konjir_list_config_versions). */
 export interface ConfigVersion {
   /** Its layer: `base`, or the team; none from a service older than layers. */

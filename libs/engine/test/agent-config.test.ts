@@ -480,7 +480,7 @@ test('a team\'s layer is read over the base: instructions after it, a profile\'s
 
   // A team's layer may have a profile the base hasn't; removed from the team's layer, the base's is read again.
   await kolab.setProfile(ann, 'hub-only', { instructions: 'Only here.' }, undefined, 'team');
-  expect((await kolab.readAgentConfig(annAgent, 'hub-only')).profile).toMatchObject({ instructions: 'Only here.', version: 0, team_version: 1, from: { instructions: 'hub', purpose: 'base' } });
+  expect((await kolab.readAgentConfig(annAgent, 'hub-only')).profile).toMatchObject({ instructions: 'Only here.', version: 0, team_version: 1, from: { instructions: 'hub', purpose: 'hub' } });
   expect((await kolab.readAgentConfig(annAgent, 'hub-only', 'base')).profile).toBeNull();
   await kolab.writeNote(annAgent, { profile: 'hub-only', name: 'scratch', summary: 's', text: 't' });
   expect(await rejection(kolab.writeNote(ann, { profile: 'hub-only', name: 'there', summary: 's', text: 't', layer: 'base' }))).toMatch(/ann has no profile hub-only/);
@@ -563,6 +563,77 @@ test('a team\'s layer is never read in another team: leaving keeps it for when t
   for (const t of ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version']) {
     expect((await k.db.query<{ layer: string }>(`select distinct layer from ${t} order by layer`)).rows.map((r) => r.layer)).toStrictEqual(t.startsWith('agent_note') ? [''] : []);
   }
+});
+
+test('a profile only a team\'s layer has is that team\'s in every field: no write that names no layer makes it in every team, and its notes are written there', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  await kolab.createKolab('bos', { owner: 'bo' });
+  await kolab.grant('bos', 'ann', 'write');
+  await kolab.addActor('ann-bos', { owner: 'ann' });
+  await kolab.grant('bos', 'ann-bos', 'write');
+  await kolab.setProfile(ann, 'p', { instructions: 'Only in hub.' }, undefined, 'team');
+  const ALL_HUB = Object.fromEntries(Object.keys(BASE).map((f) => [f, 'hub']));
+  expect((await kolab.readAgentConfig(annAgent, 'p')).profile).toMatchObject({ version: 0, team_version: 1, from: ALL_HUB });
+  // A write that names no layer would make p in every team: refused, saying where it is.
+  expect(await rejection(kolab.setProfile(annAgent, 'p', { schedules: [{ name: 'beat', every: '1h', words: 'Look.' }] }))).toMatch(/TenancyError: profile p is in ann's layer for hub alone: write it there \(layer team\), or name layer base/);
+  expect(await rejection(kolab.setProfile(ann, 'p', { purpose: 'x' }))).toMatch(/profile p is in ann's layer for hub alone/);
+  // Written there, it stays there: another team has no p.
+  await kolab.setProfile(annAgent, 'p', { schedules: [{ name: 'beat', every: '1h', words: 'Look.' }] }, 1, 'team');
+  const inBos = await kolab.openSession('ann-bos', 'engineer', { kolab: 'bos' });
+  expect((await kolab.readAgentConfig(inBos, 'p')).profile).toBeNull();
+  // Naming the base makes one there on purpose; then the team's layer sets only what it set.
+  expect((await kolab.setProfile(ann, 'p', { purpose: 'Everywhere' }, undefined, 'base')).profile).toMatchObject({ version: 1 });
+  expect((await kolab.readAgentConfig(annAgent, 'p')).profile).toMatchObject({ purpose: 'Everywhere', from: { purpose: 'base', instructions: 'hub', schedules: 'hub' } });
+  await kolab.removeProfile(ann, 'p', 'base');
+
+  // Its notes: written by the person and by an agent in the team's layer, the only one they are read in.
+  expect((await kolab.writeNote(ann, { profile: 'p', name: 'n', summary: 's', text: 't' })).note.from).toBe('hub');
+  expect((await kolab.writeNote(annAgent, { profile: 'p', name: 'm', summary: 's', text: 't' })).note.from).toBe('hub');
+  expect(await rejection(kolab.writeNote(ann, { profile: 'p', name: 'b', summary: 's', text: 't', layer: 'base' }))).toMatch(/ann has no profile p/);
+  // A base note left in a scope the base removed is no note to write over: a new one goes where the scope is read.
+  await kolab.db.exec(`insert into agent_note(owner, layer, profile, name, summary, body, version, updated_by, updated_at) values ('ann', '', 'p', 'old', 's', 'hidden', 1, 'ann', now())`);
+  expect((await kolab.writeNote(annAgent, { profile: 'p', name: 'old', summary: 's', text: 'new' })).note).toMatchObject({ from: 'hub', version: 1 });
+  expect(await kolab.removeNote(ann, 'nothing', 'p')).toStrictEqual({ removed: false });
+});
+
+test('no agent brings back through a team\'s layer a profile its person removed, from the base or from that layer', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  await kolab.setProfile(ann, 'r', { instructions: 'R.' });
+  await kolab.removeProfile(ann, 'r');
+  expect(await rejection(kolab.setProfile(annAgent, 'r', { instructions: 'Back.' }, undefined, 'team'))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile r: only ann makes it again, or puts it back/);
+  await kolab.setProfile(ann, 't', { instructions: 'T.' }, undefined, 'team');
+  await kolab.removeProfile(ann, 't', 'team');
+  expect(await rejection(kolab.setProfile(annAgent, 't', { instructions: 'Back.' }, 1, 'team'))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile t in hub/);
+  expect((await kolab.readAgentConfig(annAgent, 'r')).profile).toBeNull();
+  expect((await kolab.readAgentConfig(annAgent, 't')).profile).toBeNull();
+  // Its person may.
+  expect((await kolab.setProfile(ann, 'r', { instructions: 'Back.' }, undefined, 'team')).profile).toMatchObject({ version: 1 });
+});
+
+test('removing a profile from a team\'s layer takes that layer\'s notes of it with it, while the base\'s profile lives; putting it back brings them back, and they go for good with it', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  await kolab.setProfile(ann, 'q', { instructions: 'Base.' });
+  await kolab.setProfile(ann, 'q', { instructions: 'Hub.' }, undefined, 'team');
+  await kolab.writeNote(ann, { profile: 'q', name: 'bn', summary: 's', text: 't' });
+  await kolab.writeNote(annAgent, { profile: 'q', name: 'tn', summary: 's', text: 't' });
+  const names = async () => (await kolab.readAgentConfig(annAgent, 'q')).notes.map((n) => `${n.name} ${n.from}`);
+  expect(await names()).toStrictEqual(['bn base', 'tn hub']);
+  await kolab.removeProfile(ann, 'q', 'team');
+  expect(await names()).toStrictEqual(['bn base']);
+  expect((await kolab.listNotes(annAgent, 'q')).notes.map((n) => n.name)).toStrictEqual(['bn']);
+  expect((await kolab.listProfiles(annAgent)).profiles).toStrictEqual([expect.objectContaining({ name: 'q', notes: 1 })]);
+  expect(await rejection(kolab.readNote(annAgent, 'tn', 'q'))).toMatch(/there is no note tn/);
+  expect(await rejection(kolab.readNote(annAgent, 'tn', 'q', 'team'))).toMatch(/ann has no profile q/);
+  // An agent's new note of q now goes to the base, where q's notes are read.
+  expect((await kolab.writeNote(annAgent, { profile: 'q', name: 'after', summary: 's', text: 't' })).note.from).toBe('base');
+  await kolab.revertConfig(ann, { profile: 'q', layer: 'team', version: 1 });
+  expect(await names()).toStrictEqual(['after base', 'bn base', 'tn hub']);
+  // Removed again and kept past its days, its notes in the team's layer go for good, whatever the base has.
+  await kolab.removeProfile(ann, 'q', 'team');
+  await age(kolab, 'ann', `${CONFIG_REMOVED_KEPT_DAYS + 1} days`);
+  await kolab.writeNote(ann, { name: 'any', summary: 's', text: 't' });
+  expect((await kolab.db.query<{ name: string }>(`select name from agent_note where owner = 'ann' and layer = 'hub' and profile = 'q'`)).rows).toStrictEqual([]);
+  expect((await kolab.db.query<{ name: string }>(`select name from agent_note where owner = 'ann' and layer = '' and profile = 'q' order by name`)).rows.map((r) => r.name)).toStrictEqual(['after', 'bn']);
 });
 
 test('the lock, the budget, the history and the clearing away of what was removed are the person\'s, across all of their layers; a write is told where it is read', async () => {
