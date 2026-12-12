@@ -28,6 +28,20 @@ const versions = MIGRATIONS.map((m) => m.version);
 const UNDO_0060 = `${UNDO_0060_SCHEMA}
   delete from kj_migration where version = 60;`;
 
+/** Undoes 0065 on a database at 0065 whose rows are all the base's. */
+const UNDO_0065 = String.raw`alter table agent_profile_version drop constraint agent_profile_version_owner_layer_name_fkey;
+  alter table agent_note_version drop constraint agent_note_version_owner_layer_profile_name_fkey;
+  alter table agent_profile_version drop constraint agent_profile_version_pkey, drop column kolab_id;
+  alter table agent_profile_version drop column layer, add primary key (owner, name, version);
+  alter table agent_note_version drop constraint agent_note_version_pkey, drop column kolab_id;
+  alter table agent_note_version drop column layer, add primary key (owner, profile, name, version);
+  alter table agent_profile drop constraint agent_profile_pkey, drop column kolab_id, drop column sets;
+  alter table agent_profile drop column layer, add primary key (owner, name);
+  alter table agent_note drop constraint agent_note_pkey, drop column kolab_id;
+  alter table agent_note drop column layer, add primary key (owner, profile, name);
+  alter table agent_profile_version add foreign key (owner, name) references agent_profile(owner, name) on update cascade on delete cascade;
+  alter table agent_note_version add foreign key (owner, profile, name) references agent_note(owner, profile, name) on update cascade on delete cascade;
+  delete from kj_migration where version = 65;`;
 /** LOCAL PLACEHOLDER: undoes the placeholder 0064. */
 const UNDO_0064 = String.raw`delete from kj_migration where version = 64;`;
 /** Undoes 0063 on a database at 0063. */
@@ -1975,6 +1989,7 @@ test('a database at 0038 holding live and ended build and review jobs reaches 00
     const jobs = (await db.query<Record<string, unknown>>(`select * from job order by id`)).rows;
     expect(jobs.map((j) => [j.kind, j.outcome])).toStrictEqual([['build', 'submitted'], ['review', null], ['build', null]]);
     // Each of these people and agents holds one open session, so 0040 goes back too, and 0041 and 0042 before it.
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2002,7 +2017,7 @@ test('a database at 0038 holding live and ended build and review jobs reaches 00
     await db.exec(UNDO_0040);
     await db.exec(undo0039());
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     // Every job as it was: its item and how it ended, the new items empty.
     expect((await db.query(`select * from job order by id`)).rows)
       .toStrictEqual(jobs.map((j) => ({ ...j, query_id: null, mark_id: null, spec_node_id: null, spec_element_id: null })));
@@ -2056,6 +2071,7 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
   } finally { await kolab.close(); }
 
   await withDb(async (db) => {
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2082,7 +2098,7 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
     await db.exec(UNDO_0041);
     await db.exec(UNDO_0040);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect((await db.query(`select actor_id, machine_key, place, last_used_at from session order by actor_id`)).rows).toStrictEqual([
       { actor_id: 'alice', machine_key: `client:${s.client}`, place: null, last_used_at: null },
       { actor_id: 'alice-pm', machine_key: 'agent', place: null, last_used_at: null },
@@ -2148,6 +2164,7 @@ test('a database at 0040 with versions in review, review requests and answered q
 
   await withDb(async (db) => {
     const requests = (await db.query<Record<string, unknown>>(`select * from review_request order by id`)).rows;
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2177,7 +2194,7 @@ test('a database at 0040 with versions in review, review requests and answered q
     // As the release before 0041 wrote it, alice-pm-2, an agent with Write on the layer, was asked too.
     await db.query(`insert into review_request(id, version_id, reviewer_id) values ('01ZZZZZZZZZZZZZZZZZZZZAGNT', $1, 'alice-pm-2')`, [v2]);
     const before = (await db.query<Record<string, unknown>>(`select * from review_request order by id`)).rows;
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     // Nothing rewritten: each request as it was, of its version's own layer; no kolab has a policy row; no answer cites anything.
     expect((await db.query(`select * from review_request order by id`)).rows).toStrictEqual(before.map((r) => ({ ...r, product: false })));
     expect((await db.query(`select * from kolab_policy`)).rows).toStrictEqual([]);
@@ -2234,6 +2251,7 @@ test('a database at 0041 with rulings reaches 0042: every ruling is kept as it w
   } finally { await kolab.close(); }
 
   await withDb(async (db) => {
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2259,7 +2277,7 @@ test('a database at 0041 with rulings reaches 0042: every ruling is kept as it w
     await db.exec(UNDO_0042);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
     const before = (await db.query<Record<string, unknown>>(`select * from ruling order by id`)).rows;
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect((await db.query(`select * from ruling order by id`)).rows).toStrictEqual(before.map((r) => ({ ...r, ref: null, recorded_at: null })));
     expect(await rejection(db.query(`insert into ruling(id, version_id, kolab_id, actor_id, text, effect, ref) select 'r2', version_id, kolab_id, actor_id, 'Two.', 'keep_intent', 'not a ref' from ruling limit 1`)))
       .toMatch(/ruling_ref_form/);
@@ -2313,6 +2331,7 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
   } finally { await kolab.close(); }
 
   await withDb(async (db) => {
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2341,7 +2360,7 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
     await db.query(`insert into admin_raise(id, session_id, actor_id, expires_at) values ($1, $2, 'lee', now() + interval '10 minutes')`, ['r'.repeat(43), session]);
     await db.query(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at, raise_id)
       values ($1, $2, 'github', 'konjir-raise', 'http://127.0.0.1:9/oauth/raise', $3, now() + interval '10 minutes', $4)`, ['b'.repeat(43), 's'.repeat(43), 'c'.repeat(43), 'r'.repeat(43)]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect((await db.query(`select client_id from oauth_request`)).rows).toStrictEqual([{ client_id: 'konjir-web' }]);
     expect((await db.query(`select to_regclass('admin_raise') as t`)).rows).toStrictEqual([{ t: null }]);
     for (const [table, column] of [['session', 'admin_until'], ['oauth_request', 'raise_id']]) {
@@ -2368,6 +2387,7 @@ test('a database at 0043 with the mirrors reaches 0044: the kolab kolab\'s three
   const PLAN = 'Kolab — Plan (mirror of claude.ai, D32)';
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2407,7 +2427,7 @@ test('a database at 0043 with the mirrors reaches 0044: the kolab kolab\'s three
     // As production's are: the mirrors were made before Kolab recorded who makes a node.
     await db.query(`update node set created_by = null, created_at = null where id = 'kolab'`);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     const titles = async () => Object.fromEntries((await db.query<{ id: string; title: string }>(`select id, title from node`)).rows.map((r) => [r.id, r.title]));
     expect(await titles()).toStrictEqual({
       kolab: 'Kolab — Functional Spec', 'kolab-binding': 'Kolab — Technical Binding', 'kolab-plan': 'Kolab — Plan (history, D104)',
@@ -2418,6 +2438,7 @@ test('a database at 0043 with the mirrors reaches 0044: the kolab kolab\'s three
 
     // A title changed since is left as it is, and running it over changes nothing.
     await db.query(`update node set title = title || ' (ours)' where id in ('kolab', 'kolab-binding', 'kolab-plan')`);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2439,7 +2460,7 @@ test('a database at 0043 with the mirrors reaches 0044: the kolab kolab\'s three
     await db.exec(UNDO_0046);
     await db.exec(UNDO_0045);
     await db.exec(UNDO_0044);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await titles()).toMatchObject({
       kolab: 'Kolab — Functional Spec (ours)', 'kolab-binding': 'Kolab — Technical Binding (ours)', 'kolab-plan': 'Kolab — Plan (history, D104) (ours)',
     });
@@ -2535,6 +2556,7 @@ test('a database at 0047 reaches 0048, which lets a test run carry acceptance ch
   expect(MIGRATIONS[at].version).toBe(48);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2553,7 +2575,7 @@ test('a database at 0047 reaches 0048, which lets a test run carry acceptance ch
     await db.exec(UNDO_0049);
     await db.exec(UNDO_0048);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     const ok = '[{"address": "kj:k/s#R1", "version": 1, "passed": false}]';
     expect((await db.query(`select kj_evidence_checks_valid($1::jsonb) as a, kj_evidence_checks_valid(null) as b, kj_evidence_checks_valid('[]'::jsonb) as c`, [ok])).rows)
@@ -2580,6 +2602,7 @@ test('a database at 0051 with kolabs, one archived, reaches 0052: each has gener
   expect(MIGRATIONS[at].version).toBe(52);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2597,7 +2620,7 @@ test('a database at 0051 with kolabs, one archived, reaches 0052: each has gener
     await db.query(`insert into account(id, kind, name, created_by) values ('acme', 'organization', 'Acme', 'admin')`);
     await db.query(`insert into kolab(id, owner_id, title, created_by, archived_at) values ('hub', 'acme', 'Hub', 'admin', null), ('old', 'acme', 'Old', 'admin', now())`);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select id, kolab_id, name, made_by from channel order by kolab_id`)).rows).toStrictEqual([
       { id: 'general:hub', kolab_id: 'hub', name: 'general', made_by: null },
@@ -2626,6 +2649,7 @@ test('a database at 0050 reaches 0051: no package it holds is found built, and o
   expect(MIGRATIONS[at].version).toBe(51);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2641,7 +2665,7 @@ test('a database at 0050 reaches 0051: no package it holds is found built, and o
     await db.exec(UNDO_0052);
     await db.exec(UNDO_0051);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select column_default, is_nullable from information_schema.columns where table_name = 'work_package' and column_name = 'found_built'`)).rows)
       .toStrictEqual([{ column_default: 'false', is_nullable: 'NO' }]);
@@ -2671,6 +2695,7 @@ test('a database at 0049 with questions and drafts counted in its rate budget re
   expect(MIGRATIONS[at].version).toBe(50);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2691,7 +2716,7 @@ test('a database at 0049 with questions and drafts counted in its rate budget re
     expect(await rejection(db.query(`insert into rate_event(id, owner_id, kind) values ('m', 'ann', 'message')`))).toMatch(/rate_event_kind_check/);
     expect(await rejection(db.query(`select kj_rate_use('message:ann:${'c'.repeat(32)}')`))).toMatch(/not a rate hold/);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     await db.query(`select kj_rate_use('draft:ann:${'b'.repeat(32)}')`);
     await db.query(`select kj_rate_use('message:ann:${'c'.repeat(32)}')`);
@@ -2726,6 +2751,7 @@ test('a database at 0048 reaches 0049: every node\'s name is in node_name, kolab
   expect(MIGRATIONS[at].version).toBe(49);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2757,7 +2783,7 @@ test('a database at 0048 reaches 0049: every node\'s name is in node_name, kolab
     await node('~01ARZ3NDEKTSV4RRFFQ69G5FAX', 'other', 'kolab-plan', 'plan', 'technical', '~01ARZ3NDEKTSV4RRFFQ69G5FAW');
     await db.exec(`alter table node enable trigger user`);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select kolab_id, name, node_id from node_name order by kolab_id, name`)).rows).toStrictEqual([
       { kolab_id: 'kolab', name: 'kolab', node_id: 'kolab' },
@@ -2785,6 +2811,7 @@ test('a database at 0046 reaches 0047, which makes release a work field that a m
   expect(MIGRATIONS[at].version).toBe(47);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2806,7 +2833,7 @@ test('a database at 0046 reaches 0047, which makes release a work field that a m
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
     // A release isn't evidence yet, nor release a work field.
     expect((await db.query(`select kj_work_valid('{"release": true}'::jsonb) as ok`)).rows).toStrictEqual([{ ok: false }]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect((await db.query(`select kj_work_valid('{"release": true, "done_when": "x"}'::jsonb) as a, kj_work_valid('{"release": false}'::jsonb) as b,
       kj_work_valid('{"release": true, "milestone": true}'::jsonb) as c`)).rows).toStrictEqual([{ a: true, b: false, c: false }]);
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
@@ -2848,6 +2875,7 @@ test('a database at 0045 with questions answer jobs handed to a person reaches 0
   } finally { await kolab.close(); }
 
   await withDb(async (db) => {
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2873,7 +2901,7 @@ test('a database at 0045 with questions answer jobs handed to a person reaches 0
     const cols = (await db.query<{ column_name: string }>(`select column_name from information_schema.columns where table_name = 'job' order by ordinal_position`)).rows.map((r) => r.column_name);
     const copy = cols.map((c) => (c === 'id' ? `'01ZZZZZZZZZZZZZZZZZZZZTWCE'` : ['started_at', 'lease_until', 'ended_at'].includes(c) ? `${c} + interval '1 hour'` : c === 'note' ? `'  Handed to a person: again.'` : c));
     await db.query(`insert into job(${cols.join(', ')}) select ${copy.join(', ')} from job where id = $1`, [first]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     const handed = async () => Object.fromEntries((await db.query<{ id: string; job: string | null; at: boolean }>(
       `select q.id, q.handed_off_job_id as job, q.handed_off_at = j.ended_at as at from query q left join job j on j.id = q.handed_off_job_id`)).rows.map((r) => [r.id, r.job && { job: r.job, at: r.at }]));
     expect(await handed()).toStrictEqual({
@@ -2966,6 +2994,7 @@ test('a database at 0044 with moves on a variant reaches 0045: the moves that st
   } finally { await kolab.close(); }
 
   await withDb(async (db) => {
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -2994,7 +3023,7 @@ test('a database at 0044 with moves on a variant reaches 0045: the moves that st
     await db.query(`update delta set kind = 'add', base_version_id = null, base_fingerprint = null where version_id = $1 and element_id = 'A1'`, [odd]);
     await db.query(`update delta set parent_element_id = 'A' where version_id = $1 and element_id = 'A2'`, [odd]);
     const before = (await db.query<Record<string, unknown>>(`select * from delta order by id`)).rows;
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     // Nothing else is rewritten: every row as it was, with the new column.
     expect((await db.query<Record<string, unknown>>(`select * from delta order by id`)).rows.map(({ top_level: _, ...r }) => r)).toStrictEqual(before);
     const movedIn = async (v: string) => (await db.query(`select element_id from delta where version_id = $1 and top_level`, [v])).rows;
@@ -3039,6 +3068,7 @@ test('a database at 0052 reaches 0053: invitations by account, a new table, and 
   expect(MIGRATIONS[at].version).toBe(53);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3052,7 +3082,7 @@ test('a database at 0052 reaches 0053: invitations by account, a new table, and 
     await db.exec(UNDO_0054);
     await db.exec(UNDO_0053);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     // At most one of accepted, declined and withdrawn, each with who did it.
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
@@ -3076,6 +3106,7 @@ test('a database at 0053 reaches 0054: leases, a new table, and nothing that exi
   expect(MIGRATIONS[at].version).toBe(54);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3088,7 +3119,7 @@ test('a database at 0053 reaches 0054: leases, a new table, and nothing that exi
     await db.exec(UNDO_0055);
     await db.exec(UNDO_0054);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
@@ -3121,6 +3152,7 @@ test('a database at 0054 reaches 0055: hosts, two new tables, and nothing that e
   expect(MIGRATIONS[at].version).toBe(55);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3132,7 +3164,7 @@ test('a database at 0054 reaches 0055: hosts, two new tables, and nothing that e
     await db.exec(UNDO_0056);
     await db.exec(UNDO_0055);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [55, 56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
@@ -3210,6 +3242,7 @@ test('a database at 0055 reaches 0056: messages may be deleted only while their 
   expect(MIGRATIONS[at].version).toBe(56);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3220,7 +3253,7 @@ test('a database at 0055 reaches 0056: messages may be deleted only while their 
     await db.exec(UNDO_0057);
     await db.exec(UNDO_0056);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [56, 57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [56, 57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query<{ e: boolean }>(`select kj_erasing('anns') as e`)).rows[0].e).toBe(false);
   });
@@ -3235,6 +3268,7 @@ test('a database at 0056 with messages reaches 0057: two indexes for conversatio
   expect(MIGRATIONS[at].version).toBe(57);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3248,7 +3282,7 @@ test('a database at 0056 with messages reaches 0057: two indexes for conversatio
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
     await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('anns', 'ann', 'anns', 'private', 'ann')`);
     await db.exec(`insert into message(id, kolab_id, sent_by, sent_to, body) values ('m1', 'anns', 'ann', 'bo', 'hi'), ('m2', 'anns', 'bo', 'ann', 'hello')`);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [57, 58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [57, 58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select id, sent_by from message order by id`)).rows).toStrictEqual([{ id: 'm1', sent_by: 'ann' }, { id: 'm2', sent_by: 'bo' }]);
   });
@@ -3259,6 +3293,7 @@ test('a database at 0059 reaches 0060: a person\'s account may be deleted, for g
   expect(MIGRATIONS[at].version).toBe(60);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3278,7 +3313,7 @@ test('a database at 0059 reaches 0060: a person\'s account may be deleted, for g
     await db.exec(`insert into kolab(id, owner_id, title, created_by) values ('anns', 'ann', 'Ann''s', 'ann')`);
     await db.exec(`insert into message(id, kolab_id, sent_by, sent_to, body) values ('01M3', 'anns', 'bo', 'ann', 'bo'), ('01M4', 'anns', 'ann', 'bo', 'Hi Bo')`);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select id, deleted_at from account order by id`)).rows).toStrictEqual([
       { id: 'acme', deleted_at: null }, { id: 'ann', deleted_at: null }, { id: 'bo', deleted_at: null },
@@ -3418,6 +3453,7 @@ test('0060 refuses a database where an actor\'s or account\'s id starts with del
   expect(block(PREFLIGHT_0060)).toStrictEqual(block(migration));
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3436,11 +3472,68 @@ test('0060 refuses a database where an actor\'s or account\'s id starts with del
   });
 });
 
-test('a database at 0062 reaches 0063: a question an agent asks its owner, sealed, one new table a person\'s alone, and nothing that exists changes', async () => {
+test('a database at 0064 reaches 0065: a layer for each team over instructions, profiles and memory, what is there now is the base, and erasing a kolab removes its layer', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'agent_config_layers');
+  expect(MIGRATIONS[at].version).toBe(65);
+  await withDb(async (db) => {
+    await migrate(db);
+    await db.exec(UNDO_0065);
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('ann-claude', 'claude', 'agent', 'ann', 'ann')`);
+    await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann'), ('lab', 'ann', 'lab', 'private', 'ann')`);
+    // Ann's, from before: her own instructions, a profile and a note, each with a version.
+    await db.exec(`insert into agent_profile(owner, name, instructions, version, updated_by) values ('ann', '', 'Be brief.', 1, 'ann'), ('ann', 'researcher', 'Cite.', 1, 'ann-claude')`);
+    await db.exec(`insert into agent_profile_version(owner, name, version, content, written_by) values ('ann', 'researcher', 1, '{"instructions":"Cite."}', 'ann-claude')`);
+    await db.exec(`insert into agent_note(owner, profile, name, summary, body, version, updated_by) values ('ann', 'researcher', 'sources', 'Where to look', 'arXiv.', 1, 'ann-claude')`);
+    await db.exec(`insert into agent_note_version(owner, profile, name, version, summary, body, written_by) values ('ann', 'researcher', 'sources', 1, 'Where to look', 'arXiv.', 'ann-claude')`);
+    const tables = ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version'];
+    const rows = async () => { const all: unknown[] = []; for (const t of tables) all.push((await db.query(`select * from ${t} order by 1, 2, 3`)).rows); return all; };
+    const before = await rows();
+    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [65] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    // Nothing that was there changes: each row is the base's, and the base sets every field.
+    const strip = (all: unknown[]) => all.map((t) => (t as Record<string, unknown>[]).map(({ layer, kolab_id, sets, ...r }) => {
+      expect([layer, kolab_id, sets ?? null]).toStrictEqual(['', null, null]);
+      return r;
+    }));
+    expect(strip(await rows())).toStrictEqual(before);
+
+    // A team's layer: the same names again, keyed apart from the base's, and its versions with them.
+    await db.exec(`insert into agent_profile(owner, layer, name, instructions, sets, version, updated_by) values ('ann', 'hub', '', 'In hub, be briefer.', '{instructions}', 1, 'ann'), ('ann', 'hub', 'researcher', '', '{wake_on}', 1, 'ann')`);
+    await db.exec(`update agent_profile set wake_on = array['papers'] where layer = 'hub' and name = 'researcher'`);
+    await db.exec(`insert into agent_profile_version(owner, layer, name, version, content, written_by) values ('ann', 'hub', 'researcher', 1, '{"wake_on":["papers"]}', 'ann')`);
+    await db.exec(`insert into agent_note(owner, layer, profile, name, summary, body, version, updated_by) values ('ann', 'hub', 'researcher', 'sources', 'Where hub looks', 'Its wiki.', 1, 'ann-claude')`);
+    await db.exec(`insert into agent_note_version(owner, layer, profile, name, version, summary, body, written_by) values ('ann', 'hub', 'researcher', 'sources', 1, 'Where hub looks', 'Its wiki.', 'ann-claude')`);
+    expect((await db.query(`select layer, kolab_id, name from agent_profile order by layer, name`)).rows).toStrictEqual([
+      { layer: '', kolab_id: null, name: '' }, { layer: '', kolab_id: null, name: 'researcher' }, { layer: 'hub', kolab_id: 'hub', name: '' }, { layer: 'hub', kolab_id: 'hub', name: 'researcher' }]);
+    expect(await rejection(db.exec(`insert into agent_note(owner, layer, profile, name, summary, body, version, updated_by) values ('ann', 'hub', 'researcher', 'sources', 's', 'b', 1, 'ann')`))).toMatch(/agent_note_pkey/);
+    // A layer is a kolab's; a team's layer says what it sets, and the base never does.
+    expect(await rejection(db.exec(`insert into agent_profile(owner, layer, name, sets, version, updated_by) values ('ann', 'gone', 'x', '{}', 1, 'ann')`))).toMatch(/foreign key/);
+    expect(await rejection(db.exec(`insert into agent_profile(owner, layer, name, version, updated_by) values ('ann', 'lab', 'x', 1, 'ann')`))).toMatch(/agent_profile_sets_layer/);
+    expect(await rejection(db.exec(`update agent_profile set sets = '{purpose}' where layer = '' and name = 'researcher'`))).toMatch(/agent_profile_sets_layer/);
+    expect(await rejection(db.exec(`update agent_profile set sets = '{colour}' where layer = 'hub' and name = 'researcher'`))).toMatch(/agent_profile_sets_check/);
+    // The person's own instructions are words alone in every layer.
+    expect(await rejection(db.exec(`update agent_profile set wake_on = array['general'] where layer = 'hub' and name = ''`))).toMatch(/agent_profile_own_is_words/);
+    expect(await rejection(db.exec(`update agent_profile set sets = '{instructions,purpose}' where layer = 'hub' and name = ''`))).toMatch(/agent_profile_own_sets/);
+    // A version belongs to its profile or note in its own layer.
+    expect(await rejection(db.exec(`insert into agent_profile_version(owner, layer, name, version, content, written_by) values ('ann', 'lab', 'researcher', 1, '{}', 'ann')`))).toMatch(/foreign key/);
+    expect(await rejection(db.exec(`insert into agent_note_version(owner, layer, profile, name, version, summary, body, written_by) values ('ann', 'lab', 'researcher', 'sources', 1, 's', 'b', 'ann')`))).toMatch(/foreign key/);
+    expect(await rejection(db.exec(`insert into agent_profile(owner, layer, name, sets, version, updated_by) values ('ann', 'hub', 'x', '{}', 1, 'acme')`))).toMatch(/foreign key|is no person|neither ann/);
+
+    // Erasing a kolab removes its layer and the layer's history; the base stays as it was.
+    await db.exec(`select set_config('kj.erasing', 'hub', true); delete from channel where kolab_id = 'hub'; delete from kolab_chat where kolab_id = 'hub'; delete from kolab where id = 'hub'`);
+    expect(strip(await rows())).toStrictEqual(before);
+  });
+});
+
+test('a database at 0062 reaches 0063:a question an agent asks its owner, sealed, one new table a person\'s alone, and nothing that exists changes', async () => {
   const at = MIGRATIONS.findIndex((x) => x.name === 'agent_question');
   expect(MIGRATIONS[at].version).toBe(63);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo'), ('acme', 'organization', 'acme', 'ann')`);
@@ -3449,7 +3542,7 @@ test('a database at 0062 reaches 0063: a question an agent asks its owner, seale
     await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann')`);
     const before = (await db.query(`select id, kind, owner_id from actor order by id`)).rows;
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select id, kind, owner_id from actor order by id`)).rows).toStrictEqual(before);
     expect((await db.query(`select 1 from agent_question`)).rows).toStrictEqual([]);
@@ -3487,6 +3580,7 @@ test('a database at 0061 reaches 0062: instructions, profiles and memory, four n
   expect(MIGRATIONS[at].version).toBe(62);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3495,7 +3589,7 @@ test('a database at 0061 reaches 0062: instructions, profiles and memory, four n
     await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('ann-claude', 'claude', 'agent', 'ann', 'ann'), ('acme-bot', 'bot', 'agent', 'acme', 'ann')`);
     const before = (await db.query(`select id, kind, owner_id from actor order by id`)).rows;
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select id, kind, owner_id from actor order by id`)).rows).toStrictEqual(before);
     for (const t of ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version']) expect((await db.query(`select 1 from ${t}`)).rows).toStrictEqual([]);
@@ -3531,6 +3625,7 @@ test('a database at 0060 reaches 0061: a sign-in may wait for its person to choo
   expect(MIGRATIONS[at].version).toBe(61);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3539,7 +3634,7 @@ test('a database at 0060 reaches 0061: a sign-in may wait for its person to choo
     await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at)
       values ('${'a'.repeat(43)}', '${'b'.repeat(43)}', 'github', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes')`);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select pending_subject, actor_id from oauth_request`)).rows).toStrictEqual([{ pending_subject: null, actor_id: null }]);
     // Apple's id for someone, as the identity table keeps one.
@@ -3592,6 +3687,7 @@ test('a database at 0058 reaches 0059: a used refresh token keeps its sealed suc
   expect(MIGRATIONS[at].version).toBe(59);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3604,7 +3700,7 @@ test('a database at 0058 reaches 0059: a used refresh token keeps its sealed suc
     await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('anns', 'ann', 'anns', 'private', 'ann')`);
     await db.exec(`insert into notification_pref(kolab_id, actor_id, level) values ('anns', 'ann', 'all')`);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     const cols = (await db.query<{ table_name: string; column_name: string; is_nullable: string }>(
       `select table_name, column_name, is_nullable from information_schema.columns
@@ -3628,6 +3724,7 @@ test('a database at 0057 reaches 0058: push devices and notification prefs, a pe
   expect(MIGRATIONS[at].version).toBe(58);
   await withDb(async (db) => {
     await migrate(db);
+    await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
     await db.exec(UNDO_0063);
     await db.exec(UNDO_0062);
@@ -3636,7 +3733,7 @@ test('a database at 0057 reaches 0058: push devices and notification prefs, a pe
     await db.exec(UNDO_0059);
     await db.exec(UNDO_0058);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [58, 59, 60, 61, 62, 63, 64] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [58, 59, 60, 61, 62, 63, 64, 65] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);

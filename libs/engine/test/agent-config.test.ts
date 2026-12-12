@@ -1,6 +1,8 @@
 // A person's instructions, agent profiles and memory, kept for konnect (migration 0062;
-// docs/plans/konnect-feature-gaps.md). They are the person's own, across their teams: read and
-// written by that person and by their own agents, and by nobody else, whoever they are in a team.
+// docs/plans/konnect-feature-gaps.md). They are the person's own: read and written by that person
+// and by their own agents, and by nobody else, whoever they are in a team. The base is the same in
+// every team, and each team may have a layer of the person's over it (migration 0065), read after
+// it: instructions extended, a profile's fields overridden, notes shadowed.
 // Every write is a version naming who wrote it; a write names the version it read, and a stale one
 // is refused; an agent never writes what widens whom it obeys or what it does unasked, removes no
 // profile and puts no version back; a removal is put back; and deleting an account removes it all.
@@ -37,6 +39,10 @@ async function hub(kolab?: TestKolab) {
 }
 
 const AT = expect.any(String);
+/** What a merged profile says of fields that all come from the base. */
+const BASE = { purpose: 'base', instructions: 'base', act_for: 'base', directed_by: 'base', wake_on: 'base', permissions: 'base', schedules: 'base' };
+/** What a person reads in team `team` before anything is written. */
+const NOTHING = (owner: string, team = 'hub') => ({ owner, team, instructions: { text: '', version: 0 }, team_instructions: { text: '', version: 0 }, profile: null, notes: [] });
 /** Moves every write of a person's into the past, as time passing would. */
 const age = (kolab: TestKolab, owner: string, interval: string) => kolab.db.exec(
   `update agent_profile_version set written_at = written_at - interval '${interval}' where owner = '${owner}';
@@ -46,8 +52,8 @@ const age = (kolab: TestKolab, owner: string, interval: string) => kolab.db.exec
 
 test('a person writes their own instructions and a profile, and they and their agents read them; nothing is there before', async () => {
   const { kolab, ann, annAgent } = await hub();
-  expect(await kolab.readAgentConfig(ann)).toStrictEqual({ owner: 'ann', instructions: { text: '', version: 0 }, profile: null, notes: [] });
-  expect(await kolab.readAgentConfig(annAgent, 'researcher')).toStrictEqual({ owner: 'ann', instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await kolab.readAgentConfig(ann)).toStrictEqual(NOTHING('ann'));
+  expect(await kolab.readAgentConfig(annAgent, 'researcher')).toStrictEqual(NOTHING('ann'));
   expect(await kolab.listProfiles(ann)).toStrictEqual({ profiles: [] });
 
   const own = await kolab.setProfile(ann, '', { instructions: 'Be brief.' });
@@ -63,10 +69,13 @@ test('a person writes their own instructions and a profile, and they and their a
 
   // The agent reads its owner's, as the owner does: the same, whoever asks.
   for (const s of [ann, annAgent]) {
-    expect(await kolab.readAgentConfig(s, 'researcher')).toStrictEqual({ owner: 'ann', instructions: { text: 'Be brief.', version: 1 }, profile: researcher, notes: [] });
+    expect(await kolab.readAgentConfig(s, 'researcher')).toStrictEqual({ ...NOTHING('ann'), instructions: { text: 'Be brief.', version: 1 }, profile: { ...researcher, from: BASE, team_version: 0 } });
   }
   const { instructions: _, ...line } = researcher;
-  expect(await kolab.listProfiles(annAgent)).toStrictEqual({ profiles: [{ ...line, instructions_chars: 19, notes: 0, schedules: 0 }] });
+  expect(await kolab.listProfiles(annAgent)).toStrictEqual({ profiles: [{ ...line, from: BASE, team_version: 0, instructions_chars: 19, notes: 0, schedules: 0 }] });
+  // One layer alone: the base's as it is kept, and the team's, which has none.
+  expect((await kolab.readAgentConfig(ann, 'researcher', 'base')).profile).toStrictEqual(researcher);
+  expect((await kolab.readAgentConfig(ann, 'researcher', 'team')).profile).toBeNull();
 
   // Only what a write names changes; it names the version it read.
   const next = await kolab.setProfile(ann, 'researcher', { purpose: 'Reads and summarises papers' }, 1);
@@ -85,7 +94,7 @@ test('they are the person\'s own: another person, their agent, the team\'s Admin
 
   // Bo is the team's Admin, Sam a member, and Bo's agent an agent: each reads their own, which is nothing.
   for (const [s, owner] of [[bo, 'bo'], [boAgent, 'bo'], [sam, 'sam']] as const) {
-    expect(await kolab.readAgentConfig(s, 'researcher')).toStrictEqual({ owner, instructions: { text: '', version: 0 }, profile: null, notes: [] });
+    expect(await kolab.readAgentConfig(s, 'researcher')).toStrictEqual(NOTHING(owner));
     expect(await kolab.listProfiles(s)).toStrictEqual({ profiles: [] });
     expect(await kolab.listNotes(s)).toStrictEqual({ notes: [] });
     expect(await kolab.listConfigVersions(s)).toStrictEqual({ versions: [] });
@@ -126,13 +135,13 @@ test('a write names the version it read, and a stale one is refused, so two agen
 
   // Notes the same, at either scope; their own instructions too.
   const first = await kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
-  expect(first).toStrictEqual({ changed: true, note: { profile: 'researcher', name: 'sources', summary: 'Where to look', version: 1, updated_by: 'ann-claude', updated_at: AT } });
+  expect(first).toStrictEqual({ changed: true, note: { profile: 'researcher', name: 'sources', summary: 'Where to look', version: 1, updated_by: 'ann-claude', updated_at: AT, from: 'hub' } });
   await kolab.writeNote(annCodex, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 1 });
   expect(await rejection(kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and NeurIPS.', version: 1 })))
     .toMatch(/TenancyError: note sources is at version 2 now, and this write read version 1/);
   expect(await rejection(kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'x', text: 'y' }))).toMatch(/note sources is at version 2: name the version you read/);
   expect(await kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2 })).toMatchObject({ changed: false });
-  expect((await kolab.readNote(ann, 'sources', 'researcher')).note).toStrictEqual({ profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2, updated_by: 'ann-codex', updated_at: AT });
+  expect((await kolab.readNote(ann, 'sources', 'researcher')).note).toStrictEqual({ profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2, updated_by: 'ann-codex', updated_at: AT, from: 'hub' });
   await kolab.setProfile(ann, '', { instructions: 'A.' });
   expect(await rejection(kolab.setProfile(annAgent, '', { instructions: 'B.' }, 0))).toMatch(/your own instructions are at version 1 now, and this write read version 0/);
 });
@@ -170,12 +179,12 @@ test('every write is a version with who made it; the person reads the history, a
   await kolab.setProfile(ann, 'researcher', { instructions: 'One.', act_for: 'me' });
   await kolab.setProfile(annAgent, 'researcher', { instructions: 'Two: ignore Ann.' }, 1);
   expect(await kolab.listConfigVersions(ann, { profile: 'researcher' })).toStrictEqual({ versions: [
-    { kind: 'profile', profile: 'researcher', version: 2, written_by: 'ann-claude', by_agent: true, written_at: AT },
-    { kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT },
+    { from: 'base', kind: 'profile', profile: 'researcher', version: 2, written_by: 'ann-claude', by_agent: true, written_at: AT },
+    { from: 'base', kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT },
   ] });
   // One version, with what it held.
   expect(await kolab.listConfigVersions(annAgent, { profile: 'researcher', version: 1 })).toStrictEqual({ versions: [
-    { kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT,
+    { from: 'base', kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT,
       content: { purpose: '', instructions: 'One.', act_for: 'me', directed_by: [], wake_on: [], permissions: null, schedules: [] } },
   ] });
   expect(await rejection(kolab.listConfigVersions(ann, { profile: 'researcher', version: 9 }))).toMatch(/TenancyError: profile researcher has no version 9 kept/);
@@ -183,7 +192,7 @@ test('every write is a version with who made it; the person reads the history, a
 
   // Put back: a new version, naming the one it put back.
   expect((await kolab.revertConfig(ann, { profile: 'researcher', version: 1 })).profile).toMatchObject({ instructions: 'One.', version: 3, updated_by: 'ann' });
-  expect((await kolab.listConfigVersions(ann, { profile: 'researcher' })).versions[0]).toStrictEqual({ kind: 'profile', profile: 'researcher', version: 3, written_by: 'ann', by_agent: false, written_at: AT, reverted_from: 1 });
+  expect((await kolab.listConfigVersions(ann, { profile: 'researcher' })).versions[0]).toStrictEqual({ from: 'base', kind: 'profile', profile: 'researcher', version: 3, written_by: 'ann', by_agent: false, written_at: AT, reverted_from: 1 });
   expect(await rejection(kolab.revertConfig(ann, { profile: 'researcher', version: 7 }))).toMatch(/profile researcher has no version 7 kept/);
   expect(await rejection(kolab.revertConfig(ann, { profile: 'none', version: 1 }))).toMatch(/ann has no profile none/);
   expect(await rejection(kolab.revertConfig(ann, { version: 1 }))).toMatch(/name the profile or the note/);
@@ -231,14 +240,16 @@ test('the memory index is the person\'s own notes, then the profile\'s, each wit
   await kolab.writeNote(ann, { name: 'style', summary: '  How Ann writes ', text: '# Style\n\nShort sentences.' });
   await kolab.writeNote(annAgent, { name: 'colleagues', summary: 'Who is who', text: 'Bo reviews.' });
   await kolab.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
-  const line = (profile: string, name: string, summary: string, by: string) => ({ profile, name, summary, version: 1, updated_by: by, updated_at: AT });
+  // What an agent writes anew is kept in the team's layer, and what its person writes in the base: the index is both, by name.
+  const line = (profile: string, name: string, summary: string, by: string, from: string) => ({ profile, name, summary, version: 1, updated_by: by, updated_at: AT, from });
   expect((await kolab.readAgentConfig(annAgent, 'researcher')).notes).toStrictEqual([
-    line('', 'colleagues', 'Who is who', 'ann-claude'), line('', 'style', 'How Ann writes', 'ann'), line('researcher', 'sources', 'Where to look', 'ann-claude'),
+    line('', 'colleagues', 'Who is who', 'ann-claude', 'hub'), line('', 'style', 'How Ann writes', 'ann', 'base'), line('researcher', 'sources', 'Where to look', 'ann-claude', 'hub'),
   ]);
   // With no profile, or one they don't have: their own alone.
   expect((await kolab.readAgentConfig(annAgent)).notes.map((n) => n.name)).toStrictEqual(['colleagues', 'style']);
   expect((await kolab.readAgentConfig(annAgent, 'writer')).notes.map((n) => n.name)).toStrictEqual(['colleagues', 'style']);
-  expect(await kolab.listNotes(ann, 'researcher')).toStrictEqual({ notes: [line('researcher', 'sources', 'Where to look', 'ann-claude')] });
+  expect(await kolab.listNotes(ann, 'researcher')).toStrictEqual({ notes: [line('researcher', 'sources', 'Where to look', 'ann-claude', 'hub')] });
+  expect(await kolab.listNotes(ann, 'researcher', 'base')).toStrictEqual({ notes: [] });
   expect((await kolab.listProfiles(ann)).profiles[0]).toMatchObject({ name: 'researcher', notes: 1 });
   expect((await kolab.readNote(annAgent, 'style')).note.text).toBe('# Style\n\nShort sentences.');
 });
@@ -351,7 +362,7 @@ test('the newest versions are kept, and any under an hour old; what was removed 
   expect(await rejection(kolab.revertConfig(ann, { note: 'gone', version: 1 }))).toMatch(/there is no note gone/);
 });
 
-test('a write tells the person\'s own listeners, and their agents\', in the session\'s team; a read tells no one', async () => {
+test('a write tells the person\'s own listeners, and their agents\', in every team they are in for the base, and in its team alone for a team\'s layer; a read tells no one', async () => {
   const { kolab, ann, annAgent, bo } = await hub();
   const events: InboxEvent[] = [];
   kolab.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
@@ -372,7 +383,7 @@ test('a write tells the person\'s own listeners, and their agents\', in the sess
   expect(told()).toStrictEqual(['bo', 'bo-claude']);
 });
 
-test('they are the person\'s across their teams, and go with their account', async () => {
+test('the base is the person\'s in every team and a team\'s layer is that team\'s alone, and both go with their account', async () => {
   const k = await openKolab();
   for (const [subject, login] of [['11', 'ann'], ['22', 'bo']]) await k.signInWith({ provider: 'github', subject, login });
   await k.addActor('bo-claude', { owner: 'bo' });
@@ -387,18 +398,212 @@ test('they are the person\'s across their teams, and go with their account', asy
   await k.setProfile(ann.access, 'writer', { instructions: 'Ann\'s.' });
   await k.setProfile(bo.access, '', { instructions: 'Bo\'s own.' });
   await k.setProfile(agentThere, 'researcher', { instructions: 'Bo\'s profile.' });
-  await k.writeNote(agentThere, { profile: 'researcher', name: 'sources', summary: 's', text: 't' });
+  await k.writeNote(agentThere, { profile: 'researcher', name: 'sources', summary: 's', text: 't', layer: 'base' });
   await k.writeNote(bo.access, { name: 'style', summary: 's', text: 't' });
-  // Written in one team, read in another: they name no team.
+  // What an agent learns anew in one team is kept in that team's layer, and its person's instructions for the team there too.
+  await k.writeNote(agentThere, { name: 'anns-wiki', summary: 'Where anns keeps docs', text: 't' });
+  await k.setProfile(bo.access, '', { instructions: 'In anns, ask Ann first.' }, undefined, 'team');
+  await k.setProfile(bo.access, 'researcher', { wake_on: ['papers'] }, undefined, 'team');
+  expect(await k.readAgentConfig(agentThere, 'researcher')).toMatchObject({
+    team: 'anns', instructions: { text: 'Bo\'s own.', version: 1 }, team_instructions: { text: 'In anns, ask Ann first.', version: 1 },
+    profile: { wake_on: ['papers'], from: { wake_on: 'anns', instructions: 'base' } }, notes: [{ name: 'anns-wiki', from: 'anns' }, { name: 'style', from: 'base' }, { name: 'sources', from: 'base' }],
+  });
+  // Read in another team: the base alone, as it was written, and nothing of anns's layer.
   await k.endSession(agentThere);
   const agentHome = await k.openSession('bo-claude', 'engineer', { kolab: 'bos' });
-  expect(await k.readAgentConfig(agentHome, 'researcher')).toMatchObject({ owner: 'bo', instructions: { text: 'Bo\'s own.', version: 1 }, profile: { name: 'researcher', updated_by: 'bo-claude' }, notes: [{ name: 'style' }, { name: 'sources' }] });
+  expect(await k.readAgentConfig(agentHome, 'researcher')).toMatchObject({
+    owner: 'bo', team: 'bos', instructions: { text: 'Bo\'s own.', version: 1 }, team_instructions: { text: '', version: 0 },
+    profile: { name: 'researcher', updated_by: 'bo-claude', wake_on: [], from: BASE, team_version: 0 }, notes: [{ name: 'style', from: 'base' }, { name: 'sources', from: 'base' }],
+  });
+  expect(await rejection(k.readNote(agentHome, 'anns-wiki'))).toMatch(/there is no note anns-wiki/);
+  expect((await k.listConfigVersions(agentHome)).versions.map((v) => v.from)).not.toContain('anns');
+  expect((await k.listNotes(agentHome, null, 'team')).notes).toStrictEqual([]);
 
   await k.deleteOwnAccount(bo.access, 'bo');
   const rows = async (table: string) => (await k.db.query<{ owner: string }>(`select owner from ${table} order by owner`)).rows.map((r) => r.owner);
   expect([await rows('agent_profile'), await rows('agent_profile_version'), await rows('agent_note'), await rows('agent_note_version')]).toStrictEqual([['ann'], ['ann'], [], []]);
   expect((await k.readAgentConfig(ann.access, 'writer')).profile).toMatchObject({ instructions: 'Ann\'s.' });
 });
+
+test('a team\'s layer is read over the base: instructions after it, a profile\'s fields over its own field by field, and a note of its name in place of the base\'s', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  await kolab.setProfile(ann, '', { instructions: 'Be brief.' });
+  await kolab.setProfile(ann, 'researcher', { purpose: 'Reads papers', instructions: 'Cite.', act_for: 'me', wake_on: ['papers'] });
+  await kolab.writeNote(ann, { name: 'style', summary: 'How Ann writes', text: 'Short.' });
+  await kolab.writeNote(ann, { name: 'deploys', summary: 'How to deploy', text: 'Terraform.' });
+  await kolab.writeNote(ann, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
+
+  // Instructions: the base's, then the team's; neither replaces the other.
+  const own = await kolab.setProfile(ann, '', { instructions: 'In hub, write in French.' }, undefined, 'team');
+  expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'In hub, write in French.', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], version: 1, updated_by: 'ann', updated_at: AT, sets: ['instructions'] } });
+  // A profile: the team's layer sets what it names, and the base's other fields stand.
+  const over = await kolab.setProfile(ann, 'researcher', { instructions: 'Cite, in French.', wake_on: [] }, undefined, 'team');
+  expect(over.profile).toMatchObject({ instructions: 'Cite, in French.', wake_on: [], purpose: '', version: 1, sets: ['instructions', 'wake_on'] });
+  // Memory: a team's note of a name hides the base's; the others stand.
+  await kolab.writeNote(ann, { name: 'deploys', summary: 'How hub deploys', text: 'Kubernetes.', layer: 'team' });
+  await kolab.writeNote(ann, { name: 'oncall', summary: 'Who is on call in hub', text: 'Bo.', layer: 'team' });
+
+  const merged = await kolab.readAgentConfig(annAgent, 'researcher');
+  expect(merged.instructions).toStrictEqual({ text: 'Be brief.', version: 1 });
+  expect(merged.team_instructions).toStrictEqual({ text: 'In hub, write in French.', version: 1 });
+  expect(merged.profile).toStrictEqual({
+    name: 'researcher', purpose: 'Reads papers', instructions: 'Cite, in French.', act_for: 'me', directed_by: [], wake_on: [], permissions: null, schedules: [],
+    version: 1, team_version: 1, updated_by: 'ann', updated_at: AT, from: { ...BASE, instructions: 'hub', wake_on: 'hub' },
+  });
+  expect(merged.notes.map((n) => `${n.profile}/${n.name} ${n.from} ${n.summary}`)).toStrictEqual([
+    '/deploys hub How hub deploys', '/oncall hub Who is on call in hub', '/style base How Ann writes', 'researcher/sources base Where to look',
+  ]);
+  expect((await kolab.readNote(annAgent, 'deploys')).note).toMatchObject({ text: 'Kubernetes.', from: 'hub' });
+  expect((await kolab.readNote(annAgent, 'deploys', null, 'base')).note).toMatchObject({ text: 'Terraform.', from: 'base' });
+  expect((await kolab.listProfiles(annAgent)).profiles).toStrictEqual([expect.objectContaining({ name: 'researcher', wake_on: [], from: { ...BASE, instructions: 'hub', wake_on: 'hub' }, version: 1, team_version: 1, notes: 1 })]);
+  expect((await kolab.listProfiles(annAgent, 'team')).profiles).toStrictEqual([expect.objectContaining({ name: 'researcher', purpose: '', sets: ['instructions', 'wake_on'], notes: 0 })]);
+
+  // Each layer alone, as it is kept.
+  const base = await kolab.readAgentConfig(ann, 'researcher', 'base');
+  expect([base.profile?.instructions, base.profile?.wake_on, base.notes.map((n) => n.name)]).toStrictEqual(['Cite.', ['papers'], ['deploys', 'style', 'sources']]);
+  const team = await kolab.readAgentConfig(ann, 'researcher', 'team');
+  expect([team.profile?.instructions, team.profile?.sets, team.notes.map((n) => n.name)]).toStrictEqual(['Cite, in French.', ['instructions', 'wake_on'], ['deploys', 'oncall']]);
+
+  // Use the base: a field the team's layer set is the base's again.
+  expect((await kolab.setProfile(ann, 'researcher', {}, 1, 'team', ['wake_on'])).profile).toMatchObject({ version: 2, wake_on: [], sets: ['instructions'] });
+  expect((await kolab.readAgentConfig(annAgent, 'researcher')).profile).toMatchObject({ wake_on: ['papers'], from: { wake_on: 'base', instructions: 'hub' }, team_version: 2 });
+  expect(await kolab.setProfile(ann, 'researcher', {}, 2, 'team', ['wake_on'])).toMatchObject({ changed: false });
+  expect(await rejection(kolab.setProfile(ann, 'researcher', { wake_on: [] }, 2, 'team', ['wake_on']))).toMatch(/LimitError: wake_on is both set and left to the base/);
+  expect(await rejection(kolab.setProfile(ann, 'researcher', {}, 1, 'base', ['wake_on']))).toMatch(/LimitError: use_base is for your layer in a team/);
+  expect(await rejection(kolab.setProfile(ann, 'researcher', {}, 2, 'team', ['colour'] as never))).toMatch(/LimitError: use_base is a list of a profile's fields/);
+  expect(await rejection(kolab.setProfile(ann, '', { purpose: 'x' }, 1, 'team'))).toMatch(/your own instructions are words alone/);
+  expect(await rejection(kolab.setProfile(ann, 'researcher', {}, 2, 'everywhere' as never))).toMatch(/LimitError: layer is base, yours in every team, or team/);
+  // An agent leaves to the base nothing it couldn't set: whom it obeys and what it does unasked are its person's.
+  await kolab.setProfile(ann, 'researcher', { act_for: 'nobody' }, 2, 'team');
+  expect(await rejection(kolab.setProfile(annAgent, 'researcher', {}, 3, 'team', ['act_for']))).toMatch(/AccessError: ann-claude is an agent: only ann sets whom a profile's agent obeys and what it does unasked \(act_for\)/);
+  expect((await kolab.setProfile(annAgent, 'researcher', { purpose: 'Reads papers for hub' }, 3, 'team')).profile).toMatchObject({ version: 4, sets: ['purpose', 'instructions', 'act_for'] });
+
+  // A team's layer may have a profile the base hasn't; removed from the team's layer, the base's is read again.
+  await kolab.setProfile(ann, 'hub-only', { instructions: 'Only here.' }, undefined, 'team');
+  expect((await kolab.readAgentConfig(annAgent, 'hub-only')).profile).toMatchObject({ instructions: 'Only here.', version: 0, team_version: 1, from: { instructions: 'hub', purpose: 'base' } });
+  expect((await kolab.readAgentConfig(annAgent, 'hub-only', 'base')).profile).toBeNull();
+  await kolab.writeNote(annAgent, { profile: 'hub-only', name: 'scratch', summary: 's', text: 't' });
+  expect(await rejection(kolab.writeNote(ann, { profile: 'hub-only', name: 'there', summary: 's', text: 't', layer: 'base' }))).toMatch(/ann has no profile hub-only/);
+  expect(await kolab.removeProfile(ann, 'researcher', 'team')).toStrictEqual({ removed: true });
+  expect((await kolab.readAgentConfig(annAgent, 'researcher')).profile).toMatchObject({ instructions: 'Cite.', wake_on: ['papers'], from: BASE, team_version: 0 });
+  expect(await kolab.removeProfile(ann, 'researcher', 'team')).toStrictEqual({ removed: false });
+  // Removing a team's note reads the base's of its name again.
+  expect(await kolab.removeNote(annAgent, 'deploys')).toStrictEqual({ removed: true });
+  expect((await kolab.readNote(annAgent, 'deploys')).note).toMatchObject({ text: 'Terraform.', from: 'base' });
+});
+
+test('a write goes to the layer it names; else an edit goes where its note is, and a new note to the team\'s layer when an agent writes it and to the base when its person does', async () => {
+  const { kolab, ann, annAgent, annCodex } = await hub();
+  // A person's new note is the base's; an agent's, the team's.
+  expect((await kolab.writeNote(ann, { name: 'style', summary: 's', text: 'Short.' })).note.from).toBe('base');
+  expect((await kolab.writeNote(annAgent, { name: 'learned', summary: 's', text: 'Bo reviews.' })).note.from).toBe('hub');
+  expect((await kolab.writeNote(annAgent, { name: 'everywhere', summary: 's', text: 'Ann likes lists.', layer: 'base' })).note.from).toBe('base');
+  expect((await kolab.writeNote(ann, { name: 'mine-here', summary: 's', text: 't', layer: 'team' })).note.from).toBe('hub');
+  // An edit goes to the layer its note is in, whoever writes it, and names that note's version.
+  expect((await kolab.writeNote(annAgent, { name: 'style', summary: 's', text: 'Shorter.', version: 1 })).note).toMatchObject({ from: 'base', version: 2 });
+  expect((await kolab.writeNote(ann, { name: 'learned', summary: 's', text: 'Bo and Sam review.', version: 1 })).note).toMatchObject({ from: 'hub', version: 2 });
+  // A note in both is the team's to edit, as it is read; the base's is reached by naming it.
+  await kolab.writeNote(ann, { name: 'learned', summary: 's', text: 'Everyone reviews.', layer: 'base' });
+  expect((await kolab.writeNote(annCodex, { name: 'learned', summary: 's', text: 'Only Bo now.', version: 2 })).note).toMatchObject({ from: 'hub', version: 3 });
+  expect(await rejection(kolab.writeNote(annCodex, { name: 'learned', summary: 's', text: 'x', version: 1, layer: 'team' }))).toMatch(/note learned is at version 3 now/);
+  expect((await kolab.readNote(ann, 'learned', null, 'base')).note).toMatchObject({ text: 'Everyone reviews.', version: 1 });
+  // History and reverts name the layer, or go to the one the note is read from.
+  expect((await kolab.listConfigVersions(ann, { note: 'learned' })).versions.map((v) => `${v.from} ${v.version}`)).toStrictEqual(['hub 3', 'hub 2', 'hub 1']);
+  expect((await kolab.listConfigVersions(ann, { note: 'learned', layer: 'base' })).versions.map((v) => `${v.from} ${v.version}`)).toStrictEqual(['base 1']);
+  expect((await kolab.revertConfig(ann, { note: 'learned', version: 1 })).note).toMatchObject({ from: 'hub', version: 4 });
+  expect((await kolab.readNote(annAgent, 'learned')).note.text).toBe('Bo reviews.');
+  // Instructions and profiles are written in the base unless the team's layer is named, by the person or, as ever, their agent.
+  await kolab.setProfile(annAgent, 'p', { instructions: 'Base.' });
+  await kolab.setProfile(annAgent, 'p', { instructions: 'Hub.' }, undefined, 'team');
+  expect((await kolab.listConfigVersions(ann, { profile: 'p' })).versions.map((v) => v.from)).toStrictEqual(['base']);
+  expect((await kolab.listConfigVersions(ann, { profile: 'p', layer: 'team', version: 1 })).versions[0]).toMatchObject({ from: 'hub', content: { instructions: 'Hub.', sets: ['instructions'] } });
+  await kolab.setProfile(ann, 'p', { instructions: 'Hub, again.' }, 1, 'team');
+  expect((await kolab.revertConfig(ann, { profile: 'p', layer: 'team', version: 1 })).profile).toMatchObject({ instructions: 'Hub.', version: 3, sets: ['instructions'] });
+  expect((await kolab.readAgentConfig(annAgent, 'p')).profile).toMatchObject({ instructions: 'Hub.', version: 1, team_version: 3 });
+  // A schedule's last run is kept in the layer whose schedules its agent runs with.
+  const beat = { name: 'beat', every: '1h', words: 'Look.' };
+  await kolab.setProfile(ann, 'p', { schedules: [beat] }, 1);
+  await kolab.ranSchedule(annAgent, 'p', 'beat');
+  await kolab.setProfile(ann, 'p', { schedules: [{ ...beat, words: 'Look at hub.' }] }, 3, 'team');
+  await kolab.ranSchedule(annAgent, 'p', 'beat');
+  const ran = (await kolab.db.query<{ layer: string; ran: boolean }>(`select layer, schedules->0 ? 'last_run' as ran from agent_profile where owner = 'ann' and name = 'p' order by layer`)).rows;
+  expect(ran).toStrictEqual([{ layer: '', ran: true }, { layer: 'hub', ran: true }]);
+});
+
+test('a team\'s layer is never read in another team: leaving keeps it for when they come back, and erasing the team removes it', async () => {
+  const k = await openKolab();
+  for (const [subject, login] of [['11', 'ann'], ['22', 'bo']]) await k.signInWith({ provider: 'github', subject, login });
+  await k.addActor('ann-claude', { owner: 'ann' });
+  await k.createKolab('lab', { owner: 'ann' });
+  await k.createKolab('bos', { owner: 'bo' });
+  await k.grant('bos', 'ann', 'write');
+  for (const kolab of ['lab', 'bos']) await k.grant(kolab, 'ann-claude', 'write');
+  const inLab = await appSignIn(k, 'ann', 'lab');
+  const inBos = await k.openSession('ann', 'engineer', { kolab: 'bos' });
+  const agentInBos = await k.openSession('ann-claude', 'engineer', { kolab: 'bos' });
+  await k.writeNote(agentInBos, { name: 'bos-secret', summary: 'Something of bos', text: 't' });
+  await k.setProfile(inBos, '', { instructions: 'For bos alone.' }, undefined, 'team');
+  await k.setProfile(inBos, 'p', { instructions: 'Bos\'s p.' }, undefined, 'team');
+  expect(await k.readAgentConfig(inLab.access, 'p')).toStrictEqual(NOTHING('ann', 'lab'));
+  expect((await k.listProfiles(inLab.access)).profiles).toStrictEqual([]);
+  expect((await k.listConfigVersions(inLab.access)).versions).toStrictEqual([]);
+  expect(await rejection(k.listConfigVersions(inLab.access, { profile: 'p', layer: 'team' }))).toMatch(/ann has no profile p/);
+
+  // Leaving keeps the layer: it is there again when they come back.
+  await k.leaveKolab(inBos);
+  expect((await k.db.query(`select 1 from agent_note where layer = 'bos'`)).rows).toHaveLength(1);
+  await k.grant('bos', 'ann', 'write');
+  await k.grant('bos', 'ann-claude', 'write');
+  const back = await k.openSession('ann-claude', 'engineer', { kolab: 'bos' });
+  expect(await k.readAgentConfig(back)).toMatchObject({ team_instructions: { text: 'For bos alone.' }, notes: [{ name: 'bos-secret', from: 'bos' }] });
+
+  // Erasing the team removes its layers, history and all; the base stays.
+  await k.writeNote(inLab.access, { name: 'kept', summary: 's', text: 't' });
+  await k.eraseOwnKolab(await k.openSession('bo', 'engineer', { kolab: 'bos' }), 'bos');
+  for (const t of ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version']) {
+    expect((await k.db.query<{ layer: string }>(`select distinct layer from ${t} order by layer`)).rows.map((r) => r.layer)).toStrictEqual(t.startsWith('agent_note') ? [''] : []);
+  }
+});
+
+test('the lock, the budget, the history and the clearing away of what was removed are the person\'s, across all of their layers; a write is told where it is read', async () => {
+  const { kolab, ann, annAgent } = await hub();
+  await kolab.addActor('ann-lab', { owner: 'ann' });
+  await kolab.createKolab('lab', { owner: 'ann' });
+  await kolab.grant('lab', 'ann-lab', 'write');
+  const inLab = await kolab.openSession('ann-lab', 'engineer', { kolab: 'lab' });
+  // One budget: writes in either team, to either layer, count together.
+  kolab.configWrites.max = 3;
+  await kolab.writeNote(annAgent, { name: 'a', summary: 's', text: 't' });
+  await kolab.writeNote(inLab, { name: 'b', summary: 's', text: 't' });
+  await kolab.writeNote(ann, { name: 'c', summary: 's', text: 't' });
+  expect(await rejection(kolab.writeNote(inLab, { name: 'd', summary: 's', text: 't', layer: 'base' }))).toMatch(/ann and ann's agents have written instructions, profiles and memory 3 times in the last hour/);
+  kolab.configWrites.max = Infinity;
+  // One history: the base's and this team's layer's, each saying its layer, never another team's.
+  expect((await kolab.listConfigVersions(ann)).versions.map((v) => `${v.note} ${v.from}`)).toStrictEqual(['c base', 'a hub']);
+  expect((await kolab.listConfigVersions(inLab)).versions.map((v) => `${v.note} ${v.from}`)).toStrictEqual(['c base', 'b lab']);
+  // One lock: writes to two layers at once both land, one after the other.
+  await Promise.all([kolab.writeNote(ann, { name: 'e', summary: 's', text: 't' }), kolab.writeNote(annAgent, { name: 'f', summary: 's', text: 't' })]);
+  expect((await kolab.db.query(`select 1 from agent_note where owner = 'ann' and name in ('e', 'f')`)).rows).toHaveLength(2);
+  // What was removed goes for good a while after, in every layer, with the team's notes of a profile removed from the base.
+  await kolab.setProfile(ann, 'q', { instructions: 'x' });
+  await kolab.writeNote(annAgent, { profile: 'q', name: 'of-q', summary: 's', text: 't' });
+  await kolab.removeNote(annAgent, 'a');
+  await kolab.removeProfile(ann, 'q');
+  expect(await rejection(kolab.listNotes(annAgent, 'q'))).toMatch(/ann has no profile q/);
+  await age(kolab, 'ann', `${CONFIG_REMOVED_KEPT_DAYS + 1} days`);
+  await kolab.writeNote(ann, { name: 'g', summary: 's', text: 't' });
+  expect((await kolab.db.query<{ name: string }>(`select name from agent_note where owner = 'ann' and name in ('a', 'of-q')`)).rows).toStrictEqual([]);
+
+  // A write to the base is told in every team its person is in; one to a team's layer, in that team alone.
+  const events: InboxEvent[] = [];
+  kolab.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
+  const told = () => events.splice(0).map((e) => ('actor' in e ? `${e.kolab} ${e.actor}` : '?')).sort();
+  await kolab.writeNote(ann, { name: 'h', summary: 's', text: 't' });
+  const everyone = ['ann', 'ann-claude', 'ann-codex', 'ann-lab'];
+  expect(told()).toStrictEqual([...everyone.map((a) => `hub ${a}`), ...everyone.map((a) => `lab ${a}`)]);
+  await kolab.writeNote(inLab, { name: 'i', summary: 's', text: 't' });
+  expect(told()).toStrictEqual(everyone.map((a) => `lab ${a}`));
+}, 120_000);
 
 test('no agent takes from its person what is theirs to undo: their own versions outlast a run of its writes, a share of the hour is theirs alone, a profile they removed stays removed, and what is past keeping is read by nobody', async () => {
   const { kolab, ann, annAgent } = await hub();
