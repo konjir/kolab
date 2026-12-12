@@ -123,8 +123,12 @@ test('a mark says where under its statement the change was, a statement moved ou
   // Changed beneath, then retired: one mark, which comes to say retired.
   expect(await kolab.writeDoc(ann, 'plan', { version: 3, ops: [{ op: 'edit', id: 'C1', text: 'As CSV, with a header row.' }, { op: 'add', id: 'C3', text: 'As XML.', parent: 'P' }] })).toMatchObject({ marked: 1 });
   expect((await kolab.listMarks(bo)).items).toMatchObject([{ reason: 'changed', under: ['C1', 'C3'] }]);
-  expect(await kolab.writeDoc(ann, 'plan', { version: 4, ops: ['P', 'C1', 'C2', 'C3'].map((id) => ({ op: 'retire' as const, id })) })).toMatchObject({ marked: 0 });
-  expect((await kolab.listMarks(bo)).items).toMatchObject([{ reason: 'retired', was: { version: 1, text: 'Export.' }, now: { version: 5, text: null } }]);
+  // One that came under P and went again since the pin was never there for it, and isn't now.
+  await kolab.writeDoc(ann, 'plan', { version: 4, ops: [{ op: 'add', id: 'C4', text: 'As YAML.', parent: 'P' }] });
+  await kolab.writeDoc(ann, 'plan', { version: 5, ops: [{ op: 'retire', id: 'C4' }] });
+  expect((await kolab.listMarks(bo)).items).toMatchObject([{ reason: 'changed', now: { version: 6 }, under: ['C1', 'C3'] }]);
+  expect(await kolab.writeDoc(ann, 'plan', { version: 6, ops: ['P', 'C1', 'C2', 'C3'].map((id) => ({ op: 'retire' as const, id })) })).toMatchObject({ marked: 0 });
+  expect((await kolab.listMarks(bo)).items).toMatchObject([{ reason: 'retired', was: { version: 1, text: 'Export.' }, now: { version: 7, text: null } }]);
   expect((await kolab.db.query<{ n: number }>(`select count(*)::int as n from doc_mark where settled_at is null`)).rows[0].n).toBe(1);
 });
 
@@ -161,14 +165,23 @@ test('a kolab holds so many docs at once and ever, a member so many references, 
   await kolab.rely(boAgent, { on: 'kj:export#R2', as: 'd' });
   await kolab.rely(bo, { on: 'kj:export#R2', as: 'e' });
   expect(await spent()).toBe(5);
-  expect(await rejection(kolab.rely(bo, { on: 'kj:export#R3', as: 'f' }))).toMatch(/^LimitError: bo and bo's agents would have pinned and removed 6 links in the last hour, more than they do together \(5\): try again in a while/);
-  expect(await rejection(kolab.writeDoc(bo, 'export', { version: 1, ops: [{ op: 'edit', id: 'R1', relies_on: ['kj:export#R2'] }] }))).toMatch(/would have pinned and removed 6 links in the last hour/);
+  expect(await rejection(kolab.rely(bo, { on: 'kj:export#R3', as: 'f' }))).toMatch(/^LimitError: bo and bo's agents would have pinned, settled and removed links 6 times in the last hour, more than they do together \(5\): try again in a while/);
+  expect(await rejection(kolab.writeDoc(bo, 'export', { version: 1, ops: [{ op: 'edit', id: 'R1', relies_on: ['kj:export#R2'] }] }))).toMatch(/would have pinned, settled and removed links 6 times in the last hour/);
   // Nothing of a refused change is kept; removing a link pinned this hour is no more than it was; a link said again that changes nothing costs none; and Ann's hour is her own, with the fifty links she pinned in it.
   expect(await spent()).toBe(5);
   expect(await kolab.unrely(boAgent, { on: 'kj:export#R2', as: 'd' })).toMatchObject({ removed: true });
   expect(await spent()).toBe(5);
   expect(await kolab.rely(bo, { on: 'kj:export#R2', as: 'e' })).toMatchObject({ repinned: true });
-  expect(await rejection(kolab.rely(ann, { on: 'kj:export#R3', as: 'f' }))).toMatch(/^LimitError: ann and ann's agents would have pinned and removed 51 links in the last hour/);
+  // One link pinned back and forth, at a version it has moved from and as it reads now, settles a mark each round: each is counted.
+  Object.assign(kolab.docLimits, { linkChanges: 8 });
+  await kolab.writeDoc(ann, 'export', { version: 1, ops: [{ op: 'edit', id: 'R2', text: `${R2} In UTC.` }] });
+  const round = async () => { await kolab.rely(bo, { on: 'kj:export@1#R2', as: 'e' }); await kolab.rely(bo, { on: 'kj:export#R2', as: 'e' }); };
+  await round();
+  await round();
+  await round();
+  expect(await rejection(round())).toMatch(/^LimitError: bo and bo's agents would have pinned, settled and removed links 9 times in the last hour/);
+  expect((await kolab.db.query<{ n: number }>(`select count(*)::int as n from doc_mark where settled_by = 'bo'`)).rows[0].n).toBe(3);
+  expect(await rejection(kolab.rely(ann, { on: 'kj:export#R3', as: 'f' }))).toMatch(/^LimitError: ann and ann's agents would have pinned, settled and removed links 51 times in the last hour/);
 });
 
 test('a doc holds so many statements at once and ever, and one write names so many statements relied on', () => {
@@ -209,14 +222,22 @@ test('links, marks and a doc\'s history are read a page at a time; a doc\'s page
   expect(then.items.map((i) => i.text)).toStrictEqual([R1, R2]);
   expect((await kolab.readDoc(ann, 'export', { version: 1, limit: 2, cursor: then.next })).items.map((i) => i.text)).toStrictEqual([DAYS(30)]);
   expect((await kolab.readDoc(ann, 'export', { limit: 10 })).items.map((i) => i.id)).toStrictEqual(['R1', 'R2', 'R3', 'R4']);
+  // A write that puts a statement the doc held in another place: a cursor from before it would skip or repeat, so it is refused.
+  const first = await kolab.readDoc(ann, 'export', { limit: 2 });
+  expect(await kolab.writeDoc(ann, 'export', { version: 2, ops: [{ op: 'add', id: 'R0', text: 'Orders are exported.', after: null }] })).toMatchObject({ added: ['R0'] });
+  expect((await kolab.readDoc(ann, 'export', { limit: 2, cursor: first.next })).items.map((i) => i.id)).toStrictEqual(['R3', 'R4']);
+  await kolab.writeDoc(ann, 'export', { version: 3, ops: [{ op: 'edit', id: 'R4', after: null }] });
+  expect(await rejection(kolab.readDoc(ann, 'export', { limit: 2, cursor: first.next }))).toMatch(/^LimitError: doc export's statements were put in another order in version 4, after the version this cursor reads \(2\), so its pages no longer line up: leave cursor out and read it again/);
+  expect((await kolab.readDoc(ann, 'export', { limit: 10 })).items.map((i) => i.id)).toStrictEqual(['R4', 'R0', 'R1', 'R2', 'R3']);
+  expect(await rejection(kolab.readDoc(ann, 'export', { version: 0 }))).toMatch(/^TenancyError: doc export has no version 0: its versions run from 1 to 4/);
   // Marks, newest first, and the doc's history.
   const marks = await kolab.listMarks(ann, {}, { limit: 2 });
   expect(marks.items.map((m) => m.as)).toStrictEqual(['pr 2', 'pr 1']);
   const moreMarks = await kolab.listMarks(ann, {}, { limit: 2, cursor: marks.next });
   expect([moreMarks.items.map((m) => m.as), moreMarks.next]).toStrictEqual([['pr 0'], null]);
-  const history = await kolab.docHistory(ann, 'export', { limit: 1 });
-  expect(history.items).toMatchObject([{ version: 2, by: 'ann', note: 'ninety', added: ['R4'], edited: ['R1', 'R2', 'R3'], retired: [] }]);
-  const earlier = await kolab.docHistory(ann, 'export', { limit: 1, cursor: history.next });
+  const history = await kolab.docHistory(ann, 'export', { limit: 3 });
+  expect(history.items).toMatchObject([{ version: 4, added: [], edited: [], retired: [] }, { version: 3, added: ['R0'] }, { version: 2, by: 'ann', note: 'ninety', added: ['R4'], edited: ['R1', 'R2', 'R3'], retired: [] }]);
+  const earlier = await kolab.docHistory(ann, 'export', { limit: 3, cursor: history.next });
   expect([earlier.items.map((v) => [v.version, v.added]), earlier.next]).toStrictEqual([[[1, ['R1', 'R2', 'R3']]], null]);
 });
 
@@ -261,6 +282,15 @@ test('an agent removed takes its references; agent= names a member; a note is ke
   expect((await kolab.listLinks(ann)).items.map((l) => l.by)).toStrictEqual(['bo']);
   // A name that would read as an address is no doc's.
   expect(await rejection(kolab.writeDoc(ann, 'kj:export', { ops: [{ op: 'add', text: 'One.' }] }))).toMatch(/^LimitError: "kj:export" is no doc name/);
+  // Half a character is kept nowhere: not in a name, an id, a reference, a note or a title.
+  const half = 'x\ud800';
+  expect(await rejection(kolab.writeDoc(ann, half, { ops: [{ op: 'add', text: 'One.' }] }))).toMatch(/is no doc name/);
+  expect(await rejection(kolab.writeDoc(ann, 'halves', { ops: [{ op: 'add', id: half, text: 'One.' }] }))).toMatch(/^LimitError: change 1's id .* is no statement id/);
+  expect(await rejection(kolab.writeDoc(ann, 'halves', { title: half, ops: [{ op: 'add', text: 'One.' }] }))).toMatch(/^LimitError: title holds half of a character/);
+  expect(await rejection(kolab.writeDoc(ann, 'halves', { note: half, ops: [{ op: 'add', text: 'One.' }] }))).toMatch(/^LimitError: note holds half of a character/);
+  expect(await rejection(kolab.rely(bo, { on: 'kj:export#R1', as: half }))).toMatch(/^LimitError: as holds half of a character/);
+  expect(await rejection(kolab.rely(bo, { on: 'kj:export#R1', as: 'branch a', note: half }))).toMatch(/^LimitError: note holds half of a character/);
+  expect(await rejection(kolab.listDocs(ann).then((l) => { if (l.docs.some((d) => d.name === 'halves')) return; throw new Error('no doc was made'); }))).toMatch(/no doc was made/);
   // A removed doc is read as a version it had, and not as it is now.
   await kolab.writeDoc(ann, 'gone', { ops: [{ op: 'add', id: 'G1', text: 'Gone soon.' }] });
   await kolab.removeDoc(ann, 'gone');

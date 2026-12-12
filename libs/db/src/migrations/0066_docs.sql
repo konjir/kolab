@@ -7,7 +7,8 @@
 -- No kind, layer or role is in any of it, and nothing here blocks anything.
 --
 --   doc                one row per doc. name is unique in its kolab and kept for good, so an address
---                      is never another doc's. seq is its latest version's number, 0 before the first.
+--                      is never another doc's. seq is its latest version's number, 0 before the first;
+--                      placed_seq the latest that put a statement it already held in another place.
 --                      owner is the person it belongs to (their agent's maker counts as them), who
 --                      decides nothing but where its tasks go. A removed doc keeps its row and name.
 --   doc_version        one row per change to a doc: who, when, and a line on why.
@@ -46,6 +47,7 @@ create table doc (
   title      text constraint doc_title_check check (title is null or length(title) between 1 and 200),   -- MAX_TITLE
   owner      text not null references actor(id) on update cascade,
   seq        integer not null default 0 constraint doc_seq_check check (seq >= 0),
+  placed_seq integer not null default 0,
   made_by    text not null references actor(id) on update cascade,
   made_at    timestamptz not null default clock_timestamp(),
   changed_at timestamptz not null default clock_timestamp(),
@@ -87,6 +89,8 @@ create table doc_statement (
 );
 -- A doc's statements in order, as it is read a page at a time.
 create index doc_statement_ord on doc_statement(doc_id, ord, id);
+-- What sits under a statement.
+create index doc_statement_parent on doc_statement(doc_id, parent_id) where parent_id is not null;
 
 create table doc_statement_rev (
   doc_id       text not null,
@@ -132,6 +136,8 @@ create unique index doc_link_ref on doc_link(kolab_id, made_by, ref, target_doc,
 create index doc_link_target on doc_link(target_doc, target_statement);
 -- A member's references in a kolab, which MAX_REFERENCE_LINKS counts, and those that go when they do.
 create index doc_link_made_by on doc_link(kolab_id, made_by) where ref is not null;
+-- Every link a member made, which a re-key of their id carries.
+create index doc_link_maker on doc_link(made_by);
 -- A kolab's links, newest first, as they are listed.
 create index doc_link_kolab on doc_link(kolab_id, id);
 -- A person's and their agents' pins in the last hour, which MAX_LINK_CHANGES_PER_HOUR counts.
@@ -155,6 +161,8 @@ create unique index doc_mark_open on doc_mark(link_id) where settled_at is null;
 create index doc_mark_kolab_open on doc_mark(kolab_id, id) where settled_at is null;
 -- A link's marks, settled ones too, which go when it does.
 create index doc_mark_link on doc_mark(link_id);
+-- A person's and their agents' settled marks in the last hour, counted with their pins.
+create index doc_mark_settled_by on doc_mark(settled_by, settled_at) where settled_by is not null;
 
 create table doc_link_removal (
   id               text primary key,                           -- the id the link had
@@ -172,6 +180,7 @@ create table doc_link_removal (
 create index doc_link_removal_target on doc_link_removal(target_doc, target_statement);
 -- A person's and their agents' removals in the last hour, counted with their pins.
 create index doc_link_removal_by on doc_link_removal(removed_by, removed_at);
+create index doc_link_removal_holder on doc_link_removal(holder_doc, holder_statement) where holder_doc is not null;
 
 do $$
 declare t text;

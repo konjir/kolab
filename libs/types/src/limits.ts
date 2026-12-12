@@ -461,7 +461,7 @@ export const MAX_REFERENCE_LINKS = 500;
 export const MAX_LINK_NOTE = 200;
 /** The most writes of docs a person and their agents make in an hour between them, across every kolab. */
 export const MAX_DOC_WRITES_PER_HOUR = 600;
-/** The most links a person and their agents pin or remove in an hour between them, across every kolab. */
+/** The most times a person and their agents pin a link, settle a mark by pinning, or remove a link in an hour between them, across every kolab. */
 export const MAX_LINK_CHANGES_PER_HOUR = 5000;
 /** How many of a statement's versions, and of the links that rely on it, one read of it shows. */
 export const STATEMENT_HISTORY_SHOWN = 20;
