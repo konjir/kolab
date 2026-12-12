@@ -14,8 +14,9 @@ export default function NotFound() {
   const mine = useMyTeams();
   const path = usePathname();
   const params = useGlobalSearchParams();
-  // Whether its first part is one of the person's teams is known once their teams are read.
-  if (team && !mine.data && !mine.error) return null;
+  // Whether its first part is one of the person's teams is known once their teams are read, or
+  // can't be (Kolab failing, or offline: the read paused), when it is taken for none of theirs.
+  if (team && !mine.data && !mine.error && !mine.isPaused) return null;
   const teams = mine.data?.teams.map((t) => t.kolab) ?? [];
   const known = team ? [team, ...teams] : [];
   const first = teamOf(path, known);
