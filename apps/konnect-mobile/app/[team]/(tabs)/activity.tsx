@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/auth/AuthProvider';
-import { agentChanges, saidOf, versionHref, whatOf } from '@/kolab/agent-config';
+import { agentChanges, layerOf, saidOf, versionHref, whatOf } from '@/kolab/agent-config';
 import { useAgentActivity, useAgentStatus, useAnswers, useConfigChanges, useMembers } from '@/kolab/hooks';
 import { senderName } from '@/kolab/names';
 import { quoteOf } from '@/kolab/thread';
@@ -147,7 +147,7 @@ function AgentChanges({ team }: { team: string | undefined }) {
     <Section title="What your agents changed">
       {all.error && <Problem>{saidOf(all.error)}</Problem>}
       {changes.map((v) => (
-        <ListRow key={`${v.profile}/${v.note ?? ''}/${v.version}`} testID={`agent-change-${v.profile || 'own'}-${v.note ?? 'profile'}-${v.version}`}
+        <ListRow key={`${v.from ?? ''}/${v.profile}/${v.note ?? ''}/${v.version}`} testID={`agent-change-${v.profile || 'own'}-${v.note ?? 'profile'}-${v.version}${layerOf(v.from) === 'team' ? '-team' : ''}`}
           leading={<Who actor={v.written_by} members={members} mark={v.note ? 'note' : 'instructions'} />}
           title={changeLine(v, members, whatOf(v))} subtitle={`Version ${v.version}: open it to see what it wrote, or to put it back`} time={shortWhen(v.written_at)}
           onPress={() => router.push(versionHref(team ?? '', v))} />

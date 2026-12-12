@@ -115,7 +115,12 @@ The team menu navigates to `/<team>` rather than switching first, so the address
 - `konnect config` and `konnect memory` take `--here`.
 - The man page, `help.ts` and `README.npm.md` change where they say "yours in every team".
 
-**App.** The Instructions, Profiles and Note screens get the layer switch, and they mark what the team's layer sets or hides.
+**App.** The Instructions, Profiles and Note screens get the layer switch, and they mark what the team's layer sets or hides (built: `apps/konnect-mobile/README.md`, *A layer per team*):
+- Instructions: two fields, every team's and "<team> only", with the line that the team's are read after and win.
+- A profile: the merged view, each field the team's layer sets marked, with "Use every team's" (`use_base`); a switch, "Every team" or "<team> only", for where Save writes. One only the team has says so; making one asks which layer.
+- Memory: the merged index, each note's layer marked, a team's note that hides every team's saying so, the hidden one still opened. Moving a note to the other layer is a write there, then a removal here.
+- History: each version's layer, opened and put back in it.
+- Against a server before layers, none of it shows, and no `layer` is sent.
 
 **Tests.**
 - Engine:
