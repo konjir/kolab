@@ -49,3 +49,12 @@ export const quoteOf = (text: string, max = 100) => {
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
+
+/**
+ * Whether a conversation's list keeps its place as rows come in at its newest end (FlashList's
+ * maintainVisibleContentPosition, off in a browser otherwise, so what is new shows at the bottom):
+ * only while it is open at a message it has reached (`atMessage`) and newer pages remain to be
+ * read (`hasNewer`), and through the render that brings the last of them (`hadNewer`, the value
+ * before), never once the newest is read.
+ */
+export const keepsPlace = (p: { atMessage: boolean; hasNewer: boolean; hadNewer: boolean }) => p.atMessage && (p.hasNewer || p.hadNewer);

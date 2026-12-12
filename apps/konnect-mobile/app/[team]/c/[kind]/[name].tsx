@@ -18,7 +18,7 @@ import { isAgent, useAgentConversation, useAnswers, useApi, useChannels, useConv
 import { agentsIn, at, disclosureOf, marksRead, onlyAgent, ownAgents, readingAs, readOnlyBanner } from '@/kolab/your-agents';
 import { Button } from '@/ui';
 import { displayName, handleOf, isGone, mentionsIn, senderName } from '@/kolab/names';
-import { nonce, quoteOf, rowsOf, type Msg, type Row } from '@/kolab/thread';
+import { keepsPlace, nonce, quoteOf, rowsOf, type Msg, type Row } from '@/kolab/thread';
 import { readThrough } from '@/kolab/unread';
 import { Markdown } from '@/markdown';
 import { conversationHref, memberHref, teamHref } from '@/routes';
@@ -32,12 +32,16 @@ const KEEP_PLACE = Platform.OS === 'web' ? { disabled: true } : undefined;
 const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
-/** How many pages before the newest a conversation reads back for the message its address names. */
+/**
+ * How many pages before the newest a conversation reads back for the message its address names,
+ * from a Kolab whose lists can't open at a message (`around`).
+ */
 const PAGES_BACK_FOR_MESSAGE = 10;
 
 /**
  * A conversation: a channel (`/<team>/c/channel/<name>`) or a DM (`/<team>/c/dm/<member>`); with
- * `?message=<id>`, opened at that message, marked. Newest at the bottom
+ * `?message=<id>`, opened at that message, marked: a page around it, read both ways from there as
+ * the person scrolls (a search's result, a notification's, a link's). Newest at the bottom
  * (an inverted FlashList), grouped by sender and minute, with day separators and a New line above
  * the first unread message. Agents' messages are markdown. Long-press to reply, forward or copy. What
  * scrolls into view is marked read. Sending shows at once and is reconciled with Kolab's answer;
@@ -56,8 +60,12 @@ export default function Conversation() {
   const router = useRouter();
   const qc = useQueryClient();
   const api = useApi();
-  const own = useConversation(team, kind, name, !readOnly);
-  const agentDm = useAgentConversation(team, readOnly ? as : undefined, name);
+  // The person can leave the message for the newest (sending, or "Jump to the newest"): then the
+  // conversation is read from its newest, as one opened with no message.
+  const [newest, setNewest] = useState<string>();
+  const target = message && newest !== message ? message : undefined;
+  const own = useConversation(team, kind, name, !readOnly, target);
+  const agentDm = useAgentConversation(team, readOnly ? as : undefined, name, target);
   const convo = readOnly ? agentDm : own;
   const members = useMembers(team).data?.members;
   // The filter comes in the route (`only`), chosen on the channel's details, which say when
@@ -77,9 +85,14 @@ export default function Conversation() {
     : answers?.messages?.items?.filter((m) => m.from === name).map((m) => m.id)) ?? [], [answers, kind, name, readOnly]);
   // Your agents that have spoken here: a channel can show only what one of them sent or was sent.
   const mine = useMemo(() => (kind === 'channel' ? agentsIn(loaded, ownAgents(members, me)) : []), [kind, loaded, members, me]);
-  const filterBy = mine.find((a) => a.actor === onlyOf) ?? (onlyOf ? members?.find((m) => m.actor === onlyOf && m.owner === me) : undefined);
+  const chosenFilter = mine.find((a) => a.actor === onlyOf) ?? (onlyOf ? members?.find((m) => m.actor === onlyOf && m.owner === me) : undefined);
   const everything = useMemo(() => [...pending.filter((p) => !loaded.some((l) => l.id === p.id)), ...loaded], [pending, loaded]);
-  const all = useMemo(() => (filterBy ? onlyAgent(everything, filterBy) : everything), [everything, filterBy]);
+  const filtered = useMemo(() => (chosenFilter ? onlyAgent(everything, chosenFilter) : everything), [everything, chosenFilter]);
+  // A message the address names that the filter hides (`only` and `message` both): the filter is
+  // off while the conversation is open at it, so it is shown and scrolled to.
+  const hides = !!target && !!chosenFilter && everything.some((m) => m.id === target) && !filtered.some((m) => m.id === target);
+  const filterBy = hides ? undefined : chosenFilter;
+  const all = hides ? everything : filtered;
   // The list is made anew when the filter changes (below), and the wheel's listener with it.
   const listKey = filterBy?.actor ?? 'everything';
   const list = useRef<FlashListRef<Row>>(null);
@@ -87,37 +100,96 @@ export default function Conversation() {
   const rows = useMemo(() => rowsOf(all, unread.find((id) => all.some((m) => m.id === id)), day), [all, unread]);
   const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all]);
 
-  // The message the address names: read back a page at a time until it is loaded, up to
-  // PAGES_BACK_FOR_MESSAGE pages, then scrolled to, once. The list verbs' `around`, once Kolab has
-  // it, opens a conversation at the message in one read and replaces this reading back.
-  const has = !!message && loaded.some((m) => m.id === message);
+  // The message the address names: the list verbs' `around` opens the conversation at it in one
+  // read, then it is scrolled to, once. From a Kolab without `around` (opened `lacking`), read back
+  // a page at a time until it is loaded, up to PAGES_BACK_FOR_MESSAGE pages; one Kolab says isn't
+  // there (`missing`) is said so at once.
+  const has = !!target && loaded.some((m) => m.id === target);
   const pages = convo.data?.pages.length ?? 0;
-  const { hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError } = convo;
-  const lookingBack = !!message && !has && !!convo.data && !!hasNextPage && pages <= PAGES_BACK_FOR_MESSAGE;
-  // A page that couldn't be read (offline, Kolab failing) stops the reading back, until Retry.
-  const stuck = lookingBack && isFetchNextPageError;
+  const opened = convo.data?.pages.find((p) => p.opened)?.opened;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError, hasPreviousPage, isFetchingPreviousPage, fetchPreviousPage, isFetchPreviousPageError } = convo;
+  const lookingBack = !!target && opened === 'lacking' && !has && !!convo.data && !!hasNextPage && pages <= PAGES_BACK_FOR_MESSAGE;
+  // A page that couldn't be read (offline, Kolab failing) stops the reading back, until Retry; so
+  // does one the person scrolled to, either way.
+  const stuck = isFetchNextPageError;
   useEffect(() => {
     if (lookingBack && !stuck && !isFetchingNextPage) void fetchNextPage();
   }, [lookingBack, stuck, isFetchingNextPage, fetchNextPage, pages]);
-  const notFound = !!message && !has && !!convo.data && !lookingBack && !isFetchingNextPage;
-  const atRow = rows.findIndex((r) => r.type === 'message' && r.msg.id === message);
+  const notFound = !!target && !has && !!convo.data && !lookingBack && !isFetchingNextPage;
+  const atRow = rows.findIndex((r) => r.type === 'message' && r.msg.id === target);
   const scrolled = useRef<string | undefined>(undefined);
+  // Newer pages are read only once the list is at the message: a list opened at its newest end
+  // would otherwise read every newer page before it got there.
+  const [settled, setSettled] = useState<string>();
+  // Where the message is now: rows read meanwhile (a live update, the New line) move it.
+  const atRowNow = useRef(atRow);
+  useEffect(() => { atRowNow.current = atRow; });
+  const scrolls = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => scrolls.current.forEach(clearTimeout), []);
   useEffect(() => {
-    if (!message || atRow < 0 || scrolled.current === message) return;
-    scrolled.current = message;
-    // After the rows it was read with are laid out. A list that can't scroll there leaves the
-    // message marked where it is, for the person to scroll to.
-    const t = setTimeout(() => {
-      try { void list.current?.scrollToIndex({ index: atRow, animated: false, viewPosition: 0.5 }); } catch { /* left where it is */ }
-    }, 50);
-    return () => clearTimeout(t);
-  }, [message, atRow]);
+    if (!target || atRow < 0 || scrolled.current === target) return;
+    scrolled.current = target;
+    // After the rows it was read with are laid out, and again once a screen pushed in has its
+    // height (in a browser the list is measured as the screen slides in, and the first scroll puts
+    // the message at the list's very edge). A list that can't scroll there leaves the message
+    // marked where it is, for the person to scroll to.
+    const to = () => {
+      const i = atRowNow.current;
+      if (i < 0) return;
+      try {
+        // Centred by its own layout: FlashList's scrollToIndex, in steps that wait on its layout,
+        // doesn't reach it in a browser.
+        const at = list.current?.getLayout(i);
+        const height = list.current?.getWindowSize().height;
+        if (at && height) list.current?.scrollToOffset({ offset: Math.max(0, at.y - (height - at.height) / 2), animated: false });
+        else void list.current?.scrollToIndex({ index: i, animated: false, viewPosition: 0.5 });
+      } catch { /* left where it is */ }
+    };
+    scrolls.current.forEach(clearTimeout);
+    scrolls.current = [setTimeout(to, 50), setTimeout(() => { to(); setSettled(target); }, 400)];
+  }, [target, atRow]);
+  // Whether newer pages remained at the render before: the one that brings the last of them keeps
+  // its place too.
+  const hadNewer = useRef(false);
+  useEffect(() => { hadNewer.current = !!hasPreviousPage; });
+  const atMessage = !target || settled === target;
+  const newer = () => {
+    if (hasPreviousPage && !isFetchingPreviousPage && !isFetchPreviousPageError && atMessage) void fetchPreviousPage();
+  };
+  // FlashList says the newest end is near once, as the list comes to it: a list already there when
+  // it reached the message (one near the newest), or still there after a newer page, reads the
+  // next newer page here.
+  const nearNewest = () => {
+    const offset = list.current?.getAbsoluteLastScrollOffset?.();
+    const height = list.current?.getWindowSize?.().height;
+    return offset !== undefined && height !== undefined && offset < height;
+  };
+  useEffect(() => {
+    if (atMessage && hasPreviousPage && nearNewest()) newer();
+  }, [atMessage, hasPreviousPage, isFetchingPreviousPage, pages]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // To the conversation's newest, leaving the message: read from the newest, and scrolled there
+  // once it is (the list may be anywhere among older messages).
+  const toNewest = useRef(false);
+  const jumpToNewest = () => {
+    if (!message) return;
+    toNewest.current = true;
+    setNewest(message);
+  };
+  useEffect(() => {
+    if (!toNewest.current || target || !convo.data) return;
+    toNewest.current = false;
+    const t = setTimeout(() => { try { list.current?.scrollToOffset({ offset: 0, animated: false }); } catch { /* where it is */ } }, 50);
+    scrolls.current.push(t);
+  }, [target, convo.data]);
 
   const send = async (text: string, retryOf?: Msg) => {
     // Its id is its nonce: a Retry sends the same one, so Kolab keeps the message once.
     const local: Msg = retryOf ?? { id: nonce(), from: me, message: text, sent_at: new Date().toISOString(), reply_to: replyTo?.id, pending: 'sending' };
     setPending((p) => [{ ...local, pending: 'sending' }, ...p.filter((x) => x.id !== local.id)]);
     setReplyTo(undefined);
+    // Sent from a conversation opened at a message: to the newest, where it shows.
+    if (target) jumpToNewest();
     try {
       const k = await api(team);
       if (kind === 'channel') await k.sendChannelMessage(name, local.message, mentionsIn(local.message, members ?? []), local.reply_to ?? undefined, local.id);
@@ -175,8 +247,8 @@ export default function Conversation() {
     // A deleted account has no profile to open.
     const profile = () => { if (!isGone(m.from, m.from_deleted)) router.push(memberHref(team, m.from, sender?.kind)); };
     return (
-      <Pressable testID={`msg-${m.id}`} onLongPress={() => actions(m)} aria-current={m.id === message ? 'true' : undefined}
-        style={[styles.msg, item.head && styles.head, m.id === message && { backgroundColor: colors['accent-soft'] }]}>
+      <Pressable testID={`msg-${m.id}`} onLongPress={() => actions(m)} aria-current={m.id === target ? 'true' : undefined}
+        style={[styles.msg, item.head && styles.head, m.id === target && { backgroundColor: colors['accent-soft'] }]}>
         <View style={styles.gutter}>
           {item.head && (sender
             ? <Pressable accessibilityRole="button" accessibilityLabel={senderName(m, members)} onPress={profile}><Avatar member={sender} owner={owner} size={36} /></Pressable>
@@ -239,13 +311,21 @@ export default function Conversation() {
       ) }} />
       {readOnly && <Text testID="read-only-banner" accessibilityRole="header" style={[styles.banner, { color: colors.ink, backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>{readOnlyBanner(agentHandle, otherHandle)}</Text>}
       {disclosure && <Text testID="disclosure" style={[styles.disclosure, { color: colors['ink-muted'], borderColor: colors.line }]}>{disclosure}</Text>}
+      {isFetchPreviousPageError && !isFetchingPreviousPage && (
+        <View testID="newer-failed" style={[styles.filter, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>
+          <Text style={[styles.filterText, { color: colors.ink }]}>Couldn&apos;t load newer messages</Text>
+          <Pressable testID="newer-retry" accessibilityRole="button" hitSlop={8} onPress={() => void fetchPreviousPage()}><Text style={[styles.filterText, { color: colors.accent, fontWeight: '700' }]}>Retry</Text></Pressable>
+        </View>
+      )}
       {stuck && !isFetchingNextPage && (
         <View testID="earlier-failed" style={[styles.filter, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>
           <Text style={[styles.filterText, { color: colors.ink }]}>Couldn&apos;t load earlier messages</Text>
           <Pressable testID="earlier-retry" accessibilityRole="button" hitSlop={8} onPress={() => void fetchNextPage()}><Text style={[styles.filterText, { color: colors.accent, fontWeight: '700' }]}>Retry</Text></Pressable>
         </View>
       )}
-      {notFound && <Text testID="message-not-found" style={[styles.disclosure, { color: colors['ink-muted'], borderColor: colors.line }]}>The message this link is to isn&apos;t among the latest here: scroll up for it.</Text>}
+      {notFound && <Text testID="message-not-found" style={[styles.disclosure, { color: colors['ink-muted'], borderColor: colors.line }]}>{opened === 'missing'
+        ? 'The message this link is to isn\'t in this conversation.'
+        : 'The message this link is to isn\'t among the latest here: scroll up for it.'}</Text>}
       {filterBy && (
         <View testID="filter-banner" style={[styles.filter, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>
           <Text style={[styles.filterText, { color: colors.ink }]}>Only @{handleOf(filterBy)}&apos;s messages</Text>
@@ -260,17 +340,29 @@ export default function Conversation() {
         testID="messages"
         data={rows}
         inverted
-        maintainVisibleContentPosition={KEEP_PLACE}
+        // Newer pages come in at the newest end: kept in place there, in a browser too (keepsPlace).
+        // hadNewer is read here on purpose: it lags hasPreviousPage by one render, the one that
+        // brings the last newer page, and the next render (what is new arriving) reads it false.
+        // eslint-disable-next-line react-hooks/refs
+        maintainVisibleContentPosition={keepsPlace({ atMessage: !!target && settled === target, hasNewer: !!hasPreviousPage, hadNewer: hadNewer.current }) ? undefined : KEEP_PLACE}
         keyExtractor={(r) => r.key}
         getItemType={(r) => r.type}
         renderItem={renderRow}
-        onEndReached={() => { if (convo.hasNextPage && !convo.isFetchingNextPage) void convo.fetchNextPage(); }}
+        onEndReached={() => { if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage(); }}
+        onStartReached={newer}
         onViewableItemsChanged={({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
           const ids = viewableItems.flatMap((v) => (v.item?.type === 'message' ? [v.item.msg.id] : []));
           markRead(ids);
         }}
         ListEmptyComponent={<Text style={[styles.empty, { color: colors['ink-muted'] }]}>{convo.isLoading ? 'Reading…' : convo.isError ? `Couldn't read ${title}: ${(convo.error as Error).message}` : filterBy ? `Nothing from or to @${handleOf(filterBy)} here yet.` : readOnly ? 'No messages.' : 'No messages yet. Say something.'}</Text>}
       />
+      {hasPreviousPage && (
+        <Pressable testID="jump-newest" accessibilityRole="button" onPress={jumpToNewest}
+          style={[styles.filter, styles.newest, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>
+          <Text style={[styles.filterText, { color: colors.ink }]}>You&apos;re reading older messages.</Text>
+          <Text style={[styles.filterText, { color: colors.accent, fontWeight: '700' }]}>Jump to the newest</Text>
+        </Pressable>
+      )}
       {readOnly ? (
         // Not yours to write in: write to the other side yourself. A long-press forwards a message, to your agent or anyone.
         <View testID="read-only-actions" style={[styles.actions, { borderColor: colors.line, backgroundColor: colors['surface-raised'], paddingBottom: 12 + bottom }]}>
@@ -304,6 +396,7 @@ const styles = StyleSheet.create({
   title: { fontFamily: FAMILIES.sans, fontWeight: '700', fontSize: 17 },
   filter: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   filterText: { fontFamily: FAMILIES.sans, fontSize: 14 },
+  newest: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: 0 },
   from: { fontFamily: FAMILIES.sans, fontWeight: '700', fontSize: 15 },
   time: { fontFamily: FAMILIES.sans, fontSize: 12 },
   body: { fontFamily: FAMILIES.sans, fontSize: 16, lineHeight: 22 },

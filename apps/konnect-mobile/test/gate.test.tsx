@@ -108,6 +108,7 @@ const routes = () => ({
   '[team]/(tabs)/dms': require('../app/[team]/(tabs)/dms').default,
   '[team]/(tabs)/activity': require('../app/[team]/(tabs)/activity').default,
   '[team]/c/[kind]/[name]': ConversationStub,
+  '[team]/search': require('../app/[team]/search').default,
   '+not-found': require('../app/+not-found').default,
 });
 
@@ -379,5 +380,38 @@ describe('offline, the person\'s teams unread', () => {
     await renderRouter(routes(), { initialUrl: '/hub/c/channel/general/what/else' });
     expect(await screen.findByTestId('home', {}, { timeout: 10_000 })).toBeTruthy();
     expect(screen).toHavePathname('/hub');
+  }, ROUTER_MS);
+});
+
+describe('search\'s address', () => {
+  test('Home\'s field, on Enter, opens /<team>/search with what it holds', async () => {
+    mockKv = storeWith('hub');
+    mockTeams = { teams: [team('hub', true)], invitations: [], switching: true };
+    await renderRouter(routes(), { initialUrl: '/hub' });
+    const jump = await screen.findByTestId('jump', {}, { timeout: 10_000 });
+    await fireEvent.changeText(jump, 'deploy plan');
+    expect(screen.getByTestId('search-messages')).toBeTruthy(); // "Search messages for …", beside the names it filters
+    await fireEvent(jump, 'submitEditing');
+    expect(await screen.findByTestId('search', {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen).toHavePathname('/hub/search');
+    expect(screen).toHaveSearchParams({ team: 'hub', q: 'deploy plan' });
+    expect(screen.getByTestId('search-field').props.value).toBe('deploy plan');
+  }, ROUTER_MS);
+
+  test('what is typed on the search screen goes into its address, and the address into it', async () => {
+    mockKv = storeWith('hub');
+    mockTeams = { teams: [team('hub', true)], invitations: [], switching: true };
+    await renderRouter(routes(), { initialUrl: '/hub/search?q=deploy&in=%23ops' });
+    const field = await screen.findByTestId('search-field', {}, { timeout: 10_000 });
+    expect(field.props.value).toBe('deploy');
+    expect(screen.getByTestId('search-in')).toBeTruthy();
+    await fireEvent.changeText(field, 'rollback');
+    // renderRouter's timers are Jest's: the typing rests past SEARCH_AS_YOU_TYPE_MS.
+    expect(screen).toHaveSearchParams({ team: 'hub', q: 'deploy', in: '#ops' });
+    await act(async () => { jest.advanceTimersByTime(450); });
+    expect(screen).toHavePathname('/hub/search');
+    expect(screen).toHaveSearchParams({ team: 'hub', q: 'rollback', in: '#ops' });
+    await fireEvent.press(screen.getByTestId('search-in'));
+    expect(screen).toHaveSearchParams({ team: 'hub', q: 'rollback' });
   }, ROUTER_MS);
 });

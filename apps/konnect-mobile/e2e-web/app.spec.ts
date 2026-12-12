@@ -163,6 +163,60 @@ test('a link with ?message= opens the conversation at that message, marked', asy
   await expect(marked).toHaveAttribute('aria-current', 'true');
   await expect(marked).toBeInViewport();
   await expect(page.getByText('after it 40', { exact: true })).not.toBeInViewport();
+  // Scrolled down to the newest, the newer pages read on the way: what someone says next shows
+  // at the bottom, not below it.
+  await page.getByTestId('messages').hover();
+  for (let i = 0; i < 20 && await page.getByTestId('jump-newest').count(); i++) { await page.mouse.wheel(0, 2000); await page.waitForTimeout(300); }
+  await expect(page.getByTestId('jump-newest')).toHaveCount(0);
+  await page.mouse.wheel(0, 4000);
+  await expect(page.getByText('after it 40', { exact: true })).toBeInViewport();
+  const fresh = `said just now ${Date.now()}`;
+  await boSays(fresh);
+  await expect(page.getByText(fresh)).toBeInViewport({ timeout: 15_000 });
+});
+
+test('a search from Home finds a message, kept in the address, and its result opens the conversation at it, marked', async () => {
+  const word = `zephyr${Date.now().toString(36)}`;
+  const id = await boSays(`the ${word} rollout is done`);
+  for (let i = 1; i <= 40; i++) await boSays(`chatter after it ${i}`);
+  await page.goto('/hub');
+  await page.getByTestId('jump').fill(word);
+  await expect(page.getByTestId('search-messages')).toContainText(`Search messages for “${word}”`);
+  await page.getByTestId('jump').press('Enter');
+  await expect(page).toHaveURL(`http://localhost:8081/hub/search?q=${word}`);
+  const result = page.getByTestId(`result-${id}`);
+  await expect(result).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('#general', { exact: true })).toBeVisible();
+  // The words it matched in bold, the rest not.
+  const weight = (text: string) => page.getByTestId(`excerpt-${id}`).getByText(text, { exact: true }).evaluate((e) => getComputedStyle(e).fontWeight);
+  expect(await weight(word)).toBe('700');
+  await expect(page.getByTestId(`excerpt-${id}`)).toHaveText(`the ${word} rollout is done`);
+  // Typing on the screen searches again once it rests, and puts the query in the address.
+  await page.getByTestId('search-field').fill(`${word} rollout`);
+  await expect(page).toHaveURL(new RegExp(`/hub/search\\?q=${word}(%20|\\+)rollout$`));
+  await expect(result).toBeVisible();
+  // A reload is the same search.
+  await page.reload();
+  await expect(page.getByTestId(`result-${id}`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('search-field')).toHaveValue(`${word} rollout`);
+  // A word nothing has: said so.
+  await page.getByTestId('search-field').fill(`${word}x`);
+  await expect(page.getByTestId('search-empty')).toHaveText(`Nothing found for “${word}x”.`);
+  // A query with no word to find: the server's words.
+  await page.getByTestId('search-field').fill(`-${word}`);
+  await page.getByTestId('search-field').press('Enter');
+  await expect(page.getByText('only leaves words out')).toBeVisible();
+  // Back to the one found, and into its conversation, at it.
+  await page.getByTestId('search-field').fill(word);
+  await page.getByTestId(`result-${id}`).click();
+  await page.waitForURL(`**/hub/c/channel/general?message=${id}`);
+  const marked = page.getByTestId(`msg-${id}`);
+  await expect(marked).toBeVisible({ timeout: 15_000 });
+  await expect(marked).toHaveAttribute('aria-current', 'true');
+  await expect(marked).toBeInViewport();
+  await expect(page.getByText('chatter after it 40', { exact: true })).toHaveCount(0); // read around it, not from the newest
+  await page.getByTestId('jump-newest').click();
+  await expect(page.getByText('chatter after it 40', { exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
 test('a tab whose team the sign-in left says so, and switches back, or by the team menu', async () => {

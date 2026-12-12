@@ -23,12 +23,36 @@ jest.mock('expo-device', () => ({ isDevice: false }));
 // The screens are rendered without the app's SafeAreaProvider: the library's own stand-in.
 jest.mock('react-native-safe-area-context', () => jest.requireActual<{ default: unknown }>('react-native-safe-area-context/jest/mock').default);
 // The conversation screen's list, as React Native's own: FlashList ships as ES modules Jest doesn't load.
-jest.mock('@shopify/flash-list', () => ({ FlashList: jest.requireActual<typeof import('react-native')>('react-native').FlatList }));
+// Its ref is FlashList's as the screen uses it: rows 30 high in a window 600 high, scrolled
+// `mockOffset` from the newest end, and each scroll it is asked for recorded.
+let mockOffset = 1000;
+const mockScrolledTo: number[] = [];
+jest.mock('@shopify/flash-list', () => {
+  const { createElement, forwardRef, useImperativeHandle } = jest.requireActual<typeof import('react')>('react');
+  const { FlatList } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    FlashList: forwardRef((props: object, ref) => {
+      useImperativeHandle(ref, () => ({
+        getLayout: (i: number) => ({ x: 0, y: i * 30, width: 400, height: 30 }),
+        getWindowSize: () => ({ width: 400, height: 600 }),
+        getAbsoluteLastScrollOffset: () => mockOffset,
+        scrollToOffset: ({ offset }: { offset: number }) => { mockScrolledTo.push(offset); },
+        scrollToIndex: async () => undefined,
+      }));
+      return createElement(FlatList as unknown as (mockProps: object) => null, props);
+    }),
+  };
+});
 jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn(), AndroidImportance: {} }));
 // The screens are rendered alone: no navigator, only what they ask of expo-router.
 const mockRedirects: unknown[] = [];
 let mockParams: Record<string, string> = {};
 let mockEarlierOk = true;
+// Whether Kolab's lists open at a message (`around`); and #long's messages, oldest first, which a
+// test may add to, and whether its newer pages can be read.
+let mockAround = false;
+let mockLong: string[] = [];
+let mockNewerOk = true;
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => mockParams,
@@ -42,7 +66,10 @@ let mockPrefs: { kolab: string; level: string; muted_channels: string[]; hide_pr
 jest.mock('../src/auth/mcp', () => ({
   teamClient: async () => ({
     close: async () => undefined,
-    listTools: async () => ({ tools: ['konjir_register_push_device', 'konjir_list_my_agents_status', 'konjir_agent_activity', 'konjir_list_agent_conversations'].map((name) => ({ name, inputSchema: { properties: {} } })) }),
+    listTools: async () => ({ tools: [
+      ...['konjir_register_push_device', 'konjir_list_my_agents_status', 'konjir_agent_activity', 'konjir_list_agent_conversations'].map((name) => ({ name, inputSchema: { properties: {} } })),
+      ...['konjir_list_channel_messages', 'konjir_list_messages', 'konjir_list_agent_messages'].map((name) => ({ name, inputSchema: { properties: { cursor: {}, limit: {}, ...(mockAround ? { around: {} } : {}) } } })),
+    ] }),
     callTool: async ({ name, arguments: args }: { name: string; arguments: Record<string, unknown> }) => {
       mockCalls.push({ name, args });
       const ok = (structuredContent: unknown) => ({ structuredContent });
@@ -75,6 +102,32 @@ jest.mock('../src/auth/mcp', () => ({
             return ok({ messages: [said('01F1', 'The one linked to')] });
           }
           if (args.channel === 'endless') return ok({ messages: [said(`01E${String(args.cursor ?? 'p0')}`, 'More')], next: `${String(args.cursor ?? 'p0')}x` });
+          // #long: pages of three, newest first, as pageBothWays gives them: around a message, older
+          // (`o:<id>`), newer (`n:<id>`), or the newest.
+          if (args.channel === 'long') {
+            const page = (ids: string[], older: boolean, newer?: boolean) => ok({
+              messages: [...ids].reverse().map((id) => said(id, `Message ${id}`)),
+              next: older ? `o:${ids[0]}` : null, ...(newer === undefined ? {} : { newer: newer ? `n:${ids[ids.length - 1]}` : null }),
+            });
+            const cursor = String(args.cursor ?? '');
+            if (args.around) {
+              const i = mockLong.indexOf(String(args.around));
+              if (i < 0) return { isError: true, content: [{ type: 'text', text: `no message ${String(args.around)} in #long` }] };
+              const ids = mockLong.slice(Math.max(0, i - 1), i + 2);
+              return page(ids, mockLong.indexOf(ids[0]!) > 0, mockLong.indexOf(ids[ids.length - 1]!) < mockLong.length - 1);
+            }
+            if (cursor.startsWith('o:')) {
+              const i = mockLong.indexOf(cursor.slice(2));
+              return page(mockLong.slice(Math.max(0, i - 3), i), i - 3 > 0);
+            }
+            if (cursor.startsWith('n:')) {
+              if (!mockNewerOk) throw new Error('Kolab is busy');
+              const i = mockLong.indexOf(cursor.slice(2));
+              const ids = mockLong.slice(i + 1, i + 4);
+              return page(ids, true, i + 4 < mockLong.length);
+            }
+            return page(mockLong.slice(-3), mockLong.length > 3);
+          }
           return ok({ messages: [] });
         }
         case 'konjir_whoami': return ok({ actor: 'ann', kolab: 'hub', role: 'product', kind: 'person', subscribe: [] });
@@ -110,7 +163,7 @@ const app = (children: ReactNode, adapter?: TeamsAdapter) => (
     <AuthProvider kv={signedIn()} {...(adapter ? { adapter } : {})}>{children}</AuthProvider>
   </QueryClientProvider>
 );
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+const settle = (ms = 200) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 
 // Whole screens render slowly on a busy CI runner; past Jest's 5 s a timed-out test's work runs on into the next.
 jest.setTimeout(30_000);
@@ -121,6 +174,11 @@ beforeEach(() => {
   mockCalls.length = 0;
   mockRedirects.length = 0;
   mockParams = {};
+  mockAround = false;
+  mockNewerOk = true;
+  mockOffset = 1000;
+  mockScrolledTo.length = 0;
+  mockLong = Array.from({ length: 12 }, (_, i) => `01L${String(i + 10)}`);
   mockPrefs = { kolab: 'hub', level: 'all', muted_channels: [], hide_preview: false, agents: { 'ann-helper': 'stuck' } };
 });
 
@@ -203,6 +261,8 @@ describe('a conversation opened at a message (`?message=`)', () => {
     await render(app(<Conversation />));
     await settle();
     expect(mockCalls.filter((c) => c.name === 'konjir_list_channel_messages').map((c) => c.args.cursor ?? null)).toEqual([null, 'p2']);
+    // A Kolab whose lists don't open at a message is never asked to.
+    expect(mockCalls.some((c) => 'around' in c.args)).toBe(false);
     expect(screen.getByTestId('msg-01N1').props['aria-current']).toBe('true');
     expect(screen.getByTestId('msg-01N2').props['aria-current']).toBeUndefined();
     expect(screen.queryByTestId('message-not-found')).toBeNull();
@@ -232,6 +292,151 @@ test('a page that can\'t be read stops the reading back, says so, and Retry goes
   await settle();
   expect(screen.getByTestId('msg-01F1').props['aria-current']).toBe('true');
   expect(screen.queryByTestId('earlier-failed')).toBeNull();
+});
+
+describe('a conversation opened at a message, by a Kolab that opens it there (`around`)', () => {
+  const listed = () => mockCalls.filter((c) => c.name === 'konjir_list_channel_messages' && c.args.channel === 'long').map((c) => c.args.around ? `around ${String(c.args.around)}` : String(c.args.cursor ?? 'newest'));
+  // The list's rows, as given it: a list renders only the first few of them at once.
+  const shown = () => (screen.getByTestId('messages').props.data as { type: string; msg?: { id: string } }[]).flatMap((r) => (r.type === 'message' ? [r.msg!.id] : []));
+
+  test('reads one page around it, marks it, and reads older and newer pages as the list reaches either end', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01L15' };
+    await render(app(<Conversation />));
+    await settle(500); // scrolled to it, after which newer pages are read
+    expect(listed()).toEqual(['around 01L15']);
+    expect(shown()).toEqual(['01L16', '01L15', '01L14']);
+    expect(screen.getByTestId('msg-01L15').props['aria-current']).toBe('true');
+    expect(screen.queryByTestId('message-not-found')).toBeNull();
+    // Older, through next.
+    await fireEvent(screen.getByTestId('messages'), 'endReached');
+    await settle();
+    expect(listed()).toEqual(['around 01L15', 'o:01L14']);
+    // Newer, through newer, until there are none.
+    expect(screen.getByTestId('jump-newest')).toBeTruthy();
+    await fireEvent(screen.getByTestId('messages'), 'startReached');
+    await settle();
+    await fireEvent(screen.getByTestId('messages'), 'startReached');
+    await settle();
+    await fireEvent(screen.getByTestId('messages'), 'startReached');
+    await settle();
+    expect(listed()).toEqual(['around 01L15', 'o:01L14', 'n:01L16', 'n:01L19']);
+    expect(shown()).toEqual(['01L21', '01L20', '01L19', '01L18', '01L17', '01L16', '01L15', '01L14', '01L13', '01L12', '01L11']);
+    expect(screen.queryByTestId('jump-newest')).toBeNull();
+    expect(screen.getByTestId('msg-01L15').props['aria-current']).toBe('true');
+  });
+
+  test('a live update, once the newest is read, shows what is new', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01L19' };
+    await render(app(<Conversation />));
+    await settle(500); // scrolled to it, after which newer pages are read
+    await fireEvent(screen.getByTestId('messages'), 'startReached');
+    await settle();
+    expect(shown()).toEqual(['01L21', '01L20', '01L19', '01L18']);
+    mockLong.push('01L22');
+    await act(async () => { await qc!.invalidateQueries({ queryKey: ['hub'] }); });
+    await settle();
+    expect(shown()[0]).toBe('01L22');
+    expect(screen.getByTestId('msg-01L19').props['aria-current']).toBe('true');
+  });
+
+  test('a newer page that can\'t be read says so, and Retry reads it', async () => {
+    mockAround = true;
+    mockNewerOk = false;
+    mockParams = { kind: 'channel', name: 'long', message: '01L15' };
+    await render(app(<Conversation />));
+    await settle(500); // scrolled to it, after which newer pages are read
+    await fireEvent(screen.getByTestId('messages'), 'startReached');
+    await settle();
+    expect(screen.getByText('Couldn\'t load newer messages')).toBeTruthy();
+    await fireEvent(screen.getByTestId('messages'), 'startReached');
+    await settle();
+    expect(listed().filter((l) => l.startsWith('n:'))).toHaveLength(1); // no retrying on its own
+    mockNewerOk = true;
+    await fireEvent.press(screen.getByTestId('newer-retry'));
+    await settle();
+    expect(screen.queryByTestId('newer-failed')).toBeNull();
+    expect(shown()[0]).toBe('01L19');
+  });
+
+  test('a message Kolab says isn\'t there opens the newest, and says so at once', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01ZZ' };
+    await render(app(<Conversation />));
+    await settle(500); // scrolled to it, after which newer pages are read
+    expect(listed()).toEqual(['around 01ZZ', 'newest']);
+    expect(shown()).toEqual(['01L21', '01L20', '01L19']);
+    expect(screen.getByTestId('message-not-found').props.children).toBe('The message this link is to isn\'t in this conversation.');
+  });
+
+  test('"Jump to the newest" leaves the message for the conversation\'s newest', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01L12' };
+    await render(app(<Conversation />));
+    await settle(500); // scrolled to it, after which newer pages are read
+    await fireEvent.press(screen.getByTestId('jump-newest'));
+    await settle();
+    expect(listed()).toEqual(['around 01L12', 'newest']);
+    expect(shown()).toEqual(['01L21', '01L20', '01L19']);
+    expect(screen.queryByTestId('jump-newest')).toBeNull();
+    expect(screen.queryByTestId('message-not-found')).toBeNull();
+  });
+
+  test('a message near the newest: newer pages are read once the list is at it, while it stays at the newest end', async () => {
+    mockAround = true;
+    mockOffset = 0;
+    mockParams = { kind: 'channel', name: 'long', message: '01L18' };
+    await render(app(<Conversation />));
+    await settle(500);
+    for (let i = 0; i < 3; i++) await settle();
+    expect(listed()).toEqual(['around 01L18', 'n:01L19']);
+    expect(shown()[0]).toBe('01L21');
+    expect(screen.queryByTestId('jump-newest')).toBeNull();
+  });
+
+  test('"Jump to the newest" scrolls there once the newest is read', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01L12' };
+    await render(app(<Conversation />));
+    await settle(500);
+    mockScrolledTo.length = 0;
+    await fireEvent.press(screen.getByTestId('jump-newest'));
+    await settle();
+    expect(mockScrolledTo).toEqual([0]);
+  });
+
+  test('sending from a conversation opened at a message goes to the newest, where it shows', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01L12' };
+    await render(app(<Conversation />));
+    await settle(500);
+    mockScrolledTo.length = 0;
+    await fireEvent.changeText(screen.getByTestId('composer'), 'Hello from back here');
+    await fireEvent.press(screen.getByTestId('send'));
+    await settle();
+    expect(listed()).toContain('newest');
+    expect(mockScrolledTo).toContain(0);
+    expect(screen.queryByTestId('jump-newest')).toBeNull();
+  });
+
+  test('a message a channel\'s filter (`only`) hides is shown all the same, marked, the filter off', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01L15', only: 'ann-helper' };
+    await render(app(<Conversation />));
+    await settle(500);
+    expect(screen.getByTestId('msg-01L15').props['aria-current']).toBe('true');
+    expect(screen.queryByTestId('filter-banner')).toBeNull();
+    expect(mockScrolledTo.length).toBeGreaterThan(0);
+  });
+
+  test('one of your agents\' DMs opens at the message too, read as its owner', async () => {
+    mockAround = true;
+    mockParams = { kind: 'dm', name: 'bo', as: 'ann-helper', message: '01X1' };
+    await render(app(<Conversation />));
+    await settle(500); // scrolled to it, after which newer pages are read
+    expect(mockCalls.find((c) => c.name === 'konjir_list_agent_messages')?.args).toMatchObject({ agent: 'ann-helper', with: 'bo', around: '01X1' });
+  });
 });
 
 describe('a direct message with a deleted account', () => {

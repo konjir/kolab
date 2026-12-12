@@ -8,6 +8,8 @@ import { Avatar, presenceOf } from '@/Avatar';
 import { useShowUnreads } from '@/device-prefs';
 import { Icon } from '@/icons';
 import { homeOf, type HomeChannel, type HomeDm } from '@/kolab/home';
+import { liveKeys } from '@/kolab/live';
+import { searchHref } from '@/kolab/search';
 import { useAgentStatus, useAnswers, useChannels, useConversations, useMembers } from '@/kolab/hooks';
 import { displayName, displayOf } from '@/kolab/names';
 import { badgeOf } from '@/kolab/teams';
@@ -22,8 +24,9 @@ import { Badge, Hint, ListRow, Problem, Screen, Section } from '@/ui';
 
 /**
  * Home, in Slack's order: the team (tap it for the team menu: switch, invite, settings) and a new
- * message at the top, "Jump to…" (which filters what's below, on the phone), then Channels you
- * follow, Direct messages and Your agents, each thing once. Unread rows are bold; mentions and
+ * message at the top, "Jump to…" (which filters what's below, and, on Enter, its "Search messages
+ * for …" row or the magnifier beside it, searches the team's messages: `/<team>/search?q=…`), then
+ * Channels you follow, Direct messages and Your agents, each thing once. Unread rows are bold; mentions and
  * direct messages have a badge. Unreads, a section of their own, is a setting under You.
  *
  * At a desk's width in a browser it is the sidebar instead (`sidebar`, docs/plans/konnect-web.md):
@@ -76,6 +79,7 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
   };
   // A tab from beside an open screen: back down to the tabs, not a second copy of them on top.
   const toTab = (href: Href) => { if (onTabs) router.navigate(href); else router.dismissTo(href); };
+  const searchMessages = () => go(searchHref(team, jump.trim()));
   const open = (r: HomeChannel | HomeDm) => go(r.kind === 'channel' ? conversationHref(team, 'channel', r.name) : conversationHref(team, 'dm', r.with));
   const at = (r: HomeChannel | HomeDm) => sidebar && !asAnother && shown === (r.kind === 'channel' ? conversationPath(team, 'channel', r.name) : conversationPath(team, 'dm', r.with));
 
@@ -97,9 +101,23 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Screen header={header} testID={sidebar ? 'sidebar' : 'home'} refreshControl={<RefreshControl refreshing={channels.isRefetching} onRefresh={() => void qc.invalidateQueries({ queryKey: [team] })} />}>
-        <TextInput testID="jump" value={jump} onChangeText={setJump} placeholder="Jump to…" placeholderTextColor={colors['ink-muted']} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing"
-          style={[styles.jump, { color: colors.ink, backgroundColor: colors['surface-raised'], borderColor: colors.line }]} />
+      <Screen header={header} testID={sidebar ? 'sidebar' : 'home'} refreshControl={<RefreshControl refreshing={channels.isRefetching} onRefresh={() => void qc.invalidateQueries({ queryKey: [team], predicate: liveKeys })} />}>
+        <View style={styles.find}>
+          <TextInput testID="jump" value={jump} onChangeText={setJump} onSubmitEditing={() => { if (searching) searchMessages(); }} placeholder="Jump to…" placeholderTextColor={colors['ink-muted']}
+            autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" enterKeyHint="search"
+            style={[styles.jump, { color: colors.ink, backgroundColor: colors['surface-raised'], borderColor: colors.line }]} />
+          <Pressable testID="search-open" accessibilityRole="button" accessibilityLabel={searching ? `Search messages for ${jump.trim()}` : 'Search messages'} hitSlop={8} onPress={searchMessages}
+            style={[styles.compose, { backgroundColor: colors['surface-raised'], borderColor: colors.line }]}>
+            <Icon name="search" size={18} tintColor={colors.accent} />
+          </Pressable>
+        </View>
+        {searching && (
+          <Pressable testID="search-messages" accessibilityRole="button" onPress={searchMessages}
+            style={({ pressed }) => [styles.item, styles.searchRow, { borderColor: colors.line, backgroundColor: pressed ? colors['accent-soft'] : colors['surface-raised'] }]}>
+            <Icon name="search" size={18} tintColor={colors.accent} />
+            <Text numberOfLines={1} style={[styles.label, { color: colors.ink }]}>Search messages for “{jump.trim()}”</Text>
+          </Pressable>
+        )}
         {problem && <Problem>{problem.message}</Problem>}
         {home.unreads.length > 0 && (
           <Section title="Unreads">
@@ -192,7 +210,9 @@ const styles = StyleSheet.create({
   teamName: { flexShrink: 1, fontFamily: FAMILIES.display, fontWeight: '700', fontSize: 30 },
   elsewhere: { position: 'absolute', right: -3, top: -3, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
   compose: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
-  jump: { height: 40, borderRadius: RADII.md, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, fontFamily: FAMILIES.sans, fontSize: 15 },
+  find: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchRow: { borderRadius: RADII.md, borderWidth: StyleSheet.hairlineWidth },
+  jump: { flex: 1, height: 40, borderRadius: RADII.md, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, fontFamily: FAMILIES.sans, fontSize: 15 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 11 },
   label: { flex: 1, fontFamily: FAMILIES.sans, fontSize: 16 },
   foot: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 6 },

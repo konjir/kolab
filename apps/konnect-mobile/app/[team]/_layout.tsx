@@ -55,6 +55,7 @@ export default function TeamLayout() {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="c/[kind]/[name]" />
       <Stack.Screen name="browse" />
+      <Stack.Screen name="search" />
       <Stack.Screen name="new" options={{ presentation: 'modal', headerLeft: () => <CancelButton /> }} />
       <Stack.Screen name="profile/[actor]" />
       <Stack.Screen name="agent/[actor]" />

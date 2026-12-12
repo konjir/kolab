@@ -3,11 +3,12 @@ import { useMemo } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { Member } from '@konjir/types';
 import { useAuth } from '@/auth/AuthProvider';
-import { kolab, KolabLacks, type KolabApi } from './api';
+import { kolab, KolabLacks, KolabRefused, type KolabApi, type PageAt } from './api';
 import { agentsApi, readersOf, type AgentsApi } from './agents';
 import { configApi, type ConfigApi, type ConfigLayer, type ConfigTarget } from './agent-config';
 import { CAN_PAIR, hostsApi, pairedHosts, pairingOf, type Host, type HostsApi, type Mine } from './hosts';
 import { questionsApi, type QuestionsApi } from './questions';
+import { searchBudget, type SearchResult } from './search';
 import type { Msg } from './thread';
 
 /** The API for `team`, on its shared connection. */
@@ -47,19 +48,56 @@ export function useConversations(team: string | undefined) {
 
 export type ConversationKind = 'channel' | 'dm';
 
-/** A conversation's messages, newest first, a page of 50 at a time. */
-export function useConversation(team: string, kind: ConversationKind, name: string, enabled = true) {
+/**
+ * A page of a conversation as its screen keeps it, newest first: `next` toward older messages,
+ * `newer` toward newer ones (once opened at a message). The page a conversation was opened at says
+ * how (`opened`): `around` the message; or, from a Kolab without `around` (`lacking`), or one that
+ * refused it (`missing`: no such message there), the newest, as before.
+ */
+export interface ConversationPageOf { messages: Msg[]; next?: string; newer?: string; readableBy: string[]; opened?: 'around' | 'lacking' | 'missing' }
+type Read = (at?: PageAt) => Promise<Omit<ConversationPageOf, 'opened'>>;
+
+/** The page at `at`: opened around a message as the Kolab can, else its newest, saying why. */
+async function pageAt(at: PageAt | undefined, read: Read, opensAround: () => Promise<boolean>): Promise<ConversationPageOf> {
+  if (!at?.around) return read(at);
+  if (!(await opensAround())) return { ...(await read()), opened: 'lacking' };
+  try {
+    return { ...(await read(at)), opened: 'around' };
+  } catch (e) {
+    if (!(e instanceof KolabRefused)) throw e;
+    return { ...(await read()), opened: 'missing' };
+  }
+}
+
+/**
+ * Both ways from where a conversation was opened: older pages after it (fetchNextPage, through
+ * `next`), newer ones before it (fetchPreviousPage, through `newer`), so the pages stay newest first.
+ */
+const bothWays = {
+  getNextPageParam: (last: ConversationPageOf): PageAt | undefined => (last.next ? { cursor: last.next } : undefined),
+  getPreviousPageParam: (first: ConversationPageOf): PageAt | undefined => (first.newer ? { cursor: first.newer } : undefined),
+};
+
+/**
+ * A conversation's messages, newest first, a page of 50 at a time; with `around`, a message's id,
+ * opened at that message (its own key), paging both ways from there. A live update re-reads every
+ * page from the newest one loaded, so what is new shows once its page is.
+ */
+export function useConversation(team: string, kind: ConversationKind, name: string, enabled = true, around?: string) {
   const api = useApi();
   return useInfiniteQuery({
-    queryKey: [team, kind, name],
+    queryKey: around ? [team, kind, name, 'around', around] : [team, kind, name],
     enabled: !!team && enabled,
-    initialPageParam: undefined as string | undefined,
+    initialPageParam: (around ? { around } : {}) as PageAt | undefined,
     queryFn: async ({ pageParam }) => {
       const k = await api(team);
-      const page = kind === 'channel' ? await k.channelMessages(name, pageParam) : await k.directMessages(name, pageParam);
-      return { messages: page.messages.map(toMsg), next: page.next ?? undefined, readableBy: readersOf(page.messages as { readable_by?: string[] }[]) };
+      const read: Read = async (at) => {
+        const page = kind === 'channel' ? await k.channelMessages(name, at) : await k.directMessages(name, at);
+        return { messages: page.messages.map(toMsg), next: page.next ?? undefined, newer: page.newer ?? undefined, readableBy: readersOf(page.messages as { readable_by?: string[] }[]) };
+      };
+      return pageAt(pageParam, read, () => k.opensAround(kind));
     },
-    getNextPageParam: (last) => last.next,
+    ...bothWays,
   });
 }
 
@@ -108,20 +146,55 @@ export function useAgentConversations(team: string | undefined, agent: string, e
   return useQuery({ queryKey: [team, 'agents', 'conversations', agent], enabled: !!team && !!agent && enabled, queryFn: () => orLacking(async () => (await api(team!)).conversations(agent)) });
 }
 
-/** One of an agent's DMs, read as its owner: newest first, 50 at a time. Reading it marks nothing read. */
-export function useAgentConversation(team: string, agent: string | undefined, other: string) {
+/** One of an agent's DMs, read as its owner: newest first, 50 at a time, or opened `around` a message, as useConversation. Reading it marks nothing read. */
+export function useAgentConversation(team: string, agent: string | undefined, other: string, around?: string) {
   const api = useAgentsApi();
   return useInfiniteQuery({
-    queryKey: [team, 'agents', 'dm', agent ?? '', other],
+    queryKey: around ? [team, 'agents', 'dm', agent ?? '', other, 'around', around] : [team, 'agents', 'dm', agent ?? '', other],
     enabled: !!team && !!agent,
-    initialPageParam: undefined as string | undefined,
+    initialPageParam: (around ? { around } : {}) as PageAt | undefined,
     queryFn: async ({ pageParam }) => {
-      const page = await (await api(team)).messages(agent!, other, pageParam);
-      return { messages: page.items.map(toMsg), next: page.next, readableBy: page.readableBy };
+      const a = await api(team);
+      const read: Read = async (at) => {
+        const page = await a.messages(agent!, other, at);
+        return { messages: page.items.map(toMsg), next: page.next, newer: page.newer, readableBy: page.readableBy };
+      };
+      return pageAt(pageParam, read, () => a.opensAround());
+    },
+    ...bothWays,
+  });
+}
+
+/** How long a search's results are kept as they are: a live update re-reads none of them (live.tsx), nor does coming back to them. */
+export const SEARCH_STALE_MS = 5 * 60_000;
+
+/**
+ * The messages `q` finds in `team`, newest first, a page at a time (konjir_search_messages), keyed
+ * `[team, 'search', q, in]`; `where` (`#channel` or `@member`) narrows it to one conversation. Only
+ * once `q` holds something; each page is a search, which the server limits a minute (searchBudget).
+ */
+export function useSearch(team: string | undefined, q: string, where?: string) {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: [team, 'search', q, where],
+    enabled: !!team && !!q.trim(),
+    staleTime: SEARCH_STALE_MS,
+    retry: false,
+    // A refetch reads every page loaded again, each a search the server counts: a search is read
+    // again only when the person asks (Enter, which starts it from its first page).
+    refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }): Promise<{ results: SearchResult[]; next?: string }> => {
+      searches.took();
+      const page = await (await api(team!)).search(q, where, pageParam);
+      return { results: page.results, next: page.next ?? undefined };
     },
     getNextPageParam: (last) => last.next,
   });
 }
+
+/** The searches this app made in the last minute, across its screens: typing waits on it. */
+export const searches = searchBudget();
 
 /** The tools for the person's instructions, profiles and memory (agent-config.ts), on `team`'s connection. */
 export function useConfigApi() {
