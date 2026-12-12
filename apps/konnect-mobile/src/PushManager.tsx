@@ -8,9 +8,9 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
-import { router, type Href } from 'expo-router';
+import { router, usePathname, type Href } from 'expo-router';
 import Storage from '@/kv';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth, type Auth } from './auth/AuthProvider';
 import { openTeamAt } from './routes';
 import { tapHandler, type Tap } from './notification-taps';
@@ -61,26 +61,33 @@ export function PushManager() {
     return () => { live = false; };
   }, [signedIn, auth.signIns]);
 
-  // Taps, each once; the one that launched the app, then cleared so it never opens again.
+  // Taps, each once, whichever way they come.
+  const [seen] = useState(() => new Set<string>());
+  const tapped = (data: unknown) => {
+    // A push is from Konjir's Kolab (above): its team names mean nothing on another server.
+    if (!latest.current.server.isDefault) return;
+    const to = routeOf(data);
+    if (!to) return;
+    // Push is the person's, from every team. One for the team on screen opens over it; one for
+    // another team takes the place of every screen, as the team menu does, and its team's
+    // layout moves the sign-in there, or says why it can't.
+    if (latest.current.current?.team === to.team) router.push(to.path as Href);
+    else openTeamAt(to.path as Href, to.team);
+  };
+  // The one that launched the app, then cleared so it never opens again: once `/` has gone on to
+  // the team's Home (app/index.tsx), which would otherwise take the place of what the tap opened.
+  const landed = usePathname() !== '/';
   useEffect(() => {
-    const handle = tapHandler((data) => {
-      // A push is from Konjir's Kolab (above): its team names mean nothing on another server.
-      if (!latest.current.server.isDefault) return;
-      const to = routeOf(data);
-      if (!to) return;
-      // Push is the person's, from every team. One for the team on screen opens over it; one for
-      // another team takes the place of every screen, as the team menu does, and its team's
-      // layout moves the sign-in there, or says why it can't.
-      if (latest.current.current?.team === to.team) router.push(to.path as Href);
-      else openTeamAt(to.path as Href);
-    });
-    if (handle(Notifications.getLastNotificationResponse?.() as Tap | null)) void Notifications.clearLastNotificationResponseAsync?.().catch(() => undefined);
+    if (landed && tapHandler(tapped, seen)(Notifications.getLastNotificationResponse?.() as Tap | null)) void Notifications.clearLastNotificationResponseAsync?.().catch(() => undefined);
+  }, [landed, seen]);
+  useEffect(() => {
+    const handle = tapHandler(tapped, seen);
     const sub = Notifications.addNotificationResponseReceivedListener((r) => {
       if (handle(r as unknown as Tap)) void Notifications.clearLastNotificationResponseAsync?.().catch(() => undefined);
     });
     // Each push may be another team's: their dots and badges are read again.
     const heard = Notifications.addNotificationReceivedListener?.(() => void qc.invalidateQueries({ queryKey: ['account'] }));
     return () => { sub?.remove?.(); heard?.remove?.(); };
-  }, [qc]);
+  }, [qc, seen]);
   return null;
 }

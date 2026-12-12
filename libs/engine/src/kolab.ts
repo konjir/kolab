@@ -32,7 +32,7 @@ import {
   type KolabPolicy, type PolicySet, type PolicyView, type VersionApprover, type WorkApprover,
 } from '@konjir/types';
 import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, TeamSwitched } from '@konjir/types';
-import { KONNECT_ROOT_ADDRESSES, KONNECT_TEAM_SCREENS } from '@konjir/types';
+import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
 
 // ---------------------------------------------------------------------------
 // Row types used only inside the engine (shared types are in @konjir/types)
@@ -746,11 +746,12 @@ export class ChecksError extends Error { name = 'ChecksError'; }
 export class CascadeError extends Error { name = 'CascadeError'; }
 
 /**
- * The names of konnect's own addresses (KONNECT_TEAM_SCREENS, KONNECT_ROOT_ADDRESSES): a team's
- * address there starts with its name, `/<team>/…`, so a kolab of one of these names couldn't be
- * reached by its address.
+ * konnect's addresses that belong to no team (KONNECT_ROOT_ADDRESSES): a team's address there
+ * starts with its name, `/<team>/…`, so a kolab of one of these names couldn't be reached by its
+ * address. A name of one of a team's own screens (`new`, `note`) is free: the app tells a team of
+ * that name from an old address by the person's teams.
  */
-const KONNECT_ADDRESSES: ReadonlySet<string> = new Set([...KONNECT_TEAM_SCREENS, ...KONNECT_ROOT_ADDRESSES]);
+const KONNECT_ADDRESSES: ReadonlySet<string> = new Set(KONNECT_ROOT_ADDRESSES);
 
 /**
  * Kolab names no new kolab may take: Konjir's own kolabs' (D15, D54), `kolab` and anything starting

@@ -5,7 +5,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { useApi, useChannels, useMembers } from '@/kolab/hooks';
 import { handleOf } from '@/kolab/names';
 import { ownAgents } from '@/kolab/your-agents';
-import { conversationHref } from '@/routes';
+import { conversationHref, teamHref } from '@/routes';
 import { Body, ChoiceRow, Hint, Problem, Row, Screen, Section, SwitchRow } from '@/ui';
 
 /**
@@ -42,7 +42,7 @@ export default function ChannelDetails() {
       {channel && (
         <Section title="You">
           <SwitchRow testID="follow" icon="channel" label="Following" value={want ?? channel.following} busy={busy} onChange={(on) => void follow(on)} />
-          <Row testID="channel-notifications" icon="notifications" label="Notifications" chevron onPress={() => router.push('/notifications')} />
+          <Row testID="channel-notifications" icon="notifications" label="Notifications" chevron onPress={() => router.push(teamHref(team, 'notifications'))} />
         </Section>
       )}
       {problem && <Problem>{problem}</Problem>}

@@ -74,7 +74,7 @@ export function TeamMenu({ open, onClose }: { open: boolean; onClose: () => void
             <Section title={current}>
               <Row testID="team-invite" icon="invite" label="Invite people" chevron onPress={() => go(teamHref(current, 'team'))} />
               <Row testID="team-settings" icon="settings" label="Team settings" chevron onPress={() => go(teamHref(current, 'team'))} />
-              <Row testID="notification-settings" icon="notifications" label="Notifications" chevron onPress={() => go('/notifications')} />
+              <Row testID="notification-settings" icon="notifications" label="Notifications" chevron onPress={() => go(teamHref(current, 'notifications'))} />
             </Section>
           </>
         )}

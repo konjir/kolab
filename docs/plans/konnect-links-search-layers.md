@@ -37,7 +37,7 @@ The team menu navigates to `/<team>` rather than switching first, so the address
 
 **Every tab follows.** The sign-in is shared by every browser tab, so opening a link for another team switches the other tabs too. Each `[team]` layout sees its address no longer matches the sign-in and shows "This tab is in <team>; you switched to <other>", with a button to switch back. Two tabs can't show two teams at once. That is a limit of one sign-in, and the cost of making it otherwise (a sign-in per tab) isn't worth paying now.
 
-**Names that clash.** A team named like a root address (`about`, `oauth`, `server`, `sign-in`, `notifications`, `delete-account`, `dev`) couldn't be reached by its address. Those names become reserved for new kolabs (`isReservedKolabName`). Before merging, we check that no existing kolab has one.
+**Names that clash.** A team named like a root address (`about`, `oauth`, `server`, `sign-in`, `delete-account`, `dev`, and the site's `assets` and `index`) couldn't be reached by its address. Those names become reserved for new kolabs (`isReservedKolabName`, `KONNECT_ROOT_ADDRESSES`). Before merging, we check that no existing kolab has one. A team named like one of a team's own screens (`team`, `note`, `new`) is not reserved: the app reads a first part that is one of the person's teams as that team, and only one that is none of theirs as an old address.
 
 **Tests.**
 - Unit tests for the route helpers (`src/routes.ts`), the redirect of old paths and `routeOf`.

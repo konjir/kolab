@@ -1,8 +1,8 @@
 import { describe, expect, test } from '@jest/globals';
 import type { AgentStatus, Member } from '@konjir/types';
 import { homeOf, type HomeInput } from '../src/kolab/home';
-import { KONNECT_ROOT_ADDRESSES, KONNECT_TEAM_SCREENS } from '@konjir/types';
-import { conversationHref, conversationPath, isTeamScreen, memberHref, queryOf, shortWhen, teamHome, teamHref, teamOf, withTeam } from '../src/routes';
+import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
+import { conversationHref, conversationPath, isOldAddress, isTeamScreen, memberHref, queryOf, shortWhen, TEAM_SCREENS, teamHome, teamHref, teamOf, withTeam } from '../src/routes';
 
 const members: Member[] = [
   { actor: 'ann', kind: 'person', owner: null, here: true, you: true } as Member,
@@ -108,6 +108,10 @@ describe('routes', () => {
     expect(teamOf('/hub')).toBe('hub');
     expect(teamOf('hub?x=1')).toBe('hub');
     for (const none of ['/', '', undefined, '/c/channel/general', '/instructions', '/about', '/sign-in', '/notifications', '/dev/brand', '/+not-found', '/_sitemap']) expect([none, teamOf(none)]).toEqual([none, undefined]);
+    // A team named like a screen is that team, for a person in it.
+    expect(teamOf('/note/c/channel/general', ['hub', 'note'])).toBe('note');
+    expect(teamOf('/team', ['team'])).toBe('team');
+    expect(teamOf('/note', ['hub'])).toBeUndefined();
   });
 
   test('an address from before teams were named in it opens the same screen in the team, its query kept; any other is left alone', () => {
@@ -117,8 +121,15 @@ describe('routes', () => {
     expect(withTeam('note?name=deploy', 'hub')).toBe('/hub/note?name=deploy');
     expect(withTeam('/agent/ann-helper?question=abc', 'hub')).toBe('/hub/agent/ann-helper?question=abc');
     for (const other of ['/', '/hub/c/channel/general', '/about', '/sign-in', '/cats/c/channel/x', '/instructionsx']) expect([other, withTeam(other, 'hub')]).toEqual([other, undefined]);
+    // A team named like a screen, the sign-in's or another of the person's, is never an old address:
+    // no loop from `/team` to `/team/team`.
+    expect(withTeam('/team', 'team')).toBeUndefined();
+    expect(withTeam('/note?name=deploy', 'hub', ['hub', 'note'])).toBeUndefined();
+    expect(withTeam('/new', 'hub', ['new'])).toBeUndefined();
+    expect(withTeam('/team', 'hub', ['new'])).toBe('/hub/team');
+    expect([isOldAddress('note', ['hub']), isOldAddress('note', ['note']), isOldAddress('hub', [])]).toEqual([true, false, false]);
     // Every screen of a team's is one the redirect knows, and none is a team, nor is a root address.
-    for (const s of KONNECT_TEAM_SCREENS) expect([s, isTeamScreen(s), teamOf(`/${s}`)]).toEqual([s, true, undefined]);
+    for (const s of TEAM_SCREENS) expect([s, isTeamScreen(s), teamOf(`/${s}`)]).toEqual([s, true, undefined]);
     for (const s of KONNECT_ROOT_ADDRESSES) expect([s, isTeamScreen(s), teamOf(`/${s}`)]).toEqual([s, false, undefined]);
   });
 

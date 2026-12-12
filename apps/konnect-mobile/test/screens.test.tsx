@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
+import { Alert } from 'react-native';
 import type { SecureKV } from '../src/auth/store';
 
 /** A deleted account's id, as Kolab re-keys it (migration 0060). */
@@ -27,6 +28,7 @@ jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn(), Andr
 // The screens are rendered alone: no navigator, only what they ask of expo-router.
 const mockRedirects: unknown[] = [];
 let mockParams: Record<string, string> = {};
+let mockEarlierOk = true;
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => mockParams,
@@ -66,6 +68,12 @@ jest.mock('../src/auth/mcp', () => ({
             if (args.cursor === 'p2') return ok({ messages: [said('01N1', 'The one linked to')], next: 'p3' });
             return ok({ messages: [said('01N0', 'The first')] });
           }
+          // #flaky: the newest, then a page Kolab fails to give until mockEarlierOk.
+          if (args.channel === 'flaky') {
+            if (!args.cursor) return ok({ messages: [said('01F2', 'The newest')], next: 'p2' });
+            if (!mockEarlierOk) throw new Error('Kolab is busy');
+            return ok({ messages: [said('01F1', 'The one linked to')] });
+          }
           if (args.channel === 'endless') return ok({ messages: [said(`01E${String(args.cursor ?? 'p0')}`, 'More')], next: `${String(args.cursor ?? 'p0')}x` });
           return ok({ messages: [] });
         }
@@ -83,9 +91,12 @@ jest.mock('../src/auth/mcp', () => ({
 
 /* eslint-disable import/first */
 import { AuthProvider } from '../src/auth/AuthProvider';
-import NotificationSettings from '../app/notifications';
+import NotificationSettings from '../app/[team]/notifications';
 import YourAgent from '../app/[team]/agent/[actor]';
 import Conversation from '../app/[team]/c/[kind]/[name]';
+import TeamSettings from '../app/[team]/team';
+import * as routes from '../src/routes';
+import type { TeamsAdapter } from '../src/kolab/teams';
 /* eslint-enable import/first */
 
 const NS = 'konnect.kolab.konjir.com_mcp';
@@ -94,9 +105,9 @@ const signedIn = (): SecureKV => {
   return { get: async (k) => m.get(k) ?? null, set: async (k, v) => { m.set(k, v); }, remove: async (k) => { m.delete(k); } };
 };
 let qc: QueryClient | undefined;
-const app = (children: ReactNode) => (
+const app = (children: ReactNode, adapter?: TeamsAdapter) => (
   <QueryClientProvider client={(qc = new QueryClient({ defaultOptions: { queries: { retry: false, networkMode: 'always', gcTime: Infinity } } }))}>
-    <AuthProvider kv={signedIn()}>{children}</AuthProvider>
+    <AuthProvider kv={signedIn()} {...(adapter ? { adapter } : {})}>{children}</AuthProvider>
   </QueryClientProvider>
 );
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 200)); });
@@ -206,6 +217,23 @@ describe('a conversation opened at a message (`?message=`)', () => {
   });
 });
 
+test('a page that can\'t be read stops the reading back, says so, and Retry goes on', async () => {
+  mockEarlierOk = false;
+  mockParams = { kind: 'channel', name: 'flaky', message: '01F1' };
+  await render(app(<Conversation />));
+  for (let i = 0; i < 4; i++) await settle();
+  const asked = () => mockCalls.filter((c) => c.name === 'konjir_list_channel_messages' && c.args.cursor === 'p2').length;
+  expect(asked()).toBe(1);
+  expect(screen.getByText('Couldn\'t load earlier messages')).toBeTruthy();
+  for (let i = 0; i < 4; i++) await settle();
+  expect(asked()).toBe(1); // no retrying on its own
+  mockEarlierOk = true;
+  await fireEvent.press(screen.getByTestId('earlier-retry'));
+  await settle();
+  expect(screen.getByTestId('msg-01F1').props['aria-current']).toBe('true');
+  expect(screen.queryByTestId('earlier-failed')).toBeNull();
+});
+
 describe('a direct message with a deleted account', () => {
   test('is named "a deleted account", never by its id, opens no profile, and has a note in place of the composer', async () => {
     mockParams = { kind: 'dm', name: GONE };
@@ -225,5 +253,29 @@ describe('a direct message with a deleted account', () => {
     await settle();
     expect(screen.getByTestId('composer')).toBeTruthy();
     expect(screen.queryByTestId('deleted-note')).toBeNull();
+  });
+});
+
+describe('leaving a team', () => {
+  test('goes on to another of the person\'s teams by its address, whose layout moves the sign-in there', async () => {
+    const adapter: TeamsAdapter = {
+      list: async () => ({ teams: [{ kolab: 'side', role: 'product', owner: 'bo', current: false, unread: 0, unread_more: false, mentions: 0, mentions_more: false }], invitations: [], switching: true }),
+      switchTo: jest.fn(async () => { throw new Error('not here: the address moves the sign-in'); }),
+      accept: async () => { throw new Error('not here'); },
+      decline: async () => undefined,
+      make: async () => { throw new Error('not here'); },
+    };
+    const opened = jest.spyOn(routes, 'openTeam').mockImplementation(() => undefined);
+    // Leave, confirmed.
+    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => { buttons?.at(-1)?.onPress?.(); });
+    mockParams = { team: 'hub' };
+    await render(app(<TeamSettings />, adapter));
+    await settle();
+    await fireEvent.press(screen.getByTestId('leave'));
+    await settle();
+    expect(mockCalls.some((c) => c.name === 'konjir_leave_kolab')).toBe(true);
+    expect(opened).toHaveBeenCalledWith('side');
+    expect(adapter.switchTo).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
   });
 });

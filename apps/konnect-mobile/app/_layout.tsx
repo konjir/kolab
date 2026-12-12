@@ -67,7 +67,7 @@ function Gate() {
     const was = shown.current;
     shown.current = team;
     if (!was || !team || was === team) return;
-    const named = teamOf(at.current);
+    const named = teamOf(at.current, [was, team]);
     const movedByKolab = lost.current === team;
     lost.current = undefined;
     if (named === team || (named && Platform.OS === 'web' && !movedByKolab)) return;
@@ -106,7 +106,6 @@ function Gate() {
                   (app/[team]/), one entry for each team, so a team's address never reuses another's. */}
               <Stack.Screen name="index" />
               <Stack.Screen name="[team]" getId={({ params }) => (params as { team?: string } | undefined)?.team} />
-              <Stack.Screen name="notifications" />
               <Stack.Screen name="about" />
               <Stack.Screen name="delete-account" />
               <Stack.Screen name="dev" />
