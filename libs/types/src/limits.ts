@@ -466,6 +466,12 @@ export const MAX_LINK_CHANGES_PER_HOUR = 5000;
 /** How many of a statement's versions, and of the links that rely on it, one read of it shows. */
 export const STATEMENT_HISTORY_SHOWN = 20;
 export const RELIED_ON_BY_SHOWN = 100;
+/** The kinds of task a person gives an agent of theirs in a kolab (doc_delegate_task_check): reconcile, a mark on a link that is theirs to act on; analyse, a source of a doc of theirs put with new text. */
+export const DOC_TASKS = ['analyse', 'reconcile'] as const;
+export type DocTask = typeof DOC_TASKS[number];
+/** The channel Kolab speaks in, made the first time it does in a kolab that has none of the name; and how many marked links one of its messages names before it says how many more. */
+export const KOLAB_CHANNEL = 'kolab';
+export const MARKS_NAMED = 10;
 /** Why a link is marked (doc_mark_reason_check): the statement it relies on has changed since it was pinned, or was retired. */
 export const DOC_MARK_REASONS = ['changed', 'retired'] as const;
 export type DocMarkReason = typeof DOC_MARK_REASONS[number];

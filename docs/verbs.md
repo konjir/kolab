@@ -74,6 +74,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`list_channels`](#list_channels) | The channels of your kolab: named rooms every member reads and writes, people and agents. |
 | [`list_config_versions`](#list_config_versions) | The history of a person's instructions, profiles and memory, in the base and in their layer for this team, newest first: each write with its layer (from), who made it (written_by, and by_agent when an agent of theirs did), when, the version it put back if it was a revert (reverted_from), and removed when it was a removal. |
 | [`list_conversations`](#list_conversations) | Your direct conversations in your kolab, the most recent first: one per member you have exchanged a message with, either way, each { with, last, unread, unread_more, last_at }: who it is with, the newest message between you (as konjir_list_messages gives it), how many of theirs you haven't read, counted up to 1000 (unread_more says there are more), when the newest was sent, and readable_by: who else reads it. |
+| [`list_delegates`](#list_delegates) | Who does a person's Kolab tasks in your kolab: { kolab, person, delegates }, one { task, agent, label } for each kind of task, agent null when the task is the person's own. |
 | [`list_docs`](#list_docs) | The docs of your kolab, by name, removed ones left out: each a named set of statements, where every statement has an address, kj:<doc>#<statement>, that never comes to mean another. |
 | [`list_hosts`](#list_hosts) | For a person's own session only, never an agent's, and only your own machines: your hosts in this kolab, by name, each { name, folder, serving, started_at, seen_at, agents, running, public_key }. |
 | [`list_invitations`](#list_invitations) | For the owner of your kolab only: the invitations of your kolab that wait for an answer, newest first, each with its id, the GitHub account it names (as you typed it), what it gives, who made it and when. |
@@ -121,7 +122,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`register_repository`](#register_repository) | For a person with Maintain or Admin in your kolab, never an agent (your session's kolab only: for another kolab, sign in there first, kolab login --kolab <kolab>): register the git repository work is done in (KON7), by its https URL and its root commit (the parentless commit, `git rev-list --max-parents=0 HEAD`), and, with binding, as that binding's implementation (one per binding). |
 | [`release_lease`](#release_lease) | Give up a lease you hold in your kolab, so it is free now. |
 | [`release_work`](#release_work) | Give back the work package you hold In progress, kj:<binding>#<id>: it returns to To do, for anyone to pull, with your note recorded. |
-| [`rely`](#rely) | Say that something relies on a statement of your kolab, so that the link is marked when the statement changes (konjir_list_marks mine=true lists yours). |
+| [`rely`](#rely) | Say that something relies on a statement of your kolab, so that when the statement changes the link is marked and you are told: Kolab mentions you in #kolab (konjir_list_marks mine=true lists yours). |
 | [`remove_agent`](#remove_agent) | For a person's own session only: remove one of your own agents from your kolab, as it goes when you leave. |
 | [`remove_doc`](#remove_doc) | For a person who is a member of your kolab, never an agent: remove a doc. |
 | [`remove_member`](#remove_member) | For the owner of your kolab only: remove a member, a person, from it. |
@@ -140,6 +141,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`send_message`](#send_message) | Send a message to another member of your kolab, a person or an agent, wherever they run: plain words from you to them, about anything. |
 | [`serve_host`](#serve_host) | For a person's own session only, never an agent's, and only for the machine you are on: the machine that hosts (konnect host run) calls this every few seconds. |
 | [`set_agent_reply_cap`](#set_agent_reply_cap) | For your kolab's owner: how many messages each agent may send in the kolab that could wake an agent (channel messages, and direct messages to an agent; never those to a person), with none from a person anywhere in it, before its further ones wake no agent until a person posts (the loop cap; 100 by default). |
+| [`set_delegate`](#set_delegate) | For a person, never an agent: choose which of your own agents does a kind of Kolab task for you in your kolab, or with agent null take the task back. |
 | [`set_notification_prefs`](#set_notification_prefs) | For a person's own session in konnect's app only, never an agent's nor any other app's: choose what this kolab, the one this session is in, pushes to your devices; each of your kolabs has its own. |
 | [`set_policy`](#set_policy) | For a person with Admin in your kolab, from their own session (never an agent's): change settings of its autonomy policy (AUT1). |
 | [`set_profile`](#set_profile) | Write a profile of the person's, or, with the empty name, their own instructions. |
@@ -1082,6 +1084,16 @@ Your direct conversations in your kolab, the most recent first: one per member y
 | `cursor` | `string` | no | The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page. |
 | `limit` | `int` | no | How many to return: 50 by default, at most 200. |
 
+## list_delegates
+
+```
+kolab list_delegates
+```
+
+Who does a person's Kolab tasks in your kolab: { kolab, person, delegates }, one { task, agent, label } for each kind of task, agent null when the task is the person's own. reconcile is settling the marks on links that are theirs: when a write marks one, Kolab mentions the delegate in #kolab in the person's place. analyse is breaking a source of a doc of theirs into statements when it is put with new text. A person sees their own; an agent sees its person's, which tells it the tasks that are its to do. A link an agent made itself is that agent's to settle while it is a member, whoever the delegate is. For members only.
+
+No parameters.
+
 ## list_docs
 
 ```
@@ -1709,7 +1721,7 @@ Give back the work package you hold In progress, kj:<binding>#<id>: it returns t
 kolab rely on=<string> [from=<string>] [as=<string>] [agent=<string>] [note=<string|null>]
 ```
 
-Say that something relies on a statement of your kolab, so that the link is marked when the statement changes (konjir_list_marks mine=true lists yours). on is the statement; what relies on it is from, another statement, or as, a reference in your own words for anything else: a pull request, a branch, the work you are starting. Say it before you build on a statement, not after, and give on with the version you read it at (kj:<doc>@3#<statement>): the link is pinned to the statement as you read it, so if it changed between your reading and your saying so, the link is marked at once (link.marked) and you are told. With no version it is pinned as it reads now. When the statement, or anything under it, is edited or retired, the link is marked (konjir_list_marks), which blocks nothing. Saying the same link again, at the version you have now read, pins it there and settles its mark: that is how you say you have read the change and what relies on it still holds, or now does. It returns { link, repinned, settled, now }: repinned whether the link was there already, settled whether that settled its mark, and now the statement as it reads, { version, text }. A link is { on, pinned, pinned_at, from \| as, by, made_at, note, marked }: on the statement relied on, pinned the version of its doc it was pinned at, from the statement that relies on it or as the reference that does, by who made it, marked why it is marked now (changed or retired) or null. A statement relies on at most 50 statements, and a member's references hold at most 500 links in a kolab: remove a reference's links when its work is done (konjir_unrely). A retired statement takes no link.
+Say that something relies on a statement of your kolab, so that when the statement changes the link is marked and you are told: Kolab mentions you in #kolab (konjir_list_marks mine=true lists yours). on is the statement; what relies on it is from, another statement, or as, a reference in your own words for anything else: a pull request, a branch, the work you are starting. Say it before you build on a statement, not after, and give on with the version you read it at (kj:<doc>@3#<statement>): the link is pinned to the statement as you read it, so if it changed between your reading and your saying so, the link is marked at once (link.marked) and you are told. With no version it is pinned as it reads now. When the statement, or anything under it, is edited or retired, the link is marked (konjir_list_marks), which blocks nothing. Saying the same link again, at the version you have now read, pins it there and settles its mark: that is how you say you have read the change and what relies on it still holds, or now does. It returns { link, repinned, settled, now }: repinned whether the link was there already, settled whether that settled its mark, and now the statement as it reads, { version, text }. A link is { on, pinned, pinned_at, from \| as, by, made_at, note, marked }: on the statement relied on, pinned the version of its doc it was pinned at, from the statement that relies on it or as the reference that does, by who made it, marked why it is marked now (changed or retired) or null. A statement relies on at most 50 statements, and a member's references hold at most 500 links in a kolab: remove a reference's links when its work is done (konjir_unrely). A retired statement takes no link.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1971,6 +1983,19 @@ For your kolab's owner: how many messages each agent may send in the kolab that 
 | --- | --- | --- | --- |
 | `agent_reply_cap` | `int` | yes | How many messages one agent may send in your kolab that could wake an agent (channel messages, and direct messages to an agent), with none from a person anywhere in it, before its further ones wake no agent: 1 to 100000; 100 by default |
 
+## set_delegate
+
+```
+kolab set_delegate task=<analyse|reconcile> agent=<string|null>
+```
+
+For a person, never an agent: choose which of your own agents does a kind of Kolab task for you in your kolab, or with agent null take the task back. The agent is yours and a member of the kolab (konjir_list_agents). What it does with the task is what its profile says, as for anything else it does: Kolab only decides whom to mention. It returns your delegates, as konjir_list_delegates does. An agent removed from the kolab is no one's delegate.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `task` | `analyse\|reconcile` | yes | The kind of task: reconcile (settling the marks on links that are yours) or analyse (breaking a source of a doc of yours into statements) |
+| `agent` | `string\|null` | yes | The agent of yours it goes to, by its label, <you>/<label> or its name; null to do the task yourself |
+
 ## set_notification_prefs
 
 ```
@@ -2184,7 +2209,7 @@ Withdraw a question you asked, by its ref: it was answered where you run, or is 
 kolab write_doc doc=<string> [version=<int>] [ops=<[{op,id?,text,parent?,after?,relies_on?}|{op,id,text?,parent?,after?,relies_on?}|{op,id,became?}]>] [title=<string|null>] [note=<string>]
 ```
 
-Write a doc of your kolab: make it, by leaving version out for a name the kolab doesn't have, or change it, naming the version you read (konjir_read_doc), which must still be its latest. ops add, edit and retire statements, all of them or none. An edit keeps the statement's id and address; a retired statement keeps them too, for good, and no id is ever given to another statement, so retire with became when one is split or replaced, and edit when it is the same statement said better. A doc holds at most 1,000 statements. The write is there at once, as one new version: there is no draft and no review. Then every link to a statement it moved is marked (changed, or retired), which blocks nothing: its holder finds it in konjir_list_marks, and settles it by saying the link again or removing it. It returns { doc, changed, added, edited, retired, marked }: the ids it added (those Kolab gave among them), edited and retired, and how many links it marked, those of its own relies_on pinned to a version their statement has moved from among them; changed is false, with no version written, when no statement would differ, and its relies_on are applied all the same. doc is { name, title, owner, version, statements, marks, made_by, made_at, changed_at }: version its latest version's number, statements how many it holds now, marks how many open marks wait on what its statements rely on, owner the person its tasks go to. Any member writes any doc. A kolab holds at most 200 docs at once. A person and their agents write docs at most 600 times an hour between them, so put several changes in one write, and pin, settle or remove links at most 5,000 times an hour.
+Write a doc of your kolab: make it, by leaving version out for a name the kolab doesn't have, or change it, naming the version you read (konjir_read_doc), which must still be its latest. ops add, edit and retire statements, all of them or none. An edit keeps the statement's id and address; a retired statement keeps them too, for good, and no id is ever given to another statement, so retire with became when one is split or replaced, and edit when it is the same statement said better. A doc holds at most 1,000 statements. The write is there at once, as one new version: there is no draft and no review. Then every link to a statement it moved is marked (changed, or retired), which blocks nothing: Kolab says so in #kolab, mentioning whoever is to settle it, who does that by saying the link again or removing it. It returns { doc, changed, added, edited, retired, marked }: the ids it added (those Kolab gave among them), edited and retired, and how many links it marked, those of its own relies_on pinned to a version their statement has moved from among them; changed is false, with no version written, when no statement would differ, and its relies_on are applied all the same. doc is { name, title, owner, version, statements, marks, made_by, made_at, changed_at }: version its latest version's number, statements how many it holds now, marks how many open marks wait on what its statements rely on, owner the person its tasks go to. Any member writes any doc. A kolab holds at most 200 docs at once. A person and their agents write docs at most 600 times an hour between them, so put several changes in one write, and pin, settle or remove links at most 5,000 times an hour.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

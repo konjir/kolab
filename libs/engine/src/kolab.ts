@@ -9,7 +9,7 @@ import {
 import { checkMigrations, migrate, openDb, type Db, type Listening } from '@konjir/db';
 import { log, maskTokens } from '@konjir/log';
 import { checkDraftInput, checkEvidence, checkText, checkVersion, cursorFor, keyOf, LimitError, MAX_INT_KEY, pageBothWays, pageOf, pageSize, scoped, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
-import { addressOf, applyOps, checkDocLine, checkDocName, checkOps, idsUnder, referenceOf, statementAddress, treeFingerprints, type Applied, type StatementState } from './docs.js';
+import { addressOf, applyOps, checkDocLine, checkDocName, checkOps, idsUnder, marksMessage, referenceOf, statementAddress, treeFingerprints, type Applied, type StatementState, type ToldMark } from './docs.js';
 import {
   acceptanceFinding, behindScope, canonicalWork, checkEvidenceInput, checkReleaseInput, checkWork, elementFingerprint, evidenceKey, evidenceSummary, independentOf, insideRepository, isActionsRun, milestoneStates, naturalCompare, packageProgress, progressOver, sourceRefs, workDates, workProblems,
   repositoryUrl, type CheckedEvidence, type DatedPackage, type Independence, type StoredCheck, type Party, type WorkLink,
@@ -36,7 +36,7 @@ import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, SearchExc
 import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
 import {
   MAX_DOC_NOTE, MAX_DOC_WRITES_PER_HOUR, MAX_DOCS, MAX_DOCS_EVER, MAX_LINK_CHANGES_PER_HOUR, MAX_LINK_NOTE, MAX_REFERENCE_LINKS, MAX_RELIES_ON, RELIED_ON_BY_SHOWN, STATEMENT_HISTORY_SHOWN,
-  type Doc, type DocLink, type DocMark, type DocMarkReason, type DocOp, type DocRelied, type DocVersion, type DocWritten, type Statement, type StatementRead,
+  DOC_TASKS, KOLAB_CHANNEL, MARKS_NAMED, type Doc, type DocDelegate, type DocLink, type DocMark, type DocMarkReason, type DocOp, type DocRelied, type DocTask, type DocVersion, type DocWritten, type Statement, type StatementRead,
 } from '@konjir/types';
 
 // ---------------------------------------------------------------------------
@@ -636,7 +636,7 @@ const DELETED_FOR_GOOD = (person: string) => `${person} deleted their account, w
  */
 export const ERASED_WITH_KOLAB = [
   'kolab_host', 'kolab_lease', 'kolab_invitation', 'kolab_invite',
-  'doc_link_removal', 'doc_mark', 'doc_link', 'doc_statement_rev', 'doc_statement', 'doc_version', 'doc',
+  'doc_delegate', 'doc_link_removal', 'doc_mark', 'doc_link', 'doc_statement_rev', 'doc_statement', 'doc_version', 'doc',
   'channel_mention', 'channel_read', 'channel_follow', 'channel_message', 'channel',
   'message_run', 'message_receipt', 'message', 'kolab_chat_agent', 'kolab_chat',
   'kolab_policy', 'node_name', 'outbox', 'notification_pref', 'agent_question',
@@ -4306,6 +4306,8 @@ export class Kolab {
     await tx.query(`delete from kolab_lease where kolab_id = $1 and (holder = $2 or holder in (select id from actor where owner_id = $2 and kind = 'agent'))`, [kolab, person]);
     // What they and their agents said relies on a statement there, by reference, goes (migration 0066): a reference is its maker's alone.
     await tx.query(`delete from doc_link where kolab_id = $1 and ref is not null and (made_by = $2 or made_by in (select id from actor where owner_id = $2 and kind = 'agent'))`, [kolab, person]);
+    // And their delegates there (migration 0067): their tasks there are no one's now.
+    await tx.query(`delete from doc_delegate where kolab_id = $1 and person = $2`, [kolab, person]);
     // Their hosts there go, with every request to them (migration 0055): no one reaches their machines through this kolab now.
     await tx.query(`delete from kolab_host_request where kolab_id = $1 and owner = $2`, [kolab, person]);
     await tx.query(`delete from kolab_host where kolab_id = $1 and owner = $2`, [kolab, person]);
@@ -4521,6 +4523,8 @@ export class Kolab {
       await tx.query(`delete from kolab_lease where kolab_id = $1 and holder = $2`, [s.kolab, agent]);
       // And what it said relies on a statement there, by reference (migration 0066).
       await tx.query(`delete from doc_link where kolab_id = $1 and ref is not null and made_by = $2`, [s.kolab, agent]);
+      // It is its person's delegate there no more (migration 0067): the task is theirs again.
+      await tx.query(`delete from doc_delegate where kolab_id = $1 and agent = $2`, [s.kolab, agent]);
       await tx.query(`delete from agent_question where kolab_id = $1 and agent = $2`, [s.kolab, agent]);
       await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and payload->'question'->>'agent' = $2`, [s.kolab, agent]);
       // Its sign-ins to this kolab (a grant's scope names its kolab, grantedScope), revoked.
@@ -4670,6 +4674,7 @@ export class Kolab {
       // Leases and hosts of theirs in any live kolab where no grant was theirs.
       await tx.query(`delete from kolab_lease where holder = any($1::text[]) and not kj_kolab_archived(kolab_id)`, [mine]);
       await tx.query(`delete from doc_link where ref is not null and made_by = any($1::text[]) and not kj_kolab_archived(kolab_id)`, [mine]);
+      await tx.query(`delete from doc_delegate where person = $1 and not kj_kolab_archived(kolab_id)`, [me]);
       await tx.query(`delete from kolab_host_request where owner = $1 and not kj_kolab_archived(kolab_id)`, [me]);
       await tx.query(`delete from kolab_host where owner = $1 and not kj_kolab_archived(kolab_id)`, [me]);
       // Organizations and their teams.
@@ -12135,7 +12140,7 @@ export class Kolab {
       // own never pile up after it.
       await tx.query(
         `insert into channel_read(channel_id, kolab_id, actor_id, read_to)
-         select $1, $4, $2, $3 where not exists (select 1 from channel_message m where m.channel_id = $1 and m.sent_by <> $2 and m.id < $3
+         select $1, $4, $2, $3 where not exists (select 1 from channel_message m where m.channel_id = $1 and m.sent_by is distinct from $2 and m.id < $3
            and m.id > coalesce((select r.read_to from channel_read r where r.channel_id = $1 and r.actor_id = $2), ''))
          on conflict (channel_id, actor_id) do update set read_to = greatest(channel_read.read_to, excluded.read_to), read_at = clock_timestamp()`,
         [c.id, s.actor_id, id, s.kolab]);
@@ -12205,7 +12210,7 @@ export class Kolab {
              (select ${CHANNEL_MESSAGE_COLUMNS} from channel_message m join channel c on c.id = m.channel_id
                where $5::boolean and m.id in (select w.id from (select id, sent_by from channel_message
                                                 where channel_id = $1 and id > coalesce($3::text, '') order by id limit $6) w
-                                               where w.sent_by <> $2 order by w.id limit $4))
+                                               where w.sent_by is distinct from $2 order by w.id limit $4))
              union
              (select ${CHANNEL_MESSAGE_COLUMNS} from channel_mention x join channel_message m on m.id = x.message_id join channel c on c.id = m.channel_id
                where x.channel_id = $1 and x.actor_id = $2 and x.message_id > coalesce($3::text, '') order by x.message_id desc limit $4)
@@ -13541,7 +13546,7 @@ export class Kolab {
       return { kind: 'dm', kolab: m.kolab_id, id, from: m.sent_by, to: m.sent_to, message: m.body, recipients: member ? [m.sent_to] : [] };
     }
     const m = (await this.db.query<{ kolab_id: string; channel_id: string; channel: string; sent_by: string; body: string; mentions: string[] | null }>(
-      `select m.kolab_id, m.channel_id, c.name as channel, m.sent_by, m.body,
+      `select m.kolab_id, m.channel_id, c.name as channel, coalesce(m.sent_by, '${SYSTEM_ACTOR}') as sent_by, m.body,
               array(select x.actor_id from channel_mention x where x.message_id = m.id order by x.actor_id) as mentions
          from channel_message m join channel c on c.id = m.channel_id where m.id = $1`, [id])).rows[0];
     if (!m) return undefined;
@@ -14254,10 +14259,10 @@ export class Kolab {
    * One to a retired statement is marked `retired`; one whose pin no longer matches is marked
    * `changed`; an open mark is moved to say the newer reason and version rather than doubled; and
    * one whose statement reads again as it was pinned is settled, `restored`. The marks one write
-   * opens are in their links' order, oldest link first. How many marks it opened.
+   * opens are in their links' order, oldest link first. The marks it opened, by id.
    */
-  private async judgeLinks(tx: Q, kolab: string, doc: string, touched: string[], next: Map<string, StatementState>, seq: number, at: string): Promise<number> {
-    if (!touched.length) return 0;
+  private async judgeLinks(tx: Q, kolab: string, doc: string, touched: string[], next: Map<string, StatementState>, seq: number, at: string): Promise<string[]> {
+    if (!touched.length) return [];
     const links = (await tx.query<{ id: string; target_statement: string; pinned_fingerprint: string; mark: string | null; reason: DocMarkReason | null }>(
       `select l.id, l.target_statement, l.pinned_fingerprint, m.id as mark, m.reason
          from doc_link l left join doc_mark m on m.link_id = l.id and m.settled_at is null
@@ -14284,7 +14289,94 @@ export class Kolab {
     if (restore.length) {
       await tx.query(`update doc_mark set settled_at = $2::timestamptz, settled_how = 'restored' where id = any($1::text[])`, [restore, at]);
     }
-    return open.length;
+    return open.map((m) => m.id);
+  }
+
+  /**
+   * In `tx`, under the doc lock, as kj_system, after the session's actor wrote `change` and its
+   * judging opened the marks `opened`: Kolab says so in the kolab's #kolab channel
+   * (KOLAB_CHANNEL), one message for each member who is to settle some of them, naming them and
+   * mentioning that member, so it reaches them as any mention does: unread, pushed, and waking an
+   * agent. Who settles a mark (docs/plans/kolab-rethink.md, "Whose mark"): the agent that made
+   * its link, while it is a member; else the person the link is for (LINK_WHOSE), or with that
+   * person no longer a member, a person who owns the team; and in that person's place the agent
+   * they chose for reconciling (doc_delegate), while it is a member. The writer is told nothing of
+   * marks that are their own to settle: the write's answer counts them. A mark already open that
+   * the write moved is not told again: its link, said at the version first read, is marked at once.
+   *
+   * The message is Kolab's own, from no member (sent_by null, read as SYSTEM_ACTOR). One a
+   * person's write causes is in no agent's run. One an agent's write causes counts in that agent's
+   * run (countRun), as a message of its own would, so past the kolab's agent_reply_cap it wakes no
+   * agent: two agents' docs that rely on each other can't wake each other without end. #kolab is
+   * made here the first time, by no one, over MAX_CHANNELS if need be; no one follows it unasked.
+   * Returns what was sent, for this process's listeners once the write commits, and whether a push
+   * job was queued.
+   */
+  private async tellMarks(tx: Q, signal: Signal, s: Session, change: { doc: string; version: number; note: string | null; removed: boolean }, opened: string[]): Promise<{ told: SentMessage[]; queued: boolean }> {
+    const none = { told: [], queued: false };
+    if (!opened.length) return none;
+    // As Kolab's own login, which reads who is a member and who owns the team.
+    await tx.exec('set local role none');
+    const rows = (await tx.query<{ reason: DocMarkReason; made_by: string; ref: string | null; pinned_seq: number; target_statement: string; holder: string | null; holder_statement: string | null; whose: string }>(
+      `select m.reason, l.made_by, l.ref, l.pinned_seq, l.target_statement, hd.name as holder, l.holder_statement, ${LINK_WHOSE} as whose
+         from ${LINK_FROM} where m.id = any($1::text[]) order by l.id`, [opened])).rows;
+    const members = await this.membersIn(tx, s.kolab);
+    const people = new Set(members.filter((h) => h.kind === 'person').map((h) => h.id));
+    const agents = new Set(members.filter((h) => h.kind === 'agent').map((h) => h.id));
+    const delegates = new Map((await tx.query<{ person: string; agent: string }>(
+      `select person, agent from doc_delegate where kolab_id = $1 and task = 'reconcile'`, [s.kolab])).rows.map((r) => [r.person, r.agent]));
+    let owner: string | null | undefined;
+    const teamOwner = async () => owner ??= (await tx.query<{ id: string }>(
+      `select a.id from actor a
+        where a.id = any($2::text[])
+          and exists (select 1 from kolab k left join org_member m on m.org_id = k.owner_id and m.user_id = a.id
+                       where k.id = $1 and (k.owner_id = a.id or m.role = 'owner'))
+        order by a.id limit 1`, [s.kolab, [...people]])).rows[0]?.id ?? null;
+    const theirs = new Map<string, ToldMark[]>();
+    for (const r of rows) {
+      let who: string | null;
+      if (agents.has(r.made_by)) who = r.made_by;
+      else {
+        const person = people.has(r.whose) ? r.whose : await teamOwner();
+        const delegate = person === null ? undefined : delegates.get(person);
+        who = delegate !== undefined && agents.has(delegate) ? delegate : person;
+      }
+      if (who === null || who === s.actor_id) continue;
+      const mark: ToldMark = {
+        from: r.ref === null ? addressOf(r.holder!, r.holder_statement!) : null, as: r.ref,
+        on: addressOf(change.doc, r.target_statement), pinned: r.pinned_seq, reason: r.reason,
+      };
+      theirs.set(who, [...(theirs.get(who) ?? []), mark]);
+    }
+    if (!theirs.size) { await tx.exec('set local role kj_system'); return none; }
+    await tx.exec('set local role kj_system');
+    await tx.query(`insert into channel(id, kolab_id, name, made_by) values ($1, $2, $3, null) on conflict (kolab_id, name) do nothing`, [ulid(), s.kolab, KOLAB_CHANNEL]);
+    // The channel's row, as Kolab's own login: its messages are numbered one at a time, as a member's send numbers them.
+    await tx.exec('set local role none');
+    const c = (await tx.query<{ id: string }>(`select id from channel where kolab_id = $1 and name = $2 for no key update`, [s.kolab, KOLAB_CHANNEL])).rows[0];
+    await tx.exec('set local role kj_system');
+    const run = s.kind === 'agent' ? await this.countRun(tx, s, true) : 0;
+    let last = (await tx.query<{ id: string }>(`select id from channel_message where channel_id = $1 order by id desc limit 1`, [c.id])).rows[0]?.id;
+    const readers = readersOf(members);
+    const told: SentMessage[] = [];
+    let queued = false;
+    for (const [who, marks] of theirs) {
+      const body = marksMessage({ to: who, by: s.actor_id, ...change, marks });
+      const fresh = ulid();
+      const id = last !== undefined && fresh <= last ? ulid(decodeTime(last) + 1) : fresh;
+      last = id;
+      await tx.query(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, reply_to, agent_run, nonce) values ($1, $2, $3, null, $4, null, $5, null)`, [id, s.kolab, c.id, body, run]);
+      await tx.query(`insert into channel_mention(message_id, channel_id, kolab_id, actor_id) values ($1, $2, $3, $4)`, [id, c.id, s.kolab, who]);
+      // Whoever follows #kolab hears it too, and an agent's owner, who reads what mentions it.
+      const choices = new Map((await tx.query<{ actor_id: string; following: boolean }>(
+        `select actor_id, following from channel_follow where channel_id = $1`, [c.id])).rows.map((r) => [r.actor_id, r.following]));
+      const signalled = members.map((h) => h.id).filter((h) => h === who || choices.get(h) === true);
+      const reader = readers.get(who);
+      for (const a of new Set([...signalled, ...(reader ? [reader] : [])])) await signal({ inbox: 'actor', kolab: s.kolab, actor: a });
+      queued = await this.enqueuePush(tx, { kind: 'channel', kolab: s.kolab, id, recipients: [...new Set([...signalled, ...(reader ? [reader] : [])])] }) || queued;
+      told.push({ kind: 'channel', kolab: s.kolab, id, from: SYSTEM_ACTOR, channel: KOLAB_CHANNEL, channel_id: c.id, message: body, mentions: [who], recipients: signalled });
+    }
+    return { told, queued };
   }
 
   /**
@@ -14354,7 +14446,9 @@ export class Kolab {
     const version = input.version ?? undefined;
     if (version !== undefined && (!Number.isInteger(version) || version < 0 || version > MAX_INT_KEY)) throw new LimitError('version is the doc\'s version as you read it, a whole number: konjir_read_doc gives it');
     const s = await this.session(sessionId);
-    return this.inTransaction(async (tx) => {
+    let said: { told: SentMessage[]; queued: boolean } = { told: [], queued: false };
+    const written = await this.inTransaction(async (tx, signal) => {
+      said = { told: [], queued: false };
       if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
       await this.docMember(tx, s);
       const root = await this.docRoot(tx, s);
@@ -14442,10 +14536,22 @@ export class Kolab {
         if (dropped || pins.length) await this.docLinkSpend(tx, root, at);
       }
       // Last, so that a link this write pinned or dropped is judged as the write leaves it.
-      if (wrote) marked += await this.judgeLinks(tx, s.kolab, id, applied.touched, applied.next, seq, at);
+      if (wrote) {
+        const opened = await this.judgeLinks(tx, s.kolab, id, applied.touched, applied.next, seq, at);
+        marked += opened.length;
+        said = await this.tellMarks(tx, signal, s, { doc: name, version: seq, note, removed: false }, opened);
+      }
       const doc = await this.docOf(tx, (await this.docNamed(tx, s.kolab, name))!);
       return { doc, changed: wrote, added: applied.added, edited: applied.edited, retired: applied.retired, marked };
     }, undefined, { access: true });
+    this.afterMarks(said);
+    return written;
+  }
+
+  /** Once a write that told of its marks has committed: the push worker is woken, and this process's listeners hear each message. */
+  private afterMarks(said: { told: SentMessage[]; queued: boolean }) {
+    if (said.queued) this.wake();
+    for (const m of said.told) this.tellSent(m);
   }
 
   /**
@@ -14458,7 +14564,9 @@ export class Kolab {
     checkDocName(name);
     const s = await this.session(sessionId);
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person removes a doc, from their own session; retire its statements with konjir_write_doc, or ask your person`);
-    return this.inTransaction(async (tx) => {
+    let said: { told: SentMessage[]; queued: boolean } = { told: [], queued: false };
+    const removed = await this.inTransaction(async (tx, signal) => {
+      said = { told: [], queued: false };
       if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
       await this.docMember(tx, s);
       const at = await this.docLock(tx, s.kolab);
@@ -14472,9 +14580,12 @@ export class Kolab {
       await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz, removed_at = $3::timestamptz, removed_by = $4 where id = $1`, [d.id, seq, at, s.actor_id]);
       // What its statements relied on, they rely on no more, as their retiring records.
       await tx.query(`delete from doc_link where holder_doc = $1`, [d.id]);
-      const marked = await this.judgeLinks(tx, s.kolab, d.id, applied.touched, applied.next, seq, at);
-      return { removed: true as const, doc: name, version: seq, retired: live.length, marked };
+      const opened = await this.judgeLinks(tx, s.kolab, d.id, applied.touched, applied.next, seq, at);
+      said = await this.tellMarks(tx, signal, s, { doc: name, version: seq, note: null, removed: true }, opened);
+      return { removed: true as const, doc: name, version: seq, retired: live.length, marked: opened.length };
     }, undefined, { access: true });
+    this.afterMarks(said);
+    return removed;
   }
 
   /** The docs of the session's kolab, by name, removed ones left out (konjir_list_docs): at most MAX_DOCS, so never paged. For members only. */
@@ -14644,14 +14755,71 @@ export class Kolab {
    */
   private async docAgent(q: Q, s: Session, given: unknown): Promise<string> {
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: agent= is for a person, about a link one of their own agents made`);
+    const id = await this.ownAgentIn(q, s, given);
+    if (id === undefined) throw new AccessError(`${String(given).trim()} names no agent of yours in kolab ${s.kolab}: a link's reference is its maker's, and only an agent's own person acts for it`);
+    return id;
+  }
+
+  /** In `q`, the agent of the session's person that `given` names (a label of theirs, `<you>/<label>` or its name), if it is theirs and a member of the kolab. */
+  private async ownAgentIn(q: Q, s: Session, given: unknown): Promise<string | undefined> {
     if (typeof given !== 'string' || !given.trim()) throw new LimitError('name the agent: agent=<label>, or <you>/<label>');
     const n = memberName(given);
     const r = (await q.query<{ id: string }>(
       `select id from actor where kind = 'agent' and owner_id = $1 and id = any($2::text[]) order by (id = $3) desc limit 1`, [s.actor_id, [`${s.actor_id}-${n}`, n], `${s.actor_id}-${n}`])).rows[0];
-    if (!r || !(await this.membersIn(q, s.kolab)).some((h) => h.id === r.id)) {
-      throw new AccessError(`${given.trim()} names no agent of yours in kolab ${s.kolab}: a link's reference is its maker's, and only an agent's own person acts for it`);
-    }
-    return r.id;
+    return r && (await this.membersIn(q, s.kolab)).some((h) => h.id === r.id) ? r.id : undefined;
+  }
+
+  /**
+   * A person's delegates in the session's kolab (konjir_list_delegates): for each kind of task
+   * (DOC_TASKS), the agent of theirs it goes to, or null when it is their own. An agent is shown
+   * its person's, so it can tell which tasks are its to do. One chosen that is no longer a member
+   * reads as none, as tellMarks treats it. For members only.
+   */
+  async listDelegates(sessionId: string): Promise<{ kolab: string; person: string; delegates: DocDelegate[] }> {
+    const s = await this.session(sessionId);
+    const members = await this.membersIn(this.db, s.kolab);
+    if (!members.some((h) => h.id === s.actor_id)) throw new AccessError(notInDocs(s));
+    const person = await this.docRoot(this.db, s);
+    return { kolab: s.kolab, person, delegates: await this.delegatesOf(this.db, s.kolab, person, members) };
+  }
+
+  private async delegatesOf(q: Q, kolab: string, person: string, members: { id: string; owner_id: string | null }[]): Promise<DocDelegate[]> {
+    const set = new Map((await q.query<{ task: DocTask; agent: string }>(`select task, agent from doc_delegate where kolab_id = $1 and person = $2`, [kolab, person])).rows.map((r) => [r.task, r.agent]));
+    return DOC_TASKS.map((task) => {
+      const h = members.find((x) => x.id === set.get(task));
+      return { task, agent: h?.id ?? null, label: h ? agentLabel(h) : null };
+    });
+  }
+
+  /**
+   * A person chooses which agent of theirs does a kind of task for them in the session's kolab
+   * (konjir_set_delegate), or with `agent` null takes it back: `reconcile`, settling the marks on
+   * links that are theirs; `analyse`, breaking a source of a doc of theirs into statements when it
+   * is put with new text. The agent is theirs and a member of the kolab. Its profile says how it
+   * does the work, as for anything else it does. Never an agent's to choose.
+   */
+  async setDelegate(sessionId: string, task: DocTask, agent: string | null): Promise<{ kolab: string; person: string; delegates: DocDelegate[] }> {
+    if (!(DOC_TASKS as readonly unknown[]).includes(task)) throw new LimitError(`task is one of ${DOC_TASKS.join(', ')}`);
+    const s = await this.session(sessionId);
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: a person chooses their own delegates, from their own session`);
+    return this.inTransaction(async (tx) => {
+      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      await this.docMember(tx, s);
+      let id: string | undefined;
+      if (agent !== null) {
+        id = await this.ownAgentIn(tx, s, agent);
+        if (id === undefined) throw new AccessError(`${String(agent).trim()} names no agent of yours in kolab ${s.kolab}: a delegate is one of your own agents that is a member here (konjir_list_agents)`);
+      }
+      const members = await this.membersIn(tx, s.kolab);
+      await tx.exec('set local role kj_system');
+      if (id === undefined) await tx.query(`delete from doc_delegate where kolab_id = $1 and person = $2 and task = $3`, [s.kolab, s.actor_id, task]);
+      else {
+        await tx.query(
+          `insert into doc_delegate(kolab_id, person, task, agent, set_by) values ($1, $2, $3, $4, $2)
+           on conflict (kolab_id, person, task) do update set agent = excluded.agent, set_by = excluded.set_by, set_at = clock_timestamp()`, [s.kolab, s.actor_id, task, id]);
+      }
+      return { kolab: s.kolab, person: s.actor_id, delegates: await this.delegatesOf(tx, s.kolab, s.actor_id, members) };
+    }, undefined, { access: true });
   }
 
   /**
@@ -14761,7 +14929,8 @@ export class Kolab {
     if (f.on) end(f.on, 'on', 'td.name', 'l.target_statement');
     if (f.from) end(f.from, 'from', 'hd.name', 'l.holder_statement');
     if (f.as !== undefined && f.as !== null && f.as !== '') { sql.push(`l.ref = $${n + args.length}`); args.push(referenceOf(f.as)); }
-    if (f.mine) { sql.push(`${LINK_WHOSE} = $${n + args.length}`); args.push(await this.docRoot(q, s)); }
+    // Yours: those for you or the person you work for, and those you made yourself, which are yours to settle (tellMarks).
+    if (f.mine) { sql.push(`(${LINK_WHOSE} = $${n + args.length} or l.made_by = $${n + args.length + 1})`); args.push(await this.docRoot(q, s), s.actor_id); }
     return { sql: sql.map((x) => ` and ${x}`).join(''), args };
   }
 
@@ -19359,7 +19528,7 @@ const messageOf = (m: MessageRow): Message => ({
   ...(m.from_deleted ? { from_deleted: true as const } : {}), ...(m.to_deleted ? { to_deleted: true as const } : {}),
 });
 /** A channel message as it is read: `m` the message, `c` its channel, with the members it mentions, and whether its sender deleted their account. */
-const CHANNEL_MESSAGE_COLUMNS = `m.id, c.name as channel, m.sent_by, m.body, m.reply_to, m.agent_run, m.sent_at,
+const CHANNEL_MESSAGE_COLUMNS = `m.id, c.name as channel, coalesce(m.sent_by, '${SYSTEM_ACTOR}') as sent_by, m.body, m.reply_to, m.agent_run, m.sent_at,
   array(select x.actor_id from channel_mention x where x.message_id = m.id order by x.actor_id) as mentions,
   kj_actor_deleted(m.sent_by) as from_deleted`;
 interface ChannelMessageRow { id: string; channel: string; sent_by: string; body: string; reply_to: string | null; agent_run: number; sent_at: Date | string; mentions: string[] | null; from_deleted?: boolean }
@@ -19554,7 +19723,7 @@ export const CHANNEL_COUNTS_SQL = `select c.id, c.name, p.following, p.pos, c.ma
   cross join lateral (select coalesce(f.following, c.name = $3) as following,
                              case when r.actor_id is null and $7::boolean
                                   then ${AGENT_START('c.id', '$2')} else r.read_to end as pos) p
-  cross join lateral (select (count(*) filter (where w.sent_by <> $2))::int as unread, count(*)::int as scanned
+  cross join lateral (select (count(*) filter (where w.sent_by is distinct from $2))::int as unread, count(*)::int as scanned
                         from (select m.sent_by from channel_message m
                                where m.channel_id = c.id and m.id > coalesce(p.pos, '') order by m.id limit $8) w) u
  where c.kolab_id = $1 and ($5::text is null or c.name collate "C" > $5::text collate "C")

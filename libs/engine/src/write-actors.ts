@@ -198,6 +198,7 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   removeDoc: { recorded: ['doc.removed_by', 'doc_version.by'] },
   rely: { recorded: ['doc_link.made_by', 'doc_link.pinned_by', 'doc_mark.settled_by'] },
   unrely: { recorded: ['doc_link_removal.removed_by'] },
+  setDelegate: { recorded: ['doc_delegate.set_by'] },
   // Hosts (migration 0055): a host and a request name their owner, the person whose session made
   // them; an answer names who answered; ending a host leaves no row, so it is audited.
   serveHost: { recorded: ['kolab_host.owner'] },

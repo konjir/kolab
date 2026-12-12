@@ -1308,6 +1308,13 @@ export interface DocWritten {
   marked: number;
 }
 
+/** A person's delegate for one kind of task in a kolab: the agent of theirs it goes to, by its name and label, or null when the task is their own. */
+export interface DocDelegate {
+  task: import('./limits.js').DocTask;
+  agent: string | null;
+  label: string | null;
+}
+
 /**
  * What saying a link did (konjir_rely): the link, whether it was there already, whether that
  * settled its mark, and the statement relied on as it reads `now`, whatever version the link was

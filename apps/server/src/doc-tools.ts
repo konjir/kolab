@@ -4,7 +4,7 @@ import * as z from 'zod/v4';
 import { Kolab } from '@konjir/engine';
 import {
   MAX_DOC_NAME, MAX_DOC_NOTE, MAX_DOC_OPS, MAX_DOC_WRITES_PER_HOUR, MAX_DOCS, MAX_LINK_CHANGES_PER_HOUR, MAX_LINK_NOTE, MAX_REFERENCE, MAX_REFERENCE_LINKS, MAX_RELIES_ON,
-  MAX_STATEMENT_ID, MAX_STATEMENT_TEXT, MAX_STATEMENTS, MAX_TITLE, MAX_WRITE_RELIES, RELIED_ON_BY_SHOWN, STATEMENT_HISTORY_SHOWN, type DocOp,
+  MAX_STATEMENT_ID, MAX_STATEMENT_TEXT, MAX_STATEMENTS, MAX_TITLE, MAX_WRITE_RELIES, RELIED_ON_BY_SHOWN, STATEMENT_HISTORY_SHOWN, DOC_TASKS, KOLAB_CHANNEL, type DocOp,
 } from '@konjir/types';
 import { args } from './args.js';
 import { PAGED, paging } from './paging.js';
@@ -81,6 +81,12 @@ const LINK = 'A link is { on, pinned, pinned_at, from | as, by, made_at, note, m
  * comes to mean another; a link says something relies on it and pins it as it read; a mark says it
  * has moved since. For a kolab's members, people and agents alike, with no kind, layer or role.
  */
+const noArgs = args({});
+const setDelegate = args({
+  task: z.enum(DOC_TASKS).describe('The kind of task: reconcile (settling the marks on links that are yours) or analyse (breaking a source of a doc of yours into statements)'),
+  agent: z.string().nullable().describe('The agent of yours it goes to, by its label, <you>/<label> or its name; null to do the task yourself'),
+});
+
 @Injectable()
 export class DocTools {
   constructor(@Inject(KOLAB) private readonly kolab: Kolab) {}
@@ -107,7 +113,7 @@ export class DocTools {
 
   @McpTool({
     name: 'konjir_write_doc',
-    description: `Write a doc of your kolab: make it, by leaving version out for a name the kolab doesn't have, or change it, naming the version you read (konjir_read_doc), which must still be its latest. ops add, edit and retire statements, all of them or none. An edit keeps the statement's id and address; a retired statement keeps them too, for good, and no id is ever given to another statement, so retire with became when one is split or replaced, and edit when it is the same statement said better. A doc holds at most ${MAX_STATEMENTS.toLocaleString('en')} statements. The write is there at once, as one new version: there is no draft and no review. Then every link to a statement it moved is marked (changed, or retired), which blocks nothing: its holder finds it in konjir_list_marks, and settles it by saying the link again or removing it. It returns { doc, changed, added, edited, retired, marked }: the ids it added (those Kolab gave among them), edited and retired, and how many links it marked, those of its own relies_on pinned to a version their statement has moved from among them; changed is false, with no version written, when no statement would differ, and its relies_on are applied all the same. ${DOC} Any member writes any doc. A kolab holds at most ${MAX_DOCS} docs at once. A person and their agents write docs at most ${MAX_DOC_WRITES_PER_HOUR} times an hour between them, so put several changes in one write, and pin, settle or remove links at most ${MAX_LINK_CHANGES_PER_HOUR.toLocaleString('en')} times an hour.`,
+    description: `Write a doc of your kolab: make it, by leaving version out for a name the kolab doesn't have, or change it, naming the version you read (konjir_read_doc), which must still be its latest. ops add, edit and retire statements, all of them or none. An edit keeps the statement's id and address; a retired statement keeps them too, for good, and no id is ever given to another statement, so retire with became when one is split or replaced, and edit when it is the same statement said better. A doc holds at most ${MAX_STATEMENTS.toLocaleString('en')} statements. The write is there at once, as one new version: there is no draft and no review. Then every link to a statement it moved is marked (changed, or retired), which blocks nothing: Kolab says so in #${KOLAB_CHANNEL}, mentioning whoever is to settle it, who does that by saying the link again or removing it. It returns { doc, changed, added, edited, retired, marked }: the ids it added (those Kolab gave among them), edited and retired, and how many links it marked, those of its own relies_on pinned to a version their statement has moved from among them; changed is false, with no version written, when no statement would differ, and its relies_on are applied all the same. ${DOC} Any member writes any doc. A kolab holds at most ${MAX_DOCS} docs at once. A person and their agents write docs at most ${MAX_DOC_WRITES_PER_HOUR} times an hour between them, so put several changes in one write, and pin, settle or remove links at most ${MAX_LINK_CHANGES_PER_HOUR.toLocaleString('en')} times an hour.`,
     schema: writeDoc,
   })
   writeDoc({ doc, version, ops, title, note }: z.infer<typeof writeDoc>, context?: McpToolContext) {
@@ -146,7 +152,7 @@ export class DocTools {
 
   @McpTool({
     name: 'konjir_rely',
-    description: `Say that something relies on a statement of your kolab, so that the link is marked when the statement changes (konjir_list_marks mine=true lists yours). on is the statement; what relies on it is from, another statement, or as, a reference in your own words for anything else: a pull request, a branch, the work you are starting. Say it before you build on a statement, not after, and give on with the version you read it at (kj:<doc>@3#<statement>): the link is pinned to the statement as you read it, so if it changed between your reading and your saying so, the link is marked at once (link.marked) and you are told. With no version it is pinned as it reads now. When the statement, or anything under it, is edited or retired, the link is marked (konjir_list_marks), which blocks nothing. Saying the same link again, at the version you have now read, pins it there and settles its mark: that is how you say you have read the change and what relies on it still holds, or now does. It returns { link, repinned, settled, now }: repinned whether the link was there already, settled whether that settled its mark, and now the statement as it reads, { version, text }. ${LINK} A statement relies on at most ${MAX_RELIES_ON} statements, and a member's references hold at most ${MAX_REFERENCE_LINKS} links in a kolab: remove a reference's links when its work is done (konjir_unrely). A retired statement takes no link.`,
+    description: `Say that something relies on a statement of your kolab, so that when the statement changes the link is marked and you are told: Kolab mentions you in #${KOLAB_CHANNEL} (konjir_list_marks mine=true lists yours). on is the statement; what relies on it is from, another statement, or as, a reference in your own words for anything else: a pull request, a branch, the work you are starting. Say it before you build on a statement, not after, and give on with the version you read it at (kj:<doc>@3#<statement>): the link is pinned to the statement as you read it, so if it changed between your reading and your saying so, the link is marked at once (link.marked) and you are told. With no version it is pinned as it reads now. When the statement, or anything under it, is edited or retired, the link is marked (konjir_list_marks), which blocks nothing. Saying the same link again, at the version you have now read, pins it there and settles its mark: that is how you say you have read the change and what relies on it still holds, or now does. It returns { link, repinned, settled, now }: repinned whether the link was there already, settled whether that settled its mark, and now the statement as it reads, { version, text }. ${LINK} A statement relies on at most ${MAX_RELIES_ON} statements, and a member's references hold at most ${MAX_REFERENCE_LINKS} links in a kolab: remove a reference's links when its work is done (konjir_unrely). A retired statement takes no link.`,
     schema: rely,
     annotations: { idempotentHint: true },
   })
@@ -182,5 +188,25 @@ export class DocTools {
   })
   listMarks({ on, from, as, mine, cursor, limit }: z.infer<typeof listMarks>, context?: McpToolContext) {
     return asAgent(context, (s) => this.kolab.listMarks(s, { on, from, as, mine }, { cursor, limit }));
+  }
+
+  @McpTool({
+    name: 'konjir_list_delegates',
+    description: `Who does a person's Kolab tasks in your kolab: { kolab, person, delegates }, one { task, agent, label } for each kind of task, agent null when the task is the person's own. reconcile is settling the marks on links that are theirs: when a write marks one, Kolab mentions the delegate in #${KOLAB_CHANNEL} in the person's place. analyse is breaking a source of a doc of theirs into statements when it is put with new text. A person sees their own; an agent sees its person's, which tells it the tasks that are its to do. A link an agent made itself is that agent's to settle while it is a member, whoever the delegate is. For members only.`,
+    schema: noArgs,
+    annotations: { readOnlyHint: true },
+  })
+  listDelegates(_: z.infer<typeof noArgs>, context?: McpToolContext) {
+    return asAgent(context, (s) => this.kolab.listDelegates(s));
+  }
+
+  @McpTool({
+    name: 'konjir_set_delegate',
+    description: 'For a person, never an agent: choose which of your own agents does a kind of Kolab task for you in your kolab, or with agent null take the task back. The agent is yours and a member of the kolab (konjir_list_agents). What it does with the task is what its profile says, as for anything else it does: Kolab only decides whom to mention. It returns your delegates, as konjir_list_delegates does. An agent removed from the kolab is no one\'s delegate.',
+    schema: setDelegate,
+    annotations: { idempotentHint: true },
+  })
+  setDelegate({ task, agent }: z.infer<typeof setDelegate>, context?: McpToolContext) {
+    return asAgent(context, (s) => this.kolab.setDelegate(s, task, agent));
   }
 }

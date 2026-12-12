@@ -6,8 +6,8 @@
  */
 import { fingerprint, formatAddress, isElementId, isNodeName, parseAddress } from '@konjir/address';
 import {
-  MAX_DOC_NAME, MAX_DOC_OPS, MAX_REFERENCE, MAX_RELIES_ON, MAX_STATEMENT_ID, MAX_STATEMENT_TEXT, MAX_STATEMENTS, MAX_STATEMENTS_EVER, MAX_WRITE_RELIES,
-  textLength, type DocOp,
+  MARKS_NAMED, MAX_DOC_NAME, MAX_DOC_OPS, MAX_REFERENCE, MAX_RELIES_ON, MAX_STATEMENT_ID, MAX_STATEMENT_TEXT, MAX_STATEMENTS, MAX_STATEMENTS_EVER, MAX_TEXT, MAX_WRITE_RELIES,
+  textLength, type DocMarkReason, type DocOp,
 } from '@konjir/types';
 import { LimitError } from './page.js';
 
@@ -285,4 +285,35 @@ export function applyOps(doc: string, current: StatementState[], ops: DocOp[], s
     if (was.tree !== s.tree || was.retired !== s.retired) touched.push(s.id);
   }
   return { next, added, edited, retired, moved, touched, relies, replaced };
+}
+
+/** One marked link, as Kolab's message names it: what holds it (a statement's address, or a reference), the statement it relies on, the version it was pinned at, and why it is marked. */
+export interface ToldMark { from: string | null; as: string | null; on: string; pinned: number; reason: DocMarkReason }
+
+/** A reference as a message shows it: quoted, and cut to REFERENCE_SHOWN characters. */
+const REFERENCE_SHOWN = 80;
+const shown = (ref: string) => { const c = [...ref]; return JSON.stringify(c.length > REFERENCE_SHOWN ? `${c.slice(0, REFERENCE_SHOWN).join('')}…` : ref); };
+
+/**
+ * What Kolab says in #kolab to the member who is to settle the marks one write of a doc opened
+ * (Kolab.tellMarks): who wrote it, the doc and its version, the writer's note, at most MARKS_NAMED
+ * of the marked links by name and how many more there are, and how a mark is settled. Never over
+ * MAX_TEXT characters, a message's most.
+ */
+export function marksMessage(m: { to: string; by: string; doc: string; version: number; note: string | null; removed: boolean; marks: ToldMark[] }): string {
+  const doc = formatAddress({ node: m.doc });
+  const n = m.marks.length;
+  const head = `@${m.to} ${m.by} ${m.removed ? 'removed' : 'changed'} ${doc}${m.removed ? `, in its version ${m.version}` : ` in version ${m.version}`}${m.note && !m.removed ? ` (${JSON.stringify(m.note)})` : ''}, `
+    + `and ${n === 1 ? 'a link you are to settle is' : `${n.toLocaleString('en')} links you are to settle are`} marked:`;
+  const foot = `konjir_list_marks on=${m.doc} shows each with the statement as it was pinned and as it reads now. When what relies on it is right again, say the link again at the version you read (konjir_rely), or remove it (konjir_unrely).`;
+  const lines: string[] = [];
+  let length = head.length + foot.length + 40;
+  for (const k of m.marks.slice(0, MARKS_NAMED)) {
+    const line = `- ${k.from ?? shown(k.as ?? '')} relies on ${k.on} as version ${k.pinned} had it: ${k.reason}`;
+    if (length + line.length + 1 > MAX_TEXT) break;
+    lines.push(line);
+    length += line.length + 1;
+  }
+  const more = n - lines.length;
+  return [head, ...lines, ...(more ? [`${lines.length ? 'and ' : ''}${more.toLocaleString('en')} ${lines.length ? 'more' : 'in all'}.`] : []), foot].join('\n');
 }

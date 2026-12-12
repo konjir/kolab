@@ -1,7 +1,8 @@
 // Docs, statements, links and marks over MCP (migration 0066; docs/plans/kolab-rethink.md, step 1):
 // konjir_write_doc, konjir_read_doc, konjir_list_docs, konjir_doc_history, konjir_read_statement,
 // konjir_rely, konjir_unrely, konjir_list_links, konjir_list_marks and konjir_remove_doc, with their
-// arguments and results as a client sees them.
+// arguments and results as a client sees them; and step 2's (migration 0067): what Kolab says in
+// #kolab of a mark, konjir_list_delegates and konjir_set_delegate.
 import { expect, test } from '@jest/globals';
 import { startServer } from '@konjir/server';
 import { connect, call } from '../src/cli.js';
@@ -48,6 +49,19 @@ test('a person and an agent write a doc, rely on its statements, and are marked 
     items: [{ reason: 'changed', on: 'kj:export#s1', as: 'branch purge-job', by: 'ann-claude', whose: 'ann', was: { version: 1, text: 'An export is kept for 30 days.' }, now: { version: 2, text: 'An export is kept for 90 days.' } }],
   });
   expect(await call(ann, 'list_links', { on: 'export', marked: true })).toMatchObject({ items: [{ on: 'kj:export#s1', marked: 'changed' }] });
+  // Kolab said so in #kolab, mentioning the agent whose reference it is, which reads it there.
+  expect(await call(agent, 'read_channel', { channel: 'kolab' })).toMatchObject({
+    channel: 'kolab', more: 0,
+    messages: [{ from: 'kolab', mentions: ['ann-claude'], message: expect.stringMatching(/^@ann-claude ann changed kj:export in version 2, and a link you are to settle is marked:\n- "branch purge-job" relies on kj:export#s1 as version 1 had it: changed\n/) }],
+  });
+  // A person's delegates: none until chosen, one of their own agents, and never an agent's to choose.
+  const none = [{ task: 'analyse', agent: null, label: null }, { task: 'reconcile', agent: null, label: null }];
+  expect(await call(agent, 'list_delegates', {})).toStrictEqual({ kolab: 'hub', person: 'ann', delegates: none });
+  expect(await call(ann, 'set_delegate', { task: 'reconcile', agent: 'claude' })).toStrictEqual({ kolab: 'hub', person: 'ann', delegates: [none[0], { task: 'reconcile', agent: 'ann-claude', label: 'claude' }] });
+  expect(await call(agent, 'list_delegates', {})).toMatchObject({ delegates: [none[0], { task: 'reconcile', agent: 'ann-claude' }] });
+  expect(await rejection(call(agent, 'set_delegate', { task: 'reconcile', agent: null }))).toMatch(/AccessError: ann-claude is an agent: a person chooses their own delegates/);
+  expect(await rejection(call(ann, 'set_delegate', { task: 'review', agent: 'claude' }))).toMatch(/task/);
+  expect(await call(ann, 'set_delegate', { task: 'reconcile', agent: null })).toStrictEqual({ kolab: 'hub', person: 'ann', delegates: none });
   expect(await call(ann, 'read_statement', { address: 'kj:export@1#s1' })).toMatchObject({
     doc: 'export', statement: { id: 's1', text: 'An export is kept for 90 days.', version: 2, children: [] },
     at: { version: 1, text: 'An export is kept for 30 days.', changed_since: true },
