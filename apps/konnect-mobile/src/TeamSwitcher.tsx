@@ -2,15 +2,17 @@
  * The team menu, opened from the team at the top of Home, as Slack's workspace menu: the team shown,
  * with its settings, inviting people and what notifies you from it; then the person's teams
  * (konjir_list_my_teams), each with an unread dot and a mention badge, the one shown ticked; their
- * invitations; and making a team. Tapping a team moves the sign-in there and lands on its Home.
+ * invitations; and making a team. Tapping a team opens its Home, `/<team>`, which moves the sign-in
+ * there (app/[team]/_layout.tsx): the address and the sign-in never disagree.
  */
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from './auth/AuthProvider';
 import { Icon } from './icons';
 import { switcherOrder, type MyTeams } from './kolab/teams';
+import { openTeam, teamHref } from './routes';
 import { FAMILIES, RADII, useAppTheme } from './theme';
 import { Button, Hint, Problem, Row, Section } from './ui';
 
@@ -42,16 +44,17 @@ export function TeamMenu({ open, onClose }: { open: boolean; onClose: () => void
   const [problem, setProblem] = useState<string>();
   const [name, setName] = useState('');
 
-  const run = async (what: string, f: () => Promise<unknown>) => {
+  // Done in the team before, `f` gives the team to open, and the menu closes onto its Home.
+  const run = async (what: string, f: () => Promise<string>) => {
     setBusy(what); setProblem(undefined);
-    try { await f(); onClose(); router.navigate('/'); void mine.refetch(); }
+    try { const team = await f(); onClose(); openTeam(team); void mine.refetch(); }
     catch (e) { setProblem((e as Error).message); }
     finally { setBusy(undefined); }
   };
   const teams = switcherOrder(mine.data?.teams ?? []);
   const current = auth.current?.team;
   // Out of the sheet, then on to one of the team's screens.
-  const go = (href: '/team' | '/notifications') => { onClose(); router.push(href); };
+  const go = (href: Href) => { onClose(); router.push(href); };
 
   return (
     <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -69,8 +72,8 @@ export function TeamMenu({ open, onClose }: { open: boolean; onClose: () => void
               </View>
             </View>
             <Section title={current}>
-              <Row testID="team-invite" icon="invite" label="Invite people" chevron onPress={() => go('/team')} />
-              <Row testID="team-settings" icon="settings" label="Team settings" chevron onPress={() => go('/team')} />
+              <Row testID="team-invite" icon="invite" label="Invite people" chevron onPress={() => go(teamHref(current, 'team'))} />
+              <Row testID="team-settings" icon="settings" label="Team settings" chevron onPress={() => go(teamHref(current, 'team'))} />
               <Row testID="notification-settings" icon="notifications" label="Notifications" chevron onPress={() => go('/notifications')} />
             </Section>
           </>
@@ -82,7 +85,7 @@ export function TeamMenu({ open, onClose }: { open: boolean; onClose: () => void
           {teams.map((t) => (
             <Pressable key={t.kolab} testID={`team-${t.kolab}`} accessibilityRole="button"
               accessibilityLabel={`${t.kolab}${t.current ? ', current' : ''}${t.unread ? `, ${t.unread}${t.unread_more ? '+' : ''} unread` : ''}${t.mentions ? `, ${t.mentions} mentions` : ''}`}
-              disabled={t.current || !!busy} onPress={() => void run(t.kolab, () => auth.switchTeam(t.kolab))}
+              disabled={t.current || !!busy} onPress={() => { onClose(); openTeam(t.kolab); }}
               style={({ pressed }) => [styles.team, pressed && { backgroundColor: colors['accent-soft'] }]}>
               <View style={[styles.tile, { backgroundColor: t.current ? colors.accent : colors['surface-sunken'] }]}>
                 <Text style={[styles.tileText, { color: t.current ? colors['on-accent'] : colors.ink }]}>{t.kolab.slice(0, 2).toUpperCase()}</Text>
@@ -103,7 +106,7 @@ export function TeamMenu({ open, onClose }: { open: boolean; onClose: () => void
                 <Icon name="invite" size={20} tintColor={colors.accent} />
                 <Text style={[styles.name, { color: colors.ink }]}>{i.kolab}<Text style={{ color: colors['ink-muted'] }}>{`  from ${i.invited_by}`}</Text></Text>
                 <Button testID={`accept-${i.kolab}`} quiet label="Accept" busy={busy === `accept-${i.kolab}`}
-                  onPress={() => void run(`accept-${i.kolab}`, async () => { await auth.adapter.accept(await auth.client(), i.kolab); await auth.switchTeam(i.kolab); })} />
+                  onPress={() => void run(`accept-${i.kolab}`, async () => (await auth.adapter.accept(await auth.client(), i.kolab)).kolab)} />
                 <Button testID={`decline-${i.kolab}`} quiet label="Decline" busy={busy === `decline-${i.kolab}`}
                   onPress={() => { setBusy(`decline-${i.kolab}`); setProblem(undefined); void auth.client().then((c) => auth.adapter.decline(c, i.kolab)).then(() => mine.refetch(), (e: Error) => setProblem(e.message)).finally(() => setBusy(undefined)); }} />
               </View>
@@ -116,7 +119,7 @@ export function TeamMenu({ open, onClose }: { open: boolean; onClose: () => void
               placeholderTextColor={colors['ink-muted']} style={[styles.input, { color: colors.ink, borderColor: colors.line, backgroundColor: colors['surface-raised'] }]} />
             <Button testID="create-team" quiet label="Make" busy={busy === 'create'} onPress={() => {
               if (!NAME.test(name)) { setProblem('A team\'s name is up to 40 lowercase letters, digits and \'-\', starting with a letter or digit.'); return; }
-              void run('create', async () => { const made = await auth.adapter.make(await auth.client(), name); await auth.switchTeam(made.kolab); setName(''); });
+              void run('create', async () => { const made = await auth.adapter.make(await auth.client(), name); setName(''); return made.kolab; });
             }} />
           </View>
         </Section>

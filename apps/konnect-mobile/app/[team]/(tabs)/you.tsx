@@ -6,6 +6,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { Avatar } from '@/Avatar';
 import { THEME_CHOICES, useShowUnreads, useThemeChoice } from '@/device-prefs';
 import { useHasConfig, useHasHosts, useMembers } from '@/kolab/hooks';
+import { teamHref } from '@/routes';
 import { FAMILIES, useAppTheme } from '@/theme';
 import { Button, ChoiceRow, Hint, Problem, Row, Screen, Section, SwitchRow } from '@/ui';
 
@@ -52,9 +53,9 @@ export default function You() {
       ) : <Hint>Not signed in.</Hint>}
       {me && (hasConfig || hasHosts) && (
         <Section title="Your agents">
-          {hasConfig && <Row testID="instructions" icon="instructions" label="Instructions" detail="and your memory" chevron onPress={() => router.push('/instructions')} />}
-          {hasConfig && <Row testID="agent-profiles" icon="profiles" label="Profiles" chevron onPress={() => router.push('/agent-profiles')} />}
-          {hasHosts && <Row testID="machines" icon="machines" label="Machines" detail="that start your agents" chevron onPress={() => router.push('/machines')} />}
+          {hasConfig && <Row testID="instructions" icon="instructions" label="Instructions" detail="and your memory" chevron onPress={() => router.push(teamHref(me.team, 'instructions'))} />}
+          {hasConfig && <Row testID="agent-profiles" icon="profiles" label="Profiles" chevron onPress={() => router.push(teamHref(me.team, 'agent-profiles'))} />}
+          {hasHosts && <Row testID="machines" icon="machines" label="Machines" detail="that start your agents" chevron onPress={() => router.push(teamHref(me.team, 'machines'))} />}
         </Section>
       )}
       <Section title="Home screen">

@@ -58,8 +58,8 @@ jest.mock('../src/auth/mcp', () => ({
 
 /* eslint-disable import/first */
 import { AuthProvider } from '../src/auth/AuthProvider';
-import AgentProfileScreen from '../app/agent-profile/[name]';
-import ConfigVersionScreen from '../app/config-version';
+import AgentProfileScreen from '../app/[team]/agent-profile/[name]';
+import ConfigVersionScreen from '../app/[team]/config-version';
 import { changesOf, draftOf, draftProblem } from '../src/kolab/agent-config';
 import {
   cronProblem, everyOf, formOf, instantsOf, lastOf, machineFor, machineSays, newForm, nextCron, nextOf, parseCron, sameSchedules, scheduleOf, schedulesProblem, specOf, whenOf, zoneProblem, zoneWords,

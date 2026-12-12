@@ -36,7 +36,7 @@ test('signed out, there is no sidebar; signed in at a desk\'s width, Home\'s lis
 test('a conversation opens beside the list, marked in it, and the next one takes its place', async () => {
   const side = page.getByTestId('sidebar');
   await side.getByRole('button', { name: /^#general/ }).click();
-  await expect(page).toHaveURL(/\/c\/channel\/general$/);
+  await expect(page).toHaveURL(/\/hub\/c\/channel\/general$/);
   await expect(page.getByTestId('composer')).toBeVisible();
   await expect(side).toBeVisible();
   await expect(side.getByRole('button', { name: /^#general/ })).toHaveAttribute('aria-current', 'page');
@@ -51,7 +51,7 @@ test('a conversation opens beside the list, marked in it, and the next one takes
   // A new message, from the list, is a sheet over the conversation: closing it comes back to it.
   await side.getByRole('button', { name: /^#general/ }).click();
   await page.getByTestId('new-message').click();
-  await expect(page).toHaveURL(/\/new$/);
+  await expect(page).toHaveURL(/\/hub\/new$/);
   await page.goBack();
   await expect(page.getByTestId('composer')).toBeVisible();
   await expect(page).toHaveURL(/\/c\/channel\/general$/);
@@ -108,7 +108,7 @@ test('the sidebar\'s foot leads to the other tabs, and a narrow window is the ph
 test('You leads to instructions, which a reload keeps, and to a profile, made, changed and put back', async () => {
   await page.getByTestId('side-you').click();
   await page.getByTestId('instructions').click();
-  await expect(page).toHaveURL(/\/instructions$/);
+  await expect(page).toHaveURL(/\/hub\/instructions$/);
   await expect(page.getByTestId('sidebar')).toBeVisible(); // beside the list still
   await page.getByTestId('instructions-text').fill('Ask before you push.');
   await page.getByTestId('instructions-save').click();
@@ -124,10 +124,10 @@ test('You leads to instructions, which a reload keeps, and to a profile, made, c
   await page.getByTestId('note-save').click();
   await expect(page.getByTestId('note-save')).toHaveText('Saved');
   // A profile: made by name, its level set, then the version before put back.
-  await page.goto('/agent-profiles');
+  await page.goto('/hub/agent-profiles');
   await page.getByTestId('new-profile').fill('reviewer');
   await page.getByTestId('new-profile-create').click();
-  await expect(page).toHaveURL(/\/agent-profile\/reviewer$/);
+  await expect(page).toHaveURL(/\/hub\/agent-profile\/reviewer$/);
   await page.getByTestId('profile-purpose').fill('Reviews pull requests');
   await page.getByTestId('level-edits').click();
   await page.getByTestId('profile-save').click();
@@ -137,7 +137,7 @@ test('You leads to instructions, which a reload keeps, and to a profile, made, c
   await page.getByTestId('undo').click();
   await page.getByTestId('dialog-choice-0').click();
   await expect(page.getByText('Version 1 of profile reviewer is back, as version 3.')).toBeVisible();
-  await page.goto('/agent-profile/reviewer');
+  await page.goto('/hub/agent-profile/reviewer');
   await expect(page.getByTestId('profile-purpose')).toHaveValue('');
   // A schedule: made in its form, written by the profile's Save, and there after a reload.
   await page.getByTestId('schedule-add').click();

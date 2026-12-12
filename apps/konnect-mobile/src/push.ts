@@ -46,33 +46,44 @@ export function cachedPrefs(raw: string | null | undefined): NotifyPrefs {
 }
 
 /**
- * What a push carries, as S4 sends it: the team, and the conversation the message is in; or, for
- * one of the person's own agents (`kind: 'agent'`), the agent, and its DM partner or channel.
+ * What a push carries, as S4 sends it (PushData in @konjir/types): the team, the conversation the
+ * message is in and the message's id; or, for one of the person's own agents (`kind: 'agent'`), the
+ * agent, and its DM partner or channel.
  */
-export interface PushData { team?: string; kind?: string; agent?: string; reason?: string; channel?: string; with?: string; message?: string; host?: string; ref?: string }
+export interface PushData { team?: string; kind?: string; agent?: string; reason?: string; channel?: string; with?: string; message_id?: string; host?: string; ref?: string }
+
+/** A message's id, as Kolab makes them (a ULID): anything else in a push opens no message. */
+const MESSAGE_ID = /^[0-9A-Za-z]{1,64}$/;
 
 /**
- * The screen a notification opens, and its team; nothing for one that names no team. One about
- * your agent opens its DM read-only (`with`), the channel on its messages (`channel`), or its screen;
- * one about a question it asks (`kind: 'question'`) opens its screen at that question.
+ * The screen a notification opens, under its team's name (`/<team>/…`), and the team; nothing for
+ * one that names no team. A conversation opens at the message (`?message=`). One about your agent
+ * opens its DM read-only (`with`), the channel on its messages (`channel`), or its screen; one about
+ * a question it asks (`kind: 'question'`) opens its screen at that question.
  */
 export function routeOf(data: unknown): { team: string; path: string } | undefined {
   const d = (data ?? {}) as PushData;
-  if (!d.team) return undefined;
+  if (typeof d.team !== 'string' || !d.team) return undefined;
+  const team = d.team;
+  const at = (path: string, query: Record<string, string | undefined> = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v) q.set(k, v);
+    const s = q.toString();
+    return { team, path: `/${encodeURIComponent(team)}${path}${s ? `?${s}` : ''}` };
+  };
+  const message = typeof d.message_id === 'string' && MESSAGE_ID.test(d.message_id) ? d.message_id : undefined;
   // A question one of the person's agents asks from a machine: its screen, at the question.
   if (d.kind === 'question' && typeof d.agent === 'string' && d.agent) {
-    const at = typeof d.ref === 'string' && /^[0-9a-f]{32}$/.test(d.ref) ? `?question=${d.ref}` : '';
-    return { team: d.team, path: `/agent/${encodeURIComponent(d.agent)}${at}` };
+    return at(`/agent/${encodeURIComponent(d.agent)}`, { question: typeof d.ref === 'string' && /^[0-9a-f]{32}$/.test(d.ref) ? d.ref : undefined });
   }
   if (d.kind === 'agent' && d.agent) {
-    const agent = encodeURIComponent(d.agent);
-    if (d.with) return { team: d.team, path: `/c/dm/${encodeURIComponent(d.with)}?as=${agent}` };
-    if (d.channel) return { team: d.team, path: `/c/channel/${encodeURIComponent(d.channel)}?only=${agent}` };
-    return { team: d.team, path: `/agent/${agent}` };
+    if (d.with) return at(`/c/dm/${encodeURIComponent(d.with)}`, { as: d.agent, message });
+    if (d.channel) return at(`/c/channel/${encodeURIComponent(d.channel)}`, { only: d.agent, message });
+    return at(`/agent/${encodeURIComponent(d.agent)}`);
   }
-  if (d.channel) return { team: d.team, path: `/c/channel/${encodeURIComponent(d.channel)}` };
-  if (d.with) return { team: d.team, path: `/c/dm/${encodeURIComponent(d.with)}` };
-  return { team: d.team, path: '/' };
+  if (d.channel) return at(`/c/channel/${encodeURIComponent(d.channel)}`, { message });
+  if (d.with) return at(`/c/dm/${encodeURIComponent(d.with)}`, { message });
+  return at('');
 }
 
 export type PushToken = { ok: true; token: string } | { ok: false; why: string };

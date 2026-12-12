@@ -1,6 +1,7 @@
 // konnect in a browser, as a person uses it (docs/plans/konnect-web.md): sign in through Kolab's
-// page and come back to the address asked for, send and receive, make a team, a second tab, sign
-// out. One Kolab for the file, so the tests run in order and each leaves the browser as it says.
+// page and come back to the address asked for, send and receive, make a team, follow links that name
+// a team (docs/plans/konnect-links-search-layers.md, part 1), a second tab, sign out. One Kolab for
+// the file, so the tests run in order and each leaves the browser as it says.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { HANDOFF, KOLAB } from '../playwright.config';
 
@@ -31,8 +32,8 @@ async function signIn(page: Page) {
   }
 }
 
-/** Bo, by Kolab's own tool, as the phone app would send it. */
-async function boSays(message: string) {
+/** Bo, by Kolab's own tool, as the phone app would send it; the message's id. */
+async function boSays(message: string): Promise<string> {
   const { url, sender } = await (await fetch(HANDOFF)).json() as { url: string; sender: { token: string } };
   const r = await fetch(url, {
     method: 'POST',
@@ -40,8 +41,13 @@ async function boSays(message: string) {
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'konjir_send_channel_message', arguments: { channel: 'general', message }, _meta: { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'e2e', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} } } }),
   });
   expect(r.status).toBe(200);
-  expect(await r.text()).not.toContain('"isError":true');
+  const said = await r.text();
+  expect(said).not.toContain('"isError":true');
+  return /\\?"id\\?":\\?"([0-9A-Z]{26})/.exec(said)?.[1] ?? '';
 }
+
+/** The team made in a test below, for the tests after it. */
+let made = '';
 
 let context: BrowserContext;
 let page: Page;
@@ -61,14 +67,15 @@ test('the page is served under its policy, and a file of the build that is gone 
   expect((await request.get(`${SERVED}/_expo/static/js/web/entry-00000000000000000000000000000000.js`)).status()).toBe(404);
 });
 
-test('signing in from a conversation\'s address comes back to it, with the answer out of the address bar', async () => {
+test('signing in from a conversation\'s address comes back to it, in the team, with the answer out of the address bar', async () => {
+  // An address from before addresses named a team: it opens in the team the sign-in is in.
   await page.goto('/c/channel/general');
   await expect(page.getByTestId('sign-in-screen')).toBeVisible();
   await expect(page.getByTestId('change-server')).toHaveCount(0); // one Kolab, in a browser
   await signIn(page);
-  await page.waitForURL('**/c/channel/general');
+  await page.waitForURL('**/hub/c/channel/general');
   await expect(page.getByTestId('composer')).toBeVisible();
-  expect(page.url()).toBe('http://localhost:8081/c/channel/general');
+  expect(page.url()).toBe('http://localhost:8081/hub/c/channel/general');
   // Nothing of the sign-in is left for this tab, and the sign-in itself is the browser's to keep.
   expect(await page.evaluate(() => [Object.keys(sessionStorage), Object.keys(localStorage).sort()])).toEqual([[], ['konnect.127.0.0.1_7432_mcp.client', LOGIN_KEY]]);
   // Back doesn't return to the code: the address it came in on was replaced in the tab's history.
@@ -78,12 +85,13 @@ test('signing in from a conversation\'s address comes back to it, with the answe
   await page.goForward();
   said.length = heard; // Kolab refusing its own used-up page isn't the app's doing
   await expect(page.getByTestId('composer')).toBeVisible();
-  expect(page.url()).toBe('http://localhost:8081/c/channel/general');
+  expect(page.url()).toBe('http://localhost:8081/hub/c/channel/general');
 });
 
-test('a reload stays signed in, on the same conversation', async () => {
+test('a reload stays signed in, on the same conversation, at the same address', async () => {
   await page.reload();
   await expect(page.getByTestId('composer')).toBeVisible();
+  expect(page.url()).toBe('http://localhost:8081/hub/c/channel/general');
   await expect(page.getByText('@ann can you look at the composer next?')).toBeVisible();
 });
 
@@ -109,20 +117,69 @@ test('a message\'s menu is the page\'s own dialog, and Escape closes it', async 
 test('the back button of a screen opened by its address goes home, and the tab\'s title counts what is unread', async () => {
   await page.getByTestId('back').click();
   await expect(page.getByTestId('home')).toBeVisible();
-  await expect(page).toHaveURL('http://localhost:8081/');
+  await expect(page).toHaveURL('http://localhost:8081/hub');
   await expect(page).toHaveTitle(/^\(\d+\) konnect$/);
 });
 
-test('making a team is the app\'s to do in a browser too, and switches to it', async () => {
-  const name = `web-${Date.now().toString(36)}`;
+test('making a team is the app\'s to do in a browser too, and switches to it, at its address', async () => {
+  made = `web-${Date.now().toString(36)}`;
   await page.getByTestId('team-switcher').click();
-  await page.getByTestId('new-team').fill(name);
+  await page.getByTestId('new-team').fill(made);
   await page.getByTestId('create-team').click();
-  await expect(page.getByTestId('team-switcher')).toContainText(name, { timeout: 15_000 });
-  // And back, by the same menu.
+  await expect(page.getByTestId('team-switcher')).toContainText(made, { timeout: 15_000 });
+  await expect(page).toHaveURL(`http://localhost:8081/${made}`);
+  // And back, by the same menu, which changes the address too.
   await page.getByTestId('team-switcher').click();
   await page.getByTestId('team-hub').click();
   await expect(page.getByTestId('team-switcher')).toContainText('hub', { timeout: 15_000 });
+  await expect(page).toHaveURL('http://localhost:8081/hub');
+});
+
+test('a link to another team\'s channel switches teams and lands there; a reload keeps the address', async () => {
+  await page.goto(`/${made}/c/channel/general`);
+  await expect(page.getByTestId('composer')).toBeVisible({ timeout: 15_000 });
+  expect(page.url()).toBe(`http://localhost:8081/${made}/c/channel/general`);
+  expect(JSON.parse((await page.evaluate((k) => localStorage.getItem(k), LOGIN_KEY))!)).toMatchObject({ team: made });
+  await page.reload();
+  await expect(page.getByTestId('composer')).toBeVisible();
+  expect(page.url()).toBe(`http://localhost:8081/${made}/c/channel/general`);
+  // A team the person isn't in: said so, with the way back to theirs.
+  await page.goto('/nobodys-team/c/channel/general');
+  await expect(page.getByText('You\'re not in nobodys-team')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('go-current').click();
+  await expect(page).toHaveURL(`http://localhost:8081/${made}`);
+  // Back to hub, by its address.
+  await page.goto('/hub');
+  await expect(page.getByTestId('team-switcher')).toContainText('hub', { timeout: 15_000 });
+});
+
+test('a link with ?message= opens the conversation at that message, marked', async () => {
+  const id = await boSays(`the one to link to ${Date.now()}`);
+  expect(id).toMatch(/^[0-9A-Z]{26}$/);
+  for (let i = 1; i <= 40; i++) await boSays(`after it ${i}`);
+  await page.goto(`/hub/c/channel/general?message=${id}`);
+  const marked = page.getByTestId(`msg-${id}`);
+  await expect(marked).toBeVisible({ timeout: 15_000 });
+  await expect(marked).toHaveAttribute('aria-current', 'true');
+  await expect(marked).toBeInViewport();
+  await expect(page.getByText('after it 40', { exact: true })).not.toBeInViewport();
+});
+
+test('a tab whose team the sign-in left says so, and switches back', async () => {
+  await page.goto('/hub/c/channel/general');
+  await expect(page.getByTestId('composer')).toBeVisible();
+  const other = await context.newPage();
+  const saidThere = watch(other);
+  await other.goto(`/${made}`);
+  await expect(other.getByTestId('team-switcher')).toContainText(made, { timeout: 15_000 });
+  // One sign-in serves both tabs: this one, still at hub's address, shows none of made's.
+  await expect(page.getByText(`This tab is in hub; you switched to ${made}`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('composer')).toHaveCount(0);
+  await page.getByTestId('switch-back').click();
+  await expect(page.getByTestId('composer')).toBeVisible({ timeout: 15_000 });
+  await expect(other.getByText(`This tab is in ${made}; you switched to hub`)).toBeVisible({ timeout: 15_000 });
+  expect(saidThere).toEqual([]);
+  await other.close();
 });
 
 test('a second tab is signed in already, and signing out in one signs out the other', async () => {

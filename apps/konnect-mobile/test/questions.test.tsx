@@ -69,8 +69,8 @@ jest.mock('../src/auth/mcp', () => ({
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import { cliSeal } from './host-machine';
 import { AuthProvider } from '../src/auth/AuthProvider';
-import Activity from '../app/(tabs)/activity';
-import YourAgent from '../app/agent/[actor]';
+import Activity from '../app/[team]/(tabs)/activity';
+import YourAgent from '../app/[team]/agent/[actor]';
 import { teamClient } from '../src/auth/mcp';
 import type { Mine } from '../src/kolab/hosts';
 import { answerQuestion, askedAgo, cleaned, cutWords, leftWords, shownInput, openQuestion, questionAnswerBound, questionBound, questionsApi, readAsked, readWaiting, type Waiting } from '../src/kolab/questions';
@@ -345,7 +345,7 @@ describe('an agent\'s screen', () => {
     expect(screen.queryByTestId(`question-${w.ref}-allow`)).toBeNull();
     expect(screen.queryByText(/secret --flag/)).toBeNull();
     fireEvent.press(screen.getByTestId(`question-${w.ref}-pair`));
-    expect(mockPushed).toContain('/machines');
+    expect(mockPushed).toContainEqual({ pathname: '/[team]/machines', params: { team: TEAM } });
   });
 
   test('a question this phone\'s code doesn\'t open has nothing to press', async () => {
@@ -379,14 +379,14 @@ describe('Activity and a notification', () => {
     expect(screen.getByText('@ann/helper has a question on desktop')).toBeTruthy();
     expect(screen.queryByText(/ls/)).toBeNull();
     fireEvent.press(screen.getByTestId(`question-row-${w.ref}`));
-    expect(mockPushed.at(-1)).toStrictEqual({ pathname: '/agent/[actor]', params: { actor: AGENT, question: w.ref } });
+    expect(mockPushed.at(-1)).toStrictEqual({ pathname: '/[team]/agent/[actor]', params: { team: TEAM, actor: AGENT, question: w.ref } });
   });
 
   test('a notification about a question opens the agent\'s screen at it', () => {
     const ref = 'a'.repeat(32);
-    expect(routeOf({ team: TEAM, kind: 'question', agent: AGENT, host: HOST, ref })).toStrictEqual({ team: TEAM, path: `/agent/ann-helper?question=${ref}` });
-    expect(routeOf({ team: TEAM, kind: 'question', agent: 'helper', host: HOST, ref: '../../you?x=' })).toStrictEqual({ team: TEAM, path: '/agent/helper' });
-    for (const bad of ['A'.repeat(32), 'a'.repeat(31), 'abcdefgh_-12', `${ref}0`]) expect(routeOf({ team: TEAM, kind: 'question', agent: AGENT, host: HOST, ref: bad })).toStrictEqual({ team: TEAM, path: '/agent/ann-helper' });
-    expect(routeOf({ team: TEAM, kind: 'question', agent: 'a b/c', ref })).toStrictEqual({ team: TEAM, path: `/agent/a%20b%2Fc?question=${ref}` });
+    expect(routeOf({ team: TEAM, kind: 'question', agent: AGENT, host: HOST, ref })).toStrictEqual({ team: TEAM, path: `/hub/agent/ann-helper?question=${ref}` });
+    expect(routeOf({ team: TEAM, kind: 'question', agent: 'helper', host: HOST, ref: '../../you?x=' })).toStrictEqual({ team: TEAM, path: '/hub/agent/helper' });
+    for (const bad of ['A'.repeat(32), 'a'.repeat(31), 'abcdefgh_-12', `${ref}0`]) expect(routeOf({ team: TEAM, kind: 'question', agent: AGENT, host: HOST, ref: bad })).toStrictEqual({ team: TEAM, path: '/hub/agent/ann-helper' });
+    expect(routeOf({ team: TEAM, kind: 'question', agent: 'a b/c', ref })).toStrictEqual({ team: TEAM, path: `/hub/agent/a%20b%2Fc?question=${ref}` });
   });
 });

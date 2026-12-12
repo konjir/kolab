@@ -43,10 +43,10 @@ jest.mock('../src/auth/mcp', () => ({ teamClient: async () => ({ ...jest.require
 /* eslint-disable import/first */
 import { cliSeal, HOST, mockState, TEAM } from './host-machine';
 import { AuthProvider } from '../src/auth/AuthProvider';
-import You from '../app/(tabs)/you';
-import YourAgent from '../app/agent/[actor]';
-import AgentProfileScreen from '../app/agent-profile/[name]';
-import Machines from '../app/machines';
+import You from '../app/[team]/(tabs)/you';
+import YourAgent from '../app/[team]/agent/[actor]';
+import AgentProfileScreen from '../app/[team]/agent-profile/[name]';
+import Machines from '../app/[team]/machines';
 import { teamClient } from '../src/auth/mcp';
 import { codeProblem, forgetPairings, HostSaid, hostLine, readHost, type Mine, hostProblem, hostsApi, pair, pairedHosts, pairingOf, startedWords, startOn, startRequest, stopOn, unpair, WAIT, type Host } from '../src/kolab/hosts';
 /* eslint-enable import/first */
@@ -284,7 +284,7 @@ describe('the screens', () => {
     await settle();
     expect(screen.getByTestId('machines')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('machines'));
-    expect(mockPushed).toEqual(['/machines']);
+    expect(mockPushed).toEqual([{ pathname: '/[team]/machines', params: { team: 'hub' } }]);
   });
 
   test('against a server that knows no machines, You has no Machines', async () => {
@@ -399,7 +399,7 @@ describe('the screens', () => {
     await render(app(<AgentProfileScreen />));
     await shows(() => screen.getByText('This phone isn\'t paired with a machine of yours yet.'));
     await fireEvent.press(screen.getByTestId('open-machines'));
-    expect(mockPushed).toEqual(['/machines']);
+    expect(mockPushed).toEqual([{ pathname: '/[team]/machines', params: { team: 'hub' } }]);
     await cleanup(); qc?.clear();
 
     await pair(ANN, await host(), mockState.code);

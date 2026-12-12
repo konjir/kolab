@@ -58,7 +58,7 @@ export default function Forward() {
       // To that conversation: back to it when it is the one under this sheet, else opened on top of
       // it, which stays as it was (its draft and its pending messages are its own).
       router.dismiss();
-      if (back !== `${kind}/${to}`) router.push(conversationHref(kind, to));
+      if (back !== `${kind}/${to}`) router.push(conversationHref(team, kind, to));
     } catch (e) { setProblem((e as Error).message); setBusy(undefined); }
   };
 

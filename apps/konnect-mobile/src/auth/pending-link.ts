@@ -13,7 +13,10 @@ export function pathOf(url: string | null | undefined): string | undefined {
   let path: string | null;
   try { path = Linking.parse(url).path; } catch { return undefined; }
   if (!path || /^(oauth|sign-in|expo-development-client|--)(\/|$)/.test(path)) return undefined;
-  return `/${path.replace(/^\/+/, '')}`;
+  // Its query too: the message a conversation opens at, or whose DM it is (`as`).
+  const q = url.indexOf('?');
+  const query = q < 0 ? '' : url.slice(q).split('#')[0]!;
+  return `/${path.replace(/^\/+/, '')}${query.length > 1 ? query : ''}`;
 }
 
 export function remember(url: string | null | undefined) {

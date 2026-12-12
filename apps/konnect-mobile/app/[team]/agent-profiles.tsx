@@ -45,7 +45,7 @@ export default function AgentProfiles() {
       await (await api(team)).setProfile(name, {});
       void qc.invalidateQueries({ queryKey: [team, 'config'] });
       setName('');
-      router.push(profileHref(name));
+      router.push(profileHref(team ?? '', name));
     } catch (e) { setProblem(saidOf(e)); } finally { setBusy(false); }
   };
 
@@ -59,7 +59,7 @@ export default function AgentProfiles() {
           <Section title="Your profiles">
             {profiles.isLoading && <Hint>Reading…</Hint>}
             {profiles.data?.length === 0 && <Hint>No profiles yet.</Hint>}
-            {profiles.data?.map((p) => <Row key={p.name} testID={`profile-${p.name}`} icon="profiles" label={p.name} detail={p.purpose || undefined} chevron onPress={() => router.push(profileHref(p.name))} />)}
+            {profiles.data?.map((p) => <Row key={p.name} testID={`profile-${p.name}`} icon="profiles" label={p.name} detail={p.purpose || undefined} chevron onPress={() => router.push(profileHref(team ?? '', p.name))} />)}
           </Section>
           <Section title="New profile">
             <Hint>Its name is how an agent is started with it: lowercase letters, digits and -. You keep at most {MAX_PROFILES}.</Hint>
@@ -70,7 +70,7 @@ export default function AgentProfiles() {
           {removed.length > 0 && (
             <Section title="Removed">
               <Hint>Removed among your latest changes, and kept {CONFIG_REMOVED_KEPT_DAYS} days from then. Open one: its history puts it back, with its notes.</Hint>
-              {removed.map((v) => <Row key={v.profile} testID={`removed-${v.profile}`} icon="profiles" label={v.profile} detail={`removed ${shortWhen(v.written_at) ?? ''}`.trim()} chevron onPress={() => router.push(profileHref(v.profile))} />)}
+              {removed.map((v) => <Row key={v.profile} testID={`removed-${v.profile}`} icon="profiles" label={v.profile} detail={`removed ${shortWhen(v.written_at) ?? ''}`.trim()} chevron onPress={() => router.push(profileHref(team ?? '', v.profile))} />)}
             </Section>
           )}
           {!!changes.data?.length && (
@@ -80,7 +80,7 @@ export default function AgentProfiles() {
                 <ListRow key={`${v.profile}/${v.note ?? ''}/${v.version}`} testID={`change-${v.profile || 'own'}-${v.note ?? 'profile'}-${v.version}`}
                   leading={<Icon name={v.note ? 'note' : v.profile ? 'profiles' : 'instructions'} size={22} tintColor={colors.accent} />}
                   title={changeLine(v, members, whatOf(v))} subtitle={`Version ${v.version}${v.by_agent ? ', by an agent of yours' : ''}`} time={shortWhen(v.written_at)}
-                  onPress={() => router.push(versionHref(v))} />
+                  onPress={() => router.push(versionHref(team ?? '', v))} />
               ))}
             </Section>
           )}

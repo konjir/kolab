@@ -20,7 +20,6 @@ import { machinesHref, type Mine } from '@/kolab/hosts';
 import { useMembers, useMine, useQuestions, useQuestionsApi } from '@/kolab/hooks';
 import { handleOf } from '@/kolab/names';
 import { answerQuestion, askedAgo, cutWords, leftWords, openQuestion, questionProblem, shownInput, WEB_ANSWERS, type Decision, type Opened, type Waiting } from '@/kolab/questions';
-import { memberHref } from '@/routes';
 import { FAMILIES, useAppTheme } from '@/theme';
 import { Button, Hint, ListRow, Notice, Problem, Row, Section } from '@/ui';
 import { Icon } from '@/icons';
@@ -121,7 +120,7 @@ function Question({ mine, w, onAnswered }: { mine: Mine; w: Waiting; onAnswered:
       {opened?.state === 'unpaired' && (
         <>
           <Hint>Pair with {w.host} in Machines to read and answer this: the question is sealed with that machine&apos;s code, which this phone doesn&apos;t have.</Hint>
-          <Row testID={`${id}-pair`} icon="machines" label="Machines" chevron onPress={() => router.push(machinesHref)} />
+          <Row testID={`${id}-pair`} icon="machines" label="Machines" chevron onPress={() => router.push(machinesHref(mine.team))} />
         </>
       )}
       {opened?.state === 'unreadable' && <Problem>This question can&apos;t be read with this phone&apos;s code for {w.host}. If {w.host} shows another code now, pair with it again under You, Machines; else answer at the agent&apos;s own terminal.</Problem>}
@@ -175,14 +174,12 @@ export function QuestionsWaiting({ team, me }: { team: string | undefined; me: s
           <ListRow key={`${w.host}/${w.ref}`} testID={`question-row-${w.ref}`} leading={<Icon name="agent" size={24} tintColor={colors.accent} />}
             title={`@${m ? handleOf(m) : w.agent} has a question on ${w.host}`} unread subTone="alert"
             subtitle={m ? 'Open it to read what it asks, and allow or deny it' : 'From an agent that isn\'t in this team now'} time={askedAgo(w, now).replace(/^Asked /, '')}
-            onPress={m ? () => router.push({ ...memberHrefOf(m.actor), params: { actor: m.actor, question: w.ref } }) : undefined} />
+            onPress={m ? () => router.push({ pathname: '/[team]/agent/[actor]', params: { team: team ?? '', actor: m.actor, question: w.ref } }) : undefined} />
         );
       })}
     </Section>
   );
 }
-
-const memberHrefOf = (actor: string) => memberHref(actor, 'agent') as { pathname: '/agent/[actor]'; params: { actor: string } };
 
 const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },

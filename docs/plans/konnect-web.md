@@ -72,7 +72,7 @@ Security-sensitive, so it gets an independent review, which covers the section a
 - **Tabs.** A tab bar of the app's own on the web, in place of `NativeTabs`, with an icon set in place of SF Symbols.
 - **Dialogs.** One confirm and one menu the whole app uses, in place of `Alert.alert` and `ActionSheetIOS`: the native ones on a phone, a modal on the web.
 - **Off on the web:** push (and the Notifications screen's push settings), haptics, over-the-air updates and the server chooser.
-- **The page.** The phone's layout in a centred column, the tab's title carrying the unread count, and the brand's three fonts served as files of the page's own. Every screen has an address (expo-router), so a reload or a shared link lands on the same conversation.
+- **The page.** The phone's layout in a centred column, the tab's title carrying the unread count, and the brand's three fonts served as files of the page's own. Every screen has an address (expo-router), so a reload or a shared link lands on the same conversation. Each of a team's screens is under the team's name, `/<team>/c/channel/general`, and opening one moves the sign-in to that team ([`konnect-links-search-layers.md`](konnect-links-search-layers.md), part 1).
 
 ### 4. Hosting and deploy
 

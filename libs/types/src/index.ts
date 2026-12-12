@@ -103,6 +103,18 @@ export interface MyTeams { teams: MyTeam[]; invitations: MyInvitation[] }
 /** What a person's switch of their sign-in to another of their teams returns (konjir_switch_team): where it works now. */
 export interface TeamSwitched { kolab: string; role: Role }
 /**
+ * konnect's addresses (apps/konnect-mobile/src/routes.ts) start with a team's name, `/<team>/…`.
+ * These are the first parts of the addresses that aren't a team's: a team's own screens, which an
+ * address from before teams were named in it has at the root (`/c/channel/general`), then the
+ * addresses that belong to no team and what a browser is served as files at konnect.konjir.com. No
+ * kolab may take one of these names, or its address would open something else.
+ */
+export const KONNECT_TEAM_SCREENS = [
+  'c', 'dms', 'activity', 'you', 'search', 'agent', 'profile', 'details', 'browse', 'new', 'forward', 'team',
+  'instructions', 'agent-profiles', 'agent-profile', 'note', 'config-version', 'machines',
+] as const;
+export const KONNECT_ROOT_ADDRESSES = ['sign-in', 'server', 'oauth', 'about', 'delete-account', 'notifications', 'dev', 'assets', 'index'] as const;
+/**
  * How an app names whoever sent a message from an account since deleted (`from_deleted`, Lee's
  * decision of 2026-11-23): the person, or one of their agents. Their id is opaque by then,
  * `deleted-<random>` (migration 0060), never the login it was.

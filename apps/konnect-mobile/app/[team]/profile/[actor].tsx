@@ -17,7 +17,7 @@ export default function Profile() {
   const router = useRouter();
   const members = useMembers(team).data?.members;
   const m = members?.find((x) => x.actor === actor);
-  if (m?.kind === 'agent') return <Redirect href={memberHref(m.actor, 'agent')} />;
+  if (m?.kind === 'agent') return <Redirect href={memberHref(team, m.actor, 'agent')} />;
   const agents = (members ?? []).filter((x) => x.kind === 'agent' && x.owner === actor);
   return (
     <Screen title={m ? displayOf(m) : actor} testID="profile">
@@ -29,10 +29,10 @@ export default function Profile() {
           <Text style={[styles.sub, { color: colors['ink-muted'] }]}>{m.you ? 'You' : m.here ? 'Signed in here' : 'Not signed in'}{m.login ? ` · @${m.login} on GitHub` : ''}</Text>
         </View>
       )}
-      {m && !m.you && <Button testID="message" label={`Message ${displayOf(m)}`} onPress={() => router.replace(conversationHref('dm', m.actor))} />}
+      {m && !m.you && <Button testID="message" label={`Message ${displayOf(m)}`} onPress={() => router.replace(conversationHref(team, 'dm', m.actor))} />}
       {agents.length > 0 && (
         <Section title={m?.you ? 'Your agents' : 'Their agents'}>
-          {agents.map((a) => <Row key={a.actor} testID={`profile-agent-${a.actor}`} icon="agent" label={`@${handleOf(a)}`} detail={a.state ?? 'not running'} chevron onPress={() => router.push(memberHref(a.actor, 'agent'))} />)}
+          {agents.map((a) => <Row key={a.actor} testID={`profile-agent-${a.actor}`} icon="agent" label={`@${handleOf(a)}`} detail={a.state ?? 'not running'} chevron onPress={() => router.push(memberHref(team, a.actor, 'agent'))} />)}
         </Section>
       )}
     </Screen>

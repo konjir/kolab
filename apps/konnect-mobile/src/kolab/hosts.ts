@@ -78,7 +78,8 @@ export const HARNESS_NAMES: Record<Harness, string> = { claude: 'Claude Code', c
 export const CAN_PAIR = Platform.OS !== 'web';
 export const WEB_SAYS = 'Pairing with a machine, and starting and stopping agents on it, are in konnect\'s phone app for now: a browser has nowhere safe to keep a machine\'s code.';
 
-export const machinesHref: Href = '/machines';
+/** The Machines screen, in `team`. */
+export const machinesHref = (team: string): Href => ({ pathname: '/[team]/machines', params: { team } });
 
 // ---- the codes this phone keeps ----
 
