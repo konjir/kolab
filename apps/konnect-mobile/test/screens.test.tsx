@@ -144,7 +144,7 @@ const app = (children: ReactNode, adapter?: TeamsAdapter) => (
     <AuthProvider kv={signedIn()} {...(adapter ? { adapter } : {})}>{children}</AuthProvider>
   </QueryClientProvider>
 );
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+const settle = (ms = 200) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 
 // Whole screens render slowly on a busy CI runner; past Jest's 5 s a timed-out test's work runs on into the next.
 jest.setTimeout(30_000);
@@ -282,7 +282,7 @@ describe('a conversation opened at a message, by a Kolab that opens it there (`a
     mockAround = true;
     mockParams = { kind: 'channel', name: 'long', message: '01L15' };
     await render(app(<Conversation />));
-    await settle();
+    await settle(500); // scrolled to it, after which newer pages are read
     expect(listed()).toEqual(['around 01L15']);
     expect(shown()).toEqual(['01L16', '01L15', '01L14']);
     expect(screen.getByTestId('msg-01L15').props['aria-current']).toBe('true');
@@ -309,7 +309,7 @@ describe('a conversation opened at a message, by a Kolab that opens it there (`a
     mockAround = true;
     mockParams = { kind: 'channel', name: 'long', message: '01L19' };
     await render(app(<Conversation />));
-    await settle();
+    await settle(500); // scrolled to it, after which newer pages are read
     await fireEvent(screen.getByTestId('messages'), 'startReached');
     await settle();
     expect(shown()).toEqual(['01L21', '01L20', '01L19', '01L18']);
@@ -325,7 +325,7 @@ describe('a conversation opened at a message, by a Kolab that opens it there (`a
     mockNewerOk = false;
     mockParams = { kind: 'channel', name: 'long', message: '01L15' };
     await render(app(<Conversation />));
-    await settle();
+    await settle(500); // scrolled to it, after which newer pages are read
     await fireEvent(screen.getByTestId('messages'), 'startReached');
     await settle();
     expect(screen.getByText('Couldn\'t load newer messages')).toBeTruthy();
@@ -343,7 +343,7 @@ describe('a conversation opened at a message, by a Kolab that opens it there (`a
     mockAround = true;
     mockParams = { kind: 'channel', name: 'long', message: '01ZZ' };
     await render(app(<Conversation />));
-    await settle();
+    await settle(500); // scrolled to it, after which newer pages are read
     expect(listed()).toEqual(['around 01ZZ', 'newest']);
     expect(shown()).toEqual(['01L21', '01L20', '01L19']);
     expect(screen.getByTestId('message-not-found')).toBeTruthy();
@@ -353,7 +353,7 @@ describe('a conversation opened at a message, by a Kolab that opens it there (`a
     mockAround = true;
     mockParams = { kind: 'channel', name: 'long', message: '01L12' };
     await render(app(<Conversation />));
-    await settle();
+    await settle(500); // scrolled to it, after which newer pages are read
     await fireEvent.press(screen.getByTestId('jump-newest'));
     await settle();
     expect(listed()).toEqual(['around 01L12', 'newest']);
@@ -366,7 +366,7 @@ describe('a conversation opened at a message, by a Kolab that opens it there (`a
     mockAround = true;
     mockParams = { kind: 'dm', name: 'bo', as: 'ann-helper', message: '01X1' };
     await render(app(<Conversation />));
-    await settle();
+    await settle(500); // scrolled to it, after which newer pages are read
     expect(mockCalls.find((c) => c.name === 'konjir_list_agent_messages')?.args).toMatchObject({ agent: 'ann-helper', with: 'bo', around: '01X1' });
   });
 });
