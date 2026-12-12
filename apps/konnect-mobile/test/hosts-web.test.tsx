@@ -30,8 +30,8 @@ Platform.OS = 'web';
 import { cliSeal, HOST, mockState, TEAM } from './host-machine';
 const { AuthProvider } = require('../src/auth/AuthProvider') as typeof import('../src/auth/AuthProvider');
 const hosts = require('../src/kolab/hosts') as typeof import('../src/kolab/hosts');
-const Machines = (require('../app/machines') as typeof import('../app/machines')).default;
-const YourAgent = (require('../app/agent/[actor]') as typeof import('../app/agent/[actor]')).default;
+const Machines = (require('../app/[team]/machines') as typeof import('../app/[team]/machines')).default;
+const YourAgent = (require('../app/[team]/agent/[actor]') as typeof import('../app/[team]/agent/[actor]')).default;
 const { teamClient } = require('../src/auth/mcp') as typeof import('../src/auth/mcp');
 /* eslint-enable import/first, @typescript-eslint/no-require-imports */
 

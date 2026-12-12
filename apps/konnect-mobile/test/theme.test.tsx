@@ -6,7 +6,7 @@ import { MAX_MESSAGE_TEXT } from '@konjir/types';
 import type { ReactElement } from 'react';
 import { Appearance, StyleSheet, useColorScheme } from 'react-native';
 import SignIn from '../app/sign-in';
-import You from '../app/(tabs)/you';
+import You from '../app/[team]/(tabs)/you';
 import About from '../app/about';
 import { restoreTheme } from '@/device-prefs';
 import { AuthProvider } from '@/auth/AuthProvider';

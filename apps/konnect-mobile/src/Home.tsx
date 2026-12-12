@@ -15,7 +15,7 @@ import { unreadOf } from '@/kolab/unread';
 import { lastLine, needsYouCount, needsYouWords, stateWords } from '@/kolab/your-agents';
 import { setBadge } from '@/badge';
 import { TABS_ELSEWHERE } from '@/desk';
-import { conversationHref, memberHref } from '@/routes';
+import { conversationHref, conversationPath, memberHref, teamHref } from '@/routes';
 import { TeamMenu, useMyTeams } from '@/TeamSwitcher';
 import { FAMILIES, RADII, useAppTheme } from '@/theme';
 import { Badge, Hint, ListRow, Problem, Screen, Section } from '@/ui';
@@ -34,7 +34,8 @@ import { Badge, Hint, ListRow, Problem, Screen, Section } from '@/ui';
 export function Home({ sidebar = false }: { sidebar?: boolean }) {
   const auth = useAuth();
   const router = useRouter();
-  const onTabs = useSegments()[0] === '(tabs)';
+  // A team's tabs are at `/<team>/…` (app/[team]/(tabs)).
+  const onTabs = useSegments()[1] === '(tabs)';
   const shown = decoded(usePathname());
   // An agent's conversation read as its owner (`as`) is none of the person's own rows.
   const asAnother = !!useGlobalSearchParams<{ as?: string }>().as;
@@ -75,8 +76,8 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
   };
   // A tab from beside an open screen: back down to the tabs, not a second copy of them on top.
   const toTab = (href: Href) => { if (onTabs) router.navigate(href); else router.dismissTo(href); };
-  const open = (r: HomeChannel | HomeDm) => go(r.kind === 'channel' ? conversationHref('channel', r.name) : conversationHref('dm', r.with));
-  const at = (r: HomeChannel | HomeDm) => sidebar && !asAnother && shown === (r.kind === 'channel' ? `/c/channel/${r.name}` : `/c/dm/${r.with}`);
+  const open = (r: HomeChannel | HomeDm) => go(r.kind === 'channel' ? conversationHref(team, 'channel', r.name) : conversationHref(team, 'dm', r.with));
+  const at = (r: HomeChannel | HomeDm) => sidebar && !asAnother && shown === (r.kind === 'channel' ? conversationPath(team, 'channel', r.name) : conversationPath(team, 'dm', r.with));
 
   const header = (
     <View style={styles.header}>
@@ -88,7 +89,7 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
         <Text numberOfLines={1} accessibilityRole="header" style={[styles.teamName, { color: colors.ink }]}>{team}</Text>
         <Icon name="teamSwitcher" size={16} tintColor={colors['ink-muted']} />
       </Pressable>
-      <Pressable testID="new-message" accessibilityRole="button" accessibilityLabel="New message" hitSlop={8} onPress={() => router.push('/new')} style={[styles.compose, { backgroundColor: colors['surface-raised'], borderColor: colors.line }]}>
+      <Pressable testID="new-message" accessibilityRole="button" accessibilityLabel="New message" hitSlop={8} onPress={() => router.push(teamHref(team, 'new'))} style={[styles.compose, { backgroundColor: colors['surface-raised'], borderColor: colors.line }]}>
         <Icon name="newMessage" size={20} tintColor={colors.accent} />
       </Pressable>
     </View>
@@ -110,7 +111,7 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
         <Section title="Channels">
           {home.channels.map((r) => <ChannelRow key={r.name} row={r} shown={at(r)} onPress={() => open(r)} />)}
           {!channels.isLoading && home.channels.length === 0 && <Hint>{searching ? 'No channel matches.' : showUnreads && home.unreads.some((u) => u.kind === 'channel') ? 'Every channel you follow is under Unreads.' : 'You follow no channel.'}</Hint>}
-          {!searching && <ChannelRow row={{ kind: 'channel', name: 'Browse channels' }} browse onPress={() => go('/browse')} />}
+          {!searching && <ChannelRow row={{ kind: 'channel', name: 'Browse channels' }} browse onPress={() => go(teamHref(team, 'browse'))} />}
         </Section>
         <Section title="Direct messages">
           {home.dms.map((r) => <DmRow key={r.with} row={r} shown={at(r)} name={r.deleted ? DELETED_ACCOUNT : displayName(r.with, all)} onPress={() => open(r)} />)}
@@ -126,7 +127,7 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
                   title={displayOf(a.member)} unread={!!a.unread?.count || needs > 0} badge={a.unread?.mentions}
                   subtitle={needs ? `Needs you: ${needsYouWords(a.status?.needs_you).join(', ')}` : lastLine(a.status) ?? stateWords(state, true).toLowerCase()} subTone={needs ? 'alert' : undefined}
                   accessibilityLabel={`${displayOf(a.member)}, ${stateWords(state, true).toLowerCase()}${a.unread?.count ? `, ${a.unread.count} unread` : ''}${needs ? ', needs you' : ''}`}
-                  onPress={() => go(memberHref(a.member.actor, 'agent'))} />
+                  onPress={() => go(memberHref(team, a.member.actor, 'agent'))} />
               );
             })}
             {home.agents.length === 0 && <Hint>No agent of yours matches.</Hint>}
@@ -136,9 +137,9 @@ export function Home({ sidebar = false }: { sidebar?: boolean }) {
       {sidebar && (
         <View style={[styles.foot, { borderTopColor: colors.line, backgroundColor: colors['surface-raised'] }]}>
           {TABS_ELSEWHERE.map((t) => {
-            const here = shown === t.href;
+            const here = shown === `/${team}/${t.tab}`;
             return (
-              <Pressable key={t.href} testID={`side-${t.href.slice(1)}`} accessibilityRole="link" aria-current={here ? 'page' : undefined} onPress={() => toTab(t.href)} style={styles.footItem}>
+              <Pressable key={t.tab} testID={`side-${t.tab}`} accessibilityRole="link" aria-current={here ? 'page' : undefined} onPress={() => toTab(teamHref(team, t.tab))} style={styles.footItem}>
                 <Icon name={here ? t.selected : t.icon} size={22} tintColor={here ? colors.accent : colors['ink-muted']} />
                 <Text style={[styles.footLabel, { color: here ? colors.accent : colors['ink-muted'] }]}>{t.title}</Text>
               </Pressable>

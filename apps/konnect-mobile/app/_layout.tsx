@@ -1,5 +1,5 @@
 import * as Linking from 'expo-linking';
-import { router, Stack, type Href } from 'expo-router';
+import { router, Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
@@ -12,12 +12,12 @@ import { Dialogs, tell } from '@/dialogs';
 import { remember } from '@/auth/pending-link';
 import { setBadge } from '@/badge';
 import { KolabCache } from '@/kolab/live';
-import { teamShown } from '@/notification-open';
-import { BackButton, CancelButton } from '@/HeaderButtons';
 import { Home } from '@/Home';
 import { Horizon } from '@/Horizon';
 import { PushManager } from '@/PushManager';
-import { FAMILIES, useAppTheme } from '@/theme';
+import { teamHome, teamOf } from '@/routes';
+import { useStackOptions } from '@/stack';
+import { useAppTheme } from '@/theme';
 
 // The splash stays up until the stored sign-ins are read, so the tabs never flash before the gate;
 // meanwhile the theme chosen on this phone, if it isn't the phone's own, is put back.
@@ -45,31 +45,40 @@ function Gate() {
   const signedIn = auth.teams.length > 0;
   const desk = useDesk() && signedIn;
   const url = Linking.useLinkingURL();
+  const options = useStackOptions();
   useEffect(() => { void SystemUI.setBackgroundColorAsync(colors.surface); }, [colors.surface]);
   useEffect(() => { if (auth.ready) void SplashScreen.hideAsync().catch(() => undefined); }, [auth.ready]);
   useEffect(() => { if (auth.ready && !signedIn) remember(url); }, [auth.ready, signedIn, url]);
   // Signed out, nothing is unread: the icon's badge, or a browser tab's title, says so.
   useEffect(() => { if (auth.ready && !signedIn) void setBadge(0); }, [auth.ready, signedIn]);
-  // A new team (switched to, from the switcher or a notification, or moved to by Kolab): back to its
-  // Home, every screen of the team before closed, with what was being written in them. Then the
-  // conversation a notification's tap was opening in that team, if one waits (notification-open.ts).
+  // The sign-in moved to another team. An address that names it asked for the move (a link, the
+  // team menu, a notification) and shows it already. One that names another team stays, and says
+  // the sign-in moved on (app/[team]/_layout.tsx): in a browser, another tab may have moved it, and
+  // this tab keeps what it showed. Otherwise, as when Kolab moved the sign-in because the person
+  // lost the team, or on a phone, which has no other tab: to the new team's Home, every screen of
+  // the team before closed, with what was being written in them.
   const team = auth.current?.team;
+  const path = usePathname();
+  const at = useRef(path);
+  useEffect(() => { at.current = path; }, [path]);
   const shown = useRef(team);
+  const lost = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (shown.current && team && shown.current !== team) {
-      if (router.canDismiss()) router.dismissAll();
-      router.replace('/');
-    }
+    const was = shown.current;
     shown.current = team;
-    const tapped = teamShown(team);
-    if (!tapped) return;
-    const t = setTimeout(() => router.push(tapped as Href), 50);
-    return () => clearTimeout(t);
+    if (!was || !team || was === team) return;
+    const named = teamOf(at.current, [was, team]);
+    const movedByKolab = lost.current === team;
+    lost.current = undefined;
+    if (named === team || (named && Platform.OS === 'web' && !movedByKolab)) return;
+    if (router.canDismiss()) router.dismissAll();
+    router.replace(teamHome(team));
   }, [team]);
   // Kolab moved the sign-in because the person lost the team: say so.
   const { moved, clearMoved } = auth;
   useEffect(() => {
     if (!moved) return;
+    lost.current = moved.to;
     tell(`You're no longer in ${moved.from}`, moved.to ? `konnect moved you to ${moved.to}.` : undefined);
     clearMoved();
   }, [moved, clearMoved]);
@@ -77,10 +86,6 @@ function Gate() {
   return (
     <>
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
-      {/* Pushed screens that show a header have a back chevron of the app's own, which VoiceOver
-          calls "Back": iOS's names itself after the screen it goes back to, which here is a route,
-          "(tabs)". Swiping back from the edge works as ever. A browser opened on such a screen
-          has none before it: there the chevron goes Home. */}
       {/* In a browser wider than a phone, the phone's layout in a column in the middle
           (docs/plans/konnect-web.md); a phone's screen is the column. At a desk's width, Home's
           list is a sidebar beside it (src/desk.ts). */}
@@ -88,8 +93,7 @@ function Gate() {
         <View style={[styles.panes, desk && styles.desk]}>
         {desk && <View testID="side" style={[styles.side, { borderRightColor: colors.line }]}><Home sidebar /></View>}
         <View style={desk ? styles.pane : styles.column}>
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface }, headerBackVisible: false, headerLeft: ({ canGoBack }) => (canGoBack || Platform.OS === 'web' ? <BackButton /> : undefined), headerShadowVisible: false,
-            headerStyle: { backgroundColor: colors.surface }, headerTintColor: colors.ink, headerTitleStyle: { fontFamily: FAMILIES.sans, fontWeight: '600' } }}>
+          <Stack screenOptions={options}>
             {/* First, so it is where the gate lands while signed out. */}
             <Stack.Protected guard={!signedIn}>
               <Stack.Screen name="sign-in" />
@@ -98,24 +102,12 @@ function Gate() {
               <Stack.Screen name="oauth" />
             </Stack.Protected>
             <Stack.Protected guard={signedIn}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="c/[kind]/[name]" />
-              <Stack.Screen name="browse" />
-              <Stack.Screen name="new" options={{ presentation: 'modal', headerLeft: () => <CancelButton /> }} />
-              <Stack.Screen name="profile/[actor]" />
-              <Stack.Screen name="agent/[actor]" />
-              <Stack.Screen name="team" />
-              <Stack.Screen name="notifications" />
+              {/* `/`, which goes on to the sign-in's team; then each team's screens, under its name
+                  (app/[team]/), one entry for each team, so a team's address never reuses another's. */}
+              <Stack.Screen name="index" />
+              <Stack.Screen name="[team]" getId={({ params }) => (params as { team?: string } | undefined)?.team} />
               <Stack.Screen name="about" />
               <Stack.Screen name="delete-account" />
-              <Stack.Screen name="instructions" />
-              <Stack.Screen name="agent-profiles" />
-              <Stack.Screen name="agent-profile/[name]" />
-              <Stack.Screen name="note" />
-              <Stack.Screen name="config-version" />
-              <Stack.Screen name="machines" />
-              <Stack.Screen name="forward" options={{ presentation: 'modal', headerLeft: () => <CancelButton /> }} />
-              <Stack.Screen name="details/[name]" />
               <Stack.Screen name="dev" />
             </Stack.Protected>
           </Stack>

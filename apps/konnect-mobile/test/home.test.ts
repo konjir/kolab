@@ -1,7 +1,8 @@
 import { describe, expect, test } from '@jest/globals';
 import type { AgentStatus, Member } from '@konjir/types';
 import { homeOf, type HomeInput } from '../src/kolab/home';
-import { memberHref, shortWhen } from '../src/routes';
+import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
+import { conversationHref, conversationPath, isOldAddress, isTeamScreen, memberHref, queryOf, shortWhen, TEAM_SCREENS, teamHome, teamHref, teamOf, withTeam } from '../src/routes';
 
 const members: Member[] = [
   { actor: 'ann', kind: 'person', owner: null, here: true, you: true } as Member,
@@ -88,9 +89,54 @@ describe('Home', () => {
 });
 
 describe('routes', () => {
-  test('every agent opens the agent screen, and a person their profile', () => {
-    expect(memberHref('bo-builder', 'agent')).toEqual({ pathname: '/agent/[actor]', params: { actor: 'bo-builder' } });
-    expect(memberHref('bo', 'person')).toEqual({ pathname: '/profile/[actor]', params: { actor: 'bo' } });
+  test('every agent opens the agent screen, and a person their profile, in the team named', () => {
+    expect(memberHref('hub', 'bo-builder', 'agent')).toEqual({ pathname: '/[team]/agent/[actor]', params: { team: 'hub', actor: 'bo-builder' } });
+    expect(memberHref('hub', 'bo', 'person')).toEqual({ pathname: '/[team]/profile/[actor]', params: { team: 'hub', actor: 'bo' } });
+  });
+
+  test('every screen of a team is under its name: Home, the tabs, a conversation at a message', () => {
+    expect(teamHome('hub')).toEqual({ pathname: '/[team]', params: { team: 'hub' } });
+    expect(teamHref('hub', 'instructions')).toEqual({ pathname: '/[team]/instructions', params: { team: 'hub' } });
+    expect(teamHref('hub', 'forward', { text: 'hi' })).toEqual({ pathname: '/[team]/forward', params: { team: 'hub', text: 'hi' } });
+    expect(conversationHref('hub', 'channel', 'general', { message: '01M1' })).toEqual({ pathname: '/[team]/c/[kind]/[name]', params: { team: 'hub', kind: 'channel', name: 'general', message: '01M1' } });
+    expect(conversationHref('hub', 'dm', 'bo', { as: 'ann-helper' })).toEqual({ pathname: '/[team]/c/[kind]/[name]', params: { team: 'hub', kind: 'dm', name: 'bo', as: 'ann-helper' } });
+    expect(conversationPath('hub', 'dm', 'bo')).toBe('/hub/c/dm/bo');
+  });
+
+  test('an address\'s team: its first part, unless that is a screen\'s or the root\'s own', () => {
+    expect(teamOf('/hub/c/channel/general')).toBe('hub');
+    expect(teamOf('/hub')).toBe('hub');
+    expect(teamOf('hub?x=1')).toBe('hub');
+    for (const none of ['/', '', undefined, '/c/channel/general', '/instructions', '/about', '/sign-in', '/notifications', '/dev/brand', '/+not-found', '/_sitemap']) expect([none, teamOf(none)]).toEqual([none, undefined]);
+    // A team named like a screen is that team, for a person in it.
+    expect(teamOf('/note/c/channel/general', ['hub', 'note'])).toBe('note');
+    expect(teamOf('/team', ['team'])).toBe('team');
+    expect(teamOf('/note', ['hub'])).toBeUndefined();
+  });
+
+  test('an address from before teams were named in it opens the same screen in the team, its query kept; any other is left alone', () => {
+    expect(withTeam('/c/channel/general', 'hub')).toBe('/hub/c/channel/general');
+    expect(withTeam('/c/channel/general?only=ann-helper&message=01M1', 'hub')).toBe('/hub/c/channel/general?only=ann-helper&message=01M1');
+    expect(withTeam('/instructions', 'hub')).toBe('/hub/instructions');
+    expect(withTeam('note?name=deploy', 'hub')).toBe('/hub/note?name=deploy');
+    expect(withTeam('/agent/ann-helper?question=abc', 'hub')).toBe('/hub/agent/ann-helper?question=abc');
+    for (const other of ['/', '/hub/c/channel/general', '/about', '/sign-in', '/cats/c/channel/x', '/instructionsx']) expect([other, withTeam(other, 'hub')]).toEqual([other, undefined]);
+    // A team named like a screen, the sign-in's or another of the person's, is never an old address:
+    // no loop from `/team` to `/team/team`.
+    expect(withTeam('/team', 'team')).toBeUndefined();
+    expect(withTeam('/note?name=deploy', 'hub', ['hub', 'note'])).toBeUndefined();
+    expect(withTeam('/new', 'hub', ['new'])).toBeUndefined();
+    expect(withTeam('/team', 'hub', ['new'])).toBe('/hub/team');
+    expect([isOldAddress('note', ['hub']), isOldAddress('note', ['note']), isOldAddress('hub', [])]).toEqual([true, false, false]);
+    // Every screen of a team's is one the redirect knows, and none is a team, nor is a root address.
+    for (const s of TEAM_SCREENS) expect([s, isTeamScreen(s), teamOf(`/${s}`)]).toEqual([s, true, undefined]);
+    for (const s of KONNECT_ROOT_ADDRESSES) expect([s, isTeamScreen(s), teamOf(`/${s}`)]).toEqual([s, false, undefined]);
+  });
+
+  test('search params become a query, the route\'s own left out', () => {
+    expect(queryOf({ team: 'note', name: 'deploy', profile: 'reviewer' }, ['team'])).toBe('?name=deploy&profile=reviewer');
+    expect(queryOf({ 'not-found': ['c', 'channel'], only: 'a b', tags: ['x', 'y'] }, ['not-found'])).toBe('?only=a+b&tags=x&tags=y');
+    expect(queryOf({ team: 'hub' }, ['team'])).toBe('');
   });
 
   test('a list\'s time is the time today, else the day', () => {

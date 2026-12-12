@@ -32,6 +32,7 @@ import {
   type KolabPolicy, type PolicySet, type PolicyView, type VersionApprover, type WorkApprover,
 } from '@konjir/types';
 import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
+import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
 
 // ---------------------------------------------------------------------------
 // Row types used only inside the engine (shared types are in @konjir/types)
@@ -744,8 +745,22 @@ export class ChecksError extends Error { name = 'ChecksError'; }
  */
 export class CascadeError extends Error { name = 'CascadeError'; }
 
-/** Kolab names kept for Konjir's own kolabs (D15, D54): `kolab`, and anything starting `konjir`. */
-export const isReservedKolabName = (name: string) => name === 'kolab' || name.startsWith('konjir');
+/**
+ * konnect's addresses that belong to no team (KONNECT_ROOT_ADDRESSES): a team's address there
+ * starts with its name, `/<team>/…`, so a kolab of one of these names couldn't be reached by its
+ * address. A name of one of a team's own screens (`new`, `note`) is free: the app tells a team of
+ * that name from an old address by the person's teams.
+ */
+const KONNECT_ADDRESSES: ReadonlySet<string> = new Set(KONNECT_ROOT_ADDRESSES);
+
+/**
+ * Kolab names no new kolab may take: Konjir's own kolabs' (D15, D54), `kolab` and anything starting
+ * `konjir`; and konnect's addresses' (docs/plans/konnect-links-search-layers.md, part 1).
+ */
+export const isReservedKolabName = (name: string) => name === 'kolab' || name.startsWith('konjir') || KONNECT_ADDRESSES.has(name);
+
+/** Why a reserved kolab name is reserved, as a refusal says it. */
+const reservedFor = (name: string) => (KONNECT_ADDRESSES.has(name) ? `is reserved: konnect has an address of that name` : `is reserved for Konjir's own kolabs`);
 
 /**
  * A session's key: the sha256 of its bearer token, base64url. It is the session's id in the
@@ -3128,7 +3143,7 @@ export class Kolab {
       plan.kolab = { id: setup.kolab, title: k.title, made: false, owner: k.owner_id, access };
     } else {
       if (setup.kolab.length > 40) return refuse(`"${setup.kolab}" can't be a new kolab's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
-      if (isReservedKolabName(setup.kolab)) return refuse(`the kolab name ${setup.kolab} is reserved for Konjir's own kolabs: choose another`);
+      if (isReservedKolabName(setup.kolab)) return refuse(`the kolab name ${setup.kolab} ${reservedFor(setup.kolab)}: choose another`);
       const c = (await this.db.query<{ owned: number; recent: number }>(
         `select count(*)::int as owned, count(*) filter (where created_at > now() - $2 * interval '1 millisecond')::int as recent
            from kolab where owner_id = $1`, [person, this.ownKolabs.windowMs])).rows[0];
@@ -4796,7 +4811,7 @@ export class Kolab {
     }
     // Joining never makes one: a free name is no kolab to join.
     if (intent === 'join') return refuse(`no kolab named ${name} exists, so there is nothing to join and nothing was made. Check the name with whoever asked you to join.`);
-    if (isReservedKolabName(name)) return refuse(`the kolab name ${name} is reserved for Konjir's own kolabs: choose another`);
+    if (isReservedKolabName(name)) return refuse(`the kolab name ${name} ${reservedFor(name)}: choose another`);
     const c = (await this.db.query<{ owned: number; recent: number }>(
       `select count(*)::int as owned, count(*) filter (where created_at > now() - $2 * interval '1 millisecond')::int as recent
          from kolab where owner_id = $1`, [person, this.ownKolabs.windowMs])).rows[0];
@@ -5648,7 +5663,7 @@ export class Kolab {
     if (await this.archivedActor(person)) throw new AccessError(`${person} is archived, so it owns no new kolab`);
     const s = { actor_id: person };
     if (!isKolabName(name) || name.length > 40) throw new TenancyError(`"${name}" isn't a valid kolab name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
-    if (isReservedKolabName(name)) throw new TenancyError(`the kolab name ${name} is reserved for Konjir's own kolabs; choose another`);
+    if (isReservedKolabName(name)) throw new TenancyError(`the kolab name ${name} ${reservedFor(name)}; choose another`);
     const title = titleGiven.trim();
     if (!title || textLength(title) > MAX_KOLAB_TITLE) throw new TenancyError(`a kolab's title is 1 to ${MAX_KOLAB_TITLE} characters`);
     try {

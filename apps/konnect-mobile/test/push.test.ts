@@ -1,5 +1,4 @@
 import { describe, expect, jest, test } from '@jest/globals';
-import { forget, openOrKeep, teamShown, TTL_MS } from '../src/notification-open';
 import { tapHandler, type Tap } from '../src/notification-taps';
 
 // The native parts load on a phone; only the pure ones are tested here.
@@ -20,18 +19,23 @@ describe('push', () => {
     expect(prefsArgs(prefs)).not.toHaveProperty('agents');
   });
 
-  test('a notification opens its conversation in its team, as Kolab\'s push data names it', () => {
-    expect(routeOf({ team: 'hub', kind: 'channel', channel: 'general', message_id: 'm1' })).toEqual({ team: 'hub', path: '/c/channel/general' });
-    expect(routeOf({ team: 'hub', kind: 'dm', with: 'ann/reviewer', message_id: 'm2' })).toEqual({ team: 'hub', path: '/c/dm/ann%2Freviewer' });
-    expect(routeOf({ team: 'hub' })).toEqual({ team: 'hub', path: '/' });
+  test('a notification opens its conversation under its team\'s name, at its message, as Kolab\'s push data names them', () => {
+    expect(routeOf({ team: 'hub', kind: 'channel', channel: 'general', message_id: '01M1' })).toEqual({ team: 'hub', path: '/hub/c/channel/general?message=01M1' });
+    expect(routeOf({ team: 'hub', kind: 'dm', with: 'ann/reviewer', message_id: '01M2' })).toEqual({ team: 'hub', path: '/hub/c/dm/ann%2Freviewer?message=01M2' });
+    expect(routeOf({ team: 'hub', kind: 'channel', channel: 'general' })).toEqual({ team: 'hub', path: '/hub/c/channel/general' });
+    // An id that isn't one opens the conversation alone.
+    expect(routeOf({ team: 'hub', kind: 'channel', channel: 'general', message_id: '../you?x=1' })).toEqual({ team: 'hub', path: '/hub/c/channel/general' });
+    expect(routeOf({ team: 'hub' })).toEqual({ team: 'hub', path: '/hub' });
+    expect(routeOf({ team: 'a b' })).toEqual({ team: 'a b', path: '/a%20b' });
     expect(routeOf({ channel: 'general' })).toBeUndefined();
+    expect(routeOf({ team: 3, channel: 'general' })).toBeUndefined();
     expect(routeOf(undefined)).toBeUndefined();
   });
 
   test('one about your agent opens its DM read-only, the channel on its messages, or its screen', () => {
-    expect(routeOf({ team: 'hub', kind: 'agent', agent: 'ann-helper', reason: 'message', message_id: 'm', with: 'bo' })).toEqual({ team: 'hub', path: '/c/dm/bo?as=ann-helper' });
-    expect(routeOf({ team: 'hub', kind: 'agent', agent: 'ann-helper', reason: 'mention', message_id: 'm', channel: 'general' })).toEqual({ team: 'hub', path: '/c/channel/general?only=ann-helper' });
-    expect(routeOf({ team: 'hub', kind: 'agent', agent: 'ann-helper', reason: 'not_running', message_id: 'm' })).toEqual({ team: 'hub', path: '/agent/ann-helper' });
+    expect(routeOf({ team: 'hub', kind: 'agent', agent: 'ann-helper', reason: 'message', message_id: 'm', with: 'bo' })).toEqual({ team: 'hub', path: '/hub/c/dm/bo?as=ann-helper&message=m' });
+    expect(routeOf({ team: 'hub', kind: 'agent', agent: 'ann-helper', reason: 'mention', message_id: 'm', channel: 'general' })).toEqual({ team: 'hub', path: '/hub/c/channel/general?only=ann-helper&message=m' });
+    expect(routeOf({ team: 'hub', kind: 'agent', agent: 'ann-helper', reason: 'not_running', message_id: 'm' })).toEqual({ team: 'hub', path: '/hub/agent/ann-helper' });
   });
 
   test('each tap opens once, however often the app is shown it (the listener, the launch, a re-render)', () => {
@@ -45,41 +49,6 @@ describe('push', () => {
     expect(handle(tap('b'))).toBe(true);
     expect(handle(tap('a', 2))).toBe(true);
     expect(opened).toHaveLength(3);
-  });
-
-  test('a tap for the team on screen opens at once; one for another team waits for the Gate to show that team, after its reset', () => {
-    teamShown('hub');
-    expect(openOrKeep({ team: 'hub', path: '/c/channel/general' })).toBe(true);
-    expect(teamShown('hub')).toBeUndefined();
-
-    expect(openOrKeep({ team: 'side', path: '/c/dm/bo' })).toBe(false);
-    // The Gate shows hub again (a re-render, or a switch elsewhere): nothing opens there.
-    expect(teamShown('hub')).toBeUndefined();
-    // The switch lands: the Gate has reset to side's Home, and opens the conversation, once.
-    expect(teamShown('side')).toBe('/c/dm/bo');
-    expect(teamShown('side')).toBeUndefined();
-  });
-
-  test('a tap during a switch, before the Gate has shown the new team, waits for it even if the sign-in is already there', () => {
-    teamShown('hub');
-    // The sign-in is already in side, but the Gate hasn't reset yet: opening now would be undone.
-    expect(openOrKeep({ team: 'side', path: '/c/channel/ops' })).toBe(false);
-    expect(teamShown('side')).toBe('/c/channel/ops');
-  });
-
-  test('a target whose switch failed, or that waited too long, is never opened later', () => {
-    teamShown('hub');
-    const to = { team: 'side', path: '/c/dm/bo' };
-    openOrKeep(to);
-    forget(to);
-    expect(teamShown('side')).toBeUndefined();
-
-    teamShown('hub');
-    openOrKeep(to, 1_000);
-    expect(teamShown('side', 1_000 + TTL_MS + 1)).toBeUndefined();
-    // Signed out: nothing is shown, and a later sign-in to side opens nothing.
-    teamShown(undefined);
-    expect(teamShown('side')).toBeUndefined();
   });
 
   test('the prefs the phone kept read back safely, agents included', () => {

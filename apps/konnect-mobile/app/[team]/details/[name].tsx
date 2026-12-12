@@ -5,6 +5,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { useApi, useChannels, useMembers } from '@/kolab/hooks';
 import { handleOf } from '@/kolab/names';
 import { ownAgents } from '@/kolab/your-agents';
+import { conversationHref, teamHref } from '@/routes';
 import { Body, ChoiceRow, Hint, Problem, Row, Screen, Section, SwitchRow } from '@/ui';
 
 /**
@@ -26,7 +27,7 @@ export default function ChannelDetails() {
   const agents = ownAgents(useMembers(team).data?.members, auth.current?.actor ?? '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const back = (agent?: string) => router.dismissTo({ pathname: '/c/[kind]/[name]', params: { kind: 'channel', name, only: agent ?? '', chosen: String(Date.now()) } });
+  const back = (agent?: string) => router.dismissTo(conversationHref(team, 'channel', name, { only: agent ?? '', chosen: String(Date.now()) }));
 
   const follow = async (on: boolean) => {
     setBusy(true); setProblem(undefined); setWant(on);
@@ -41,7 +42,7 @@ export default function ChannelDetails() {
       {channel && (
         <Section title="You">
           <SwitchRow testID="follow" icon="channel" label="Following" value={want ?? channel.following} busy={busy} onChange={(on) => void follow(on)} />
-          <Row testID="channel-notifications" icon="notifications" label="Notifications" chevron onPress={() => router.push('/notifications')} />
+          <Row testID="channel-notifications" icon="notifications" label="Notifications" chevron onPress={() => router.push(teamHref(team, 'notifications'))} />
         </Section>
       )}
       {problem && <Problem>{problem}</Problem>}

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useAuth } from '@/auth/AuthProvider';
 import { useApi, useChannels } from '@/kolab/hooks';
+import { conversationHref } from '@/routes';
 import { FAMILIES, RADII, useAppTheme } from '@/theme';
 import { Button, Hint, Problem, Screen, Section, SwitchRow } from '@/ui';
 
@@ -36,7 +37,7 @@ export default function Browse() {
           placeholderTextColor={colors['ink-muted']} style={[styles.input, { color: colors.ink, borderColor: colors.line, backgroundColor: colors['surface-raised'] }]} />
         <Button testID="make-channel" quiet label="Create" busy={busy === 'make'} onPress={() => {
           if (!NAME.test(name)) { setProblem('A channel\'s name is up to 40 lowercase letters, digits and \'-\', starting with a letter or digit.'); return; }
-          void run('make', async () => { await (await api(team)).makeChannel(name); setName(''); router.push({ pathname: '/c/[kind]/[name]', params: { kind: 'channel', name } }); });
+          void run('make', async () => { await (await api(team)).makeChannel(name); setName(''); router.push(conversationHref(team, 'channel', name)); });
         }} />
       </View>
       {problem && <Problem>{problem}</Problem>}

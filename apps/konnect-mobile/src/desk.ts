@@ -15,8 +15,8 @@ export function useDesk(): boolean {
 }
 
 /** The tabs other than Home, which the sidebar's foot leads to in the tab bar's place. */
-export const TABS_ELSEWHERE: { href: '/dms' | '/activity' | '/you'; title: string; icon: IconName; selected: IconName }[] = [
-  { href: '/dms', title: 'DMs', icon: 'dms', selected: 'dmsSelected' },
-  { href: '/activity', title: 'Activity', icon: 'activity', selected: 'activitySelected' },
-  { href: '/you', title: 'You', icon: 'you', selected: 'youSelected' },
+export const TABS_ELSEWHERE: { tab: 'dms' | 'activity' | 'you'; title: string; icon: IconName; selected: IconName }[] = [
+  { tab: 'dms', title: 'DMs', icon: 'dms', selected: 'dmsSelected' },
+  { tab: 'activity', title: 'Activity', icon: 'activity', selected: 'activitySelected' },
+  { tab: 'you', title: 'You', icon: 'you', selected: 'youSelected' },
 ];

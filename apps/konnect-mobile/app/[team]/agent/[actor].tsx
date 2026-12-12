@@ -71,10 +71,10 @@ export default function YourAgent() {
           {!!mine?.note?.trim() && <Text testID="agent-note" style={[styles.owner, { color: colors['ink-muted'] }]}>Its harness says: {mine.note.trim()}</Text>}
         </View>
       </View>
-      {!m?.you && !gone && <Button testID="message-agent" label={`Message @${handle}`} onPress={() => router.push(conversationHref('dm', actor))} />}
+      {!m?.you && !gone && <Button testID="message-agent" label={`Message @${handle}`} onPress={() => router.push(conversationHref(team, 'dm', actor))} />}
       {m && !yours && (
         <Section title="About">
-          {m.owner && <Row testID="agent-owner-row" icon="person" label="Owner" detail={displayName(m.owner, members)} chevron onPress={() => router.push(memberHref(m.owner!, 'person'))} />}
+          {m.owner && <Row testID="agent-owner-row" icon="person" label="Owner" detail={displayName(m.owner, members)} chevron onPress={() => router.push(memberHref(team, m.owner!, 'person'))} />}
           <Row icon="agent" label="Name" detail={`@${handle}`} />
         </Section>
       )}
@@ -103,7 +103,7 @@ export default function YourAgent() {
               <ListRow key={`${i.kind}-${i.id}`} testID={`activity-${i.id}`} leading={<Icon name={i.kind === 'channel' ? 'channel' : 'message'} size={20} tintColor={colors.accent} />}
                 title={whereOf(i, members)} unread subtitle={`${who}: ${quoteOf(i.message, 100)}`} time={ago(i.sent_at)}
                 accessibilityLabel={`${whereOf(i, members)} · ${who === 'It' ? 'it' : who}: ${quoteOf(i.message, 60)}`}
-                onPress={() => router.push(conversationHref(to.kind, to.name, to.as ? { as: to.as } : undefined))} />
+                onPress={() => router.push(conversationHref(team, to.kind, to.name, to.as ? { as: to.as } : undefined))} />
             );
           })}
           {activity.hasNextPage && <Row icon="retry" label="Older" onPress={() => void activity.fetchNextPage()} />}
@@ -120,7 +120,7 @@ export default function YourAgent() {
               <ListRow key={c.with} testID={`agent-dm-${c.with}`} leading={other ? <Avatar member={other} size={36} /> : <Icon name="person" size={20} tintColor={colors.accent} />}
                 title={at(c.with, members)} unread={c.unread > 0} badge={c.unread} badgeMore={c.unread_more}
                 subtitle={`${c.last.from === actor ? 'It: ' : ''}${quoteOf(c.last.message, 80)}`} time={ago(c.last_at)}
-                onPress={() => router.push(conversationHref('dm', c.with, { as: actor }))} />
+                onPress={() => router.push(conversationHref(team, 'dm', c.with, { as: actor }))} />
             );
           })}
         </Section>
@@ -130,7 +130,7 @@ export default function YourAgent() {
           {agentChannels(mine, items).map((c) => (
             <Row key={c.channel} testID={`agent-channel-${c.channel}`} icon="channel" label={c.channel}
               detail={c.unread ? `${c.unread} unread` : c.last ? ago(c.last) : undefined} chevron
-              onPress={() => router.push(conversationHref('channel', c.channel, { only: actor }))} />
+              onPress={() => router.push(conversationHref(team, 'channel', c.channel, { only: actor }))} />
           ))}
           {agentChannels(mine, items).length === 0 && <Hint>Not active in any channel yet.</Hint>}
         </Section>

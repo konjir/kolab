@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { useApi, useChannels, useMembers } from '@/kolab/hooks';
 import { Avatar, presenceOf } from '@/Avatar';
 import { displayOf } from '@/kolab/names';
-import { conversationHref, memberHref } from '@/routes';
+import { conversationHref, memberHref, openTeam } from '@/routes';
 import { FAMILIES, RADII, useAppTheme } from '@/theme';
 import { Body, Button, Hint, ListRow, Problem, Row, Screen, Section } from '@/ui';
 
@@ -49,7 +49,9 @@ export default function TeamSettings() {
     await f();
     const mine = await auth.adapter.list(await auth.client(), { team, role: auth.current?.role ?? '' }).catch(() => undefined);
     const next = mine?.switching ? mine.teams.find((t) => t.kolab !== team) : undefined;
-    if (next) await auth.switchTeam(next.kolab); else await auth.signOut();
+    // To its address, whose layout moves the sign-in there (app/[team]/_layout.tsx), so this tab
+    // never stays at the address of a team the person has left.
+    if (next) openTeam(next.kolab); else await auth.signOut();
   };
 
   return (
@@ -85,8 +87,8 @@ export default function TeamSettings() {
             <ListRow key={m.actor} testID={`member-${m.actor}`} leading={<Avatar member={m} owner={owner} size={32} presence={m.kind === 'agent' ? presenceOf(m.state) : m.here ? 'here' : undefined} />}
               title={displayOf(m)} unread subtitle={m.kind === 'agent' ? `Agent of ${m.owner ?? 'an organization'}` : m.here ? 'Signed in here' : 'Person'}
               onPress={() => choose(displayOf(m), [
-                { label: 'Message', run: () => router.push(conversationHref('dm', m.actor)) },
-                { label: m.kind === 'agent' ? 'View agent' : 'View profile', run: () => router.push(memberHref(m.actor, m.kind)) },
+                { label: 'Message', run: () => router.push(conversationHref(team, 'dm', m.actor)) },
+                { label: m.kind === 'agent' ? 'View agent' : 'View profile', run: () => router.push(memberHref(team, m.actor, m.kind)) },
                 { label: `Remove from ${team}`, destructive: true, run: remove },
               ])} />
           );

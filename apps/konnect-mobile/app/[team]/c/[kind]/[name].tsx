@@ -21,7 +21,7 @@ import { displayName, handleOf, isGone, mentionsIn, senderName } from '@/kolab/n
 import { nonce, quoteOf, rowsOf, type Msg, type Row } from '@/kolab/thread';
 import { readThrough } from '@/kolab/unread';
 import { Markdown } from '@/markdown';
-import { memberHref } from '@/routes';
+import { conversationHref, memberHref, teamHref } from '@/routes';
 import { FAMILIES, useAppTheme } from '@/theme';
 
 // In a browser FlashList's keeping of the visible rows in place holds the list where it was when a
@@ -32,8 +32,12 @@ const KEEP_PLACE = Platform.OS === 'web' ? { disabled: true } : undefined;
 const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
+/** How many pages before the newest a conversation reads back for the message its address names. */
+const PAGES_BACK_FOR_MESSAGE = 10;
+
 /**
- * A conversation: a channel (`/c/channel/<name>`) or a DM (`/c/dm/<member>`). Newest at the bottom
+ * A conversation: a channel (`/<team>/c/channel/<name>`) or a DM (`/<team>/c/dm/<member>`); with
+ * `?message=<id>`, opened at that message, marked. Newest at the bottom
  * (an inverted FlashList), grouped by sender and minute, with day separators and a New line above
  * the first unread message. Agents' messages are markdown. Long-press to reply, forward or copy. What
  * scrolls into view is marked read. Sending shows at once and is reconciled with Kolab's answer;
@@ -42,7 +46,8 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekd
 export default function Conversation() {
   // `as`: one of your agents, whose DM with `name` this is, read as its owner (read-only). `only`:
   // a channel opened on one of your agents' messages (its "Only @you/bot" filter).
-  const { kind, name, as, only, chosen } = useLocalSearchParams<{ kind: ConversationKind; name: string; as?: string; only?: string; chosen?: string }>();
+  // `message`: the message to open at, and mark (a notification's, or a link's).
+  const { kind, name, as, only, chosen, message } = useLocalSearchParams<{ kind: ConversationKind; name: string; as?: string; only?: string; chosen?: string; message?: string }>();
   const auth = useAuth();
   const team = auth.current?.team ?? "";
   const me = auth.current?.actor ?? "";
@@ -81,6 +86,32 @@ export default function Conversation() {
   useInvertedWheel(list, listKey);
   const rows = useMemo(() => rowsOf(all, unread.find((id) => all.some((m) => m.id === id)), day), [all, unread]);
   const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all]);
+
+  // The message the address names: read back a page at a time until it is loaded, up to
+  // PAGES_BACK_FOR_MESSAGE pages, then scrolled to, once. The list verbs' `around`, once Kolab has
+  // it, opens a conversation at the message in one read and replaces this reading back.
+  const has = !!message && loaded.some((m) => m.id === message);
+  const pages = convo.data?.pages.length ?? 0;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError } = convo;
+  const lookingBack = !!message && !has && !!convo.data && !!hasNextPage && pages <= PAGES_BACK_FOR_MESSAGE;
+  // A page that couldn't be read (offline, Kolab failing) stops the reading back, until Retry.
+  const stuck = lookingBack && isFetchNextPageError;
+  useEffect(() => {
+    if (lookingBack && !stuck && !isFetchingNextPage) void fetchNextPage();
+  }, [lookingBack, stuck, isFetchingNextPage, fetchNextPage, pages]);
+  const notFound = !!message && !has && !!convo.data && !lookingBack && !isFetchingNextPage;
+  const atRow = rows.findIndex((r) => r.type === 'message' && r.msg.id === message);
+  const scrolled = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!message || atRow < 0 || scrolled.current === message) return;
+    scrolled.current = message;
+    // After the rows it was read with are laid out. A list that can't scroll there leaves the
+    // message marked where it is, for the person to scroll to.
+    const t = setTimeout(() => {
+      try { void list.current?.scrollToIndex({ index: atRow, animated: false, viewPosition: 0.5 }); } catch { /* left where it is */ }
+    }, 50);
+    return () => clearTimeout(t);
+  }, [message, atRow]);
 
   const send = async (text: string, retryOf?: Msg) => {
     // Its id is its nonce: a Retry sends the same one, so Kolab keeps the message once.
@@ -129,7 +160,7 @@ export default function Conversation() {
     const reply = () => setReplyTo(m);
     const copy = () => void Clipboard.setStringAsync(m.message);
     const where = kind === 'channel' ? `in #${name}` : readOnly ? `in ${at(as!, members)}'s conversation with ${at(name, members)}` : 'in a direct message';
-    const forward = () => router.push({ pathname: '/forward', params: { from: m.from, text: m.message, where, back: readOnly ? '' : `${kind}/${name}` } });
+    const forward = () => router.push(teamHref(team, 'forward', { from: m.from, text: m.message, where, back: readOnly ? '' : `${kind}/${name}` }));
     choose([...(readOnly || m.pending ? [] : [{ label: 'Reply', run: reply }]), ...(m.pending ? [] : [{ label: 'Forward…', run: forward }]), { label: 'Copy', run: copy }], { androidTitle: 'Message' });
   };
 
@@ -142,9 +173,10 @@ export default function Conversation() {
     const sender = members?.find((x) => x.actor === m.from);
     const owner = sender?.owner ? members?.find((x) => x.actor === sender.owner) : undefined;
     // A deleted account has no profile to open.
-    const profile = () => { if (!isGone(m.from, m.from_deleted)) router.push(memberHref(m.from, sender?.kind)); };
+    const profile = () => { if (!isGone(m.from, m.from_deleted)) router.push(memberHref(team, m.from, sender?.kind)); };
     return (
-      <Pressable testID={`msg-${m.id}`} onLongPress={() => actions(m)} style={[styles.msg, item.head && styles.head]}>
+      <Pressable testID={`msg-${m.id}`} onLongPress={() => actions(m)} aria-current={m.id === message ? 'true' : undefined}
+        style={[styles.msg, item.head && styles.head, m.id === message && { backgroundColor: colors['accent-soft'] }]}>
         <View style={styles.gutter}>
           {item.head && (sender
             ? <Pressable accessibilityRole="button" accessibilityLabel={senderName(m, members)} onPress={profile}><Avatar member={sender} owner={owner} size={36} /></Pressable>
@@ -180,7 +212,7 @@ export default function Conversation() {
   };
 
   // Your agent's DM with you is your own DM with it, never read as its owner.
-  if (redirect) return <Redirect href={{ pathname: '/c/[kind]/[name]', params: { kind: 'dm', name: redirect } }} />;
+  if (redirect) return <Redirect href={{ pathname: '/[team]/c/[kind]/[name]', params: { team, kind: 'dm', name: redirect } }} />;
   const people = (members ?? []).filter((m) => m.actor !== me).map(handleOf);
   // A DM with someone who deleted their account: its id says so (a deleted account's), or Kolab's
   // messages do (from_deleted, to_deleted). It has no profile to open, and no one to write to.
@@ -199,7 +231,7 @@ export default function Conversation() {
         ? <Text testID="conversation-title" numberOfLines={1} style={[styles.title, { color: colors.ink }]}>{title}</Text>
         // The title opens what it names: a channel's details, or the person or agent of a DM.
         : <Pressable testID="conversation-title" accessibilityRole="button" accessibilityLabel={`${readOnly ? `${agentHandle} · ${otherHandle}` : title}, details`} hitSlop={8}
-          onPress={() => router.push(kind === 'channel' ? { pathname: '/details/[name]', params: { name, only: filterBy?.actor ?? '' } } : memberHref(readOnly ? as! : name, members?.find((x) => x.actor === (readOnly ? as : name))?.kind))}
+          onPress={() => router.push(kind === 'channel' ? { pathname: '/[team]/details/[name]', params: { team, name, only: filterBy?.actor ?? '' } } : memberHref(team, readOnly ? as! : name, members?.find((x) => x.actor === (readOnly ? as : name))?.kind))}
           style={styles.titleButton}>
           <Text numberOfLines={1} style={[styles.title, { color: colors.ink }]}>{readOnly ? `${agentHandle} · ${otherHandle}` : title}</Text>
           <Icon name="chevron" size={11} tintColor={colors['ink-muted']} />
@@ -207,6 +239,13 @@ export default function Conversation() {
       ) }} />
       {readOnly && <Text testID="read-only-banner" accessibilityRole="header" style={[styles.banner, { color: colors.ink, backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>{readOnlyBanner(agentHandle, otherHandle)}</Text>}
       {disclosure && <Text testID="disclosure" style={[styles.disclosure, { color: colors['ink-muted'], borderColor: colors.line }]}>{disclosure}</Text>}
+      {stuck && !isFetchingNextPage && (
+        <View testID="earlier-failed" style={[styles.filter, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>
+          <Text style={[styles.filterText, { color: colors.ink }]}>Couldn&apos;t load earlier messages</Text>
+          <Pressable testID="earlier-retry" accessibilityRole="button" hitSlop={8} onPress={() => void fetchNextPage()}><Text style={[styles.filterText, { color: colors.accent, fontWeight: '700' }]}>Retry</Text></Pressable>
+        </View>
+      )}
+      {notFound && <Text testID="message-not-found" style={[styles.disclosure, { color: colors['ink-muted'], borderColor: colors.line }]}>The message this link is to isn&apos;t among the latest here: scroll up for it.</Text>}
       {filterBy && (
         <View testID="filter-banner" style={[styles.filter, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>
           <Text style={[styles.filterText, { color: colors.ink }]}>Only @{handleOf(filterBy)}&apos;s messages</Text>
@@ -235,7 +274,7 @@ export default function Conversation() {
       {readOnly ? (
         // Not yours to write in: write to the other side yourself. A long-press forwards a message, to your agent or anyone.
         <View testID="read-only-actions" style={[styles.actions, { borderColor: colors.line, backgroundColor: colors['surface-raised'], paddingBottom: 12 + bottom }]}>
-          {!otherGone && <Button quiet testID="message-other" label={`Message ${otherHandle} yourself`} onPress={() => router.push({ pathname: '/c/[kind]/[name]', params: { kind: 'dm', name } })} />}
+          {!otherGone && <Button quiet testID="message-other" label={`Message ${otherHandle} yourself`} onPress={() => router.push(conversationHref(team, 'dm', name))} />}
           <Text style={[styles.note, { color: colors['ink-muted'], textAlign: 'center' }]}>{Platform.OS === 'web' ? 'Use ⋯ beside a message to forward it.' : 'Long-press a message to forward it.'}</Text>
         </View>
       ) : partnerGone ? (
