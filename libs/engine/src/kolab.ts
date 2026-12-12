@@ -8,7 +8,7 @@ import {
 } from '@konjir/address';
 import { checkMigrations, migrate, openDb, type Db, type Listening } from '@konjir/db';
 import { log, maskTokens } from '@konjir/log';
-import { checkDraftInput, checkEvidence, checkText, checkVersion, cursorFor, keyOf, LimitError, pageOf, pageSize, scoped, type PageOpts } from './page.js';
+import { checkDraftInput, checkEvidence, checkText, checkVersion, cursorFor, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
 import {
   acceptanceFinding, behindScope, canonicalWork, checkEvidenceInput, checkReleaseInput, checkWork, elementFingerprint, evidenceKey, evidenceSummary, independentOf, insideRepository, isActionsRun, milestoneStates, naturalCompare, packageProgress, progressOver, sourceRefs, workDates, workProblems,
   repositoryUrl, type CheckedEvidence, type DatedPackage, type Independence, type StoredCheck, type Party, type WorkLink,
@@ -17,7 +17,7 @@ import { DID_OUTCOMES, jobKinds, jobMachine, jobOutcome, poolLabel, type JobDid 
 import { parseImportFile, type ImportFile, type ImportOutcome, type ImportReport, type ImportRuling, type ImportStep } from './import.js';
 import { fillPlaybook, jobInstructions, oneLineId, quoteText, SPLIT_STEP, UnsafeSpecificError, type BriefOf } from './playbooks.js';
 import {
-  ACCESS_LEVELS, ADMIN_DOER, FINDING_KINDS, MAX_CITES, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS, HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR, type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_PERMISSION_RULES, MAX_PERMISSION_RULE, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY, MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_HOUR, MAX_QUESTIONS_PER_AGENT_HOUR, MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY, MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion, AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_ELEMENT_TEXT, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_FINDINGS, MAX_KOLAB_TITLE, MAX_NAME, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_TITLE, INVITE_LEVELS, isInboxEvent, KINDS, KIND_WORDS, notAKind, variantKindAllowed, LAYERS, LAYER_OF_KIND, PARENT_KIND, LAYER_OF_ROLE, nobodyCanReview, ORG_ROLES, PLAN_RETIRED, POSITION_VERDICTS, ROLES, ROLE_OF_LAYER, RULING_EFFECTS, RULING_REF, textLength, VISIBILITIES,
+  ACCESS_LEVELS, ADMIN_DOER, FINDING_KINDS, MAX_CITES, MAX_ASKS_PER_HOUR, MAX_DRAFTS_PER_HOUR, MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_SCAN_CAP, SEARCH_SPLIT_ACTORS, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS, HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR, type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_PERMISSION_RULES, MAX_PERMISSION_RULE, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY, MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_HOUR, MAX_QUESTIONS_PER_AGENT_HOUR, MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY, MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion, AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_ELEMENT_TEXT, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_FINDINGS, MAX_KOLAB_TITLE, MAX_NAME, MAX_MESSAGE_TEXT, MAX_TEXT, MAX_TITLE, INVITE_LEVELS, isInboxEvent, KINDS, KIND_WORDS, notAKind, variantKindAllowed, LAYERS, LAYER_OF_KIND, PARENT_KIND, LAYER_OF_ROLE, nobodyCanReview, ORG_ROLES, PLAN_RETIRED, POSITION_VERDICTS, ROLES, ROLE_OF_LAYER, RULING_EFFECTS, RULING_REF, textLength, VISIBILITIES,
   type OutboxKind, type OutboxState,
   type CaseFileState, type CaseFileView, type PositionVerdict, type RulingEffect, type RulingView,
   type Access, type AccessHolder, type AccessLevel, type AccessSource, type KolabAccessView, type InviteLevel, type InvitePreview, type InviteView, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind, type Archivable, type ArchiveTarget, type Author, type KolabRow, type OrgRole, type Visibility,
@@ -31,7 +31,7 @@ import {
   DEFAULT_POLICY, FUNCTIONAL_ANSWERERS, POLICY_SETTINGS, VERSION_APPROVERS, WORK_APPROVERS,
   type KolabPolicy, type PolicySet, type PolicyView, type VersionApprover, type WorkApprover,
 } from '@konjir/types';
-import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, TeamSwitched } from '@konjir/types';
+import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
 import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
 
 // ---------------------------------------------------------------------------
@@ -11664,9 +11664,10 @@ export class Kolab {
    * that member, both ways (by name, or an agent as `<owner>/<label>`): a direct conversation's
    * history. The query names the caller as one end, so no third member or admin reads it here; an
    * agent's owner reads its agent's with agentMessagesPage, and each message says so (readable_by).
-   * Read or not, and it marks nothing.
+   * Read or not, and it marks nothing. With `with`, `around` (a message's id) opens the conversation
+   * at that message, as pageBothWays pages it: then `newer` pages toward the newer ones too.
    */
-  async messagesPage(sessionId: string, given: { sent?: boolean; with?: string } = {}, page: PageOpts = {}): Promise<{ items: Message[]; next: string | null }> {
+  async messagesPage(sessionId: string, given: { sent?: boolean; with?: string } = {}, page: AroundOpts = {}): Promise<{ items: Message[]; next: string | null; newer?: string | null }> {
     const s = await this.session(sessionId);
     // `with` by name, or an agent as <owner>/<label>, as konjir_read_messages takes `from`.
     const filter = { ...given, with: typeof given.with === 'string' ? memberName(given.with) : undefined };
@@ -11674,21 +11675,22 @@ export class Kolab {
   }
 
   /** One page of `actor`'s messages in `kolab`, newest first, paged under `list` (messagesPage, and an owner's agentMessagesPage). */
-  private async messagesOf(kolab: string, actor: string, filter: { sent?: boolean; with?: string }, page: PageOpts, list: string): Promise<{ items: Message[]; next: string | null }> {
+  private async messagesOf(kolab: string, actor: string, filter: { sent?: boolean; with?: string }, page: AroundOpts, list: string): Promise<{ items: Message[]; next: string | null; newer?: string | null }> {
     const s = { kolab, actor_id: actor };
     const size = pageSize(page.limit);
-    const [after] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
+    if (page.around !== undefined && page.around !== null && filter.with === undefined) throw new LimitError('around opens one conversation at a message: give with=<member> too');
     const whose = filter.with !== undefined
       ? `((m.sent_by = $2 and m.sent_to = $3) or (m.sent_by = $3 and m.sent_to = $2)) and ($4::boolean is null or (m.sent_by = $2) = $4::boolean)`
       : `(case when $4::boolean then m.sent_by else m.sent_to end) = $2 and $3::text is null`;
-    const rows = (await this.db.query<MessageRow>(
+    const read: ReadToward<MessageRow> = async (toward, id, n) => (await this.db.query<MessageRow>(
       `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id
-        where m.kolab_id = $1 and ${whose} and ($5::text is null or m.id < $5)
-        order by m.id desc limit $6`,
-      [s.kolab, s.actor_id, filter.with ?? null, filter.with !== undefined ? filter.sent ?? null : !!filter.sent, after ?? null, size + 1])).rows;
-    const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
+        where m.kolab_id = $1 and ${whose} and ($5::text is null or m.id ${toward} $5)
+        order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $6`,
+      [s.kolab, s.actor_id, filter.with ?? null, filter.with !== undefined ? filter.sent ?? null : !!filter.sent, id, n])).rows;
+    const { rows: shown, ...cursors } = await pageBothWays(read, list, page, size,
+      () => new LimitError(`around names no message between ${actor} and ${filter.with} in kolab ${kolab}: give the id of one, as this list gives them`));
     const readers = await this.readersAmong(this.db, kolab, shown.flatMap((m) => [m.sent_by, m.sent_to]));
-    return { items: shown.map((m) => ({ ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to) })), next };
+    return { items: shown.map((m) => ({ ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to) })), ...cursors };
   }
 
   // ---- a person reads their own agents' messages (Lee, 2026-11-22, PR #211) ---------
@@ -11740,8 +11742,7 @@ export class Kolab {
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person reads their own agents' messages, from their own session`);
     const members = await this.membersIn(this.db, s.kolab);
     if (!members.some((h) => h.id === s.actor_id)) throw new AccessError(notAMember(s));
-    const mine = members.filter((h) => h.kind === 'agent' && h.owner_id === s.actor_id).map((h) => h.id).sort();
-    return { s, members, mine };
+    return { s, members, mine: ownAgentsAmong(members, s.actor_id) };
   }
 
   /**
@@ -11757,9 +11758,9 @@ export class Kolab {
   /**
    * One page of the direct messages between the caller's own agent `agent` and the member `with`
    * (by name, or an agent as `<owner>/<label>`) in the session's kolab, both ways, newest first, as
-   * messagesPage gives the agent its own (konjir_list_agent_messages). It reads only.
+   * messagesPage gives the agent its own (konjir_list_agent_messages), `around` too. It reads only.
    */
-  async agentMessagesPage(sessionId: string, agent: string, given: string, page: PageOpts = {}): Promise<{ agent: string; with: string; items: Message[]; next: string | null }> {
+  async agentMessagesPage(sessionId: string, agent: string, given: string, page: AroundOpts = {}): Promise<{ agent: string; with: string; items: Message[]; next: string | null; newer?: string | null }> {
     if (typeof given !== 'string' || !given.trim()) throw new LimitError('name the member the agent talks with: with=<member>');
     const { s, agent: a } = await this.ownAgent(sessionId, agent);
     const other = memberName(given);
@@ -12293,19 +12294,127 @@ export class Kolab {
     });
   }
 
-  /** One page of a channel's messages in the session's kolab, newest first, read or not, marking nothing (konjir_list_channel_messages). */
-  async channelMessagesPage(sessionId: string, name: string, page: PageOpts = {}): Promise<{ channel: string; items: ChannelMessage[]; next: string | null }> {
+  /**
+   * One page of a channel's messages in the session's kolab, newest first, read or not, marking
+   * nothing (konjir_list_channel_messages). `around` (a message's id) opens the channel at that
+   * message, as pageBothWays pages it: then `newer` pages toward the newer ones too.
+   */
+  async channelMessagesPage(sessionId: string, name: string, page: AroundOpts = {}): Promise<{ channel: string; items: ChannelMessage[]; next: string | null; newer?: string | null }> {
     const s = await this.session(sessionId);
     const size = pageSize(page.limit);
     await this.channelMembers(this.db, s);
     const c = await this.channelIn(this.db, s.kolab, name);
     const list = scoped('channel_messages', { kolab: s.kolab, channel: c.name });
-    const [after] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
-    const rows = (await this.db.query<ChannelMessageRow>(
+    const read: ReadToward<ChannelMessageRow> = async (toward, id, n) => (await this.db.query<ChannelMessageRow>(
       `select ${CHANNEL_MESSAGE_COLUMNS} from channel_message m join channel c on c.id = m.channel_id
-        where m.channel_id = $1 and ($2::text is null or m.id < $2) order by m.id desc limit $3`, [c.id, after ?? null, size + 1])).rows;
-    const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
-    return { channel: c.name, items: shown.map(channelMessageOf), next };
+        where m.channel_id = $1 and ($2::text is null or m.id ${toward} $2) order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $3`, [c.id, id, n])).rows;
+    const { rows: shown, ...cursors } = await pageBothWays(read, list, page, size,
+      () => new LimitError(`around names no message of #${c.name} in kolab ${s.kolab}: give the id of one, as konjir_list_channel_messages lists them`));
+    return { channel: c.name, items: shown.map(channelMessageOf), ...cursors };
+  }
+
+  // ---- searching messages (migration 0064) -------------------------------------
+
+  /**
+   * One page of the messages the session's actor can read in its kolab whose words match `query`,
+   * newest first (konjir_search_messages): every channel's, which every member reads; its own direct
+   * messages; and, for a person, the direct messages of their own agents here, which they read as
+   * their owner (ownAgentsAmong, as agentMessagesPage reads them). Nothing else: no other pair's
+   * conversation, and no organization's agent's. A member only, as channels are (channelMembers).
+   *
+   * `query` is read as a web search's (websearch_to_tsquery, 'simple': words lowercased, nothing
+   * stemmed): every word, "a phrase", `or`, and -word to leave one out; and its last word, when it
+   * ends the query bare, as a prefix too, so results come while a word is typed. `in` narrows it to
+   * one conversation: `#<channel>`, or `@<member>` for the caller's own with them. Each result is the
+   * message as its list gives it, where it was said (conversation), and an excerpt with its matched
+   * words marked (SearchExcerpt). Paged by id, SEARCH_PAGE_DEFAULT a page and SEARCH_PAGE_MAX at
+   * most, under a cursor bound to the query. A session searches at most `searches.perMinute` times
+   * a minute (MAX_SEARCHES_PER_MINUTE), counted by this process. It reads only.
+   */
+  async searchMessages(sessionId: string, given: { query: string; in?: string | null }, page: PageOpts = {}): Promise<{ query: string; items: SearchResult[]; next: string | null }> {
+    const s = await this.session(sessionId);
+    const members = await this.channelMembers(this.db, s);
+    const query = typeof given.query === 'string' ? given.query.trim() : '';
+    if (!query) throw new LimitError('give query: the words to search for');
+    checkText('the query', query, MAX_SEARCH_QUERY);
+    if (query.includes('\u0000')) throw new LimitError('the query holds a NUL character, which no message holds: leave it out');
+    if (page.limit !== undefined && page.limit !== null && (!Number.isInteger(page.limit) || page.limit < 1)) throw new LimitError(`limit is a whole number from 1 to ${SEARCH_PAGE_MAX}`);
+    const size = Math.min(page.limit ?? SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX);
+    // Where: every channel, or one; the caller's direct messages and their own agents', or one conversation of theirs.
+    const where = typeof given.in === 'string' && given.in.trim() ? given.in.trim() : null;
+    if (where?.includes('\u0000')) throw new LimitError('in holds a NUL character, which no channel or member is named with: give #<channel> or @<member>');
+    let channel: { id: string; name: string } | null = null;
+    let other: string | null = null;
+    if (where?.startsWith('#')) channel = await this.channelIn(this.db, s.kolab, where);
+    else if (where?.startsWith('@')) {
+      other = memberName(where);
+      if (other === s.actor_id) throw new LimitError(`${where} is you: in=@<member> searches your conversation with another member`);
+    } else if (where !== null) throw new LimitError(`in is #<channel> or @<member>: ${JSON.stringify(where)} is neither`);
+    const mine = s.kind === 'person' && other === null ? ownAgentsAmong(members, s.actor_id) : [];
+    // The query as Postgres reads it, with its last word a prefix when it ends bare: rewritten only
+    // from Postgres's own text of it, so nothing the caller typed reaches the query's syntax.
+    const words = searchQuery(query);
+    const tsq = (await this.db.query<{ q: string; n: number; tree: string }>(
+      `select q::text as q, numnode(q) as n, querytree(q) as tree from (${SEARCH_TSQUERY}) z`, [words.text, words.prefix])).rows[0];
+    if (tsq.n === 0) throw new LimitError(`${JSON.stringify(query)} has no words to search for: give a word or two`);
+    // Nothing an index can find: every word left out, or one left out beside or, which every message without it matches.
+    if (tsq.tree === 'T') {
+      throw new LimitError(tsq.q.includes('|')
+        ? `${JSON.stringify(query)} leaves a word out as one side of or, so every message without it would match: leave words out beside words to find, not as one side of or`
+        : `${JSON.stringify(query)} only leaves words out: give a word to find too`);
+    }
+    this.takeSearch(s);
+    const list = scoped('search', { kolab: s.kolab, actor: s.actor_id, query, in: channel ? `#${channel.name}` : other ? `@${other}` : undefined });
+    const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
+    // Each side's matches from its words' index (0064), or newest first when they are many; then the newest of both (searchSql).
+    const actors = [s.actor_id, ...mine];
+    const found = (await this.db.query<{ kind: 'channel' | 'dm'; id: string }>(searchSql(actors.length),
+      [s.kolab, tsq.q, other === null, channel?.id ?? null, actors, other, before ?? null, size + 1, this.searches.scanCap + 1,
+        ...(actors.length > SEARCH_SPLIT_ACTORS ? [] : actors)])).rows;
+    const { rows: shown, next } = pageOf(found, size, list, (r) => [r.id]);
+    const ids = (kind: 'channel' | 'dm') => shown.filter((r) => r.kind === kind).map((r) => r.id);
+    const chans = new Map((await this.db.query<ChannelMessageRow & { headline: string }>(
+      `select ${CHANNEL_MESSAGE_COLUMNS}, ts_headline('simple', ${HEADLINE_TEXT}, $2::tsquery, ${HEADLINE}) as headline
+         from channel_message m join channel c on c.id = m.channel_id where m.id = any($1::text[])`, [ids('channel'), tsq.q])).rows.map((m) => [m.id, m]));
+    const dms = new Map((await this.db.query<MessageRow & { headline: string }>(
+      `select ${MESSAGE_COLUMNS}, ts_headline('simple', ${HEADLINE_TEXT}, $2::tsquery, ${HEADLINE}) as headline
+         from message m left join message_receipt r on r.message_id = m.id where m.id = any($1::text[])`, [ids('dm'), tsq.q])).rows.map((m) => [m.id, m]));
+    const readers = await this.readersAmong(this.db, s.kolab, [...dms.values()].flatMap((m) => [m.sent_by, m.sent_to]));
+    const ours = new Set(mine);
+    const items = shown.map((r): SearchResult => {
+      if (r.kind === 'channel') {
+        const m = chans.get(r.id)!;
+        return { ...channelMessageOf(m), conversation: { kind: 'channel', name: m.channel }, ...excerptOf(m.headline, m.body) };
+      }
+      const m = dms.get(r.id)!;
+      // The caller's own, by whom it is with; else one of their agents', by whom that agent talks with.
+      const own = m.sent_by === s.actor_id || m.sent_to === s.actor_id;
+      const as = own ? null : ours.has(m.sent_by) ? m.sent_by : m.sent_to;
+      const with_ = own ? (m.sent_by === s.actor_id ? m.sent_to : m.sent_by) : (as === m.sent_by ? m.sent_to : m.sent_by);
+      return {
+        ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to),
+        conversation: { kind: 'dm', name: with_, ...(as ? { as } : {}) }, ...excerptOf(m.headline, m.body),
+      };
+    });
+    return { query, items, next };
+  }
+
+  /** Searches each session made in the last minute, by this process: when, by session id (takeSearch). */
+  private readonly searchTimes = new Map<string, number[]>();
+  /** How many searches a session makes in `windowMs`, counted by this process (MAX_SEARCHES_PER_MINUTE), and the matches a search reads from its words' index on each side at most (SEARCH_SCAN_CAP, searchSql). */
+  readonly searches = { perMinute: MAX_SEARCHES_PER_MINUTE, windowMs: 60_000, scanCap: SEARCH_SCAN_CAP };
+
+  /** Counts one search of session `s`, or refuses it past searches.perMinute in the window, counting nothing. */
+  private takeSearch(s: Session) {
+    const now = Date.now();
+    const live = (this.searchTimes.get(s.id) ?? []).filter((t) => now - t < this.searches.windowMs);
+    if (live.length >= this.searches.perMinute) {
+      const seconds = Math.max(1, Math.ceil((live[0] + this.searches.windowMs - now) / 1000));
+      throw new LimitError(`this session searched ${live.length} times in the last minute; the limit is ${this.searches.perMinute} a minute. Wait ${seconds} second${seconds === 1 ? '' : 's'} before searching again`);
+    }
+    this.searchTimes.set(s.id, [...live, now]);
+    // Sessions idle for a window are forgotten, so the map holds only those searching now.
+    if (this.searchTimes.size > 10_000) for (const [k, ts] of this.searchTimes) if (!ts.some((t) => now - t < this.searches.windowMs)) this.searchTimes.delete(k);
   }
 
   /**
@@ -18246,6 +18355,80 @@ function memberName(given: string): string {
   const slash = n.indexOf('/');
   return slash < 0 ? n : `${n.slice(0, slash)}-${n.slice(slash + 1)}`;
 }
+/**
+ * Of a kolab's `members` (membersIn), the agents `person` owns, by name: those whose direct messages
+ * they read as owner while both are members (ownAgents, searchMessages), as readersAmong finds them.
+ */
+const ownAgentsAmong = (members: { id: string; kind: ActorKind; owner_id: string | null }[], person: string) =>
+  members.filter((h) => h.kind === 'agent' && h.owner_id === person).map((h) => h.id).sort();
+/**
+ * A search's query as Postgres is given it (searchMessages), and whether its last word may be a
+ * prefix too: when the query ends in a bare word, not in a quoted phrase, open or closed. Whether
+ * that word is one left out (-word, "x"-word) Postgres's own text of the query says (SEARCH_TSQUERY).
+ * A last word of hyphenated parts (foo-ba) is given as its parts, so its last part is a prefix:
+ * whole, Postgres reads it as the compound and its parts in a row, and the compound would match
+ * only once it is typed whole.
+ */
+function searchQuery(query: string): { text: string; prefix: boolean } {
+  const prefix = /[\p{L}\p{N}]$/u.test(query) && (query.match(/"/g)?.length ?? 0) % 2 === 0;
+  if (!prefix) return { text: query, prefix };
+  return { text: query.replace(/(^|\s)([\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+)$/u, (_, space: string, word: string) => `${space}${word.replace(/-/g, ' ')}`), prefix };
+}
+/**
+ * The query a search runs (searchMessages), from $1 the words as searchQuery gives them and $2
+ * whether its last word may be a prefix: websearch_to_tsquery's, with `:*` after its last lexeme
+ * when that one isn't left out (`!'word'`) and is 2 characters or more (one would match nearly
+ * every message), rewritten only from Postgres's own text of it.
+ */
+const SEARCH_TSQUERY = `select case when $2 and w::text ~ $re$'([^']|''){2,}'$$re$ and w::text !~ $re$!'([^']|'')*'$$re$ then (w::text || ':*')::tsquery else w end as q
+  from websearch_to_tsquery('simple', $1) w`;
+/**
+ * A message's body `m.body` as a search's excerpt is cut from it (searchMessages): ts_headline's parser
+ * reads `<…>` as markup and `&…;` as entities, and leaves them out of what it cuts, so `<` and `&`
+ * go in as private-use characters (U+E002, U+E003) that excerptOf puts back; and the two that mark
+ * a matched word (U+E000, U+E001) are taken out first.
+ */
+const HEADLINE_TEXT = `translate(m.body, '<&' || chr(57344) || chr(57345), chr(57346) || chr(57347))`;
+/** ts_headline's options for a search's excerpt: a short cut around the best match, each matched word between U+E000 and U+E001. */
+const HEADLINE = `'StartSel=' || chr(57344) || ', StopSel=' || chr(57345) || ', MaxWords=20, MinWords=8'`;
+/**
+ * A search result's excerpt (SearchExcerpt) from ts_headline's `headline` of its message `body`
+ * (HEADLINE_TEXT): the marks taken out and kept as offsets, `<` and `&` put back, every run of white
+ * space one space, `…` where the cut leaves some of the message out, and at most
+ * SEARCH_EXCERPT_CHARS characters: when the cut is longer, the part of it around its first mark.
+ */
+function excerptOf(headline: string, body: string): SearchExcerpt {
+  const flat = (t: string) => t.replace(/[]/g, '').replace(/\s+/g, ' ').trim();
+  let text = '';
+  let marks: [number, number][] = [];
+  let start = -1;
+  for (const ch of headline.replace(/\s+/g, ' ').trim()) {
+    if (ch === '') start = text.length;
+    else if (ch === '') { if (start >= 0 && text.length > start) marks.push([start, text.length]); start = -1; }
+    else text += ch === '' ? '<' : ch === '' ? '&' : ch;
+  }
+  const whole = flat(body);
+  let before = !whole.startsWith(text);
+  let after = !whole.endsWith(text);
+  if (text.length > SEARCH_EXCERPT_CHARS - (before ? 2 : 0) - (after ? 2 : 0)) {
+    // Room for both ellipses; the first mark in the middle of it, or at its start when it is longer.
+    const room = SEARCH_EXCERPT_CHARS - 4;
+    const [a, b] = marks[0] ?? [0, 0];
+    let from = Math.max(0, Math.min(a, a - Math.floor((room - (b - a)) / 2), text.length - room));
+    let to = Math.min(text.length, from + room);
+    // Never between the two halves of a character outside the Basic Multilingual Plane, nor at a space.
+    if (/[\uDC00-\uDFFF]/.test(text[from] ?? '')) from++;
+    if (to < text.length && /[\uD800-\uDBFF]/.test(text[to - 1])) to--;
+    while (text[from] === ' ') from++;
+    while (to > from && text[to - 1] === ' ') to--;
+    before ||= from > 0;
+    after ||= to < text.length;
+    marks = marks.filter(([x, y]) => y > from && x < to).map(([x, y]): [number, number] => [Math.max(x, from) - from, Math.min(y, to) - from]);
+    text = text.slice(from, to);
+  }
+  const shift = before ? 2 : 0;
+  return { excerpt: `${before ? '… ' : ''}${text}${after ? ' …' : ''}`, marks: marks.map(([x, y]): [number, number] => [x + shift, y + shift]) };
+}
 /** An agent's label: its name without its owner's, as `<owner>-<label>` makes it; null for an agent named otherwise. */
 const agentLabel = (h: { id: string; owner_id: string | null }) =>
   h.owner_id !== null && h.id.startsWith(`${h.owner_id}-`) && h.id.length > h.owner_id.length + 1 ? h.id.slice(h.owner_id.length + 1) : null;
@@ -18271,6 +18454,68 @@ const AGENT_START = (channel: string, actor: string) => `(select case when fm.fi
     then (select m.id from channel_message m where m.channel_id = ${channel} order by m.id desc limit 1)
     else (select m.id from channel_message m where m.channel_id = ${channel} and m.id < fm.first order by m.id desc limit 1) end
    from (select min(x.message_id) as first from channel_mention x where x.channel_id = ${channel} and x.actor_id = ${actor}) fm)`;
+/**
+ * The query for the ids of the messages a search finds (searchMessages), newest first, when it
+ * searches `actors` actors' direct messages: $1 the kolab, $2 the tsquery, $3 whether channels are
+ * searched, $4 one channel's id or null, $5 the actors whose direct messages are searched, $6 the
+ * member at the other end or null, $7 the cursor's id or null, $8 how many, $9 SEARCH_SCAN_CAP + 1,
+ * and, for SEARCH_SPLIT_ACTORS actors or fewer, from $10 each of $5's actors alone, so Postgres
+ * plans each with what it knows of that actor; more are read together, as $5.
+ *
+ * Each side, channels and direct messages, first reads its matches from its words' index (0064),
+ * $9 at most, in no order, and only then sorts them: Postgres can't tell how many a prefix
+ * (`deploy:*`) matches, and left to choose, it would walk every kolab's messages down their ids,
+ * testing each one's words. Direct messages are read by each searched actor's, sent and received
+ * apart, so a common word never walks the whole kolab's. A side that reaches $9 has words common
+ * enough that a walk of its own messages newest first, the kolab's (channel_message_kolab, 0064),
+ * a channel's (channel_message_in), or each actor's sent and received (message_by, message_to),
+ * finds a page soon, so it is read that way instead. That walk names its words as `m.body || ''`,
+ * which the words' index is not on, so Postgres can't choose to read every match from it and sort
+ * them after all.
+ *
+ * A known cost: a walk is short when its words are common among the newest messages, but words with
+ * $9 matches or more, all of them old, are walked to through every newer message, a time that grows
+ * with the kolab (about 130 ms at 60,000 messages). Accepted for now.
+ */
+export function searchSql(actors: number): string {
+  // One actor's direct messages, sent and received apart, their words matched as `words`, each read up to `limit`.
+  const dms = (actor: string, words: string, gate: string, order: string, limit: string) => `
+      (select m.id from message m
+        where ${gate} and m.kolab_id = $1 and m.sent_by = ${actor} and ($6::text is null or m.sent_to = $6)
+          and ($7::text is null or m.id < $7) and ${words} ${order} limit ${limit})
+      union all
+      (select m.id from message m
+        where ${gate} and m.kolab_id = $1 and m.sent_to = ${actor} and not m.sent_by = any($5::text[]) and ($6::text is null or m.sent_by = $6)
+          and ($7::text is null or m.id < $7) and ${words} ${order} limit ${limit})`;
+  // Each actor alone (`= $10`), or, past SEARCH_SPLIT_ACTORS, all of them as one (`= any($5)`).
+  const each = (f: (actor: string) => string) => actors > SEARCH_SPLIT_ACTORS ? f('any($5::text[])')
+    : Array.from({ length: actors }, (_, i) => f(`$${10 + i}::text`)).join('\n      union all');
+  const matched = `to_tsvector('simple', m.body) @@ $2::tsquery`;
+  const walked = `to_tsvector('simple', m.body || '') @@ $2::tsquery`;
+  return `with c as materialized (
+    select m.id from channel_message m
+     where $3::boolean and ${matched} and m.kolab_id = $1 and ($4::text is null or m.channel_id = $4)
+       and ($7::text is null or m.id < $7)
+     limit $9
+  ), d as materialized (
+    select x.id from (${each((actor) => dms(actor, matched, '$4::text is null', '', '$9'))}
+    ) x limit $9
+  )
+  select z.kind, z.id from (
+    (select 'channel'::text as kind, id from c where (select count(*) from c) < $9)
+    union all
+    (select 'channel'::text as kind, m.id from channel_message m
+      where (select count(*) from c) >= $9 and m.kolab_id = $1 and ($4::text is null or m.channel_id = $4)
+        and ($7::text is null or m.id < $7) and ${walked}
+      order by m.id desc limit $8)
+    union all
+    (select 'dm'::text as kind, id from d where (select count(*) from d) < $9)
+    union all
+    (select 'dm'::text as kind, x.id from (${each((actor) => dms(actor, walked, '(select count(*) from d) >= $9', 'order by m.id desc', '$8'))}
+     ) x order by x.id desc limit $8)
+  ) z
+  order by z.id desc limit $8`;
+}
 /**
  * The channels of a kolab ($1) with a member's ($2; $7 whether an agent) follow state, read
  * position and counts: channelCounts. $3 GENERAL_CHANNEL, $4 the mentions read at most, $5 and $6

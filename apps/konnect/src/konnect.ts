@@ -23,7 +23,7 @@ import { doctor } from './cmd-doctor.js';
 import { lookForUpdate, lookInBackground, sayUpdated, update } from './cmd-update.js';
 import { host } from './cmd-host.js';
 import { lease } from './cmd-lease.js';
-import { history, receive, sendMessage, status } from './cmd-messages.js';
+import { history, receive, search, sendMessage, status } from './cmd-messages.js';
 import { channel, logOut, login, team } from './cmd-team.js';
 import { ask } from './cmd-ask.js';
 import { harness, harnessSaid } from './cmd-harness.js';
@@ -101,7 +101,8 @@ function checkOptions(a: Args, words: string[]) {
   const [cmd, verb] = words;
   const at = `konnect ${[cmd, ...(['channel', 'team', 'agent', 'lease', 'host', 'profile', 'memory', 'instructions'].includes(cmd) && verb ? [verb] : [])].join(' ')}`;
   const only = (given: boolean, option: string, ok: boolean, where: string) => { if (given && !ok) throw new UsageError(`${at} takes no ${option}: ${where}`); };
-  only(a.limit !== undefined, '-n', cmd === 'receive' || cmd === 'history', 'konnect receive and konnect history do');
+  only(a.limit !== undefined, '-n', cmd === 'receive' || cmd === 'history' || cmd === 'search', 'konnect receive, konnect history and konnect search do');
+  only(a.in !== undefined, '--in', cmd === 'search', 'only konnect search does');
   const claims = cmd === 'lease' && (verb === 'claim' || verb === 'run');
   only(a.wait !== undefined, '--wait', cmd === 'receive' || claims, 'konnect receive, konnect lease claim and konnect lease run do');
   only(a.for !== undefined, '--for', claims, 'konnect lease claim and konnect lease run do');
@@ -206,6 +207,7 @@ export async function main(argv: string[], io: IO = {}) {
     case 'send': return sendMessage(ctx, rest);
     case 'receive': return receive(ctx, rest);
     case 'history': return history(ctx, rest);
+    case 'search': return search(ctx, rest);
     case 'watch': return watch(ctx, rest);
     case 'login': return login(ctx, rest);
     case 'logout': return logOut(ctx, rest);

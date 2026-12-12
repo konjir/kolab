@@ -34,6 +34,13 @@ export interface Message { id: string; from: string; to: string; message: string
 /** A channel message as Kolab's channel tools give one. */
 export interface ChannelMessage { id: string; channel: string; from: string; message: string; reply_to: string | null; mentions: string[]; sent_at: string }
 
+/**
+ * A message konjir_search_messages found: the message as its list gives it, where it was said (a
+ * channel, or a direct conversation by the member at its other end, `as` one of the person's own
+ * agents when it is that agent's), and a short excerpt of it with each matched word's [start, end).
+ */
+export type Found = (ChannelMessage | Message) & { conversation: { kind: 'channel' | 'dm'; name: string; as?: string }; excerpt: string; marks: [number, number][] };
+
 /** A channel as konjir_list_channels gives one, for the caller. */
 export interface Channel { channel: string; following: boolean; unread: number; unread_more: boolean; mentions: number; mentions_more: boolean; made_by: string | null; made_at: string }
 

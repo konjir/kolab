@@ -18,7 +18,7 @@ import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
 import { agentFile, configDir, teamsAt } from './teams.js';
 
-const TOP = ['status', 'send', 'receive', 'history', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion'];
+const TOP = ['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
   channel: ['list', 'create', 'follow', 'unfollow'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
@@ -31,7 +31,7 @@ const VERBS: Record<string, string[]> = {
 };
 const GLOBAL = ['--team', '--agent', '--json', '--help'];
 /** Options that take a value, so the word after one isn't a command or a name. */
-const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--cron', '--tz', '--every', '--words', '--clear']);
+const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--cron', '--tz', '--every', '--words', '--clear']);
 /** How long the team's channels and members are kept, and how long a Tab waits to ask for them again. */
 const KEPT_MS = 10 * 60_000, ASK_MS = 1_500;
 
@@ -131,10 +131,14 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (prev === '--clear') return ['purpose', 'instructions', 'act-for', 'directed-by', 'wake-on', 'permissions'];
   if (prev === '--wake-on') return (await names(ctx, team)).channels;
   if (prev === '--on') return hostsOf(await names(ctx, team));
+  if (prev === '--in') {
+    const n = await names(ctx, team);
+    return [...n.channels.map((c) => `#${c}`), ...n.people.map((p) => `@${p}`), ...n.agents.map((a) => `@${a}`)];
+  }
   if (prev && VALUED.has(prev)) return [];
 
   if (cur.startsWith('-')) {
-    const own = cmd === 'receive' ? ['-n', '--wait'] : cmd === 'history' ? ['-n']
+    const own = cmd === 'receive' ? ['-n', '--wait'] : cmd === 'history' ? ['-n'] : cmd === 'search' ? ['-n', '--in']
       : cmd === 'agent' && verb === 'run' ? ['--act-for', '--directed-by', '--permissions', '--profile', '--wake-on', '--system-prompt', '--background', '--count', '--on']
       : cmd === 'agent' && (verb === 'stop' || verb === 'answer') ? ['--on']
       : cmd === 'host' && verb === 'run' ? ['--background', '--new-code']

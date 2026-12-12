@@ -73,7 +73,7 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await fails(ann.run(['completion', 'tcsh']))).toMatch(/^konnect completion <shell>: bash, zsh or fish\./);
 
   // Commands, verbs and options: what konnect itself knows.
-  expect(await next('')).toStrictEqual(['status', 'send', 'receive', 'history', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion']);
+  expect(await next('')).toStrictEqual(['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion']);
   expect(await next('re')).toStrictEqual(['receive']);
   expect(await next('agent', '')).toStrictEqual(['list', 'add', 'run', 'attach', 'stop', 'remove', 'questions', 'answer']);
   expect(await next('agent', 'answer', 'x', 'abcdef12', '')).toStrictEqual(['allow', 'deny', 'always']);
@@ -103,6 +103,8 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   // The team's channels and members, where a place is named: asked for once, then kept beside the logins.
   expect(await next('send', '')).toStrictEqual(['#deploys', '#general', '@ann', '@bo', '@ann/helper', '@ann/reviewer']);
   expect(await next('history', '#d')).toStrictEqual(['#deploys']);
+  expect(await next('search', 'x', '--in', '#d')).toStrictEqual(['#deploys']);
+  expect(await next('search', '-')).toStrictEqual(['-n', '--in', '--team', '--agent', '--json', '--help']);
   expect(await next('send', '@ann/')).toStrictEqual(['@ann/helper', '@ann/reviewer']);
   expect(await next('channel', 'unfollow', '')).toStrictEqual(['deploys', 'general']);
   expect(await next('team', 'remove', '')).toStrictEqual(['ann', 'bo']);

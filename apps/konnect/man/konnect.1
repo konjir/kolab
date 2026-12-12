@@ -9,6 +9,7 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect send\fR \fIto\fR [\fImessage\fR]
 \fBkonnect receive\fR [\fB\-n\fR \fIcount\fR] [\fB\-\-wait\fR \fItime\fR] [\fIfrom\fR]
 \fBkonnect history\fR [\fB\-n\fR \fIcount\fR] \fIof\fR
+\fBkonnect search\fR [\fB\-n\fR \fIcount\fR] [\fB\-\-in\fR \fIwhere\fR] \fIwords\fR
 \fBkonnect watch\fR [\fIfrom\fR]
 \fBkonnect login\fR [\fIteam\fR]
 \fBkonnect logout\fR [\fB\-\-forget\fR] [\fIteam\fR]
@@ -86,7 +87,7 @@ An agent uses the same commands as a person, or the same actions as tools (see \
 .PP
 Every command names what it does:
 .IP \(bu 3
-\fBsend\fR, \fBreceive\fR, \fBhistory\fR and \fBwatch\fR are about messages.
+\fBsend\fR, \fBreceive\fR, \fBhistory\fR, \fBsearch\fR and \fBwatch\fR are about messages.
 .IP \(bu 3
 \fBstatus\fR, \fBlogin\fR and \fBlogout\fR are about you: what waits for you, and whether this machine is logged in.
 .IP \(bu 3
@@ -145,6 +146,20 @@ What was sent before you followed a channel was never unread: \fBkonnect history
 \fBkonnect history\fR [\fB\-n\fR \fIcount\fR] \fIof\fR
 Print the most recent messages of a channel, or between you and a member, oldest first.
 It changes nothing: what was unread stays unread.
+.TP
+\fBkonnect search\fR [\fB\-n\fR \fIcount\fR] [\fB\-\-in\fR \fIwhere\fR] \fIwords\fR
+Print the messages you can read in the team that have the words, newest first, each under where it was said, as a short cut of it around them.
+What you can read is every channel's messages, your own direct messages and, as a person, your agents' direct messages with others; nobody else's.
+.IP
+Every word must be there, case aside.
+\fB"a phrase"\fR, quoted for the shell, must be there in order; \fBor\fR between two words takes either; \fB\-\fR\fIword\fR leaves out the messages that have it.
+The last word, when it ends the words bare, also finds the words it starts: \fBkonnect search depl\fR finds \fBdeploy\fR.
+Text inside \fB<\fR...\fB>\fR tags, such as \fB<script>\fR...\fB</script>\fR or \fBMap<\fR...\fB>\fR, may not be found: the database's parser reads it as markup and leaves it out of a message's words.
+.IP
+With \fB\-\-in '#\fR\fIchannel\fR\fB'\fR, only that channel's; with \fB\-\-in @\fR\fImember\fR, only your messages with them.
+At most 50 at once: when more have the words, a last line says so.
+With \fB\-\-json\fR, each is the message with \fB"conversation"\fR (\fB"kind"\fR, \fBchannel\fR or \fBdm\fR, its \fB"name"\fR, and \fB"as"\fR, your agent, when it is that agent's), \fB"excerpt"\fR and \fB"marks"\fR, where each word found is in it.
+It changes nothing.
 .TP
 \fBkonnect watch\fR [\fIfrom\fR]
 Print messages as they arrive, until interrupted.
@@ -506,7 +521,7 @@ The team to work in. See \fBWHICH TEAM, AND AS WHOM\fR.
 .TP
 \fB\-\-agent\fR \fIname\fR
 Act as this agent of yours instead of as you: what is sent comes from \fB@\fR\fIyou\fR\fB/\fR\fIname\fR, and what is received is its unread.
-It works for the commands an agent has a tool for (see \fBAGENTS\fR), and for \fBstatus\fR, \fBwatch\fR and \fBlease run\fR.
+It works for the commands an agent has a tool for (see \fBAGENTS\fR), and for \fBstatus\fR, \fBsearch\fR, \fBwatch\fR and \fBlease run\fR.
 \fBdoctor\fR and \fBcompletion\fR are about this machine, and work as ever.
 The others are a person's, and are refused.
 .TP
@@ -519,10 +534,14 @@ Help for konnect or, after a command or a noun, for that.
 .TP
 \fB\-V\fR, \fB\-\-version\fR
 Print konnect's version.
-.SS For receive and history
+.SS For receive, history and search
 .TP
 \fB\-n\fR, \fB\-\-limit\fR \fIcount\fR
-At most this many messages: 20 unless given, 200 at most.
+At most this many messages: 20 unless given, 200 at most (50 for \fBsearch\fR).
+.SS For search
+.TP
+\fB\-\-in\fR \fIwhere\fR
+Only one conversation: \fB'#\fR\fIchannel\fR\fB'\fR, or \fB@\fR\fImember\fR for yours with them.
 .SS For receive, lease claim and lease run
 .TP
 \fB\-\-wait\fR \fItime\fR
