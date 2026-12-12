@@ -5,34 +5,55 @@
  * (its owner sees what it does there too); a person, their profile.
  */
 import { router, type Href } from 'expo-router';
-import { KONNECT_ROOT_ADDRESSES, KONNECT_TEAM_SCREENS } from '@konjir/types';
+import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
 
 /**
  * The first part of the address of each of a team's screens, after the team's name. Before
  * addresses named a team, each was at the root (`/c/channel/general`), and such an address still
- * opens, in the team the sign-in is in (`withTeam`). So no team may have one of these names, nor
- * one of the root's (KONNECT_ROOT_ADDRESSES): the engine's isReservedKolabName reserves both.
+ * opens, in the team the sign-in is in (`withTeam`). A team may have one of these names all the
+ * same (`new`, `note`): an address whose first part is one of the person's teams is that team's.
+ * The root's own addresses (KONNECT_ROOT_ADDRESSES) are no team's, and no kolab may take one
+ * (the engine's isReservedKolabName).
  */
-const teamScreens: ReadonlySet<string> = new Set(KONNECT_TEAM_SCREENS);
+export const TEAM_SCREENS = [
+  'c', 'dms', 'activity', 'you', 'search', 'agent', 'profile', 'details', 'browse', 'new', 'forward', 'team',
+  'instructions', 'agent-profiles', 'agent-profile', 'note', 'config-version', 'machines', 'notifications',
+] as const;
+const teamScreens: ReadonlySet<string> = new Set(TEAM_SCREENS);
 const rootScreens: ReadonlySet<string> = new Set(KONNECT_ROOT_ADDRESSES);
 
-/** Whether `name`, an address's first part, is one of a team's screens, not a team. */
+/** Whether `name`, an address's first part, is the name of one of a team's screens. */
 export const isTeamScreen = (name: string | undefined) => !!name && teamScreens.has(name);
 
-/** The team an address is in (`/hub/c/channel/general` is in hub); nothing for one that is in none. */
-export function teamOf(path: string | undefined): string | undefined {
-  const first = (path ?? '').replace(/^\/+/, '').split(/[/?#]/)[0];
-  if (!first || first.startsWith('+') || first.startsWith('_') || rootScreens.has(first) || teamScreens.has(first)) return undefined;
-  try { return decodeURIComponent(first); } catch { return undefined; }
+const firstOf = (path: string | undefined) => {
+  const first = (path ?? '').replace(/^\/+/, '').split(/[/?#]/)[0] ?? '';
+  try { return decodeURIComponent(first); } catch { return first; }
+};
+
+/**
+ * Whether an address's first part is an address from before teams were named in it (`/note`), not a
+ * team: a team screen's name that isn't one of the person's teams (`mine`, the sign-in's among them).
+ */
+export const isOldAddress = (first: string | undefined, mine: readonly string[]) => isTeamScreen(first) && !mine.includes(first!);
+
+/**
+ * The team an address is in (`/hub/c/channel/general` is in hub); nothing for one that is in none:
+ * the root's own, or an old address (a screen's name that is none of `mine`).
+ */
+export function teamOf(path: string | undefined, mine: readonly string[] = []): string | undefined {
+  const first = firstOf(path);
+  if (!first || first.startsWith('+') || first.startsWith('_') || rootScreens.has(first) || isOldAddress(first, mine)) return undefined;
+  return first;
 }
 
 /**
  * An address from before addresses named a team, such as `/c/channel/general?only=x`: the same
- * screen in `team`, query and all (`/hub/c/channel/general?only=x`). Nothing for any other address.
+ * screen in `team`, query and all (`/hub/c/channel/general?only=x`). Nothing for any other address,
+ * one whose first part is one of the person's teams (`mine`) included.
  */
-export function withTeam(path: string, team: string): string | undefined {
+export function withTeam(path: string, team: string, mine: readonly string[] = []): string | undefined {
   const rest = path.replace(/^\/+/, '');
-  if (!isTeamScreen(rest.split(/[/?#]/)[0])) return undefined;
+  if (!isOldAddress(firstOf(rest), [team, ...mine])) return undefined;
   return `/${encodeURIComponent(team)}/${rest}`;
 }
 
@@ -55,16 +76,28 @@ export const teamHome = (team: string): Href => ({ pathname: '/[team]', params: 
  * tap): its team's layout moves the sign-in there as it opens. Another team is a new start, as
  * switching always was, so Back never leads to the team before.
  */
-export function openTeamAt(href: Href) {
+export function openTeamAt(href: Href, team?: string) {
   if (router.canDismiss()) router.dismissAll();
   router.replace(href);
+  if (team) for (const f of opened) f(team);
 }
 
 /** Another team's Home, as openTeamAt opens it. */
-export const openTeam = (team: string) => openTeamAt(teamHome(team));
+export const openTeam = (team: string) => openTeamAt(teamHome(team), team);
+
+const opened = new Set<(team: string) => void>();
+/**
+ * Told each team openTeamAt opens, as the person asked for it: a team's layout already showing
+ * that its sign-in moved on moves it back, for the navigator may keep that layout rather than make
+ * it anew. Returns the way to stop being told.
+ */
+export function onTeamOpened(f: (team: string) => void): () => void {
+  opened.add(f);
+  return () => { opened.delete(f); };
+}
 
 /** One of a team's screens that has no name of its own in its address. */
-export type TeamScreen = 'dms' | 'activity' | 'you' | 'browse' | 'new' | 'forward' | 'team' | 'instructions' | 'agent-profiles' | 'machines';
+export type TeamScreen = 'dms' | 'activity' | 'you' | 'browse' | 'new' | 'forward' | 'team' | 'instructions' | 'agent-profiles' | 'machines' | 'notifications';
 
 export const teamHref = (team: string, screen: TeamScreen, params?: Record<string, string>): Href =>
   ({ pathname: `/[team]/${screen}`, params: { team, ...params } }) as Href;

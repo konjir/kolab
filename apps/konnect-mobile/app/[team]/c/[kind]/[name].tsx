@@ -92,11 +92,13 @@ export default function Conversation() {
   // it, opens a conversation at the message in one read and replaces this reading back.
   const has = !!message && loaded.some((m) => m.id === message);
   const pages = convo.data?.pages.length ?? 0;
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = convo;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError } = convo;
   const lookingBack = !!message && !has && !!convo.data && !!hasNextPage && pages <= PAGES_BACK_FOR_MESSAGE;
+  // A page that couldn't be read (offline, Kolab failing) stops the reading back, until Retry.
+  const stuck = lookingBack && isFetchNextPageError;
   useEffect(() => {
-    if (lookingBack && !isFetchingNextPage) void fetchNextPage();
-  }, [lookingBack, isFetchingNextPage, fetchNextPage, pages]);
+    if (lookingBack && !stuck && !isFetchingNextPage) void fetchNextPage();
+  }, [lookingBack, stuck, isFetchingNextPage, fetchNextPage, pages]);
   const notFound = !!message && !has && !!convo.data && !lookingBack && !isFetchingNextPage;
   const atRow = rows.findIndex((r) => r.type === 'message' && r.msg.id === message);
   const scrolled = useRef<string | undefined>(undefined);
@@ -237,6 +239,12 @@ export default function Conversation() {
       ) }} />
       {readOnly && <Text testID="read-only-banner" accessibilityRole="header" style={[styles.banner, { color: colors.ink, backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>{readOnlyBanner(agentHandle, otherHandle)}</Text>}
       {disclosure && <Text testID="disclosure" style={[styles.disclosure, { color: colors['ink-muted'], borderColor: colors.line }]}>{disclosure}</Text>}
+      {stuck && !isFetchingNextPage && (
+        <View testID="earlier-failed" style={[styles.filter, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>
+          <Text style={[styles.filterText, { color: colors.ink }]}>Couldn&apos;t load earlier messages</Text>
+          <Pressable testID="earlier-retry" accessibilityRole="button" hitSlop={8} onPress={() => void fetchNextPage()}><Text style={[styles.filterText, { color: colors.accent, fontWeight: '700' }]}>Retry</Text></Pressable>
+        </View>
+      )}
       {notFound && <Text testID="message-not-found" style={[styles.disclosure, { color: colors['ink-muted'], borderColor: colors.line }]}>The message this link is to isn&apos;t among the latest here: scroll up for it.</Text>}
       {filterBy && (
         <View testID="filter-banner" style={[styles.filter, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>

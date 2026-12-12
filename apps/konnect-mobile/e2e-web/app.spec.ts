@@ -165,7 +165,7 @@ test('a link with ?message= opens the conversation at that message, marked', asy
   await expect(page.getByText('after it 40', { exact: true })).not.toBeInViewport();
 });
 
-test('a tab whose team the sign-in left says so, and switches back', async () => {
+test('a tab whose team the sign-in left says so, and switches back, or by the team menu', async () => {
   await page.goto('/hub/c/channel/general');
   await expect(page.getByTestId('composer')).toBeVisible();
   const other = await context.newPage();
@@ -178,6 +178,17 @@ test('a tab whose team the sign-in left says so, and switches back', async () =>
   await page.getByTestId('switch-back').click();
   await expect(page.getByTestId('composer')).toBeVisible({ timeout: 15_000 });
   await expect(other.getByText(`This tab is in ${made}; you switched to hub`)).toBeVisible({ timeout: 15_000 });
+  // That tab's own team, chosen in its team menu (the desk's sidebar, beside the notice), moves the
+  // sign-in back to it too.
+  await other.setViewportSize({ width: 1200, height: 900 });
+  await other.getByTestId('team-switcher').click();
+  await other.getByTestId(`team-${made}`).click();
+  await expect(other.getByText(`This tab is in ${made}`)).toHaveCount(0, { timeout: 15_000 });
+  await expect(other.getByTestId('team-switcher')).toContainText(made, { timeout: 15_000 });
+  await expect(page.getByText(`This tab is in hub; you switched to ${made}`)).toBeVisible({ timeout: 15_000 });
+  // And back to hub, where the next sign-in (desk.spec.ts) begins.
+  await page.getByTestId('switch-back').click();
+  await expect(page.getByTestId('composer')).toBeVisible({ timeout: 15_000 });
   expect(saidThere).toEqual([]);
   await other.close();
 });

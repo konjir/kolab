@@ -5,7 +5,7 @@
 // removed or leaving, their agents with them. GitHub itself is never called: the lookup is injected.
 import { createHash } from 'node:crypto';
 import { expect, test } from '@jest/globals';
-import { KONNECT_ROOT_ADDRESSES, KONNECT_TEAM_SCREENS } from '@konjir/types';
+import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
 import { isReservedKolabName, PERSON_SIGN_IN_ROLE, personScope, type AccountLookup } from '../src/index.js';
 import { openKolab, rejection, type TestKolab } from '../src/testing.js';
 
@@ -46,10 +46,10 @@ async function signingIn(kolab: TestKolab, who: { subject: string; login: string
   return { client, binding, csrf, person, exchange };
 }
 
-test('no new kolab takes a name of konnect\'s addresses, a team screen\'s or the root\'s, nor Konjir\'s own; a name that only starts like one is free', () => {
-  for (const name of [...KONNECT_TEAM_SCREENS, ...KONNECT_ROOT_ADDRESSES]) expect([name, isReservedKolabName(name)]).toStrictEqual([name, true]);
-  for (const name of ['about', 'oauth', 'server', 'sign-in', 'notifications', 'delete-account', 'dev', 'c', 'search', 'kolab', 'konjir', 'konjir-x']) expect([name, isReservedKolabName(name)]).toStrictEqual([name, true]);
-  for (const name of ['abouts', 'cc', 'dev-team', 'hub', 'acme', 'team-a', 'kolabs']) expect([name, isReservedKolabName(name)]).toStrictEqual([name, false]);
+test('no new kolab takes a name of konnect\'s root addresses, nor Konjir\'s own; a team screen\'s name, or one that only starts like a reserved one, is free', () => {
+  for (const name of KONNECT_ROOT_ADDRESSES) expect([name, isReservedKolabName(name)]).toStrictEqual([name, true]);
+  for (const name of ['about', 'oauth', 'server', 'sign-in', 'delete-account', 'dev', 'assets', 'kolab', 'konjir', 'konjir-x']) expect([name, isReservedKolabName(name)]).toStrictEqual([name, true]);
+  for (const name of ['new', 'note', 'team', 'c', 'search', 'notifications', 'instructions', 'abouts', 'dev-team', 'hub', 'kolabs']) expect([name, isReservedKolabName(name)]).toStrictEqual([name, false]);
 });
 
 test('a scope that leaves the kolab to the page names choose:kolab or team:<name>, alone', () => {
@@ -282,7 +282,7 @@ test('team:<name>: a free name is made, private and the person\'s, with no agent
   expect(await kolab.teamPlan('bob', 'konjir-x')).toMatchObject({ kind: 'refused', refused: expect.stringMatching(/reserved for Konjir's own kolabs/) });
   // A name of one of konnect's addresses, as a team's address there would be another screen's.
   expect(await kolab.teamPlan('bob', 'about')).toMatchObject({ kind: 'refused', refused: 'the kolab name about is reserved: konnect has an address of that name: choose another' });
-  expect(await rejection(kolab.makeOwnKolab('bob', 'instructions', 'x'))).toBe('TenancyError: the kolab name instructions is reserved: konnect has an address of that name; choose another');
+  expect(await rejection(kolab.makeOwnKolab('bob', 'oauth', 'x'))).toBe('TenancyError: the kolab name oauth is reserved: konnect has an address of that name; choose another');
   // A public kolab read only because it is public is no membership.
   await kolab.db.query(`update kolab set visibility = 'public' where id = 'anns-bob'`);
   expect(await kolab.teamPlan('bob', 'anns-bob')).toMatchObject({ kind: 'refused' });

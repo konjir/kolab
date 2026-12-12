@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { useApi, useChannels, useMembers } from '@/kolab/hooks';
 import { Avatar, presenceOf } from '@/Avatar';
 import { displayOf } from '@/kolab/names';
-import { conversationHref, memberHref } from '@/routes';
+import { conversationHref, memberHref, openTeam } from '@/routes';
 import { FAMILIES, RADII, useAppTheme } from '@/theme';
 import { Body, Button, Hint, ListRow, Problem, Row, Screen, Section } from '@/ui';
 
@@ -49,7 +49,9 @@ export default function TeamSettings() {
     await f();
     const mine = await auth.adapter.list(await auth.client(), { team, role: auth.current?.role ?? '' }).catch(() => undefined);
     const next = mine?.switching ? mine.teams.find((t) => t.kolab !== team) : undefined;
-    if (next) await auth.switchTeam(next.kolab); else await auth.signOut();
+    // To its address, whose layout moves the sign-in there (app/[team]/_layout.tsx), so this tab
+    // never stays at the address of a team the person has left.
+    if (next) openTeam(next.kolab); else await auth.signOut();
   };
 
   return (
