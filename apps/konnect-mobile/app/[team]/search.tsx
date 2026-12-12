@@ -1,14 +1,18 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from '@/auth/AuthProvider';
-import { useMembers, useSearch, searches } from '@/kolab/hooks';
+import { SEARCH_STALE_MS, useMembers, useSearch, searches } from '@/kolab/hooks';
 import { senderName } from '@/kolab/names';
-import { conversationTitle, excerptParts, groupResults, resultHref, SEARCH_AS_YOU_TYPE_MS, searchable, type SearchResult } from '@/kolab/search';
+import { conversationTitle, excerptParts, groupPages, resultHref, SEARCH_AS_YOU_TYPE_MS, searchable, type SearchResult } from '@/kolab/search';
 import { Icon } from '@/icons';
 import { shortWhen } from '@/routes';
 import { buttonCorners, FAMILIES, RADII, useAppTheme } from '@/theme';
 import { Problem } from '@/ui';
+
+/** A param as one value: an address may repeat it (`?q=a&q=b`), and the first is taken. */
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 type Row = { type: 'group'; key: string; title: string } | { type: 'result'; key: string; result: SearchResult };
 
@@ -23,14 +27,24 @@ type Row = { type: 'group'; key: string; title: string } | { type: 'result'; key
  * app's budget (`searches`) allows, well under the server's 30 a minute; Enter searches at once.
  */
 export default function Search() {
-  const { q: given = '', in: where } = useLocalSearchParams<{ q?: string; in?: string }>();
+  const params = useLocalSearchParams<{ q?: string | string[]; in?: string | string[] }>();
+  const given = one(params.q) ?? '';
+  const where = one(params.in) || undefined;
   const q = given.trim();
   const team = useAuth().current?.team ?? '';
   const router = useRouter();
   const { colors } = useAppTheme();
   const members = useMembers(team).data?.members;
-  const search = useSearch(team, q, where || undefined);
+  const search = useSearch(team, q, where);
   const [text, setText] = useState(given);
+  const qc = useQueryClient();
+  const key = useMemo(() => [team, 'search', q, where], [team, q, where]);
+  // Results kept from longer ago than SEARCH_STALE_MS are searched again from their first page
+  // alone, never every page that was read (useSearch refetches nothing by itself).
+  useEffect(() => {
+    const kept = qc.getQueryState(key);
+    if (kept?.dataUpdatedAt && Date.now() - kept.dataUpdatedAt > SEARCH_STALE_MS) void qc.resetQueries({ queryKey: key, exact: true });
+  }, [qc, key]);
 
   // The query last put in the address: the field follows the address when it changes elsewhere
   // (Back, a link), and typing puts what is typed there.
@@ -40,40 +54,61 @@ export default function Search() {
     put.current = q;
     setText(q);
   }, [q]);
+  // router.setParams sets the params of the screen in front: only this one's, while it is.
+  const focused = useRef(true);
+  const [waiting, setWaiting] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const searchFor = (next: string) => {
+    if (!focused.current) return;
     put.current = next.trim();
     router.setParams({ q: next.trim() });
   };
+  // Leaving the screen (a result opened over it) drops what waited to be searched; coming back,
+  // the field holds the query its results are for.
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    setText((t) => (t.trim() === put.current ? t : put.current));
+    return () => { focused.current = false; clearTimeout(timer.current); setWaiting(false); };
+  }, []));
   useEffect(() => {
     const next = text.trim();
-    if (next === put.current || (next && !searchable(next))) return;
-    const t = setTimeout(() => searchFor(next), Math.max(SEARCH_AS_YOU_TYPE_MS, searches.waitFor()));
-    return () => clearTimeout(t);
+    clearTimeout(timer.current);
+    if (next === put.current || (next && !searchable(next))) { setWaiting(false); return; }
+    // Past the app's budget a minute, typing waits for room, and says so.
+    const wait = searches.waitFor();
+    setWaiting(wait > SEARCH_AS_YOU_TYPE_MS);
+    timer.current = setTimeout(() => { setWaiting(false); searchFor(next); }, Math.max(SEARCH_AS_YOU_TYPE_MS, wait));
+    return () => clearTimeout(timer.current);
   }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   const enter = () => {
     const next = text.trim();
     if (!next) return;
-    if (next === q && search.isError) void search.refetch();
+    clearTimeout(timer.current);
+    setWaiting(false);
+    // The same query again: searched afresh, from its first page.
+    if (next === q) void qc.resetQueries({ queryKey: key, exact: true });
     else searchFor(next);
   };
 
-  const results = useMemo(() => search.data?.pages.flatMap((p) => p.results) ?? [], [search.data]);
-  const rows = useMemo<Row[]>(() => groupResults(results).flatMap((g) => [
-    { type: 'group' as const, key: `g-${g.key}`, title: conversationTitle(g.conversation, members) },
-    ...g.results.map((r) => ({ type: 'result' as const, key: `r-${g.key}-${r.id}`, result: r })),
-  ]), [results, members]);
+  const pagesOf = useMemo(() => search.data?.pages.map((p) => p.results) ?? [], [search.data]);
+  const results = useMemo(() => pagesOf.flat(), [pagesOf]);
+  // Grouped page by page, so a page read as the list is scrolled never moves a row above it.
+  const rows = useMemo<Row[]>(() => groupPages(pagesOf).flatMap((g, i) => [
+    { type: 'group' as const, key: `g-${i}-${g.key}`, title: conversationTitle(g.conversation, members) },
+    ...g.results.map((r) => ({ type: 'result' as const, key: `r-${r.id}`, result: r })),
+  ]), [pagesOf, members]);
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = search;
   const more = () => { if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage(); };
 
   const typing = text.trim() !== q;
-  const status = !q
+  const status = waiting ? 'Waiting a moment before searching again…' : !q
     ? (typing && text.trim() ? 'Keep typing, or press Enter to search.' : 'Find words in every channel, your direct messages and your agents\': "a phrase" in order, or -word to leave one out.')
     : search.isError ? undefined
       : search.isPending ? 'Searching…'
         : results.length === 0 ? `Nothing found for “${q}”${where ? ` in ${where}` : ''}.` : undefined;
 
   const renderRow = ({ item }: { item: Row }) => {
-    if (item.type === 'group') return <Text testID={`group-${item.key.slice(2)}`} accessibilityRole="header" style={[styles.group, { color: colors['ink-muted'] }]}>{item.title}</Text>;
+    if (item.type === 'group') return <Text testID={`group-${item.title}`} accessibilityRole="header" style={[styles.group, { color: colors['ink-muted'] }]}>{item.title}</Text>;
     const r = item.result;
     return (
       <Pressable testID={`result-${r.id}`} accessibilityRole="button" onPress={() => router.push(resultHref(team, r))}

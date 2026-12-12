@@ -23,7 +23,26 @@ jest.mock('expo-device', () => ({ isDevice: false }));
 // The screens are rendered without the app's SafeAreaProvider: the library's own stand-in.
 jest.mock('react-native-safe-area-context', () => jest.requireActual<{ default: unknown }>('react-native-safe-area-context/jest/mock').default);
 // The conversation screen's list, as React Native's own: FlashList ships as ES modules Jest doesn't load.
-jest.mock('@shopify/flash-list', () => ({ FlashList: jest.requireActual<typeof import('react-native')>('react-native').FlatList }));
+// Its ref is FlashList's as the screen uses it: rows 30 high in a window 600 high, scrolled
+// `mockOffset` from the newest end, and each scroll it is asked for recorded.
+let mockOffset = 1000;
+const mockScrolledTo: number[] = [];
+jest.mock('@shopify/flash-list', () => {
+  const { createElement, forwardRef, useImperativeHandle } = jest.requireActual<typeof import('react')>('react');
+  const { FlatList } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    FlashList: forwardRef((props: object, ref) => {
+      useImperativeHandle(ref, () => ({
+        getLayout: (i: number) => ({ x: 0, y: i * 30, width: 400, height: 30 }),
+        getWindowSize: () => ({ width: 400, height: 600 }),
+        getAbsoluteLastScrollOffset: () => mockOffset,
+        scrollToOffset: ({ offset }: { offset: number }) => { mockScrolledTo.push(offset); },
+        scrollToIndex: async () => undefined,
+      }));
+      return createElement(FlatList as unknown as (mockProps: object) => null, props);
+    }),
+  };
+});
 jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn(), AndroidImportance: {} }));
 // The screens are rendered alone: no navigator, only what they ask of expo-router.
 const mockRedirects: unknown[] = [];
@@ -157,6 +176,8 @@ beforeEach(() => {
   mockParams = {};
   mockAround = false;
   mockNewerOk = true;
+  mockOffset = 1000;
+  mockScrolledTo.length = 0;
   mockLong = Array.from({ length: 12 }, (_, i) => `01L${String(i + 10)}`);
   mockPrefs = { kolab: 'hub', level: 'all', muted_channels: [], hide_preview: false, agents: { 'ann-helper': 'stuck' } };
 });
@@ -346,7 +367,7 @@ describe('a conversation opened at a message, by a Kolab that opens it there (`a
     await settle(500); // scrolled to it, after which newer pages are read
     expect(listed()).toEqual(['around 01ZZ', 'newest']);
     expect(shown()).toEqual(['01L21', '01L20', '01L19']);
-    expect(screen.getByTestId('message-not-found')).toBeTruthy();
+    expect(screen.getByTestId('message-not-found').props.children).toBe('The message this link is to isn\'t in this conversation.');
   });
 
   test('"Jump to the newest" leaves the message for the conversation\'s newest', async () => {
@@ -360,6 +381,53 @@ describe('a conversation opened at a message, by a Kolab that opens it there (`a
     expect(shown()).toEqual(['01L21', '01L20', '01L19']);
     expect(screen.queryByTestId('jump-newest')).toBeNull();
     expect(screen.queryByTestId('message-not-found')).toBeNull();
+  });
+
+  test('a message near the newest: newer pages are read once the list is at it, while it stays at the newest end', async () => {
+    mockAround = true;
+    mockOffset = 0;
+    mockParams = { kind: 'channel', name: 'long', message: '01L18' };
+    await render(app(<Conversation />));
+    await settle(500);
+    for (let i = 0; i < 3; i++) await settle();
+    expect(listed()).toEqual(['around 01L18', 'n:01L19']);
+    expect(shown()[0]).toBe('01L21');
+    expect(screen.queryByTestId('jump-newest')).toBeNull();
+  });
+
+  test('"Jump to the newest" scrolls there once the newest is read', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01L12' };
+    await render(app(<Conversation />));
+    await settle(500);
+    mockScrolledTo.length = 0;
+    await fireEvent.press(screen.getByTestId('jump-newest'));
+    await settle();
+    expect(mockScrolledTo).toEqual([0]);
+  });
+
+  test('sending from a conversation opened at a message goes to the newest, where it shows', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01L12' };
+    await render(app(<Conversation />));
+    await settle(500);
+    mockScrolledTo.length = 0;
+    await fireEvent.changeText(screen.getByTestId('composer'), 'Hello from back here');
+    await fireEvent.press(screen.getByTestId('send'));
+    await settle();
+    expect(listed()).toContain('newest');
+    expect(mockScrolledTo).toContain(0);
+    expect(screen.queryByTestId('jump-newest')).toBeNull();
+  });
+
+  test('a message a channel\'s filter (`only`) hides is shown all the same, marked, the filter off', async () => {
+    mockAround = true;
+    mockParams = { kind: 'channel', name: 'long', message: '01L15', only: 'ann-helper' };
+    await render(app(<Conversation />));
+    await settle(500);
+    expect(screen.getByTestId('msg-01L15').props['aria-current']).toBe('true');
+    expect(screen.queryByTestId('filter-banner')).toBeNull();
+    expect(mockScrolledTo.length).toBeGreaterThan(0);
   });
 
   test('one of your agents\' DMs opens at the message too, read as its owner', async () => {

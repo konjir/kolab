@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import type { Member, SearchResult } from '@konjir/types';
-import { conversationTitle, excerptParts, groupResults, resultHref, searchable, searchBudget, searchHref } from '../src/kolab/search';
+import { conversationTitle, excerptParts, groupPages, groupResults, resultHref, searchable, searchBudget, searchHref } from '../src/kolab/search';
 
 const members = [
   { actor: 'ann', kind: 'person', owner: null },
@@ -72,6 +72,23 @@ describe('grouping results', () => {
       ['#ops', ['7']],
       ['@ann-helper>bo', ['5']],
     ]);
+  });
+
+  test('page by page: a later page never moves a row shown, and goes on with the group the last page ended with', () => {
+    const groups = groupPages([
+      [channel('9', 'general'), dm('8', 'bo'), channel('7', 'general')],
+      [channel('6', 'general'), dm('5', 'bo'), channel('9', 'general')],
+      [dm('4', 'bo'), channel('3', 'ops')],
+    ]);
+    expect(groups.map((g) => [g.key, g.results.map((r) => r.id)])).toEqual([
+      ['#general', ['9', '7']],
+      ['@bo', ['8']],
+      ['#general', ['6']],
+      ['@bo', ['5', '4']],
+      ['#ops', ['3']],
+    ]);
+    // Every result in the order it is shown, each once.
+    expect(groups.flatMap((g) => g.results.map((r) => r.id))).toEqual(['9', '7', '8', '6', '5', '4', '3']);
   });
 
   test('a result read twice (the pages moved under the search) is shown once', () => {

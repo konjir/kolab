@@ -85,9 +85,14 @@ export default function Conversation() {
     : answers?.messages?.items?.filter((m) => m.from === name).map((m) => m.id)) ?? [], [answers, kind, name, readOnly]);
   // Your agents that have spoken here: a channel can show only what one of them sent or was sent.
   const mine = useMemo(() => (kind === 'channel' ? agentsIn(loaded, ownAgents(members, me)) : []), [kind, loaded, members, me]);
-  const filterBy = mine.find((a) => a.actor === onlyOf) ?? (onlyOf ? members?.find((m) => m.actor === onlyOf && m.owner === me) : undefined);
+  const chosenFilter = mine.find((a) => a.actor === onlyOf) ?? (onlyOf ? members?.find((m) => m.actor === onlyOf && m.owner === me) : undefined);
   const everything = useMemo(() => [...pending.filter((p) => !loaded.some((l) => l.id === p.id)), ...loaded], [pending, loaded]);
-  const all = useMemo(() => (filterBy ? onlyAgent(everything, filterBy) : everything), [everything, filterBy]);
+  const filtered = useMemo(() => (chosenFilter ? onlyAgent(everything, chosenFilter) : everything), [everything, chosenFilter]);
+  // A message the address names that the filter hides (`only` and `message` both): the filter is
+  // off while the conversation is open at it, so it is shown and scrolled to.
+  const hides = !!target && !!chosenFilter && everything.some((m) => m.id === target) && !filtered.some((m) => m.id === target);
+  const filterBy = hides ? undefined : chosenFilter;
+  const all = hides ? everything : filtered;
   // The list is made anew when the filter changes (below), and the wheel's listener with it.
   const listKey = filterBy?.actor ?? 'everything';
   const list = useRef<FlashListRef<Row>>(null);
@@ -143,17 +148,44 @@ export default function Conversation() {
     scrolls.current.forEach(clearTimeout);
     scrolls.current = [setTimeout(to, 50), setTimeout(() => { to(); setSettled(target); }, 400)];
   }, [target, atRow]);
+  const atMessage = !target || settled === target;
   const newer = () => {
-    if (hasPreviousPage && !isFetchingPreviousPage && !isFetchPreviousPageError && (!target || settled === target)) void fetchPreviousPage();
+    if (hasPreviousPage && !isFetchingPreviousPage && !isFetchPreviousPageError && atMessage) void fetchPreviousPage();
   };
+  // FlashList says the newest end is near once, as the list comes to it: a list already there when
+  // it reached the message (one near the newest), or still there after a newer page, reads the
+  // next newer page here.
+  const nearNewest = () => {
+    const offset = list.current?.getAbsoluteLastScrollOffset?.();
+    const height = list.current?.getWindowSize?.().height;
+    return offset !== undefined && height !== undefined && offset < height;
+  };
+  useEffect(() => {
+    if (atMessage && hasPreviousPage && nearNewest()) newer();
+  }, [atMessage, hasPreviousPage, isFetchingPreviousPage, pages]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // To the conversation's newest, leaving the message: read from the newest, and scrolled there
+  // once it is (the list may be anywhere among older messages).
+  const toNewest = useRef(false);
+  const jumpToNewest = () => {
+    if (!message) return;
+    toNewest.current = true;
+    setNewest(message);
+  };
+  useEffect(() => {
+    if (!toNewest.current || target || !convo.data) return;
+    toNewest.current = false;
+    const t = setTimeout(() => { try { list.current?.scrollToOffset({ offset: 0, animated: false }); } catch { /* where it is */ } }, 50);
+    scrolls.current.push(t);
+  }, [target, convo.data]);
 
   const send = async (text: string, retryOf?: Msg) => {
     // Its id is its nonce: a Retry sends the same one, so Kolab keeps the message once.
     const local: Msg = retryOf ?? { id: nonce(), from: me, message: text, sent_at: new Date().toISOString(), reply_to: replyTo?.id, pending: 'sending' };
     setPending((p) => [{ ...local, pending: 'sending' }, ...p.filter((x) => x.id !== local.id)]);
     setReplyTo(undefined);
-    // Sent from among older messages: to the newest, where it shows.
-    if (hasPreviousPage && message) setNewest(message);
+    // Sent from a conversation opened at a message: to the newest, where it shows.
+    if (target) jumpToNewest();
     try {
       const k = await api(team);
       if (kind === 'channel') await k.sendChannelMessage(name, local.message, mentionsIn(local.message, members ?? []), local.reply_to ?? undefined, local.id);
@@ -287,7 +319,9 @@ export default function Conversation() {
           <Pressable testID="earlier-retry" accessibilityRole="button" hitSlop={8} onPress={() => void fetchNextPage()}><Text style={[styles.filterText, { color: colors.accent, fontWeight: '700' }]}>Retry</Text></Pressable>
         </View>
       )}
-      {notFound && <Text testID="message-not-found" style={[styles.disclosure, { color: colors['ink-muted'], borderColor: colors.line }]}>The message this link is to isn&apos;t among the latest here: scroll up for it.</Text>}
+      {notFound && <Text testID="message-not-found" style={[styles.disclosure, { color: colors['ink-muted'], borderColor: colors.line }]}>{opened === 'missing'
+        ? 'The message this link is to isn\'t in this conversation.'
+        : 'The message this link is to isn\'t among the latest here: scroll up for it.'}</Text>}
       {filterBy && (
         <View testID="filter-banner" style={[styles.filter, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>
           <Text style={[styles.filterText, { color: colors.ink }]}>Only @{handleOf(filterBy)}&apos;s messages</Text>
@@ -302,10 +336,11 @@ export default function Conversation() {
         testID="messages"
         data={rows}
         inverted
-        // Newer pages come in at the newest end: kept in place there, in a browser too, until the
-        // newest is read; but only once the list is at the message, which a browser's keeping of its
-        // place would otherwise hold it away from.
-        maintainVisibleContentPosition={hasPreviousPage && (!target || settled === target) ? undefined : KEEP_PLACE}
+        // Newer pages come in at the newest end: kept in place there, in a browser too, for as long
+        // as the conversation is open at its message, the render that brings the last newer page
+        // among them; but only once the list is at the message, which a browser's keeping of its
+        // place would otherwise hold it away from. Sending leaves the message for the newest.
+        maintainVisibleContentPosition={target && settled === target ? undefined : KEEP_PLACE}
         keyExtractor={(r) => r.key}
         getItemType={(r) => r.type}
         renderItem={renderRow}
@@ -318,7 +353,7 @@ export default function Conversation() {
         ListEmptyComponent={<Text style={[styles.empty, { color: colors['ink-muted'] }]}>{convo.isLoading ? 'Reading…' : convo.isError ? `Couldn't read ${title}: ${(convo.error as Error).message}` : filterBy ? `Nothing from or to @${handleOf(filterBy)} here yet.` : readOnly ? 'No messages.' : 'No messages yet. Say something.'}</Text>}
       />
       {hasPreviousPage && (
-        <Pressable testID="jump-newest" accessibilityRole="button" onPress={() => setNewest(message)}
+        <Pressable testID="jump-newest" accessibilityRole="button" onPress={jumpToNewest}
           style={[styles.filter, styles.newest, { backgroundColor: colors['accent-soft'], borderColor: colors.line }]}>
           <Text style={[styles.filterText, { color: colors.ink }]}>You&apos;re reading older messages.</Text>
           <Text style={[styles.filterText, { color: colors.accent, fontWeight: '700' }]}>Jump to the newest</Text>
