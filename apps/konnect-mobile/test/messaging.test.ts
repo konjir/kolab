@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { complete, completing, displayName, displayOf, handleOf, mentionsIn, suggestions } from '../src/kolab/names';
 import { activityOf, readThrough, unreadOf } from '../src/kolab/unread';
-import { rowsOf, type Msg } from '../src/kolab/thread';
+import { rowsOf, type Msg, keepsPlace } from '../src/kolab/thread';
 import type { Answers } from '../src/kolab/api';
 
 const members = [
@@ -109,4 +109,15 @@ describe('how the app names a member', () => {
     const unread = unreadOf({ actor: 'ann', messages: { items: [{ id: '1', from: 'bo-builder', message: 'green' }, { id: '2', from: 'bo', message: 'hi' }] } });
     expect([...unread.dms.keys()].map((p) => displayName(p, members))).toEqual(['@bo/builder', 'bo']);
   });
+});
+
+test('a conversation open at a message keeps its place while newer pages remain and through the render that brings the last, then lets what is new show', () => {
+  // Not at the message yet: the list is scrolled there first.
+  expect(keepsPlace({ atMessage: false, hasNewer: true, hadNewer: true })).toBe(false);
+  expect(keepsPlace({ atMessage: true, hasNewer: true, hadNewer: false })).toBe(true);
+  expect(keepsPlace({ atMessage: true, hasNewer: true, hadNewer: true })).toBe(true);
+  // The render that brings the last newer page.
+  expect(keepsPlace({ atMessage: true, hasNewer: false, hadNewer: true })).toBe(true);
+  // After it: a message someone sends lands where it can be seen.
+  expect(keepsPlace({ atMessage: true, hasNewer: false, hadNewer: false })).toBe(false);
 });

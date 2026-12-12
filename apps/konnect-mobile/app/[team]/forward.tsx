@@ -13,6 +13,7 @@ import { nonce, quoteOf } from '@/kolab/thread';
 import { conversationHref } from '@/routes';
 import { FAMILIES, RADII, useAppTheme } from '@/theme';
 import { ListRow, Problem, Row, Screen, Section } from '@/ui';
+import { liveKeys } from '@/kolab/live';
 
 /**
  * Forward a message, from its long-press: the message, a note of your own to go with it, and who
@@ -54,7 +55,7 @@ export default function Forward() {
       const k = await api(team);
       if (kind === 'channel') await k.sendChannelMessage(to, message, mentionsIn(note, members), undefined, nonce());
       else await k.sendMessage(to, message, undefined, nonce());
-      await qc.invalidateQueries({ queryKey: [team] });
+      await qc.invalidateQueries({ queryKey: [team], predicate: liveKeys });
       // To that conversation: back to it when it is the one under this sheet, else opened on top of
       // it, which stays as it was (its draft and its pending messages are its own).
       router.dismiss();

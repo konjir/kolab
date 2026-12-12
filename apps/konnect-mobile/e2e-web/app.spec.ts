@@ -163,6 +163,16 @@ test('a link with ?message= opens the conversation at that message, marked', asy
   await expect(marked).toHaveAttribute('aria-current', 'true');
   await expect(marked).toBeInViewport();
   await expect(page.getByText('after it 40', { exact: true })).not.toBeInViewport();
+  // Scrolled down to the newest, the newer pages read on the way: what someone says next shows
+  // at the bottom, not below it.
+  await page.getByTestId('messages').hover();
+  for (let i = 0; i < 20 && await page.getByTestId('jump-newest').count(); i++) { await page.mouse.wheel(0, 2000); await page.waitForTimeout(300); }
+  await expect(page.getByTestId('jump-newest')).toHaveCount(0);
+  await page.mouse.wheel(0, 4000);
+  await expect(page.getByText('after it 40', { exact: true })).toBeInViewport();
+  const fresh = `said just now ${Date.now()}`;
+  await boSays(fresh);
+  await expect(page.getByText(fresh)).toBeInViewport({ timeout: 15_000 });
 });
 
 test('a search from Home finds a message, kept in the address, and its result opens the conversation at it, marked', async () => {
