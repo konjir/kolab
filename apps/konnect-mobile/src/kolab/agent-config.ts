@@ -15,18 +15,28 @@
  * - konjir_revert_config {profile?, note?, version}: { profile } or { note }.
  *
  * An older server has none of them (KolabLacks): the rows and screens that need them don't show.
+ *
+ * Each has two layers (docs/plans/konnect-links-search-layers.md, part 3; migration 0065): the base,
+ * the person's in every team, and their layer for the session's team, read over it as nested
+ * CLAUDE.md files are: the base's instructions and then the team's, each profile field the team's
+ * layer sets over the base's, and a team's note hiding the base's of its name. Every verb takes
+ * `layer` ('base' or 'team'); left out, a read is both merged, each field and note saying where it
+ * came from (`from`: 'base', or the team's kolab). A server from before layers says none of it
+ * (no `team_instructions`, no `from`): the app then sends no `layer` and shows no switch.
  */
 import type { Client } from '@modelcontextprotocol/client';
 import type { Href } from 'expo-router';
 import {
   CHANNEL_NAME, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_PERMISSION_RULE, MAX_PERMISSION_RULES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE,
   NOTE_NAME, PROFILE_NAME, textLength,
-  type ActFor, type AgentConfig, type AgentNote, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type ConfigVersion, type PermissionLevel, type ProfilePermissions,
+  PROFILE_FIELDS,
+  type ActFor, type AgentConfig, type AgentNote, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type ConfigLayer, type ConfigVersion, type PermissionLevel, type ProfileField,
+  type ProfilePermissions,
 } from '@konjir/types';
 import { callNew, hasTool, KolabRefused } from './api';
 import { sameSchedules, schedulesProblem, specOf, type ProfileSchedule } from './schedules';
 
-export type { ActFor, AgentConfig, AgentNote, AgentNoteLine, AgentProfile, AgentProfileLine, ConfigVersion, PermissionLevel, ProfilePermissions };
+export type { ActFor, AgentConfig, AgentNote, AgentNoteLine, AgentProfile, AgentProfileLine, ConfigLayer, ConfigVersion, PermissionLevel, ProfileField, ProfilePermissions };
 
 /** What a profile's write may change: only what is named changes. */
 export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'>> & {
@@ -40,26 +50,37 @@ export const schedulesIn = (p: object | null | undefined): ProfileSchedule[] | u
   return Array.isArray(all) ? (all as ProfileSchedule[]).filter((x) => x && typeof x === 'object' && typeof x.name === 'string') : undefined;
 };
 
-/** A profile or a note, as the history tools name one: `profile` '' is the person's own. */
-export interface ConfigTarget { profile: string; note?: string }
+/**
+ * A profile or a note, as the history tools name one: `profile` '' is the person's own. `layer`,
+ * against a server with layers, the one it is in: left out, the server's default (the base for a
+ * profile, the team's for a note it has).
+ */
+export interface ConfigTarget { profile: string; note?: string; layer?: ConfigLayer }
 
 const scope = (profile: string) => (profile ? { profile } : {});
-const target = (t: ConfigTarget) => ({ profile: t.profile, ...(t.note ? { note: t.note } : {}) });
+/** A layer to send: none for a server from before layers, which takes none. */
+const on = (layer: ConfigLayer | undefined) => (layer ? { layer } : {});
+const target = (t: ConfigTarget) => ({ profile: t.profile, ...(t.note ? { note: t.note } : {}), ...on(t.layer) });
 
 export const configApi = (client: Client) => ({
   /** Whether this server keeps instructions, profiles and memory at all. */
   has: () => hasTool(client, 'konjir_read_agent_config'),
-  read: (profile = '') => callNew<AgentConfig>(client, 'konjir_read_agent_config', scope(profile)),
-  profiles: async () => (await callNew<{ profiles: AgentProfileLine[] }>(client, 'konjir_list_profiles', {})).profiles,
-  /** Writes a profile, or with the empty name the person's own instructions. `version` is the one read; none for what isn't there yet. */
-  setProfile: (name: string, changes: ProfileChanges, version?: number) =>
-    callNew<{ profile: AgentProfile; changed: boolean }>(client, 'konjir_set_profile', { name, ...changes, ...(version ? { version } : {}) }),
-  removeProfile: (name: string) => callNew<{ removed: boolean }>(client, 'konjir_remove_profile', { name }),
-  notes: async (profile = '') => (await callNew<{ notes: AgentNoteLine[] }>(client, 'konjir_list_notes', scope(profile))).notes,
-  note: async (profile: string, name: string) => (await callNew<{ note: AgentNote }>(client, 'konjir_read_note', { name, ...scope(profile) })).note,
-  writeNote: (profile: string, name: string, summary: string, text: string, version?: number) =>
-    callNew<{ note: AgentNoteLine; changed: boolean }>(client, 'konjir_write_note', { name, ...scope(profile), summary, text, ...(version ? { version } : {}) }),
-  removeNote: (profile: string, name: string) => callNew<{ removed: boolean }>(client, 'konjir_remove_note', { name, ...scope(profile) }),
+  /** Merged, as an agent in the team is given it; with `layer`, that layer's profile and notes alone. */
+  read: (profile = '', layer?: ConfigLayer) => callNew<AgentConfig>(client, 'konjir_read_agent_config', { ...scope(profile), ...on(layer) }),
+  profiles: async (layer?: ConfigLayer) => (await callNew<{ profiles: AgentProfileLine[] }>(client, 'konjir_list_profiles', on(layer))).profiles,
+  /**
+   * Writes a profile, or with the empty name the person's own instructions, in `layer` (left out,
+   * the base). `version` is that layer's, the one read; none for what isn't there yet. `useBase`,
+   * in the team's layer, hands fields back to the base.
+   */
+  setProfile: (name: string, changes: ProfileChanges, version?: number, layer?: ConfigLayer, useBase?: ProfileField[]) =>
+    callNew<{ profile: AgentProfile; changed: boolean }>(client, 'konjir_set_profile', { name, ...changes, ...(version ? { version } : {}), ...on(layer), ...(useBase?.length ? { use_base: useBase } : {}) }),
+  removeProfile: (name: string, layer?: ConfigLayer) => callNew<{ removed: boolean }>(client, 'konjir_remove_profile', { name, ...on(layer) }),
+  notes: async (profile = '', layer?: ConfigLayer) => (await callNew<{ notes: AgentNoteLine[] }>(client, 'konjir_list_notes', { ...scope(profile), ...on(layer) })).notes,
+  note: async (profile: string, name: string, layer?: ConfigLayer) => (await callNew<{ note: AgentNote }>(client, 'konjir_read_note', { name, ...scope(profile), ...on(layer) })).note,
+  writeNote: (profile: string, name: string, summary: string, text: string, version?: number, layer?: ConfigLayer) =>
+    callNew<{ note: AgentNoteLine; changed: boolean }>(client, 'konjir_write_note', { name, ...scope(profile), summary, text, ...(version ? { version } : {}), ...on(layer) }),
+  removeNote: (profile: string, name: string, layer?: ConfigLayer) => callNew<{ removed: boolean }>(client, 'konjir_remove_note', { name, ...scope(profile), ...on(layer) }),
   /** The history of one profile or note, newest first. */
   versions: async (t: ConfigTarget) => (await callNew<{ versions: ConfigVersion[] }>(client, 'konjir_list_config_versions', target(t))).versions,
   /** One version, with what it held. */
@@ -69,6 +90,55 @@ export const configApi = (client: Client) => ({
   revert: (t: ConfigTarget, version: number) => callNew<{ profile?: AgentProfile; note?: AgentNoteLine }>(client, 'konjir_revert_config', { ...target(t), version }),
 });
 export type ConfigApi = ReturnType<typeof configApi>;
+
+// ---- the layers ----
+
+/** Whether the server keeps a layer per team: a read from a server before layers gives no `team_instructions`. */
+export const hasLayers = (c: AgentConfig | null | undefined): boolean => {
+  const t = (c as Partial<AgentConfig> | null | undefined)?.team_instructions;
+  return typeof t === 'object' && t !== null;
+};
+
+/** The layer something said to come from (`from`) is in: 'base', or the team's (its kolab); none from a server before layers. */
+export const layerOf = (from: string | undefined): ConfigLayer | undefined => (from === undefined ? undefined : from === 'base' ? 'base' : 'team');
+
+/** A layer as its switch names it: "Every team", or "<team> only". */
+export const layerLabel = (layer: ConfigLayer, team: string) => (layer === 'base' ? 'Every team' : `${team} only`);
+
+/** The other layer: where a note moves to. */
+export const otherLayer = (layer: ConfigLayer): ConfigLayer => (layer === 'base' ? 'team' : 'base');
+
+/** A profile's fields in words, as a version that set some of them says. */
+export const PROFILE_FIELD_WORDS: Record<ProfileField, string> = {
+  purpose: 'what it is for', instructions: 'its instructions', act_for: 'whom it acts for', directed_by: 'who directs it', wake_on: 'what wakes it', permissions: 'its level', schedules: 'its schedules',
+};
+
+/** A merged profile only the team's layer has: its base version is 0, and the team's isn't. */
+export const isTeamOnly = (p: Pick<AgentProfile, 'version' | 'team_version'> | null | undefined) => !!p && p.version === 0 && (p.team_version ?? 0) > 0;
+
+/** The fields of a merged profile that its team's layer sets: where `from` names the team. */
+export const teamFields = (p: Pick<AgentProfile, 'from'> | null | undefined): ProfileField[] =>
+  PROFILE_FIELDS.filter((f) => layerOf(p?.from?.[f]) === 'team');
+
+/**
+ * A merged profile once a write in `layer` returned `written`, that layer's own row: what the write
+ * set takes its place in the merged view. A team's layer's write sets its `sets` over the base's (a
+ * write without use_base only adds to them); one to the base changes what the base gives here
+ * alone. Against a server before layers, `written` is the profile, whole.
+ */
+export function afterWrite(merged: AgentProfile, written: AgentProfile, layer: ConfigLayer | undefined, kolab: string): AgentProfile {
+  if (!layer || !merged.from) return written;
+  const out: AgentProfile = { ...merged, from: { ...merged.from }, updated_by: written.updated_by, updated_at: written.updated_at };
+  const put = (f: ProfileField) => { (out as unknown as Record<ProfileField, unknown>)[f] = (written as unknown as Record<ProfileField, unknown>)[f]; };
+  if (layer === 'team') {
+    for (const f of written.sets ?? []) { put(f); out.from![f] = kolab; }
+    out.team_version = written.version;
+  } else {
+    for (const f of PROFILE_FIELDS) if (merged.from[f] === 'base') put(f);
+    out.version = written.version;
+  }
+  return out;
+}
 
 // ---- what the screens say and check ----
 
@@ -82,10 +152,30 @@ export const countOf = (text: string, max: number) => `${textLength(text).toLoca
 /**
  * True when the server refused a write because what it read is no longer the newest ("… is at
  * version 4 now, and this write read version 3: read it again…"), or because it named no version
- * of something that is there by now ("… is at version 2: name the version you read…"): the
- * screen offers to reload.
+ * of something that is there by now ("… is at version 2: name the version you read…"), or because
+ * what it read is gone meanwhile ("there is no profile x in hub to have read at version 2…", its
+ * layer removed elsewhere): the screen offers to reload.
  */
-export const isStale = (e: unknown) => e instanceof KolabRefused && /\b(is|are) at version \d+/.test(e.message);
+export const isStale = (e: unknown) => e instanceof KolabRefused && /\b(is|are) at version \d+|\bthere is no .+ to have read at version \d+/.test(e.message);
+
+/**
+ * True when the server refused a note at a profile's scope because the profile isn't where the
+ * note was to go ("ann has no profile reviewer…"): in a team's layer, one the person removed there.
+ */
+export const isNoProfile = (e: unknown, profile: string) => !!profile && e instanceof KolabRefused && new RegExp(`\\bhas no profile ${profile}\\b`).test(e.message);
+
+/** True when the server said there is no such note ("there is no note deploy in ann's own memory…"); any other failure is not that. */
+export const isNoNote = (e: unknown) => e instanceof KolabRefused && /\bthere is no note \S+ in\b/.test(e.message);
+
+/**
+ * What a profile's write to `layer` may change, of `changes`: in every team's (the base), never a
+ * field this team's layer sets (`teamSets`), which the form showed the team's value of, so a
+ * team's value never lands in every team.
+ */
+export function changesFor(changes: ProfileChanges, layer: ConfigLayer | undefined, teamSets: readonly ProfileField[]): ProfileChanges {
+  if (layer !== 'base') return changes;
+  return Object.fromEntries(Object.entries(changes).filter(([k]) => !teamSets.includes(k as ProfileField))) as ProfileChanges;
+}
 
 /**
  * What went wrong, for a person to read: the server words its refusals for whoever calls its
@@ -170,6 +260,11 @@ export interface ProfileDraft {
   schedules?: ProfileSchedule[];
 }
 
+/** The profile's field each of a draft's is: the level and its rules are both `permissions`. */
+export const FIELD_OF: Record<keyof ProfileDraft, ProfileField> = {
+  purpose: 'purpose', instructions: 'instructions', act_for: 'act_for', directed_by: 'directed_by', wake_on: 'wake_on', level: 'permissions', allow: 'permissions', schedules: 'schedules',
+};
+
 export const draftOf = (p: Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'>): ProfileDraft => ({
   purpose: p.purpose, instructions: p.instructions, act_for: p.act_for, directed_by: p.directed_by.join(', '), wake_on: p.wake_on.join(', '),
   level: p.permissions?.level ?? null, allow: (p.permissions?.allow ?? []).join('\n'),
@@ -210,17 +305,26 @@ export function draftProblem(d: ProfileDraft): string | undefined {
 // ---- where the screens are, and how a change is named ----
 
 // Each in the team whose screens they are (docs/plans/konnect-links-search-layers.md, part 1).
-export const profileHref = (team: string, name: string): Href => ({ pathname: '/[team]/agent-profile/[name]', params: { team, name } });
-/** A note's screen; `fresh` for one being written for the first time. */
-export const noteHref = (team: string, profile: string, name: string, fresh = false): Href => ({ pathname: '/[team]/note', params: { team, name, ...(profile ? { profile } : {}), ...(fresh ? { fresh: '1' } : {}) } });
-/** One version of a profile or a note: what it held, and putting it back. */
-export const versionHref = (team: string, v: Pick<ConfigVersion, 'profile' | 'note' | 'version'>): Href =>
-  ({ pathname: '/[team]/config-version', params: { team, version: String(v.version), ...(v.profile ? { profile: v.profile } : {}), ...(v.note ? { note: v.note } : {}) } });
+/** A profile's screen; `layer`, the one its switch starts at. */
+export const profileHref = (team: string, name: string, layer?: ConfigLayer): Href => ({ pathname: '/[team]/agent-profile/[name]', params: { team, name, ...on(layer) } });
+/**
+ * A note's screen; `fresh` for one being written for the first time. `layer`: one layer's note (the
+ * base's that a team's hides, say), or the layer a fresh one goes to.
+ */
+export const noteHref = (team: string, profile: string, name: string, fresh = false, layer?: ConfigLayer): Href =>
+  ({ pathname: '/[team]/note', params: { team, name, ...(profile ? { profile } : {}), ...(fresh ? { fresh: '1' } : {}), ...on(layer) } });
+/** One version of a profile or a note, in the layer it was written in: what it held, and putting it back. */
+export const versionHref = (team: string, v: Pick<ConfigVersion, 'profile' | 'note' | 'version' | 'from'>): Href =>
+  ({ pathname: '/[team]/config-version', params: { team, version: String(v.version), ...(v.profile ? { profile: v.profile } : {}), ...(v.note ? { note: v.note } : {}), ...on(layerOf(v.from)) } });
 
-/** What a version is of, in words: "your instructions", "profile reviewer", "note deploy in your memory". */
-export function whatOf(v: Pick<ConfigVersion, 'profile' | 'note'>): string {
-  if (v.note) return `note ${v.note} in ${v.profile ? `${v.profile}'s memory` : 'your memory'}`;
-  return v.profile ? `profile ${v.profile}` : 'your instructions';
+/**
+ * What a version is of, in words: "your instructions", "profile reviewer", "note deploy in your
+ * memory"; one written in a team's layer says so: "your instructions (hub only)".
+ */
+export function whatOf(v: Pick<ConfigVersion, 'profile' | 'note' | 'from'>): string {
+  const only = layerOf(v.from) === 'team' ? ` (${v.from} only)` : '';
+  if (v.note) return `note ${v.note} in ${v.profile ? `${v.profile}'s memory` : 'your memory'}${only}`;
+  return `${v.profile ? `profile ${v.profile}` : 'your instructions'}${only}`;
 }
 
 /** What a write did, as a verb: "removed", "put back version 2 of", "wrote" (the first) or "changed". */
