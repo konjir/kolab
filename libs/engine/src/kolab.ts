@@ -12322,10 +12322,12 @@ export class Kolab {
     const query = typeof given.query === 'string' ? given.query.trim() : '';
     if (!query) throw new LimitError('give query: the words to search for');
     checkText('the query', query, MAX_SEARCH_QUERY);
+    if (query.includes('\u0000')) throw new LimitError('the query holds a NUL character, which no message holds: leave it out');
     if (page.limit !== undefined && page.limit !== null && (!Number.isInteger(page.limit) || page.limit < 1)) throw new LimitError(`limit is a whole number from 1 to ${SEARCH_PAGE_MAX}`);
     const size = Math.min(page.limit ?? SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX);
     // Where: every channel, or one; the caller's direct messages and their own agents', or one conversation of theirs.
     const where = typeof given.in === 'string' && given.in.trim() ? given.in.trim() : null;
+    if (where?.includes('\u0000')) throw new LimitError('in holds a NUL character, which no channel or member is named with: give #<channel> or @<member>');
     let channel: { id: string; name: string } | null = null;
     let other: string | null = null;
     if (where?.startsWith('#')) channel = await this.channelIn(this.db, s.kolab, where);
@@ -12336,26 +12338,21 @@ export class Kolab {
     const mine = s.kind === 'person' && other === null ? ownAgentsAmong(members, s.actor_id) : [];
     // The query as Postgres reads it, with its last word a prefix when it ends bare: rewritten only
     // from Postgres's own text of it, so nothing the caller typed reaches the query's syntax.
+    const words = searchQuery(query);
     const tsq = (await this.db.query<{ q: string; n: number; tree: string }>(
-      `select q::text as q, numnode(q) as n, querytree(q) as tree from (select case when $2 and w::text like '%''' then (w::text || ':*')::tsquery else w end as q
-         from websearch_to_tsquery('simple', $1) w) z`, [query, endsInWord(query)])).rows[0];
+      `select q::text as q, numnode(q) as n, querytree(q) as tree from (${SEARCH_TSQUERY}) z`, [words.text, words.prefix])).rows[0];
     if (tsq.n === 0) throw new LimitError(`${JSON.stringify(query)} has no words to search for: give a word or two`);
-    if (tsq.tree === 'T') throw new LimitError(`${JSON.stringify(query)} only leaves words out: give a word to find too`);
+    // Nothing an index can find: every word left out, or one left out beside or, which every message without it matches.
+    if (tsq.tree === 'T') {
+      throw new LimitError(tsq.q.includes('|')
+        ? `${JSON.stringify(query)} leaves a word out as one side of or, so every message without it would match: leave words out beside words to find, not as one side of or`
+        : `${JSON.stringify(query)} only leaves words out: give a word to find too`);
+    }
     this.takeSearch(s);
     const list = scoped('search', { kolab: s.kolab, actor: s.actor_id, query, in: channel ? `#${channel.name}` : other ? `@${other}` : undefined });
     const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
-    // The newest matches on each side, each read from its words' index (0064), then the newest of both.
-    const found = (await this.db.query<{ kind: 'channel' | 'dm'; id: string }>(
-      `select z.kind, z.id from (
-         (select 'channel'::text as kind, m.id from channel_message m
-           where $3::boolean and m.kolab_id = $1 and ($4::text is null or m.channel_id = $4) and to_tsvector('simple', m.body) @@ $2::tsquery
-             and ($7::text is null or m.id < $7) order by m.id desc limit $8)
-         union all
-         (select 'dm'::text as kind, m.id from message m
-           where $4::text is null and m.kolab_id = $1 and (m.sent_by = any($5::text[]) or m.sent_to = any($5::text[]))
-             and ($6::text is null or m.sent_by = $6 or m.sent_to = $6) and to_tsvector('simple', m.body) @@ $2::tsquery
-             and ($7::text is null or m.id < $7) order by m.id desc limit $8)
-       ) z order by z.id desc limit $8`,
+    // Every match on each side, read from its words' index (0064), then the newest of both (SEARCH_SQL).
+    const found = (await this.db.query<{ kind: 'channel' | 'dm'; id: string }>(SEARCH_SQL,
       [s.kolab, tsq.q, other === null, channel?.id ?? null, [s.actor_id, ...mine], other, before ?? null, size + 1])).rows;
     const { rows: shown, next } = pageOf(found, size, list, (r) => [r.id]);
     const ids = (kind: 'channel' | 'dm') => shown.filter((r) => r.kind === kind).map((r) => r.id);
@@ -18348,10 +18345,25 @@ function memberName(given: string): string {
 const ownAgentsAmong = (members: { id: string; kind: ActorKind; owner_id: string | null }[], person: string) =>
   members.filter((h) => h.kind === 'agent' && h.owner_id === person).map((h) => h.id).sort();
 /**
- * Whether a search's query ends in a bare word (searchMessages), which it then also matches as a
- * prefix: not a quoted phrase, open or closed, and not a word left out (-word).
+ * A search's query as Postgres is given it (searchMessages), and whether its last word may be a
+ * prefix too: when the query ends in a bare word, not in a quoted phrase, open or closed. Whether
+ * that word is one left out (-word, "x"-word) Postgres's own text of the query says (SEARCH_TSQUERY).
+ * A last word of hyphenated parts (foo-ba) is given as its parts, so its last part is a prefix:
+ * whole, Postgres reads it as the compound and its parts in a row, and the compound would match
+ * only once it is typed whole.
  */
-const endsInWord = (query: string) => /[\p{L}\p{N}]$/u.test(query) && (query.match(/"/g)?.length ?? 0) % 2 === 0 && !/(^|\s)-\S*$/u.test(query);
+function searchQuery(query: string): { text: string; prefix: boolean } {
+  const prefix = /[\p{L}\p{N}]$/u.test(query) && (query.match(/"/g)?.length ?? 0) % 2 === 0;
+  if (!prefix) return { text: query, prefix };
+  return { text: query.replace(/(^|\s)([\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+)$/u, (_, space: string, word: string) => `${space}${word.replace(/-/g, ' ')}`), prefix };
+}
+/**
+ * The query a search runs (searchMessages), from $1 the words as searchQuery gives them and $2
+ * whether its last word may be a prefix: websearch_to_tsquery's, with `:*` after its last lexeme
+ * when that one isn't left out (`!'word'`), rewritten only from Postgres's own text of it.
+ */
+const SEARCH_TSQUERY = `select case when $2 and w::text like '%''' and w::text !~ $re$!'([^']|'')*'$$re$ then (w::text || ':*')::tsquery else w end as q
+  from websearch_to_tsquery('simple', $1) w`;
 /**
  * A message's body `m.body` as a search's excerpt is cut from it (searchMessages): ts_headline's parser
  * reads `<…>` as markup and `&…;` as entities, and leaves them out of what it cuts, so `<` and `&`
@@ -18362,36 +18374,42 @@ const HEADLINE_TEXT = `translate(m.body, '<&' || chr(57344) || chr(57345), chr(5
 /** ts_headline's options for a search's excerpt: a short cut around the best match, each matched word between U+E000 and U+E001. */
 const HEADLINE = `'StartSel=' || chr(57344) || ', StopSel=' || chr(57345) || ', MaxWords=20, MinWords=8'`;
 /**
- * A search result's excerpt (SearchExcerpt) from ts_headline's `headline` of its message `body`:
- * the marks taken out and kept as offsets, every run of white space one space, `…` where the cut
- * leaves some of the message out, and at most SEARCH_EXCERPT_CHARS characters.
+ * A search result's excerpt (SearchExcerpt) from ts_headline's `headline` of its message `body`
+ * (HEADLINE_TEXT): the marks taken out and kept as offsets, `<` and `&` put back, every run of white
+ * space one space, `…` where the cut leaves some of the message out, and at most
+ * SEARCH_EXCERPT_CHARS characters: when the cut is longer, the part of it around its first mark.
  */
 function excerptOf(headline: string, body: string): SearchExcerpt {
-  const flat = (t: string) => t.replace(/[\uE000\uE001]/g, '').replace(/\s+/g, ' ').trim();
+  const flat = (t: string) => t.replace(/[]/g, '').replace(/\s+/g, ' ').trim();
   let text = '';
-  const marks: [number, number][] = [];
+  let marks: [number, number][] = [];
   let start = -1;
   for (const ch of headline.replace(/\s+/g, ' ').trim()) {
-    if (ch === '\uE000') start = text.length;
-    else if (ch === '\uE001') { if (start >= 0 && text.length > start) marks.push([start, text.length]); start = -1; }
+    if (ch === '') start = text.length;
+    else if (ch === '') { if (start >= 0 && text.length > start) marks.push([start, text.length]); start = -1; }
     else text += ch === '' ? '<' : ch === '' ? '&' : ch;
   }
   const whole = flat(body);
-  const before = whole.startsWith(text) ? '' : '… ';
-  let after = whole.endsWith(text) ? '' : ' …';
-  const room = SEARCH_EXCERPT_CHARS - before.length - after.length;
-  if (text.length > room) {
-    let cut = Math.max(0, room - 2);
-    // Never between the two halves of a character outside the Basic Multilingual Plane.
-    if (cut > 0 && /[\uD800-\uDBFF]/.test(text[cut - 1])) cut--;
-    text = text.slice(0, cut).trimEnd();
-    after = ' …';
+  let before = !whole.startsWith(text);
+  let after = !whole.endsWith(text);
+  if (text.length > SEARCH_EXCERPT_CHARS - (before ? 2 : 0) - (after ? 2 : 0)) {
+    // Room for both ellipses; the first mark in the middle of it, or at its start when it is longer.
+    const room = SEARCH_EXCERPT_CHARS - 4;
+    const [a, b] = marks[0] ?? [0, 0];
+    let from = Math.max(0, Math.min(a, a - Math.floor((room - (b - a)) / 2), text.length - room));
+    let to = Math.min(text.length, from + room);
+    // Never between the two halves of a character outside the Basic Multilingual Plane, nor at a space.
+    if (/[\uDC00-\uDFFF]/.test(text[from] ?? '')) from++;
+    if (to < text.length && /[\uD800-\uDBFF]/.test(text[to - 1])) to--;
+    while (text[from] === ' ') from++;
+    while (to > from && text[to - 1] === ' ') to--;
+    before ||= from > 0;
+    after ||= to < text.length;
+    marks = marks.filter(([x, y]) => y > from && x < to).map(([x, y]): [number, number] => [Math.max(x, from) - from, Math.min(y, to) - from]);
+    text = text.slice(from, to);
   }
-  const shift = before.length;
-  return {
-    excerpt: `${before}${text}${after}`,
-    marks: marks.filter(([a]) => a < text.length).map(([a, b]): [number, number] => [a + shift, Math.min(b, text.length) + shift]),
-  };
+  const shift = before ? 2 : 0;
+  return { excerpt: `${before ? '… ' : ''}${text}${after ? ' …' : ''}`, marks: marks.map(([x, y]): [number, number] => [x + shift, y + shift]) };
 }
 /** An agent's label: its name without its owner's, as `<owner>-<label>` makes it; null for an agent named otherwise. */
 const agentLabel = (h: { id: string; owner_id: string | null }) =>
@@ -18418,6 +18436,25 @@ const AGENT_START = (channel: string, actor: string) => `(select case when fm.fi
     then (select m.id from channel_message m where m.channel_id = ${channel} order by m.id desc limit 1)
     else (select m.id from channel_message m where m.channel_id = ${channel} and m.id < fm.first order by m.id desc limit 1) end
    from (select min(x.message_id) as first from channel_mention x where x.channel_id = ${channel} and x.actor_id = ${actor}) fm)`;
+/**
+ * The ids of the messages a search finds (searchMessages), newest first: $1 the kolab, $2 the
+ * tsquery, $3 whether channels are searched, $4 one channel's id or null, $5 the actors whose direct
+ * messages are searched, $6 the member at the other end or null, $7 the cursor's id or null, $8 how
+ * many. Each side's matches are read first, from its words' index (0064), materialized, and only
+ * then sorted: Postgres can't tell how many a prefix (`deploy:*`) matches, and left to choose, it
+ * would walk every kolab's messages down their ids, testing each one's words, to find a page.
+ */
+export const SEARCH_SQL = `with c as materialized (
+    select m.id from channel_message m
+     where $3::boolean and to_tsvector('simple', m.body) @@ $2::tsquery and m.kolab_id = $1 and ($4::text is null or m.channel_id = $4)
+  ), d as materialized (
+    select m.id from message m
+     where $4::text is null and to_tsvector('simple', m.body) @@ $2::tsquery and m.kolab_id = $1
+       and (m.sent_by = any($5::text[]) or m.sent_to = any($5::text[])) and ($6::text is null or m.sent_by = $6 or m.sent_to = $6)
+  )
+  select z.kind, z.id from (select 'channel'::text as kind, id from c union all select 'dm'::text as kind, id from d) z
+   where $7::text is null or z.id < $7
+   order by z.id desc limit $8`;
 /**
  * The channels of a kolab ($1) with a member's ($2; $7 whether an agent) follow state, read
  * position and counts: channelCounts. $3 GENERAL_CHANNEL, $4 the mentions read at most, $5 and $6

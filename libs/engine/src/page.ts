@@ -135,7 +135,7 @@ export async function pageBothWays<R extends { id: string }>(
   const around = page.around === undefined || page.around === null ? null : page.around;
   if (around !== null) {
     if (page.cursor !== undefined && page.cursor !== null && page.cursor !== '') throw new LimitError('give around or cursor, not both: around opens a conversation at a message, and its next and newer page on from there');
-    if (typeof around !== 'string' || !around || around.length > 2048) throw missing();
+    if (typeof around !== 'string' || !around || around.length > 2048 || around.includes('\u0000')) throw missing();
     const [at] = await read('=', around, 1);
     if (!at) throw missing();
     const older = await read('<', around, size);

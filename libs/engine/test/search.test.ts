@@ -7,6 +7,7 @@
 import { expect, test } from '@jest/globals';
 import { MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, type SearchResult } from '@konjir/types';
 import { openKolab, rejection } from '@konjir/engine/testing';
+import { SEARCH_SQL } from '@konjir/engine';
 
 /**
  * Ann owns hub; Bo and Cy write there; Ann has an agent there, ann-claude, and Bo one, bo-claude.
@@ -153,6 +154,19 @@ test('a query is a web search\'s: every word, a phrase, or, -word; its last word
     expect([query, await rejection(kolab.searchMessages(ann, { query }))]).toStrictEqual([query, expect.stringMatching(/LimitError: (give query|.* has no words to search for)/)]);
   }
   expect(await rejection(kolab.searchMessages(ann, { query: '-deploy' }))).toMatch(/LimitError: "-deploy" only leaves words out: give a word to find too/);
+  expect(await rejection(kolab.searchMessages(ann, { query: '-deploy or green' }))).toMatch(/LimitError: "-deploy or green" leaves a word out as one side of or/);
+  // A last word of hyphenated parts is a prefix by its last part; a word left out after a phrase is no prefix.
+  await kolab.sendChannelMessage(ann, 'general', 'the roll-back of the e-mail service');
+  await kolab.sendChannelMessage(ann, 'general', 'a deploy to bar');
+  expect(await words('roll-ba')).toStrictEqual(['the roll-back of the e-mail service']);
+  expect(await words('roll-back')).toStrictEqual(['the roll-back of the e-mail service']);
+  expect(await words('e-mai')).toStrictEqual(['the roll-back of the e-mail service']);
+  expect(await words('"deploy"-ba')).toStrictEqual(['a deploy to bar', 'deploy succeeded', 'The deploy failed on Tuesday']);
+  expect(await words('"deploy"-bar')).toStrictEqual(['deploy succeeded', 'The deploy failed on Tuesday']);
+  expect(await words('deploy -ba')).toStrictEqual(['a deploy to bar', 'deploy succeeded', 'The deploy failed on Tuesday']);
+  // A NUL, which no message holds, is refused as the database would refuse it.
+  expect(await rejection(kolab.searchMessages(ann, { query: 'a\u0000b' }))).toMatch(/LimitError: the query holds a NUL character/);
+  expect(await rejection(kolab.searchMessages(ann, { query: 'a', in: '@b\u0000' }))).toMatch(/LimitError: in holds a NUL character/);
   expect(await rejection(kolab.searchMessages(ann, { query: 'x'.repeat(MAX_SEARCH_QUERY + 1) }))).toMatch(/LimitError: the query is 201 characters; the limit is 200/);
 });
 
@@ -177,6 +191,17 @@ test('an excerpt is a short cut of the message around its words, marked by offse
   expect(huge.excerpt.length).toBeLessThanOrEqual(SEARCH_EXCERPT_CHARS);
   expect(huge.excerpt.endsWith(' …')).toBe(true);
   expect(huge.marks).toStrictEqual([[0, huge.excerpt.length - 2]]);
+  // A cut longer than the room keeps the part around its first match, never the part before it alone.
+  for (const lead of ['\u{1F680}'.repeat(400), '\u2014'.repeat(400), 'word '.repeat(80)]) {
+    await kolab.sendChannelMessage(ann, 'general', `${lead} zebra and more after it`);
+    const [r] = (await kolab.searchMessages(ann, { query: 'zebra' })).items;
+    expect(r.excerpt.length).toBeLessThanOrEqual(SEARCH_EXCERPT_CHARS);
+    expect(r.excerpt.startsWith('… ')).toBe(true);
+    expect(r.excerpt.endsWith(' zebra and more after it')).toBe(true);
+    expect(r.marks.map(([a, b]) => r.excerpt.slice(a, b))).toStrictEqual(['zebra']);
+    // Never half a character.
+    expect(r.excerpt).not.toMatch(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF]($|[^\uDC00-\uDFFF])/);
+  }
 });
 
 test('results come newest first, SEARCH_PAGE_DEFAULT a page and SEARCH_PAGE_MAX at most, paged under a cursor bound to the query', async () => {
@@ -255,6 +280,7 @@ test('a channel\'s list and a direct conversation\'s open at a message, half bef
     const other = what === 'channel' ? dm[0] : chan[0];
     expect(await rejection(list({ around: other }))).toMatch(/LimitError: around names no message/);
     expect(await rejection(list({ around: 'nothing' }))).toMatch(/LimitError: around names no message/);
+    expect(await rejection(list({ around: 'a\u0000' }))).toMatch(/LimitError: around names no message/);
     expect(await rejection(list({ around: all[0], cursor: at.next }))).toMatch(/LimitError: give around or cursor, not both/);
   }
   // A direct conversation's around needs with; another pair's message is none of the caller's.
@@ -264,4 +290,31 @@ test('a channel\'s list and a direct conversation\'s open at a message, half bef
   // The owner opens her agent's conversation at its message.
   const r = await kolab.agentMessagesPage(ann, 'claude', 'bo', { around: theirs.id });
   expect([ids(r.items), r.next, r.newer]).toStrictEqual([[theirs.id], null, null]);
+});
+
+test('a search, a prefix\'s included, starts from its words\' index, never from a walk of every kolab\'s messages newest first', async () => {
+  const { kolab, ann } = await hub();
+  await kolab.createKolab('other', { owner: 'bo' });
+  // Many messages in two kolabs, few of them matching: where a walk down the ids would look cheapest. Their ids
+  // sort before any sent now, as older ones' do.
+  await kolab.db.query(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, agent_run)
+    select '00C' || lpad(g::text, 8, '0'), k, 'general:' || k, 'bo', case when g % 5000 = 0 then 'zebra crossing ' || g else 'nothing much ' || g end, 0
+      from generate_series(1, 40000) g cross join lateral (select case when g % 2 = 0 then 'hub' else 'other' end as k) z`);
+  await kolab.db.query(`insert into message(id, kolab_id, sent_by, sent_to, body)
+    select '00D' || lpad(g::text, 8, '0'), k, 'bo', 'cy', case when g % 5000 = 0 then 'zebra crossing ' || g else 'nothing much ' || g end
+      from generate_series(1, 40000) g cross join lateral (select case when g % 2 = 0 then 'hub' else 'other' end as k) z`);
+  await kolab.db.query('analyze channel_message');
+  await kolab.db.query('analyze message');
+  for (const q of [`'zeb':*`, `'zebra'`, `'n':*`]) {
+    const plan = (await kolab.db.query<{ 'QUERY PLAN': string }>(`explain ${SEARCH_SQL}`, ['hub', q, true, null, ['bo', 'cy'], null, null, 21])).rows.map((r) => r['QUERY PLAN']).join('\n');
+    expect([q, plan]).toStrictEqual([q, expect.stringContaining('Bitmap Index Scan on channel_message_body_search')]);
+    expect([q, plan]).toStrictEqual([q, expect.stringContaining('Bitmap Index Scan on message_body_search')]);
+    expect([q, plan]).toStrictEqual([q, expect.not.stringMatching(/_pkey/)]);
+  }
+  // And what it finds is this kolab's alone, newest first, paged.
+  await kolab.sendChannelMessage(ann, 'general', 'zebras, again');
+  const first = await kolab.searchMessages(ann, { query: 'zeb', in: '#general' }, { limit: 5 });
+  expect(first.items.map((r) => r.message)).toStrictEqual(['zebras, again', 'zebra crossing 40000', 'zebra crossing 35000', 'zebra crossing 30000', 'zebra crossing 25000']);
+  expect((await kolab.searchMessages(ann, { query: 'zeb', in: '#general' }, { cursor: first.next, limit: 5 })).items.map((r) => r.message))
+    .toStrictEqual(['zebra crossing 20000', 'zebra crossing 15000', 'zebra crossing 10000', 'zebra crossing 5000']);
 });
