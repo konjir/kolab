@@ -153,6 +153,16 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - id: check
         run: npx nx run @konjir/konnect-mobile:native-check --output-style=stream -- --profile production --github-output
+      # A new binary is the time to upgrade what package.json holds back from the SDK's versions
+      # (expo.install.exclude, scripts/doctor.mjs): a build never ships with them still held.
+      - name: Nothing held back from a new build
+        if: steps.check.outputs.ios_build == 'true' || (vars.KONNECT_ANDROID == 'on' && steps.check.outputs.android_build == 'true')
+        run: |
+          held=$(jq -r '(.expo.install.exclude // []) | join(", ")' apps/konnect-mobile/package.json)
+          if [ -n "$held" ]; then
+            echo "::error::This release builds a new binary, and package.json still holds back $held from the SDK's versions: remove expo.install.exclude and run npx expo install --fix in apps/konnect-mobile first"
+            exit 1
+          fi
 
   # Built and checked, and sent nowhere. The app-preview environment, which has no reviewer: a build
   # needs Expo's token for the signing credentials, and the approval belongs to sending it, below.

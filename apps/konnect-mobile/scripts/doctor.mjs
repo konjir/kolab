@@ -8,9 +8,10 @@
 //
 // package.json's `expo.install.exclude` leaves expo, expo-dev-client, expo-router and expo-sqlite
 // out of the check that versions match the SDK's (here and in deps-check). Expo published newer
-// patches of them on 2026-12-11, after the App Store build went in, and upgrading any of them
-// changes the native fingerprint: the installed app would get no more over-the-air updates. Take
-// them out of the list, and upgrade them, with the next native build.
+// versions of them on 2026-12-11 (a minor one of expo-router, patches of the rest), after the App
+// Store build went in, and upgrading any of them changes the native fingerprint: the installed app
+// would get no more over-the-air updates. Take them out of the list, and upgrade them, with the
+// next native build: the release refuses to build a new binary while the list holds any.
 import { spawnSync } from 'node:child_process';
 
 const ACCEPTED = 'Check for legacy global CLI installed locally';
