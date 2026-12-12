@@ -5,6 +5,12 @@
 // EAS target runs the same, locked version through npx, never a global install. expo-doctor's
 // "legacy global CLI installed locally" check flags exactly that, and has no setting to skip it, so
 // that check, failing for eas-cli alone, is accepted here. Any other failure fails the target.
+//
+// package.json's `expo.install.exclude` leaves expo, expo-dev-client, expo-router and expo-sqlite
+// out of the check that versions match the SDK's (here and in deps-check). Expo published newer
+// patches of them on 2026-12-11, after the App Store build went in, and upgrading any of them
+// changes the native fingerprint: the installed app would get no more over-the-air updates. Take
+// them out of the list, and upgrade them, with the next native build.
 import { spawnSync } from 'node:child_process';
 
 const ACCEPTED = 'Check for legacy global CLI installed locally';
