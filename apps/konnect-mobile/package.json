@@ -5,6 +5,11 @@
   "description": "konnect for iOS and Android: a team's people and their agents, on a phone",
   "license": "Apache-2.0",
   "main": "expo-router/entry",
+  "expo": {
+    "install": {
+      "exclude": ["expo", "expo-dev-client", "expo-router", "expo-sqlite"]
+    }
+  },
   "scripts": {
     "postinstall": "node scripts/patch-expo-modules-jsi.mjs",
     "start": "expo start --dev-client",
