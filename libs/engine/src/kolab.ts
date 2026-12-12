@@ -14059,15 +14059,17 @@ export class Kolab {
    * In `tx`, under the doc lock at `at`, as kj_system, after links were pinned or removed: refuses
    * it all when the session's person and their agents have pinned and removed more than
    * MAX_LINK_CHANGES_PER_HOUR links in the last hour between them, these among them, in any kolab.
-   * A link said again that changes nothing is no change.
+   * A link said again that changes nothing is no change; one pinned back and forth is counted by
+   * the marks that settles, each of which is a row kept.
    */
   private async docLinkSpend(tx: Q, root: string, at: string): Promise<void> {
     const n = (await tx.query<{ n: number }>(
       `with mine as (select $1::text as id union all select id from actor where owner_id = $1 and kind = 'agent')
        select (select count(*) from doc_link l where l.pinned_by in (select id from mine) and l.pinned_at > $2::timestamptz - interval '1 hour')::int
-            + (select count(*) from doc_link_removal r where r.removed_by in (select id from mine) and r.removed_at > $2::timestamptz - interval '1 hour')::int as n`, [root, at])).rows[0].n;
+            + (select count(*) from doc_link_removal r where r.removed_by in (select id from mine) and r.removed_at > $2::timestamptz - interval '1 hour')::int
+            + (select count(*) from doc_mark k where k.settled_by in (select id from mine) and k.settled_at > $2::timestamptz - interval '1 hour')::int as n`, [root, at])).rows[0].n;
     if (n > this.docLimits.linkChanges) {
-      throw new LimitError(`${root} and ${root}'s agents would have pinned and removed ${n.toLocaleString('en')} links in the last hour, more than they do together (${this.docLimits.linkChanges.toLocaleString('en')}): try again in a while`);
+      throw new LimitError(`${root} and ${root}'s agents would have pinned, settled and removed links ${n.toLocaleString('en')} times in the last hour, more than they do together (${this.docLimits.linkChanges.toLocaleString('en')}): try again in a while`);
     }
   }
 
@@ -14122,8 +14124,11 @@ export class Kolab {
    */
   private async treesAt(q: Q, doc: string, version: number): Promise<Map<string, { tree: string; retired: boolean }>> {
     const rows = (await q.query<{ id: string; parent: string | null; retired: boolean; fingerprint: string }>(
-      `select distinct on (r.statement_id) r.statement_id as id, r.parent_id as parent, r.retired, r.fingerprint
-         from doc_statement_rev r where r.doc_id = $1 and r.seq <= $2 order by r.statement_id, r.seq desc`, [doc, version])).rows;
+      `select st.id, r.parent_id as parent, r.retired, r.fingerprint
+         from doc_statement st
+         join lateral (select v.parent_id, v.retired, v.fingerprint from doc_statement_rev v
+                        where v.doc_id = st.doc_id and v.statement_id = st.id and v.seq <= $2 order by v.seq desc limit 1) r on true
+        where st.doc_id = $1`, [doc, version])).rows;
     const trees = treeFingerprints(rows);
     return new Map(rows.map((r) => [r.id, { tree: trees.get(r.id)!, retired: r.retired }]));
   }
@@ -14304,10 +14309,18 @@ export class Kolab {
         `insert into doc_statement(doc_id, id, kolab_id, seq, ord, text, parent_id, retired, became, fingerprint, tree_fingerprint)
          select $1, x.id, $2, x.seq, x.ord, x.text, x.parent_id, x.retired, ${became}, x.fingerprint, x.tree from jsonb_to_recordset($3::jsonb) as ${shape}`, [doc, kolab, JSON.stringify(added)]);
     }
-    if (changed.length) {
+    const rewritten = changed.filter((r) => r.seq === seq);
+    if (rewritten.length) {
       await tx.query(
         `update doc_statement st set seq = x.seq, ord = x.ord, text = x.text, parent_id = x.parent_id, retired = x.retired, became = ${became}, fingerprint = x.fingerprint, tree_fingerprint = x.tree
-           from jsonb_to_recordset($2::jsonb) as ${shape} where st.doc_id = $1 and st.id = x.id`, [doc, JSON.stringify(changed)]);
+           from jsonb_to_recordset($2::jsonb) as ${shape} where st.doc_id = $1 and st.id = x.id`, [doc, JSON.stringify(rewritten)]);
+    }
+    // Those whose place or tree alone moved: their words are left where they are.
+    const placed = changed.filter((r) => r.seq !== seq).map((r) => ({ id: r.id, ord: r.ord, tree: r.tree }));
+    if (placed.length) {
+      await tx.query(
+        `update doc_statement st set ord = x.ord, tree_fingerprint = x.tree
+           from jsonb_to_recordset($2::jsonb) as x(id text, ord double precision, tree text) where st.doc_id = $1 and st.id = x.id`, [doc, JSON.stringify(placed)]);
     }
     const revs = [...added, ...changed].filter((r) => r.seq === seq);
     if (revs.length) {
@@ -14413,7 +14426,8 @@ export class Kolab {
             [id, s.kolab, name, title ?? null, root, s.actor_id, at]);
         }
         await this.writeStatements(tx, s.kolab, id, s.actor_id, at, seq, note, before, applied);
-        await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz, title = $4 where id = $1`, [id, seq, at, title === undefined ? had?.title ?? null : title]);
+        await tx.query(`update doc set seq = $2, changed_at = $3::timestamptz, title = $4, placed_seq = case when $5::boolean then $2 else placed_seq end where id = $1`,
+          [id, seq, at, title === undefined ? had?.title ?? null : title, applied.replaced]);
         // What a retired statement relied on, it relies on no more, as its retiring records: gone before the rest are judged, so none of them is marked.
         if (applied.retired.length) await tx.query(`delete from doc_link where holder_doc = $1 and holder_statement = any($2::text[])`, [id, applied.retired]);
       }
@@ -14486,8 +14500,9 @@ export class Kolab {
    * (konjir_read_doc): as it is now, each statement with the fingerprint a link pins and what it
    * relies on, or with `version` as that version left it, which shows the statements it held then
    * with their text and parents then, in the order they have now. A page's cursor reads on at the
-   * version its first page read, whatever is written meanwhile. A removed doc is read only at a
-   * version it had. For members only.
+   * version its first page read, whatever is written meanwhile, and is refused once a write has
+   * put a statement that version held in another place, since its pages would no longer line up.
+   * A removed doc is read only at a version it had. For members only.
    */
   async readDoc(sessionId: string, name: string, opts: PageOpts & { version?: number | null } = {}): Promise<{ doc: Doc; version: number; items: Statement[]; next: string | null }> {
     checkDocName(name);
@@ -14503,7 +14518,8 @@ export class Kolab {
       throw new LimitError('invalid cursor: that isn\'t one this list gave. Pass the next it returned, unchanged, with the version it was read with or none, or leave cursor out to start again');
     }
     const version = key ? key[0] as number : given ?? d.seq;
-    if (!Number.isInteger(version) || version < 0 || version > d.seq) throw new TenancyError(`doc ${name} has no version ${String(version)}: its versions run from ${d.seq ? 1 : 0} to ${d.seq} (konjir_doc_history)`);
+    if (!Number.isInteger(version) || version < 1 || version > d.seq) throw new TenancyError(`doc ${name} has no version ${String(version)}: its versions run from 1 to ${d.seq} (konjir_doc_history)`);
+    if (key && d.placed_seq > version) throw new LimitError(`doc ${name}'s statements were put in another order in version ${d.placed_seq}, after the version this cursor reads (${version}), so its pages no longer line up: leave cursor out and read it again`);
     const after = key ? `and (st.ord, st.id) > ($4::double precision, $5::text)` : '';
     const args = key ? [d.id, size + 1, version, key[1], key[2]] : [d.id, size + 1, version];
     const asNow = async () => (await this.db.query<StatementRow & { ord_key: string }>(
@@ -14522,15 +14538,21 @@ export class Kolab {
            from doc_link l join doc td on td.id = l.target_doc left join doc_mark m on m.link_id = l.id and m.settled_at is null
           where l.holder_doc = $1 and l.holder_statement = any($2::text[]) order by td.name, l.target_statement`, [d.id, rows.slice(0, size).map((r) => r.id)])).rows;
     }
-    // A write that landed between those reads: the page is read again as the version it says it is, which no write changes.
-    if (latest && (await this.docNamed(this.db, s.kolab, name))!.seq !== d.seq) { latest = false; links = []; rows = await asThen(); }
+    // A write that landed between those reads: the page is read again as the version it says it is, which no write changes
+    // but one that puts its statements in another order, and then the read starts over.
+    const now = await this.docNamed(this.db, s.kolab, name);
+    if (!now) throw new TenancyError(`kolab ${s.kolab} has no doc ${name}: konjir_list_docs lists its docs`);
+    if (latest && now.seq !== d.seq) {
+      if (now.placed_seq > version) return this.readDoc(sessionId, name, opts);
+      latest = false; links = []; rows = await asThen();
+    }
     const page = pageOf(rows, size, list, (r) => [version, r.ord_key, r.id]);
     const items = page.rows.map((r) => statementOf(name, r, latest ? undefined : version));
     for (const i of items) {
       const mine = links.filter((l) => l.holder_statement === i.id);
       if (mine.length) i.relies_on = mine.map((l) => ({ on: addressOf(l.target, l.target_statement), pinned: l.pinned_seq, marked: l.marked }));
     }
-    return { doc: await this.docOf(this.db, d), version, items, next: page.next };
+    return { doc: await this.docOf(this.db, now), version, items, next: page.next };
   }
 
   /** A doc's versions, newest first, a page at a time (konjir_doc_history): each with who wrote it, when, their line on why, and the statements it added, edited and retired. For members only; a removed doc's history is still read. */
@@ -14580,7 +14602,9 @@ export class Kolab {
     const a = statementAddress(address, s.kolab, 'address', true);
     const d = await this.docNamed(this.db, s.kolab, a.doc);
     if (!d) throw new TenancyError(`kolab ${s.kolab} has no doc ${a.doc}: konjir_list_docs lists its docs`);
-    const row = (await this.db.query<StatementRow>(`select ${STATEMENT_COLUMNS} from doc_statement st where st.doc_id = $1 and st.id = $2`, [d.id, a.id])).rows[0];
+    // With the doc's version in the same read, so the two are of one moment.
+    const row = (await this.db.query<StatementRow & { doc_seq: number }>(
+      `select ${STATEMENT_COLUMNS}, (select x.seq from doc x where x.id = st.doc_id) as doc_seq from doc_statement st where st.doc_id = $1 and st.id = $2`, [d.id, a.id])).rows[0];
     if (!row) throw new TenancyError(`doc ${a.doc} has no statement ${a.id}${d.removed_at ? '' : ` (konjir_read_doc doc=${a.doc})`}`);
     const history = (await this.db.query<{ seq: number; by: string; at: Date | string; text: string; parent_id: string | null; retired: boolean }>(
       `select r.seq, v.by, v.at, r.text, r.parent_id, r.retired from doc_statement_rev r join doc_version v on v.doc_id = r.doc_id and v.seq = r.seq
@@ -14595,7 +14619,7 @@ export class Kolab {
         throw new TenancyError(`${addressOf(a.doc, a.id)} wasn't in doc ${a.doc} at version ${a.version}: it came in version ${came} (konjir_doc_history)`);
       }
       // Whether it reads otherwise now: its own words, or anything under it, as a link pinned then would be judged.
-      const tree = a.version === d.seq ? row.tree_fingerprint : (await this.treesAt(this.db, d.id, a.version)).get(a.id)?.tree;
+      const tree = a.version === row.doc_seq ? row.tree_fingerprint : (await this.treesAt(this.db, d.id, a.version)).get(a.id)?.tree;
       at = { version: a.version, text: then.text, parent: then.parent_id, retired: then.retired, changed_since: then.retired !== row.retired || tree !== row.tree_fingerprint };
     }
     const children = (await this.db.query<{ id: string }>(`select st.id from doc_statement st where st.doc_id = $1 and st.parent_id = $2 and not st.retired order by st.ord, st.id`, [d.id, a.id])).rows.map((r) => r.id);
@@ -14797,7 +14821,11 @@ export class Kolab {
           const old = new Map((since.length ? (await this.db.query<{ id: string; parent: string | null; retired: boolean; fingerprint: string }>(
             `select distinct on (v.statement_id) v.statement_id as id, v.parent_id as parent, v.retired, v.fingerprint from doc_statement_rev v
               where v.doc_id = $1 and v.seq <= $2 and v.statement_id = any($3::text[]) order by v.statement_id, v.seq desc`, [r.target_doc, r.pinned_seq, since.map((x) => x.id)])).rows : []).map((o) => [o.id, o]));
-          const changed = new Set(since.filter((x) => { const o = old.get(x.id); return !o || o.parent !== x.parent || o.retired !== x.retired || o.fingerprint !== x.fingerprint; }).map((x) => x.id));
+          const changed = new Set(since.filter((x) => {
+            const o = old.get(x.id);
+            // One that came and went since was never under it for the pin, and isn't now.
+            return o ? o.parent !== x.parent || o.retired !== x.retired || o.fingerprint !== x.fingerprint : !x.retired;
+          }).map((x) => x.id));
           pinnedTrees.set(key, { then: [...all.filter((x) => x.seq <= r.pinned_seq), ...old.values()], changed });
         }
         const pinned = pinnedTrees.get(key)!;
@@ -19590,8 +19618,8 @@ type PinTarget = { doc: string; statement: string; tree: string; seq: number; st
 type Pin = { holder: { doc: string; statement: string } | { ref: string; made_by: string }; target: PinTarget; note?: string | null; judged?: boolean };
 /** Why a session whose actor is no member of its kolab (a reader of a public kolab, say) reads and writes no docs there. */
 const notInDocs = (s: Session) => `${s.actor_id} is not a member of kolab ${s.kolab}: docs are for those who hold access there, and reading a public kolab gives none`;
-const DOC_COLUMNS = `d.id, d.name, d.title, d.owner, d.seq, d.made_by, d.made_at, d.changed_at, d.removed_at`;
-type DocRow = { id: string; name: string; title: string | null; owner: string; seq: number; made_by: string; made_at: Date | string; changed_at: Date | string; removed_at: Date | string | null };
+const DOC_COLUMNS = `d.id, d.name, d.title, d.owner, d.seq, d.placed_seq, d.made_by, d.made_at, d.changed_at, d.removed_at`;
+type DocRow = { id: string; name: string; title: string | null; owner: string; seq: number; placed_seq: number; made_by: string; made_at: Date | string; changed_at: Date | string; removed_at: Date | string | null };
 const STATEMENT_COLUMNS = `st.id, st.text, st.parent_id, st.ord, st.retired, st.became, st.seq, st.fingerprint, st.tree_fingerprint`;
 type StatementRow = { id: string; text: string; parent_id: string | null; ord: number; retired: boolean; became: string[] | null; seq: number; fingerprint: string; tree_fingerprint: string | null };
 const stateOf = (r: StatementRow): StatementState => ({

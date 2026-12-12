@@ -42,14 +42,18 @@ export interface Applied {
   touched: string[];
   /** What each statement the write gave `relies_on` now relies on: addresses, as given. */
   relies: Map<string, string[]>;
+  /** Whether a statement the doc already held has another place: pages of the doc read before no longer line up. */
+  replaced: boolean;
 }
 
 /** A character no reference, note or title holds, being one line shown to others: controls, and the line and paragraph separators. */
 const LINE_UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+/** Half of a character outside the basic plane: text that holds one isn't well formed, and the database refuses it or keeps another character in its place. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /** A doc's name, or refused: a node name's shape, at most MAX_DOC_NAME characters, and not starting as an address does (kj:). */
 export function checkDocName(name: unknown): asserts name is string {
-  if (typeof name !== 'string' || !isNodeName(name) || textLength(name) > MAX_DOC_NAME || name.startsWith('kj:')) {
+  if (typeof name !== 'string' || !isNodeName(name) || textLength(name) > MAX_DOC_NAME || name.startsWith('kj:') || LONE_SURROGATE.test(name)) {
     throw new LimitError(`${JSON.stringify(typeof name === 'string' ? name.slice(0, 60) : name ?? null)} is no doc name: a doc is named with 1 to ${MAX_DOC_NAME} characters, none of them a space, a control character, '/', '@', '#' or '~', and not starting with kj: (export-plan, PROJ-123)`);
   }
 }
@@ -59,6 +63,7 @@ export function checkDocLine(what: string, line: unknown, max: number): asserts 
   if (line === null) return;
   if (typeof line !== 'string' || !line.trim()) throw new LimitError(`${what} is a line of words: give some, or leave it out`);
   if (LINE_UNSAFE.test(line)) throw new LimitError(`${what} is one line: it holds a line break or a control character`);
+  if (LONE_SURROGATE.test(line)) throw new LimitError(`${what} holds half of a character (a lone surrogate), which can't be kept`);
   const n = textLength(line);
   if (n > max) throw new LimitError(`${what} is ${n.toLocaleString('en')} characters; the limit is ${max.toLocaleString('en')}`);
 }
@@ -91,11 +96,8 @@ export function addressOf(doc: string, id: string, version?: number): string {
   return formatAddress({ node: doc, element: id, ...(version !== undefined ? { version } : {}) });
 }
 
-/** Half of a character outside the basic plane: text that holds one isn't well formed, and the database refuses it. */
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-
 function checkId(id: unknown, what: string): asserts id is string {
-  if (!isElementId(id) || textLength(id) > MAX_STATEMENT_ID) {
+  if (!isElementId(id) || textLength(id) > MAX_STATEMENT_ID || LONE_SURROGATE.test(id)) {
     throw new LimitError(`${what} ${JSON.stringify(typeof id === 'string' ? id.slice(0, 60) : id ?? null)} is no statement id: 1 to ${MAX_STATEMENT_ID} characters with no space, control character or '~' (R12, export.headers)`);
   }
 }
@@ -270,15 +272,17 @@ export function applyOps(doc: string, current: StatementState[], ops: DocOp[], s
 
   const trees = treeFingerprints(next.values());
   const edited: string[] = [], moved: string[] = [], touched: string[] = [];
+  let replaced = false;
   for (const s of next.values()) {
     s.tree = trees.get(s.id)!;
     const was = before.get(s.id);
     if (!was) continue;
+    if (was.ord !== s.ord) replaced = true;
     const rewritten = was.text !== s.text || was.parent !== s.parent;
     if (rewritten && !s.retired) edited.push(s.id);
     if (rewritten || was.retired !== s.retired) s.seq = seq;
     else if (was.ord !== s.ord) moved.push(s.id);
     if (was.tree !== s.tree || was.retired !== s.retired) touched.push(s.id);
   }
-  return { next, added, edited, retired, moved, touched, relies };
+  return { next, added, edited, retired, moved, touched, relies, replaced };
 }

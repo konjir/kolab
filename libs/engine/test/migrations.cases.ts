@@ -3522,6 +3522,7 @@ test('a database at 0065 reaches 0066: docs, statements, links and marks, seven 
     await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('anns', 'ann', 'anns', 'private', 'ann')`);
     const doc = (id: string, name: string) => db.exec(`insert into doc(id, kolab_id, name, owner, made_by) values ('${id}', 'anns', '${name}', 'ann', 'ann')`);
     await doc('d1', 'export');
+    expect((await db.query(`select seq, placed_seq from doc`)).rows).toStrictEqual([{ seq: 0, placed_seq: 0 }]);
     // A name is one doc's in its kolab, and holds nothing an address couldn't.
     expect(await rejection(doc('d2', 'export'))).toMatch(/doc_kolab_name_key/);
     for (const bad of ['a b', 'a/b', 'a#b', 'a@b', 'a~b', '', 'x'.repeat(101), 'kj:export']) expect(await rejection(doc('d3', bad))).toMatch(/doc_name_check/);
