@@ -116,16 +116,32 @@ export default function Conversation() {
   // Newer pages are read only once the list is at the message: a list opened at its newest end
   // would otherwise read every newer page before it got there.
   const [settled, setSettled] = useState<string>();
+  // Where the message is now: rows read meanwhile (a live update, the New line) move it.
+  const atRowNow = useRef(atRow);
+  useEffect(() => { atRowNow.current = atRow; });
+  const scrolls = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => scrolls.current.forEach(clearTimeout), []);
   useEffect(() => {
     if (!target || atRow < 0 || scrolled.current === target) return;
     scrolled.current = target;
-    // After the rows it was read with are laid out. A list that can't scroll there leaves the
-    // message marked where it is, for the person to scroll to.
-    const t = setTimeout(() => {
-      try { void list.current?.scrollToIndex({ index: atRow, animated: false, viewPosition: 0.5 }); } catch { /* left where it is */ }
-      setSettled(target);
-    }, 50);
-    return () => clearTimeout(t);
+    // After the rows it was read with are laid out, and again once a screen pushed in has its
+    // height (in a browser the list is measured as the screen slides in, and the first scroll puts
+    // the message at the list's very edge). A list that can't scroll there leaves the message
+    // marked where it is, for the person to scroll to.
+    const to = () => {
+      const i = atRowNow.current;
+      if (i < 0) return;
+      try {
+        // Centred by its own layout: FlashList's scrollToIndex, in steps that wait on its layout,
+        // doesn't reach it in a browser.
+        const at = list.current?.getLayout(i);
+        const height = list.current?.getWindowSize().height;
+        if (at && height) list.current?.scrollToOffset({ offset: Math.max(0, at.y - (height - at.height) / 2), animated: false });
+        else void list.current?.scrollToIndex({ index: i, animated: false, viewPosition: 0.5 });
+      } catch { /* left where it is */ }
+    };
+    scrolls.current.forEach(clearTimeout);
+    scrolls.current = [setTimeout(to, 50), setTimeout(() => { to(); setSettled(target); }, 400)];
   }, [target, atRow]);
   const newer = () => {
     if (hasPreviousPage && !isFetchingPreviousPage && !isFetchPreviousPageError && (!target || settled === target)) void fetchPreviousPage();
@@ -286,8 +302,10 @@ export default function Conversation() {
         testID="messages"
         data={rows}
         inverted
-        // Newer pages come in at the newest end: kept in place there, in a browser too, until the newest is read.
-        maintainVisibleContentPosition={hasPreviousPage ? undefined : KEEP_PLACE}
+        // Newer pages come in at the newest end: kept in place there, in a browser too, until the
+        // newest is read; but only once the list is at the message, which a browser's keeping of its
+        // place would otherwise hold it away from.
+        maintainVisibleContentPosition={hasPreviousPage && (!target || settled === target) ? undefined : KEEP_PLACE}
         keyExtractor={(r) => r.key}
         getItemType={(r) => r.type}
         renderItem={renderRow}
