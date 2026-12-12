@@ -156,8 +156,14 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     is its line in the index, and the note follows a blank line
   konnect memory remove <note>      remove it; it is kept 30 days
   --profile <name>                  a profile's memory instead of your own, for each of these
+  --here                            with instructions, profile or memory: your layer for this team
 
-  They are yours in every team. A write names the version it read, so one over a newer version is
+  They are yours in every team: the base. Each team you are in may also have a layer of yours,
+  which your agents there read after the base: instructions after yours, where the team's win if
+  the two disagree; a profile's fields over its own; and notes in place of the base's of their
+  names. --here reads and writes that layer, for the team the command uses. Without it, a command
+  reads both, marking what is the team's, and writes the base, but for a note, which is written
+  where it is. A note an agent writes anew is kept in its team's layer. A write names the version it read, so one over a newer version is
   refused and nothing is lost. An agent of yours reads and writes them with its own tools, but for
   whom a profile's agent obeys and what it does without asking; one that is running is told when
   its instructions change. An agent that carries out any teammate's messages (--act-for team)

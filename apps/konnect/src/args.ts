@@ -37,6 +37,8 @@ export interface Args {
   profile?: string;
   /** profile set: --purpose, --instructions or --instructions-file (- for standard input), --allow once for each rule, --clear once for each setting. */
   purpose?: string; instructions?: string; instructionsFile?: string; allow?: string[]; clear?: string[];
+  /** --here: instructions, profile and memory, in your layer for the team the command uses, not the base. */
+  here?: boolean;
   /** profile schedule set: --cron (with --tz) or --every (with --while-idle), and --words. */
   cron?: string; tz?: string; every?: string; whileIdle?: boolean; scheduleWords?: string;
   /** --background, --count: agent run (and --background: host run). */
@@ -61,7 +63,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -121,6 +123,7 @@ export function parseArgs(argv: string[]): Args {
     if (w === '--tz') { a.tz = value(i, 'a time zone, such as Europe/Berlin'); i++; continue; }
     if (w === '--every') { a.every = value(i, 'how often, such as 30m, 2h or 1d'); i++; continue; }
     if (w === '--while-idle') { a.whileIdle = true; continue; }
+    if (w === '--here') { a.here = true; continue; }
     if (w === '--words') {
       // A person's own words: they may start with dashes.
       if (argv[i + 1] === undefined) throw new UsageError('--words needs the words: what the agent is to do when the schedule fires');

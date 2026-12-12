@@ -181,6 +181,24 @@ test('konnect instructions, profile and memory: a person writes them, edits them
   expect(await ann.run(['instructions', 'set', ''])).toMatch(/\(version 7\)/);
   expect(await ann.run(['instructions'])).toMatch(/^You have no instructions yet\./);
 
+  // --here: Ann's layer for the team the command uses, read over the base by her agents there.
+  expect(await ann.run(['instructions', '--here'])).toBe('You have no instructions for hub yet. konnect instructions edit --here writes them: every agent of yours there reads them after your own.');
+  expect(await ann.run(['instructions', 'set', '--here', 'In hub, ask Bo first.'])).toBe('Your instructions for hub are written (version 1). Every agent of yours there reads them after your own as it starts, and one that is running is told they changed.');
+  expect(await ann.run(['instructions', '--here'])).toBe('In hub, ask Bo first.');
+  expect(await ann.run(['instructions'])).toMatch(/^You have no instructions yet\./);
+  expect(await ann.run(['profile', 'set', 'researcher', '--here', '--purpose', 'Reads hub\'s papers'])).toMatch(/^Made profile researcher in hub's layer \(version 1\)\./);
+  expect(await ann.run(['profile', 'list'])).toMatch(/^researcher {3}Reads hub's papers; acts for you;[^\n]*; hub sets purpose$/);
+  expect(await ann.run(['profile', 'list', '--here'])).toMatch(/^researcher {3}Reads hub's papers;[^\n]*; hub sets purpose$/);
+  expect(await ann.run(['profile', 'show', 'researcher'])).toMatch(/^Profile researcher \(version 5, and version 1 in hub,[^]*purpose {7}Reads hub's papers {2}\(hub's\)\n/);
+  expect(await ann.run(['memory', 'edit', 'oncall', '--here'], { edit: editor('Who is on call\n\nBo.') })).toBe('The note oncall is written in your own memory in this team\'s layer (version 1).');
+  expect(await ann.run(['memory', 'list'])).toBe('deploys   How we deploy\noncall    Who is on call  (hub only)');
+  expect(await ann.run(['memory', 'list', '--here'])).toBe('oncall   Who is on call');
+  expect(await ann.run(['memory', 'show', 'oncall'])).toMatch(/^oncall: Who is on call\n\(version 1, written by @ann at \S+, in hub only\)/);
+  expect(await ann.run(['profile', 'remove', 'researcher', '--here'])).toMatch(/^Removed profile researcher from this team's layer, where your agents run with the base's again, and its notes\./);
+  expect(await ann.run(['memory', 'remove', 'oncall', '--here'])).toMatch(/^Removed the note oncall/);
+  expect(await ann.run(['instructions', 'set', '--here', ''])).toMatch(/\(version 2\)/);
+  expect(await fails(ann.run(['channel', 'list', '--here']))).toMatch(/takes no --here: konnect instructions, konnect profile and konnect memory do/);
+
   // They are each person's own: Bo sees none of Ann's.
   const bo = machine(server.url, 'bo');
   await signIn(bo, boId, 'hub');
@@ -312,17 +330,22 @@ test('konnect mcp: the agent reads and writes its instructions, profiles and mem
     // What an agent is shown of a profile never holds whom it obeys or what it does unasked.
     expect(Object.keys(now.data.profile).sort()).toStrictEqual(['instructions', 'name', 'purpose', 'version', 'wake_on']);
 
-    // Memory: write, read, write over the version read; a stale write is refused, in the agent's own tools' names.
-    expect((await call(c, 'konnect_memory_write', { name: 'sources', profile: 'researcher', summary: 'Where to look', text: 'arXiv first.' })).text).toBe('The note sources is written in profile researcher\'s memory (version 1).');
-    expect((await call(c, 'konnect_memory_list', { profile: 'researcher' })).text).toBe('- sources: Where to look');
+    // Memory: write, read, write over the version read; a stale write is refused, in the agent's own tools' names. What it learns anew is kept in its team alone.
+    expect((await call(c, 'konnect_memory_write', { name: 'sources', profile: 'researcher', summary: 'Where to look', text: 'arXiv first.' })).text).toBe('The note sources is written in profile researcher\'s memory, in hub alone (version 1).');
+    expect((await call(c, 'konnect_memory_list', { profile: 'researcher' })).text).toBe('- sources: Where to look (in hub alone)');
     expect((await call(c, 'konnect_memory_list')).text).toBe('- deploys: How we deploy');
     const note = await call(c, 'konnect_memory_read', { name: 'sources', profile: 'researcher' });
-    expect(note.text).toMatch(/^sources: Where to look\n\(version 1, written by @ann\/researcher at \S+, in profile researcher's memory\)\n\narXiv first\.$/);
+    expect(note.text).toMatch(/^sources: Where to look\n\(version 1, written by @ann\/researcher at \S+, in profile researcher's memory, in hub alone\)\n\narXiv first\.$/);
     expect((await call(c, 'konnect_memory_write', { name: 'sources', profile: 'researcher', version: 1, summary: 'Where to look', text: 'arXiv, then Scholar.' })).text).toMatch(/\(version 2\)/);
     await expect(call(c, 'konnect_memory_write', { name: 'sources', profile: 'researcher', version: 1, summary: 'Where to look', text: 'Stale.' })).rejects.toThrow(/^note sources is at version 2 now, and this write read version 1/);
     await expect(call(c, 'konnect_memory_read', { name: 'nothing' })).rejects.toThrow('there is no note nothing in ann\'s own memory: konnect_memory_list lists them.');
     expect((await call(c, 'konnect_memory_remove', { name: 'sources', profile: 'researcher' })).text).toBe('Removed the note sources from profile researcher\'s memory.');
     expect(await ann.run(['memory', 'list', '--profile', 'researcher'])).toMatch(/^There are no notes/);
+    // everywhere: true keeps one in every team, the base, which its owner's agents read in each.
+    expect((await call(c, 'konnect_memory_write', { name: 'tone', summary: 'How Ann likes it', text: 'Plain.', everywhere: true })).text).toBe('The note tone is written in your owner\'s own memory, in every team (version 1).');
+    expect((await call(c, 'konnect_memory_list')).text).toBe('- deploys: How we deploy\n- tone: How Ann likes it');
+    expect(await ann.run(['memory', 'list', '--here'])).toMatch(/^There are no notes in your own memory in this team's layer/);
+    expect((await call(c, 'konnect_memory_remove', { name: 'tone' })).text).toBe('Removed the note tone from your owner\'s own memory.');
 
     // Profiles: it lists them, and writes words and what wakes; act_for, directed_by and permissions are never offered, and never sent.
     expect((await call(c, 'konnect_profile_list')).text).toBe('researcher (version 1): Reads papers');
@@ -393,6 +416,20 @@ test('konnect mcp: the agent reads and writes its instructions, profiles and mem
   }
 });
 
+test('an agent with nothing in its team\'s layer is told as before; with something, each layer is told in its turn, and that the team\'s wins where they disagree', () => {
+  const profile = { name: 'r', purpose: '', instructions: 'Cite.', act_for: null, directed_by: [], wake_on: [], permissions: null, version: 1, updated_by: 'ann', updated_at: '' };
+  const note = (name: string, from: string) => ({ profile: '', name, summary: name, version: 1, updated_by: 'ann', updated_at: '', from });
+  const before: AgentConfig = { owner: 'ann', instructions: { text: 'Be brief.', version: 1 }, profile, notes: [note('style', 'base')] };
+  const base = 'base' as const;
+  const none: AgentConfig = { ...before, team: 'hub', team_instructions: { text: '', version: 0 }, profile: { ...profile, team_version: 0, from: { purpose: base, instructions: base, act_for: base, directed_by: base, wake_on: base, permissions: base, schedules: base } } };
+  const opts = { team: 'hub', name: 'r', owner: 'ann', actFor: 'me' as const };
+  expect(systemPrompt({ ...opts, config: none })).toBe(systemPrompt({ ...opts, config: before }));
+  const prompt = systemPrompt({ ...opts, config: { ...none, team_instructions: { text: 'In hub, ask Bo.', version: 1 }, notes: [note('oncall', 'hub'), note('style', 'base')] } });
+  expect(prompt).toContain('@ann\'s instructions, for every agent of theirs:\n\nBe brief.\n\n@ann\'s instructions for hub, for every agent of theirs there:\n\nIn hub, ask Bo.\n\nThe instructions of your profile r');
+  expect(prompt).toContain('Memory, your owner\'s own, which every agent of theirs reads in every team (konnect_memory_read name=<note>):\n- style: style\n\nMemory, your owner\'s own in hub, which every agent of theirs reads there (konnect_memory_read name=<note>):\n- oncall: oncall');
+  expect(prompt).toMatch(/\n\nYour instructions and memory have two layers: yours in every team, and yours in hub, read after them\. Where your instructions for hub and your general instructions disagree, follow hub's\.$/);
+});
+
 test('the notice of a change is given once, for the instructions and the profile and never for memory; konnect wake, the hook, wakes an idle agent with it', async () => {
   const config = (instructions: number, profile: [string, number] | null, notes = 0): AgentConfig => ({
     owner: 'ann', instructions: { text: 'x', version: instructions },
@@ -407,6 +444,11 @@ test('the notice of a change is given once, for the instructions and the profile
   expect(changeNotice(kept(config(1, ['r', 1])), config(1, null))).toMatch(/: your profile r, which is gone\. Read them/);
   expect(changeNotice(kept(config(1, ['r', 1]), '2/r@1'), config(2, ['r', 1]))).toBeUndefined();
   expect(changeNotice(kept(config(1, ['r', 1]), '2/r@1'), config(3, ['r', 1]))).toMatch(/your owner's instructions/);
+  // A team's layer: a copy kept before layers compares as it did, and a change to either layer is news.
+  const layered = (c: AgentConfig, team: number, profile = 0): AgentConfig => ({ ...c, team: 'hub', team_instructions: { text: 'y', version: team }, profile: c.profile && { ...c.profile, team_version: profile } });
+  expect(changeNotice(kept(config(1, ['r', 1]), '1/r@1'), layered(config(1, ['r', 1]), 0))).toBeUndefined();
+  expect(changeNotice(kept(config(1, ['r', 1])), layered(config(1, ['r', 1]), 1))).toMatch(/: your owner's instructions for hub\. Read them/);
+  expect(changeNotice(kept(layered(config(1, ['r', 1]), 1)), layered(config(1, ['r', 1]), 1, 1))).toMatch(/: your profile r\. Read them/);
 
   const { server, idp, signIn, ann: annId } = await teams();
   const ann = machine(server.url, 'ann');

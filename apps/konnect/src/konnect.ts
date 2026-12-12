@@ -114,6 +114,7 @@ function checkOptions(a: Args, words: string[]) {
   only(a.systemPrompt !== undefined, '--system-prompt', starts, 'konnect agent add and konnect agent run do');
   only(a.permissions !== undefined, '--permissions', (cmd === 'agent' && verb === 'run') || sets, 'konnect agent run and konnect profile set do');
   only(a.profile !== undefined, '--profile', starts || cmd === 'memory', 'konnect agent add, konnect agent run and konnect memory do');
+  only(!!a.here, '--here', ['instructions', 'profile', 'memory'].includes(cmd), 'konnect instructions, konnect profile and konnect memory do');
   only(a.purpose !== undefined, '--purpose', sets, 'only konnect profile set does');
   only(a.instructions !== undefined, '--instructions', sets, 'only konnect profile set does');
   only(a.instructionsFile !== undefined, '--instructions-file', sets, 'only konnect profile set does');

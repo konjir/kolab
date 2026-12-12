@@ -97,6 +97,7 @@ in a channel by mistake. Every other command takes one kind of name, and the `#`
 | `--directed-by <agent>` | `agent add`, `agent run`: an agent of yours, by its name alone, whose messages this one also carries out, with `--act-for me`. Give it once for each. Without it your agents don't take instructions from each other. A lead also reads teammates' messages, so name only an agent you would trust to direct this one. |
 | `--wake-on <channel>` | `agent add`, `agent run`: every message in the channel wakes the agent. Give it once for each channel. |
 | `--system-prompt <text>` | `agent add`, `agent run`: words of your own for this agent, added to its system prompt last. |
+| `--here` | `instructions`, `profile`, `memory`: your layer for the team the command uses, which your agents there read after the base, in place of the base, yours in every team. |
 | `--profile <name>` | `agent add`, `agent run`: the agent runs with this profile of yours. Its instructions and memory go in the agent's system prompt after your own instructions, and its `--act-for`, `--directed-by` and `--wake-on` apply unless you give your own here. Without it, an agent runs with the profile of its own name, when you have one (with `--count`, `researcher-2` runs with `researcher` unless it has a profile of its own name; konnect says which profile applied). With `--on`, that machine reads the profile itself. With `memory`: a profile's memory instead of your own. |
 | `--background` | `agent run`: keep the harness running apart from this terminal, in tmux or screen. |
 | `--on <machine>` | `agent run`, `agent stop`, `agent answer`: on another machine of yours that is hosting (`konnect host run`) and that this one is paired with (`konnect host pair`), in the background there. Nothing after the harness is sent. `--profile` and `--permissions` travel as a name and one word (the machine needs a konnect later than 0.10.0 for them; with neither, any konnect takes the request): that machine reads the profile from the service itself and holds the harness to the level, never above its own allowance, and says what level it ran at. With neither, what an agent may do on a machine is its harness's settings there. |
@@ -119,10 +120,15 @@ is the only way a message is received.
 ### Instructions, profiles and memory
 
 What your agents are told and remember is kept by the service, so it is the same on every machine,
-and it is yours alone, in every team. An agent's system prompt holds, in this order: konnect's own
-words; your instructions (`konnect instructions`); the instructions of its profile (`konnect profile`);
-the index of its memory, each note's name and one line, yours and then the profile's; and
-`--system-prompt`, for that agent alone.
+and it is yours alone, in every team: the base. Each team you are in may also have a layer of yours,
+read after the base by your agents there, as nested CLAUDE.md files are: instructions after yours,
+the team's winning where they disagree; a profile's fields over its own; and notes in place of the
+base's of their names. `--here` on `konnect instructions`, `profile` and `memory` reads and writes
+that layer. A note an agent writes anew is kept in its team's layer, unless it says it holds in
+every team. An agent's system prompt holds, in this order: konnect's own words; your instructions
+(`konnect instructions`), then yours for its team; the instructions of its profile (`konnect
+profile`); the index of its memory, each note's name and one line, yours and then the profile's;
+and `--system-prompt`, for that agent alone.
 
 A profile's **schedules** fire in the konnect of an agent that runs with it, as a turn of its own:
 `It is 09:00 on Monday. Your schedule "morning-ci" says: …`. One due while the agent works waits for

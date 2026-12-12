@@ -6,6 +6,12 @@
  *   a profile      a name, what it is for, instructions, and how an agent that runs with it behaves
  *   memory         named notes, the person's own or one profile's; the index is each note's name and one line
  *
+ * Each has two layers (docs/plans/konnect-links-search-layers.md): the base, the person's own in
+ * every team, and their layer for the team an agent runs in, read over it as nested CLAUDE.md files
+ * are. The service gives them merged: the base's instructions and then the team's, each field of a
+ * profile from the layer that sets it, and one note of each name, the team's over the base's, each
+ * saying which layer it came from (`from`).
+ *
  * An agent runs with the profile named where it starts (`--profile`, KONNECT_PROFILE), else with
  * the profile of its own name when its person has one. `researcher-1` to `researcher-<n>`, which
  * `--count` starts, run with `researcher` when they have none of their own name. Started here,
@@ -39,16 +45,30 @@ export interface Profile {
   act_for: ActFor | null; directed_by: string[]; wake_on: string[]; permissions: Permissions | null;
   /** Its schedules (schedule.ts); none from a service that keeps none yet. */
   schedules?: ProfileSchedule[];
-  version: number; updated_by: string; updated_at: string;
+  /** The base's version, or the one layer's read; merged, team_version is the team's layer's (0 when it has none). */
+  version: number; updated_by: string; updated_at: string; team_version?: number;
+  /** Merged: the layer each field came from, `base` or the team. */
+  from?: Record<string, string>;
+  /** A team's layer's own: the fields it sets over the base's. */
+  sets?: string[];
 }
 export type ProfileLine = Omit<Profile, 'instructions'> & { instructions_chars: number; notes: number };
-/** A note's line in the memory index: `profile` is '' for the person's own. */
-export interface NoteLine { profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: string }
+/** A note's line in the memory index: `profile` is '' for the person's own; `from` is its layer, `base` or the team (none from a service older than layers). */
+export interface NoteLine { profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: string; from?: string }
 export interface Note extends NoteLine { text: string }
-/** What an agent's konnect reads as it starts (konjir_read_agent_config). */
-export interface AgentConfig { owner: string; instructions: { text: string; version: number }; profile: Profile | null; notes: NoteLine[] }
+/**
+ * What an agent's konnect reads as it starts (konjir_read_agent_config): the base's instructions, and
+ * the team's layer's (`team_instructions`, none from a service older than layers), read after them.
+ */
+export interface AgentConfig { owner: string; team?: string; instructions: { text: string; version: number }; team_instructions?: { text: string; version: number }; profile: Profile | null; notes: NoteLine[] }
+/** Which layer a command or a tool names: the base, the person's own in every team, or the team's. */
+export type Layer = 'base' | 'team';
+/** Whether a note or a profile's field is the team's layer's, not the base's. */
+export const inTeamLayer = (from: string | undefined) => from !== undefined && from !== 'base';
 /** One write to a profile or a note (konjir_list_config_versions). */
 export interface ConfigVersion {
+  /** Its layer: `base`, or the team; none from a service older than layers. */
+  from?: string;
   kind: 'profile' | 'note'; profile: string; note?: string; version: number; written_by: string; by_agent: boolean; written_at: string;
   reverted_from?: number; removed?: true; content?: Record<string, unknown>;
 }
@@ -141,8 +161,12 @@ export function keepConfig(file: string, config: AgentConfig) {
   write(file, { v: 1, at: new Date().toISOString(), config });
 }
 
-/** The versions of what an agent is told: its person's instructions and its profile's. Memory is not instructions. */
-const versions = (c: AgentConfig) => `${c.instructions.version}/${c.profile ? `${c.profile.name}@${c.profile.version}` : ''}`;
+/**
+ * The versions of what an agent is told: its person's instructions and its profile's, in both
+ * layers. Memory is not instructions. A layer of the team's that has none adds nothing, so a copy
+ * kept before layers compares as it did.
+ */
+const versions = (c: AgentConfig) => `${c.instructions.version}${c.team_instructions?.version ? `+${c.team_instructions.version}` : ''}/${c.profile ? `${c.profile.name}@${c.profile.version}${c.profile.team_version ? `+${c.profile.team_version}` : ''}` : ''}`;
 
 /**
  * What to tell an agent whose instructions are `now`, when they aren't what it last read (`kept`)
@@ -153,7 +177,8 @@ export function changeNotice(kept: Kept | undefined, now: AgentConfig): string |
   const was = kept.config;
   const what = [
     ...(was.instructions.version !== now.instructions.version ? ['your owner\'s instructions'] : []),
-    ...(was.profile?.name !== now.profile?.name || was.profile?.version !== now.profile?.version ? [now.profile ? `your profile ${now.profile.name}` : `your profile ${was.profile?.name ?? ''}, which is gone`] : []),
+    ...((was.team_instructions?.version ?? 0) !== (now.team_instructions?.version ?? 0) ? [`your owner's instructions for ${now.team ?? 'this team'}`] : []),
+    ...(was.profile?.name !== now.profile?.name || was.profile?.version !== now.profile?.version || (was.profile?.team_version ?? 0) !== (now.profile?.team_version ?? 0) ? [now.profile ? `your profile ${now.profile.name}` : `your profile ${was.profile?.name ?? ''}, which is gone`] : []),
   ];
   return `Your instructions in konnect changed since you last read them: ${what.join(', and ')}. Read them as they are now with konnect_instructions, and work from them from here on.`;
 }
@@ -193,13 +218,24 @@ export const sameBody = (before: unknown, after: unknown) => { try { return JSON
 
 // ---- what an agent is shown -------------------------------------------------------------------
 
-/** The memory index as lines: the person's own notes, then the profile's. Empty when there are none. */
+/**
+ * The memory index as lines: the person's own notes, then the profile's, each in the base and then
+ * in the team's layer. Without a note in the team's layer, it reads as it did before layers. Empty
+ * when there are none.
+ */
 export function memoryIndex(config: AgentConfig): string[] {
-  const own = config.notes.filter((n) => n.profile === '');
-  const profiles = [...new Set(config.notes.filter((n) => n.profile !== '').map((n) => n.profile))];
+  const team = config.team ?? 'this team';
+  const layered = config.notes.some((n) => inTeamLayer(n.from));
   const line = (n: NoteLine) => `- ${n.name}: ${n.summary}`;
-  return [
-    ...(own.length ? [`Memory, your owner's own, which every agent of theirs reads (konnect_memory_read name=<note>):\n${own.map(line).join('\n')}`] : []),
-    ...profiles.map((p) => `Memory, your profile ${p}'s (konnect_memory_read name=<note> profile=${p}):\n${config.notes.filter((n) => n.profile === p).map(line).join('\n')}`),
-  ];
+  const scopes = ['', ...new Set(config.notes.filter((n) => n.profile !== '').map((n) => n.profile))];
+  return scopes.flatMap((p) => {
+    const read = p ? `(konnect_memory_read name=<note> profile=${p})` : '(konnect_memory_read name=<note>)';
+    const base = config.notes.filter((n) => n.profile === p && !inTeamLayer(n.from));
+    const here = config.notes.filter((n) => n.profile === p && inTeamLayer(n.from));
+    const whose = p ? `your profile ${p}'s` : 'your owner\'s own';
+    return [
+      ...(base.length ? [`Memory, ${whose}${p ? '' : ', which every agent of theirs reads'}${layered ? ' in every team' : ''} ${read}:\n${base.map(line).join('\n')}`] : []),
+      ...(here.length ? [`Memory, ${whose} in ${team}${p ? '' : ', which every agent of theirs reads there'} ${read}:\n${here.map(line).join('\n')}`] : []),
+    ];
+  });
 }
