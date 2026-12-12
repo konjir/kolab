@@ -1219,6 +1219,24 @@ export interface ChannelMessage {
   sent_at: string;
 }
 
+/**
+ * What a search found it in (konjir_search_messages): a channel, by its name, or a direct
+ * conversation, by the member at its other end. `as` is one of the caller's own agents when the
+ * conversation is that agent's, which the caller reads as its owner (konjir_list_agent_messages).
+ */
+export type SearchConversation = { kind: 'channel'; name: string } | { kind: 'dm'; name: string; as?: string };
+/**
+ * Where a search's words were found in what it found, beside the message: `excerpt`, a short
+ * plain-text cut of the message around them, with `…` where it was cut, and `marks`, each matched
+ * word's [start, end) in `excerpt`, in UTF-16 code units as JavaScript indexes a string, in order
+ * and apart. Plain text: nothing in it is markup.
+ */
+export interface SearchExcerpt { excerpt: string; marks: [number, number][] }
+/** One message a search found (konjir_search_messages): the message as its list gives it, where it was said, and its excerpt. */
+export type SearchResult =
+  | (ChannelMessage & SearchExcerpt & { conversation: { kind: 'channel'; name: string } })
+  | (Message & SearchExcerpt & { conversation: { kind: 'dm'; name: string; as?: string } });
+
 /** An unread channel message as the caller's answers carry it: whether it mentions them, and whether it should wake an agent. */
 export interface UnreadChannelMessage extends ChannelMessage {
   mentions_you: boolean;

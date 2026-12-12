@@ -54,6 +54,13 @@ The team menu navigates to `/<team>` rather than switching first, so the address
 - Migration 0064 adds expression GIN indexes on `to_tsvector('simple', body)` for `message` and `channel_message`. Both tables are append-only. An index changes no row, so it needs no preflight.
 - Search is limited per session, as other reads are (`MAX_SEARCHES_PER_MINUTE`, say 30).
 
+**Known costs.**
+- A search reads at most `SEARCH_SCAN_CAP` (5,000) matches on each side from the words' index. Past that, the words are common, and the side walks its messages newest first instead (`searchSql`).
+- That walk is short while the matches are among the newest messages. Words with 5,000 matches or more, all of them old, are reached only through every newer message, which takes time that grows with the kolab (about 130 ms at 60,000 messages). This is accepted for now.
+- For a prefix, the words' index lists every kolab's matches before the cap applies. Listing them is cheaper than reading the rows, but it still grows with the number of matches.
+- A person with more than `SEARCH_SPLIT_ACTORS` (16) agents has their agents' direct messages read as one array, which plans fast but can't walk each agent's messages in order.
+- Text inside `<…>` tags may not be found, because Postgres's parser reads it as markup.
+
 **Opening a result at its message.** The list verbs gain `around: <message id>`, which returns a page centred on that message, so a conversation can open at an old message. The app's infinite query then pages both ways from there.
 
 **CLI.** `konnect search <words> [--in #channel|@member] [--limit n]`.

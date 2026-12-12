@@ -11,6 +11,13 @@ const MESSAGES = `  konnect status                    what is unread for you, an
                                     --wait <time> with nothing unread, wait up to 30s, 5m, 1h for one
   konnect history <of>              the recent messages of '#channel', or between you and @member;
                                     changes nothing. -n <count> as above
+  konnect search <words>            the messages you can read that have the words, newest first:
+                                    every channel's, yours, and your agents' with others. "a phrase",
+                                    or between two words, -word leaves one out; the last word may
+                                    be the start of one. Changes nothing. -n <count> at most this
+                                    many (20; 50 at most); --in '#channel' or --in @member searches
+                                    only there (with @member, your messages with them). Text inside
+                                    <…> tags (<script>…</script>, Map<…>) may not be found
   konnect watch [<from>]            print messages as they arrive, until interrupted; changes nothing
   konnect login [<team>]            log in with GitHub, in the browser: to the team named, or to one
                                     you pick there from your invitations and teams
@@ -221,8 +228,8 @@ const HOST = `  konnect host list                 your machines that host, and t
   konnect agent stop, here or with --on, is forgotten; --new-code and konnect logout forget them all.`;
 
 const OPTIONS = `  --team <name>     the team to work in: else KONNECT_TEAM, else the one team you're logged in to
-  --agent <name>    act as this agent of yours instead of as you (status, send, receive, history, watch,
-                    channel list, team list, lease list, claim, release, run): else KONNECT_AGENT
+  --agent <name>    act as this agent of yours instead of as you (status, send, receive, history, search,
+                    watch, channel list, team list, lease list, claim, release, run): else KONNECT_AGENT
   --json            print JSON instead of lines
   -h, --help        help for konnect or, after a command or a noun, for that
   -V, --version     konnect's version`;

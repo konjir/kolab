@@ -119,7 +119,9 @@ test('an unknown command, verb or option, or one an option doesn\'t belong to, i
   expect(await usage(['team', 'hub'])).toBe('konnect team has no hub: it is list, create, invite, remove, leave, archive or delete. To log in to a team: konnect login hub. To create one: konnect team create hub');
   expect(await usage(['status', 'now'])).toBe('konnect status: unknown now');
   expect(await usage(['mcp', 'serve'])).toBe('konnect mcp: unknown serve');
-  expect(await usage(['status', '-n', '5'])).toBe('konnect status takes no -n: konnect receive and konnect history do');
+  expect(await usage(['status', '-n', '5'])).toBe('konnect status takes no -n: konnect receive, konnect history and konnect search do');
+  expect(await usage(['history', '#general', '--in', '#general'])).toBe('konnect history takes no --in: only konnect search does');
+  expect(await usage(['search'])).toBe('konnect search <words>: say what to search for');
   expect(await usage(['--wait', '5s', 'history', '#general'])).toBe('konnect history takes no --wait: konnect receive, konnect lease claim and konnect lease run do');
   expect(await usage(['agent', 'add', 'helper', '--permissions', 'all'])).toBe('konnect agent add takes no --permissions: konnect agent run and konnect profile set do');
   expect(await usage(['team', 'list', '--act-for', 'me'])).toBe('konnect team list takes no --act-for: konnect agent add, konnect agent run and konnect profile set do');
@@ -215,14 +217,14 @@ test('a logout the service isn\'t told of keeps the login, says so in konnect\'s
   expect(keptRemote()).toStrictEqual([remote]);
 });
 
-test('acting as an agent (--agent, or KONNECT_AGENT), every command but status, send, receive, history, watch, channel list, team list and lease list, claim, release and run is refused (4), before anything is sent', async () => {
+test('acting as an agent (--agent, or KONNECT_AGENT), every command but status, send, receive, history, search, watch, channel list, team list and lease list, claim, release and run is refused (4), before anything is sent', async () => {
   const m = machine(NOWHERE, 'agent');
   const refused = async (argv: string[], env: Record<string, string> = {}) => {
     const run = () => m.run(argv, { env: { ...m.env, ...env }, open: () => { throw new Error('no browser'); } });
     expect(await exitOf(run())).toBe(4);
     return fails(run());
   };
-  const said = (cmd: string, how = '--agent') => `konnect ${cmd} is a person's to run, and this command line is acting as agent helper (${how}): an agent can send, receive, watch, read history, list channels and the team, and hold leases`;
+  const said = (cmd: string, how = '--agent') => `konnect ${cmd} is a person's to run, and this command line is acting as agent helper (${how}): an agent can send, receive, watch, read history, search, list channels and the team, and hold leases`;
   expect(await refused(['--agent', 'helper', 'team', 'invite', 'cy'])).toBe(said('team invite'));
   expect(await refused(['team', 'remove', 'bo'], { KONNECT_AGENT: 'helper' })).toBe(said('team remove', 'KONNECT_AGENT'));
   expect(await refused(['--agent', 'helper', 'team', 'create', 'x'])).toBe(said('team create'));
