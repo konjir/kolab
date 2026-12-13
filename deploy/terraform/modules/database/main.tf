@@ -1,5 +1,5 @@
-# Kolab's database: managed Postgres on RDS (binding DAT1, D39), in private subnets, encrypted,
-# with 7 days of automated backups. Kolab connects with TLS, verified against the RDS certificate
+# konnect's database: managed Postgres on RDS (binding DAT1, D39), in private subnets, encrypted,
+# with 7 days of automated backups. The server connects with TLS, verified against the RDS certificate
 # bundle. Its URL, password included, is an SSM SecureString; unlike the admin token (W2.22), it
 # is also in Terraform state.
 #
@@ -18,7 +18,7 @@ variable "allocated_gib" { type = number }
 variable "final_snapshot" { type = bool }
 variable "deletion_protection" { type = bool }
 
-# Where the instance keeps the RDS certificate bundle; the kolab module's bootstrap downloads it.
+# Where the instance keeps the RDS certificate bundle; the konnect module's bootstrap downloads it.
 locals {
   ca_path               = "/etc/konjir/rds-ca.pem"
   storage_type          = "gp3"
@@ -47,7 +47,7 @@ resource "aws_db_instance" "this" {
   #checkov:skip=CKV_AWS_353:Performance Insights is a production step (P11)
   #checkov:skip=CKV_AWS_129:Log exports to CloudWatch are a production step (P11)
   #checkov:skip=CKV2_AWS_30:Query logging is a production step (P11)
-  #checkov:skip=CKV_AWS_161:Kolab logs in with a password from SSM; IAM auth is a production step
+  #checkov:skip=CKV_AWS_161:The server logs in with a password from SSM; IAM auth is a production step
   identifier                 = "${var.name}-db"
   engine                     = "postgres"
   engine_version             = var.postgres_version
@@ -55,6 +55,7 @@ resource "aws_db_instance" "this" {
   allocated_storage          = var.allocated_gib
   storage_type               = local.storage_type
   storage_encrypted          = true
+  # The database and its login keep the name kolab: either changing replaces the database.
   db_name                    = "kolab"
   username                   = "kolab"
   password                   = random_password.db.result
@@ -79,7 +80,7 @@ resource "aws_db_instance" "this" {
 resource "aws_ssm_parameter" "database_url" {
   #checkov:skip=CKV_AWS_337:SecureString with the AWS-managed SSM key; a customer-managed key is a production step
   name        = "/konjir/${var.name}/database-url"
-  description = "Kolab's Postgres URL, password included"
+  description = "konnect's Postgres URL, password included"
   type        = "SecureString"
   value = format(
     "postgres://kolab:%s@%s/kolab?sslmode=verify-full&sslrootcert=%s",

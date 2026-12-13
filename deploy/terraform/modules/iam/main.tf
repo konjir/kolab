@@ -1,11 +1,16 @@
-# The Kolab instance's role: Systems Manager access (no SSH), and reads of its releases and, by
-# name, its admin token, database URL and CLI npm spec, the GitHub OAuth app's client id and the
+# The konnect server instance's role: Systems Manager access (no SSH), and reads of its releases and,
+# by name, its admin token and database URL, the GitHub OAuth app's client id and the
 # secret Lee puts by hand (D55), Sign in with Apple's ids and the private key Lee puts by hand, and
 # Expo's access token for push (S4). The SecureStrings use the AWS-managed SSM key, whose key policy
 # lets the account's principals decrypt through SSM, so no KMS statement is needed.
-# The CloudWatch agent (P11, D68) may write Kolab's log group and put metrics in its one namespace,
-# and nothing more: no other log group, no namespace of anyone else's.
-# Nothing else: Kolab makes no model calls (REV5), so it has no Bedrock access.
+# The CloudWatch agent (P11, D68) may write the server's log group and put metrics in its one
+# namespace, and nothing more: no other log group, no namespace of anyone else's.
+# Nothing else: the server makes no model calls (REV5), so it has no Bedrock access.
+#
+# The role's, policy's and profile's AWS names keep "kolab" (konjir-test-kolab-…, konjir-kolab):
+# a new name would replace them, and the deploy role can't create a role (deploy/terraform/github-oidc
+# allows only role/konjir-test-kolab-*), so only Lee could make it again. Their Terraform addresses
+# are konnect's.
 
 variable "name" { type = string }
 variable "artifact_bucket_arn" { type = string }
@@ -14,11 +19,6 @@ variable "database_url_param_arn" { type = string }
 variable "github_param_arns" {
   type    = list(string)
   default = []
-}
-
-variable "cli_npm_spec_param_arn" {
-  type    = string
-  default = ""
 }
 
 # Sign in with Apple's parameters: the Services ID, team id and key id Terraform keeps, and the private key Lee puts by hand.
@@ -53,18 +53,18 @@ data "aws_iam_policy_document" "assume" {
   }
 }
 
-resource "aws_iam_role" "kolab" {
+resource "aws_iam_role" "konnect" {
   name_prefix          = "${var.name}-kolab-"
   assume_role_policy   = data.aws_iam_policy_document.assume.json
   permissions_boundary = var.permissions_boundary_arn
 }
 
 resource "aws_iam_role_policy_attachment" "ssm_core" {
-  role       = aws_iam_role.kolab.name
+  role       = aws_iam_role.konnect.name
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-data "aws_iam_policy_document" "kolab" {
+data "aws_iam_policy_document" "konnect" {
   statement {
     sid       = "ReadReleases"
     actions   = ["s3:GetObject"]
@@ -78,9 +78,9 @@ data "aws_iam_policy_document" "kolab" {
   statement {
     sid       = "ReadAdminTokenAndDatabaseUrl"
     actions   = ["ssm:GetParameter"]
-    resources = concat([var.admin_token_param_arn, var.database_url_param_arn], var.github_param_arns, var.apple_param_arns, compact([var.cli_npm_spec_param_arn, var.expo_access_token_param_arn]))
+    resources = concat([var.admin_token_param_arn, var.database_url_param_arn], var.github_param_arns, var.apple_param_arns, compact([var.expo_access_token_param_arn]))
   }
-  # The CloudWatch agent ships the journal's copies into streams of Kolab's log group. Terraform
+  # The CloudWatch agent ships the journal's copies into streams of the server's log group. Terraform
   # creates the group and sets its retention, so the agent may neither.
   statement {
     sid       = "ShipLogs"
@@ -100,30 +100,43 @@ data "aws_iam_policy_document" "kolab" {
   }
 }
 
-resource "aws_iam_role_policy" "kolab" {
+resource "aws_iam_role_policy" "konnect" {
   name   = "konjir-kolab"
-  role   = aws_iam_role.kolab.id
-  policy = data.aws_iam_policy_document.kolab.json
+  role   = aws_iam_role.konnect.id
+  policy = data.aws_iam_policy_document.konnect.json
 }
 
-resource "aws_iam_instance_profile" "kolab" {
+resource "aws_iam_instance_profile" "konnect" {
   name_prefix = "${var.name}-kolab-"
-  role        = aws_iam_role.kolab.name
+  role        = aws_iam_role.konnect.name
 }
 
-output "instance_profile_name" { value = aws_iam_instance_profile.kolab.name }
-output "role_arn" { value = aws_iam_role.kolab.arn }
+output "instance_profile_name" { value = aws_iam_instance_profile.konnect.name }
+output "role_arn" { value = aws_iam_role.konnect.arn }
 
-# Renamed from "hub" on 2026-10-11 (D11).
+# Renamed from "hub" on 2026-10-11 (D11), then from "kolab" (2026-12-13), in Terraform only: AWS's
+# names stay (above).
 moved {
   from = aws_iam_role.hub
   to   = aws_iam_role.kolab
+}
+moved {
+  from = aws_iam_role.kolab
+  to   = aws_iam_role.konnect
 }
 moved {
   from = aws_iam_role_policy.hub
   to   = aws_iam_role_policy.kolab
 }
 moved {
+  from = aws_iam_role_policy.kolab
+  to   = aws_iam_role_policy.konnect
+}
+moved {
   from = aws_iam_instance_profile.hub
   to   = aws_iam_instance_profile.kolab
+}
+moved {
+  from = aws_iam_instance_profile.kolab
+  to   = aws_iam_instance_profile.konnect
 }

@@ -130,7 +130,7 @@ run "role" {
       { "ForAllValues:StringLike" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["_????????????????????????????????.konjir.com", "_????????????????????????????????.www.konjir.com", "_????????????????????????????????.konnect.konjir.com"] }, "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsRecordTypes" = ["CNAME"] } },
       { "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["konjir.com", "_dmarc.konjir.com"], "route53:ChangeResourceRecordSetsRecordTypes" = ["TXT"] } },
     ]
-    error_message = "DNS changes: A/AAAA for kolab, the apex, www and konnect; CNAME for ACM's validation names; TXT for the apex and _dmarc; in the konjir.com zone only"
+    error_message = "DNS changes: A/AAAA for kolab (the legacy alias), the apex, www and konnect (the server); CNAME for ACM's validation names; TXT for the apex and _dmarc; in the konjir.com zone only"
   }
   # Only Amazon and Let's Encrypt may issue for konjir.com, and no one a wildcard.
   assert {

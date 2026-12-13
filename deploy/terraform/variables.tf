@@ -5,7 +5,7 @@ variable "aws_profile" {
 }
 
 variable "region" {
-  description = "Region for Kolab."
+  description = "Region for konnect's server."
   type        = string
   default     = "us-east-1"
 }
@@ -23,9 +23,29 @@ variable "zone_name" {
 }
 
 variable "domain_name" {
-  description = "Public hostname for Kolab. Must be inside zone_name."
+  description = "konnect's one public host (KONJIR_PUBLIC_HOST): its web app, sign-in, /mcp, /api, push and /healthz. Must be inside zone_name."
   type        = string
-  default     = "kolab.konjir.com"
+  default     = "konnect.konjir.com"
+}
+
+# The legacy alias for installed konnect clients: every published konnect CLI and every running
+# agent talks to https://kolab.konjir.com/mcp (the CLI's default, and stored sign-ins are keyed by
+# that URL), so the old host keeps resolving to the same server, with a certificate from Caddy, and
+# the server answers its API there (KONJIR_LEGACY_HOSTS) and redirects web pages to domain_name.
+# Remove kolab.konjir.com once installed clients have moved (this replaces the instance).
+variable "legacy_domain_names" {
+  description = "Host names, inside zone_name, kept for konnect clients set up before the move to domain_name (KONJIR_LEGACY_HOSTS). Empty: none."
+  type        = list(string)
+  default     = ["kolab.konjir.com"]
+
+  validation {
+    condition     = alltrue([for h in var.legacy_domain_names : can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", h))])
+    error_message = "legacy_domain_names are host names, such as kolab.konjir.com."
+  }
+  validation {
+    condition     = !contains(var.legacy_domain_names, var.domain_name) && length(distinct(var.legacy_domain_names)) == length(var.legacy_domain_names)
+    error_message = "legacy_domain_names are other names than domain_name, each once."
+  }
 }
 
 variable "availability_zone" {
@@ -35,13 +55,13 @@ variable "availability_zone" {
 }
 
 variable "instance_type" {
-  description = "Graviton instance for Kolab."
+  description = "Graviton instance for konnect's server."
   type        = string
   default     = "t4g.small"
 }
 
 variable "data_volume_gib" {
-  description = "Size of Kolab's data volume."
+  description = "Size of the server's data volume."
   type        = number
   default     = 20
 }
@@ -71,19 +91,19 @@ variable "postgres_version" {
 }
 
 variable "db_instance_class" {
-  description = "RDS instance class for Kolab's database."
+  description = "RDS instance class for konnect's database."
   type        = string
   default     = "db.t4g.micro"
 }
 
 variable "db_allocated_gib" {
-  description = "Storage for Kolab's database."
+  description = "Storage for konnect's database."
   type        = number
   default     = 20
 }
 
 variable "db_deletion_protection" {
-  description = "RDS deletion protection on Kolab's database (P12, D75). Turn it off with an apply before terraform destroy (README: Tear down)."
+  description = "RDS deletion protection on konnect's database (P12, D75). Turn it off with an apply before terraform destroy (README: Tear down)."
   type        = bool
   default     = true
 }
@@ -105,13 +125,13 @@ variable "github_oauth_client_id" {
   default     = "Ov23licO2Gy9ngM4tgPE"
 }
 
-# Sign in with Apple, beside GitHub (Lee, 2026-11-23): what Kolab is to Apple, none of it secret.
+# Sign in with Apple, beside GitHub (Lee, 2026-11-23): what konnect's server is to Apple, none of it secret.
 # Each non-empty one is kept as a String parameter beside the admin token, /konjir/<name>/apple-signin-*,
 # which start.sh reads. The private key is never Terraform's: Lee puts it himself as the SecureString
-# /konjir/<name>/apple-signin-private-key (README). Kolab signs people in with Apple only when all
+# /konjir/<name>/apple-signin-private-key (README). The server signs people in with Apple only when all
 # four are there, and otherwise runs without Apple, saying so in one line.
 variable "apple_signin_services_id" {
-  description = "Sign in with Apple's Services ID, its client id on the web (e.g. com.konjir.kolab.web), whose return URL is https://<domain_name>/oauth/callback/apple (Apple's developer portal). Empty: no parameter, and no Apple sign-in."
+  description = "Sign in with Apple's Services ID, its client id on the web, whose return URL is https://<domain_name>/oauth/callback/apple (Apple's developer portal). Apple's own identifier, com.konjir.kolab.web, stays: a new one would be a new Services ID in Apple's portal. Empty: no parameter, and no Apple sign-in."
   type        = string
   default     = "com.konjir.kolab.web"
   validation {
@@ -131,25 +151,12 @@ variable "apple_signin_team_id" {
 }
 
 variable "apple_signin_key_id" {
-  description = "The key id of the Sign in with Apple private key Kolab signs its client secret with, the client secret's kid. The key itself is the SecureString /konjir/<name>/apple-signin-private-key, which Lee puts by hand. Empty: no parameter, and no Apple sign-in."
+  description = "The key id of the Sign in with Apple private key the server signs its client secret with, the client secret's kid. The key itself is the SecureString /konjir/<name>/apple-signin-private-key, which Lee puts by hand. Empty: no parameter, and no Apple sign-in."
   type        = string
   default     = "Y45K8JX24T"
   validation {
     condition     = var.apple_signin_key_id == "" || can(regex("^[A-Z0-9]{10}$", var.apple_signin_key_id))
     error_message = "apple_signin_key_id is ten uppercase letters and digits, or empty."
-  }
-}
-
-variable "cli_npm_spec" {
-  description = "The published CLI's npm spec, pinned to an exact version (@konjir/kolab@X.Y.Z; konjir@X.Y.Z up to 0.8.0), that Kolab's web page shows in its npx commands (W3.7). Kept as the SSM parameter /konjir/<name>/cli-npm-spec, which start.sh reads when Kolab starts. Bump it after each CLI release (README). The page shows npx <spec> connect claude with it, which needs a CLI that carries the channel: konjir 0.7.0 or later, or any @konjir/kolab (W9.5). Empty: no parameter, and the page shows no npx commands."
-  type        = string
-  default     = "@konjir/kolab@0.9.1"
-
-  # The server's rule, isPinnedNpmSpec in apps/server/src/kolab-server.module.ts: Kolab refuses to
-  # start on anything else.
-  validation {
-    condition     = var.cli_npm_spec == "" || can(regex("^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*@(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$", var.cli_npm_spec))
-    error_message = "cli_npm_spec is a package pinned to an exact version, such as @konjir/kolab@1.2.3, or empty."
   }
 }
 

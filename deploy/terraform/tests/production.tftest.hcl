@@ -49,8 +49,13 @@ variables {
 # Applied (to the mocks), not planned: the release module's check reads /healthz only after apply.
 run "production_keeps_its_names" {
   assert {
-    condition     = output.url == "https://kolab.konjir.com/mcp"
-    error_message = "production is kolab.konjir.com"
+    condition     = output.url == "https://konnect.konjir.com/mcp"
+    error_message = "production is konnect.konjir.com, its one public host"
+  }
+  # The legacy alias for installed konnect clients, until they have moved.
+  assert {
+    condition     = output.legacy_urls == ["https://kolab.konjir.com/mcp"]
+    error_message = "kolab.konjir.com stays production's API for konnect clients set up before the move"
   }
   assert {
     condition     = output.admin_token_parameter == "/konjir/konjir-test/admin-token"
@@ -99,7 +104,7 @@ run "production_keeps_its_names" {
   }
 }
 
-# With the Services ID and key id emptied, Kolab runs without Apple: only the team id is kept.
+# With the Services ID and key id emptied, the server runs without Apple: only the team id is kept.
 run "apple_signin_off" {
   variables {
     apple_signin_services_id = ""
@@ -109,4 +114,24 @@ run "apple_signin_off" {
     condition     = keys(output.apple_signin_parameters) == ["team-id"] && output.apple_signin_parameters["team-id"] == "/konjir/konjir-test/apple-signin-team-id"
     error_message = "without the Services ID and key id, only the team id's parameter is made, /konjir/konjir-test/apple-signin-team-id"
   }
+}
+
+# Without legacy hosts, only the public host is served.
+run "no_legacy_hosts" {
+  variables {
+    legacy_domain_names = []
+  }
+  assert {
+    condition     = output.legacy_urls == [] && output.url == "https://konnect.konjir.com/mcp"
+    error_message = "with no legacy_domain_names, only konnect.konjir.com is served"
+  }
+}
+
+# A legacy host is never the public host, nor named twice.
+run "legacy_host_is_not_the_public_host" {
+  command = plan
+  variables {
+    legacy_domain_names = ["konnect.konjir.com"]
+  }
+  expect_failures = [var.legacy_domain_names]
 }
