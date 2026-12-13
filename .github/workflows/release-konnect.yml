@@ -15,7 +15,7 @@ run-name: Release konnect ${{ inputs.version }}${{ inputs.release && format(' fo
 # 1. "Build konnect release" (read-only): validates the version and sets it in the runner (from the
 #    newest konnect@* tag, or apps/konnect/package.json's before the first release), refuses a
 #    version npm or a tag already has, builds and packs the npm tarball, checks it carries LICENSE
-#    (Apache-2.0) and the third-party notices, runs it against a Kolab started from the checkout
+#    (Apache-2.0) and the third-party notices, runs it against a server started from the checkout
 #    (apps/konnect/scripts/e2e.mjs, and compat.mjs, konnect-compat.yml's checks), runs npm publish
 #    --dry-run on it, and uploads it as an artifact. It is the only job that installs dependencies
 #    or runs Bun.
@@ -177,7 +177,7 @@ jobs:
       - name: Check the licence ships
         run: apps/konnect/scripts/check-licence.sh "$RUNNER_TEMP"/release/konjir-konnect-*.tgz
 
-      - name: konnect against a local Kolab, as the bundle and as the installed package
+      - name: konnect against a local server, as the bundle and as the installed package
         timeout-minutes: 5
         run: |
           node apps/konnect/scripts/e2e.mjs --konnect apps/konnect/dist-npm/konnect.mjs

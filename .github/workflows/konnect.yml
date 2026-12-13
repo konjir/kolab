@@ -1,7 +1,7 @@
 name: konnect
 
 # Builds the published konnect (@konjir/konnect on npm) on every pull request into main and every
-# push to main that touches it, and checks it against a Kolab started from the checkout. Nothing is
+# push to main that touches it, and checks it against a server started from the checkout. Nothing is
 # published: the npm package is uploaded as this run's artifact. release-konnect.yml publishes.
 #
 # One job, "Build konnect", on arm64 with production's Node version, as cli.yml's job runs:
@@ -10,7 +10,7 @@ name: konnect
 #   libs/login's and libs/brand's (tools/npm-bundle.mjs). The tarball is packed and its licence
 #   checked.
 # - The bundle, and the package installed outside the workspace as npx installs it, each run
-#   apps/konnect/scripts/e2e.mjs against a local Kolab from the checkout (scripts/e2e-kolab.ts, on
+#   apps/konnect/scripts/e2e.mjs against a local server from the checkout (scripts/e2e-konnect.ts, on
 #   PGlite, with the stub identity in GitHub's place): a team made, a teammate recruited who joins by
 #   the choosing sign-in, both talking in #general, and an agent set up with konnect claude
 #   --no-start whose entry, started as Claude Code starts it, is woken by a mention.
@@ -101,16 +101,16 @@ jobs:
       - name: Check the licence ships
         run: apps/konnect/scripts/check-licence.sh "$RUNNER_TEMP"/pack/konjir-konnect-*.tgz
 
-      # The published konnect talks to the hosted Kolab by default, checked without connecting to it:
+      # The published konnect talks to the hosted server by default, checked without connecting to it:
       # its help names it, and with nothing signed in it says so before any request.
-      - name: The published build defaults to the hosted Kolab
+      - name: The published build defaults to the hosted server
         run: |
           cd "$RUNNER_TEMP"
           env -u KONNECT_URL node "$GITHUB_WORKSPACE/apps/konnect/dist-npm/konnect.mjs" help | grep -F 'https://kolab.konjir.com/mcp'
           if out=$(env -u KONNECT_URL KONNECT_CONFIG_DIR="$RUNNER_TEMP/none" node "$GITHUB_WORKSPACE/apps/konnect/dist-npm/konnect.mjs" status 2>&1); then echo "::error::konnect status succeeded with nothing logged in"; exit 1; fi
           echo "$out" | grep -F "you aren't logged in to a team: run konnect login, or konnect team create <name>"
 
-      - name: konnect against a local Kolab, as the bundle and as the installed package
+      - name: konnect against a local server, as the bundle and as the installed package
         timeout-minutes: 5
         run: |
           node apps/konnect/scripts/e2e.mjs --konnect apps/konnect/dist-npm/konnect.mjs

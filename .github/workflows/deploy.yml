@@ -104,7 +104,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/release"
           packed=$(deploy/release/pack.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/release/konjir-release.zip" < /dev/null)
           release=$(jq -r .release <<< "$packed")
-          # The commit's tree without site/, as pack.sh makes it (the marketing site isn't Kolab's),
+          # The commit's tree without site/, as pack.sh makes it (the marketing site isn't the server's),
           # worked out here on its own.
           index="$RUNNER_TEMP/release-index"
           GIT_INDEX_FILE=$index git read-tree "$GITHUB_SHA"

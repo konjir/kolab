@@ -1,10 +1,10 @@
 name: konnect compat
 
 # Every published @konjir/konnect still works against the server as this branch has it
-# (README.md, "Older konnect keeps working"). Each talks to the hosted Kolab,
+# (README.md, "Older konnect keeps working"). Each talks to the hosted server,
 # and some recognise the server's errors by their words, so a change to the server, the engine or
 # the sign-in could break people who never update. Nothing is published, and nothing reaches the
-# hosted Kolab or GitHub.
+# hosted server or GitHub.
 #
 # It runs on every pull request into main and every push to main, so its last check can be required:
 # - "Relevant changes" decides whether the change touches what the server is built from (the
@@ -14,7 +14,7 @@ name: konnect compat
 #   (apps/konnect/scripts/compat.mjs --versions: every release from its MIN_VERSION on), so a new
 #   release is covered with no change here. Only for a relevant change, as is the next.
 # - "konnect <version>" installs that release from npm outside the workspace, as npx installs it,
-#   and runs apps/konnect/scripts/compat.mjs against a local Kolab from the checkout (on PGlite, the
+#   and runs apps/konnect/scripts/compat.mjs against a local server from the checkout (on PGlite, the
 #   stub identity in GitHub's place, as konnect.yml's e2e has it): a team made, a teammate invited
 #   who joins, both talking in #general, status; and konnect still recognising a message to someone
 #   not in the team, an owner's action by someone else, and a revoked login. It runs code from npm,
@@ -153,7 +153,7 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/konnect" "@konjir/konnect@$VERSION"
           test "$("$RUNNER_TEMP/konnect/node_modules/.bin/konnect" --version)" = "$VERSION"
 
-      - name: konnect ${{ matrix.version }} against a local Kolab from this branch
+      - name: konnect ${{ matrix.version }} against a local server from this branch
         timeout-minutes: 5
         run: node apps/konnect/scripts/compat.mjs --konnect "$RUNNER_TEMP/konnect/node_modules/.bin/konnect"
 

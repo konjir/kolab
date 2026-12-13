@@ -78,7 +78,9 @@ Every published `@konjir/konnect` talks to Konjir's hosted server, and some vers
 What the server keeps for them, whatever else changes:
 
 - `https://kolab.konjir.com/mcp`, `/oauth/token`, `/oauth/register`, `/oauth/revoke` and `/.well-known/*`, as a legacy host (`KONJIR_LEGACY_HOSTS`): published konnect before the move to `konnect.konjir.com` has that URL built in, and saved sign-ins are keyed by it.
-- Every `konjir_*` tool name, the renamed ones under their old names as aliases (`konjir_leave_kolab`, `konjir_archive_kolab`, `konjir_erase_kolab` beside `konjir_leave_team`, `konjir_archive_team`, `konjir_erase_team`), and a `kolab` argument accepted where `team` is now meant.
+- Every `konjir_*` tool name, the renamed ones under their old names as aliases (`konjir_leave_kolab`, `konjir_archive_kolab`, `konjir_erase_kolab` beside `konjir_leave_team`, `konjir_archive_team`, `konjir_erase_team`; `konjir_admin_add_kolab` and `konjir_admin_list_kolabs` beside `konjir_admin_add_team` and `konjir_admin_list_teams`), and a `kolab` argument accepted where `team` is now meant (`apps/server/src/older-names.ts`).
+- `kolab` beside `team` in every tool result and resource body that names a team (`withOlderNames`, `apps/server/src/results.ts`), and in an Expo push's data, for the releases and installed apps that read it.
+- The scope words `kolab:<name>` and `choose:kolab` (`choose:team` is read too), which published konnect and the channel bridge send.
 - The credentials folder `$XDG_CONFIG_HOME/konjir/` that `libs/login` keeps.
 - The words of the errors released konnect recognises: `is not a member of kolab`, `only the owner of kolab …`, and an ended or revoked session's 401 and `invalid_grant`.
 
