@@ -530,32 +530,6 @@ test('requests over an hour old and hosts unseen for days are cleared away as ho
   expect((await kolab.db.query(`select count(*)::int as n from kolab_host_request`)).rows[0]).toStrictEqual({ n: 0 });
 });
 
-test('serve, answer, read, list and end are quiet: they renew no work lease', async () => {
-  const { kolab, ann } = await hub();
-  const calls: string[] = [];
-  const renew = (kolab as unknown as { renewLease: (...a: unknown[]) => Promise<void> }).renewLease;
-  (kolab as unknown as { renewLease: (...a: unknown[]) => Promise<void> }).renewLease = async function (this: unknown, ...a: unknown[]) {
-    calls.push(String(a[0]));
-    return renew.apply(this, a);
-  };
-  try {
-    await kolab.serveHost(ann, serving('laptop'));
-    await kolab.listHosts(ann);
-    expect(calls).toStrictEqual([]);
-    // Asking is a person working, as any other verb is: it renews, which shows the check can see a renewal.
-    const { request } = await kolab.askHost(ann, 'laptop', 'start', 'b');
-    expect(calls).toStrictEqual(['ann']);
-    calls.length = 0;
-    await kolab.serveHost(ann, serving('laptop'));
-    await kolab.readHostRequest(ann, request);
-    await kolab.answerHost(ann, request, true, 'r');
-    await kolab.endHost(ann, 'laptop');
-    expect(calls).toStrictEqual([]);
-  } finally {
-    (kolab as unknown as { renewLease: unknown }).renewLease = renew;
-  }
-});
-
 test('archiving a kolab ends its sessions, so every host verb answers no open session; and the database refuses any change to its hosts and requests', async () => {
   const { kolab, ann } = await hub();
   await kolab.serveHost(ann, serving('laptop'));
@@ -575,21 +549,21 @@ test('archiving a kolab ends its sessions, so every host verb answers no open se
   expect(await rejection(kolab.db.query(`delete from kolab_host_request`))).toMatch(/archived/);
 });
 
-test('quiet only skips renewing leases: an ended or revoked session is refused serve, read, list, answer and end', async () => {
+test('an ended or revoked session is refused serve, read, list, answer and end', async () => {
   const { kolab, ann, bo } = await hub();
   for (const who of [ann, bo]) await kolab.serveHost(who, serving('laptop'));
   const annReq = (await kolab.askHost(ann, 'laptop', 'start', 'b')).request;
   const boReq = (await kolab.askHost(bo, 'laptop', 'start', 'b')).request;
   for (const who of [ann, bo]) await kolab.serveHost(who, serving('laptop'));
-  const everyQuietVerb = (s: string, req: string) => [
+  const everyPoll = (s: string, req: string) => [
     kolab.serveHost(s, serving('laptop')), kolab.readHostRequest(s, req), kolab.listHosts(s), kolab.answerHost(s, req, true, 'r'), kolab.endHost(s, 'laptop'),
   ];
   // Ended: ann signs out.
   await kolab.endSession(ann, { signingOut: true });
-  for (const p of everyQuietVerb(ann, annReq)) expect(await rejection(p)).toMatch(/^RoleError: no open session for that token/);
+  for (const p of everyPoll(ann, annReq)) expect(await rejection(p)).toMatch(/^RoleError: no open session for that token/);
   // Revoked: bo's grant goes, and his session with it.
   await kolab.revoke('hub', 'bo');
-  for (const p of everyQuietVerb(bo, boReq)) expect(await rejection(p)).toMatch(/no open session for that token|can no longer reach kolab hub/);
+  for (const p of everyPoll(bo, boReq)) expect(await rejection(p)).toMatch(/no open session for that token|can no longer reach kolab hub/);
   expect((await kolab.db.query(`select count(*)::int as n from kolab_host_request where done_at is not null`)).rows[0]).toStrictEqual({ n: 0 });
   expect((await kolab.db.query(`select count(*)::int as n from kolab_host`)).rows[0]).toStrictEqual({ n: 2 });
 });

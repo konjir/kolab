@@ -77,8 +77,7 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
     mimeType: 'application/json',
   })
   inbox(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {
-    // A resource read, which a listen stream prompts, renews no lease on work (D98).
-    return this.kolab.quietly(() => this.readInbox(uri, vars, context));
+    return this.readInbox(uri, vars, context);
   }
 
   private async readInbox(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {
@@ -103,8 +102,7 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
     mimeType: 'application/json',
   })
   answers(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {
-    // A resource read, which a listen stream prompts, renews no lease on work (D98).
-    return this.kolab.quietly(() => this.readAnswers(uri, vars, context));
+    return this.readAnswers(uri, vars, context);
   }
 
   private async readAnswers(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {

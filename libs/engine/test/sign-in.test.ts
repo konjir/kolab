@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test } from '@jest/globals';
 import { APP_DEV_REDIRECT_URIS, APP_WEB_DEV_ORIGIN, APP_WEB_DEV_REDIRECT_URI, APP_WEB_ORIGIN, APP_WEB_REDIRECT_URI, appWebOrigins, ActorError, ArchivedSignInError, APP_HTTPS_REDIRECT_URIS, APP_PREVIEW_REDIRECT_URI, APP_REDIRECT_URI, Kolab, OAuthGrantError, appRedirect, onPersonsDevice, redirectUriMatches, sessionKey, signUpNames, validRedirectUri } from '../src/index.js';
-import { els, openKolab, people, persistentStore, rejection } from '../src/testing.js';
+import { openKolab, people, persistentStore, rejection } from '../src/testing.js';
 
 const onPostgres = !!process.env.KONJIR_TEST_DATABASE_URL;
 
@@ -213,7 +213,7 @@ test('an access token is a session token that expires; refreshing rotates both t
   const stored = JSON.stringify((await kolab.db.query(`select * from session`)).rows) + JSON.stringify((await kolab.db.query(`select * from oauth_refresh_token`)).rows);
   for (const secret of [t.accessToken, t.refreshToken]) expect(stored).not.toContain(secret);
   expect((await kolab.sessionInfo(t.accessToken)).session).toBe(t.session);
-  await kolab.createNode(t.accessToken, 'spec', 'Orders', 'orders');
+  await kolab.sendChannelMessage(t.accessToken, 'general', 'the token works');
 
   const r = await kolab.refreshGrant({ refreshToken: t.refreshToken, clientId: (await kolab.db.query<{ client_id: string }>(`select client_id from oauth_grant`)).rows[0].client_id });
   expect([r.session, r.kolab, r.role, r.actor]).toStrictEqual([t.session, 'test', 'product', actor]);
@@ -227,7 +227,7 @@ test('an access token is a session token that expires; refreshing rotates both t
   // Expired: neither Kolab nor row-level security lets it in.
   await kolab.db.query(`update session set expires_at = now() - interval '1 second' where id = $1`, [t.session]);
   expect(await kolab.sessionOpen(r.accessToken)).toBe(false);
-  expect(await rejection(kolab.draft(r.accessToken, 'orders', { elements: els({ R1: 'x' }) }))).toMatch(/no open session/);
+  expect(await rejection(kolab.sendChannelMessage(r.accessToken, 'general', 'x'))).toMatch(/no open session/);
   const asAgent = await kolab.db.transaction(async (tx) => {
     await tx.exec('set local role kj_agent');
     await tx.query(`select set_config('kj.session', $1, true)`, [sessionKey(r.accessToken)]);
@@ -437,7 +437,6 @@ test('consent: a new kolab of your own, a new agent capped by its owner (D30), t
   const viaTeam = await (await authorized(kolab, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, kolab: 'acme-app', role: 'product' })).tokens();
   expect((await kolab.sessionInfo(viaTeam.accessToken)).access).toStrictEqual({ level: 'write', layers: ['functional'] });
   await kolab.grant('acme-app', 'acme/devs', 'read');
-  expect(await rejection(kolab.draft(viaTeam.accessToken, 'x', { elements: [] }))).toMatch(/./);
   expect((await kolab.access('zoe-claude', 'acme-app'))).toStrictEqual({ level: 'read', layers: [] });
   // A kolab she can't reach.
   await kolab.addOrganization('other');

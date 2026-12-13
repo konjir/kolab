@@ -10,15 +10,14 @@ export type ActorRecord = `${string}.${string}` | `audit_event:${AuditAction}`;
  * Why a write records no one of its own (W2.20): a closed list, so a new reason is a change here,
  * reviewed like any other.
  * - `system`: Kolab's own work, which no one asked for when it runs; what it writes is recorded as
- *   by `kolab`, or belongs to a version whose author and submitter are recorded.
+ *   by `kolab`, or belongs to a message or an agent whose sender is recorded.
  * - `unsigned`: a write before anyone signs in, on a row that names no one yet (OAuth's client
  *   registration and authorization in progress, RFC 7591 and 6749).
  */
 export const NO_ACTOR_REASONS = {
   system: {
     migrations: 'applies migrations, and frees the outbox claims of a process that stopped',
-    outbox: 'runs outbox jobs: cascades, settles and rebases owed by versions whose authors and submitters are recorded; a rebase Kolab writes is by kolab',
-    policy_resync: 'gives the review requests on versions in review again under each kolab\'s policy as Kolab opens (W6.2, REV6): each request names its reviewer, and it commits nothing',
+    outbox: 'runs outbox jobs: pushes owed by messages and agents whose senders are recorded',
   },
   unsigned: {
     client_registration: 'a client registers itself before anyone signs in (RFC 7591); its row is the record, and one no one uses is pruned',
@@ -62,7 +61,6 @@ export type UnsignedReason = keyof typeof NO_ACTOR_REASONS.unsigned;
 export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system: SystemReason } | { unsigned: UnsignedReason }> = {
   // ---- the outbox and Kolab's own processes ----
   open: { system: 'migrations' },
-  resyncReviewRequests: { system: 'policy_resync' },
   listen: { system: 'outbox' },
   startWorker: { system: 'outbox' },
   drainOutbox: { system: 'outbox' },
@@ -104,7 +102,7 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   restartIdentification: { unsigned: 'authorization_pending' },
   abandonAuthorization: { unsigned: 'authorization_dropped' },
   declineAuthorization: { unsigned: 'authorization_dropped' },
-  consent: { recorded: ['oauth_code.person_id', 'kolab.created_by', 'actor.created_by', 'audit_event:grant.set', 'kolab_invite.accepted_by'] },
+  consent: { recorded: ['oauth_code.person_id', 'kolab.created_by', 'actor.created_by', 'audit_event:grant.set'] },
   exchangeCode: { recorded: ['oauth_grant.person_id', 'session.opened_by', 'session.ended_by'] },
   // A setup (kolab connect, Lee's instruction of 2026-11-01): the person allows it, its code is
   // exchanged for them, and its token has each agent's sign-in issued, opened by them.
@@ -120,9 +118,6 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   archiveOwnKolab: { recorded: ['archive_event.done_by', 'session.ended_by'] },
 
   // ---- invites and access ----
-  createInvite: { recorded: ['kolab_invite.created_by'] },
-  revokeInvite: { recorded: ['kolab_invite.revoked_by'] },
-  acceptInvite: { recorded: ['kolab_invite.accepted_by', 'audit_event:grant.set'] },
   // Invitations by account (migration 0053): each names who made, withdrew, declined or accepted it.
   inviteAccounts: { recorded: ['kolab_invitation.invited_by', 'kolab_invitation.withdrawn_by'] },
   withdrawInvitation: { recorded: ['kolab_invitation.withdrawn_by'] },
@@ -154,26 +149,8 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   grant: { recorded: ['audit_event:grant.set', 'session.ended_by'] },
   revoke: { recorded: ['audit_event:grant.removed', 'session.ended_by'] },
 
-  // ---- nodes, versions and links ----
-  createNode: { recorded: ['node.created_by'] },
-  draft: { recorded: ['version.actor_id'] },
-  applyRuling: { recorded: ['version.actor_id', 'version.submitted_by'] },
-  submit: { recorded: ['version.submitted_by'] },
-  review: { recorded: ['version.submitted_by'] },
-  recordReview: { recorded: ['review_request.reviewer_id'] },
-  // Only a version's author abandons it; its review note says so.
-  abandon: { recorded: ['version.review_note'] },
-  commit: { recorded: ['version.actor_id', 'version.submitted_by'] },
-  link: { recorded: ['edge.held_by'] },
-  // A removal belongs to its author's own draft (only the author unlinks), which names them.
-  unlink: { recorded: ['link_removal.version_id'] },
 
-  // ---- marks, questions and case files ----
-  resolveOverride: { recorded: ['precedent.ruled_by', 'version.actor_id', 'version.submitted_by'] },
-  // On a work package with work, clearing its mark also records `confirmed` (PLN10, D98).
-  clear: { recorded: ['invalidation.cleared_by', 'work_event.actor_id'] },
-  raiseQuery: { recorded: ['query.raised_by'] },
-  answerQuery: { recorded: ['query.answered_by'] },
+  // ---- messages, channels, leases, hosts, push and agents ----
   sendMessage: { recorded: ['message.sent_by'] },
   readMessages: { recorded: ['message_receipt.actor_id'] },
   // "Read up to here" (konnect's app): a receipt names its recipient, a read position its member.
@@ -193,13 +170,6 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   claimLease: { recorded: ['kolab_lease.holder'] },
   releaseLease: { recorded: ['kolab_lease.ended_by'] },
   breakLease: { recorded: ['kolab_lease.ended_by'] },
-  // Docs (migration 0066): a doc names who made and who removed it, each version who wrote it, a
-  // link who made it and who pinned it last, a settled mark who settled it, and a link's removal
-  // who removed it.
-  writeDoc: { recorded: ['doc.made_by', 'doc_version.by', 'doc_link.made_by', 'doc_link.pinned_by', 'doc_mark.settled_by', 'doc_link_removal.removed_by'] },
-  removeDoc: { recorded: ['doc.removed_by', 'doc_version.by'] },
-  rely: { recorded: ['doc_link.made_by', 'doc_link.pinned_by', 'doc_mark.settled_by'] },
-  unrely: { recorded: ['doc_link_removal.removed_by'] },
   // Hosts (migration 0055): a host and a request name their owner, the person whose session made
   // them; an answer names who answered; ending a host leaves no row, so it is audited.
   serveHost: { recorded: ['kolab_host.owner'] },
@@ -235,49 +205,14 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   answerQuestion: { recorded: ['agent_question.answered_by'] },
   readAnswer: { recorded: ['agent_question.closed_by'] },
   withdrawQuestion: { recorded: ['agent_question.closed_by'] },
-  openCase: { recorded: ['case_file.opened_by', 'position.actor_id'] },
-  addPosition: { recorded: ['position.actor_id'] },
-  rule: { recorded: ['ruling.actor_id'] },
 
-  // ---- work packages (W5.1b, D98): every change is an event naming who made it ----
-  pullWork: { recorded: ['work_event.actor_id', 'work_package.assignee_id'] },
-  releaseWork: { recorded: ['work_event.actor_id'] },
-  reassignWork: { recorded: ['work_event.actor_id', 'work_package.assignee_id'] },
-  setWorkLease: { recorded: ['audit_event:work_lease.set'] },
-  // W6.2 (POL2): a kolab's policy names who changed it last, and each change is audited with its actor;
-  // the review requests it gives again (REV6) are each its reviewer's.
-  setPolicy: { recorded: ['kolab_policy.updated_by', 'audit_event:policy.set', 'review_request.reviewer_id'] },
-  // W5.1c (PLN10, PLN16, D98): evidence names who recorded it; a verdict, its reviewer.
-  addEvidence: { recorded: ['work_event.actor_id', 'evidence.recorded_by'] },
-  submitWork: { recorded: ['work_event.actor_id', 'evidence.recorded_by'] },
-  // An approval that confirms a repository names its reviewer there (D98 ruling 1, W5.2a).
-  reviewWork: { recorded: ['work_event.actor_id', 'review_request.reviewer_id', 'repository.confirmed_by'] },
-  reopenWork: { recorded: ['work_event.actor_id', 'invalidation.cleared_by'] },
-  // W7.7 (PLN16): a release names who recorded it.
-  recordRelease: { recorded: ['work_event.actor_id', 'evidence.recorded_by'] },
-  // W5.2a (KON7, D98): a repository names the person who registered or archived it, audited.
-  registerRepository: { recorded: ['repository.registered_by', 'audit_event:repository.registered'] },
-  archiveRepository: { recorded: ['repository.archived_by', 'audit_event:repository.archived'] },
-  // W6.3: each write of an import names the person whose session ran it, as its own verb's does; a ruling dated in the past is audited too.
-  importKolab: { recorded: ['node.created_by', 'version.actor_id', 'version.submitted_by', 'ruling.actor_id', 'audit_event:ruling.backdated', 'repository.registered_by', 'audit_event:repository.registered'] },
-  // A lease that lapsed goes back as Kolab's (PLN15): its event names `kolab`.
-  sweepLapsedLeases: { recorded: ['work_event.actor_id'] },
-
-  // ---- jobs (W5.4a; D103, D104, JOB1–JOB3): a job names its person; its agent, made, granted and
-  // signed in by that person; what the agent pulls, as itself; and whoever ended it ----
-  takeJob: { recorded: ['job.person_id', 'actor.created_by', 'audit_event:grant.set', 'session.opened_by', 'work_event.actor_id', 'review_request.reviewer_id'] },
-  endJob: { recorded: ['job.ended_by', 'session.ended_by', 'work_event.actor_id'] },
-  // A job whose lease lapsed ends as Kolab's: its end, its session's and its package's event name `kolab`.
-  sweepLapsedJobs: { recorded: ['job.ended_by', 'session.ended_by', 'work_event.actor_id'] },
 };
 
 /**
  * Kolab's private helpers whose writes are its own, wherever they are called from: ending the
  * sessions that can no longer reach their kolab, recorded as by `kolab` (session.ended_by),
- * freeing this process's outbox claims as it closes, and renewing the lease on the work a
- * session's own actor holds as it calls Kolab (PLN15, D98), which changes no state and so records
- * no event; and so renewing a job's lease, by its agent's calls or its runner's heartbeat (JOB1);
- * and clearing a grant's sealed refresh answers once its access token is used (accessUsed, 0059),
- * which changes no state anyone made. A method that writes only through these needs no entry in WRITE_ACTORS.
+ * freeing this process's outbox claims as it closes, and clearing a grant's sealed refresh answers
+ * once its access token is used (accessUsed, 0059), which changes no state anyone made. A method
+ * that writes only through these needs no entry in WRITE_ACTORS.
  */
-export const SYSTEM_WRITES = ['endUnreachable', 'freeClaims', 'renewLease', 'renewJobLease', 'accessUsed'] as const;
+export const SYSTEM_WRITES = ['endUnreachable', 'freeClaims', 'accessUsed'] as const;

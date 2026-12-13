@@ -4,7 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { Kolab } from '@konjir/engine';
 import { log, type Logger } from '@konjir/log';
 import { JsonNestLogger, serverErrors } from './json-logger.js';
-import { MAX_REQUEST_BYTES, MAX_SMALL_REQUEST_BYTES, REFRESH_HEADER } from '@konjir/types';
+import { MAX_REQUEST_BYTES, MAX_SMALL_REQUEST_BYTES } from '@konjir/types';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
 import { KonjirAuth } from './auth.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -182,15 +182,6 @@ export async function startServer(opts: {
   const large = [json({ limit: MAX_REQUEST_BYTES }), urlencoded({ limit: MAX_REQUEST_BYTES, extended: true })];
   app.use('/api/session', ...small);
   app.use('/api', ...large);
-  // Only requests a person initiates renew a lease on their work (D100). Two kinds aren't: a read
-  // the web page makes by itself after a pushed event, which says so (REFRESH_HEADER: push), and
-  // opening the page's event stream, which EventSource opens and reopens by itself and can't mark.
-  // Both are read quietly; the mark, or the route, only withholds a renewal, and changes nothing else.
-  app.use('/api', (req: Request, _res: Response, next: NextFunction) => {
-    const stream = req.method === 'GET' && req.path === '/events';
-    if (stream || req.headers[REFRESH_HEADER] === 'push') kolab.quietly(async () => next()).catch(next);
-    else next();
-  });
   // konnect's app calls /mcp with the person's session cookie, from the server's own origin.
   app.use('/mcp', mcpCookieAuth(app.get<WebOptions>(WEB_OPTIONS), app.get(WebPeople), app.get(WebRefresher), kolab));
   app.use('/mcp', mcpTeamRefused());

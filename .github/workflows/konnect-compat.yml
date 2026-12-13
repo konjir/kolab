@@ -64,7 +64,7 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           # What the server konnect talks to is built from, and what runs it here.
-          RELEVANT: '^(apps/server/|libs/(engine|login|db|types|log|address|brand)/|apps/konnect/scripts/|package\.json$|package-lock\.json$|tsconfig[^/]*\.json$|\.github/workflows/konnect-compat\.yml$)'
+          RELEVANT: '^(apps/server/|libs/(engine|login|db|types|log|brand)/|apps/konnect/scripts/|package\.json$|package-lock\.json$|tsconfig[^/]*\.json$|\.github/workflows/konnect-compat\.yml$)'
         run: |
           case "$EVENT" in
             pull_request) from="$PR_BASE" ;;

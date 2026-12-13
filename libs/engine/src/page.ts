@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  MAX_ELEMENT_TEXT, MAX_ELEMENTS, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_TEXT, MAX_VERSION_BYTES, PAGE_DEFAULT, PAGE_MAX, textLength,
+  MAX_TEXT, PAGE_DEFAULT, PAGE_MAX, textLength,
 } from '@konjir/types';
 
 /** A request over one of Kolab's limits, or a cursor that isn't one Kolab gave for that list. Nothing was written. */
@@ -27,7 +27,7 @@ export function pageSize(limit?: number | null): number {
 /**
  * What each part of a list's sort key is, so a cursor's key is checked against it before it
  * reaches the database: `ts`, a timestamp as Postgres writes it (`2026-10-22 18:14:13.123456+00`),
- * or `infinity` or `-infinity`, which keys a ruling given before rulings had dates (0013); `int`,
+ * or `infinity` or `-infinity`; `int`,
  * a whole number from 0 that fits Postgres's `int`; `text`, a string of at most 2,048 characters
  * with no NUL, which Postgres can't store in text.
  */
@@ -181,40 +181,4 @@ export function checkText(what: string, text: string | null | undefined, max = M
   if (typeof text !== 'string') return;
   const n = textLength(text);
   if (n > max) throw new LimitError(`${what} is ${n.toLocaleString('en')} characters; the limit is ${max.toLocaleString('en')}. Shorten it${max === MAX_TEXT ? ', or link to the detail by address' : ''}`);
-}
-
-/** Refuses evidence over MAX_EVIDENCE items, or an item over MAX_EVIDENCE_TEXT characters. */
-export function checkEvidence(evidence: string[]) {
-  if (evidence.length > MAX_EVIDENCE) throw new LimitError(`that is ${evidence.length} items of evidence; the limit is ${MAX_EVIDENCE}. Cite the strongest`);
-  evidence.forEach((e, i) => checkText(`evidence item ${i + 1}`, e, MAX_EVIDENCE_TEXT));
-}
-
-/**
- * Refuses a draft's input before any work is done on it: more elements or changes than a version
- * may hold, or an element's text over MAX_ELEMENT_TEXT.
- */
-export function checkDraftInput(input: { elements?: { id?: string; text: string }[]; deltas?: { element: string; text?: string }[] }) {
-  const n = input.elements?.length ?? input.deltas?.length ?? 0;
-  if (n > MAX_ELEMENTS) {
-    throw new LimitError(`that draft sends ${n.toLocaleString('en')} ${input.elements ? 'elements' : 'changes'}; a version holds at most ${MAX_ELEMENTS.toLocaleString('en')} elements. Split the node into several nodes`);
-  }
-  for (const e of input.elements ?? []) checkText(`element ${e.id ?? '(new)'}'s text`, e.text, MAX_ELEMENT_TEXT);
-  for (const d of input.deltas ?? []) checkText(`element ${d.element}'s text`, d.text, MAX_ELEMENT_TEXT);
-}
-
-/** Refuses a version, as drafted, of more than MAX_ELEMENTS elements or MAX_VERSION_BYTES of text, work fields included. */
-export function checkVersion(els: { element_id: string; text: string; parent_element_id: string | null; work?: unknown }[]) {
-  if (els.length > MAX_ELEMENTS) {
-    throw new LimitError(`that version would hold ${els.length.toLocaleString('en')} elements; the limit is ${MAX_ELEMENTS.toLocaleString('en')}. Split the node into several nodes`);
-  }
-  let bytes = 0;
-  for (const e of els) {
-    checkText(`element ${e.element_id}'s text`, e.text, MAX_ELEMENT_TEXT);
-    bytes += Buffer.byteLength(e.element_id) + Buffer.byteLength(e.text) + (e.parent_element_id ? Buffer.byteLength(e.parent_element_id) : 0)
-      // A work package's fields count too (D98), as they are stored.
-      + (e.work ? Buffer.byteLength(JSON.stringify(e.work)) : 0);
-  }
-  if (bytes > MAX_VERSION_BYTES) {
-    throw new LimitError(`that version would hold ${Math.ceil(bytes / 1024).toLocaleString('en')} KiB of text; the limit is ${MAX_VERSION_BYTES / 1024} KiB. Split the node into several nodes`);
-  }
 }

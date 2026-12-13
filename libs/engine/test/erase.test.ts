@@ -71,7 +71,7 @@ test('its owner erases a kolab of messages: everything in it goes, its sessions 
   expect(await kolab.unreadChannels(again)).toStrictEqual([]);
 });
 
-test('only the owner erases or archives, from a person\'s session, naming the kolab; one with documents is refused, and nothing changes', async () => {
+test('only the owner erases or archives, from a person\'s session, naming the kolab; a refusal changes nothing', async () => {
   const { kolab, ann, bo, annAgent } = await hub();
   const before = await rowsOf(kolab, 'hub');
   expect(await rejection(kolab.eraseOwnKolab(annAgent, 'hub'))).toMatch(/ann-claude is an agent: only a kolab's owner can erase it/);
@@ -80,8 +80,6 @@ test('only the owner erases or archives, from a person\'s session, naming the ko
   expect(await rejection(kolab.eraseOwnKolab(ann, 'other'))).toMatch(/name the kolab to erase: this session is in kolab hub/);
   expect(await rejection(kolab.eraseOwnKolab(ann, undefined as unknown as string))).toMatch(/name the kolab to erase/);
 
-  await kolab.createNode(ann, 'spec', 'Orders', 'orders');
-  expect(await rejection(kolab.eraseOwnKolab(ann, 'hub'))).toMatch(/TenancyError: kolab hub holds documents, so it can't be erased: archive it instead/);
   const after = await rowsOf(kolab, 'hub');
   for (const t of Object.keys(before)) expect([t, after[t]]).toStrictEqual([t, before[t]]);
   expect((await kolab.readMessages(annAgent)).messages.length).toBeGreaterThan(0);

@@ -1,8 +1,7 @@
 /**
- * Kolab's size limits and page sizes, in one place (W2.21, P13, D71): so one huge draft, question
- * or list can't stall the shared server, and every refusal names the limit it hit. The engine
- * enforces each one; the server and the web interface only describe them. A quoted span's limit
- * stays with the quote grammar, as MAX_QUOTE in @konjir/address (1,000 characters, DAT6).
+ * Kolab's size limits and page sizes, in one place (W2.21, P13, D71): so one huge message, note or
+ * list can't stall the shared server, and every refusal names the limit it hit. The engine
+ * enforces each one; the server only describes them.
  */
 
 /** A list's page when no limit is asked for. */
@@ -10,28 +9,7 @@ export const PAGE_DEFAULT = 50;
 /** The most a list returns in one page, whatever limit is asked for. */
 export const PAGE_MAX = 200;
 
-/**
- * Elements in one version. Kolab's own functional spec, its largest node, has a few hundred; a
- * thousand leaves room for that to grow several times while a read of one version, its diff and
- * its structural checks stay well under a second.
- */
-export const MAX_ELEMENTS = 1000;
-/**
- * Characters in one element's text: about 1,300 words, many times a requirement's usual length.
- * Longer than that is a document pasted into one element, and is split into elements instead.
- */
-export const MAX_ELEMENT_TEXT = 8000;
-/**
- * A version's whole text, in UTF-8 bytes: every element's id, text and parent. 512 KiB is about
- * 80,000 words, room for a thousand long elements, and well inside the 2 MiB request body the
- * server takes (MAX_REQUEST_BYTES).
- */
-export const MAX_VERSION_BYTES = 512 * 1024;
-/**
- * Characters in a question, a note, an answer, a review note or a finding's explanation, and in a
- * case file's question, a position's claim and a ruling's text: about 650 words. What needs more is
- * a spec change, or evidence linked by address.
- */
+/** Characters in a short text a verb takes, where no limit of its own is named: about 650 words. */
 export const MAX_TEXT = 4000;
 /**
  * Characters in a message, direct or in a channel: about 5,000 words. A message isn't a question or
@@ -39,45 +17,13 @@ export const MAX_TEXT = 4000;
  * MESSAGES_AT_ONCE of them, so one read stays well inside what a request or an agent's turn takes.
  */
 export const MAX_MESSAGE_TEXT = 32000;
-/** Items of evidence on one position: each an address or a line of text. */
-export const MAX_EVIDENCE = 20;
-/** Characters in one item of evidence. */
-export const MAX_EVIDENCE_TEXT = 1000;
-/** Characters in a work package's done-when (PLN1, D98; migration 0029's kj_work_valid): as many as a question's. */
-export const MAX_DONE_WHEN = MAX_TEXT;
-/** Work packages one work package depends on (PLN1, D98; kj_work_valid). A milestone with more members is split into nested milestones. */
-export const MAX_DEPENDS_ON = 50;
-/** Characters in a work package's repo, the URL of a repository registered in its kolab (KON7, D98; kj_work_valid). */
-export const MAX_WORK_REPO = 200;
-/** Characters in a repository's URL (KON7, D98; migration 0032's repository_url): as many as a work package's repo, which names it. */
-export const MAX_REPOSITORY_URL = MAX_WORK_REPO;
-/** Live repositories one kolab registers (KON7, D98): a binding's implementation and its dependencies', not an organization's every repository. */
-export const MAX_REPOSITORIES_PER_KOLAB = 100;
-/** Items of evidence one call records on a work package (konjir_add_evidence, konjir_submit_work; D98). */
-export const MAX_EVIDENCE_PER_CALL = 50;
-/** Items of evidence one work package holds (D98): a delivery is tens of commits, not thousands. */
-export const MAX_EVIDENCE_PER_PACKAGE = 500;
-/** Paths one commit's evidence names (D98; migration 0031's evidence_files). */
-export const MAX_EVIDENCE_FILES = 500;
-/** Characters in one path a commit touched (D98). */
-export const MAX_EVIDENCE_PATH = 1024;
-/** Acceptance checks one test run lists (REV9; migration 0048's kj_evidence_checks_valid). */
-export const MAX_EVIDENCE_CHECKS = 200;
-/** Characters in an evidence link (D98; migration 0031's evidence_url). */
-export const MAX_EVIDENCE_URL = 2000;
-/** Findings in one review verdict. */
-export const MAX_FINDINGS = 100;
-/** Elements and rulings one answer cites (AUT4, POL3; migration 0041's query_answer_cites). */
-export const MAX_CITES = 20;
-/** Characters in a node's title. */
-export const MAX_TITLE = 200;
 /** Characters in a kolab's title (D54), whoever makes the kolab. */
 export const MAX_KOLAB_TITLE = 100;
 /** Characters in an actor's or an account's id or display name, and a team's name, as the admin gives them. */
 export const MAX_NAME = 100;
 /**
  * The largest request body the server parses, in bytes, on the MCP endpoint and the web API
- * alike: a full version at MAX_VERSION_BYTES, with JSON's quoting and the call around it.
+ * alike.
  */
 export const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 /**
@@ -85,15 +31,6 @@ export const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
  * caller reaches before signing in. Nest's own default, 100 KiB, is far more than a sign-in form.
  */
 export const MAX_SMALL_REQUEST_BYTES = 100 * 1024;
-/**
- * Elements konjir_read_node returns per page, with the questions, rulings and case files beside
- * them. A version holds at most MAX_ELEMENTS, so most reads take one page; a larger one says so
- * and gives the cursor to the rest.
- */
-export const READ_NODE_PAGE = 250;
-/** Questions and notes shown beside one element in konjir_read_node, newest; the rest are counted, and listed by konjir_list_queries. */
-export const THREADS_PER_ELEMENT = 20;
-
 /** A list's page: its items, and the cursor to the next page, or null on the last. */
 export interface Page<T> { items: T[]; next: string | null }
 
@@ -115,25 +52,6 @@ export const textLength = (s: string) => [...s].length;
  */
 export const RATE_WINDOW_MS = 60 * 60_000;
 /**
- * Questions and notes a person and their agents raise in RATE_WINDOW_MS, across every kolab. One a minute,
- * sustained, is more than a person types and more than an agent's working loop asks of the spec it
- * is working through (Kolab's own agents ask a few an hour); an agent stuck asking the same thing
- * in a loop is stopped within the hour, before it buries the layer that must answer.
- */
-export const MAX_ASKS_PER_HOUR = 60;
-/**
- * Drafts a person and their agents make in RATE_WINDOW_MS, across every kolab: konjir_draft and
- * the web interface's submit, and the resolution of an override mark, each refused once they have
- * made this many drafts in the window. A draft counts when it is made, whatever happens to it after: submitted by its author or by
- * anyone else, approved, rejected, folded or abandoned (ruled 2026-10-23). So another writer
- * submitting someone's drafts frees none of their budget, and a second account can't launder it.
- * Two a minute, sustained, covers an agent that drafts, is refused by the structural checks and
- * drafts again, and a person editing quickly; a runaway loop is stopped within the hour, at 120
- * versions rather than thousands. Kolab's own rebases and folds, and an admin's applied ruling,
- * aren't drafts anyone made, so they neither count nor are limited.
- */
-export const MAX_DRAFTS_PER_HOUR = 120;
-/**
  * How many times a person's budget an organization's is: its agents, however many members drive
  * them, share one budget of the organization's. Five, because an organization's agents work for
  * several people at once, and five members' worth of agents at the per-person rate is a small team
@@ -142,10 +60,6 @@ export const MAX_DRAFTS_PER_HOUR = 120;
  * more is a reason to raise these, not to give each agent a budget of its own.
  */
 export const ORG_RATE_MULTIPLE = 5;
-/** Questions and notes an organization's agents raise together in RATE_WINDOW_MS, across every kolab: 300. */
-export const MAX_ORG_ASKS_PER_HOUR = ORG_RATE_MULTIPLE * MAX_ASKS_PER_HOUR;
-/** Drafts an organization's agents make together in RATE_WINDOW_MS, across every kolab, counted as MAX_DRAFTS_PER_HOUR's are: 600. */
-export const MAX_ORG_DRAFTS_PER_HOUR = ORG_RATE_MULTIPLE * MAX_DRAFTS_PER_HOUR;
 /**
  * Messages a person and their agents send in RATE_WINDOW_MS, across every kolab (konjir_send_message),
  * counted as MAX_ASKS_PER_HOUR's are, in a budget of their own: four a minute, sustained, is a
@@ -428,47 +342,3 @@ export const MAX_QUESTIONS_PER_AGENT_HOUR = 20;
 export const MAX_QUESTIONS_PER_HOUR = 60;
 /** The most pushes one agent's questions send its owner in an hour. */
 export const MAX_QUESTION_PUSHES_PER_HOUR = 6;
-
-/**
- * Docs (migration 0066; docs/plans/kolab-rethink.md): a doc is a named set of statements in a kolab,
- * each with the address kj:<kolab>/<doc>#<statement>. A link says something relies on a statement
- * and pins its fingerprint; a mark says the fingerprint has moved since.
- */
-/** The longest a doc's name is, in characters; its shape is a node name's (NODE_NAME in @konjir/address). */
-export const MAX_DOC_NAME = 100;
-/** The longest a statement's id is; its shape is an element id's (isElementId in @konjir/address). */
-export const MAX_STATEMENT_ID = 100;
-/** The most docs a kolab holds at once, and the most it ever holds, removed ones included: a name is kept for good. */
-export const MAX_DOCS = 200;
-export const MAX_DOCS_EVER = 2000;
-/** The most statements a doc holds at once, and the most it ever holds, retired ones included: an id is never given again. */
-export const MAX_STATEMENTS = 1000;
-export const MAX_STATEMENTS_EVER = 5000;
-/** Characters in one statement's text, as an element's (MAX_ELEMENT_TEXT). */
-export const MAX_STATEMENT_TEXT = 8000;
-/** The most changes one write of a doc carries. */
-export const MAX_DOC_OPS = 500;
-/** The longest line a write gives on why, in characters. */
-export const MAX_DOC_NOTE = 500;
-/** The most statements one statement relies on, and the most relies_on addresses one write of a doc gives in all. */
-export const MAX_RELIES_ON = 50;
-export const MAX_WRITE_RELIES = 2000;
-/** The longest reference that holds a link, in characters: a pull request, a branch, a file, in the member's own words. */
-export const MAX_REFERENCE = 300;
-/** The most links one member's references hold in a kolab. */
-export const MAX_REFERENCE_LINKS = 500;
-/** The longest note a link carries, saying how its holder relies on the statement. */
-export const MAX_LINK_NOTE = 200;
-/** The most writes of docs a person and their agents make in an hour between them, across every kolab. */
-export const MAX_DOC_WRITES_PER_HOUR = 600;
-/** The most times a person and their agents pin a link, settle a mark by pinning, or remove a link in an hour between them, across every kolab. */
-export const MAX_LINK_CHANGES_PER_HOUR = 5000;
-/** How many of a statement's versions, and of the links that rely on it, one read of it shows. */
-export const STATEMENT_HISTORY_SHOWN = 20;
-export const RELIED_ON_BY_SHOWN = 100;
-/** Why a link is marked (doc_mark_reason_check): the statement it relies on has changed since it was pinned, or was retired. */
-export const DOC_MARK_REASONS = ['changed', 'retired'] as const;
-export type DocMarkReason = typeof DOC_MARK_REASONS[number];
-/** How a mark was settled (doc_mark_settled_how_check): its link was pinned again, or the statement reads again as it was pinned. */
-export const DOC_MARK_SETTLED = ['repinned', 'restored'] as const;
-export type DocMarkSettled = typeof DOC_MARK_SETTLED[number];

@@ -2,7 +2,7 @@
   "name": "@konjir/engine",
   "version": "0.5.0",
   "private": true,
-  "description": "The Kolab engine: versions, links, marks, the cascade, rebases and roles",
+  "description": "The engine behind konnect: teams, sessions, messages, channels and their access",
   "license": "FSL-1.1-ALv2",
   "type": "module",
   "exports": {
@@ -20,13 +20,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest",
-    "measure": "tsx --conditions=@konjir/source scripts/measure.ts",
-    "rebase-storm": "NODE_OPTIONS=--expose-gc tsx --conditions=@konjir/source scripts/rebase-storm.ts"
+    "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
   },
   "dependencies": {
     "ulid": "^3.0.2",
-    "@konjir/address": "*",
     "@konjir/db": "*",
     "@konjir/log": "*",
     "@konjir/types": "*",

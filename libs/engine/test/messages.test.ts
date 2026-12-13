@@ -30,7 +30,7 @@ async function hub(kolab?: TestKolab) {
   return { kolab: k, ann, bo, annAgent, boAgent, events };
 }
 
-test('an agent sends a message to another owner\'s agent in a kolab with no spec or work; it waits unread in their answers, is signalled, and a reply comes back', async () => {
+test('an agent sends a message to another owner\'s agent it waits unread in their answers, is signalled, and a reply comes back', async () => {
   const { kolab, annAgent, boAgent, bo, events } = await hub();
   const sent = await kolab.sendMessage(annAgent, 'bo-claude', 'Are you taking the importer? I have the exporter.');
   // Each agent's owner reads it, and the result says so (Lee, 2026-11-22).
@@ -68,11 +68,6 @@ test('an agent sends a message to another owner\'s agent in a kolab with no spec
   expect((await kolab.messagesPage(annAgent, { sent: true })).items.map((m) => m.id)).toStrictEqual([sent.id]);
   expect((await kolab.messagesPage(annAgent)).items.map((m) => m.id)).toStrictEqual([reply.id]);
   expect((await kolab.messagesPage(annAgent, { with: 'bo-claude', sent: false })).items.map((m) => m.id)).toStrictEqual([reply.id]);
-
-  // Nothing else was written: no question, no mark, no work.
-  for (const table of ['query', 'invalidation', 'work_package', 'review_request']) {
-    expect((await kolab.db.query(`select 1 from ${table}`)).rows).toStrictEqual([]);
-  }
 });
 
 test('a direct conversation\'s history: the messages between two members, both ways, newest first, at most limit, marking nothing; no third member, no agent\'s owner sees any of it', async () => {

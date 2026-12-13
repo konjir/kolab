@@ -1,17 +1,6 @@
-import { AccessError, GateError, LimitError, RoleError, TenancyError } from '@konjir/engine';
-import type { Query } from '@konjir/types';
+import { AccessError, LimitError, RoleError, TenancyError } from '@konjir/engine';
 import type { McpToolContext } from '@onivoro/server-mcp';
 import { currentWording, worded } from './wording.js';
-
-/** Questions and notes in the shape read_node shows them beside an element. */
-export const thread = (q: Query) => ({
-  id: q.id, kind: q.kind, state: q.state, on: q.address, question: q.question, raised_by: q.raised_by, from: q.from,
-  ...(q.state === 'answered' ? { answer: q.answer, answered_by: q.answered_by } : {}),
-  ...(q.state === 'withdrawn' ? { answer: q.answer } : {}),
-  ...(q.asked_of ? { asked_of: q.asked_of } : {}),
-  ...(q.waiting_on ? { waiting_on: q.waiting_on, handed_off_at: q.handed_off_at } : {}),
-  ...(q.element_changed ? { element_changed: true, note: `Moved here from ${q.asked_of}, where it was asked; the element's text has changed since.` } : {}),
-});
 
 export function ok(data: unknown) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }], structuredContent: data as Record<string, unknown> };
@@ -26,7 +15,6 @@ export function fail(e: unknown) {
   const err = e as Error;
   const hint =
     err instanceof RoleError ? ' Your session role cannot write this layer. Ask the owning layer with konjir_ask instead.'
-    : err instanceof GateError ? ' The review gate or lineage rules refused this. Read the message and adjust; do not retry unchanged.'
     : err instanceof AccessError ? ' Your access to this kolab does not allow it. Access is granted by an admin of the kolab; do not retry unchanged.'
     : err instanceof TenancyError ? ' Read the message and adjust the request.'
     : err instanceof LimitError ? ' Nothing was written. Read the message and adjust the request; do not retry unchanged.'

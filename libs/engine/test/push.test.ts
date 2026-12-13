@@ -43,7 +43,7 @@ async function hub(opts: { answer?: (m: PushMessage) => PushTicket } = {}) {
   };
   /** A push job for message `id` run again, as if just queued: what it sends now. */
   const rerun = async (id: string, kind: 'dm' | 'channel' = 'dm') => {
-    await k.db.query(`insert into outbox(id, kind, version_id, kolab_id, payload) values ($1, 'push', null, 'hub', $2)`, [`~push-${id}-${batches.length}-${Date.now()}`, JSON.stringify({ message: id, kind })]);
+    await k.db.query(`insert into outbox(id, kind, kolab_id, payload) values ($1, 'push', 'hub', $2)`, [`~push-${id}-${batches.length}-${Date.now()}`, JSON.stringify({ message: id, kind })]);
     return pushed();
   };
   return { kolab: k, ...s, signIns, phone, batches, sent, pushed, rerun };

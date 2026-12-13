@@ -1,5 +1,5 @@
 // konjir_say_state's session check (agentStateSession): an agent's own session that is a member of
-// its kolab, read quietly (no work or job lease renewed), and still refused once ended or revoked.
+// its kolab, and still refused once ended or revoked.
 // What it says is kept by the server (apps/server's AgentStates), never in the database.
 import { expect, test } from '@jest/globals';
 import { openKolab, rejection } from '@konjir/engine/testing';
@@ -20,22 +20,6 @@ test('an agent\'s own session is named by its key, actor and kolab; a person\'s 
   const { kolab, ann, agent } = await hub();
   expect(await kolab.agentStateSession(agent)).toStrictEqual({ session: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), actor: 'ann-claude', kolab: 'hub' });
   expect(await rejection(kolab.agentStateSession(ann))).toBe('AccessError: ann is a person: only an agent\'s own session says what it is doing');
-});
-
-test('it is quiet: it renews no work lease, as any other agent call does', async () => {
-  const { kolab, agent } = await hub();
-  const calls: string[] = [];
-  const k = kolab as unknown as { renewLease: (...a: unknown[]) => Promise<void> };
-  const renew = k.renewLease;
-  k.renewLease = async function (this: unknown, ...a: unknown[]) { calls.push(String(a[0])); return renew.apply(this, a); };
-  try {
-    await kolab.agentStateSession(agent);
-    await kolab.agentStateSession(agent);
-    expect(calls).toStrictEqual([]);
-    // A call that isn't quiet does renew: the check can see one.
-    await kolab.listLeases(agent);
-    expect(calls).toStrictEqual(['ann-claude']);
-  } finally { k.renewLease = renew; }
 });
 
 test('an ended or revoked session is refused', async () => {

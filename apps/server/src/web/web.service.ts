@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AccessError, ActorError, ChecksError, GateError, Kolab, LimitError, RoleError, TenancyError, maskTokens } from '@konjir/engine';
+import { BadRequestException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AccessError, ActorError, Kolab, LimitError, RoleError, TenancyError, maskTokens } from '@konjir/engine';
 import { KOLAB } from '../tokens.js';
 
 /** What the browser's session API (WebSessionController) asks of the engine. */
@@ -24,7 +24,6 @@ export function httpError(e: unknown): HttpException {
   if (e instanceof HttpException) return e;
   const message = maskTokens(e);
   if (e instanceof RoleError || e instanceof AccessError) return new ForbiddenException({ error: 'forbidden', message });
-  if (e instanceof GateError || e instanceof ChecksError) return new ConflictException({ error: 'conflict', message });
   if (e instanceof ActorError || e instanceof TenancyError || e instanceof LimitError) return new BadRequestException({ error: 'bad_request', message });
   // Kolab's own "not there" refusals.
   if (/^(no actor |you have no open session )/.test(message)) return new NotFoundException({ error: 'not_found', message });

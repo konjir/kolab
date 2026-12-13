@@ -7,9 +7,9 @@ import { describe, expect, test } from '@jest/globals';
 import { createServer, Socket as NetSocket, type Socket } from 'node:net';
 import pg from 'pg';
 import { listenerConnection, openDb, type Db } from '@konjir/db';
-import { EVENT_CHANNEL, isKolabEvent, maskTokens, sessionKey, type Kolab, type ListenerState } from '@konjir/engine';
+import { EVENT_CHANNEL, isKolabEvent, maskTokens, sessionKey, type ListenerState } from '@konjir/engine';
 import type { KolabEvent } from '@konjir/types';
-import { els, marksOn, openKolab, people, rejection, setup, testStore, TestKolab } from '@konjir/engine/testing';
+import { openKolab, people, rejection, testStore, TestKolab } from '@konjir/engine/testing';
 
 const onPostgres = !!process.env.KONJIR_TEST_DATABASE_URL;
 
@@ -59,30 +59,9 @@ test('a rolled-back change signals no one; a committed one signals this Kolab on
   expect(events).toStrictEqual([{ inbox: 'actor', kolab: 'test', actor: 'zed' }]);
 });
 
-test('clearing a mark signals every layer whose inbox it empties, the cascade\'s included', async () => {
-  const { kolab, product, engineer } = await setup();
-  const spec = await kolab.createNode(product, 'spec', 'Orders', 'orders');
-  const s1 = await kolab.commit(product, spec, { elements: els({ R1: 'Orders can be cancelled.' }) });
-  const binding = await kolab.createNode(engineer, 'binding', 'Orders on Postgres', 'orders-pg');
-  const b1 = await kolab.commit(engineer, binding, { elements: els({ b1: 'A cancel endpoint.' }) });
-  await kolab.link(engineer, { kind: 'dependency', source: b1, sourceElement: 'b1', target: s1, targetElement: 'R1' });
-  // A functional prototype relies on the binding, so a mark on the binding cascades to it.
-  const proto = await kolab.createNode(product, 'prototype', 'Cancel screen', 'cancel-ui');
-  const p1 = await kolab.commit(product, proto, { elements: els({ F: 'A cancel button.' }) });
-  await kolab.link(product, { kind: 'dependency', source: p1, sourceElement: 'F', target: b1, targetElement: 'b1' });
-  await kolab.commit(product, spec, { elements: els({ R1: 'Orders can be cancelled until shipped.' }) });
-  const [changed] = await marksOn(kolab, binding);
-  expect((await marksOn(kolab, proto)).map((m) => m.reason)).toStrictEqual(['upstream_dirty']);
-
-  const events = heard(kolab);
-  await kolab.clear(engineer, changed.id);
-  expect(await marksOn(kolab, proto)).toStrictEqual([]);
-  expect(events).toStrictEqual([{ inbox: 'layer', kolab: 'test', layer: 'technical' }, { inbox: 'layer', kolab: 'test', layer: 'functional' }]);
-});
-
 /**
- * Two kolabs: the test kolab, where alice writes the spec and bob the binding, and `other`,
- * where dana and erin do the same, each knowing nothing of the first.
+ * Two kolabs: the test kolab, where alice and bob work, and `other`, where dana and erin do,
+ * each knowing nothing of the first.
  */
 async function twoKolabsIn(kolab: TestKolab) {
   await people(kolab, 'alice', { layers: ['functional'] }); await people(kolab, 'bob', { layers: ['technical'] });
@@ -95,10 +74,6 @@ async function twoKolabsIn(kolab: TestKolab) {
     product: await kolab.openSession('alice', 'product'), engineer: await kolab.openSession('bob', 'engineer'),
     otherProduct: await kolab.openSession('dana', 'product', { kolab: 'other' }), otherEngineer: await kolab.openSession('erin', 'engineer', { kolab: 'other' }),
   };
-  for (const [pm, name] of [[sessions.product, 'orders'], [sessions.otherProduct, 'billing']] as const) {
-    await kolab.createNode(pm, 'spec', name, name);
-    await kolab.commit(pm, name, { elements: els({ R1: `${name} can be cancelled.` }) });
-  }
   return sessions;
 }
 
@@ -106,19 +81,13 @@ test('a change in one kolab signals that kolab\'s inboxes alone, by its name', a
   const kolab = await openKolab();
   const s = await twoKolabsIn(kolab);
   const events = heard(kolab);
-  const q = await kolab.raiseQuery(s.engineer, 'kj:orders#R1', 'By whom?');
-  await kolab.answerQuery(s.product, q, 'Office staff.');
-  expect(events).toStrictEqual([
-    { inbox: 'layer', kolab: 'test', layer: 'functional' }, { inbox: 'layer', kolab: 'test', layer: 'functional' },
-    { inbox: 'actor', kolab: 'test', actor: 'bob' },
-  ]);
+  await kolab.sendMessage(s.engineer, 'alice', 'By whom?');
+  await kolab.sendMessage(s.product, 'bob', 'Office staff.');
+  expect(events).toStrictEqual([{ inbox: 'actor', kolab: 'test', actor: 'alice' }, { inbox: 'actor', kolab: 'test', actor: 'bob' }]);
   events.length = 0;
-  const q2 = await kolab.raiseQuery(s.otherEngineer, 'kj:billing#R1', 'By whom?');
-  await kolab.answerQuery(s.otherProduct, q2, 'Finance.');
-  expect(events).toStrictEqual([
-    { inbox: 'layer', kolab: 'other', layer: 'functional' }, { inbox: 'layer', kolab: 'other', layer: 'functional' },
-    { inbox: 'actor', kolab: 'other', actor: 'erin' },
-  ]);
+  await kolab.sendMessage(s.otherEngineer, 'dana', 'By whom?');
+  await kolab.sendMessage(s.otherProduct, 'erin', 'Finance.');
+  expect(events).toStrictEqual([{ inbox: 'actor', kolab: 'other', actor: 'dana' }, { inbox: 'actor', kolab: 'other', actor: 'erin' }]);
   // Never a token, a session or a row's id: only names a subscriber of that kolab already knows.
   expect(JSON.stringify(events)).not.toMatch(/kjs_|[0-9A-HJKMNP-TV-Z]{26}/);
 });
@@ -216,29 +185,26 @@ async function silenceableProxy(databaseUrl: string) {
   }
 
   test('a change made through one Kolab signals the other once, and a rolled-back one signals neither', async () => {
-    const { a, b, onA, onB } = await twoKolabs();
+    const { b, onA, onB } = await twoKolabs();
     await people(b, 'alice', { layers: ['functional'] }); await people(b, 'bob', { layers: ['technical'] });
     const product = await b.openSession('alice', 'product');
     const engineer = await b.openSession('bob', 'engineer');
-    await b.createNode(product, 'spec', 'Orders', 'orders');
-    await b.commit(product, 'orders', { elements: els({ R1: 'Orders can be cancelled.' }) });
 
-    const q = await b.raiseQuery(engineer, 'kj:orders#R1', 'By whom?');
+    await b.sendMessage(engineer, 'alice', 'By whom?');
     await until(() => onA.length > 0);
-    await b.answerQuery(product, q, 'Office staff.');
-    await until(() => onA.length >= 3);
+    await b.sendMessage(product, 'bob', 'Office staff.');
+    await until(() => onA.length >= 2);
     await settle();
     const expected = [
-      { inbox: 'layer', kolab: 'test', layer: 'functional' },   // the question
-      { inbox: 'layer', kolab: 'test', layer: 'functional' },   // its answer, shrinking the queue
-      { inbox: 'actor', kolab: 'test', actor: 'bob' },          // and growing the asker's answers
+      { inbox: 'actor', kolab: 'test', actor: 'alice' },        // the question, for alice
+      { inbox: 'actor', kolab: 'test', actor: 'bob' },          // and its answer, for bob
     ];
     expect(onA).toStrictEqual(expected);
     expect(onB).toStrictEqual(expected);         // b's own, once each
 
     onA.length = 0; onB.length = 0;
     const failed = internals(b).inTransaction(async (tx, signal) => {
-      await tx.query(`update query set answer = 'nobody' where id = $1`, [q]);
+      await tx.query(`update actor set name = 'nobody' where id = 'bob'`);
       await signal({ inbox: 'actor', kolab: 'test', actor: 'bob' });
       throw new Error('rolled back');
     });
@@ -281,15 +247,15 @@ async function silenceableProxy(databaseUrl: string) {
     const s = await twoKolabsIn(b);
     await settle();
     onA.length = 0;
-    await b.raiseQuery(s.otherEngineer, 'kj:billing#R1', 'By whom?');
+    await b.sendMessage(s.otherEngineer, 'dana', 'By whom?');
     await until(() => onA.length > 0);
     await settle();
-    expect(onA).toStrictEqual([{ inbox: 'layer', kolab: 'other', layer: 'functional' }]);
+    expect(onA).toStrictEqual([{ inbox: 'actor', kolab: 'other', actor: 'dana' }]);
     expect(a.droppedNotifications).toBe(0);
   });
 
   test('a resync re-reads each kolab with an open session, every inbox there and its sessions\' answers', async () => {
-    const { a, b, onA } = await twoKolabs();
+    const { b, onA } = await twoKolabs();
     await twoKolabsIn(b);
     await settle();
     onA.length = 0;
@@ -397,10 +363,8 @@ async function silenceableProxy(databaseUrl: string) {
     const states: ListenerState[] = [];
     a.onListenerState((s) => states.push(s));
     await people(b, 'alice', { layers: ['functional'] }); await people(b, 'bob', { layers: ['technical'] });
-    const product = await b.openSession('alice', 'product');
+    await b.openSession('alice', 'product');
     const engineer = await b.openSession('bob', 'engineer');
-    await b.createNode(product, 'spec', 'Orders', 'orders');
-    await b.commit(product, 'orders', { elements: els({ R1: 'Orders can be cancelled.' }) });
     await settle();
     const admin = new pg.Client({ connectionString: url });
     await admin.connect();
@@ -415,7 +379,7 @@ async function silenceableProxy(databaseUrl: string) {
       await until(async () => (await a.listenerConnected()) === false);
 
       // While it's down, bob asks alice a question through b: a doesn't hear it...
-      await b.raiseQuery(engineer, 'kj:orders#R1', 'By whom?');
+      await b.sendMessage(engineer, 'alice', 'By whom?');
       expect(await a.listenerConnected()).toBe(false);   // committed during the outage
       expect(onA).toStrictEqual([]);
 
@@ -431,9 +395,9 @@ async function silenceableProxy(databaseUrl: string) {
 
       // And it hears what's committed from then on.
       onA.length = 0;
-      await b.raiseQuery(engineer, 'kj:orders#R1', 'And refunds?');
+      await b.sendMessage(engineer, 'alice', 'And refunds?');
       await until(() => onA.length > 0);
-      expect(onA).toStrictEqual([{ inbox: 'layer', kolab: 'test', layer: 'functional' }]);
+      expect(onA).toStrictEqual([{ inbox: 'actor', kolab: 'test', actor: 'alice' }]);
     } finally {
       Object.assign(console, originals);
       await admin.end();
@@ -487,10 +451,7 @@ async function silenceableProxy(databaseUrl: string) {
     const { a, b, url, onA } = await twoKolabs();
     await people(b, 'alice', { layers: ['functional'] }); await people(b, 'bob', { layers: ['technical'] });
     const product = await b.openSession('alice', 'product');
-    const engineer = await b.openSession('bob', 'engineer');
-    await b.createNode(product, 'spec', 'Orders', 'orders');
-    await b.commit(product, 'orders', { elements: els({ R1: 'Orders can be cancelled.' }) });
-    const q = await b.raiseQuery(engineer, 'kj:orders#R1', 'By whom?');
+    await b.openSession('bob', 'engineer');
     await settle();
     const states: ListenerState[] = [];
     let atFailure: KolabEvent[] | undefined;
@@ -511,7 +472,7 @@ async function silenceableProxy(databaseUrl: string) {
       await admin.query(`select pg_terminate_backend(pid) from pg_stat_activity where application_name = $1`,
         [`kolab-listen-${(a as unknown as { origin: string }).origin}`]);
       await until(async () => (await a.listenerConnected()) === false);
-      await b.answerQuery(product, q, 'Office staff.');   // bob's answers change while a can't hear it
+      await b.sendMessage(product, 'bob', 'Office staff.');   // bob's answers change while a can't hear it
 
       await until(() => states.some((s) => s.state === 'restored'), 20_000);
       expect(states).toStrictEqual([

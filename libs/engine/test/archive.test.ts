@@ -7,7 +7,7 @@ import { expect, test } from '@jest/globals';
 import { MIGRATIONS, migrate } from '@konjir/db';
 import { NameTakenError, sessionKey, type Kolab } from '@konjir/engine';
 import type { KolabEvent } from '@konjir/types';
-import { els, openKolab, rejection } from '@konjir/engine/testing';
+import { openKolab, rejection } from '@konjir/engine/testing';
 
 const NONE = { level: null, layers: [] };
 
@@ -27,7 +27,7 @@ function endings(kolab: Kolab) {
 }
 
 /**
- * The organization acme owns the kolab `orders`, with a spec in it. Ann is an owner of acme, Bob
+ * The organization acme owns the kolab `orders`, with a message of Ann's in its general channel. Ann is an owner of acme, Bob
  * a member with a grant; ann-pm is Ann's agent and acme-bot acme's. Each has a session there. Bob
  * also owns a kolab of his own, `notes`.
  */
@@ -42,9 +42,7 @@ async function world() {
   await kolab.createKolab('notes', { owner: 'bob' });
   await kolab.grant('orders', 'bob', 'write', { layers: ['technical'] });
   const ann = await kolab.openSession('ann', 'product', { kolab: 'orders' });
-  // Alone on the functional layer, Ann commits the spec without review (W1.6).
-  await kolab.createNode(ann, 'spec', 'Orders', 'orders-spec');
-  await kolab.commit(ann, 'orders-spec', { elements: els({ R1: 'Orders can be cancelled.' }) });
+  await kolab.sendChannelMessage(ann, 'general', 'Orders can be cancelled.');
   await kolab.addActor('ann-pm', { owner: 'ann' });
   await kolab.grant('orders', 'ann-pm', 'write', { layers: ['functional'] });
   await kolab.addActor('acme-bot', { owner: 'acme' });
@@ -61,7 +59,6 @@ async function world() {
 test('an archived kolab ends its sessions, refuses new ones and every write, and is hidden from listings; its data is kept', async () => {
   const { kolab, s } = await world();
   const ended = endings(kolab);
-  const draft = await kolab.draft(s.ann, 'orders-spec', { elements: els({ R1: 'Orders can be cancelled by staff.' }) });
 
   expect(await kolab.archive({ kolab: 'orders' })).toStrictEqual({ archived: { kolab: 'orders' }, kolabs: [], agents: [], ended: 4 });
   // Every session in it ended, in the same transaction, and each was signalled so its streams close.
@@ -77,8 +74,6 @@ test('an archived kolab ends its sessions, refuses new ones and every write, and
   expect(await kolab.reachable('bob')).toStrictEqual(['notes']);
   // Nothing about it changes through the admin verbs either.
   expect(await rejection(kolab.grant('orders', 'bob', 'read'))).toMatch(/kolab orders is archived, so it grants no access/);
-  expect(await rejection(kolab.applyRuling('orders-spec', { elements: els({ R1: 'x' }) }, { id: 'D52', actor: 'ann' })))
-    .toMatch(/kolab orders is archived, so it takes no ruling/);
   // Removing a grant only takes away access it can't use: that is allowed.
   await kolab.revoke('orders', 'acme-bot');
 
@@ -87,29 +82,25 @@ test('an archived kolab ends its sessions, refuses new ones and every write, and
   expect((await kolab.listKolabs({ archived: true })).map((k) => [k.id, k.archived])).toStrictEqual([['notes', false], ['orders', true]]);
   expect(await kolab.listKolabs({ owner: 'acme' })).toStrictEqual([]);
 
-  // Its data is kept, and Kolab's own reads, the admin token's, still see it.
-  expect((await kolab.node('orders-spec')).kolab_id).toBe('orders');
-  expect((await kolab.listNodes(undefined, 'orders')).map((n) => n.name)).toStrictEqual(['orders-spec']);
-  expect((await kolab.version(draft)).state).toBe('drafted');
+  // Its data is kept.
+  expect((await kolab.db.query(`select body from channel_message where kolab_id = 'orders'`)).rows).toStrictEqual([{ body: 'Orders can be cancelled.' }]);
 
   // The database refuses any write to it, from any role: Kolab's own login included.
-  const v1 = (await kolab.latestCommitted('orders-spec'))!;
   for (const sql of [
-    `insert into node(id, name, kind, layer, title, kolab_id) values ('n2', 'n2', 'prototype', 'functional', 'N2', 'orders')`,
-    `update element set text = 'Rewritten.' where version_id = '${v1.id}'`,
-    `delete from element where version_id = '${v1.id}'`,
-    `update version set state = 'rejected' where id = '${draft}'`,
+    `insert into kolab_lease(kolab_id, name, holder, expires_at) values ('orders', 'db', 'ann', now() + interval '1 hour')`,
+    `update channel set made_at = now() where kolab_id = 'orders'`,
+    `insert into channel_follow(channel_id, kolab_id, actor_id, following) values ('general:orders', 'orders', 'ann', false)`,
+    `update kolab_chat set agent_reply_cap = 7 where kolab_id = 'orders'`,
     `insert into kolab_grant(kolab_id, agent_id, level, functional, technical) values ('orders', 'acme-bot', 'read', false, false)`,
     `update kolab_grant set level = 'admin', functional = true, technical = true where kolab_id = 'orders' and user_id = 'bob'`,
     `insert into session(id, actor_id, active_role, kolab_id, expires_at) values ('${sessionKey('kjs_sneak')}', 'ann', 'product', 'orders', now() + interval '1 day')`,
   ]) expect(await rejection(kolab.db.query(sql))).toMatch(/kolab orders is archived/);
-  // Row-level security follows kj_access: a session there, however it came to be open, reads and writes nothing.
+  // A session there, however it came to be open, reads nothing as kj_agent, and its helpers name no kolab.
   await kolab.db.exec(`alter table session disable trigger session_openable`);
   await kolab.db.query(`insert into session(id, actor_id, active_role, kolab_id, opened_by, expires_at, machine_key) values ($1, 'ann', 'product', 'orders', 'admin', now() + interval '1 day', 'token')`, [sessionKey('kjs_backdoor')]);
   await kolab.db.exec(`alter table session enable trigger session_openable`);
-  expect(await asAgent(kolab, 'kjs_backdoor', `select id from node`)).toStrictEqual([]);
-  expect(await asAgent(kolab, 'kjs_backdoor', `select kj_session_kolab() as k, kj_session_layer() as l, kj_session_readable_kolabs() as r`))
-    .toStrictEqual([{ k: null, l: null, r: [] }]);
+  expect(await rejection(asAgent(kolab, 'kjs_backdoor', `select id from channel`))).toMatch(/permission denied/);
+  expect(await asAgent(kolab, 'kjs_backdoor', `select kj_session_kolab() as k`)).toStrictEqual([{ k: null }]);
   // And the engine ends it the moment it is used.
   expect(await rejection(kolab.sessionInfo('kjs_backdoor'))).toMatch(/AccessError: ann can no longer reach kolab orders; its session has ended/);
 
@@ -126,9 +117,8 @@ test('an archived kolab ends its sessions, refuses new ones and every write, and
   expect(await rejection(kolab.archive({ kolab: 'orders' }))).toMatch(/TenancyError: kolab orders is already archived/);
 });
 
-test('an unarchived kolab is as it was: its grants count again, its draft goes on, and sessions open anew', async () => {
+test('an unarchived kolab is as it was: its grants count again, its messages are there, and sessions open anew', async () => {
   const { kolab, s } = await world();
-  const draft = await kolab.draft(s.ann, 'orders-spec', { elements: els({ R1: 'Orders can be cancelled by staff.' }) });
   await kolab.archive({ kolab: 'orders' });
   expect(await kolab.unarchive({ kolab: 'orders' })).toStrictEqual({ unarchived: { kolab: 'orders' }, kolabs: [], agents: [] });
   expect(await rejection(kolab.unarchive({ kolab: 'orders' }))).toMatch(/TenancyError: kolab orders isn't archived/);
@@ -137,9 +127,9 @@ test('an unarchived kolab is as it was: its grants count again, its draft goes o
   const ann = await kolab.openSession('ann', 'product', { kolab: 'orders' });
   const bob = await kolab.openSession('bob', 'engineer', { kolab: 'orders' });
   expect((await kolab.sessionInfo(bob)).access).toStrictEqual({ level: 'write', layers: ['technical'] });
-  // Ann's draft from before goes on, as any other: hers is a person's spec, and her agent may not
-  // approve it under the default policy (AUT2), so with no other person it commits unreviewed (VER11).
-  expect(await kolab.submit(ann, draft)).toMatchObject({ ok: true, unreviewed: true });
+  // What was said before is there, and the conversation goes on.
+  expect((await kolab.channelMessagesPage(bob, 'general')).items.map((m) => m.message)).toStrictEqual(['Orders can be cancelled.']);
+  await kolab.sendChannelMessage(ann, 'general', 'Back again.');
   expect((await kolab.listKolabs()).map((k) => k.id)).toStrictEqual(['notes', 'orders']);
 });
 
@@ -205,11 +195,9 @@ test("an archived person's sessions end, and their agents' too; their name stays
   expect(await kolab.access('ann-pm', 'orders')).toStrictEqual(NONE);
   expect(await rejection(kolab.grant('orders', 'ann', 'read'))).toMatch(/ann is archived, so it is granted nothing/);
   expect(await rejection(kolab.addMember('acme', 'ann'))).toMatch(/ann is archived, so it joins no organization/);
-  expect(await rejection(kolab.applyRuling('orders-spec', { elements: els({ R1: 'x' }) }, { id: 'D52', actor: 'ann' })))
-    .toMatch(/ann is archived, so nothing is written as it/);
   // The kolab carries on for everyone else; her work in it is kept, and still hers.
   expect((await kolab.sessionInfo(s.bob)).access).toStrictEqual({ level: 'write', layers: ['technical'] });
-  expect(await kolab.author((await kolab.latestCommitted('orders-spec'))!.id)).toMatchObject({ actor: 'ann', kind: 'person' });
+  expect((await kolab.channelMessagesPage(s.bob, 'general')).items.map((m) => [m.from, m.message])).toStrictEqual([['ann', 'Orders can be cancelled.']]);
   // Hidden from listings, she and her agent; the name is refused for a new person, agent or organization.
   expect((await kolab.listActors()).map((a) => a.id)).toStrictEqual(['acme-bot', 'bob']);
   expect(await rejection(kolab.addActor('ann'))).toBe('ActorError: actor ann already exists');
@@ -247,9 +235,8 @@ test('an archived agent alone: its session ends, its owner and the kolab carry o
 
 test("an archived kolab's outbox jobs wait, unclaimed, and run once it is unarchived", async () => {
   const { kolab } = await world();
-  const v1 = (await kolab.latestCommitted('orders-spec'))!;
-  // A cascade still owed, as a stopped process leaves it (its work is idempotent).
-  await kolab.db.query(`insert into outbox(id, kind, version_id) values ('01JOB0000000000000000000AA', 'after_commit', $1)`, [v1.id]);
+  // A push still owed, as a stopped process leaves it (its work is idempotent).
+  await kolab.db.query(`insert into outbox(id, kind, kolab_id, payload) values ('01JOB0000000000000000000AA', 'push', 'orders', '{}')`);
   await kolab.archive({ kolab: 'orders' });
   expect(await kolab.drainOutbox()).toBe(0);
   expect((await kolab.db.query(`select attempts from outbox`)).rows).toStrictEqual([{ attempts: 0 }]);
@@ -269,7 +256,7 @@ test("a person's own kolab stays live for the others who work in it; only an org
   expect(await kolab.openSessions([carol, bob])).toStrictEqual(new Set([carol]));
   expect(await kolab.access('bob', 'notes')).toStrictEqual(NONE);
   expect((await kolab.sessionInfo(carol)).access).toMatchObject({ level: 'write' });
-  await kolab.createNode(carol, 'spec', 'Notes', 'notes-spec');
+  await kolab.sendChannelMessage(carol, 'general', 'Still here.');
   expect((await kolab.listKolabs()).map((k) => k.id)).toStrictEqual(['notes', 'orders']);
   // Bob owns no new kolab while archived.
   expect(await rejection(kolab.createKolab('notes-2', { owner: 'bob' }))).toMatch(/bob is archived, so it owns no new kolab/);
@@ -348,13 +335,12 @@ test('every column that names an actor with no foreign key has the actor_named t
 
 test("an outbox job running when its kolab is archived is released as it was, not counted as an attempt", async () => {
   const { kolab } = await world();
-  const v1 = (await kolab.latestCommitted('orders-spec'))!;
-  await kolab.db.query(`insert into outbox(id, kind, version_id, attempts, claim, claimed_until)
-                        values ('01JOB0000000000000000000AB', 'after_commit', $1, 9, 'tok', now() + interval '1 minute')`, [v1.id]);
+  await kolab.db.query(`insert into outbox(id, kind, kolab_id, payload, attempts, claim, claimed_until)
+                        values ('01JOB0000000000000000000AB', 'push', 'orders', '{}', 9, 'tok', now() + interval '1 minute')`);
   await kolab.archive({ kolab: 'orders' });
   // The run's writes hit the archive, and its failure is handed back as a run's would be.
   await (kolab as unknown as { fail(job: object, e: unknown): Promise<void> })
-    .fail({ token: 'tok', kind: 'after_commit', versionId: v1.id }, new Error('kolab orders is archived'));
+    .fail({ token: 'tok', kind: 'push', id: '01JOB0000000000000000000AB' }, new Error('kolab orders is archived'));
   expect((await kolab.db.query(`select state, attempts, claim, last_error from outbox`)).rows)
     .toStrictEqual([{ state: 'pending', attempts: 8, claim: null, last_error: null }]);
 });
@@ -362,10 +348,10 @@ test("an outbox job running when its kolab is archived is released as it was, no
 test("a later migration may backfill an archived kolab's rows; nothing else may, not even with the runner's flag set", async () => {
   const { kolab } = await world();
   await kolab.archive({ kolab: 'orders' });
-  const backfill = { version: MIGRATIONS.length + 1, name: 'backfill', sql: `update node set title = 'Backfilled' where kolab_id = 'orders'` };
+  const backfill = { version: MIGRATIONS.length + 1, name: 'backfill', sql: `update kolab_chat set agent_reply_cap = 7 where kolab_id = 'orders'` };
   expect(await rejection(kolab.db.query(backfill.sql))).toMatch(/kolab orders is archived/);
   expect(await migrate(kolab.db, { migrations: [...MIGRATIONS, backfill] })).toMatchObject({ applied: [backfill.version] });
-  expect((await kolab.node('orders-spec')).title).toBe('Backfilled');
+  expect((await kolab.db.query(`select agent_reply_cap from kolab_chat where kolab_id = 'orders'`)).rows).toStrictEqual([{ agent_reply_cap: 7 }]);
   // The flag counts only on Kolab's own login, in the runner's transaction: never as kj_agent or kj_system.
   const as = (role: string) => kolab.db.transaction(async (tx) => {
     await tx.query(`select set_config('kj.migrating', 'on', true)`);

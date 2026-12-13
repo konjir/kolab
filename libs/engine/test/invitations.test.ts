@@ -522,7 +522,7 @@ test('a person removes their own agent from the kolab: its grant goes, its sign-
   expect(await kolab.removeOwnAgent(session, 'ann-claude')).toMatchObject({ removed: 'ann-claude', ended: 0 });
 });
 
-test('a person who joins by accepting an invitation, or by an invite link, starts unread at their joining', async () => {
+test('a person who joins by accepting an invitation starts unread at their joining', async () => {
   const { kolab, session } = await anns();
   await kolab.sendChannelMessage(session, 'general', 'before anyone');
   const { invited: [inv] } = await kolab.inviteAccounts(session, ['bob'], lookup());
@@ -531,12 +531,6 @@ test('a person who joins by accepting an invitation, or by an invite link, start
   const bobIn = await kolab.openSession('bob', 'product', { kolab: 'anns' });
   expect(await kolab.unreadChannels(bobIn)).toStrictEqual([]);
   expect((await kolab.channelMessagesPage(bobIn, 'general')).items.map((m) => m.message)).toStrictEqual(['before anyone']);
-
-  const { token } = await kolab.createInvite(session, { level: 'read' });
-  const { actor: cy } = await kolab.signInWith(github('33', 'cy'));
-  await kolab.acceptInvite(token, cy);
-  const cyIn = await kolab.openSession(cy, 'product', { kolab: 'anns' });
-  expect(await kolab.unreadChannels(cyIn)).toStrictEqual([]);
   const now = await kolab.sendChannelMessage(session, 'general', 'after both');
-  for (const s of [bobIn, cyIn]) expect((await kolab.unreadChannels(s)).map((c) => c.items.map((m) => m.id))).toStrictEqual([[now.id]]);
+  for (const s of [bobIn]) expect((await kolab.unreadChannels(s)).map((c) => c.items.map((m) => m.id))).toStrictEqual([[now.id]]);
 });

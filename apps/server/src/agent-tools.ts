@@ -132,17 +132,13 @@ export class AgentTools {
     annotations: { readOnlyHint: true },
   })
   whoami(_: unknown, context?: McpToolContext) {
-    // Read quietly: it is the listen clients' identity and liveness check (the channel bridge's,
-    // every 30 s; kolab watch's, on each reconnect), not the agent working, so it renews no lease (D98).
-    return asAgent(context, (s) => this.kolab.quietly(async () => {
+    return asAgent(context, async (s) => {
       const me = await this.kolab.sessionInfo(s);
       // A Konjir admin's own session says so: it runs the admin verbs (W2.22, D111).
       const admin = context?.authInfo?.scopes.includes('admin') ? { konjir_admin: true } : {};
       return { ...me, ...admin, subscribe: [inboxUri(me.kolab, me.layer), answersUri(me.kolab, me.actor)] };
-    }));
+    });
   }
-
-  // ---- write ---------------------------------------------------------------
 
   // ---- messages between members (migration 0050) -------------------------------
 
@@ -469,8 +465,7 @@ export class AgentTools {
 
   // ---- hosts: a person's own machines (migration 0055) ----------------------------
   // Every one is for a person's own session, never an agent's, and reaches only that person's own
-  // hosts and requests. The engine reads serve, answer, read, list and end quietly (they are polls
-  // and a host's own calls, renewing no lease) and none spends a budget. A body or result is never
+  // hosts and requests. None spends a budget. A body or result is never
   // logged or quoted: an error says what was wrong with it, never what it held.
 
   @McpTool({
@@ -529,18 +524,6 @@ export class AgentTools {
   endHost({ name, instance }: z.infer<typeof endHost>, context?: McpToolContext) {
     return asAgent(context, (s) => this.kolab.endHost(s, name, instance));
   }
-
-  // ---- case files and rulings (CASE1–CASE7) ----------------------------------
-
-  // ---- work packages: the board, pulling and the lease (W5.1b; PLN12–PLN19, D98) ----
-
-  // ---- repositories (W5.2a; KON7, D98) ----------------------------------------------
-
-  // ---- importing a kolab (W6.3; D15, D104, D109) ------------------------------------
-
-  // ---- a kolab's autonomy policy (W6.2; AUT1–AUT5, AUT7, VER13; POL1–POL4) -------------------
-
-  // ---- jobs: a person's machine runs agents as jobs (W5.4a; D103, D104, JOB1–JOB3) -----------
 
   // ---- a person's own agents (D59) -----------------------------------------------
 

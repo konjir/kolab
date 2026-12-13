@@ -8,8 +8,7 @@
 // sessions that can no longer reach the kolab end, agents' included; archived kolabs refuse (D52);
 // access from teams and the organization is shown, never changed here.
 import { expect, test } from '@jest/globals';
-import type { Kolab } from '@konjir/engine';
-import { els, openKolab, rejection, TestKolab } from '@konjir/engine/testing';
+import { openKolab, rejection, TestKolab } from '@konjir/engine/testing';
 
 /** Ann owns `anns`; Eli writes its technical layer, Fay administers it, and Eli's agent works there as an engineer. */
 async function anns(kolab?: TestKolab) {
@@ -259,28 +258,6 @@ test('removing a person\'s grant caps their agents and ends the sessions that ca
 
   // Gone is gone: there is no grant left to remove.
   expect(await rejection(kolab.removeGrant(ann, 'eli'))).toMatch(/eli holds no direct grant/);
-});
-
-test('revoking Read marks the person\'s links and forks into the kolab access_lost in the same change (D53)', async () => {
-  const kolab = await openKolab();
-  for (const id of ['alice', 'bob']) await kolab.addActor(id);
-  await kolab.createKolab('orders', { owner: 'alice' });
-  await kolab.createKolab('billing', { owner: 'bob' });
-  const alice = await kolab.openSession('alice', 'product', { kolab: 'orders' });
-  const bob = await kolab.openSession('bob', 'product', { kolab: 'billing' });
-  await kolab.createNode(bob, 'spec', 'Checkout', 'checkout');
-  await kolab.commit(bob, 'checkout', { elements: els({ R1: 'Invoices are sent monthly.' }) });
-  await kolab.grant('billing', 'alice', 'read');
-  await kolab.createNode(alice, 'spec', 'Orders', 'orders-spec');
-  const o1 = await kolab.commit(alice, 'orders-spec', { elements: els({ O1: 'Orders are invoiced monthly.' }) });
-  const t = await kolab.versionIn(alice, 'kj:billing/checkout#R1', { what: 'linking', across: true });
-  await kolab.link(alice, { kind: 'dependency', source: o1, sourceElement: 'O1', target: t.id, targetElement: 'R1' });
-
-  // One transaction: if the mark failed, the grant would stay. Bob's page removes alice's Read.
-  expect(await kolab.removeGrant(bob, 'alice')).toStrictEqual({ ended: 0 });
-  expect((await kolab.describeMarks({ kolab: 'orders' })).map((m) => [m.reason, m.dirty])).toStrictEqual([['access_lost', 'kj:orders-spec@1#O1']]);
-  expect(await kolab.access('alice', 'billing')).toStrictEqual({ level: null, layers: [] });
-  expect(await kolab.sessionOpen(alice)).toBe(true);   // her own kolab's session is untouched
 });
 
 test('an archived kolab refuses every change, and its admins\' sessions are gone with it (D52)', async () => {

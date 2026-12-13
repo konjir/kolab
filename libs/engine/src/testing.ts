@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { MIGRATIONS } from '@konjir/db';
-import { ADMIN_DOER, type AccessLevel, type ArchiveTarget, type KolabPolicy, type DeltaInput, type Doer, type ElementInput, type GateResult, type Layer, type LinkRef, type Checks, type OrgRole, type Role, type Visibility } from '@konjir/types';
+import { ADMIN_DOER, type AccessLevel, type ArchiveTarget, type Doer, type Layer, type OrgRole, type Role, type Visibility } from '@konjir/types';
 import { APP_REDIRECT_URI, Kolab } from './kolab.js';
 
 /**
  * Kolab as tests drive it. Kolab itself makes every write name who made it, with no default
  * (W2.20, D70), so a caller that forgets is refused. A test is not such a caller: here, a write
- * that names no one is made as the admin token, ADMIN_DOER, as an admin's MCP verb makes it; a
- * version a test reviews is submitted by its author; and a session a test ends signs itself out.
+ * that names no one is made as the admin token, ADMIN_DOER, as an admin's MCP verb makes it; and
+ * a session a test ends signs itself out.
  * Each says so explicitly below. A test of who is recorded passes `by` as the real caller would.
  */
 export class TestKolab extends Kolab {
@@ -41,10 +41,6 @@ export class TestKolab extends Kolab {
   override makeAdmin(actor: string, opts: { by?: Doer } = {}) { return super.makeAdmin(actor, { by: opts.by ?? ADMIN_DOER }); }
   override removeAdmin(actor: string, opts: { by?: Doer; breakGlass?: boolean } = {}) { return super.removeAdmin(actor, { by: opts.by ?? ADMIN_DOER, breakGlass: opts.breakGlass ?? true }); }
   override unarchive(target: ArchiveTarget, opts: { by?: Doer } = {}) { return super.unarchive(target, { by: opts.by ?? ADMIN_DOER }); }
-  override applyRuling(nodeId: string, input: { elements?: ElementInput[]; deltas?: DeltaInput[]; parent?: string; unlink?: LinkRef[] }, ruling: { id: string; actor: string; by?: Doer }) {
-    return super.applyRuling(nodeId, input, { ...ruling, by: ruling.by ?? ADMIN_DOER });
-  }
-  override async review(versionId: string, opts: { by?: Doer } = {}) { return super.review(versionId, { by: opts.by ?? (await this.version(versionId)).actor_id }); }
 }
 
 /** `kolab`, made a TestKolab: what Kolab.open made, with TestKolab's defaults. */
@@ -100,55 +96,17 @@ async function onServer(sql: string) {
 
 /**
  * Opens a Kolab for a test. `closeOpened` closes the ones a test opened after it, and every one
- * after the file.
- *
- * A commit queues its variants' rebases, and Kolab's outbox worker runs them later (D43, P6).
- * So that a scenario can read the outcome of a commit and its rebases straight after the call,
- * each write that can commit (commit, review, submit, recordReview, resolveOverride,
- * applyRuling, importKolab), and each change of access, here waits for the rebases it queued
- * (COMMITTING): it drains the outbox before it returns. A write that fails still drains, but
- * throws its own error, never the drain's.
- * With `queued: true` it doesn't, for tests of the asynchrony itself, which drain the outbox
- * (drainOutbox) or start the worker as they need.
+ * after the file. Its outbox worker isn't started: a test drains the outbox (drainOutbox) or
+ * starts the worker as it needs.
  */
-export async function openKolab(options: Parameters<typeof Kolab.open>[0] & { queued?: boolean; appDevSchemes?: boolean } = {}): Promise<TestKolab> {
-  const { queued, appDevSchemes, ...rest } = options;
+export async function openKolab(options: Parameters<typeof Kolab.open>[0] & { appDevSchemes?: boolean } = {}): Promise<TestKolab> {
+  const { appDevSchemes, ...rest } = options;
   const store = rest.dataDir || rest.databaseUrl ? {} : await testStore();
   const kolab = await TestKolab.open({ ...rest, ...store });
   // konnect's development builds' schemes are redirect URIs in tests, as in local-kolab (KONJIR_APP_DEV_SCHEMES=on); never in production.
   kolab.appRedirects.devSchemes = appDevSchemes ?? true;
   opened.push(kolab);
-  if (!queued) drainAfterWrites(kolab);
   return kolab;
-}
-
-/**
- * The writes that can commit a version, and so queue rebases; and the changes of access, which
- * queue a fork's rebase when its holder holds it again (LNK8).
- */
-const COMMITTING = ['commit', 'review', 'submit', 'recordReview', 'resolveOverride', 'applyRuling', 'importKolab',
-  'grant', 'revoke', 'changeGrant', 'removeGrant', 'addMember', 'removeMember', 'addTeamMember', 'removeTeamMember'] as const;
-
-/** Makes each committing write of `kolab` drain the outbox before it returns or throws (openKolab). */
-export function drainAfterWrites(kolab: Kolab) {
-  for (const name of COMMITTING) {
-    const write = (kolab[name] as (...a: unknown[]) => Promise<unknown>).bind(kolab);
-    Object.defineProperty(kolab, name, {
-      configurable: true,
-      value: async (...args: unknown[]) => {
-        let result: unknown;
-        try {
-          result = await write(...args);
-        } catch (e) {
-          // What a failed write committed still owes its rebases, but the write's own error is the one reported.
-          await kolab.drainOutbox().catch(() => undefined);
-          throw e;
-        }
-        await kolab.drainOutbox();
-        return result;
-      },
-    });
-  }
 }
 
 /**
@@ -238,57 +196,11 @@ export async function people(kolab: Kolab, ids: string | string[], opts: { owner
 }
 
 /**
- * Sets settings of `kolab`'s autonomy policy (W6.2, POL1) as a fixture, through konjir_set_policy:
- * as a person with Admin there, `policy-admin` (made the first time), whose grant is then removed, so
- * it holds no place in the test and reviews nothing, as registeredRepository's keeper. For a test of
- * something else that needs agents to approve functional versions, say. The rest of the settings
- * keep their values (D103's defaults for a kolab with no row).
+ * The test kolab with three people: Alice, in the product role, Bob, the engineer, and Carol,
+ * who only reads; Alice's and Bob's sessions.
  */
-export async function testPolicy(kolab: Kolab, settings: Partial<KolabPolicy>, k = TEST_KOLAB) {
-  const admin = 'policy-admin';
-  if (!(await kolab.listActors()).some((a) => a.id === admin)) await kolab.addActor(admin, { by: ADMIN_DOER });
-  await kolab.grant(k, admin, 'admin', { by: ADMIN_DOER });
-  try {
-    await kolab.setPolicy(await kolab.openSession(admin, 'product', { kolab: k, by: ADMIN_DOER }), settings as Record<string, unknown>);
-  } finally {
-    await kolab.revoke(k, admin, { by: ADMIN_DOER });
-  }
-}
-
-/** Lets agents approve every layer and answer functional questions uncited in `kolab`: the policy before W6.2, for tests of something else. */
-export const agentsMay = (kolab: Kolab, k = TEST_KOLAB) => testPolicy(kolab, { approve_functional: 'agent', approve_technical: 'agent', approve_work: 'agent' }, k);
-
-/** A root commit for a test repository (W5.2a): a full sha from one hex digit. */
-export const testRoot = (c = 'f') => c.repeat(40);
-
-/**
- * Registers a repository in `kolab` (the test kolab by default) as a person with Maintain there,
- * `keeper` (made the first time), whose grant is then removed unless `keep`, so the repository's
- * registrar holds no other place in the test: it reviews nothing and is no reviewer (W5.2a, D98).
- * With `binding`, the repository is that binding's implementation.
- */
-export async function registeredRepository(kolab: Kolab, opts: { url?: string; root?: string; binding?: string; kolab?: string; keeper?: string; keep?: boolean } = {}) {
-  const k = opts.kolab ?? TEST_KOLAB;
-  const keeper = opts.keeper ?? 'repo-keeper';
-  if (!(await kolab.listActors()).some((a) => a.id === keeper)) await kolab.addActor(keeper, { by: ADMIN_DOER });
-  await kolab.grant(k, keeper, 'maintain', { by: ADMIN_DOER });
-  const session = await kolab.openSession(keeper, 'engineer', { kolab: k, by: ADMIN_DOER });
-  try {
-    return await kolab.registerRepository(session, { url: opts.url ?? 'https://github.com/acme/orders', root_sha: opts.root ?? testRoot(), binding: opts.binding });
-  } finally {
-    if (!opts.keep) await kolab.revoke(k, keeper, { by: ADMIN_DOER });
-  }
-}
-
-/**
- * `submissionChecks` check people's versions as they are submitted; `checks`, everything else,
- * Kolab's own rebases included (Kolab.open). Both default to the structural checks. Alice writes
- * the functional layer and Bob the technical one, so each is alone on a layer and commits on the
- * checks alone (VER11); a test that wants review adds another writer. Carol only reads, and
- * holds either role, one at a time.
- */
-export async function setup(submissionChecks?: Checks, checks?: Checks, opts: { queued?: boolean } = {}) {
-  const kolab = await openKolab({ submissionChecks, checks, ...opts });
+export async function setup() {
+  const kolab = await openKolab();
   await people(kolab, 'alice', { layers: ['functional'] });
   await people(kolab, 'bob', { layers: ['technical'] });
   await people(kolab, 'carol', { level: 'read' });
@@ -319,31 +231,6 @@ export function thrown(fn: () => unknown): string {
     return String(error);
   }
   throw new Error('expected the function to throw, but it returned');
-}
-
-export const els =(pairs: Record<string, string>, parents: Record<string, string> = {}) =>
-  Object.entries(pairs).map(([id, text]) => ({ id, text, parent: parents[id] }));
-
-/** Open marks on any version of one node. */
-export async function marksOn(kolab: Kolab, nodeId: string) {
-  const ids = new Set((await kolab.db.query<{ id: string }>(`select id from version where node_id = $1`, [nodeId])).rows.map((r) => r.id));
-  return (await kolab.openMarks()).filter((m) => ids.has(m.version_id));
-}
-
-export async function textOf(kolab: Kolab, nodeId: string) {
-  const v = (await kolab.latestCommitted(nodeId))!;
-  return Object.fromEntries((await kolab.elements(v.id)).map((e) => [e.element_id, e.text]));
-}
-
-/**
- * Draft and submit a version by `author`, and if it waits in review, approve it as `reviewer`
- * (W1.6). Returns the version that committed; throws if it didn't commit.
- */
-export async function commitReviewed(kolab: Kolab, author: string, reviewer: string, nodeId: string,
-  input: Parameters<Kolab['draft']>[2]): Promise<string> {
-  const r = await approved(kolab, reviewer, await kolab.submit(author, await kolab.draft(author, nodeId, input)));
-  if (!r.ok) throw new Error(`expected ${nodeId} to commit: ${r.note ?? ''}`);
-  return r.version;
 }
 
 /**
@@ -428,8 +315,3 @@ $$;
      'admin.granted', 'admin.revoked', 'admin.elevated', 'admin.lowered', 'break_glass.used',
      'work_lease.set', 'repository.registered', 'repository.archived', 'policy.set', 'ruling.backdated',
      'host.ended', 'kolab.erased', 'push_device.unregistered'));`;
-
-/** If `r` left a version in review, approve it as `reviewer`; the outcome either way. */
-export async function approved(kolab: Kolab, reviewer: string, r: GateResult): Promise<GateResult> {
-  return r.in_review ? kolab.recordReview(reviewer, r.version, { verdict: 'approve' }) : r;
-}

@@ -9,13 +9,12 @@
 // that someone else is in or nobody could administer, each named with what to do, to anyone but
 // the person themselves, and to an agent's or any other sign-in; and nothing changes.
 import { expect, jest, test } from '@jest/globals';
-import { ACTOR_ID_COLUMNS, AccountDeletionBlocked, ERASED_WITH_KOLAB, KEPT_WITH_KOLAB, retiredNameViolation, sessionKey } from '@konjir/engine';
+import { ACTOR_ID_COLUMNS, AccountDeletionBlocked, ERASED_WITH_KOLAB, retiredNameViolation, sessionKey } from '@konjir/engine';
 import { AUDIT_ACTIONS } from '@konjir/types';
 import { appSignIn, openKolab, rejection, testStore, type Store, type TestKolab } from '@konjir/engine/testing';
 
 const GITHUB = (subject: string, login: string) => ({ provider: 'github', subject, login });
 const DELETED = /^deleted-[0-9a-f]{12}$/;
-const ROOT = 'a'.repeat(40);
 const POSTGRES = !!process.env.KONJIR_TEST_DATABASE_URL;
 
 /**
@@ -280,16 +279,8 @@ test('only the person, from their own sign-in through konnect\'s app, naming the
   expect(await k.sessionOpen(agent)).toBe(true);
 });
 
-test('refused while they own a live kolab someone else is in, or with documents, or with a repository, or alone own an organization with members: each named with what works, and nothing changes', async () => {
+test('refused while they own a live kolab someone else is in, or alone own an organization with members: each named with what works, and nothing changes', async () => {
   const { k, ann, bo } = await world();
-  await k.createKolab('docs', { owner: 'ann' });
-  const annDocs = await k.openSession('ann', 'product', { kolab: 'docs' });
-  await k.createNode(annDocs, 'spec', 'Orders', 'orders');
-  await k.endSession(annDocs);
-  await k.createKolab('code', { owner: 'ann' });
-  const annCode = await k.openSession('ann', 'product', { kolab: 'code' });
-  await k.registerRepository(annCode, { url: 'https://github.com/ann/code', root_sha: ROOT });
-  await k.endSession(annCode);
   await k.createKolab('quiet', { owner: 'ann' });
   // An archived kolab never blocks, whoever is in it.
   await k.createKolab('old', { owner: 'ann' });
@@ -300,20 +291,18 @@ test('refused while they own a live kolab someone else is in, or with documents,
   await k.addMember('acme', 'bo', 'member');
   const refused = await blocked(k.deleteOwnAccount(ann.access, 'ann'));
   expect(refused.blockers).toStrictEqual([
-    ['kolab', 'anns', 'members'], ['kolab', 'code', 'repository'], ['kolab', 'docs', 'documents'], ['organization', 'acme', 'organization'],
+    ['kolab', 'anns', 'members'], ['organization', 'acme', 'organization'],
   ]);
   // What each says to do is what works: archive the kolab (its owner can, with members in it), or
   // remove its members; an organization's, a Konjir admin.
   expect(refused.why).toStrictEqual([
     'kolab anns is yours and has 2 other members: archive it (konjir_archive_kolab), which you can do with them in it, or remove them (konjir_remove_member)',
-    'kolab code is yours and has a repository registered to it, which is never removed: archive it (konjir_archive_kolab), which keeps it',
-    'kolab docs is yours and holds documents: archive it (konjir_archive_kolab), which keeps them',
     'you are the only owner of organization acme, which has 1 other member: ask a Konjir admin to make one of them an owner, or to remove them',
   ]);
   expect(refused.message).toMatch(/^your account can't be deleted yet: kolab anns is yours .*\. Deal with each first, then delete your account again$/);
   expect(refused.message).not.toMatch(/hand it over/);
   // Nothing changed: not even the kolab that would have been erased.
-  expect(await count(k, `kolab where id in ('anns', 'docs', 'code', 'quiet', 'old')`)).toBe(5);
+  expect(await count(k, `kolab where id in ('anns', 'quiet', 'old')`)).toBe(3);
   expect(await count(k, `identity where actor_id = 'ann'`)).toBe(1);
   expect(await count(k, `retired_name`)).toBe(0);
   expect(await k.sessionOpen(ann.access)).toBe(true);
@@ -326,25 +315,6 @@ test('refused while they own a live kolab someone else is in, or with documents,
   expect(await count(k, `kolab_grant where kolab_id = 'old'`)).toBe(0);
   const removed = (await k.auditLog({ subject: gone })).filter((e) => e.action === 'member.removed').map((e) => e.detail);
   expect(removed).toStrictEqual([{ org: 'acme', deleted: true }]);
-});
-
-test('a kolab only they are in, but with a repository registered to it, blocks: archived, it doesn\'t, and it stays archived, as nobody can own it again; erasing it says the same, never a database error', async () => {
-  const { k, bo } = await world();
-  const inBos = await k.openSession('bo', 'product', { kolab: 'bos' });
-  await k.registerRepository(inBos, { url: 'https://github.com/bo/bos', root_sha: ROOT });
-  const refused = await blocked(k.deleteOwnAccount(bo.access, 'bo'));
-  expect(refused.blockers).toStrictEqual([['kolab', 'bos', 'repository']]);
-  expect(refused.message).not.toMatch(/foreign key|violates|23503/);
-  expect(await rejection(k.eraseOwnKolab(inBos, 'bos'))).toBe('TenancyError: kolab bos has a repository registered to it, which is never removed, so it can\'t be erased: archive it instead, which keeps it');
-  expect(await count(k, `retired_name`)).toBe(0);
-
-  await k.archiveOwnKolab(inBos, 'bos');
-  expect(await k.deleteOwnAccount(bo.access, 'bo')).toMatchObject({ deleted: 'bo', erased: [], left: ['anns', 'bos'] });
-  const [gone] = await deletedId(k);
-  // The archived kolab is the deleted account's, under its new id, and stays archived.
-  expect((await k.db.query(`select owner_id as owner, archived_at is not null as archived from kolab where id = 'bos'`)).rows).toStrictEqual([{ owner: gone, archived: true }]);
-  expect((await k.db.query(`select registered_by from repository where kolab_id = 'bos'`)).rows).toStrictEqual([{ registered_by: gone }]);
-  expect(await rejection(k.unarchive({ kolab: 'bos' }))).toBe(`TenancyError: kolab bos belonged to ${gone}, who deleted their account: it stays archived, as no one can own it again`);
 });
 
 test('whatever else the erase can\'t remove, the person is told nothing changed, never what the database said', async () => {
@@ -367,7 +337,7 @@ test('whatever else the erase can\'t remove, the person is told nothing changed,
   expect(await k.sessionOpen(bo.access)).toBe(true);
 });
 
-test('an organization they alone own blocks while it has other members, owns live agents, or has a live kolab anyone else is in or that holds documents; else its kolabs only they are in go, and it is archived for good', async () => {
+test('an organization they alone own blocks while it has other members, owns live agents, or has a live kolab anyone else is in; else its kolabs only they are in go, and it is archived for good', async () => {
   const { k, bo } = await world();
   await k.addOrganization('acme');
   await k.addMember('acme', 'bo', 'owner');
@@ -376,14 +346,12 @@ test('an organization they alone own blocks while it has other members, owns liv
   await k.createKolab('acme-docs', { owner: 'acme' });
   // One session of Bo's by hand at a time (one_open_session_per_machine): each ended once used.
   const by = async (kolab: string, fn: (s: string) => Promise<unknown>) => { const s = await k.openSession('bo', 'product', { kolab }); await fn(s); await k.endSession(s); };
-  await by('acme-docs', (s) => k.createNode(s, 'spec', 'Orders', 'orders'));
   await k.createKolab('acme-chat', { owner: 'acme' });
   await k.addActor('acme-bot', { owner: 'acme' });
   let refused = await blocked(k.deleteOwnAccount(bo.access, 'bo'));
-  expect(refused.blockers).toStrictEqual([['organization', 'acme', 'agents'], ['kolab', 'acme-docs', 'documents'], ['kolab', 'acme-web', 'members']]);
+  expect(refused.blockers).toStrictEqual([['organization', 'acme', 'agents'], ['kolab', 'acme-web', 'members']]);
   expect(refused.why).toStrictEqual([
     'organization acme, which you alone own, owns 1 live agent: ask a Konjir admin to archive it',
-    'kolab acme-docs, of organization acme, which you alone own, holds documents: archive it (konjir_archive_kolab), which keeps them',
     'kolab acme-web, of organization acme, which you alone own, has 1 other member: archive it (konjir_archive_kolab), which you can do with them in it, or remove them (konjir_remove_member)',
   ]);
   // Another member blocks it as a whole: what to do with its kolabs is for them too.
@@ -392,12 +360,11 @@ test('an organization they alone own blocks while it has other members, owns liv
   expect(refused.blockers).toStrictEqual([['organization', 'acme', 'organization'], ['organization', 'acme', 'agents']]);
   await k.removeMember('acme', 'ann');
 
-  // Dealt with: the agent archived, the kolabs with others or documents archived.
+  // Dealt with: the agent archived, the kolab with others archived.
   await k.archive({ actor: 'acme-bot' });
   await by('acme-web', (s) => k.archiveOwnKolab(s, 'acme-web'));
-  await by('acme-docs', (s) => k.archiveOwnKolab(s, 'acme-docs'));
-  expect(await k.deleteOwnAccount(bo.access, 'bo')).toMatchObject({ erased: ['bos', 'acme-chat'] });
-  expect(await count(k, `kolab where id = 'acme-chat'`)).toBe(0);
+  expect(await k.deleteOwnAccount(bo.access, 'bo')).toMatchObject({ erased: ['bos', 'acme-chat', 'acme-docs'] });
+  expect(await count(k, `kolab where id in ('acme-chat', 'acme-docs')`)).toBe(0);
   // The organization is archived, by the deleted account: nobody can administer it, so it stays so.
   const [gone] = await deletedId(k);
   expect((await k.db.query(`select archived_at is not null as archived from account where id = 'acme'`)).rows).toStrictEqual([{ archived: true }]);
@@ -409,12 +376,7 @@ test('an organization they alone own blocks while it has other members, owns liv
 
 test('every row that named them, in live and archived kolabs alike, names the new id; what archived kolabs kept of them is scrubbed; nothing dangles', async () => {
   const { k, bo, agent } = await world();
-  // Bo writes a document in Ann's kolab, holds a lease there, and made Ann an admin once.
-  await k.createKolab('docs', { owner: 'ann' });
-  await k.grant('docs', 'bo', 'write');
-  const boDocs = await k.openSession('bo', 'product', { kolab: 'docs' });
-  await k.createNode(boDocs, 'spec', 'Payments', 'payments');
-  await k.endSession(boDocs);
+  // Bo holds a lease in Ann's kolab, and made Ann an admin once.
   await k.claimLease(agent, 'test-db');
   await k.endSession(agent);
   await k.makeAdmin('bo');
@@ -434,11 +396,10 @@ test('every row that named them, in live and archived kolabs alike, names the ne
 
   await k.deleteOwnAccount(bo.access, 'bo');
   const [gone] = await deletedId(k);
-  // Nothing anywhere names bo or bo-claude: not a message, mention, receipt, document, lease,
+  // Nothing anywhere names bo or bo-claude: not a message, mention, receipt, lease,
   // admin, audit or archive row, live or archived.
   expect(await naming(k, ['bo', 'bo-claude'])).toStrictEqual([]);
   // The rows are there, under the new ids.
-  expect((await k.db.query(`select created_by from node where name = 'payments'`)).rows).toStrictEqual([{ created_by: gone }]);
   expect((await k.db.query(`select granted_by from konjir_admin where actor_id = 'ann'`)).rows).toStrictEqual([{ granted_by: gone }]);
   expect((await k.db.query(`select owner_id as owner from kolab where id = 'old'`)).rows).toStrictEqual([{ owner: gone }]);
   expect((await k.db.query(`select sent_by, body from channel_message where kolab_id = 'old' order by sent_at`)).rows)
@@ -466,16 +427,11 @@ test('every row that named them, in live and archived kolabs alike, names the ne
 
 test('nothing names an old id again, even where no foreign key would refuse it; a row that names no actor, about a kolab called bo say, is written as before', async () => {
   const { k, bo } = await world();
-  // A settle job still owed names who approved it: re-keyed with the rest.
-  await k.db.query(`insert into outbox(id, kolab_id, kind, state, version_id, payload) values ('01OUTBOXJOB0000000000000000', 'anns', 'push', 'dead', null, '{"approvedBy": "bo", "rulingBy": "admin"}')`);
   await k.deleteOwnAccount(bo.access, 'bo');
-  const [gone] = await deletedId(k);
-  expect((await k.db.query(`select payload from outbox where id = '01OUTBOXJOB0000000000000000'`)).rows).toStrictEqual([{ payload: { approvedBy: gone, rulingBy: 'admin' } }]);
   for (const sql of [
     `insert into audit_event(action, subject, done_by) values ('policy.set', 'anns', 'bo-claude')`,
     `insert into audit_event(action, subject, done_by) values ('grant.set', 'bo', 'ann')`,
     `update session set ended_by = 'bo' where actor_id = 'ann'`,
-    `insert into outbox(id, kolab_id, kind, state, version_id, payload) values ('01OUTBOXJOB0000000000000001', 'anns', 'push', 'dead', null, '{"approvedBy": "bo"}')`,
   ]) {
     expect([sql, await rejection(k.db.query(sql))]).toStrictEqual([sql, expect.stringMatching(/: bo(-claude)? was a deleted account's, which nothing names again/)]);
   }
@@ -521,7 +477,7 @@ test('nothing names an old id again, even where no foreign key would refuse it; 
   }
 }, 60_000);
 
-test('every column that names an actor is carried by a foreign key or re-keyed by Kolab, and every reference to a kolab is erased with it or keeps it from being erased', async () => {
+test('every column that names an actor is carried by a foreign key or re-keyed by Kolab, and every reference to a kolab is erased with it', async () => {
   const k = await openKolab();
   const fk = new Set((await k.db.query<{ col: string }>(
     `select replace(f.conrelid::regclass::text, '"', '') || '.' || a.attname as col from pg_constraint f
@@ -533,11 +489,9 @@ test('every column that names an actor is carried by a foreign key or re-keyed b
   const NOT_ACTORS = new Map([
     ['identity.subject', 'an identity provider\'s id for a person, never an actor\'s'],
     ['kolab_invitation.subject', 'an identity provider\'s id for a person; the deletion removes those of the person'],
-    ['invalidation.triggered_by', 'a version'],
-    ['case_file.superseded_by', 'a case file'],
     ['outbox.claimed_by', 'a Kolab process'],
+    ['outbox.payload', 'a push job\'s message, or the agent it is about (said, question): deleted with the agent\'s owner, and gone within minutes anyway'],
     ['rate_event.owner_id', 'a deleted account\'s rate events are deleted with it'],
-    ['work_event.concerned', 'addresses (kj:...), never an actor'],
     ['kolab_host.agents', 'a host\'s agents\' labels, not their ids'],
     ['kolab_host.running', 'labels of the agents a host runs, not their ids'],
     ['notification_pref.agents', 'keyed by the person\'s own agents\' names, in their own prefs, deleted with the person'],
@@ -554,24 +508,6 @@ test('every column that names an actor is carried by a foreign key or re-keyed b
     ['oauth_setup.agents', 'a setup\'s agents, deleted with the person (oauth_setup.person_id)'],
     ['oauth_setup.grants', 'a setup\'s grants, deleted with the person (oauth_setup.person_id)'],
     ['oauth_client.redirect_uris', 'URIs'],
-    ['delta.work', 'a work package\'s fields (WorkFields): text, sizes, dates, addresses'],
-    ['element.work', 'a work package\'s fields (WorkFields): text, sizes, dates, addresses'],
-    ['edge.target_selector', 'an address\'s selector'],
-    ['link_removal.target_selector', 'an address\'s selector'],
-    ['query.selector', 'an address\'s selector'],
-    ['query.about_links', 'links, by their ids and addresses'],
-    ['query.answer_cites', 'what an answer cites: addresses'],
-    ['position.evidence', 'what a position cites: addresses and text'],
-    ['evidence.checks', 'acceptance checks\' names and outcomes'],
-    ['evidence.files', 'paths in a repository'],
-    ['review_request.findings', 'a review\'s findings: element ids and text'],
-    ['version.resolves', 'the marks and case files a version resolves, by id'],
-    ['doc_link.holder_doc', 'the doc of the statement that holds a link, by its id (0066)'],
-    ['doc_link.holder_statement', 'the statement that holds a link, by its id in its doc'],
-    ['doc_link_removal.holder_doc', 'the doc of the statement that held a removed link, by its id'],
-    ['doc_link_removal.holder_statement', 'the statement that held a removed link, by its id in its doc'],
-    ['doc_statement.became', 'the ids of the statements a retired one lives on as'],
-    ['doc_statement_rev.became', 'the ids of the statements a retired one lives on as'],
   ]);
   // Every column whose name reads as an actor's, and every array and JSON column, whatever its
   // name: each is a foreign key's, re-keyed by Kolab (ACTOR_ID_COLUMNS), or reviewed above.
@@ -596,7 +532,7 @@ test('every column that names an actor is carried by a foreign key or re-keyed b
     .toStrictEqual(listed(ACTOR_ID_COLUMNS.map((c) => ({ tbl: c.table, col: c.column, key: c.key ?? null }))));
   for (const c of ACTOR_ID_COLUMNS.filter((x) => x.where)) {
     for (const action of AUDIT_ACTIONS) {
-      for (const kind of ['actor', 'kolab', 'organization', 'repository']) {
+      for (const kind of ['actor', 'kolab', 'organization']) {
         const r = (await k.db.query<{ engine: boolean; db: boolean }>(
           `select (select ${c.where} from (select $1::text as action, $2::text as target_kind) x) as engine,
                   kj_names_actor($3, $4, jsonb_build_object('action', $1::text, 'target_kind', $2::text)) as db`, [action, kind, c.table, c.column])).rows[0];
@@ -609,7 +545,6 @@ test('every column that names an actor is carried by a foreign key or re-keyed b
     `select replace(f.conrelid::regclass::text, '"', '') || '.' || a.attname as col from pg_constraint f
        join pg_attribute a on a.attrelid = f.conrelid and a.attnum = any(f.conkey)
       where f.contype = 'f' and f.confrelid = 'kolab'::regclass order by 1`)).rows.map((r) => r.col);
-  const known = new Set([...ERASED_WITH_KOLAB.map((t) => `${t}.kolab_id`), 'kolab_grant.kolab_id', 'oauth_code.kolab', 'session.kolab_id',
-    ...KEPT_WITH_KOLAB.map((x) => `${x.table}.${x.column}`)]);
+  const known = new Set([...ERASED_WITH_KOLAB.map((t) => `${t}.kolab_id`), 'kolab_grant.kolab_id', 'oauth_code.kolab', 'session.kolab_id']);
   expect(toKolab.filter((c) => !known.has(c))).toStrictEqual([]);
 });

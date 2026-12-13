@@ -220,12 +220,6 @@ test('a hand-issued session expires 30 days after it opens, and is then refused 
   expect(await kolab.liveSession(again)).toMatchObject({ actor: 'ann' });
   expect((await kolab.db.query(`select ended_at is not null as ended, ended_by from session where id = $1`, [s.id])).rows).toStrictEqual([{ ended: true, ended_by: ADMIN_DOER }]);
 
-  // An agent's hand-issued session in the other role keeps it from reviewing only while it lasts (CAN_REVIEW).
-  const agentSession = await kolab.openSession('lee-claude', 'engineer');
-  expect(await kolab.ableToReview({ layer: 'functional', kolab_id: 'test' }, ['lee-claude'])).toStrictEqual([]);
-  await kolab.db.query(`update session set expires_at = now() - interval '1 second' where id = $1`, [sessionKey(agentSession)]);
-  expect(await kolab.ableToReview({ layer: 'functional', kolab_id: 'test' }, ['lee-claude'])).toStrictEqual(['lee-claude']);
-
   // The lifetime is configurable.
   kolab.sessions.handIssuedTtlS = 3_600;
   await kolab.endSession({ actor: 'bob' }, { by: ADMIN_DOER });

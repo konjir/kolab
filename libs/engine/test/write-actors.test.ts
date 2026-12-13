@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test } from '@jest/globals';
 import { ADMIN_DOER, AUDIT_ACTIONS } from '@konjir/types';
-import { Kolab, NO_ACTOR_REASONS, SYSTEM_ACTOR, SYSTEM_WRITES, WRITE_ACTORS, activity, sessionKey } from '../src/index.js';
-import { els, openKolab, people, rejection, TEST_KOLAB, TestKolab } from '../src/testing.js';
+import { Kolab, NO_ACTOR_REASONS, SYSTEM_ACTOR, SYSTEM_WRITES, WRITE_ACTORS, sessionKey } from '../src/index.js';
+import { openKolab, people, rejection, TEST_KOLAB, TestKolab } from '../src/testing.js';
 
 /**
  * A write in SQL: an insert, an update (of a table named plainly, schema-qualified, quoted or by a
@@ -75,7 +75,7 @@ function units(src = readFileSync(KOLAB_TS, 'utf8')) {
 /** Kolab's public methods that write, in `src` (kolab.ts by default): whose reachable bodies (units().reach) write SQL. */
 function writingMethods(src?: string): string[] {
   const { all, reach } = units(src);
-  if (src === undefined) expect(all.has('this.createNode') && all.has('insertSession') && all.has('audit')).toBe(true);   // the reading works
+  if (src === undefined) expect(all.has('this.sendMessage') && all.has('insertSession') && all.has('audit')).toBe(true);   // the reading works
   return [...all].filter(([k, u]) => u.method && !u.private && u.name !== 'constructor' && reach(k).some((b) => WRITE.test(b))).map(([, u]) => u.name).sort();
 }
 
@@ -96,7 +96,7 @@ function writesPlace(bodies: string[], place: string): boolean {
 
 /** The methods allowed to record no one, and why: a new one is a change here too (W2.20). */
 const NO_ACTOR = {
-  system: ['drainOutbox', 'listen', 'open', 'resyncReviewRequests', 'startWorker', 'webPushVapid'],
+  system: ['drainOutbox', 'listen', 'open', 'startWorker', 'webPushVapid'],
   unsigned: ['abandonAuthorization', 'awaitUsername', 'beginAuthorization', 'declineAuthorization', 'oauthClient', 'pruneClients', 'registerClient', 'restartIdentification', 'signInKnown'],
 };
 
@@ -133,7 +133,7 @@ test('each place WRITE_ACTORS names is a column of the schema, or an action of t
     }
   }
   // The check can fail: a method that writes none of a place isn't taken as writing it.
-  expect(writesPlace(reach('this.createNode'), 'audit_event:grant.set')).toBe(false);
+  expect(writesPlace(reach('this.sendMessage'), 'audit_event:grant.set')).toBe(false);
   expect(writesPlace(reach('this.linkIdentity'), 'session.opened_by')).toBe(false);
 });
 
@@ -178,21 +178,15 @@ test('the scan finds a write through a top-level helper, a schema-qualified or t
   }
 });
 
-test('the database refuses a row that names no one, and a session ended, an invite or grant revoked, or a version submitted without saying by whom', async () => {
+test('the database refuses a row that names no one, and a session ended without saying by whom', async () => {
   const kolab = await openKolab();
   await people(kolab, 'alice');
   const s = await kolab.openSession('alice', 'product');
   const nobody = /must name who made this write/;
-  expect(await rejection(kolab.db.query(`insert into node(id, name, kind, layer, title, kolab_id) values ('n', 'n', 'spec', 'functional', 'N', $1)`, [TEST_KOLAB]))).toMatch(nobody);
   expect(await rejection(kolab.db.query(`insert into account(id, kind, name) values ('zed', 'user', 'Zed')`))).toMatch(nobody);
   expect(await rejection(kolab.db.query(`insert into kolab(id, owner_id, title) values ('k2', 'test-org', 'K')`))).toMatch(nobody);
   expect(await rejection(kolab.db.query(`insert into team(id, org_id, name) values ('test-org/t', 'test-org', 't')`))).toMatch(nobody);
   expect(await rejection(kolab.db.query(`update session set ended_at = now() where id = $1`, [sessionKey(s)]))).toMatch(nobody);
-  const node = await kolab.createNode(s, 'spec', 'Orders', 'orders');
-  const draft = await kolab.draft(s, node, { elements: els({ R1: 'Orders can be cancelled.' }) });
-  expect(await rejection(kolab.db.query(`update version set state = 'committed' where id = $1`, [draft]))).toMatch(nobody);
-  const { invite } = await kolab.createInvite(await adminSession(kolab), { level: 'read' });
-  expect(await rejection(kolab.db.query(`update kolab_invite set revoked_at = now() where id = $1`, [invite.id]))).toMatch(nobody);
   // Nor one that names someone blank.
   expect(await rejection(kolab.db.query(`insert into team(id, org_id, name, created_by) values ('test-org/t', 'test-org', 't', '  ')`))).toMatch(nobody);
   // No actor or account may be called admin or kolab, in any case: they name the admin token and Kolab.
@@ -207,8 +201,6 @@ test('the database refuses a row that names no one, and a session ended, an invi
 test('Kolab makes every caller name who made its write: none is taken as the admin or as Kolab, and a blank name is no one', async () => {
   const kolab = await openKolab();
   await people(kolab, ['alice', 'bob']);
-  const s = await kolab.openSession('alice', 'product');
-  const v = await kolab.draft(s, await kolab.createNode(s, 'spec', 'Orders', 'orders'), { elements: els({ R1: 'Orders can be cancelled.' }) });
   const audited = async () => (await kolab.db.query<{ n: number }>(`select count(*)::int as n from audit_event`)).rows[0].n;
   const before = await audited();
   // Kolab itself, as a server or a script calls it, with no `by` (TestKolab fills one in for tests).
@@ -220,15 +212,14 @@ test('Kolab makes every caller name who made its write: none is taken as the adm
     ['removeMember', ['test-org', 'bob', {}]], ['addTeam', ['test-org', 'ops', {}]], ['addTeamMember', ['test-org/ops', 'bob', {}]],
     ['removeTeamMember', ['test-org/ops', 'bob', {}]], ['grant', [TEST_KOLAB, 'bob', 'read', {}]], ['revoke', [TEST_KOLAB, 'bob', {}]],
     ['archive', [{ actor: 'bob' }, {}]], ['unarchive', [{ actor: 'bob' }, {}]], ['retryOutboxJob', ['01JOB', {}]],
-    ['applyRuling', ['orders', { elements: els({ R1: 'x' }) }, { id: 'D70', actor: 'alice' }]], ['review', [v, {}]],
   ] as const) {
     expect([name, await rejection(bare[name].call(kolab, ...args))]).toStrictEqual([name, expect.stringMatching(nobody)]);
-    expect([name, await rejection(bare[name].call(kolab, ...(args as readonly unknown[]).slice(0, -1), name === 'applyRuling' ? { id: 'D70', actor: 'alice', by: ' ' } : { by: ' ' }))])
+    expect([name, await rejection(bare[name].call(kolab, ...(args as readonly unknown[]).slice(0, -1), { by: ' ' }))])
       .toStrictEqual([name, expect.stringMatching(nobody)]);
   }
   // Nothing was written.
   expect(await audited()).toBe(before);
-  expect(await kolab.version(v)).toMatchObject({ state: 'drafted', submitted_by: null });
+  expect(await kolab.listActors()).not.toContainEqual(expect.objectContaining({ id: 'cy' }));
 });
 
 test('the database refuses a change of access whose transaction adds no audit row for it', async () => {
@@ -346,9 +337,7 @@ test('changes of access, memberships and outbox retries leave no row of their ow
   await people(kolab, 'bob', { layers: ['technical'] });
   // An outbox retry, by the admin.
   const s = await kolab.openSession('alice', 'product');
-  const node = await kolab.createNode(s, 'spec', 'Orders', 'orders');
-  const v = await kolab.commit(s, node, { elements: els({ R1: 'Orders can be cancelled.' }) });
-  await kolab.db.query(`insert into outbox(id, kind, version_id, state, attempts) values ('01JOB', 'after_commit', $1, 'dead', 10) on conflict do nothing`, [v]);
+  await kolab.db.query(`insert into outbox(id, kind, kolab_id, payload, state, attempts) values ('01JOB', 'push', $1, '{}', 'dead', 10) on conflict do nothing`, [TEST_KOLAB]);
   const job = (await kolab.outboxJobs({ state: 'dead' }))[0].id;
   expect(await kolab.retryOutboxJob(job)).toBe(true);
   expect(await kolab.auditLog({ kolab: TEST_KOLAB, subject: job })).toMatchObject([{ action: 'outbox.retried', subject: job, by: ADMIN_DOER }]);
@@ -361,12 +350,10 @@ test('changes of access, memberships and outbox retries leave no row of their ow
   await kolab.removeTeamMember('test-org/ops', 'cy');
   await kolab.removeMember('test-org', 'cy');
   await kolab.revoke(TEST_KOLAB, 'test-org/ops');
-  // A kolab's own Admin changes a grant there (W3.6), and an invite grants what it names (W3.4).
+  // A kolab's own Admin changes a grant there (W3.6).
   const ada = await adminSession(kolab);
   await kolab.changeGrant(ada, 'bob', 'read');
   await kolab.removeGrant(ada, 'bob');
-  const { token } = await kolab.createInvite(ada, { level: 'triage' });
-  await kolab.acceptInvite(token, 'cy');
   const log = (await kolab.auditLog()).reverse().map(({ action, kolab: k, subject, detail, by }) => ({ action, kolab: k, subject, detail, by }));
   expect(log.filter((e) => e.action !== 'outbox.retried' && (!['alice', 'bob', 'ada'].includes(e.subject) || e.by !== ADMIN_DOER))).toStrictEqual([
     { action: 'member.set', kolab: null, subject: 'cy', detail: { org: 'test-org', role: 'member' }, by: ADMIN_DOER },
@@ -377,47 +364,13 @@ test('changes of access, memberships and outbox retries leave no row of their ow
     { action: 'grant.removed', kolab: TEST_KOLAB, subject: 'test-org/ops', detail: null, by: ADMIN_DOER },
     { action: 'grant.set', kolab: TEST_KOLAB, subject: 'bob', detail: { level: 'read', layers: [] }, by: 'ada' },
     { action: 'grant.removed', kolab: TEST_KOLAB, subject: 'bob', detail: null, by: 'ada' },
-    { action: 'grant.set', kolab: TEST_KOLAB, subject: 'cy', detail: expect.objectContaining({ level: 'triage', layers: [] }), by: 'cy' },
   ]);
-  expect((await kolab.auditLog({ subject: 'cy' })).map((e) => e.action)).toStrictEqual(['grant.set', 'member.removed', 'team_member.removed', 'team_member.added', 'member.set']);
+  expect((await kolab.auditLog({ subject: 'cy' })).map((e) => e.action)).toStrictEqual(['member.removed', 'team_member.removed', 'team_member.added', 'member.set']);
 
   // The log is only ever added to, and no session reads it.
   expect(await rejection(kolab.db.query(`delete from audit_event`))).toMatch(/only ever added to/);
   expect(await rejection(kolab.db.query(`update audit_event set done_by = 'x'`))).toMatch(/only ever added to/);
   expect(await rejection(kolab.readAs(s, (q) => q.query(`select * from audit_event`)))).toMatch(/permission denied/);
-});
-
-test('nodes, invites, versions and grants record who made, revoked or submitted them; read_node and the activity feed name them', async () => {
-  const kolab = await openKolab();
-  await people(kolab, 'alice', { layers: ['functional'] });
-  await people(kolab, 'bob', { layers: ['technical'] });
-  const s = await kolab.openSession('alice', 'product');
-  const node = await kolab.createNode(s, 'spec', 'Orders', 'orders');
-  expect(await row(kolab, `select created_by, created_at is not null as dated from node where id = $1`, [node])).toStrictEqual({ created_by: 'alice', dated: true });
-  expect((await kolab.readNode(s, 'orders').catch(() => undefined))).toBeUndefined();   // no committed version yet
-  const v = await kolab.commit(s, node, { elements: els({ R1: 'Orders can be cancelled.' }) });
-  expect(await row(kolab, `select actor_id, submitted_by from version where id = $1`, [v])).toStrictEqual({ actor_id: 'alice', submitted_by: 'alice' });
-  expect((await kolab.readNode(s, 'orders')).createdBy).toBe('alice');
-  const feed = (await activity(kolab, s)).items;
-  expect(feed.find((r) => r.kind === 'node')).toMatchObject({ kind: 'node', node: 'orders', actor: 'alice', title: 'Orders' });
-  // A node with only a draft not yet submitted isn't in the feed, as its draft isn't.
-  const quiet = await kolab.createNode(s, 'prototype', 'Quiet', 'quiet');
-  await kolab.draft(s, quiet, { elements: els({ Q1: 'Not yet.' }) });
-  expect((await activity(kolab, s)).items.filter((r) => r.kind === 'node').map((r) => r.node)).toStrictEqual(['orders']);
-  // Nor one whose only draft was abandoned before it was ever submitted.
-  const dropped = await kolab.createNode(s, 'prototype', 'Dropped', 'dropped');
-  await kolab.abandon(s, await kolab.draft(s, dropped, { elements: els({ D1: 'Never mind.' }) }));
-  expect((await activity(kolab, s)).items.filter((r) => r.kind === 'node').map((r) => r.node)).toStrictEqual(['orders']);
-
-  // A ruling the admin applies is written as the actor given, and submitted by the admin.
-  const r = await kolab.applyRuling(node, { deltas: [{ kind: 'override', element: 'R1', text: 'Orders can be cancelled before they ship.' }] }, { id: 'D70', actor: 'alice' });
-  expect(await row(kolab, `select actor_id, submitted_by from version where id = $1`, [r.version])).toStrictEqual({ actor_id: 'alice', submitted_by: ADMIN_DOER });
-
-  // An invite's revoker.
-  const ada = await adminSession(kolab);
-  const { invite } = await kolab.createInvite(ada, { level: 'read' });
-  await kolab.revokeInvite(ada, invite.id);
-  expect(await row(kolab, `select created_by, revoked_by from kolab_invite where id = $1`, [invite.id])).toStrictEqual({ created_by: 'ada', revoked_by: 'ada' });
 });
 
 test('an OAuth grant records who opened and ended its sessions, and who revoked it: its person, or Kolab on a replay', async () => {
@@ -450,44 +403,6 @@ test('an OAuth grant records who opened and ended its sessions, and who revoked 
   await rejection(third.exchange());
   expect(await row(kolab, `select g.revoked_by, s.ended_by from session s join oauth_grant g on g.id = s.grant_id where s.id = $1`, [third.tokens.session]))
     .toStrictEqual({ revoked_by: SYSTEM_ACTOR, ended_by: SYSTEM_ACTOR });
-});
-
-test('a version returned to its author and submitted again names whoever submitted it last', async () => {
-  const kolab = await openKolab();
-  await people(kolab, ['alice', 'dave', 'eve'], { layers: ['functional'] });
-  const alice = await kolab.openSession('alice', 'product');
-  const dave = await kolab.openSession('dave', 'product');
-  const eve = await kolab.openSession('eve', 'product');
-  const node = await kolab.createNode(alice, 'spec', 'Orders', 'orders');
-  const v = await kolab.draft(alice, node, { elements: els({ R1: 'Orders can be cancelled.' }) });
-  expect(await kolab.submit(alice, v)).toMatchObject({ in_review: true });
-  expect(await row(kolab, `select state, submitted_by from version where id = $1`, [v])).toStrictEqual({ state: 'in_review', submitted_by: 'alice' });
-  await kolab.recordReview(dave, v, { verdict: 'request_changes', note: 'Say when.' });
-  expect(await row(kolab, `select state from version where id = $1`, [v])).toStrictEqual({ state: 'drafted' });
-  // Another writer of the layer puts it back to review: they are its submitter now.
-  expect(await kolab.submit(eve, v)).toMatchObject({ in_review: true });
-  expect(await row(kolab, `select state, submitted_by from version where id = $1`, [v])).toStrictEqual({ state: 'in_review', submitted_by: 'eve' });
-});
-
-test("who made a node is told only to readers in its own kolab: not through read_node, and not to kj_agent's reads of node", async () => {
-  const kolab = await openKolab();
-  await people(kolab, 'alice', { layers: ['functional'] });
-  await kolab.createKolab('other', { owner: 'test-org' });
-  await kolab.addActor('olga');
-  await kolab.grant('other', 'olga', 'write');
-  const olga = await kolab.openSession('olga', 'product', { kolab: 'other' });
-  const node = await kolab.createNode(olga, 'spec', 'Theirs', 'theirs');
-  await kolab.commit(olga, node, { elements: els({ T1: 'Theirs.' }) });
-  expect((await kolab.readNode(olga, 'theirs')).createdBy).toBe('olga');
-  // alice reads other, but works in the test kolab: she sees the version and its author, not who made the node.
-  await kolab.grant('other', 'alice', 'read');
-  const alice = await kolab.openSession('alice', 'product', { kolab: TEST_KOLAB });
-  const read = await kolab.readNode(alice, 'other/theirs');
-  expect(read.version.actor_id).toBe('olga');
-  expect('createdBy' in read).toBe(false);
-  expect(await rejection(kolab.readAs(alice, (q) => q.query(`select created_by from node`)))).toMatch(/permission denied/);
-  expect((await kolab.readAs(alice, (q) => q.query(`select kj_node_creator($1) as c`, [node]))).rows).toStrictEqual([{ c: null }]);
-  expect((await kolab.readAs(olga, (q) => q.query(`select kj_node_creator($1) as c`, [node]))).rows).toStrictEqual([{ c: 'olga' }]);
 });
 
 test('the audit log pages back with before', async () => {

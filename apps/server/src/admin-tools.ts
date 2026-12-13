@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { McpGuard, McpScopeGuard, McpTool, type McpCanActivate, type McpToolContext } from '@onivoro/server-mcp';
 import * as z from 'zod/v4';
 import { args } from './args.js';
-import { AccessError, GateError, Kolab, NameTakenError, SESSION_KEY, sessionKey } from '@konjir/engine';
+import { AccessError, Kolab, NameTakenError, SESSION_KEY, TenancyError, sessionKey } from '@konjir/engine';
 import { ACCESS_LEVELS, ADMIN_DOER, LAYERS, ORG_ROLES, OUTBOX_STATES, ROLES, VISIBILITIES, type ArchiveTarget, type Doer } from '@konjir/types';
 import { PAGED, paging } from './paging.js';
 import { fail as toolError, ok } from './results.js';
@@ -230,8 +230,7 @@ export class AdminTools {
       const token = await this.kolab.openSession(actor, role, { kolab, ...admin(context) });
       // The only time the token is shown: Kolab stores only its hash (P1). It expires (W2.22).
       const expires = (await this.kolab.liveSession(token))?.expiresAt;
-      // Read quietly: the admin opening it isn't its actor working, so no lease of theirs is renewed (D98).
-      return ok({ token, session: sessionKey(token), actor, role, kolab: await this.kolab.quietly(() => this.kolab.sessionKolab(token)), expires_at: expires ? expires.toISOString() : null });
+      return ok({ token, session: sessionKey(token), actor, role, kolab: await this.kolab.sessionKolab(token), expires_at: expires ? expires.toISOString() : null });
     } catch (e) { return fail(e); }
   }
 
@@ -267,7 +266,7 @@ export class AdminTools {
   @AdminOnly()
   async outbox({ state, kolab, retry, cursor, limit }: z.infer<typeof outbox>, context?: McpToolContext) {
     try {
-      if (retry !== undefined && !(await this.kolab.retryOutboxJob(retry, admin(context)))) throw new GateError(`no job ${retry} to retry: it is done, or a live process is running it`);
+      if (retry !== undefined && !(await this.kolab.retryOutboxJob(retry, admin(context)))) throw new TenancyError(`no job ${retry} to retry: it is done, or a live process is running it`);
       const { items, next } = await this.kolab.outboxPage({ state, kolab }, { cursor, limit });
       return ok({ ...(retry !== undefined ? { retried: retry } : {}), jobs: items, next });
     } catch (e) { return fail(e); }
