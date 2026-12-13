@@ -95,7 +95,7 @@ test('done when, by token: Claude Code lists Kolab\'s tools, prompts and resourc
   expect(caps.experimental).toStrictEqual({ 'claude/channel': {} });
   expect(caps.tools).toStrictEqual({ listChanged: true });
   expect(b.claude.getNegotiatedProtocolVersion()).toBe('2025-11-25');
-  expect(b.claude.getInstructions()).toMatch(/Call konjir_instructions before your first change/);
+  expect(b.claude.getInstructions()).toMatch(/tells you when a message comes for you/);
 
   // Exactly Kolab's tools: names, descriptions, input and output schemas, annotations.
   const kolabTools = (await direct.listTools()).tools;
@@ -108,41 +108,32 @@ test('done when, by token: Claude Code lists Kolab\'s tools, prompts and resourc
     expect({ description: t.description, inputSchema: t.inputSchema, outputSchema: t.outputSchema, annotations: t.annotations })
       .toStrictEqual({ description: k.description, inputSchema: k.inputSchema, outputSchema: k.outputSchema, annotations: k.annotations });
   }
-  expect((await b.claude.listPrompts()).prompts.map((p) => p.name).sort()).toStrictEqual((await direct.listPrompts()).prompts.map((p) => p.name).sort());
   expect((await b.claude.listResources()).resources.map((r) => r.uri).sort()).toStrictEqual((await direct.listResources()).resources.map((r) => r.uri).sort());
 
   // Calls go through as the bridge's own session: the one the channel listens as.
   expect((await b.claude.callTool({ name: 'konjir_whoami', arguments: {} })).structuredContent).toMatchObject({ actor: 'pm', role: 'product', kolab: 'test' });
-  const rules = await b.claude.callTool({ name: 'konjir_instructions', arguments: {} });
-  expect(rules.isError).toBeFalsy();
-  expect(JSON.stringify(rules.content)).toStrictEqual(JSON.stringify((await direct.callTool({ name: 'konjir_instructions', arguments: {} })).content));
-  const read = await b.claude.readResource({ uri: 'konjir://instructions' });
-  expect(read.contents[0]).toMatchObject({ uri: 'konjir://instructions', mimeType: 'text/plain' });
-  const prompt = (await direct.listPrompts()).prompts[0];
-  expect((await b.claude.getPrompt({ name: prompt.name })).messages.length).toBeGreaterThan(0);
+  const read = await b.claude.readResource({ uri: 'konjir://answers/test/pm' });
+  expect(read.contents[0]).toMatchObject({ uri: 'konjir://answers/test/pm', mimeType: 'application/json' });
 
-  // Work through the bridge; the engineer asks about it; the same session hears it on the channel.
-  await call(b.claude, 'create_node', { kind: 'spec', title: 'Orders', id: 'orders' });
-  await call(b.claude, 'draft', { node: 'orders', elements: [{ id: 'R8', text: 'Office staff can cancel an order.' }] });
-  await call(b.claude, 'submit_for_review', { node: 'orders', version: 1 });
+  // Work through the bridge; the engineer writes to it; the same session hears it on the channel.
   await until('listening', () => /connected to Kolab/.test(b.stderr()) || undefined, 20_000, b.more);
-  await call(eng, 'ask', { address: 'kj:orders#R8', question: 'From which statuses?' });
-  const asked = await until('the question', () => b.messages.find((m) => m.content.includes('"From which statuses?"')), 20_000, b.more);
-  expect(asked.meta).toMatchObject({ uri: 'konjir://inbox/test/functional', kind: 'inbox' });
+  await call(b.claude, 'send_message', { to: 'eng', message: 'Which statuses can staff cancel from?' });
+  await call(eng, 'send_message', { to: 'pm', message: 'From which statuses?' });
+  const asked = await until('the message', () => b.messages.find((m) => m.content.includes('"From which statuses?"')), 20_000, b.more);
+  expect(asked.meta).toMatchObject({ uri: 'konjir://answers/test/pm', kind: 'answers' });
 
   // A list pages through the bridge as it does direct: cursor and limit reach Kolab, and next comes back (W2.21, D71).
-  await call(b.claude, 'create_node', { kind: 'prototype', title: 'Invoices', id: 'invoices' });
-  const first = await call(b.claude, 'list_nodes', { limit: 1 }) as { nodes: { id: string }[]; next: string | null };
-  expect(first.nodes).toHaveLength(1);
+  const first = await call(b.claude, 'list_members', { limit: 1 }) as { members: { actor: string }[]; next: string | null };
+  expect(first.members).toHaveLength(1);
   expect(first.next).toEqual(expect.any(String));
-  const rest = await call(b.claude, 'list_nodes', { limit: 1, cursor: first.next }) as { nodes: { id: string }[]; next: string | null };
-  expect(rest).toStrictEqual(await call(direct, 'list_nodes', { limit: 1, cursor: first.next }));
-  expect([...first.nodes, ...rest.nodes].map((n) => n.id).sort()).toStrictEqual(['invoices', 'orders']);
+  const rest = await call(b.claude, 'list_members', { limit: 1, cursor: first.next }) as { members: { actor: string }[]; next: string | null };
+  expect(rest).toStrictEqual(await call(direct, 'list_members', { limit: 1, cursor: first.next }));
+  expect([...first.members, ...rest.members].map((n) => n.actor).sort()).toStrictEqual(['eng', 'pm']);
   expect(rest.next).toBeNull();
 
   // Kolab's own errors come back as Kolab gave them.
-  const bad = await b.claude.callTool({ name: 'konjir_read_node', arguments: { node: 'nowhere' } });
-  const kolabBad = await direct.callTool({ name: 'konjir_read_node', arguments: { node: 'nowhere' } });
+  const bad = await b.claude.callTool({ name: 'konjir_send_message', arguments: { to: 'nowhere', message: 'hi' } });
+  const kolabBad = await direct.callTool({ name: 'konjir_send_message', arguments: { to: 'nowhere', message: 'hi' } });
   expect(bad).toStrictEqual(kolabBad);
   expect(b.stderr()).not.toContain(pm);
   await b.claude.close();
@@ -156,7 +147,7 @@ test('both protocol eras: a client that negotiates 2026-07-28 over stdio, where 
     const b = await bridge(server.url, pm, { KONJIR_CHANNEL_PROTOCOL: protocol }, { versionNegotiation: { mode: 'auto' } });
     expect(b.claude.getNegotiatedProtocolVersion()).toBe(era);
     const tools = (await b.claude.listTools()).tools.map((t) => t.name);
-    expect(tools).toContain('konjir_instructions');
+    expect(tools).toContain('konjir_send_message');
     expect((await b.claude.callTool({ name: 'konjir_whoami', arguments: {} })).structuredContent).toMatchObject({ actor: 'pm' });
     await b.claude.close();
   }
@@ -182,7 +173,7 @@ test('a call that got no answer in time is never sent again: the session is told
   let sent = 0;
   // Kolab receives the ask and never answers it, as a lost reply would look.
   const fetchStub: typeof fetch = (input, init) => {
-    if (typeof init?.body === 'string' && init.body.includes('"method":"tools/call"') && init.body.includes('"konjir_ask"')) {
+    if (typeof init?.body === 'string' && init.body.includes('"method":"tools/call"') && init.body.includes('"konjir_send_message"')) {
       sent++;
       return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
     }
@@ -195,9 +186,9 @@ test('a call that got no answer in time is never sent again: the session is told
   b.start();
   await until('listening', () => listens > 0 || undefined);
   const callTool = handlers(b);
-  const r = await callTool('tools/call', { name: 'konjir_ask', arguments: { address: 'kj:orders#R8', question: 'Twice?' } });
+  const r = await callTool('tools/call', { name: 'konjir_send_message', arguments: { to: 'eng', message: 'Twice?' } });
   expect(r.isError).toBe(true);
-  expect(JSON.stringify(r.content)).toMatch(/Kolab didn't answer konjir_ask in time. The call was sent once and may or may not have run: check \(with a read\) before calling it again/);
+  expect(JSON.stringify(r.content)).toMatch(/Kolab didn't answer konjir_send_message in time. The call was sent once and may or may not have run: check \(with a read\) before calling it again/);
   await new Promise((r) => setTimeout(r, 1000));
   expect(sent).toBe(1);
   await b.stop();
@@ -211,12 +202,12 @@ test('errors from Kolab and the transport are masked, and Kolab\'s text is other
   const fetchStub: typeof fetch = async (input, init) => {
     const body = typeof init?.body === 'string' ? init.body : '';
     const id = /"id":(\d+)/.exec(body)?.[1];
-    if (body.includes('"konjir_draft"')) {   // a JSON-RPC error, naming the token the request carried and another
-      return new Response(JSON.stringify({ jsonrpc: '2.0', id: Number(id), error: { code: -32602, message: `draft refused for ${pm} and ${secret}: node is locked`, data: { token: pm } } }), { headers: { 'content-type': 'application/json' } });
+    if (body.includes('"konjir_make_channel"')) {   // a JSON-RPC error, naming the token the request carried and another
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: Number(id), error: { code: -32602, message: `make_channel refused for ${pm} and ${secret}: channel is locked`, data: { token: pm } } }), { headers: { 'content-type': 'application/json' } });
     }
-    if (body.includes('"konjir_link"')) return new Response(`upstream broke near Bearer ${pm}`, { status: 502 });   // the transport's error
-    if (body.includes('"konjir_clear_mark"')) {   // a tool error result
-      return new Response(JSON.stringify({ jsonrpc: '2.0', id: Number(id), result: { resultType: 'complete', content: [{ type: 'text', text: `mark not found; your token ${pm} is fine` }], isError: true } }), { headers: { 'content-type': 'application/json' } });
+    if (body.includes('"konjir_follow_channel"')) return new Response(`upstream broke near Bearer ${pm}`, { status: 502 });   // the transport's error
+    if (body.includes('"konjir_read_channel"')) {   // a tool error result
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: Number(id), result: { resultType: 'complete', content: [{ type: 'text', text: `channel not found; your token ${pm} is fine` }], isError: true } }), { headers: { 'content-type': 'application/json' } });
     }
     return fetch(input, init);
   };
@@ -228,14 +219,14 @@ test('errors from Kolab and the transport are masked, and Kolab\'s text is other
   await until('listening', () => listens > 0 || undefined);
   const callTool = handlers(b);
 
-  const refused = await (callTool('tools/call', { name: 'konjir_draft', arguments: {} }) as Promise<unknown>).then(() => undefined, (e: { code: number; message: string; data: unknown }) => e);
+  const refused = await (callTool('tools/call', { name: 'konjir_make_channel', arguments: {} }) as Promise<unknown>).then(() => undefined, (e: { code: number; message: string; data: unknown }) => e);
   expect(refused?.code).toBe(-32602);
-  expect(refused?.message).toContain('draft refused for *** and ***: node is locked');
+  expect(refused?.message).toContain('make_channel refused for *** and ***: channel is locked');
   expect(refused?.data).toStrictEqual({ token: '***' });
-  const broke = await callTool('tools/call', { name: 'konjir_link', arguments: {} });
+  const broke = await callTool('tools/call', { name: 'konjir_follow_channel', arguments: {} });
   expect(JSON.stringify(broke)).toContain('upstream broke near Bearer ***');
-  const missing = await callTool('tools/call', { name: 'konjir_clear_mark', arguments: {} });
-  expect(missing).toStrictEqual({ content: [{ type: 'text', text: 'mark not found; your token *** is fine' }], isError: true });
+  const missing = await callTool('tools/call', { name: 'konjir_read_channel', arguments: {} });
+  expect(missing).toStrictEqual({ content: [{ type: 'text', text: 'channel not found; your token *** is fine' }], isError: true });
   for (const r of [refused, broke, missing]) expect(JSON.stringify(r) + String((r as { message?: string } | undefined)?.message)).not.toContain(pm);
   expect(mask(secret)).toBe('***');
   await b.stop();

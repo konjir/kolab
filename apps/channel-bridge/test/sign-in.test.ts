@@ -92,18 +92,9 @@ async function kolabWithSignIn() {
   return { kolab, idp, server, konjirLogin };
 }
 
-/**
- * Ann's agent writes a spec through the kept sign-in, as the kolab CLI would; Ann, who also holds
- * the functional layer, approves it, then asks about it as engineer. Returns her engineer client.
- */
-async function specInReview(url: string, kolab: Awaited<ReturnType<typeof openKolab>>, agent: Client) {
-  await call(agent, 'create_node', { kind: 'spec', title: 'Orders', id: 'orders' });
-  await call(agent, 'draft', { node: 'orders', elements: [{ id: 'R8', text: 'Office staff can cancel an order.' }] });
-  await call(agent, 'submit_for_review', { node: 'orders', version: 1 });
-  const product = await kolabClient(url, await annAs(kolab, 'product'));
-  await call(product, 'review', { node: 'orders', version: 1, verdict: 'approve' });
-  await product.close();
-  return kolabClient(url, await annAs(kolab, 'engineer'));
+/** Ann herself, in her kolab, as a person writing to her agents: her own client, with a hand-issued session. */
+async function annClient(url: string, kolab: Awaited<ReturnType<typeof openKolab>>) {
+  return kolabClient(url, await annAs(kolab, 'product'));
 }
 
 /** A hand-issued session for Ann herself in her kolab, ending the one she holds (one each, ENF4). */
@@ -114,14 +105,14 @@ async function annAs(kolab: Awaited<ReturnType<typeof openKolab>>, role: 'produc
 
 const saved = (url: string) => JSON.parse(readFileSync(credentials, 'utf8'))[url].tokens as { access_token: string; refresh_token: string };
 
-test('with the sign-in kolab login keeps, and no token, the session hears its inbox, through an access token expiring and being refreshed; no token is ever printed', async () => {
+test('with the sign-in kolab login keeps, and no token, the session hears its messages, through an access token expiring and being refreshed; no token is ever printed', async () => {
   const { kolab, server, konjirLogin } = await kolabWithSignIn();
   await konjirLogin({ as: 'new-agent', agent_label: 'cli', kolab: '@new', new_kolab_name: 'anns', new_kolab_title: 'Ann\'s' });
   const first = saved(server.url);
 
-  // Ann's agent writes a spec through the same sign-in, as the kolab CLI would; Ann herself asks about it, as engineer.
+  // Ann's agent works through the same sign-in, as the kolab CLI would; Ann herself writes to it.
   const agent = await kolabClient(server.url, new StoredLogin(server.url));
-  const ann = await specInReview(server.url, kolab, agent);
+  const ann = await annClient(server.url, kolab);
 
   // The bridge as Claude Code starts it, with no KONJIR_TOKEN, and its own browser sign-in off: it must use what is kept.
   const transport = new StdioClientTransport({
@@ -142,17 +133,17 @@ test('with the sign-in kolab login keeps, and no token, the session hears its in
   await listening(1);
   expect(stderr).toMatch(/using the sign-in kolab login keeps for/);
   expect(stderr).toMatch(/connected to Kolab at .* as ann-cli \(product\); watching konjir:\/\/inbox\/anns\/functional, konjir:\/\/answers\/anns\/ann-cli/);
-  await call(ann, 'ask', { address: 'kj:orders#R8', question: 'From which statuses?' });
+  await call(ann, 'send_message', { to: 'ann-cli', message: 'From which statuses?' });
   const asked = await until('the question', () => messages.find((m) => m.content.includes('"From which statuses?"')), 20_000, more);
-  expect(asked.meta).toMatchObject({ uri: 'konjir://inbox/anns/functional', kind: 'inbox', open_queries: '1' });
+  expect(asked.meta).toMatchObject({ uri: 'konjir://answers/anns/ann-cli', kind: 'answers', messages: '1' });
 
   // The access token expires. Kolab closes the stream before it signals the next change; the bridge
   // connects again, the MCP client refreshing the token, and re-reads what changed meanwhile.
   await kolab.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-cli' and ended_at is null`);
-  await call(ann, 'ask', { address: 'kj:orders#R8', question: 'And refunds?' });
+  await call(ann, 'send_message', { to: 'ann-cli', message: 'And refunds?' });
   await listening(2);
   const next = await until('the question asked while the token had expired', () => messages.find((m) => m.content.includes('"And refunds?"')), 20_000, more);
-  expect(next.meta.open_queries).toBe('2');
+  expect(next.meta).toMatchObject({ uri: 'konjir://answers/anns/ann-cli', kind: 'answers' });
   const second = saved(server.url);
   expect(second.refresh_token).not.toBe(first.refresh_token);   // rotated, and kept for kolab too
 
@@ -161,7 +152,7 @@ test('with the sign-in kolab login keeps, and no token, the session hears its in
   expect(await call(agent, 'whoami')).toMatchObject({ actor: 'ann-cli' });
   const third = saved(server.url);
   expect(third.refresh_token).not.toBe(second.refresh_token);
-  await call(ann, 'ask', { address: 'kj:orders#R8', question: 'Partial refunds too?' });
+  await call(ann, 'send_message', { to: 'ann-cli', message: 'Partial refunds too?' });
   await until('the question after the CLI refreshed', () => messages.find((m) => m.content.includes('"Partial refunds too?"')), 40_000, more);
   // One grant, never revoked: the bridge and the CLI share the sign-in, and no refresh token was used twice.
   expect((await kolab.db.query(`select revoked_at from oauth_grant where actor_id = 'ann-cli'`)).rows).toStrictEqual([{ revoked_at: null }]);
@@ -231,12 +222,12 @@ test('with nothing kept, the bridge signs in with the browser by itself, for kol
   await new Promise((r) => setTimeout(r, 800));
   expect(messages.filter((m) => m.meta.status === 'signed_out').length).toBe(1);
 
-  // kolab login signs in again, as the same agent: the bridge listens again, and the session hears its inbox.
+  // kolab login signs in again, as the same agent: the bridge listens again, and the session hears its messages.
   await konjirLogin({ as: 'agent:ann-channel', kolab: 'kolab:anns' });
   await until('the listen after kolab login', () => listens === 2 || undefined, 20_000, () => logs.join('\n'));
   const agent = await kolabClient(server.url, new StoredLogin(server.url));
-  const ann = await specInReview(server.url, kolab, agent);
-  await call(ann, 'ask', { address: 'kj:orders#R8', question: 'Which statuses?' });
+  const ann = await annClient(server.url, kolab);
+  await call(ann, 'send_message', { to: 'ann-channel', message: 'Which statuses?' });
   await until('the question', () => messages.find((m) => m.content.includes('"Which statuses?"')), 20_000, () => logs.join('\n'));
 
   const tokens = JSON.stringify(JSON.parse(readFileSync(credentials, 'utf8')));
@@ -338,7 +329,7 @@ test('Kolab closing the stream while the bridge refreshes: the refresh keeps its
   const { kolab, server, konjirLogin } = await kolabWithSignIn();
   await konjirLogin({ as: 'new-agent', agent_label: 'cli', kolab: '@new', new_kolab_name: 'anns', new_kolab_title: 'Ann\'s' });
   const agent = await kolabClient(server.url, new StoredLogin(server.url));
-  const ann = await specInReview(server.url, kolab, agent);
+  const ann = await annClient(server.url, kolab);
   // The bridge's token requests take 1.5 s: long enough for Kolab to close its stream, and the CLI to need a token, meanwhile.
   let refreshing = 0;
   const slow: typeof fetch = async (input, init) => {
@@ -366,7 +357,7 @@ test('Kolab closing the stream while the bridge refreshes: the refresh keeps its
   await kolab.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-cli' and ended_at is null`);
   await until('the bridge refreshing', () => refreshing > 0 || undefined);
   // Meanwhile a change: Kolab closes the bridge's stream (its token has expired), and the bridge's connection ends.
-  await call(ann, 'ask', { address: 'kj:orders#R8', question: 'Asked mid-refresh?' });
+  await call(ann, 'send_message', { to: 'ann-cli', message: 'Asked mid-refresh?' });
   // The CLI needs a token now too: it waits for the bridge's refresh and uses its tokens, refreshing nothing itself.
   expect(await call(agent, 'whoami')).toMatchObject({ actor: 'ann-cli' });
   const after = saved(server.url);
@@ -527,18 +518,12 @@ test('W3.8 done when: with only the bridge configured, as kolab connect claude w
   const listening = (n: number) => until(`listen #${n}`, () => stderr.split('\n').filter((l) => /\b(re)?connected to Kolab\b/.test(l)).length >= n || undefined, 40_000, more);
 
   // The agent works through the bridge's tools: the same session the channel listens as.
-  expect((await claude.listTools()).tools.map((t) => t.name)).toContain('konjir_instructions');
+  expect((await claude.listTools()).tools.map((t) => t.name)).toContain('konjir_send_message');
   expect(await call(claude, 'whoami')).toMatchObject({ actor: 'ann-claude', kolab: 'anns', role: 'product' });
   await listening(1);
   expect(stderr).toMatch(/using the sign-in kept for ann-claude at/);
-  await call(claude, 'create_node', { kind: 'spec', title: 'Orders', id: 'orders' });
-  await call(claude, 'draft', { node: 'orders', elements: [{ id: 'R8', text: 'Office staff can cancel an order.' }] });
-  await call(claude, 'submit_for_review', { node: 'orders', version: 1 });
-  const product = await kolabClient(server.url, await annAs(kolab, 'product'));
-  await call(product, 'review', { node: 'orders', version: 1, verdict: 'approve' });
-  await product.close();
-  const ann = await kolabClient(server.url, await annAs(kolab, 'engineer'));
-  await call(ann, 'ask', { address: 'kj:orders#R8', question: 'From which statuses?' });
+  const ann = await annClient(server.url, kolab);
+  await call(ann, 'send_message', { to: 'ann-claude', message: 'From which statuses?' });
   await until('the question', () => messages.find((m) => m.content.includes('"From which statuses?"')), 20_000, more);
 
   // The access token expires mid-session. The next call is refused (401) before it runs, refreshed
@@ -546,11 +531,11 @@ test('W3.8 done when: with only the bridge configured, as kolab connect claude w
   const keptRefresh = () => JSON.parse(readFileSync(agentFile, 'utf8'))[server.url].tokens.refresh_token as string;
   const before = keptRefresh();
   await kolab.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-claude' and ended_at is null`);
-  await call(claude, 'ask', { address: 'kj:orders#R8', question: 'Is a note enough here?' });
+  await call(claude, 'send_message', { to: 'ann', message: 'Is a note enough here?' });
   expect(keptRefresh()).not.toBe(before);   // refreshed, and kept in the agent's own file
-  const mine = JSON.stringify(await call(claude, 'list_queries', {}));
-  expect(mine.split('Is a note enough here?').length - 1).toBe(1);   // sent once: one note
-  await call(ann, 'ask', { address: 'kj:orders#R8', question: 'And refunds?' });
+  const mine = JSON.stringify(await call(claude, 'list_messages', { sent: true }));
+  expect(mine.split('Is a note enough here?').length - 1).toBe(1);   // sent once: one message
+  await call(ann, 'send_message', { to: 'ann-claude', message: 'And refunds?' });
   await until('the question after the expiry', () => messages.find((m) => m.content.includes('"And refunds?"')), 40_000, more);
   expect(await call(claude, 'whoami')).toMatchObject({ actor: 'ann-claude' });
 

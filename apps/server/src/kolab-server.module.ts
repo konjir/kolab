@@ -5,7 +5,6 @@ import { AdminTools, BreakGlassAudit, TenancyTools } from './admin-tools.js';
 import { AgentTools } from './agent-tools.js';
 import { MemberTools } from './member-tools.js';
 import { TeamTools } from './team-tools.js';
-import { DocTools } from './doc-tools.js';
 import { KonjirAuth } from './auth.js';
 import { HealthController } from './health.controller.js';
 import { Inboxes } from './inboxes.js';
@@ -14,7 +13,7 @@ import { ListenStreams } from './listen-streams.js';
 import { McpClients } from './mcp-clients.js';
 import { McpWording } from './wording.js';
 import { AgentStates } from './agent-states.js';
-import { InstructionsAccess, OperatingInstructions, ReviewerInstructions, SERVER_INSTRUCTIONS } from './instructions.js';
+import { SERVER_INSTRUCTIONS } from './instructions.js';
 import { KOLAB, MCP_ROUTE, OAUTH_OPTIONS, PUSH_OPTIONS, SERVER_INFO, SERVER_OPTIONS, WEB_OPTIONS, type PushOptions, type ServerOptions } from './tokens.js';
 import { AgentConfigTools } from './agent-config.js';
 import { AgentQuestionTools } from './agent-questions.js';
@@ -22,8 +21,7 @@ import { PushNotifications, PushTools } from './push.js';
 import type { IdentityProvider } from './oauth/identity.js';
 import { OAuthController } from './oauth/oauth.controller.js';
 import { WebPeople, WebRefresher, WebSessionGuard } from './web/auth.js';
-import { WebController, WebSessionController } from './web/web.controller.js';
-import { WebEventsController, WebStreams } from './web/events.controller.js';
+import { WebSessionController } from './web/web.controller.js';
 import { WebService } from './web/web.service.js';
 
 /**
@@ -111,7 +109,7 @@ export class KolabServerModule implements NestModule {
             : { trustForwardedHosts: false }),
         }),
       ],
-      controllers: [HealthController, OAuthController, WebSessionController, WebController, WebEventsController],
+      controllers: [HealthController, OAuthController, WebSessionController],
       providers: [
         { provide: KOLAB, useValue: kolab },
         { provide: SERVER_OPTIONS, useValue: { ...serverOptions, handIssuedTokens } },
@@ -131,7 +129,6 @@ export class KolabServerModule implements NestModule {
         WebPeople,
         WebRefresher,
         WebSessionGuard,
-        WebStreams,
         KonjirAuth,
         AgentTools,
         MemberTools,
@@ -140,7 +137,6 @@ export class KolabServerModule implements NestModule {
         AgentQuestionTools,
         PushNotifications,
         TeamTools,
-        DocTools,
         AdminTools,
         BreakGlassAudit,
         TenancyTools,
@@ -150,9 +146,6 @@ export class KolabServerModule implements NestModule {
         ListenScope,
         McpClients,
         McpWording,
-        OperatingInstructions,
-        ReviewerInstructions,
-        InstructionsAccess,
       ],
     };
   }

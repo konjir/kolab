@@ -2,7 +2,7 @@
   "name": "@konjir/channel-bridge",
   "version": "0.1.0",
   "private": true,
-  "description": "The Konjir channel for Claude Code: serves Kolab's tools on one sign-in, and forwards Kolab inbox changes into a session as channel messages",
+  "description": "The Konjir channel for Claude Code: serves the server's tools on one sign-in, and forwards the messages that come for a session into it as channel messages",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {

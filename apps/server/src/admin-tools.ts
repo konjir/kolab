@@ -3,10 +3,7 @@ import { McpGuard, McpScopeGuard, McpTool, type McpCanActivate, type McpToolCont
 import * as z from 'zod/v4';
 import { args } from './args.js';
 import { AccessError, GateError, Kolab, NameTakenError, SESSION_KEY, sessionKey } from '@konjir/engine';
-import { formatAddress, parseAddress } from '@konjir/address';
-import { ACCESS_LEVELS, ADMIN_DOER, DELTA_KINDS, LAYERS, ORG_ROLES, OUTBOX_STATES, ROLES, VISIBILITIES, type ArchiveTarget, type Doer } from '@konjir/types';
-import { linkRef, toLinkRef } from './link-refs.js';
-import { workInput } from './work-input.js';
+import { ACCESS_LEVELS, ADMIN_DOER, LAYERS, ORG_ROLES, OUTBOX_STATES, ROLES, VISIBILITIES, type ArchiveTarget, type Doer } from '@konjir/types';
 import { PAGED, paging } from './paging.js';
 import { fail as toolError, ok } from './results.js';
 
@@ -122,16 +119,6 @@ const grant = args({
 });
 const revoke = args({ kolab: z.string(), to: z.string() });
 const access = args({ actor: z.string(), kolab: z.string() });
-const applyRuling = args({
-  ruling: z.string().regex(/^D\d+$/).describe('The ruling being applied, by its Decisions Log ID, e.g. D46'),
-  actor: z.string().describe('Who the version is written as, an actor with Write on the node\'s layer; it writes in the role of that layer'),
-  node: z.string().describe('The node, as <kolab>/<node> (e.g. kolab/kolab-binding), or its name alone when no other kolab has a node of that name'),
-  // Strict, as konjir_draft's: a misplaced field is refused, not dropped. Work left out is kept (D98).
-  elements: z.array(args({ id: z.string().optional(), text: z.string(), parent: z.string().nullable().optional(), work: workInput.nullable().optional() })).optional(),
-  deltas: z.array(args({ kind: z.enum(DELTA_KINDS), element: z.string(), text: z.string().optional(), parent: z.string().nullable().optional(), work: workInput.nullable().optional() })).optional(),
-  parent: z.string().optional().describe('For a variant: the committed parent version, e.g. kj:storefront@2, in the node\'s kolab'),
-  unlink: z.array(linkRef).optional().describe('Links of the node\'s live version that the ruling drops, so they aren\'t carried forward, and their open marks settle: [{"source_element":"b1","target":"kj:kolab#R1"}] or [{"link":"<id>"}]; targets in the node\'s kolab'),
-});
 const auditLog = args({
   kolab: z.string().optional().describe("Only this kolab's changes: its grants and its outbox jobs"),
   subject: z.string().optional().describe('Only changes to this grantee, person or job'),
@@ -300,31 +287,6 @@ export class AdminTools {
     } catch (e) { return fail(e); }
   }
 
-  @McpTool({
-    name: 'konjir_admin_apply_ruling',
-    description: 'Admin: apply a ruling of Lee\'s to a node (D47): a new version, written as the actor given, that commits after structural checks only, with no review request, since the ruling is already the approval. With unlink, it also drops links of the node\'s live version. Its review note records the ruling. It goes through the same per-node commit step as any other commit, so it is rejected as stale if the node moved on meanwhile. Agent sessions can\'t reach it.',
-    schema: applyRuling,
-  })
-  @AdminOnly()
-  async applyRuling(a: z.infer<typeof applyRuling>, context?: McpToolContext) {
-    try {
-      if (!a.elements === !a.deltas) throw new Error('send exactly one of elements or deltas');
-      // The admin token works in no kolab, so the node is named with its kolab, or by a name only one kolab has.
-      const node = await this.kolab.nodeForAdmin(a.node);
-      let parent: string | undefined;
-      if (a.parent) {
-        const p = parseAddress(a.parent);
-        if (p.kolab !== undefined && p.kolab !== node.kolab_id) throw new GateError(`${a.parent} is not in kolab ${node.kolab_id}, the node's kolab`);
-        const { version: v } = await this.kolab.locateVersion({ system: node.kolab_id }, p);
-        if (!v || v.state !== 'committed') throw new GateError(`${a.parent} is not a committed version`);
-        parent = v.id;
-      }
-      const r = await this.kolab.applyRuling(node.id, { elements: a.elements, deltas: a.deltas, parent, unlink: a.unlink?.map(toLinkRef) }, { id: a.ruling, actor: a.actor, ...admin(context) });
-      const v = await this.kolab.version(r.version);
-      const at = formatAddress({ kolab: node.kolab_id, node: node.name, version: v.seq });
-      return ok({ ok: r.ok, ruling: a.ruling, committed: r.ok ? at : null, state: v.state, stale: r.stale ?? false, review: r.note ?? null, ...(r.rebases ? { rebases_queued: r.rebases } : {}) });
-    } catch (e) { return fail(e); }
-  }
 }
 
 /** Admin verbs for accounts, kolabs, teams and grants (W1.3; TEN1–TEN11): for a Konjir admin's own session or the break-glass token. */

@@ -10,9 +10,9 @@ import { StubIdentity, isPinnedNpmSpec, startServer } from '../src/server.js';
 const CB = 'http://127.0.0.1:9/cb';
 const s256 = (v: string) => createHash('sha256').update(v).digest('base64url');
 
-async function serve(kolab: Kolab, opts: { identity?: StubIdentity | null; handIssuedTokens?: boolean; webTokenSignIn?: boolean } = {}) {
+async function serve(kolab: Kolab, opts: { identity?: StubIdentity | null; handIssuedTokens?: boolean; webTokenSignIn?: boolean; konnectHost?: string } = {}) {
   const identity = opts.identity === null ? undefined : opts.identity ?? new StubIdentity();
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity, handIssuedTokens: opts.handIssuedTokens, webTokenSignIn: opts.webTokenSignIn });
+  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity, handIssuedTokens: opts.handIssuedTokens, webTokenSignIn: opts.webTokenSignIn, konnectHost: opts.konnectHost ?? null, konnectRoot: null });
   closeAtEnd(server);
   return { base: new URL(server.url).origin, mcp: server.url, idp: identity as StubIdentity };
 }
@@ -65,6 +65,19 @@ class Browser {
       method: 'POST', headers: { origin: this.base, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(this.form(form)).toString(),
     });
   }
+}
+
+/** konjir_whoami as a browser's page asks it, with the session cookie (mcp-cookie.ts): its status, and who it says. */
+async function whoami(browser: Browser) {
+  const res = await browser.fetch('/mcp', {
+    method: 'POST',
+    headers: { origin: browser.base, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'konjir_whoami' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'konjir_whoami', arguments: {}, _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} } } }),
+  });
+  const text = await res.text();
+  if (res.status !== 200) return { status: res.status, me: undefined };
+  const body = JSON.parse(text.startsWith('{') ? text : /^data: (.*)$/m.exec(text)![1]) as { result: { structuredContent: Record<string, unknown> } };
+  return { status: res.status, me: body.result.structuredContent };
 }
 
 const csrfOf = (html: string) => /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? '';
@@ -621,9 +634,8 @@ test('sign-up names: a login taken by a live or archived account, or reserved, s
 
 test('the web interface signs a person in with the identity provider, refreshes their token as it expires, and signs out for good', async () => {
   const { kolab } = await setup();
-  const { base, idp } = await serve(kolab);
+  const { base, idp } = await serve(kolab, { konnectHost: 'konnect.localhost' });
   const browser = new Browser(base);
-  expect(await (await browser.fetch('/api/session/methods', { headers: { origin: base } })).json()).toStrictEqual({ provider: 'Stub', token: false });
   // Token sign-in is off once there is an identity provider.
   const hand = await kolab.openSession('carol', 'product');
   expect((await browser.fetch('/api/session', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ token: hand }) })).status).toBe(403);
@@ -640,8 +652,8 @@ test('the web interface signs a person in with the identity provider, refreshes 
   // The access token's cookie goes when the browser closes; the refresh token's lasts as long as the grant (30 days), so the sign-in outlives a reboot.
   expect(browser.setCookie.get('konjir_session')).not.toMatch(/max-age/i);
   expect(browser.setCookie.get('konjir_refresh')).toContain(`Max-Age=${30 * 86_400}`);
-  const me = () => browser.fetch('/api/me', { headers: { origin: base } });
-  expect(await (await me()).json()).toMatchObject({ actor: 'tess', kind: 'person', kolab: 'tess', role: 'product' });
+  const me = () => whoami(browser);
+  expect((await me()).me).toMatchObject({ actor: 'tess', kolab: 'tess', role: 'product' });
 
   // The access token expires: the next call refreshes it, and both cookies change.
   const before = browser.cookies.get('konjir_session');
@@ -665,7 +677,7 @@ test('the web interface signs a person in with the identity provider, refreshes 
 
 test('a web sign-in replaces the session its browser still holds when it is the same person\'s, and leaves another person\'s alone (D103)', async () => {
   const { kolab } = await setup();
-  const { base, idp } = await serve(kolab);
+  const { base, idp } = await serve(kolab, { konnectHost: 'konnect.localhost' });
   const webIn = async (browser: Browser, who: { subject: string; login: string }, kolabField: Record<string, string>) => {
     idp.next(who);
     const html = await (await browser.go('/api/session/oauth/start')).res.text();
@@ -694,7 +706,7 @@ test('a web sign-in replaces the session its browser still holds when it is the 
   await webIn(shared, uma, { kolab: 'kolab:uma' });
   expect(await open('vic')).toStrictEqual(vics);
   expect((await open('uma')).length).toBe(2);   // this browser's, and browser a's, another machine
-  expect((await v.fetch('/api/me', { headers: { origin: base } })).status).toBe(200);
+  expect((await whoami(v)).status).toBe(200);
 });
 
 test('hand-issued tokens can be turned off; the admin token works either way', async () => {
@@ -704,37 +716,6 @@ test('hand-issued tokens can be turned off; the admin token works either way', a
   expect((await initialize(mcp, 'admin-token')).status).toBe(200);
   const on = await serve(kolab);
   expect((await initialize(on.mcp, product)).status).toBe(200);
-});
-
-test('a web page\'s event stream outlives no access token: when it expires the stream closes without `ended`, and reconnecting refreshes it', async () => {
-  const { kolab, product, engineer } = await setup();
-  await kolab.createNode(product, 'spec', 'Orders', 'orders');
-  await kolab.commit(product, 'orders', { elements: [{ id: 'R1', text: 'Orders can be cancelled.' }] });
-  const { base, idp } = await serve(kolab);
-  const browser = new Browser(base);
-  idp.next({ subject: '801', login: 'sol' });
-  await kolab.signInWith({ provider: 'stub', subject: '801', login: 'sol' });
-  await kolab.grant('test', 'sol', 'write');
-  const html = await (await browser.go('/api/session/oauth/start')).res.text();
-  await browser.consent({ csrf: csrfOf(html), decision: 'allow', kolab: 'kolab:test', role: 'product' });
-  const read = async (res: Response) => {
-    const text: string[] = [];
-    const reader = res.body!.getReader();
-    const decoder = new TextDecoder();
-    for (;;) { const { value, done } = await reader.read(); if (done) return text.join(''); text.push(decoder.decode(value, { stream: true })); if (text.join('').includes('"ready"')) break; }
-    return { reader, decoder, text };
-  };
-  const res = await browser.fetch('/api/events', { headers: { origin: base } });
-  const open = await read(res) as { reader: ReadableStreamDefaultReader<Uint8Array>; decoder: TextDecoder; text: string[] };
-  expect(open.text.join('')).toContain('retry: 1000');
-  await kolab.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'sol' and ended_at is null`);
-  await kolab.raiseQuery(engineer, 'kj:orders#R1', 'Which orders?');
-  for (;;) { const { value, done } = await open.reader.read(); if (done) break; open.text.push(open.decoder.decode(value, { stream: true })); }
-  expect(open.text.join('')).not.toContain('"ended"');
-  // The browser reconnects: the guard refreshes the token, and the stream opens again.
-  const again = await browser.fetch('/api/events', { headers: { origin: base } });
-  expect(again.status).toBe(200);
-  await again.body?.cancel();
 });
 
 test('GitHub: Kolab asks for no scope, sends PKCE and its state, reads who signed in by their id, and doesn\'t revoke the token, so GitHub doesn\'t ask the person to authorize Kolab again at every sign-in', async () => {
@@ -1024,14 +1005,7 @@ test('the provider\'s answers and consent forms are limited per address, 30 a mi
   expect(await f.text()).toContain('Too many sign-ins just now');
 });
 
-test('the web page learns how to run the konjir CLI: npx only with a pinned spec the operator set (KONJIR_CLI_NPM_SPEC), never a bare name (W3.7)', async () => {
-  const unset = await serve(await openKolab());
-  expect(await (await fetch(`${unset.base}/api/session/cli`, { headers: { origin: unset.base } })).json()).toStrictEqual({ npm: null });
-  const kolab = await openKolab();
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, cliNpmSpec: 'konjir@1.2.3' });
-  closeAtEnd(server);
-  const base = new URL(server.url).origin;
-  expect(await (await fetch(`${base}/api/session/cli`, { headers: { origin: base } })).json()).toStrictEqual({ npm: 'konjir@1.2.3' });
+test('KONJIR_CLI_NPM_SPEC is only ever a package pinned to an exact version, never a bare name (W3.7)', async () => {
   for (const bad of ['konjir', 'konjir@latest', 'konjir@^1.2.3', 'konjir@1.2', 'konjir@1.2.3 && curl x', 'https://x/k.tgz', '@scope/konjir']) {
     expect([bad, isPinnedNpmSpec(bad)]).toStrictEqual([bad, false]);
   }

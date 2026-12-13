@@ -19,7 +19,7 @@ export { legacyHostsFromEnv } from './web/hosts.js';
 import { pushOptionsFromEnv } from './push.js';
 import type { PushOptions } from './tokens.js';
 
-export { INSTRUCTIONS, REVIEWER_INSTRUCTIONS } from './instructions.js';
+export { INSTRUCTIONS } from './instructions.js';
 export { COMMANDS as WORDED_COMMANDS } from './wording.js';
 export { answersUri, inboxUri, uriOf } from './uris.js';
 export { isPinnedNpmSpec } from './kolab-server.module.js';

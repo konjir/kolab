@@ -333,8 +333,6 @@ test('with GitHub and Apple, Kolab\'s sign-in page offers a button for each, Sig
   expect(apple.left!.searchParams.get('redirect_uri')).toBe(`${base}/oauth/callback/apple`);
   // A provider Kolab doesn't have is no choice: the page again.
   expect(titleOf((await new Browser(base).go(`${authorize(base, client)}&provider=facebook`)).html)).toBe('Sign in · Kolab');
-  // The web page's one button names both, and leads to this page.
-  expect(await (await fetch(`${base}/api/session/methods`, { headers: { origin: base } })).json()).toStrictEqual({ provider: 'GitHub or Apple', token: false });
 });
 
 test('a first Sign in with Apple asks the person to choose a username, refuses one that is taken, then makes them and goes on to consent; the next finds them by Apple\'s id alone', async () => {

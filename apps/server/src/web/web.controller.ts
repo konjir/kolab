@@ -1,43 +1,24 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, HttpException, Inject, Logger, NotFoundException, Param, ParseIntPipe, Post, Query, Req, Res, UseGuards,
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Logger, NotFoundException, Post, Query, Req, Res,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { BROWSER_SECRET, Kolab, maskTokens, webMachine } from '@konjir/engine';
 import type {
-  InvitePreview, WebAnswer, WebChangeGrant, WebAsk, WebCreateInvite, WebCreateKolab, WebCreateNode, WebInviteToken, WebMe, WebOpenCase, WebPosition, WebResolve, WebRuleCase, WebRuleDirect,
-  WebCli, WebSignIn, WebSignInMethods, WebSubmit, WebSwitch, WebVerdict, WorkState,
+  WebMe, WebSignIn,
 } from '@konjir/types';
-import { WORK_STATES } from '@konjir/types';
 import { KOLAB, WEB_OPTIONS, type WebOptions } from '../tokens.js';
 import {
-  Limit, WEB_CALLBACK, WEB_CLIENT, bindingCookieAttrs, clearInviteCookie, clientAddress, cookieOf, originOf, sameSecret, setInviteCookie,
+  WEB_CALLBACK, WEB_CLIENT, bindingCookieAttrs, clearInviteCookie, cookieOf, originOf, sameSecret,
 } from '../oauth/oauth.controller.js';
 import {
-  WebPeople, WebSession, WebSessionGuard, WebWho, checkOrigin, clearSessionCookie, refreshCookieName, setSessionCookie, tokenOf,
+  WebPeople, checkOrigin, clearSessionCookie, refreshCookieName, setSessionCookie, tokenOf,
 } from './auth.js';
 import { WebService, httpError } from './web.service.js';
 
 /** Runs a call, turning Kolab's errors into the API's (WebError), with any token masked. */
 async function run<T>(fn: () => Promise<T>): Promise<T> {
   try { return await fn(); } catch (e) { throw httpError(e); }
-}
-
-const seqOf = new ParseIntPipe({ errorHttpStatusCode: 400 });
-
-/** A list's page, from `?cursor=` and `?limit=` (W2.21): Kolab checks both, and caps the limit. */
-function page(cursor: unknown, limit: unknown) {
-  const l = one('limit', limit);
-  const n = l === undefined ? undefined : Number(l);
-  if (n !== undefined && !Number.isInteger(n)) throw new BadRequestException({ error: 'bad_request', message: 'limit is a whole number' });
-  return { cursor: one('cursor', cursor), limit: n };
-}
-
-/** A query parameter given once, as text: a repeated one (an array to Express) is refused, never passed on. */
-function one(name: string, v: unknown): string | undefined {
-  if (v === undefined || v === '') return undefined;
-  if (typeof v !== 'string') throw new BadRequestException({ error: 'bad_request', message: `give ${name} once` });
-  return v;
 }
 
 /**
@@ -47,9 +28,6 @@ function one(name: string, v: unknown): string | undefined {
  */
 const pkceCookie = (options: WebOptions) => (options.publicHost ? '__Host-konjir_web_oauth' : 'konjir_web_oauth');
 const pkcePath = WEB_CALLBACK.slice(0, WEB_CALLBACK.lastIndexOf('/'));
-
-/** How long the invite a person opened waits for them to sign in (W3.4): longer than a sign-in may take. */
-const INVITE_COOKIE_S = 1800;
 
 /**
  * The cookie that names this browser to Kolab (D103): a random secret, made at its first sign-in
@@ -92,17 +70,10 @@ export function returnTo(value: unknown, base: string, _options?: WebOptions): s
   return `${u.origin}${u.pathname}${u.search}`;
 }
 
-/** Signing in and out of the web interface, and switching kolab or role (see auth.ts). */
+/** Signing in and out in a browser, for konnect's app (see auth.ts). */
 @Controller('api/session')
 export class WebSessionController {
   private readonly logger = new Logger('WebSignIn');
-  /**
-   * Opening an invite's link, signed in or not: 30 a minute from one address (an IPv6 /64), and no
-   * total, so a few addresses can't lock everyone out. An invite's secret is 256 bits, so this
-   * guards the database, not the secret.
-   */
-  private readonly invitesOpened = new Limit(30, Infinity, 60_000);
-
   constructor(
     @Inject(WEB_OPTIONS) private readonly options: WebOptions,
     @Inject(WebService) private readonly web: WebService,
@@ -119,24 +90,6 @@ export class WebSessionController {
   present(@Req() req: Request): { present: boolean } {
     checkOrigin(req, this.options);
     return { present: !!(tokenOf(req, this.options) || tokenOf(req, this.options, refreshCookieName(this.options))) };
-  }
-
-  /** How a person may sign in here: with the identity provider (D55), with a pasted token (development), or both. */
-  @Get('methods')
-  methods(@Req() req: Request): WebSignInMethods {
-    checkOrigin(req, this.options);
-    return { provider: this.options.identityLabel ?? null, token: this.options.tokenSignIn };
-  }
-
-  /**
-   * How to get the kolab CLI here (W3.7): the published package's pinned spec, if the operator set
-   * one; otherwise none, and the page shows a checkout's bin/kolab, never an `npx` of a name
-   * anyone could register.
-   */
-  @Get('cli')
-  cli(@Req() req: Request): WebCli {
-    checkOrigin(req, this.options);
-    return { npm: this.options.cliNpmSpec ?? null };
   }
 
   /**
@@ -233,243 +186,4 @@ export class WebSessionController {
     clearSessionCookie(res, this.options);
     clearInviteCookie(res, this.options);
   }
-
-  /**
-   * What an invite's link offers (W3.4), before signing in or after: its kolab, the access it grants
-   * and who made it, while it is still good. The invite is then kept in an HttpOnly cookie that only
-   * Kolab's own sign-in reads, so signing in with the identity provider can offer to join that kolab
-   * (the consent page); signing in finishes it. One that isn't good is refused, saying nothing of why.
-   */
-  @Post('invite')
-  @HttpCode(200)
-  async openInvite(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() body: WebInviteToken): Promise<InvitePreview> {
-    checkOrigin(req, this.options);
-    if (!this.invitesOpened.take(clientAddress(req, this.options))) {
-      throw new HttpException({ error: 'too_many_requests', message: 'too many invites opened from here just now; try again in a minute' }, 429);
-    }
-    const token = typeof body?.token === 'string' ? body.token.trim() : '';
-    const preview = await this.kolab.previewInvite(token);
-    if (!preview) {
-      clearInviteCookie(res, this.options);
-      throw new NotFoundException({ error: 'not_found', message: 'this invite is unknown, already used, revoked or expired, or whoever made it can no longer invite; ask for a new one' });
-    }
-    setInviteCookie(res, this.options, token, INVITE_COOKIE_S);
-    return preview;
-  }
-
-  /** Not now: the invite a link opened is dropped from this browser, so no later sign-in offers it. */
-  @Delete('invite')
-  @HttpCode(204)
-  dropInvite(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    checkOrigin(req, this.options);
-    clearInviteCookie(res, this.options);
-  }
-
-  /** The signed-in person accepts an invite: granted its access, and moved to its kolab in the same role. */
-  @Post('invite/accept')
-  @HttpCode(200)
-  @UseGuards(WebSessionGuard)
-  async acceptInvite(@WebSession() s: string, @Res({ passthrough: true }) res: Response, @Body() body: WebInviteToken): Promise<WebMe> {
-    const token = await run(() => this.web.acceptInvite(s, body?.token));
-    setSessionCookie(res, token, this.options);
-    clearInviteCookie(res, this.options);
-    return run(() => this.people.check(token));
-  }
-
-  /** Switches kolab or role: the session ends, a new one opens, and only the cookie holds its token. */
-  @Post('switch')
-  @HttpCode(200)
-  @UseGuards(WebSessionGuard)
-  async switchTo(@WebSession() s: string, @Res({ passthrough: true }) res: Response, @Body() body: WebSwitch): Promise<WebMe> {
-    const token = await run(() => this.web.switchTo(s, body));
-    setSessionCookie(res, token, this.options);
-    return run(() => this.people.check(token));
-  }
-
-  /** A new kolab of the person's own, which the session then works in. */
-  @Post('kolab')
-  @HttpCode(201)
-  @UseGuards(WebSessionGuard)
-  async createKolab(@WebSession() s: string, @Res({ passthrough: true }) res: Response, @Body() body: WebCreateKolab): Promise<WebMe> {
-    const token = await run(() => this.web.createKolab(s, body));
-    setSessionCookie(res, token, this.options);
-    return run(() => this.people.check(token));
-  }
-}
-
-/** The web interface's API (API8): thin, over the same engine calls as the agents' verbs. */
-@Controller('api')
-@UseGuards(WebSessionGuard)
-export class WebController {
-  constructor(@Inject(WebService) private readonly web: WebService) {}
-
-  @Get('me') me(@WebWho() me: WebMe) { return me; }
-  @Get('overview') overview(@WebSession() s: string) { return run(() => this.web.overview(s)); }
-  // Every list comes a page at a time (W2.21): ?cursor= is the next a page returned, ?limit= its size.
-
-  @Get('nodes')
-  nodes(@WebSession() s: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) { return run(() => this.web.nodes(s, page(c, l))); }
-
-  /** ?state=open for those still open, ?state=settled for those answered or withdrawn; both by default. */
-  @Get('queries')
-  queries(@WebSession() s: string, @Query('state') state?: unknown, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) {
-    const st = one('state', state);
-    if (st !== undefined && st !== 'open' && st !== 'settled') throw new BadRequestException({ error: 'bad_request', message: 'the state is open or settled' });
-    return run(() => this.web.queries(s, { open: st === undefined ? undefined : st === 'open' }, page(c, l)));
-  }
-
-  /** ?binding= for one binding's packages, ?state= for one state (todo, in_progress, in_review or done). */
-  @Get('work')
-  work(@WebSession() s: string, @Query('binding') binding?: unknown, @Query('state') state?: unknown, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) {
-    const st = one('state', state);
-    if (st !== undefined && !(WORK_STATES as readonly string[]).includes(st)) throw new BadRequestException({ error: 'bad_request', message: `the state is one of ${WORK_STATES.join(', ')}` });
-    return run(() => this.web.work(s, { binding: one('binding', binding), state: st as WorkState | undefined }, page(c, l)));
-  }
-
-  @Get('marks') marks(@WebSession() s: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) { return run(() => this.web.marks(s, page(c, l))); }
-  @Get('reviews') reviews(@WebSession() s: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) { return run(() => this.web.reviews(s, page(c, l))); }
-  @Get('lineage') lineage(@WebSession() s: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) { return run(() => this.web.lineage(s, page(c, l))); }
-  @Get('activity') activity(@WebSession() s: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) { return run(() => this.web.activity(s, page(c, l))); }
-
-  // ---- invites (W3.4): for those with Admin in the session's kolab, as Kolab decides ----
-
-  @Get('invites') invites(@WebSession() s: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) { return run(() => this.web.invites(s, page(c, l))); }
-
-  @Post('invites')
-  createInvite(@WebSession() s: string, @Body() body: WebCreateInvite) { return run(() => this.web.createInvite(s, body)); }
-
-  @Post('invites/:id/revoke') @HttpCode(204)
-  async revokeInvite(@WebSession() s: string, @Param('id') id: string) { await run(() => this.web.revokeInvite(s, id)); }
-
-  // ---- the person's own sessions, one on each machine (W6.1, D103) ----
-
-  @Get('sessions') sessions(@WebSession() s: string) { return run(() => this.web.sessions(s)); }
-
-  @Post('sessions/:id/revoke') @HttpCode(200)
-  revokeSession(@WebSession() s: string, @Param('id') id: string) { return run(() => this.web.revokeSession(s, id)); }
-
-  // ---- who holds access (W3.6): for those with Admin in the session's kolab, as Kolab decides ----
-
-  @Get('access') access(@WebSession() s: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) { return run(() => this.web.access(s, page(c, l))); }
-
-  @Post('access/:actor') @HttpCode(200)
-  changeGrant(@WebSession() s: string, @Param('actor') actor: string, @Body() body: WebChangeGrant) { return run(() => this.web.changeGrant(s, actor, body)); }
-
-  @Post('access/:actor/remove') @HttpCode(200)
-  removeGrant(@WebSession() s: string, @Param('actor') actor: string) { return run(() => this.web.removeGrant(s, actor)); }
-
-  @Get('nodes/:name')
-  node(@WebSession() s: string, @Param('name') name: string, @Query('version') v?: unknown) {
-    const version = one('version', v);
-    const seq = version === undefined ? undefined : Number(version);
-    if (seq !== undefined && !Number.isInteger(seq)) return run(async () => { throw httpError(new Error(`no version ${version}`)); });
-    return run(() => this.web.node(s, name, seq));
-  }
-
-  /** A node's versions, a page at a time, newest first (W2.21). */
-  @Get('nodes/:name/versions')
-  nodeVersions(@WebSession() s: string, @Param('name') name: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) {
-    return run(() => this.web.nodeVersions(s, name, page(c, l)));
-  }
-
-  /** The questions and notes on one element of a node (?element=), or on the node as a whole, a page at a time, newest first (W2.21). */
-  @Get('nodes/:name/queries')
-  nodeQueries(@WebSession() s: string, @Param('name') name: string, @Query('element') e?: unknown, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) {
-    return run(() => this.web.nodeQueries(s, name, one('element', e) ?? null, page(c, l)));
-  }
-
-  /** Another kolab's committed work, read in place (D49): its nodes, and one of them at a version. */
-  @Get('kolabs/:kolab/nodes')
-  foreignKolab(@WebSession() s: string, @Param('kolab') kolab: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) {
-    return run(() => this.web.foreignKolab(s, kolab, page(c, l)));
-  }
-
-  @Get('kolabs/:kolab/nodes/:name')
-  foreignNode(@WebSession() s: string, @Param('kolab') kolab: string, @Param('name') name: string, @Query('version') v?: unknown) {
-    const version = one('version', v);
-    const seq = version === undefined ? undefined : Number(version);
-    if (seq !== undefined && !Number.isInteger(seq)) return run(async () => { throw httpError(new Error(`no version ${version}`)); });
-    return run(() => this.web.foreignNode(s, kolab, name, seq));
-  }
-
-  @Get('kolabs/:kolab/nodes/:name/versions')
-  foreignVersions(@WebSession() s: string, @Param('kolab') kolab: string, @Param('name') name: string, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) {
-    return run(() => this.web.nodeVersions(s, name, page(c, l), kolab));
-  }
-
-  @Get('kolabs/:kolab/nodes/:name/queries')
-  foreignQueries(@WebSession() s: string, @Param('kolab') kolab: string, @Param('name') name: string, @Query('element') e?: unknown,
-    @Query('cursor') c?: unknown, @Query('limit') l?: unknown) {
-    return run(() => this.web.nodeQueries(s, name, one('element', e) ?? null, page(c, l), kolab));
-  }
-
-  @Post('nodes')
-  createNode(@WebSession() s: string, @Body() body: WebCreateNode) { return run(() => this.web.createNode(s, body)); }
-
-  @Post('nodes/:name/submit') @HttpCode(200)
-  submit(@WebSession() s: string, @Param('name') name: string, @Body() body: WebSubmit) { return run(() => this.web.submit(s, name, body)); }
-
-  @Post('nodes/:name/versions/:seq/resubmit') @HttpCode(200)
-  resubmit(@WebSession() s: string, @Param('name') name: string, @Param('seq', seqOf) seq: number) { return run(() => this.web.resubmit(s, name, seq)); }
-
-  @Post('nodes/:name/versions/:seq/abandon') @HttpCode(200)
-  abandon(@WebSession() s: string, @Param('name') name: string, @Param('seq', seqOf) seq: number) { return run(() => this.web.abandon(s, name, seq)); }
-
-  @Post('nodes/:name/versions/:seq/review') @HttpCode(200)
-  review(@WebSession() s: string, @Param('name') name: string, @Param('seq', seqOf) seq: number, @Body() body: WebVerdict) {
-    return run(() => this.web.review(s, name, seq, body));
-  }
-
-  /** A verdict on a work package In review, `kj:<binding>#<id>` (konjir_review work=…; W5.8). */
-  @Post('work/:binding/:id/review') @HttpCode(200)
-  reviewWork(@WebSession() s: string, @Param('binding') binding: string, @Param('id') id: string, @Body() body: WebVerdict) {
-    return run(() => this.web.reviewWork(s, binding, id, body));
-  }
-
-  @Post('marks/:id/clear') @HttpCode(200)
-  clear(@WebSession() s: string, @Param('id') id: string) { return run(() => this.web.clear(s, id)); }
-
-  @Post('marks/:id/resolve') @HttpCode(200)
-  resolve(@WebSession() s: string, @Param('id') id: string, @Body() body: WebResolve) { return run(() => this.web.resolve(s, id, body)); }
-
-  @Post('queries')
-  ask(@WebSession() s: string, @Body() body: WebAsk) { return run(() => this.web.ask(s, body)); }
-
-  @Post('queries/:id/answer') @HttpCode(200)
-  answer(@WebSession() s: string, @Param('id') id: string, @Body() body: WebAnswer) { return run(() => this.web.answer(s, id, body?.answer, body?.cites)); }
-
-  // ---- the kolab's autonomy policy (W6.2, POL2): for those with Admin there, as Kolab decides ----
-
-  @Get('policy') policy(@WebSession() s: string) { return run(() => this.web.policy(s)); }
-
-  @Post('policy') @HttpCode(200)
-  setPolicy(@WebSession() s: string, @Body() body: unknown) { return run(() => this.web.setPolicy(s, body)); }
-
-  // ---- case files and rulings: one route per verb (CASE1–CASE7, D49, D51) ----
-
-  @Get('cases')
-  cases(@WebSession() s: string, @Query('state') state?: unknown, @Query('mine') mine?: unknown, @Query('node') node?: unknown,
-    @Query('cursor') c?: unknown, @Query('limit') l?: unknown) {
-    return run(() => this.web.cases(s, { state: one('state', state), mine: one('mine', mine) === 'true', node: one('node', node) }, page(c, l)));
-  }
-
-  @Get('cases/:id')
-  readCase(@WebSession() s: string, @Param('id') id: string) { return run(() => this.web.readCase(s, id)); }
-
-  @Post('cases')
-  openCase(@WebSession() s: string, @Body() body: WebOpenCase) { return run(() => this.web.openCase(s, body)); }
-
-  @Post('cases/:id/positions')
-  addPosition(@WebSession() s: string, @Param('id') id: string, @Body() body: WebPosition) { return run(() => this.web.addPosition(s, id, body)); }
-
-  @Post('cases/:id/rule')
-  ruleCase(@WebSession() s: string, @Param('id') id: string, @Body() body: WebRuleCase) { return run(() => this.web.ruleCase(s, id, body)); }
-
-  @Get('rulings')
-  rulings(@WebSession() s: string, @Query('node') node?: unknown, @Query('ref') ref?: unknown, @Query('cursor') c?: unknown, @Query('limit') l?: unknown) {
-    return run(() => this.web.rulings(s, one('node', node), page(c, l), one('ref', ref)));
-  }
-
-  @Post('rulings')
-  ruleDirect(@WebSession() s: string, @Body() body: WebRuleDirect) { return run(() => this.web.ruleDirect(s, body)); }
 }
