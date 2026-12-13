@@ -66,8 +66,7 @@ export class KonnectServerModule implements NestModule {
   /**
    * A listen stream may subscribe only to its own session's team's resources (D50). ListenScope
    * sees subscriptions/listen alone, which suffices only while the transport is stateless (no
-   * `session` below): a 2025-era resources/subscribe would bypass it. apps/cli/test/listen.test.ts
-   * pins that.
+   * `session` below): a 2025-era resources/subscribe would bypass it.
    */
   configure(consumer: MiddlewareConsumer) {
     // A tool call's `kolab` argument, as older clients send it, is its `team` (OlderArguments): first, so all that reads the call sees it so.

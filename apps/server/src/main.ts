@@ -12,6 +12,7 @@
  * given, is printed once on standard output, unless --quiet.
  */
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { log } from '@konjir/log';
 import { breakGlassToken, signInSettings, wholeNumber, withoutPassword } from './settings.js';
 
@@ -42,8 +43,15 @@ Usage: konnect-server [--port 7420] [--listen-host 127.0.0.1] [--data .konjir | 
   check; refused with a public host or beside GitHub's settings. KONJIR_HAND_ISSUED_TOKENS=off turns
   admin-issued session tokens off; they last KONJIR_HAND_ISSUED_TOKEN_DAYS (30 by default).`;
 
-// The published build defines this as the server's version; from source, there is none.
+// A bundle may define this as the server's version; otherwise it is apps/server/package.json's (one level up
+// from src/ and dist/ alike), which the image carries and a release bumps.
 declare const KONJIR_VERSION: string | undefined;
+
+/** The server's version. */
+export function version(): string {
+  if (typeof KONJIR_VERSION === 'string') return KONJIR_VERSION;
+  return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+}
 
 /** Takes `--name value` out of `argv`, returning the value. */
 function flag(argv: string[], name: string): string | undefined {
@@ -65,7 +73,7 @@ function on(argv: string[], name: string): boolean {
 /** `konnect-server <argv…>`: starts the server, which runs until SIGINT or SIGTERM. */
 export async function main(argv: string[], env: Record<string, string | undefined> = process.env) {
   const rest = [...argv];
-  if (on(rest, 'version')) { console.log(typeof KONJIR_VERSION === 'string' ? KONJIR_VERSION : 'development (run from source)'); return; }
+  if (on(rest, 'version')) { console.log(version()); return; }
   if (on(rest, 'help') || on(rest, 'h')) { console.log(USAGE); return; }
   const port = Number(flag(rest, 'port') ?? (env.KONJIR_PORT?.trim() || 7420));
   if (!(Number.isInteger(port) && port >= 0 && port < 65536)) throw new Error('--port (or KONJIR_PORT) is a port number');

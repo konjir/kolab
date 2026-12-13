@@ -251,7 +251,7 @@ const REKEYED_FUNCTIONS = ['kj_message_fixed', 'kj_channel_fixed', 'kj_audit_eve
 /**
  * Undoes migration 0060's schema on a database at 0060, to 0059's exactly (migrations.test.ts checks
  * it): for a test of 0060 itself, and for one that rewinds a database to an older release and
- * migrates it again (apps/cli's questions.test.ts). It changes no row: forgetting that 0060 ran
+ * migrates it again. It changes no row: forgetting that 0060 ran
  * (its kj_migration row) is the caller's, so no write but konnect's own is outside konnect.ts
  * (write-actors.test.ts).
  */

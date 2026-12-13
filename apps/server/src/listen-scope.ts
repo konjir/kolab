@@ -48,7 +48,7 @@ const tokenOf = (header: string | undefined) => verifyBearerToken(header, {
  *
  * It covers subscriptions/listen alone, which holds only while the transport is stateless: a
  * 2025-era resources/subscribe needs a session (McpHttpModule's `session`), and would bypass
- * this. apps/cli/test/listen.test.ts pins that down.
+ * this.
  */
 @Injectable()
 export class ListenScope implements NestMiddleware {

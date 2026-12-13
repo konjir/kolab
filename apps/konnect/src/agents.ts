@@ -114,7 +114,7 @@ const running = (): Running => ({ version: typeof KONNECT_VERSION === 'string' ?
 const RUN_ONCE = /^(_npx|dlx|dlx-.+|bunx-.+)$/;
 
 /**
- * The command an entry runs `konnect mcp` with, as `konjir connect` resolves a published team:
+ * The command an entry runs `konnect mcp` with, as `konjir connect` resolved a published package:
  * the node running this konnect and its konnect.mjs where it is installed; when it runs from a
  * package runner's cache (npx), a copy konnect keeps in its config folder (`keep`), since the cache
  * is cleared under it, never `npx` in the project. From a checkout, the same node and flags (tsx's).

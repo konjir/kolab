@@ -2,7 +2,6 @@
 // transaction that commits its change, over Postgres LISTEN/NOTIFY, so it reaches every
 // process on the database, once, and only if the change commits. Two servers on one database
 // stand in for two processes here: each has its own pool and its own listener connection.
-// apps/cli/test/processes.test.ts runs two real server processes.
 import { describe, expect, test } from '@jest/globals';
 import { createServer, Socket as NetSocket, type Socket } from 'node:net';
 import pg from 'pg';
