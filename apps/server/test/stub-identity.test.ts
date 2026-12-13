@@ -4,7 +4,6 @@
 // (every deployed konnect has one) and beside GitHub's settings, and the deployed config never sets it.
 import { expect, test } from '@jest/globals';
 import { spawn } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -36,43 +35,17 @@ test('the deployed konnect can\'t turn the stub on: its config never names it, a
   expect(userdata).toMatch(/^KONJIR_PUBLIC_HOST=\$DOMAIN$/m);
 });
 
-test('Sign in with Apple: on beside GitHub with all four of its settings; with any missing, or a key that isn\'t Apple\'s, off and said so, and konnect runs on; never beside the stub', async () => {
-  const { AppleIdentity, GitHubIdentity } = await import('@konjir/server');
-  const load = async () => ({ StubIdentity, GitHubIdentity, AppleIdentity });
-  const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
-  const github = { KONJIR_GITHUB_CLIENT_ID: 'Iv1.x', KONJIR_GITHUB_CLIENT_SECRET: 'shh' };
-  const apple = { KONJIR_APPLE_SERVICES_ID: 'com.konjir.kolab.signin', KONJIR_APPLE_TEAM_ID: '7Y8QD34KJQ', KONJIR_APPLE_KEY_ID: 'ABCDE12345', KONJIR_APPLE_PRIVATE_KEY: key };
+test('Sign in with Apple is gone (Lee, 2026-12-13): its old settings sign no one in, GitHub alone does, and the deployed start script reads none of them', async () => {
+  const { GitHubIdentity } = await import('@konjir/server');
+  const load = async () => ({ StubIdentity, GitHubIdentity });
+  const apple = { KONJIR_APPLE_SERVICES_ID: 'com.konjir.kolab.web', KONJIR_APPLE_TEAM_ID: '7Y8QD34KJQ', KONJIR_APPLE_KEY_ID: 'ABCDE12345', KONJIR_APPLE_PRIVATE_KEY: 'k' };
   const ids = (r: { identity?: unknown; describe: string }) => [r.identity ?? []].flat().map((i) => (i as { id: string }).id);
-
-  const both = signInSettings({ ...github, ...apple });
-  expect([both.github, both.apple, both.appleOff]).toStrictEqual([true, true, undefined]);
-  const bothMade = await both.identity(load);
-  expect([ids(bothMade), bothMade.describe, bothMade.webTokenSignIn]).toStrictEqual([['github', 'apple'], 'GitHub and Apple; hand-issued session tokens', false]);
-  const appleAlone = await signInSettings(apple).identity(load);
-  expect([ids(appleAlone), appleAlone.describe, appleAlone.webTokenSignIn]).toStrictEqual([['apple'], 'Apple; hand-issued session tokens', false]);
-
-  // Production before Lee sets them all: only the team id's parameter is there.
-  const partial = signInSettings({ ...github, KONJIR_APPLE_TEAM_ID: '7Y8QD34KJQ' });
-  expect([partial.apple, partial.appleOff]).toStrictEqual([false, 'Sign in with Apple is off: KONJIR_APPLE_SERVICES_ID, KONJIR_APPLE_KEY_ID, KONJIR_APPLE_PRIVATE_KEY are unset']);
-  const partialMade = await partial.identity(load);
-  expect([ids(partialMade), partialMade.describe]).toStrictEqual([['github'], 'GitHub; hand-issued session tokens']);
-  expect(signInSettings(github).appleOff).toBeUndefined();
-
-  // A key that isn't Apple's: off, said through `warn`, never with the key; GitHub goes on, and
-  // what konnect says signs people in is what was made, not what was set.
-  const warned: string[] = [];
-  const badKey = await signInSettings({ ...github, ...apple, KONJIR_APPLE_PRIVATE_KEY: 'not-a-key' }).identity(load, (m) => warned.push(m));
-  expect([ids(badKey), badKey.describe, badKey.webTokenSignIn]).toStrictEqual([['github'], 'GitHub; hand-issued session tokens', false]);
-  expect(warned).toStrictEqual(['Sign in with Apple is off: the Sign in with Apple private key isn\'t a PEM private key: put the .p8 file Apple gave']);
-  // Apple's alone, and its key no good: no provider at all, so the web page takes a pasted token again.
-  const none = await signInSettings({ ...apple, KONJIR_APPLE_PRIVATE_KEY: 'not-a-key' }).identity(load);
-  expect([ids(none), none.describe, none.webTokenSignIn]).toStrictEqual([[], 'no identity provider (set KONJIR_GITHUB_CLIENT_ID and KONJIR_GITHUB_CLIENT_SECRET); a pasted token; hand-issued session tokens', true]);
-
-  expect(() => signInSettings({ KONJIR_STUB_IDENTITY: 'ann', KONJIR_APPLE_TEAM_ID: '7Y8QD34KJQ' })).toThrow(/for a local server without Apple/);
-  // The deployed start script reads all four beside the admin token, the key decrypted, and never prints it.
+  const made = await signInSettings({ KONJIR_GITHUB_CLIENT_ID: 'Iv1.x', KONJIR_GITHUB_CLIENT_SECRET: 'shh', ...apple }).identity(load);
+  expect([ids(made), made.describe, made.webTokenSignIn]).toStrictEqual([['github'], 'GitHub; hand-issued session tokens', false]);
+  const alone = await signInSettings(apple).identity(load);
+  expect([ids(alone), alone.webTokenSignIn]).toStrictEqual([[], true]);
   const start = readFileSync(join(root, 'deploy/release/start.sh'), 'utf8');
-  for (const name of ['apple-signin-${pair#*:}', 'apple-signin-private-key', 'KONJIR_APPLE_PRIVATE_KEY="$APPLE_KEY"']) expect(start).toContain(name);
-  expect(start).not.toMatch(/(echo|printf)[^\n]*APPLE_KEY/);
+  expect(start).not.toMatch(/apple/i);
 });
 
 test('konnect-server with KONJIR_STUB_IDENTITY and a public host refuses to start', async () => {

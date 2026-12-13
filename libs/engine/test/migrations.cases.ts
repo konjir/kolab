@@ -54,6 +54,14 @@ async function schemaAt0070() {
   return withDb(async (db) => { await migrate(db, TO_0070); return schemaOf(db); });
 }
 
+/** Up to 0071: 0072 drops what only Sign in with Apple used. */
+const TO_0071 = { migrations: MIGRATIONS.slice(0, 71) };
+
+/** The schema a fresh database reaches through the files up to 0071. */
+async function schemaAt0071() {
+  return withDb(async (db) => { await migrate(db, TO_0071); return schemaOf(db); });
+}
+
 /**
  * What 0070 renamed, as at0068 copies a database at today's schema into one at 0068: each table's
  * old name by its new one, each column's old name by its table's new name and its own (and every
@@ -967,7 +975,7 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
     await db.exec(UNDO_0041);
     await db.exec(UNDO_0040);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72] });
     expect((await db.query(`select actor_id, machine_key, place, last_used_at from session order by actor_id`)).rows).toStrictEqual([
       { actor_id: 'alice', machine_key: `client:${s.client}`, place: null, last_used_at: null },
       { actor_id: 'alice-pm', machine_key: 'agent', place: null, last_used_at: null },
@@ -1090,7 +1098,7 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
     await db.query(`insert into admin_raise(id, session_id, actor_id, expires_at) values ($1, $2, 'lee', now() + interval '10 minutes')`, ['r'.repeat(43), session]);
     await db.query(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at, raise_id)
       values ($1, $2, 'github', 'konjir-raise', 'http://127.0.0.1:9/oauth/raise', $3, now() + interval '10 minutes', $4)`, ['b'.repeat(43), 's'.repeat(43), 'c'.repeat(43), 'r'.repeat(43)]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72] });
     expect((await db.query(`select client_id from oauth_request`)).rows).toStrictEqual([{ client_id: 'konjir-web' }]);
     expect((await db.query(`select to_regclass('admin_raise') as t`)).rows).toStrictEqual([{ t: null }]);
     for (const [table, column] of [['session', 'admin_until'], ['oauth_request', 'raise_id']]) {
@@ -1837,8 +1845,8 @@ test('a database at 0070 reaches 0071: no session role, no code role, no write l
     expect(before).toStrictEqual([{ who: 'ann', rank: 5 }, { who: 'bo', rank: 3 }, { who: 'bo-pm', rank: 3 }, { who: 'cy', rank: 2 }]);
     const sessions = (await db.query(`select * from session order by id`)).rows as Record<string, unknown>[];
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [71] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0071)).toStrictEqual({ baselined: false, applied: [71] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0071());
     // The columns, and the check that tied the layers to the level, are gone; every row is kept, as it was but for them.
     expect((await db.query(`select table_name, column_name from information_schema.columns where table_schema = 'public'
       and (column_name in ('active_role', 'functional', 'technical') or (table_name = 'oauth_code' and column_name = 'role')) order by 1, 2`)).rows).toStrictEqual([]);
@@ -1870,6 +1878,38 @@ test('a database at 0070 reaches 0071: no session role, no code role, no write l
     expect(await acl('kj_access')).not.toMatch(/(^|[{,])=X/);
     for (const f of ['kj_person_access', 'kj_agent_cap']) expect(await acl(f)).not.toMatch(/(^|[{,])=X/);
     expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0071_drop_role_and_layers\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0071 reaches 0072: Apple\'s identities go, their people stay, and a sign-in no longer waits for a username', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'drop_apple_sign_in');
+  expect(MIGRATIONS[at].version).toBe(72);
+  await withDb(async (db) => {
+    await migrate(db, TO_0071);
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
+    // Ann signs in with GitHub and Apple, Bo with Apple alone.
+    const apple = (n: string) => `00123${n}.0123456789abcdef0123456789abcdef.1234`;
+    await db.transaction(async (tx) => {
+      await tx.exec(`insert into identity(provider, subject, actor_id, login, linked_by) values
+        ('github', '101', 'ann', 'ann', 'ann'), ('apple', '${apple('4')}', 'ann', 'ann', 'ann'), ('apple', '${apple('5')}', 'bo', 'bo', 'bo')`);
+    });
+    // A first Apple sign-in waiting for its username, and a GitHub sign-in.
+    await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at, pending_subject)
+      values ('${'a'.repeat(43)}', '${'b'.repeat(43)}', 'apple', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes', '${apple('6')}')`);
+    await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at)
+      values ('${'d'.repeat(43)}', '${'e'.repeat(43)}', 'github', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes')`);
+
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect((await db.query(`select provider, subject, actor_id from identity order by 1, 2`)).rows).toStrictEqual([{ provider: 'github', subject: '101', actor_id: 'ann' }]);
+    // The people stay, Bo with no identity left.
+    expect((await db.query(`select id from actor order by 1`)).rows).toStrictEqual([{ id: 'ann' }, { id: 'bo' }]);
+    expect((await db.query(`select column_name from information_schema.columns where table_schema = 'public' and column_name = 'pending_subject'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select conname from pg_constraint where conname = 'oauth_request_pending_or_person'`)).rows).toStrictEqual([]);
+    // Both sign-ins are kept, to expire as any does.
+    expect((await db.query(`select provider, actor_id from oauth_request order by 1`)).rows).toStrictEqual([{ provider: 'apple', actor_id: null }, { provider: 'github', actor_id: null }]);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0072_drop_apple_sign_in\.sql, which this release of konnect doesn't know/);
   });
 });
 

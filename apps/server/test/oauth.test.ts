@@ -1074,3 +1074,27 @@ test('the consent page lists 20 of a person\'s agents, the chosen one and those 
   // Twenty or fewer: nothing folded.
   expect(consentPage({ signIn: 's', csrf: 'c', client: 'x', redirect: 'http://127.0.0.1:1/cb', web: false, person: 'ann', login: 'ann', provider: 'GitHub', created: false, teams: [], agents: agents.slice(0, 20), pick: {} })).not.toContain('<details>');
 });
+
+test('an older app asking for Sign in with Apple, which konnect no longer offers, is told so, at the authorize URL and at Apple\'s callback; with several providers, the page offers each', async () => {
+  const konnect = await openKonnect();
+  const { base } = await serve(konnect);
+  const { body: { client_id: client } } = await register(base);
+  for (const url of [authorizeUrl(base, client, { extra: { provider: 'apple' } }), new URL(`/oauth/callback/apple?code=c&state=x.y`, base)]) {
+    const { res } = await new Browser(base).go(url);
+    expect([url.pathname, res.status, await res.text()]).toStrictEqual([url.pathname, 400, expect.stringContaining('Sign in with Apple is no longer offered: konnect signs people in with GitHub.')]);
+  }
+  // Any other provider's callback is no sign-in at all.
+  expect((await new Browser(base).go(new URL('/oauth/callback/facebook?code=c&state=x.y', base))).res.status).toBe(404);
+
+  // Two providers: a button each, a link to this same request naming it; a provider not here (Apple's) is the page again, never a sign-in.
+  const one = new StubIdentity({ id: 'stub', label: 'GitHub' });
+  const two = new StubIdentity({ id: 'other', label: 'Other' });
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null, identity: [one, two] });
+  closeAtEnd(server);
+  const b2 = new URL(server.url).origin;
+  const { body: { client_id: c2 } } = await register(b2);
+  const page = await (await new Browser(b2).go(authorizeUrl(b2, c2))).res.text();
+  const links = [...page.matchAll(/<a class="idp" href="([^"]+)">Sign in with ([^<]+)<\/a>/g)].map((m) => [new URL(m[1].replace(/&amp;/g, '&'), b2).searchParams.get('provider'), m[2]]);
+  expect(links).toStrictEqual([['stub', 'GitHub'], ['other', 'Other']]);
+  expect((await (await new Browser(b2).go(authorizeUrl(b2, c2, { extra: { provider: 'apple' } }))).res.text())).toContain('Sign in with Apple is no longer offered');
+});

@@ -36,9 +36,7 @@ Usage: konnect-server [--port 7420] [--listen-host 127.0.0.1] [--data .konjir | 
   The admin token is a break-glass only: Konjir's admins are people who sign in as themselves with GitHub,
   and run the admin verbs (konnect admin) from that session. off disables it.
   Sign-in with GitHub: KONJIR_GITHUB_CLIENT_ID and KONJIR_GITHUB_CLIENT_SECRET, a GitHub OAuth app's, whose
-  callback is <origin>/oauth/callback/github. Sign in with Apple beside it: KONJIR_APPLE_SERVICES_ID,
-  KONJIR_APPLE_TEAM_ID, KONJIR_APPLE_KEY_ID and KONJIR_APPLE_PRIVATE_KEY (the .p8 key), all four or it is off,
-  whose return URL is <origin>/oauth/callback/apple. For local development and browser tests only,
+  callback is <origin>/oauth/callback/github. For local development and browser tests only,
   KONJIR_STUB_IDENTITY=<login> signs anyone who opens the sign-in page in as <login>, with no GitHub and no
   check; refused with a public host or beside GitHub's settings. KONJIR_HAND_ISSUED_TOKENS=off turns
   admin-issued session tokens off; they last KONJIR_HAND_ISSUED_TOKEN_DAYS (30 by default).`;
@@ -100,9 +98,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
   if (handIssuedTokenDays !== undefined && !(handIssuedTokenDays > 0 && handIssuedTokenDays <= 365)) throw new Error('KONJIR_HAND_ISSUED_TOKEN_DAYS is a number of days, more than 0 and at most 365');
   const sign = signInSettings(env, { publicHost });
   const server = await import('./server.js');
-  // Apple's settings, when some are missing or don't make a provider: it runs without Apple, and says so.
-  if (sign.appleOff) log.warn(sign.appleOff, { event: 'apple_sign_in_off' });
-  const { describe, webTokenSignIn, ...identity } = await sign.identity(async () => server, (m) => log.warn(m, { event: 'apple_sign_in_off' }));
+  const { describe, webTokenSignIn, ...identity } = await sign.identity(async () => server);
   // The stub signs anyone in: its server binds 127.0.0.1, named here, before it listens.
   const s = await server.startServer({
     ...(listenHost ? { host: listenHost } : {}), ...(sign.stub ? { host: '127.0.0.1' } : {}), port, dataDir, databaseUrl, adminToken, publicHost,

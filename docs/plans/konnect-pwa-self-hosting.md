@@ -44,7 +44,7 @@ Lee, 2026-12-12, revised for one product on 2026-12-13. Konjir's browser code be
 
 Decided:
 
-- **Sign-in stays GitHub (and Apple).** An enterprise has its own GitHub organization, which is enough for now. No OIDC, SAML or SCIM in this plan.
+- **Sign-in is GitHub only.** Sign in with Apple is gone (Lee, 2026-12-13: "drop the apple sign-in feature"; migration 0072 deletes Apple's identities). An enterprise has its own GitHub organization, which is enough for now. No OIDC, SAML or SCIM in this plan.
 - **No native apps.** konnect's PWA is the app on phones and, installed from the browser, on desktops. Desktop shells (Tauri) are not planned.
 - **Svelte 5 + SvelteKit 3.** Not Solid: Solid 2.0 (2026-11-17) changes the reactive model in every component, much of it silently, and its libraries were not all ready. Not Leptos or another Rust UI: no faster in a browser, a larger download, and nothing shared with the server's TypeScript and `libs/types`. SvelteKit 3 (2026-10-01) changes the framework's edges, mostly server features these apps don't use, and the build catches most of it (*Working against drift*).
 - **Apps that share code** (Lee), not one: each is built, tested and deployed alone, and what they have in common lives in shared libraries (*Shared code*).

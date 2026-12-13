@@ -36,14 +36,9 @@ export function breakGlassToken(given: string | undefined, opts: { publicHost?: 
 /** A login KONJIR_STUB_IDENTITY may name: GitHub's shape, letters, digits and '-'. */
 const STUB_LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 
-/** What Sign in with Apple takes (Lee, 2026-11-23): its Services ID, team id, key id and private key, all four or it is off. */
-export const APPLE_SETTINGS = ['KONJIR_APPLE_SERVICES_ID', 'KONJIR_APPLE_TEAM_ID', 'KONJIR_APPLE_KEY_ID', 'KONJIR_APPLE_PRIVATE_KEY'] as const;
-
 /**
  * How the server signs people in (D55): with GitHub when KONJIR_GITHUB_CLIENT_ID and
- * KONJIR_GITHUB_CLIENT_SECRET are both set (one alone is refused); with Apple too when all four of
- * APPLE_SETTINGS are set, and otherwise not, saying so (`appleOff`) when some are, so a server whose
- * Apple settings aren't all there yet keeps running; hand-issued session tokens unless
+ * KONJIR_GITHUB_CLIENT_SECRET are both set (one alone is refused); hand-issued session tokens unless
  * KONJIR_HAND_ISSUED_TOKENS is off. Never prints a secret.
  *
  * KONJIR_STUB_IDENTITY=<login>, for local development and browser tests only: the identity
@@ -57,71 +52,43 @@ export function signInSettings(env: Record<string, string | undefined>, opts: { 
   const secret = env.KONJIR_GITHUB_CLIENT_SECRET?.trim();
   if (!!id !== !!secret) throw new Error('set both KONJIR_GITHUB_CLIENT_ID and KONJIR_GITHUB_CLIENT_SECRET for sign-in with GitHub, or neither');
   const github = !!id && !!secret;
-  const appleSet = APPLE_SETTINGS.filter((k) => env[k]?.trim());
-  const apple = appleSet.length === APPLE_SETTINGS.length;
-  const appleOff = appleSet.length && !apple
-    ? `Sign in with Apple is off: ${APPLE_SETTINGS.filter((k) => !appleSet.includes(k)).join(', ')} ${APPLE_SETTINGS.length - appleSet.length === 1 ? 'is' : 'are'} unset` : undefined;
   const stub = env.KONJIR_STUB_IDENTITY?.trim() || undefined;
   if (stub) {
     if (opts.publicHost) throw new Error('KONJIR_STUB_IDENTITY signs anyone who opens the sign-in page in, with no check: it is only for a local server, never one with a public host (--public-host or KONJIR_PUBLIC_HOST). Unset it');
     if (github) throw new Error('KONJIR_STUB_IDENTITY is for a local server without GitHub: unset it, or KONJIR_GITHUB_CLIENT_ID and KONJIR_GITHUB_CLIENT_SECRET');
-    if (appleSet.length) throw new Error(`KONJIR_STUB_IDENTITY is for a local server without Apple: unset it, or ${APPLE_SETTINGS.join(', ')}`);
     if (!STUB_LOGIN.test(stub)) throw new Error('KONJIR_STUB_IDENTITY is the login everyone signs in as: letters, digits and \'-\', as a GitHub login');
   }
   const webTokenSetting = onOff(env, 'KONJIR_WEB_TOKEN_SIGN_IN');
   const handIssuedTokens = onOff(env, 'KONJIR_HAND_ISSUED_TOKENS') ?? true;
-  /**
-   * What signs people in, by the providers actually made (`built`), not by the settings alone: Apple's
-   * settings that make no provider leave Apple off, and a pasted token on by default when no provider was made.
-   */
-  const summary = (built: { github: boolean; apple: boolean }) => {
-    const webTokenSignIn = webTokenSetting ?? !(built.github || built.apple);
+  /** What signs people in, by the providers made, and a pasted token on by default when no provider was made. */
+  const summary = (built: { github: boolean }) => {
+    const webTokenSignIn = webTokenSetting ?? !built.github;
     return {
       webTokenSignIn,
       describe: [stub ? `the stub identity provider (KONJIR_STUB_IDENTITY): anyone who opens the sign-in page is signed in as ${stub}, with no check; local development only`
-        : [built.github ? 'GitHub' : '', built.apple ? 'Apple' : ''].filter(Boolean).join(' and ') || 'no identity provider (set KONJIR_GITHUB_CLIENT_ID and KONJIR_GITHUB_CLIENT_SECRET)',
+        : built.github ? 'GitHub' : 'no identity provider (set KONJIR_GITHUB_CLIENT_ID and KONJIR_GITHUB_CLIENT_SECRET)',
         webTokenSignIn ? 'a pasted token' : '', handIssuedTokens ? 'hand-issued session tokens' : ''].filter(Boolean).join('; '),
     };
   };
   return {
-    github, apple, appleOff, stub, handIssuedTokens,
+    github, stub, handIssuedTokens,
     /**
-     * The providers, GitHub's then Apple's, with what signs people in (`describe`) and whether a
-     * pasted token is taken (`webTokenSignIn`), by the providers made. Apple's settings that don't
-     * make a provider (a private key that isn't Apple's, say) leave Apple off, said through `warn`,
-     * and the server runs on without it.
+     * The provider, GitHub's (or the stub), with what signs people in (`describe`) and whether a
+     * pasted token is taken (`webTokenSignIn`).
      */
     async identity(load: () => Promise<{
       GitHubIdentity: new (c: { clientId: string; clientSecret: string }) => unknown;
-      AppleIdentity?: new (c: { servicesId: string; teamId: string; keyId: string; privateKey: string }) => unknown;
-      StubIdentity: new () => { as?: { subject: string; login?: string } };
-    }>, warn: (message: string) => void = () => undefined) {
+      StubIdentity: new () => { as?: { subject: string; login: string } };
+    }>) {
       if (stub) {
         const { StubIdentity } = await load();
         const idp = new StubIdentity();
         idp.as = { subject: `stub-${stub.toLowerCase()}`, login: stub };
-        return { identity: idp as never, ...summary({ github: false, apple: false }) };
+        return { identity: idp as never, ...summary({ github: false }) };
       }
-      if (!github && !apple) return summary({ github: false, apple: false });
-      const { GitHubIdentity, AppleIdentity } = await load();
-      const providers: unknown[] = [];
-      if (github) providers.push(new GitHubIdentity({ clientId: id!, clientSecret: secret! }));
-      let appleBuilt = false;
-      if (apple && AppleIdentity) {
-        try {
-          providers.push(new AppleIdentity({
-            servicesId: env.KONJIR_APPLE_SERVICES_ID!.trim(), teamId: env.KONJIR_APPLE_TEAM_ID!.trim(),
-            keyId: env.KONJIR_APPLE_KEY_ID!.trim(), privateKey: env.KONJIR_APPLE_PRIVATE_KEY!,
-          }));
-          appleBuilt = true;
-        } catch (e) {
-          // Never the key itself: the provider's errors name what is wrong, not the value.
-          warn(`Sign in with Apple is off: ${(e as Error).message}`);
-        }
-      }
-      const said = summary({ github, apple: appleBuilt });
-      if (!providers.length) return said;
-      return { identity: (providers.length === 1 ? providers[0] : providers) as never, ...said };
+      if (!github) return summary({ github: false });
+      const { GitHubIdentity } = await load();
+      return { identity: new GitHubIdentity({ clientId: id!, clientSecret: secret! }) as never, ...summary({ github }) };
     },
   };
 }

@@ -5,7 +5,7 @@ import { AccessError, ActorError, ArchivedSignInError, Konnect, OAuthGrantError,
 import { isTeamName } from '@konjir/types';
 import { olderRole } from '../older-names.js';
 import { MCP_ROUTE, OAUTH_OPTIONS, KONNECT, type OAuthOptions } from '../tokens.js';
-import { choosePage, consentPage, continuePage, formActionSource, lockAllowed, lockedTitle, sendError, sendPage, setupPage, signInPage, teamPage, usernamePage, type ChooseView, type ConsentView, type ContinueView, type SetupView, type TeamView } from './pages.js';
+import { choosePage, consentPage, continuePage, formActionSource, lockAllowed, lockedTitle, sendError, sendPage, setupPage, signInPage, teamPage, type ChooseView, type ConsentView, type ContinueView, type SetupView, type TeamView } from './pages.js';
 import type { IdentityProvider } from './identity.js';
 
 /** The web interface's own client: first party, never registered, and only ever a person (W3.1). */
@@ -104,9 +104,12 @@ const CLAIMED = 'This sign-in is being allowed right now: it can\'t be denied or
 const USED = 'This sign-in was already used: it was allowed, denied or cancelled. If the app you were connecting isn\'t signed in, start again from there.';
 /** What a `choose:kolab` sign-in's app is told when its page had nothing to choose: no invitation for the account, and no team of the person's. */
 export const NOTHING_TO_CHOOSE = 'nothing to sign in to: no invitation waits for this account, and it is a member of no team. Make a team, or ask a team\'s owner to invite this GitHub account';
-/** The same, for an account of a provider no one can invite by name (Apple's, which has no lookup): an invite link reaches it (W3.4). */
-export const NOTHING_TO_CHOOSE_UNINVITABLE = 'nothing to sign in to: this account is a member of no team, and an account signed in with Apple can\'t be invited by name. Make a team, or ask a team\'s owner for an invite link from konnect\'s web page';
-const nothingToChoose = (idp: IdentityProvider | undefined) => (idp && !idp.lookup ? NOTHING_TO_CHOOSE_UNINVITABLE : NOTHING_TO_CHOOSE);
+/**
+ * What an older installed app is told when it asks for Sign in with Apple, which konnect no longer
+ * offers (Lee, 2026-12-13): at /oauth/authorize?provider=apple, or at Apple's callback for a sign-in
+ * begun before.
+ */
+export const APPLE_GONE = 'Sign in with Apple is no longer offered: konnect signs people in with GitHub. Start again from the app you were connecting, and sign in with GitHub.';
 const NOT_HERE = `This sign-in didn't start in this browser, or the browser let it go: it holds ${OPEN_SIGN_INS} sign-ins at most, and newer ones took its place. Finish it in the browser the app opened, or start again from the app you were connecting.`;
 
 /**
@@ -115,9 +118,6 @@ const NOT_HERE = `This sign-in didn't start in this browser, or the browser let 
  * are checked before any is taken, so a refused call spends nothing. Keys idle for a window are
  * forgotten.
  */
-/** How long GitHub's answer for a username chosen at an Apple sign-up is kept (`usernameAnswers`). */
-const USERNAME_ANSWER_MS = 10 * 60_000;
-
 export class Limit {
   private readonly byKey = new Map<string, number[]>();
   private all: number[] = [];
@@ -239,17 +239,6 @@ export class OAuthController {
   private readonly consents = new Limit(30, Infinity, 60_000);
   /** A setup token's one use (POST /oauth/setup): 30 a minute from one address, as consents. */
   private readonly setupUses = new Limit(30, Infinity, 60_000);
-  /**
-   * Usernames chosen at a first Sign in with Apple, checked with GitHub (POST /oauth/username): 30
-   * an hour from one address, 10 an hour for one sign-in (each needs an Apple sign-in of its own, so
-   * no one spends the total for everyone from a single one), 3,000 in all, from the OAuth app's one
-   * rate limit (5,000 an hour), which invitations by account share. Past it, a name isn't checked,
-   * so it isn't taken: the page says to try again. GitHub's answer for a name is kept 10 minutes
-   * (`usernameAnswers`), so asking again costs nothing.
-   */
-  private readonly usernameLookups = new Limit(30, 3000, 60 * 60_000);
-  private readonly usernameLookupsPerSignIn = new Limit(10, Infinity, 60 * 60_000);
-  private readonly usernameAnswers = new Map<string, { at: number; answer: Awaited<ReturnType<NonNullable<IdentityProvider['lookup']>>> }>();
 
   constructor(
     @Inject(KONNECT) private readonly konnect: Konnect,
@@ -381,10 +370,11 @@ export class OAuthController {
       return refuse(`this authorization server issues tokens for ${base}/${MCP_ROUTE} only`);
     }
     if ((state?.length ?? 0) > 1000 || (str('scope')?.length ?? 0) > 1000) return refuse('state and scope are at most 1000 characters');
+    // An older app's Sign in with Apple, which konnect no longer offers, is told so.
+    if (str('provider') === 'apple' && !this.providerOf('apple')) return sendError(res, 400, APPLE_GONE);
     // With one identity provider the browser goes straight there. With several, konnect's own sign-in
-    // page offers a button for each, Sign in with Apple first and as Apple's guidelines draw it:
-    // each links to this same request, naming its provider (`provider`), which only picks where the
-    // person signs in.
+    // page offers a button for each: each links to this same request, naming its provider
+    // (`provider`), which only picks where the person signs in.
     const idp = this.idps.length === 1 ? this.idps[0] : this.providerOf(str('provider'));
     if (!idp) {
       const here = new URL(req.originalUrl, base);
@@ -435,6 +425,7 @@ export class OAuthController {
   async callback(@Req() req: Request, @Res() res: Response, @Param('provider') provider: string, @Query() q: Record<string, unknown>) {
     const base = originOf(req, this.options);
     const idp = this.providerOf(provider);
+    if (base && !idp && provider === 'apple') return sendError(res, 400, APPLE_GONE);
     if (!base || !idp) return sendError(res, 404, 'No such sign-in.');
     if (!this.callbacks.take(clientAddress(req, this.options))) return sendError(res, 429, 'Too many sign-ins just now; try again in a minute.');
     // The provider's state is `<id>.<state>`: the sign-in's id names its cookie.
@@ -459,7 +450,7 @@ export class OAuthController {
     }
     if (!pending) return this.stopped(res, { binding }, id);
     // The provider's answer came back a second time (the page reloaded, say): it counts once.
-    if (pending.person || pending.choosingUsername) return sendError(res, 400, `${idp.label}'s answer for this sign-in was already used. Go back to the page it showed, or start again from the app you were connecting.`);
+    if (pending.person) return sendError(res, 400, `${idp.label}'s answer for this sign-in was already used. Go back to the page it showed, or start again from the app you were connecting.`);
     let who;
     try {
       who = await idp.identify({ code: q.code, redirectUri: `${base}/oauth/callback/${idp.id}`, codeVerifier: providerVerifier(binding, state) });
@@ -469,19 +460,7 @@ export class OAuthController {
     }
     let person: { actor: string; created: boolean };
     try {
-      if (who.login === undefined) {
-        // A provider with no usernames (Apple): its account is a person already, found by the
-        // provider's id alone, never by any name; or it is new, and the person chooses their
-        // username before anyone is made (chooseUsername).
-        const known = await this.konnect.signInKnown({ provider: idp.id, subject: who.subject });
-        if (!known) {
-          const { csrf } = await this.konnect.awaitUsername(binding, state, who.subject);
-          return await this.usernamePage(res, 200, id, binding, csrf, {});
-        }
-        person = { actor: known, created: false };
-      } else {
-        person = await this.konnect.signInWith({ provider: idp.id, subject: who.subject, login: who.login, name: who.name });
-      }
+      person = await this.konnect.signInWith({ provider: idp.id, subject: who.subject, login: who.login, name: who.name });
     } catch (e) {
       if (e instanceof ActorError) return sendError(res, 403, e.message);
       if (e instanceof OAuthGrantError) return sendError(res, 400, e.message);
@@ -529,7 +508,7 @@ export class OAuthController {
     const login = extra.login ?? (await this.konnect.identities(pending.person)).find((i) => i.provider === pending.provider)?.login ?? pending.person;
     const view: ContinueView = {
       signIn: id, csrf, client: client?.name ?? 'An app', redirect: redirectShown(pending.redirectUri), native: true, person: pending.person, login, provider: this.labelOf(pending.provider),
-      invitable: !!this.providerOf(pending.provider)?.lookup, created: !!extra.created, konjirAdmin: await this.konnect.isAdmin(pending.person), error: extra.error,
+      created: !!extra.created, konjirAdmin: await this.konnect.isAdmin(pending.person), error: extra.error,
     };
     // Its forms lead on to the app (Continue) and to the identity provider (another account).
     const targets = [formActionSource(pending.redirectUri), this.providerOf(pending.provider)?.authorizationOrigin].filter((t): t is string => !!t);
@@ -594,84 +573,6 @@ export class OAuthController {
     const status = await this.konnect.signInStatus(by);
     if (id && status !== 'open' && status !== 'claimed') clearBinding(res, this.options, id);
     return sendError(res, 400, status === 'expired' ? EXPIRED(this.konnect.oauth.requestTtlS) : status === 'open' ? NOT_HERE : status === 'claimed' ? CLAIMED : USED);
-  }
-
-  /**
-   * The page of a first sign-in with a provider that gives no username (Apple), while it waits for
-   * one (awaitUsername): who signed in, the app asking, and the username to choose, with what
-   * konnect couldn't take of the last one (`error`). Continue posts it to /oauth/username, where
-   * chooseUsername makes the person; Cancel ends the sign-in and tells the app.
-   */
-  private async usernamePage(res: Response, status: number, id: string, binding: string, csrf: string, extra: { username?: string; error?: string }) {
-    const pending = await this.konnect.pendingAuthorization(binding);
-    if (!pending?.choosingUsername) return this.stopped(res, { binding }, id);
-    const client = await this.client(pending.clientId, '');
-    // Cancel leads on to the client's redirect URI.
-    const target = formActionSource(pending.redirectUri);
-    sendPage(res, status, 'Choose your username', usernamePage({
-      signIn: id, csrf, client: client?.name ?? 'An app', web: pending.clientId === WEB_CLIENT, redirect: redirectShown(pending.redirectUri),
-      provider: this.labelOf(pending.provider), username: extra.username, error: extra.error,
-    }), { formTargets: [...(target ? [target] : [])] });
-  }
-
-  /**
-   * The username a person chose at their first sign-in with a provider that gives none (Apple),
-   * from its page's own form: konnect's origin, its token and this browser's binding, as the consent
-   * form. `decision=choose` makes the person, named exactly that (Konnect.chooseUsername: never an
-   * existing person's name, never someone's agent's, never a GitHub account's while GitHub's
-   * sign-in is here), and shows the sign-in's consent page, as the provider's answer does for
-   * anyone else; a name konnect can't take shows the page again, saying why. The same form posted
-   * again shows the consent page of the person it made. A person archived meanwhile is stopped
-   * with 403, as the callback stops them. Anything else cancels the sign-in, and the app is told.
-   */
-  @Post('oauth/username')
-  async username(@Req() req: Request, @Res() res: Response, @Body() body: Record<string, unknown>) {
-    const base = originOf(req, this.options);
-    if (!base || !this.idps.length) return sendError(res, 404, 'No such sign-in.');
-    if (req.headers.origin !== base) return sendError(res, 403, 'A username must be chosen on konnect\'s own page.');
-    if (!this.consents.take(clientAddress(req, this.options))) return sendError(res, 429, 'Too many sign-ins just now; try again in a minute.');
-    const str = (k: string) => (typeof body?.[k] === 'string' ? (body[k] as string).trim() : '');
-    const csrf = str('csrf');
-    const id = str('sign_in');
-    if (!csrf || !SIGN_IN_ID.test(id)) return sendError(res, 400, 'The form arrived without its sign-in. Start again from the app you were connecting.');
-    const binding = cookieOf(req, bindingCookie(this.options, id));
-    if (!binding) return this.stopped(res, { csrf });
-    const pending = await this.konnect.pendingAuthorization(binding, { csrf });
-    // Waiting for a username; or named already by this same form, posted again (Continue pressed
-    // twice, or Back and Continue), which chooseUsername answers with whoever it named.
-    if (!pending || (!pending.choosingUsername && !pending.person)) return this.stopped(res, { binding }, id);
-    if (str('decision') !== 'choose') {
-      const r = await this.konnect.declineAuthorization(binding, csrf);
-      if (!r) return this.stopped(res, { binding }, id);
-      clearBinding(res, this.options, id);
-      if (pending.inviteKey) clearInviteCookie(res, this.options);
-      return res.redirect(303, withParams(r.redirectUri, { error: 'access_denied', error_description: 'the person cancelled the sign-in', state: r.clientState ?? undefined, iss: base }));
-    }
-    // A GitHub username stays that GitHub account's (checkUsername): GitHub's sign-in, when this
-    // konnect has it, says whether the name is one, at most usernameLookups' share of its rate limit.
-    const github = this.idps.find((i) => i.lookup && i.id !== pending.provider);
-    const address = clientAddress(req, this.options);
-    const lookup = github?.lookup && (async (login: string) => {
-      const key = login.toLowerCase(), now = Date.now();
-      const kept = this.usernameAnswers.get(key);
-      if (kept && now - kept.at < USERNAME_ANSWER_MS) return kept.answer;
-      if (!this.usernameLookupsPerSignIn.take(`binding:${createHash('sha256').update(binding).digest('base64url')}`) || !this.usernameLookups.take(address)) throw new Error('too many usernames checked just now');
-      const answer = await github.lookup!(login);
-      if (this.usernameAnswers.size >= 10_000) for (const [k, v] of this.usernameAnswers) if (now - v.at >= USERNAME_ANSWER_MS) this.usernameAnswers.delete(k);
-      if (this.usernameAnswers.size < 10_000) this.usernameAnswers.set(key, { at: now, answer });
-      return answer;
-    });
-    let made: { actor: string; created: boolean; csrf: string };
-    try {
-      made = await this.konnect.chooseUsername(binding, csrf, str('username'), lookup ? { github: lookup } : {});
-    } catch (e) {
-      // Archived meanwhile (the same account, signed in elsewhere and archived): stopped, as the callback stops it.
-      if (e instanceof ArchivedSignInError) return sendError(res, 403, e.message);
-      if (e instanceof ActorError) return this.usernamePage(res, 400, id, binding, csrf, { username: str('username').slice(0, 39), error: e.message });
-      if (e instanceof OAuthGrantError) return sendError(res, 400, e.message);
-      throw e;
-    }
-    await this.consent(res, 200, id, binding, made.csrf, { created: made.created });
   }
 
   private async consent(res: Response, status: number, id: string, binding: string, csrf: string, extra: { login?: string; created?: boolean; error?: string; pick?: ConsentView['pick']; note?: string }) {
@@ -774,7 +675,7 @@ export class OAuthController {
     const check = await this.personCheck(person, pending.scope, client);
     const base = {
       signIn: id, csrf, client: client?.name ?? 'An app', redirect: redirectShown(pending.redirectUri), native: this.konnect.appRedirect(pending.redirectUri), person, login, provider: this.labelOf(pending.provider),
-      invitable: !!this.providerOf(pending.provider)?.lookup, created: !!extra.created,
+      created: !!extra.created,
       konjirAdmin: await this.konnect.isAdmin(person), error: extra.error,
     };
     const target = formActionSource(pending.redirectUri);
@@ -813,7 +714,7 @@ export class OAuthController {
       const r = await this.konnect.declineAuthorization(binding, csrf);
       if (!r) return this.stopped(res, { binding }, id);
       clearBinding(res, this.options, id);
-      const why = check.refused ? `the sign-in can't be allowed: ${check.refused}` : empty ? nothingToChoose(this.providerOf(s.provider)) : 'the person declined';
+      const why = check.refused ? `the sign-in can't be allowed: ${check.refused}` : empty ? NOTHING_TO_CHOOSE : 'the person declined';
       return res.redirect(303, withParams(r.redirectUri, { error: 'access_denied', error_description: why, state: r.clientState ?? undefined, iss: base }));
     }
     let choice: Parameters<Konnect['consentPerson']>[2];

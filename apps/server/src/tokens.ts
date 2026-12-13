@@ -35,8 +35,7 @@ export const OAUTH_OPTIONS = Symbol('OAUTH_OPTIONS');
 /** konnect's authorization server's settings (D55). */
 export interface OAuthOptions {
   /**
-   * Who signs people in, in the order konnect's sign-in page offers them: GitHub, and Apple when it is
-   * set up, in production. With none, konnect has no OAuth, and only hand-issued tokens work.
+   * Who signs people in, in the order konnect's sign-in page offers them: GitHub, in production. With none, konnect has no OAuth, and only hand-issued tokens work.
    */
   identities: import('./oauth/identity.js').IdentityProvider[];
   /** The public hostname behind the TLS proxy: the issuer's and the resource's origin. */

@@ -1,6 +1,6 @@
 # The konnect server instance's role: Systems Manager access (no SSH), and reads of its releases and,
 # by name, its admin token and database URL, the GitHub OAuth app's client id and the
-# secret Lee puts by hand (D55), Sign in with Apple's ids and the private key Lee puts by hand, and
+# secret Lee puts by hand (D55), and
 # Expo's access token for push (S4). The SecureStrings use the AWS-managed SSM key, whose key policy
 # lets the account's principals decrypt through SSM, so no KMS statement is needed.
 # The CloudWatch agent (P11, D68) may write the server's log group and put metrics in its one
@@ -17,12 +17,6 @@ variable "artifact_bucket_arn" { type = string }
 variable "admin_token_param_arn" { type = string }
 variable "database_url_param_arn" { type = string }
 variable "github_param_arns" {
-  type    = list(string)
-  default = []
-}
-
-# Sign in with Apple's parameters: the Services ID, team id and key id Terraform keeps, and the private key Lee puts by hand.
-variable "apple_param_arns" {
   type    = list(string)
   default = []
 }
@@ -78,7 +72,7 @@ data "aws_iam_policy_document" "konnect" {
   statement {
     sid       = "ReadAdminTokenAndDatabaseUrl"
     actions   = ["ssm:GetParameter"]
-    resources = concat([var.admin_token_param_arn, var.database_url_param_arn], var.github_param_arns, var.apple_param_arns, compact([var.expo_access_token_param_arn]))
+    resources = concat([var.admin_token_param_arn, var.database_url_param_arn], var.github_param_arns, compact([var.expo_access_token_param_arn]))
   }
   # The CloudWatch agent ships the journal's copies into streams of the server's log group. Terraform
   # creates the group and sets its retention, so the agent may neither.

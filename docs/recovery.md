@@ -12,7 +12,7 @@ The targets (P12, D75, D81): a recovery point at RDS's documented guarantee, thr
 - **Deletion protection** is on (`db_deletion_protection`), so neither a mistaken `terraform destroy` nor a mistaken `aws rds delete-db-instance` deletes the database.
 - **Deleting it anyway keeps the backups.** Terraform keeps a final snapshot and the automated backups (`delete_automated_backups = false`), unless the teardown sets `final_snapshot_on_destroy=false`. The retained backups still allow a point-in-time restore for the rest of their 7 days.
 
-A restore brings back only the database. The rest stays as it is: the admin token, the GitHub OAuth app's id and secret and Sign in with Apple's settings in SSM, the release on the instance, and the logs. Every write after the recovery point is lost. That includes sessions opened since, because the server keeps only their tokens' hashes, so people sign in again, and hand-issued tokens are reissued with `deploy/konjir-ops.sh connect`.
+A restore brings back only the database. The rest stays as it is: the admin token, the GitHub OAuth app's id and secret in SSM, the release on the instance, and the logs. Every write after the recovery point is lost. That includes sessions opened since, because the server keeps only their tokens' hashes, so people sign in again, and hand-issued tokens are reissued with `deploy/konjir-ops.sh connect`.
 
 ## Runbook
 

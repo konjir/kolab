@@ -39,7 +39,7 @@ export interface KonnectServerModuleOptions extends ServerOptions {
   /** How often a web event stream checks its team's versions, in ms (3 s by default). */
   webVersionsPollMs?: number;
   /**
-   * Who signs people in (D55): GitHub, and Apple once it is set up, in production; several are
+   * Who signs people in (D55): GitHub in production; several are
    * offered on konnect's sign-in page in this order. Without one, there is no OAuth, and only
    * hand-issued tokens work.
    */

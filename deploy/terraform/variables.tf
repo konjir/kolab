@@ -125,40 +125,6 @@ variable "github_oauth_client_id" {
   default     = "Ov23licO2Gy9ngM4tgPE"
 }
 
-# Sign in with Apple, beside GitHub (Lee, 2026-11-23): what konnect's server is to Apple, none of it secret.
-# Each non-empty one is kept as a String parameter beside the admin token, /konjir/<name>/apple-signin-*,
-# which start.sh reads. The private key is never Terraform's: Lee puts it himself as the SecureString
-# /konjir/<name>/apple-signin-private-key (README). The server signs people in with Apple only when all
-# four are there, and otherwise runs without Apple, saying so in one line.
-variable "apple_signin_services_id" {
-  description = "Sign in with Apple's Services ID, its client id on the web, whose return URL is https://<domain_name>/oauth/callback/apple (Apple's developer portal). Apple's own identifier, com.konjir.kolab.web, stays: a new one would be a new Services ID in Apple's portal. Empty: no parameter, and no Apple sign-in."
-  type        = string
-  default     = "com.konjir.kolab.web"
-  validation {
-    condition     = var.apple_signin_services_id == "" || can(regex("^[A-Za-z0-9][A-Za-z0-9.-]{0,154}$", var.apple_signin_services_id))
-    error_message = "apple_signin_services_id is a reverse-DNS identifier, such as com.konjir.kolab.web, or empty."
-  }
-}
-
-variable "apple_signin_team_id" {
-  description = "The Apple Developer team the Services ID and the Sign in with Apple key belong to: the client secret's iss. Empty: no parameter, and no Apple sign-in."
-  type        = string
-  default     = "7Y8QD34KJQ"
-  validation {
-    condition     = var.apple_signin_team_id == "" || can(regex("^[A-Z0-9]{10}$", var.apple_signin_team_id))
-    error_message = "apple_signin_team_id is ten uppercase letters and digits, or empty."
-  }
-}
-
-variable "apple_signin_key_id" {
-  description = "The key id of the Sign in with Apple private key the server signs its client secret with, the client secret's kid. The key itself is the SecureString /konjir/<name>/apple-signin-private-key, which Lee puts by hand. Empty: no parameter, and no Apple sign-in."
-  type        = string
-  default     = "Y45K8JX24T"
-  validation {
-    condition     = var.apple_signin_key_id == "" || can(regex("^[A-Z0-9]{10}$", var.apple_signin_key_id))
-    error_message = "apple_signin_key_id is ten uppercase letters and digits, or empty."
-  }
-}
 
 variable "site_enabled" {
   description = "Serve the marketing site (site/) at www.<zone_name>, with the apex redirecting there (D81). On by default: this stack, konjir-test, is production (staging was dropped, D83). Set it false only for a stack that mustn't own konjir.com, such as a throwaway copy in the same zone."

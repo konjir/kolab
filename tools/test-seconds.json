@@ -23,7 +23,6 @@
   "apps/server/test/agent-config.test.ts": 22,
   "apps/server/test/agent-questions.test.ts": 24,
   "apps/server/test/app-web.test.ts": 26,
-  "apps/server/test/apple-sign-in.test.ts": 60,
   "apps/server/test/delete-account.test.ts": 12,
   "apps/server/test/mcp-clients.test.ts": 17,
   "apps/server/test/oauth.test.ts": 167,
