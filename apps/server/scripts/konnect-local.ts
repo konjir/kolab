@@ -74,7 +74,7 @@ await konnect.createTeam('lab', { owner: 'cy', title: 'Lab', ...by });
 // Fay's team, which invites Ann.
 await konnect.addActor('fay', { name: 'Fay', ...by });
 await konnect.createTeam('den', { owner: 'fay', title: 'Den', ...by });
-const denTokens = { fay: await konnect.openSession('fay', 'product', { team: 'den', ...by }) };
+const denTokens = { fay: await konnect.openSession('fay', { team: 'den', ...by }) };
 
 const stub = new StubIdentity();
 stub.as = { subject: ann.subject, login: ann.login, name: ann.name };
