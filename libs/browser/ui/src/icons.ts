@@ -1,6 +1,6 @@
 /**
  * The apps' icons, drawn here as strokes on a 24-point grid (the size an icon is shown at scales
- * them), in the current colour: one set for konnect's and Kolab's screens, with the names konnect's
+ * them), in the current colour: one set for konnect's screens, with the names konnect's
  * Expo app gave its SF Symbols and Material Symbols (apps/konnect-mobile/src/icons.tsx, since
  * deleted). Each is a list of SVG path data; `fill` marks the few drawn solid.
  */

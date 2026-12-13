@@ -18,17 +18,17 @@ describe('Header', () => {
   test('a page of the site: the switcher, the section\'s links, one marked as the page, and what the page adds at the end', () => {
     const { body } = render(Header, {
       props: {
-        product: 'Kolab',
-        products: [{ name: 'Kolab', href: '/kolab/' }, { name: 'konnect', href: '/konnect/' }],
-        path: '/kolab/hands-on/',
-        links: [{ href: '/kolab/', text: 'Overview' }, { href: '/kolab/hands-on/', text: 'Hands-on tutorial' }],
-        end: snippet('<a href="https://kolab.konjir.com/">Sign in</a>'),
+        product: 'konnect',
+        products: [{ name: 'konnect', href: '/konnect/' }, { name: 'Other', href: '/other/' }],
+        path: '/konnect/guide/',
+        links: [{ href: '/konnect/', text: 'Overview' }, { href: '/konnect/guide/', text: 'Guide' }],
+        end: snippet('<a href="https://konnect.konjir.com/">Sign in</a>'),
       },
     });
     // The product is current, but the page is the section link's, so only that says "page".
-    expect(body).toMatch(/href="\/kolab\/" class="product kj-product[^"]*" aria-current="true">Kolab</);
-    expect(body).toMatch(/href="\/konnect\/" class="product[^"]*">konnect</);
-    expect(body).toMatch(/href="\/kolab\/hands-on\/" class="current[^"]*" aria-current="page">Hands-on tutorial</);
+    expect(body).toMatch(/href="\/konnect\/" class="product kj-product[^"]*" aria-current="true">konnect</);
+    expect(body).toMatch(/href="\/other\/" class="product[^"]*">Other</);
+    expect(body).toMatch(/href="\/konnect\/guide\/" class="current[^"]*" aria-current="page">Guide</);
     expect(body.match(/aria-current="page"/g)).toHaveLength(1);
     expect(body).toMatch(/Theme[\s\S]*Sign in/);
   });

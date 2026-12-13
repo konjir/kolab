@@ -2,7 +2,7 @@
 // After `vite build`: removes from dist/_app every file no page loads. Every page is prerendered
 // with csr = false, so Kit's client bundle (its entry, nodes and chunks, and version.json) is never
 // loaded, and it would publish the pages' sources again as JavaScript. What a page or a style sheet
-// names (its CSS, the header's and the demo's scripts, the fonts) stays.
+// names (its CSS, the header's script, the fonts) stays.
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

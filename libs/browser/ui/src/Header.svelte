@@ -11,7 +11,7 @@
   import ThemeSwitch from './ThemeSwitch.svelte';
 
   interface Props {
-    /** The product this page is part of, marked in the switcher: konnect, Kolab, or none for the site's own pages. */
+    /** The product this page is part of, marked in the switcher: konnect, or none for the site's own pages. */
     product?: string;
     /** The products the switcher offers. Without them, it shows `product` alone. */
     products?: HeaderProduct[];

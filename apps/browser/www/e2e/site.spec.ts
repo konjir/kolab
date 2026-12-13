@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const PAGES = ['/', '/kolab/', '/kolab/how-it-works/', '/kolab/hands-on/', '/kolab/self-hosting/', '/konnect/', '/konnect/guide/', '/privacy/'];
+const PAGES = ['/', '/konnect/', '/konnect/guide/', '/privacy/'];
 
 /** Every console error and page error, a CSP refusal included, while `run` runs. */
 async function errorsDuring(page: Page, run: () => Promise<void>) {
@@ -47,7 +47,7 @@ test.describe('the theme switch, with no hydration', () => {
     await expect(html).toHaveAttribute('data-theme', 'light');
     await expect(daybreak).toHaveAttribute('aria-checked', 'true');
     expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(dark);
-    await page.goto('/kolab/');
+    await page.goto('/privacy/');
     await expect(html).toHaveAttribute('data-theme', 'light');
     // An arrow key swaps, and focus follows the checked radio.
     await page.getByRole('radio', { name: 'Daybreak, the light theme' }).focus();
@@ -63,9 +63,9 @@ test.describe('the menu on a narrow screen', () => {
   test.use({ viewport: { width: 390, height: 800 } });
 
   test('opens from its button and closes on Escape and on a click outside', async ({ page }) => {
-    await page.goto('/kolab/hands-on/');
+    await page.goto('/konnect/guide/');
     const menu = page.locator('details[data-menu]');
-    const link = page.locator('.menu-links').getByRole('link', { name: 'How it works' });
+    const link = page.locator('.menu-links').getByRole('link', { name: 'Overview' });
     await expect(link).toBeHidden();
     await page.locator('details[data-menu] > summary').click();
     await expect(link).toBeVisible();
@@ -79,23 +79,25 @@ test.describe('the menu on a narrow screen', () => {
 
 test('on a wide screen the menu\'s links sit in the header\'s row', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/kolab/');
+  await page.goto('/konnect/');
   await expect(page.locator('details[data-menu]')).toHaveAttribute('open');
-  await expect(page.locator('.menu-links').getByRole('link', { name: 'Try it hands-on' })).toBeVisible();
+  await expect(page.locator('.menu-links').getByRole('link', { name: 'Guide' })).toBeVisible();
 });
 
-test('only Kolab\'s page loads a script besides the header\'s, and its demo runs', async ({ page }) => {
+test('no page loads a script besides the header\'s', async ({ page }) => {
   for (const path of PAGES) {
     await page.goto(path);
     const scripts = await page.locator('script').evaluateAll((s) => s.map((e) => (e as HTMLScriptElement).src.replace(/^.*\/_app\/immutable\/assets\//, '').replace(/\.[\w-]+\.js$/, '')));
-    expect([path, scripts]).toStrictEqual([path, path === '/kolab/' ? ['header', 'demo'] : ['header']]);
+    expect([path, scripts]).toStrictEqual([path, ['header']]);
   }
-  await page.goto('/kolab/');
-  const demo = page.locator('[data-demo]');
-  // The script holds the box at its tallest state's height, and its buttons move between states.
-  await expect.poll(() => demo.evaluate((d) => (d as HTMLElement).style.minHeight)).not.toBe('');
-  const go = demo.locator('[data-demo-go]:visible').first();
-  const before = await demo.innerText();
-  await go.click();
-  expect(await demo.innerText()).not.toBe(before);
+});
+
+test('the org page presents Konjir and konnect, and leads to konnect\'s page and its app', async ({ page }) => {
+  await page.goto('/');
+  const main = page.locator('main');
+  await expect(main.getByRole('heading', { level: 2 })).toHaveText(['konnect']);
+  await expect(main.getByRole('link', { name: 'konnect’s page →' })).toHaveAttribute('href', '/konnect/');
+  await expect(main.getByRole('link', { name: 'Open konnect →' })).toHaveAttribute('href', 'https://konnect.konjir.com/');
+  await expect(page.locator('[aria-label="Products"]').getByRole('link')).toHaveText(['konnect']);
+  await expect(main.locator('article')).toHaveCount(1);
 });

@@ -25,7 +25,7 @@
 </script>
 
 <!--
-  An app's bar (Kolab's web interface's, as apps/web drew it): sticky on a wide screen, scrolling
+  An app's bar: sticky on a wide screen, scrolling
   away on a phone; the wordmark leading home, the product switcher, what the app puts on the left
   and right, the theme switch, and the horizon's five bands beneath. The site's pages use Header.
 -->

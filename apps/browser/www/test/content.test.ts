@@ -18,25 +18,27 @@ describe('the pages', () => {
     expect(pageContent('/konnect/app/oauth/')).toBeUndefined();
   });
 
-  test('Kolab\'s footer points its in-page links at Kolab\'s page from the section\'s other pages', () => {
-    expect(pageContent('/kolab/')!.footer).toContain('href="#circle"');
-    expect(pageContent('/kolab/hands-on/')!.footer).toContain('href="/kolab/#circle"');
-    expect(pageContent('/konnect/')!.footer).toBeNull();
+  test('the site is Konjir\'s page, konnect\'s section and the privacy policy, each page ending with the shared footer', () => {
+    expect(PAGES.map((p) => p.path)).toStrictEqual(['/', '/konnect/', '/konnect/guide/', '/privacy/']);
+    for (const p of PAGES) expect(pageContent(p.path)!.footer).toBeNull();
   });
 
-  test('only a page with a demo loads its script', () => {
-    expect(PAGES.filter((p) => pageContent(p.path)!.demo).map((p) => p.path)).toStrictEqual(['/kolab/']);
+  test('the org page presents Konjir and konnect, and leads to konnect\'s page and its app', () => {
+    const c = pageContent('/')!;
+    expect(c.description).toMatch(/^Konjir makes konnect, /);
+    expect(c.main).toContain('href="/konnect/"');
+    expect(c.main).toContain('href="https://konnect.konjir.com/"');
+    expect(c.main.match(/<article\b/g)).toHaveLength(1);
   });
 
   test('konnect\'s section has its own Open Graph image, the others the org page\'s', () => {
     expect(pageContent('/konnect/guide/')!.og.url).toBe('https://www.konjir.com/og/konnect.jpg');
-    expect(pageContent('/kolab/')!.og.url).toBe('https://www.konjir.com/og/www.jpg');
+    expect(pageContent('/privacy/')!.og.url).toBe('https://www.konjir.com/og/www.jpg');
     expect(servedFile('/og/konnect.jpg')!.body.slice(0, 2)).toStrictEqual(new Uint8Array([0xff, 0xd8]));
   });
 
-  test('each product is a section of the site and an app on its own subdomain', () => {
+  test('konnect, the one product, is a section of the site and an app on its own subdomain', () => {
     expect(PRODUCTS.map((p) => [p.href, p.app])).toStrictEqual([
-      ['/kolab/', 'https://kolab.konjir.com/'],
       ['/konnect/', 'https://konnect.konjir.com/'],
     ]);
   });
@@ -44,11 +46,11 @@ describe('the pages', () => {
 
 describe('the Markdown renderer', () => {
   test('renders its subset and refuses raw HTML', () => {
-    const r = render('# A & B\n\nLead with `code` and **bold** [a link](/kolab/).\n\n## Two words\n\n- one\n- two\n');
+    const r = render('# A & B\n\nLead with `code` and **bold** [a link](/konnect/).\n\n## Two words\n\n- one\n- two\n');
     expect(r.title).toStrictEqual({ text: 'A &amp; B', html: 'A &amp; B' });
     expect(r.lead).toBe('Lead with code and bold a link.');
     expect(r.toc).toStrictEqual([{ id: 'two-words', html: 'Two words' }]);
-    expect(r.html).toContain('<a href="/kolab/">a link</a>');
+    expect(r.html).toContain('<a href="/konnect/">a link</a>');
     expect(() => render('# T\n\n<script>x</script>\n')).toThrow(/doesn't handle/);
   });
 

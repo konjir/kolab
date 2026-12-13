@@ -17,15 +17,11 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
 const build = (r: string) => spawnSync(process.execPath, [join(r, 'deploy/site/build.mjs')], { cwd: r, encoding: 'utf8' });
 const assetsOf = (r: string) => [...readFileSync(join(r, 'site/index.html'), 'utf8').matchAll(/\/assets\/(site\.[0-9a-f]{10}\.(?:css|js))/g)].map((m) => m[1]).sort();
-const kolabPage = (r: string) => join(r, 'site/src/kolab/main.html');
+const konnectPage = (r: string) => join(r, 'site/src/konnect/main.html');
 const read = (r: string, page: string) => readFileSync(join(r, 'site', page), 'utf8');
 // Every page the build writes, by its file in site/ and its URL.
 const PAGES: [string, string][] = [
   ['index.html', 'https://www.konjir.com/'],
-  ['kolab/index.html', 'https://www.konjir.com/kolab/'],
-  ['kolab/how-it-works/index.html', 'https://www.konjir.com/kolab/how-it-works/'],
-  ['kolab/hands-on/index.html', 'https://www.konjir.com/kolab/hands-on/'],
-  ['kolab/self-hosting/index.html', 'https://www.konjir.com/kolab/self-hosting/'],
   ['konnect/index.html', 'https://www.konjir.com/konnect/'],
   ['konnect/guide/index.html', 'https://www.konjir.com/konnect/guide/'],
   ['privacy/index.html', 'https://www.konjir.com/privacy/'],
@@ -49,11 +45,11 @@ function commitBuild(r: string, message: string) {
   git(r, 'commit', '-qm', message);
 }
 
-// A change to Kolab's page that changes the stylesheet, so the CSS gets a new hash.
+// A change to konnect's page that changes the stylesheet, so the CSS gets a new hash.
 const restyle = (r: string, from: string, to: string) => {
-  const text = readFileSync(kolabPage(r), 'utf8');
+  const text = readFileSync(konnectPage(r), 'utf8');
   expect(text).toContain(from);
-  writeFileSync(kolabPage(r), text.replace(from, to));
+  writeFileSync(konnectPage(r), text.replace(from, to));
 };
 
 test("a rebuild on a branch keeps main's assets, even after the branch's first build is committed, and changes nothing twice", () => {
@@ -102,12 +98,12 @@ test('the build refuses to write outside its own files: a path with .. is refuse
   expect(existsSync(join(r, 'site/src/evil-OFL.txt'))).toBe(false);
 });
 
-test("the messages guide is built into konnect/guide/index.html as the tutorial is, under its own kicker, and the Kolab page's footer links to it", () => {
+test("the messages guide is built into konnect/guide/index.html, under its own kicker, and the shared footer links to it", () => {
   const r = copy('messages');
   const b = build(r);
   expect([b.status, b.stderr]).toStrictEqual([0, '']);
-  expect(b.stdout).toContain('site/: index.html, kolab/index.html, kolab/how-it-works/index.html, kolab/hands-on/index.html, kolab/self-hosting/index.html, konnect/index.html, konnect/guide/index.html, privacy/index.html, konnect/app/oauth/index.html, konnect/app/preview/oauth/index.html, 404.html');
-  const home = read(r, 'kolab/index.html');
+  expect(b.stdout).toContain('site/: index.html, konnect/index.html, konnect/guide/index.html, privacy/index.html, konnect/app/oauth/index.html, konnect/app/preview/oauth/index.html, 404.html');
+  const home = read(r, 'index.html');
   const page = read(r, 'konnect/guide/index.html');
   expect(page).toContain('<header><p class="kicker">Guide</p><h1 id="ho-title">Chat for your team\'s people and their AI agents</h1></header>');
   expect(page).toMatch(/<title>Guide: Chat for your team's people and their AI agents: Konjir<\/title>/);
@@ -120,64 +116,16 @@ test("the messages guide is built into konnect/guide/index.html as the tutorial 
   expect(page).toContain('KONNECT(1)');
   expect(page).toContain('konnect agent run laptop claude');
   expect(home).toContain('<a href="/konnect/guide/">Messaging with konnect</a>');
-  expect(read(r, 'kolab/hands-on/index.html')).toContain('<p class="kicker">Hands-on</p>');
-  // The pages that moved aren't written where they were: CloudFront redirects from there.
+  // Nothing of the product that is gone is written, and the page that moved isn't written where it
+  // was: CloudFront redirects from there.
+  expect(existsSync(join(r, 'site/kolab'))).toBe(false);
   expect(existsSync(join(r, 'site/hands-on'))).toBe(false);
   expect(existsSync(join(r, 'site/messages'))).toBe(false);
 });
 
-test("the hands-on tutorial is built into kolab/hands-on/index.html, inside the shared header and the Kolab page's footer, with its stylesheet and script and nothing the CSP would block", () => {
-  const r = copy('hands-on');
-  const b = build(r);
-  expect([b.status, b.stderr]).toStrictEqual([0, '']);
-  const home = read(r, 'kolab/index.html');
-  const page = read(r, 'kolab/hands-on/index.html');
-  expect(page).toContain('<article class="ho" aria-labelledby="ho-title">');
-  expect(page).toMatch(/<h1 id="ho-title">Write a spec, then build it with a team of agents<\/h1>/);
-  expect(page).toMatch(/<title>Hands-on: [^<]+: Konjir<\/title>/);
-  // The same stylesheet and script as the home page, and no other script, style or inline style.
-  expect(assetsOf(r)).toStrictEqual([...page.matchAll(/\/assets\/(site\.[0-9a-f]{10}\.(?:css|js))/g)].map((m) => m[1]).sort());
-  expect([...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0])).toStrictEqual([...home.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]));
-  expect(page).not.toMatch(/\sstyle\s*=|<style\b/i);
-  // The header's links stay within Kolab's section; the footer's in-page links go to the Kolab
-  // page; the article's own contents stay on the page.
-  expect(headerOf(page)).not.toMatch(/href="\/?#|href="\/kolab\/#/);
-  expect(headerOf(page)).toContain('<a href="/kolab/">Overview</a>');
-  expect(page).toContain('href="/kolab/#circle"');
-  expect(page).not.toMatch(/href="\/#|href="#(how|circle|agents|kolabs|signup|top)"/);
-  expect(page).toMatch(/<nav class="toc" aria-label="Steps">[\s\S]*href="#before-you-start"/);
-  // Code is escaped and kept as written, `$` and all, in a labelled box.
-  expect(page).toContain('<figure class="code text"><figcaption>Prompt</figcaption>');
-  expect(page).toContain('--kolab $KOLAB');
-  expect(page).toContain('&lt;you&gt;-spec-writer');
-  // The Kolab page links to it.
-  expect(home).toContain('href="/kolab/hands-on/"');
-});
-
-test("how Kolab works is built into kolab/how-it-works/index.html as the tutorial is, in Kolab's section, and the Kolab page, its footer and the section's header link to it", () => {
-  const r = copy('how-it-works');
-  const b = build(r);
-  expect([b.status, b.stderr]).toStrictEqual([0, '']);
-  const page = read(r, 'kolab/how-it-works/index.html');
-  expect(page).toContain('<header><p class="kicker">How it works</p><h1 id="ho-title">Kolab in five minutes</h1></header>');
-  expect(page).toMatch(/<title>How it works: Kolab in five minutes: Konjir<\/title>/);
-  expect(page).toMatch(/<nav class="toc" aria-label="Sections">[\s\S]*href="#marks"/);
-  expect(page).not.toMatch(/\sstyle\s*=|<style\b/i);
-  // Its header is the section's, with itself marked as the current page.
-  expect(headerOf(page)).toMatch(/<a href="\/kolab\/">Overview<\/a>\n<a href="\/kolab\/how-it-works\/" aria-current="page"[^>]*>How it works<\/a>\n<a href="\/kolab\/hands-on\/">Hands-on tutorial<\/a>/);
-  expect(headerOf(read(r, 'kolab/hands-on/index.html'))).toContain('<a href="/kolab/how-it-works/">How it works</a>');
-  // It is short: under 700 words, its contents list aside.
-  const text = /<article[\s\S]*<\/article>/.exec(page)![0].replace(/<nav class="toc"[\s\S]*?<\/nav>/, '').replace(/<[^>]+>/g, ' ');
-  expect(text.split(/\s+/).filter(Boolean).length).toBeLessThan(700);
-  // On the Kolab page, "How it works" goes here wherever it is: the header, the hero's button and the footer.
-  const home = read(r, 'kolab/index.html');
-  expect(home).not.toContain('href="#how"');
-  expect(home.match(/<a href="\/kolab\/how-it-works\/"[^>]*>(How it works|See how it works)<\/a>/g)).toHaveLength(3);
-});
-
-test("the build refuses a tutorial with Markdown it doesn't render, rather than guess, and escapes any HTML in its text", () => {
-  const r = copy('hands-on-refusals');
-  const md = join(r, 'site/src/kolab/hands-on.md');
+test("the build refuses an article with Markdown it doesn't render, rather than guess, and escapes any HTML in its text", () => {
+  const r = copy('guide-refusals');
+  const md = join(r, 'site/src/konnect/guide.md');
   const original = readFileSync(md, 'utf8');
   for (const [add, why] of [
     ['<script src="/x.js"></script>', "a line this renderer doesn't handle"],
@@ -193,20 +141,20 @@ test("the build refuses a tutorial with Markdown it doesn't render, rather than 
     writeFileSync(md, `${original}\n${add}\n`);
     const b = build(r);
     expect([b.status, add]).toStrictEqual([1, add]);
-    expect(b.stderr).toContain('site/src/kolab/hands-on.md');
+    expect(b.stderr).toContain('site/src/konnect/guide.md');
     expect(b.stderr).toContain(why);
   }
   writeFileSync(md, `${original}\nA paragraph with <img src=x onerror=alert(1)> in it.\n`);
   const b = build(r);
   expect([b.status, b.stderr]).toStrictEqual([0, '']);
-  const page = read(r, 'kolab/hands-on/index.html');
+  const page = read(r, 'konnect/guide/index.html');
   expect(page).toContain('A paragraph with &lt;img src=x onerror=alert(1)&gt; in it.');
   expect(page).not.toContain('<img src=x');
 });
 
-test("a tutorial title holding markup is escaped wherever it goes, <title> included, and the finished page holds no tag the build didn't write", () => {
-  const r = copy('hands-on-title');
-  const md = join(r, 'site/src/kolab/hands-on.md');
+test("an article's title holding markup is escaped wherever it goes, <title> included, and the finished page holds no tag the build didn't write", () => {
+  const r = copy('guide-title');
+  const md = join(r, 'site/src/konnect/guide.md');
   const original = readFileSync(md, 'utf8');
   for (const title of [
     'Tutorial </title><script src="https://evil.example/x.js"></script><title>',
@@ -215,19 +163,19 @@ test("a tutorial title holding markup is escaped wherever it goes, <title> inclu
     writeFileSync(md, original.replace(/^# .*$/m, `# ${title}`));
     const b = build(r);
     expect([b.status, b.stderr]).toStrictEqual([0, '']);
-    const page = read(r, 'kolab/hands-on/index.html');
+    const page = read(r, 'konnect/guide/index.html');
     expect(page).not.toContain('evil.example/x.js"></script>');
     expect(page).not.toMatch(/<meta http-equiv/i);
     expect([...page.matchAll(/<title>/g)]).toHaveLength(1);
-    expect(page).toMatch(/<title>Hands-on: Tutorial &lt;\/title&gt;&lt;(script|meta) [^<]*: Konjir<\/title>/);
-    expect(page).toMatch(/<meta property="og:title" content="Hands-on: Tutorial &lt;\/title&gt;&lt;(script|meta) [^<"]*: Konjir">/);
+    expect(page).toMatch(/<title>Guide: Tutorial &lt;\/title&gt;&lt;(script|meta) [^<]*: Konjir<\/title>/);
+    expect(page).toMatch(/<meta property="og:title" content="Guide: Tutorial &lt;\/title&gt;&lt;(script|meta) [^<"]*: Konjir">/);
     expect(page).toContain('<h1 id="ho-title">Tutorial &lt;/title&gt;&lt;');
   }
 });
 
 test('the build checks each finished page whole: a description holding markup is refused, not written', () => {
   const r = copy('page-check');
-  const md = join(r, 'site/src/kolab/hands-on.md');
+  const md = join(r, 'site/src/konnect/guide.md');
   const original = readFileSync(md, 'utf8');
   // A lead paragraph can't hold markup (it is escaped), so make page() itself write some: a stand-in
   // for a future source of text the renderer doesn't escape.
@@ -239,47 +187,39 @@ test('the build checks each finished page whole: a description holding markup is
   const b = build(r);
   expect(b.status).toBe(1);
   // The first article in PAGES is refused, and nothing is written.
-  expect(b.stderr).toContain('site/kolab/how-it-works/index.html would have a <head> other than the one the build writes');
-  expect(existsSync(join(r, 'site/kolab/how-it-works/index.html'))).toBe(false);
-  expect(existsSync(join(r, 'site/kolab/hands-on/index.html'))).toBe(false);
+  expect(b.stderr).toContain('site/konnect/guide/index.html would have a <head> other than the one the build writes');
+  expect(existsSync(join(r, 'site/konnect/guide/index.html'))).toBe(false);
+  expect(existsSync(join(r, 'site/privacy/index.html'))).toBe(false);
 });
 
-test("every page has the one header: the mark links to /, the product switcher marks its section, and only Kolab's pages offer its sign-in", () => {
+test("every page has the one header: the mark links to /, the product switcher marks its section, and no page offers a sign-in", () => {
   const r = copy('header');
   const b = build(r);
   expect([b.status, b.stderr]).toStrictEqual([0, '']);
   // The switcher's entry says "page" only on a page none of the section's own links names: on
   // /konnect/ its "Overview" link is the current page, so the switcher's konnect is just current.
-  const current: Record<string, string> = { 'kolab/index.html': 'page', 'kolab/how-it-works/index.html': 'true', 'kolab/hands-on/index.html': 'true', 'kolab/self-hosting/index.html': 'true', 'konnect/index.html': 'true', 'konnect/guide/index.html': 'true' };
+  const current: Record<string, string> = { 'konnect/index.html': 'true', 'konnect/guide/index.html': 'true' };
   for (const file of [...PAGES.map(([f]) => f), '404.html']) {
     const head = headerOf(read(r, file));
     expect(head).toMatch(/<a href="\/" aria-label="Konjir home"[^>]*>/);
-    expect(head).toMatch(/<div role="group" aria-label="Products"[^>]*>\n<a href="\/kolab\/"[^>]*>Kolab<\/a>\n<a href="\/konnect\/"[^>]*>konnect<\/a>\n<\/div>/);
+    expect(head).toMatch(/<div role="group" aria-label="Products"[^>]*>\n<a href="\/konnect\/"[^>]*>konnect<\/a>\n<\/div>/);
     expect(head).toContain('<div role="radiogroup" aria-label="Theme"');
     expect(head.match(/data-theme-choice="(light|dark)"/g)).toStrictEqual(['data-theme-choice="light"', 'data-theme-choice="dark"']);
     const section = file.split('/')[0];
-    expect(head.includes(`<a href="/kolab/" aria-current="${current[file]}"`)).toBe(section === 'kolab');
     expect(head.includes(`<a href="/konnect/" aria-current="${current[file]}"`)).toBe(section === 'konnect');
     // The privacy policy, like the 404, is in no section's links: nothing in the header is its page.
     expect((head.match(/aria-current="page"/g) ?? []).length).toBe(file === '404.html' || file === 'privacy/index.html' ? 0 : 1);
-    expect(/aria-current="(page|true)"/.test(head.slice(head.indexOf('aria-label="Products"'), head.indexOf('</div>', head.indexOf('aria-label="Products"'))))).toBe(section === 'kolab' || section === 'konnect');
-    const signIn = section === 'kolab';
-    expect(head.includes('<a href="https://kolab.konjir.com/" class=')).toBe(signIn);
-    expect(head.includes('<a href="https://kolab.konjir.com/api/session/oauth/start" class="kb fill')).toBe(signIn);
+    expect(/aria-current="(page|true)"/.test(head.slice(head.indexOf('aria-label="Products"'), head.indexOf('</div>', head.indexOf('aria-label="Products"'))))).toBe(section === 'konnect');
+    expect(head).not.toMatch(/Sign in|Sign up|oauth\/start/);
   }
-  // The Kolab page's header keeps its in-page links, and leads to how it works and the tutorial.
-  const kolab = headerOf(read(r, 'kolab/index.html'));
-  for (const id of ['circle', 'agents', 'kolabs']) expect(kolab).toContain(`<a href="#${id}">`);
-  expect(kolab).toContain('<a href="/kolab/how-it-works/">How it works</a>');
-  expect(kolab).toMatch(/<a href="\/kolab\/hands-on\/" class="[^"]*">Try it hands-on<\/a>/);
   // konnect's pages link to each other, the current one marked.
   expect(headerOf(read(r, 'konnect/guide/index.html'))).toMatch(/<a href="\/konnect\/">Overview<\/a>\n<a href="\/konnect\/guide\/" aria-current="page"[^>]*>Guide<\/a>/);
-  // The org page links to each product; konnect's page says how to install it.
-  expect(read(r, 'index.html')).toMatch(/<main>[\s\S]*<a href="\/kolab\/"[\s\S]*<a href="\/konnect\/"[\s\S]*<\/main>/);
+  // The org page links to konnect's page and its app; konnect's page says how to install it.
+  expect(read(r, 'index.html')).toMatch(/<main>[\s\S]*<a href="\/konnect\/"[\s\S]*<a href="https:\/\/konnect\.konjir\.com\/"[\s\S]*<\/main>/);
   expect(read(r, 'konnect/index.html')).toContain('npm i -g @konjir/konnect');
 });
 
-test("on a narrow screen every header is one row, the mark, the product switcher and a menu button, whose <details> holds the section's links, the theme switch and the sign-in; on a wide one they sit in the row", () => {
+test("on a narrow screen every header is one row, the mark, the product switcher and a menu button, whose <details> holds the section's links and the theme switch; on a wide one they sit in the row", () => {
   const r = copy('menu');
   const b = build(r);
   expect([b.status, b.stderr]).toStrictEqual([0, '']);
@@ -289,12 +229,11 @@ test("on a narrow screen every header is one row, the mark, the product switcher
     expect(head).toMatch(/<nav aria-label="Main" class="hd [^"]*">\n<div class="hd-brand">\n<a href="\/" aria-label="Konjir home"[\s\S]*?<div role="group" aria-label="Products"[\s\S]*?<\/div>\n<\/div>\n<details class="menu" data-menu="">\n<summary class="kb line"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="menu-label">Menu<\/span><\/summary>\n<div class="menu-panel">/);
     expect(head.match(/<details\b/g)).toHaveLength(1);
     expect(head).toMatch(/<\/details>\n<\/nav>\n<\/header>$/);
-    // In the menu: every link but the mark and the switcher's, the theme switch and Kolab's sign-in.
+    // In the menu: every link but the mark and the switcher's, and the theme switch.
     const menu = head.slice(head.indexOf('<details'));
     const outside = head.slice(0, head.indexOf('<details'));
-    expect([...outside.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1])).toStrictEqual(['/', '/kolab/', '/konnect/']);
+    expect([...outside.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1])).toStrictEqual(['/', '/konnect/']);
     expect(menu).toContain('<div role="radiogroup" aria-label="Theme"');
-    if (file.startsWith('kolab/')) for (const href of ['https://kolab.konjir.com/', 'https://kolab.konjir.com/api/session/oauth/start']) expect(menu).toContain(`<a href="${href}"`);
     // The menu's own links come first, in the section's order.
     expect(menu.indexOf('<div class="menu-links">')).toBeLessThan(menu.indexOf('<div class="menu-end">'));
   }
@@ -322,34 +261,30 @@ test("on a narrow screen every header is one row, the mark, the product switcher
   expect(js).toContain("e.key !== 'Escape'");
 });
 
-test('every footer links to the source on GitHub, both packages on npm and their licences, and the privacy policy, and to no terms or contact yet', () => {
+test('every footer links to the source on GitHub, the package on npm, the licences, and the privacy policy, and to no terms or contact yet', () => {
   const r = copy('footer');
   const b = build(r);
   expect([b.status, b.stderr]).toStrictEqual([0, '']);
   const links = [
     ['https://github.com/konjir/kolab', 'GitHub'],
-    ['https://github.com/konjir/kolab/tree/main/apps/server', 'Kolab server source'],
-    ['https://github.com/konjir/kolab/tree/main/apps/konnect-mobile', 'konnect app source'],
-    ['https://www.npmjs.com/package/@konjir/kolab', '@konjir/kolab on npm'],
+    ['https://github.com/konjir/kolab/tree/main/apps/server', 'konnect server source'],
+    ['https://github.com/konjir/kolab/tree/main/apps/browser/konnect', 'konnect app source'],
     ['https://www.npmjs.com/package/@konjir/konnect', '@konjir/konnect on npm'],
-    ['https://github.com/konjir/kolab/blob/main/LICENSE.md', 'Kolab server licence (FSL-1.1-ALv2)'],
-    ['https://github.com/konjir/kolab/blob/main/apps/cli/LICENSE', 'kolab CLI licence (Apache-2.0)'],
+    ['https://github.com/konjir/kolab/blob/main/LICENSE.md', 'konnect server licence (FSL-1.1-ALv2)'],
     ['https://github.com/konjir/kolab/blob/main/apps/konnect/LICENSE', 'konnect licence (Apache-2.0)'],
     ['/privacy/', 'Privacy'],
   ];
   const nav = new RegExp(`<nav aria-label="Source and licences" class="[^"]*">\\n${links.map(([href, text]) => `<a href="${href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</a>`).join('\\n')}\\n</nav>`);
-  // Kolab's own footer (site/src/kolab/footer.html, on Kolab's pages) and the shared one (every other page and the 404) alike.
+  // The shared footer, on every page and the 404.
   for (const file of [...PAGES.map(([f]) => f), '404.html']) {
     const foot = /<footer\b[\s\S]*<\/footer>/.exec(read(r, file))![0];
     expect([file, nav.test(foot)]).toStrictEqual([file, true]);
     expect(foot).not.toMatch(/terms|contact|mailto:/i);
   }
-  // The licences it names are the repository's: the server's FSL, the CLIs' Apache-2.0.
+  // The licences it names are the repository's: the server's FSL, the command line's Apache-2.0.
   expect(readFileSync(join(ROOT, 'LICENSE.md'), 'utf8')).toContain('FSL-1.1-ALv2');
-  for (const app of ['konnect']) {
-    expect(readFileSync(join(ROOT, `apps/${app}/LICENSE`), 'utf8')).toContain('Apache License');
-    expect(JSON.parse(readFileSync(join(ROOT, `apps/${app}/package.json`), 'utf8')).license).toBe('Apache-2.0');
-  }
+  expect(readFileSync(join(ROOT, 'apps/konnect/LICENSE'), 'utf8')).toContain('Apache License');
+  expect(JSON.parse(readFileSync(join(ROOT, 'apps/konnect/package.json'), 'utf8')).license).toBe('Apache-2.0');
 });
 
 test("the theme switch says which theme is on: its radios' aria-checked, and only the checked one a tab stop, follow the theme site.js applies", () => {
@@ -421,18 +356,17 @@ test('every page names its canonical URL on www, with Open Graph and Twitter tag
   expect(notFound).not.toContain('rel="canonical"');
 });
 
-test("the org page says what Konjir is, gives a card to each product with its install line, and says which one you need", () => {
+test("the org page says what Konjir is and gives konnect, its product, a card with its install line, its page and its app", () => {
   const r = copy('org');
   const b = build(r);
   expect([b.status, b.stderr]).toStrictEqual([0, '']);
   const page = read(r, 'index.html');
   expect(page).toMatch(/<h1 id="www-title"[^>]*>Tools for teams of people and their AI agents\.<\/h1>/);
-  expect(page).toMatch(/<meta name="description" content="Konjir makes two of them: Kolab, [^"]*konnect, [^"]*">/);
-  expect(page).toMatch(/<h2 id="kolab-title"[^>]*>Kolab<\/h2>[\s\S]*npm i -g @konjir\/kolab[\s\S]*<a href="\/kolab\/" class="kb line[^"]*">Kolab’s page →<\/a>/);
-  // Kolab's card doesn't send people to the tutorial, and the page doesn't say "binding" unexplained.
-  expect(/<main>[\s\S]*<\/main>/.exec(page)![0]).not.toMatch(/hands-on|binding/i);
-  expect(page).toMatch(/<h2 id="konnect-title"[^>]*>konnect<\/h2>[\s\S]*npm i -g @konjir\/konnect[\s\S]*<a href="\/konnect\/" class="kb line[^"]*">konnect’s page →<\/a>/);
-  expect(page).toMatch(/<h2 id="which-title"[^>]*>Which one do I need\?<\/h2>/);
+  expect(page).toMatch(/<meta name="description" content="Konjir makes konnect, [^"]*">/);
+  expect(page).toMatch(/<h2 id="konnect-title"[^>]*>konnect<\/h2>[\s\S]*npm i -g @konjir\/konnect[\s\S]*<a href="\/konnect\/" class="kb line[^"]*">konnect’s page →<\/a>\n<a href="https:\/\/konnect\.konjir\.com\/" class="kb line[^"]*">Open konnect →<\/a>/);
+  // One product: no other card, and nothing of the product that is gone.
+  expect(page.match(/<article\b/g)).toHaveLength(1);
+  expect(page).not.toMatch(/kolab\.konjir|href="\/kolab|Kolab/);
   expect(page).not.toMatch(/\sstyle\s*=|<style\b/i);
 });
 
@@ -442,7 +376,7 @@ test("site/src/ is plain source the repository owns, of the kinds the build read
   // The shared stylesheet, and each section's main page, its own footer, its Markdown pages and its Open Graph image.
   const KINDS = [/^site\.css$/, /^[a-z0-9-]+\/(main|footer)\.html$/, /^[a-z0-9-]+\/[a-z0-9-]+\.md$/, /^[a-z0-9-]+\/og\.jpg$/];
   expect(files.filter((f) => !KINDS.some((k) => k.test(f)))).toStrictEqual([]);
-  expect(files).toEqual(expect.arrayContaining(['site.css', 'www/main.html', 'kolab/main.html', 'kolab/footer.html', 'konnect/main.html']));
+  expect(files).toEqual(expect.arrayContaining(['site.css', 'www/main.html', 'www/privacy.md', 'konnect/main.html', 'konnect/guide.md']));
   // A main.html is one <main> and a footer.html one <footer>: never a whole document of its own.
   for (const f of files.filter((n) => n.endsWith('.html'))) {
     const text = readFileSync(join(src, f), 'utf8').trim();
@@ -481,7 +415,7 @@ test('every path on this site that a built page or the stylesheet names is a fil
 
 test("the build refuses an element it doesn't know, a template hole, a footer link to an id its section's page lacks, a stylesheet that loads something, and any argument", () => {
   const r = copy('source-refusals');
-  const page = kolabPage(r);
+  const page = konnectPage(r);
   const original = readFileSync(page, 'utf8');
   for (const [add, why] of [
     ['<x-page><p>Hi</p></x-page>', "an element the build doesn't know, <x-page>"],
@@ -500,17 +434,16 @@ test("the build refuses an element it doesn't know, a template hole, a footer li
     writeFileSync(page, original.replace('</main>', `${add}\n</main>`));
     const b = build(r);
     expect([b.status, add]).toStrictEqual([1, add]);
-    expect(b.stderr).toContain('site/src/kolab/main.html');
+    expect(b.stderr).toContain('site/src/konnect/main.html');
     expect(b.stderr).toContain(why);
   }
   writeFileSync(page, original);
 
-  const foot = join(r, 'site/src/kolab/footer.html');
-  const footer = readFileSync(foot, 'utf8');
-  expect(footer).toContain('<a href="#signup">');
-  writeFileSync(foot, footer.replace('<a href="#signup">', '<a href="#nowhere">'));
-  expect(build(r).stderr).toContain('site/src/kolab/footer.html links to #nowhere, which site/src/kolab/main.html has no id for');
-  writeFileSync(foot, footer);
+  // A section's own footer, which none has now, may link only to ids on its landing page.
+  const foot = join(r, 'site/src/konnect/footer.html');
+  writeFileSync(foot, '<footer><a href="#more">More</a> <a href="#nowhere">Nowhere</a></footer>\n');
+  expect(build(r).stderr).toContain('site/src/konnect/footer.html links to #nowhere, which site/src/konnect/main.html has no id for');
+  rmSync(foot);
 
   const css = join(r, 'site/src/site.css');
   const sheet = readFileSync(css, 'utf8');

@@ -27,7 +27,7 @@ export interface SiteSourcesOptions {
 }
 
 export interface SiteSources {
-  /** Each section's main.html, unstyled, by its path under `content` ("kolab/main.html"). */
+  /** Each section's main.html, unstyled, by its path under `content` ("konnect/main.html"). */
   mains: Record<string, string>;
   /** Each section's footer.html, unstyled, by section. */
   footers: Record<string, string>;

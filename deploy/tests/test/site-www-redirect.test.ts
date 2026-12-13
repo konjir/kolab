@@ -1,8 +1,8 @@
 // konjir.com's CloudFront Function (deploy/terraform/modules/site/www-redirect.js.tftpl, D81):
 // www.konjir.com is the site's host, and konjir.com redirects every request there (Lee, 2026-11-20),
-// path and query kept, a page that moved straight to where it is now. On www the pages that moved
-// when the site was split by product (/hands-on/, /messages/) answer with a 301 to where they are
-// now, and a folder's page is its index.html. Every 301 may be cached a day. CloudFront's own
+// path and query kept, a page that moved straight to where it is now. On www the page that moved
+// when the site was split by product (/messages/) answers with a 301 to where it is now (/hands-on/,
+// the tutorial of a product that is gone, no longer does), and a folder's page is its index.html. Every 301 may be cached a day. CloudFront's own
 // runtime isn't available here, so this runs the function's code as Terraform renders it against
 // events shaped like CloudFront's.
 import { expect, test } from '@jest/globals';
@@ -35,8 +35,8 @@ test('the template has nothing left for Terraform to fill', () => {
 });
 
 test('www, other hosts and a missing host pass a file through as it came', () => {
-  for (const host of ['www.konjir.com', 'WWW.Konjir.COM', 'kolab.konjir.com', 'konjir.com.evil.example', 'evilkonjir.com', 'konjir.com:443', undefined]) {
-    for (const uri of ['/', '/index.html', '/assets/site.0123456789.css', '/robots.txt', '/sitemap.xml', '/og/www.jpg', '/kolab/index.html']) {
+  for (const host of ['www.konjir.com', 'WWW.Konjir.COM', 'konnect.konjir.com', 'konjir.com.evil.example', 'evilkonjir.com', 'konjir.com:443', undefined]) {
+    for (const uri of ['/', '/index.html', '/assets/site.0123456789.css', '/robots.txt', '/sitemap.xml', '/og/www.jpg', '/konnect/index.html']) {
       const r = request(host, uri, 'q=1');
       expect(handler({ request: r })).toBe(r);
       expect(r.uri).toBe(uri);
@@ -46,28 +46,25 @@ test('www, other hosts and a missing host pass a file through as it came', () =>
 
 test('the apex answers every request with a 301 to the same path on www, query kept as sent', () => {
   for (const host of ['konjir.com', 'Konjir.COM']) {
-    for (const uri of ['/', '/index.html', '/assets/site.0123456789.css', '/robots.txt', '/sitemap.xml', '/og/www.jpg', '/404.html', '/no/such/page', '/kolab', '/kolab/', '/kolab/index.html', '/kolab/hands-on/', '/kolab/how-it-works/', '/konnect/', '/konnect/guide/']) {
+    for (const uri of ['/', '/index.html', '/assets/site.0123456789.css', '/robots.txt', '/sitemap.xml', '/og/www.jpg', '/404.html', '/no/such/page', '/konnect', '/konnect/', '/konnect/index.html', '/konnect/guide/', '/privacy/', '/hands-on/']) {
       expect(handler({ request: request(host, uri, '') })).toStrictEqual(toWww(uri));
       expect(handler({ request: request(host, uri, 'utm_source=npm&b=%26&c=%2F') })).toStrictEqual(toWww(uri, 'utm_source=npm&b=%26&c=%2F'));
     }
   }
 });
 
-test("on www a folder's page is its index.html: /kolab/ is served from /kolab/index.html, and /kolab redirects there", () => {
-  for (const uri of ['/kolab/', '/kolab/hands-on/', '/konnect/', '/konnect/guide/']) {
+test("on www a folder's page is its index.html: /konnect/ is served from /konnect/index.html, and /konnect redirects there", () => {
+  for (const uri of ['/konnect/', '/konnect/guide/', '/privacy/']) {
     const r = request('www.konjir.com', uri, '');
     expect(handler({ request: r })).toBe(r);
     expect(r.uri).toBe(`${uri}index.html`);
   }
-  expect(handler({ request: request('www.konjir.com', '/kolab', 'a=1&b=%26') })).toStrictEqual(moved('/kolab/?a=1&b=%26'));
+  expect(handler({ request: request('www.konjir.com', '/konnect', 'a=1&b=%26') })).toStrictEqual(moved('/konnect/?a=1&b=%26'));
   expect(handler({ request: request('www.konjir.com', '/konnect/guide', '') })).toStrictEqual(moved('/konnect/guide/'));
 });
 
-test('the old pages answer with a 301 to where they are now on www, below them and query kept, in one hop: relative on www, absolute from the apex', () => {
+test('the old page answers with a 301 to where it is now on www, below it and query kept, in one hop: relative on www, absolute from the apex', () => {
   const cases: [string, string][] = [
-    ['/hands-on', '/kolab/hands-on/'],
-    ['/hands-on/', '/kolab/hands-on/'],
-    ['/hands-on/index.html', '/kolab/hands-on/index.html'],
     ['/messages', '/konnect/guide/'],
     ['/messages/', '/konnect/guide/'],
     ['/messages/index.html', '/konnect/guide/index.html'],
@@ -80,12 +77,14 @@ test('the old pages answer with a 301 to where they are now on www, below them a
   }
 });
 
-test('only those folders moved: a path that merely starts with their name is a folder of its own', () => {
-  expect(handler({ request: request('www.konjir.com', '/hands-onx', '') })).toStrictEqual(moved('/hands-onx/'));
+test('only that folder moved: a path that merely starts with its name is a folder of its own, and /hands-on, no longer moved, is a folder like any other', () => {
+  expect(handler({ request: request('www.konjir.com', '/messagesx', '') })).toStrictEqual(moved('/messagesx/'));
   expect(handler({ request: request('www.konjir.com', '/messages.txt', '') })).toMatchObject({ uri: '/messages.txt' });
-  expect(handler({ request: request('www.konjir.com', '/kolab/hands-on/messages/', '') })).toMatchObject({ uri: '/kolab/hands-on/messages/index.html' });
+  expect(handler({ request: request('www.konjir.com', '/konnect/guide/messages/', '') })).toMatchObject({ uri: '/konnect/guide/messages/index.html' });
   expect(handler({ request: request('www.konjir.com', '/messagesx/', '') })).toMatchObject({ uri: '/messagesx/index.html' });
-  for (const uri of ['/hands-onx', '/messages.txt', '/kolab/hands-on/messages/', '/messagesx/']) {
+  expect(handler({ request: request('www.konjir.com', '/hands-on', '') })).toStrictEqual(moved('/hands-on/'));
+  expect(handler({ request: request('www.konjir.com', '/hands-on/', '') })).toMatchObject({ uri: '/hands-on/index.html' });
+  for (const uri of ['/messagesx', '/messages.txt', '/konnect/guide/messages/', '/messagesx/', '/hands-on', '/hands-on/']) {
     expect(handler({ request: request('konjir.com', uri, '') })).toStrictEqual(toWww(uri));
   }
 });
@@ -112,14 +111,13 @@ const follow = (start: string, cached: (url: URL) => URL | null) => {
 
 test('a browser with no old cached redirect lands on www within 2 redirects, from any URL on either host, query kept', () => {
   for (const host of HOSTS) {
-    for (const path of ['/', '/index.html', '/robots.txt', '/kolab', '/kolab/', '/konnect/guide', '/hands-on', '/hands-on/', '/messages', '/messages/index.html']) {
+    for (const path of ['/', '/index.html', '/robots.txt', '/konnect', '/konnect/', '/konnect/guide', '/messages', '/messages/index.html']) {
       const { seen, served } = follow(`https://${host}${path}?a=1`, () => null);
       expect(served).not.toBeNull();
       const last = new URL(seen.at(-1)!);
       expect(last.host).toBe('www.konjir.com');
       expect(last.search).toBe('?a=1');
       expect(seen.length - 1).toBeLessThanOrEqual(2);
-      if (path.startsWith('/hands-on')) expect(served!.uri.startsWith('/kolab/hands-on/')).toBe(true);
       if (path.startsWith('/messages')) expect(served!.uri.startsWith('/konnect/guide/')).toBe(true);
     }
   }
@@ -130,24 +128,25 @@ test('a browser with no old cached redirect lands on www within 2 redirects, fro
 // Cache-Control, so a browser may hold it, for good, for any www URL it visited then. For that
 // browser such a URL whose page didn't move, www.konjir.com/ above all, now loops (www -> its
 // cached 301 -> apex -> our 301 -> www -> ...) until the entry leaves its cache; clearing the cached
-// data for konjir.com and www.konjir.com fixes it. The moved pages, and every URL that never existed
-// on www before (/kolab/, /konnect/guide/, ...), still end on their page in at most 2 redirects.
+// data for konjir.com and www.konjir.com fixes it. The moved page, and every URL that never existed
+// on www before (/konnect/, /konnect/guide/, ...), still end on their page in at most 2 redirects.
+// /hands-on/, which no longer moves, is now a page that didn't move: it loops for such a browser as
+// / does, where it would otherwise be a 404.
 test('a browser holding the old uncached www-to-apex 301 loops on a page that did not move, by design, and on no other URL', () => {
   const OLD = ['/', '/index.html', '/robots.txt', '/hands-on', '/hands-on/', '/hands-on/index.html', '/messages', '/messages/', '/messages/index.html'];
   const cachedOld = (url: URL) => (url.host === 'www.konjir.com' && OLD.includes(url.pathname) ? new URL(`https://konjir.com${url.pathname}${url.search}`) : null);
   for (const host of HOSTS) {
-    for (const path of ['/', '/index.html', '/robots.txt']) {
+    for (const path of ['/', '/index.html', '/robots.txt', '/hands-on/', '/hands-on/index.html']) {
       const { seen, served, loopsAt } = follow(`https://${host}${path}?a=1`, cachedOld);
       expect(served).toBeNull();
       expect(loopsAt).toBe(`https://${host}${path}?a=1`);
       expect(seen).toHaveLength(2);
     }
-    for (const path of ['/hands-on', '/hands-on/', '/hands-on/index.html', '/messages', '/messages/', '/messages/index.html', '/kolab/', '/kolab/hands-on/', '/konnect/', '/konnect/guide/']) {
+    for (const path of ['/messages', '/messages/', '/messages/index.html', '/konnect/', '/konnect/guide/', '/privacy/']) {
       const { seen, served } = follow(`https://${host}${path}?a=1`, cachedOld);
       expect(served).not.toBeNull();
       expect(new URL(seen.at(-1)!).host).toBe('www.konjir.com');
       expect(seen.length - 1).toBeLessThanOrEqual(2);
-      if (path.startsWith('/hands-on')) expect(served!.uri.startsWith('/kolab/hands-on/')).toBe(true);
       if (path.startsWith('/messages')) expect(served!.uri.startsWith('/konnect/guide/')).toBe(true);
     }
   }
@@ -155,7 +154,7 @@ test('a browser holding the old uncached www-to-apex 301 loops on a page that di
 
 test('a path holding "\\" passes through unchanged on either host, to be a 404, and on www so does one starting "//"', () => {
   for (const host of HOSTS) {
-    for (const uri of ['/\\evil.example', '/\\evil.example/', '/a\\b', '/a/\\/', '/hands-on/\\evil.example', '/messages\\x']) {
+    for (const uri of ['/\\evil.example', '/\\evil.example/', '/a\\b', '/a/\\/', '/messages/\\evil.example', '/messages\\x']) {
       const r = request(host, uri, '');
       expect(handler({ request: r })).toBe(r);
       expect(r.uri).toBe(uri);
@@ -167,13 +166,13 @@ test('a path holding "\\" passes through unchanged on either host, to be a 404, 
 });
 
 test('a redirect from the apex always names the fixed www host, whatever the path or the Host header holds', () => {
-  for (const uri of ['//evil.example', '//evil.example/', '/hands-on//evil.example', '/@evil.example', '/.evil.example']) {
+  for (const uri of ['//evil.example', '//evil.example/', '/messages//evil.example', '/@evil.example', '/.evil.example']) {
     const res = handler({ request: request('konjir.com', uri, '') }) as Response;
     expect(res.statusCode).toBe(301);
     expect(new URL(res.headers.location.value).host).toBe('www.konjir.com');
   }
   expect((handler({ request: request('konjir.com', '//evil.example', '') }) as Response).headers.location.value).toBe('https://www.konjir.com//evil.example');
-  expect((handler({ request: request('konjir.com', '/hands-on//evil.example', '') }) as Response).headers.location.value).toBe('https://www.konjir.com/kolab/hands-on//evil.example');
+  expect((handler({ request: request('konjir.com', '/messages//evil.example', '') }) as Response).headers.location.value).toBe('https://www.konjir.com/konnect/guide//evil.example');
   // A path that doesn't start with "/" (CloudFront sends none) could join the authority, so it passes.
   for (const uri of ['@evil.example', '.evil.example/', '']) {
     const r = request('konjir.com', uri, '');
@@ -189,12 +188,12 @@ test('without rawQueryString() the redirect drops the query rather than failing'
   const r = request('konjir.com', '/messages/', 'a=1');
   delete r.rawQueryString;
   expect(handler({ request: r })).toStrictEqual(moved('https://www.konjir.com/konnect/guide/'));
-  const apex = request('konjir.com', '/kolab/', 'a=1');
+  const apex = request('konjir.com', '/konnect/', 'a=1');
   delete apex.rawQueryString;
-  expect(handler({ request: apex })).toStrictEqual(moved('https://www.konjir.com/kolab/'));
-  const folder = request('www.konjir.com', '/kolab', 'a=1');
+  expect(handler({ request: apex })).toStrictEqual(moved('https://www.konjir.com/konnect/'));
+  const folder = request('www.konjir.com', '/konnect', 'a=1');
   delete folder.rawQueryString;
-  expect(handler({ request: folder })).toStrictEqual(moved('/kolab/'));
+  expect(handler({ request: folder })).toStrictEqual(moved('/konnect/'));
 });
 
 test("konnect's app links and its sign-in redirects are served as they are on www, never redirected: /.well-known/ passes, and /konnect/app/oauth and the preview build's /konnect/app/preview/oauth are each their page in place, query and all", () => {
@@ -203,10 +202,10 @@ test("konnect's app links and its sign-in redirects are served as they are on ww
     expect(handler({ request: r })).toBe(r);
     expect(r.uri).toBe(uri);
   }
-  const r = request('www.konjir.com', '/konnect/app/oauth', 'code=kjc_secret&state=st&iss=https%3A%2F%2Fkolab.konjir.com');
+  const r = request('www.konjir.com', '/konnect/app/oauth', 'code=kjc_secret&state=st&iss=https%3A%2F%2Fkonnect.konjir.com');
   expect(handler({ request: r })).toBe(r);
   expect(r.uri).toBe('/konnect/app/oauth/index.html');
-  const p = request('www.konjir.com', '/konnect/app/preview/oauth', 'code=kjc_secret&state=st&iss=https%3A%2F%2Fkolab.konjir.com');
+  const p = request('www.konjir.com', '/konnect/app/preview/oauth', 'code=kjc_secret&state=st&iss=https%3A%2F%2Fkonnect.konjir.com');
   expect(handler({ request: p })).toBe(p);
   expect(p.uri).toBe('/konnect/app/preview/oauth/index.html');
   // Only those paths: a look-alike is a folder like any other.

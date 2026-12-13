@@ -1,4 +1,4 @@
-/* The rules every page of konnect, Kolab and the site share, after brand.css's tokens: the page, links, focus, and the brand's button (.kb, .kb.line, .kb.fill), whose --kb-h, --kb-fill and --kb-line a page may set. */
+/* The rules every page of konnect and the site share, after brand.css's tokens: the page, links, focus, and the brand's button (.kb, .kb.line, .kb.fill), whose --kb-h, --kb-fill and --kb-line a page may set. */
 body{margin:0;background:var(--surface);color:var(--ink)}
 a{color:var(--ink);text-decoration:none}
 a:hover{color:var(--accent)}

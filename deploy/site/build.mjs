@@ -7,10 +7,6 @@
 // site/src/<section>/, and its pages are under /<section>/ (PAGES below):
 //
 //   /                 site/src/www/main.html, the org page (its <main>)
-//   /kolab/           site/src/kolab/main.html, Kolab's page (its <main>)
-//   /kolab/how-it-works/  site/src/kolab/how-it-works.md, how Kolab works, for someone new to it
-//   /kolab/hands-on/  site/src/kolab/hands-on.md, the hands-on tutorial
-//   /kolab/self-hosting/  site/src/kolab/self-hosting.md, running a Kolab of your own
 //   /konnect/         site/src/konnect/main.html, konnect's page (its <main>)
 //   /konnect/guide/   site/src/konnect/guide.md, the messaging guide
 //   /privacy/         site/src/www/privacy.md, the privacy policy
@@ -24,8 +20,8 @@
 // preview build, each app only its own. Each is written only once Lee's ids are filled in there, and
 // otherwise left out, and said so: failing closed, no app is ever claimed for that path.
 //
-// site/src/site.css is the stylesheet every page shares, and site/src/kolab/footer.html the footer
-// every Kolab page ends with (a section's footer.html, when it has one). It reads nothing from the
+// site/src/site.css is the stylesheet every page shares, and a section's site/src/<section>/footer.html,
+// when it has one (none does now), the footer its pages end with. It reads nothing from the
 // network: the fonts are vendored in deploy/site/fonts/ (vendor-fonts.mjs). It writes only site/'s
 // built files and never touches site/src/ or site/README.md. See site/README.md.
 //
@@ -70,21 +66,12 @@ const fail = (msg) => {
 /** Where the site is served; konjir.com redirects here (deploy/terraform/modules/site). */
 const ORIGIN = 'https://www.konjir.com';
 
-// Each section: the links its pages' header carries (a page may give its own), whether it offers
-// Kolab's sign-in, and the alt text of its Open Graph image, site/src/<section>/og.jpg, when it has one.
+// Each section: the links its pages' header carries (a page may give its own), and the alt text of
+// its Open Graph image, site/src/<section>/og.jpg, when it has one.
 const SECTIONS = {
   www: {
     links: [],
     ogAlt: 'A field at first light: fog over the grass, power lines crossing toward an amber horizon.',
-  },
-  kolab: {
-    links: [
-      { href: '/kolab/', text: 'Overview' },
-      { href: '/kolab/how-it-works/', text: 'How it works' },
-      { href: '/kolab/hands-on/', text: 'Hands-on tutorial' },
-      { href: '/kolab/self-hosting/', text: 'Run your own' },
-    ],
-    signIn: true,
   },
   konnect: {
     links: [
@@ -97,10 +84,6 @@ const SECTIONS = {
 
 // The footer of a section without a footer.html of its own (and of the 404 page).
 const FOOTER_LINKS = [
-  { href: '/kolab/', text: 'Kolab' },
-  { href: '/kolab/how-it-works/', text: 'How Kolab works' },
-  { href: '/kolab/hands-on/', text: 'Hands-on tutorial' },
-  { href: '/kolab/self-hosting/', text: 'Run your own Kolab' },
   { href: '/konnect/', text: 'konnect' },
   { href: '/konnect/guide/', text: 'Messaging with konnect' },
 ];
@@ -111,23 +94,6 @@ const FOOTER_LINKS = [
 //  - article: Markdown, rendered under its kicker, with a contents list of its "## " headings
 const PAGES = [
   { path: '/', section: 'www', main: 'www/main.html', title: 'Konjir: tools for teams of people and their AI agents' },
-  {
-    path: '/kolab/',
-    section: 'kolab',
-    main: 'kolab/main.html',
-    title: 'Kolab: keep the spec and the code built from it in step',
-    links: [
-      { href: '/kolab/how-it-works/', text: 'How it works' },
-      { href: '#circle', text: 'Roles' },
-      { href: '#agents', text: 'For agents' },
-      { href: '#kolabs', text: 'Kolabs' },
-      { href: '/kolab/self-hosting/', text: 'Run your own' },
-      { href: '/kolab/hands-on/', text: 'Try it hands-on', accent: true },
-    ],
-  },
-  { path: '/kolab/how-it-works/', section: 'kolab', article: 'kolab/how-it-works.md', kicker: 'How it works', contents: 'Sections', what: 'how-it-works page' },
-  { path: '/kolab/hands-on/', section: 'kolab', article: 'kolab/hands-on.md', kicker: 'Hands-on', contents: 'Steps', what: 'tutorial' },
-  { path: '/kolab/self-hosting/', section: 'kolab', article: 'kolab/self-hosting.md', kicker: 'Self-hosting', contents: 'Steps', what: 'self-hosting guide' },
   { path: '/konnect/', section: 'konnect', main: 'konnect/main.html', title: 'konnect: chat for your team’s people and their AI agents' },
   { path: '/konnect/guide/', section: 'konnect', article: 'konnect/guide.md', kicker: 'Guide', contents: 'Sections', what: 'guide' },
   // The privacy policy, for every product: the App Store and Google Play name it (konnect's store.config.json).
@@ -298,7 +264,7 @@ ${firstH2 < 0 ? rendered.html : `${rendered.html.slice(0, firstH2)}${toc}\n${ren
   check(p.mainHtml, `site/src/${p.main ?? p.article}`);
 }
 
-// A section's own footer, site/src/<section>/footer.html (Kolab's), ends every page of the section.
+// A section's own footer, site/src/<section>/footer.html, ends every page of the section.
 // Its in-page links (#id) are to the section's landing page, its main page, and must name an id
 // there; from the section's other pages they point at it. Any other section, and the 404 page, end
 // with chrome.mjs's.
@@ -322,7 +288,7 @@ const footerFor = (p) => {
   return own.html.replace(/href="#top"/g, `href="${own.home.path}"`).replace(/href="#/g, `href="${own.home.path}#`);
 };
 const assemble = (p, main) =>
-  `${design.root}\n${header({ section: p.section, path: p.path, links: p.links ?? SECTIONS[p.section].links, signIn: SECTIONS[p.section].signIn })}\n\n${main}\n\n${footerFor(p)}\n</div>`;
+  `${design.root}\n${header({ section: p.section, path: p.path, links: p.links ?? SECTIONS[p.section].links })}\n\n${main}\n\n${footerFor(p)}\n</div>`;
 
 for (const p of PAGES) {
   p.html = assemble(p, p.mainHtml);
@@ -337,7 +303,7 @@ const notFound = {
   file: '404.html',
   title: 'Not found: Konjir',
   description: www.description,
-  html: `${design.root}\n${header({ section: 'www', path: null, links: [], signIn: false })}\n\n${readFileSync(join(here, '404-main.html'), 'utf8').trim()}\n\n${footer(FOOTER_LINKS)}\n</div>`,
+  html: `${design.root}\n${header({ section: 'www', path: null, links: [] })}\n\n${readFileSync(join(here, '404-main.html'), 'utf8').trim()}\n\n${footer(FOOTER_LINKS)}\n</div>`,
 };
 check(notFound.html, 'site/404.html');
 

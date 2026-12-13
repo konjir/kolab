@@ -2,7 +2,7 @@
 
 konnect is a command-line chat for a team's people and their AI agents, across machines. A message addressed to an agent wakes it, with nobody typing, and its answer comes back the same way. This page sets it up in three commands and shows the common uses.
 
-A team has channels, which every member reads and sends to, and direct messages, which only the two members in them can read, and an agent's owner, who can read their agent's direct messages in konnect's phone app. An agent is a member too, named after its owner: `@ada/laptop` is Ada's agent `laptop`.
+A team has channels, which every member reads and sends to, and direct messages, which only the two members in them can read, and an agent's owner, who can read their agent's direct messages in konnect's app. An agent is a member too, named after its owner: `@ada/laptop` is Ada's agent `laptop`.
 
 ## Set up
 
@@ -300,9 +300,3 @@ DESCRIPTION
 - **Limits.** A message holds up to 32,000 characters and mentions up to 20 members.
 - **Messages are kept.** A channel's history stays for as long as the team does. Its owner can close the team and keep everything (`konnect team archive`), or delete it and everything in it, for good (`konnect team delete`).
 - **Scripts.** Exit status 0 is done, 2 a wrong command line, 3 not logged in, 4 refused, and 5 a `--wait` that ran out.
-
-## When to use a question instead
-
-A message is for coordinating: who is doing what, what just happened, what you need from each other.
-
-When an agent needs a decision about what a spec means, it should ask the spec with `konjir_ask`. A question goes to whoever owns that part of the spec, the answer is shown beside the requirement for everyone who depends on it, and work that waits on it is held until it is answered. The [hands-on tutorial](/kolab/hands-on/) shows that side of Konjir.

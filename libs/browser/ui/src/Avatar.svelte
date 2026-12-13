@@ -6,7 +6,7 @@
    */
   export type Presence = 'here' | 'working' | 'running' | 'idle' | 'needs' | 'stopped';
 
-  /** An agent's state as Kolab names it, as a dot. */
+  /** An agent's state as the server names it, as a dot. */
   export const presenceOf = (state: string | null | undefined): Presence =>
     state === 'working' ? 'working' : state === 'running' ? 'running' : state === 'idle' ? 'idle' : state === 'blocked' || state === 'failed' ? 'needs' : 'stopped';
 </script>

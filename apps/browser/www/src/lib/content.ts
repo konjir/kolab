@@ -16,13 +16,10 @@ export interface PageContent {
   url: string;
   og: { url: string; alt: string };
   links: HeaderLink[];
-  signIn: boolean;
   /** The page's <main>, HTML from its source, its inline styles made classes. */
   main: string;
   /** The section's own footer, or null for the shared one. */
   footer: string | null;
-  /** Whether the page holds a demo ([data-demo]), so loads its script. */
-  demo: boolean;
 }
 
 /** HTML's escapes undone: the sources' text is escaped, and Svelte escapes what it writes. */
@@ -86,10 +83,8 @@ ${firstH2 < 0 ? r.html : `${r.html.slice(0, firstH2)}${toc}\n${r.html.slice(firs
     url: ORIGIN + p.path,
     og: ogImage(p.section, (f) => f in files),
     links: p.links ?? section.links,
-    signIn: section.signIn ?? false,
     main,
     footer: footerFor(p.path, p.section),
-    demo: main.includes('data-demo='),
   };
 }
 
@@ -98,13 +93,12 @@ export interface ShellProps {
   section: string;
   path: string | null;
   links: HeaderLink[];
-  signIn: boolean;
   footer: string | null;
 }
-export const shellOf = (c: PageContent): ShellProps => ({ section: c.section, path: c.path, links: c.links, signIn: c.signIn, footer: c.footer });
+export const shellOf = (c: PageContent): ShellProps => ({ section: c.section, path: c.path, links: c.links, footer: c.footer });
 
 /** The 404 page's: the org page's header, with no links, and the shared footer. */
-export const NOT_FOUND_SHELL: ShellProps = { section: 'www', path: null, links: [], signIn: false, footer: null };
+export const NOT_FOUND_SHELL: ShellProps = { section: 'www', path: null, links: [], footer: null };
 
 /** The org page's description, which the 404 page gives too. */
 export const siteDescription = () => pageContent('/')!.description;
