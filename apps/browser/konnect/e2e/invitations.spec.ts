@@ -75,8 +75,13 @@ test('someone whose first sign-in made a team of their own accepts an invitation
     await startSignInAs(gus, 'gus');
     await expect(gus.locator('input[name="team"][value="@new"]')).toBeChecked();
     await expect(gus.getByText('Invitations for gus')).toHaveCount(0);
+    // No name is suggested for it: Allow with it empty asks for one, and his login isn't filled in.
+    await expect(gus.getByLabel(/^The new team's name/)).toHaveValue('');
     await gus.getByRole('button', { name: 'Allow' }).click();
-    await expect(gus).toHaveURL(`${KONNECT}/gus`);
+    await expect(gus.getByText('Name your new team')).toBeVisible();
+    await gus.getByLabel(/^The new team's name/).fill('gus-lab');
+    await gus.getByRole('button', { name: 'Allow' }).click();
+    await expect(gus).toHaveURL(`${KONNECT}/gus-lab`);
     await expect(gus.getByTestId('invitation-cards')).toHaveCount(0);
 
     // Fay invites him; the card shows on his Home (here, at a desk's width, the sidebar) once konnect is asked again.
@@ -92,7 +97,7 @@ test('someone whose first sign-in made a team of their own accepts an invitation
     await expect(gus.getByTestId('team-switcher')).toHaveAttribute('aria-label', /1 invitation waiting/);
     await gus.getByTestId('team-switcher').click();
     const sheet = gus.getByTestId('team-switcher-sheet');
-    await expect(sheet.locator('.k-section-title')).toHaveText(['Invitations', 'gus', 'Switch teams']);
+    await expect(sheet.locator('.k-section-title')).toHaveText(['Invitations', 'gus-lab', 'Switch teams']);
     await expect(sheet.getByTestId('invitation-den')).toContainText('fay invited you to den');
     await sheet.getByTestId('team-menu-done').click();
     await card.getByTestId('invitation-accept-den').click();
@@ -102,8 +107,8 @@ test('someone whose first sign-in made a team of their own accepts an invitation
     await expect(gus.getByTestId('invitation-dot')).toHaveCount(0);
     expect((await fay.members()).members.map((m) => m.actor)).toContain('gus');
     // Still his own team's too.
-    await gus.goto(`${KONNECT}/gus`);
-    await expect(gus.getByTestId('shell')).toHaveAttribute('data-team', 'gus');
+    await gus.goto(`${KONNECT}/gus-lab`);
+    await expect(gus.getByTestId('shell')).toHaveAttribute('data-team', 'gus-lab');
   } finally {
     await context.close();
     await fay.removeMember('gus').catch(() => undefined);

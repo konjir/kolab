@@ -10,6 +10,9 @@ test.describe.configure({ mode: 'serial' });
 /** Through konnect's own sign-in page (the stub signs ada-e2e in), from wherever the page started it. */
 async function throughServer(page: Page) {
   await expect(page.getByRole('heading', { name: 'Sign in to konnect' })).toBeVisible();
+  // A newcomer names the new team: no name is suggested, least of all their own login.
+  const name = page.getByLabel(/^The new team's name/);
+  if (await name.isVisible() && !(await name.inputValue())) await name.fill('ada-team');
   const title = page.getByLabel(/^The new team's title/);
   if (await title.isVisible()) await title.fill('Ada\'s team');
   await page.getByRole('button', { name: 'Allow' }).click();

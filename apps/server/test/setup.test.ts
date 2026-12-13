@@ -377,7 +377,9 @@ test('the web sign-in page\'s new-team form says which box is the name konjir co
   const { base, idp } = await serve(konnect);
   const client = await register(base);
   const { page } = await setupPage(base, idp, client, 'konjir');
-  expect(page.html).toContain('<strong>Name</strong>: its address, unique across Konjir, the one <code>konjir connect --team</code> takes.');
+  expect(page.html).toContain('<strong>Name</strong>: its address, unique on this server, the one <code>konjir connect --team</code> takes. Name it for what the team is, not for yourself.');
+  // No name is suggested: the person's login would make a team named after them.
+  expect(page.html).toMatch(/<input type="text" name="new_team_name" value=""/);
   expect(page.html).toContain('<strong>Title</strong>: what people read. Leave it empty to use the name.');
   // A new team with its title left empty, from a sign-in of its own.
   const browser = new Browser(base);

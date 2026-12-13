@@ -244,8 +244,8 @@ ${who}
 <fieldset><legend>In the team</legend>
 ${v.teams.map((k) => `<label class="opt"><input type="radio" name="team" value="team:${esc(k.id)}"${checked(team === `team:${k.id}`)}><span><code>${esc(k.id)}</code> ${esc(k.title)}<small>You hold ${esc(describe(k.access))}</small></span></label>`).join('\n')}
 <label class="opt"><input type="radio" name="team" value="@new"${checked(team === '@new')}><span>A new private team of your own
-<small><strong>Name</strong>: its address, unique across Konjir, the one <code>konjir connect --team</code> takes. Lowercase letters, digits and '-'.</small>
-<input type="text" name="new_team_name" value="${esc(v.pick.newName ?? '')}" maxlength="40" placeholder="for example linkly-ada" aria-label="The new team's name, its address: what konjir connect --team takes">
+<small><strong>Name</strong>: its address, unique on this server, the one <code>konjir connect --team</code> takes. Name it for what the team is, not for yourself. Lowercase letters, digits and '-'.</small>
+<input type="text" name="new_team_name" value="${esc(v.pick.newName ?? '')}" maxlength="40" placeholder="for example acme-platform" aria-label="The new team's name, its address: what konjir connect --team takes">
 <small><strong>Title</strong>: what people read. Leave it empty to use the name.</small>
 <input type="text" name="new_team_title" value="${esc(v.pick.newTitle ?? '')}" maxlength="100" placeholder="for example Linkly: short links that expire" aria-label="The new team's title, what people read; empty uses the name"></span></label>
 </fieldset>

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Body, Controller, Get, HttpCode, Inject, Logger, Options, Param, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { AccessError, ActorError, ArchivedSignInError, Konnect, OAuthGrantError, RoleError, TenancyError, isReservedTeamName, maskTokens, namedAgent, onPersonsDevice, personScope, redirectUriMatches, scopeLock, setupScope, signInStep, type ConsentChoice, type TeamIntent, type TeamPlan } from '@konjir/engine';
+import { AccessError, ActorError, ArchivedSignInError, Konnect, OAuthGrantError, RoleError, TenancyError, maskTokens, namedAgent, onPersonsDevice, personScope, redirectUriMatches, scopeLock, setupScope, signInStep, type ConsentChoice, type TeamIntent, type TeamPlan } from '@konjir/engine';
 import { isTeamName } from '@konjir/types';
 import { olderRole } from '../older-names.js';
 import { MCP_ROUTE, OAUTH_OPTIONS, KONNECT, type OAuthOptions } from '../tokens.js';
@@ -595,7 +595,8 @@ export class OAuthController {
       // grant or the agent is signed in through another client now; otherwise a new agent, never
       // one of theirs signed in elsewhere, whose session choosing it would end (ENF4).
       as: web ? undefined : named && agents.includes(named) ? `agent:${named}` : lastAgent ? `agent:${lastAgent}` : 'new-agent',
-      newName: !teams.length && isTeamName(pending.person) && pending.person.length <= 40 && !isReservedTeamName(pending.person) ? pending.person : undefined,
+      // No name is suggested for a new team: the person's login would make a team named after them,
+      // which then reads as a person in konnect and holds their name as a team's address for good.
     };
     // The form leads on to the client's redirect URI, Allow and Deny alike, so the page's
     // form-action names it: a browser holds the 303 there to it too.
@@ -817,6 +818,7 @@ export class OAuthController {
     const team = teamField === '@new' ? { name: pick.newName, title: pick.newTitle || pick.newName }
       : /^(team|kolab):./.test(teamField) ? teamField.slice(teamField.indexOf(':') + 1) : undefined;
     if (!team) return this.consent(res, 400, id, binding, csrf, { error: 'Choose the team to work in.', pick });
+    if (teamField === '@new' && !pick.newName.trim()) return this.consent(res, 400, id, binding, csrf, { error: 'Name your new team: its address, for what the team is (acme-platform, say).', pick });
     const choice: ConsentChoice = {
       as: asField === 'self' ? { kind: 'self' } : asField === 'new-agent' ? { kind: 'new-agent', label: pick.label } : { kind: 'agent', agent: asField.replace(/^agent:/, '') },
       team,
