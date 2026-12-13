@@ -13,9 +13,13 @@
  *   Cy's, which Ann isn't in: one sign-in covers hub and ops, and lab is refused.
  * - Web push on, with a VAPID key pair made in the database, previews on, and subscriptions taken
  *   at http on this machine too (a test's mock push service).
+ * - The team `den`, owned by Fay (in no other team), for an invitation to Ann that she accepts.
+ * - GitHub's stand-in finds the accounts `ann` and `eve` by username, so an owner invites them
+ *   (konjir_invite): Ann is a person of konnect's, Eve only an account at the provider.
  * - KONJIR_E2E_SEED_FILE, if given: JSON { team, tokens, ids } written before it listens, each
  *   person's hand-issued session token (for a test's own calls, as Bo, say: a browser signs in) and
- *   the messages' ids, oldest first, and the DM's (dmIds); and `ops`'s, { tokens, ids }, alike.
+ *   the messages' ids, oldest first, and the DM's (dmIds); `ops`'s, { tokens, ids }, alike; and
+ *   `den`'s, { tokens }.
  *
  *   PORT=7462 tsx --conditions=@konjir/source apps/server/scripts/konnect-local.ts
  */
@@ -67,10 +71,17 @@ const opsTokens = { ed: await konnect.openSession('ed', 'product', { team: 'ops'
 const opsIds: string[] = [];
 for (let i = 1; i <= 3; i++) opsIds.push((await konnect.sendChannelMessage(opsTokens.ed, 'general', `Ops message ${i}: the deploy window is at noon.`)).id);
 await konnect.createTeam('lab', { owner: 'cy', title: 'Lab', ...by });
+// Fay's team, which invites Ann.
+await konnect.addActor('fay', { name: 'Fay', ...by });
+await konnect.createTeam('den', { owner: 'fay', title: 'Den', ...by });
+const denTokens = { fay: await konnect.openSession('fay', 'product', { team: 'den', ...by }) };
 
 const stub = new StubIdentity();
 stub.as = { subject: ann.subject, login: ann.login, name: ann.name };
-if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_FILE, JSON.stringify({ team: 'hub', tokens, ids, dmIds, ops: { tokens: opsTokens, ids: opsIds } }), { mode: 0o600 });
+// The accounts an invitation names, as GitHub's lookup would find them.
+stub.account({ subject: ann.subject, login: ann.login });
+stub.account({ subject: 'stub-eve', login: 'eve' });
+if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_FILE, JSON.stringify({ team: 'hub', tokens, ids, dmIds, ops: { tokens: opsTokens, ids: opsIds }, den: { tokens: denTokens } }), { mode: 0o600 });
 
 const server = await startServer({
   konnect, port, host: '127.0.0.1', adminToken: null, identity: stub,
