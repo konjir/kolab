@@ -84,7 +84,7 @@ async function claudeSession(entry, cwd, act, wanted) {
     const who = (await request('tools/call', { name: 'konnect_team_list', arguments: {} })).result;
     check(!who?.isError && /lead\/helper \(you\)/.test(JSON.stringify(who)), `konnect_team_list as the agent: ${JSON.stringify(who).slice(0, 300)}\n${err}`);
     // Its subscription is open once it has said so on stderr.
-    for (const end = Date.now() + 30_000; !/connected to Konnect/.test(err); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > end) fail(`konnect mcp's waking stream never connected:\n${err}`);
+    for (const end = Date.now() + 30_000; !/connected to konnect/.test(err); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > end) fail(`konnect mcp's waking stream never connected:\n${err}`);
     await act();
     for (const end = Date.now() + 30_000; !events.some(wanted); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > end) fail(`no channel event woke the agent in 30s (events: ${JSON.stringify(events)}):\n${err}`);
     // The notice carried no words: konnect_receive gives them, once.
