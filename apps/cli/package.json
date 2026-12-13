@@ -48,6 +48,8 @@
           "jest",
           "{workspaceRoot}/deploy/release/start.sh",
           "{workspaceRoot}/deploy/release/install.sh",
+          "{workspaceRoot}/deploy/release/workspaces.mjs",
+          "{workspaceRoot}/deploy/image/**/*",
           "{workspaceRoot}/deploy/recovery-verify.cjs",
           "{workspaceRoot}/deploy/site/**/*",
           "{workspaceRoot}/site/**/*",
