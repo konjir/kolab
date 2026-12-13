@@ -35,7 +35,7 @@
 <div class="k-screen"><div class="k-screen-body">
   <h1 class="k-title">Checks</h1>
   <p class="k-body">
-    {#if session.me}<span data-testid="who">{session.me.actor} in {session.me.kolab}</span>{:else if session.me === null}<a href="/sign-in" data-testid="sign-in-link">Sign in</a>{:else}Asking Kolab…{/if}
+    {#if session.me}<span data-testid="who">{session.me.actor} in {session.me.kolab}</span>{:else if session.me === null}<a href="/sign-in?next=%2Fdev" data-testid="sign-in-link">Sign in</a>{:else}Asking Kolab…{/if}
   </p>
   {#if teams.data}
     <ul data-testid="teams">
