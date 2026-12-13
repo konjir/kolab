@@ -4,6 +4,7 @@
   import '@fontsource-variable/instrument-sans/index.css';
   import '@fontsource-variable/jetbrains-mono/index.css';
   import '@konjir/browser-ui/brand.css';
+  import '@konjir/browser-ui/base.css';
   import '../app.css';
   import { onMount, tick } from 'svelte';
   import { beforeNavigate, goto } from '$app/navigation';

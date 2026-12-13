@@ -47,6 +47,12 @@
     "targets": {
       "dev": {
         "cache": false
+      },
+      "e2e": {
+        "dependsOn": [
+          "build"
+        ],
+        "cache": false
       }
     }
   }

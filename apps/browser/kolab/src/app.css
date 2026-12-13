@@ -386,3 +386,6 @@ a.place { box-sizing: border-box; }
 .side .edit-row { margin: 4px 10px; }
 .kj-bar-in .kolab-pick + .server { margin-left: 0; }
 @media (max-width: 860px) { .kj-bar-in .kolab-pick { position: static; } }
+/* A link in prose, which apps/web left to the browser: in the design's own colors (base.css takes the underline off every link). */
+main a:not([class]), .notice a:not([class]) { color: var(--secondary); text-decoration: underline; text-underline-offset: 3px; }
+main a:not([class]):hover { color: var(--ink); }

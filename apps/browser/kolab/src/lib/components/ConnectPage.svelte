@@ -1,7 +1,10 @@
 <script lang="ts">
-  // A stub, until the port of apps/web's ConnectPage lands.
-  let props: Record<string, unknown> = $props();
-  void props;
+  import type { WebCli } from '@konjir/types';
+  import { read } from '#lib/reads.svelte.ts';
+  import ConnectView from './ConnectView.svelte';
+
+  /** Connect a harness, with how this Kolab runs the kolab CLI (W3.7): a checkout's until the server names a published spec. */
+  const cli = read<WebCli>(() => 'session/cli');
 </script>
 
-<p class="empty">ConnectPage</p>
+<ConnectView cli={cli.data} />

@@ -16,6 +16,8 @@ export default defineConfig({
       version: { pollInterval: 60_000 },
     }),
   ],
+  // Nothing inlined as a data: URL (the fonts above all): Kolab's CSP takes fonts and images from its own origin.
+  build: { assetsInlineLimit: 0 },
   // The workspace's TypeScript libraries are read from their source, as the rest of the workspace reads them.
   resolve: { conditions: ['@konjir/source', ...defaultClientConditions] },
   ssr: { resolve: { conditions: ['@konjir/source', ...defaultServerConditions] } },
