@@ -7,11 +7,29 @@
   import { PERSIST } from '@konjir/kolab-client/query';
   import { QueryClientProvider } from '@tanstack/svelte-query';
   import { PersistQueryClientProvider } from '@tanstack/svelte-query-persist-client';
+  import { keys } from '@konjir/kolab-client/query';
+  import { createQuery } from '@tanstack/svelte-query';
+  import { badgeFollower, badgeOf } from '#lib/badge.ts';
   import { followTappedPushes, reloadToNewest } from '#lib/pwa.ts';
   import { kolab, session } from '#lib/session.svelte.ts';
 
   let { children } = $props();
-  onMount(() => { void session.check(); return followTappedPushes(); });
+  // The app badge: cleared when konnect opens or comes to the front, lowered as the person's unread drops (badge.ts).
+  const badge = badgeFollower();
+  const teams = createQuery(() => ({
+    queryKey: keys.myTeams(),
+    queryFn: async () => (await session.api()).myTeams(),
+    enabled: !!session.me,
+  }), () => session.cache.client);
+  $effect(() => badge.unread(session.me && teams.data ? badgeOf(teams.data) : undefined));
+  onMount(() => {
+    void session.check();
+    badge.opened();
+    const front = () => { if (document.visibilityState === 'visible') badge.opened(); };
+    document.addEventListener('visibilitychange', front);
+    const stop = followTappedPushes();
+    return () => { stop(); document.removeEventListener('visibilitychange', front); };
+  });
 </script>
 
 <Header product="konnect">

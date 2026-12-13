@@ -21,6 +21,9 @@ export function pushHref(data: PushData): string {
   return teamHome((data as { team: string }).team);
 }
 
+/** Whether a push's address (pushHref) is a conversation's, `/<team>/c/<kind>/<name>`, which a window can be on. */
+export const isConversation = (href: string) => /^\/[^/]+\/c\/[^/]+\/[^/?]+(\?|$)/.test(href);
+
 /** The payload of a push, or undefined for one that isn't konnect's. */
 export function parsePush(text: string | undefined): WebPushPayload | undefined {
   try {

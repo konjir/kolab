@@ -47,9 +47,9 @@ async function annSignedIn(page: Page, at = '/hub/notifications'): Promise<strin
 }
 
 /**
- * Kolab pushes nobody who has the team open: a person with a live stream there (konnect's team
- * screens hold one) sees the message come in. So Ann's page leaves the team's screens for the
- * teams list, which holds none, before anyone writes to her.
+ * Ann's page on the teams list, which holds no live stream: the person looks elsewhere. Kolab pushes
+ * a browser even while konnect is open in the team (Lee, 2026-12-12), and the worker leaves out only
+ * a push for the conversation in front; this keeps these tests about the push alone.
  */
 async function annLooksAway(page: Page) {
   await page.goto(`${KONNECT}/`);
@@ -155,6 +155,72 @@ test('a mock push service: Kolab posts it Bo\'s message encrypted to the subscri
     await call(bo(), 'konjir_send_message', { to: 'ann', message: 'Hello?' });
     await page.waitForTimeout(2_000);
     expect(service.got).toHaveLength(2);
+  } finally {
+    await service.close();
+  }
+});
+
+/** Delivers `payload` to konnect's worker, as the push service would, over CDP. */
+async function deliver(page: Page, context: BrowserContext, payload: string) {
+  const cdp = await context.newCDPSession(page);
+  const registration = new Promise<string>((resolve) => cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => {
+    const r = e.registrations.find((x) => x.scopeURL === `${KONNECT}/` && !x.isDeleted);
+    if (r) resolve(r.registrationId);
+  }));
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: KONNECT, registrationId: await registration, data: payload });
+  await cdp.detach();
+}
+
+const shownNow = (page: Page) => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body]));
+
+test('konnect open (Lee, 2026-12-12): Kolab pushes Ann\'s browser while she is in the team; the worker shows nothing for the conversation in front, and shows another; the badge clears on opening and drops with her unread', async ({ page, context }) => {
+  const service = await mockPushService();
+  try {
+    // The page's badge calls, recorded (a browser with no Badging API gets them too).
+    await context.addInitScript(() => {
+      const calls: (number | null)[] = [];
+      (window as unknown as { badges: typeof calls }).badges = calls;
+      Object.defineProperty(Navigator.prototype, 'setAppBadge', { configurable: true, value: async (n?: number) => { calls.push(n ?? 0); } });
+      Object.defineProperty(Navigator.prototype, 'clearAppBadge', { configurable: true, value: async () => { calls.push(null); } });
+    });
+    const badges = () => page.evaluate(() => (window as unknown as { badges: (number | null)[] }).badges);
+    await context.grantPermissions(['notifications'], { origin: KONNECT });
+    const ann = await annSignedIn(page, '/hub/c/dm/bo');
+    // Opening konnect cleared the badge.
+    expect(await badges()).toContain(null);
+    const ecdh = createECDH('prime256v1');
+    ecdh.generateKeys();
+    const sub = { endpoint: `${service.origin}/push/ann-open`, keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url') } };
+    await call(ann, 'konjir_register_web_push', sub);
+    const read = (body: Buffer) => decryptPush(body, { ...sub.keys, privateKey: ecdh.getPrivateKey() }).toString();
+
+    // Ann is on her conversation with Bo, its live stream open; Bo writes: Kolab pushes her browser all the same.
+    await expect(page.getByTestId('live')).toHaveAttribute('data-open', 'true');
+    const { sent } = await call<{ sent: { id: string } }>(bo(), 'konjir_send_message', { to: 'ann', message: 'Seen it?' });
+    await expect.poll(() => service.got.length, { timeout: 15_000 }).toBe(1);
+    const fromBo = read(service.got[0].body);
+    expect(JSON.parse(fromBo)).toMatchObject({ title: 'bo', data: { team: 'hub', kind: 'dm', with: 'bo', message_id: sent.id } });
+    expect(await page.evaluate(() => [document.visibilityState, document.hasFocus()])).toStrictEqual(['visible', true]);
+    // In front, on that conversation: the worker shows nothing.
+    await deliver(page, context, fromBo);
+    await page.waitForTimeout(1_500);
+    expect(await shownNow(page)).toStrictEqual([]);
+
+    // Cy writes: another conversation, so it shows, while Ann stays on Bo's.
+    const cy = seeded().tokens.cy!;
+    await call(cy, 'konjir_send_message', { to: 'ann', message: 'Lunch?' });
+    await expect.poll(() => service.got.length, { timeout: 15_000 }).toBe(2);
+    await deliver(page, context, read(service.got[1].body));
+    await expect.poll(() => shownNow(page)).toStrictEqual([['cy', 'Lunch?']]);
+
+    // Ann reads what Bo and Cy sent (marked from elsewhere: her other sessions hear it): her unread drops, and so does the badge.
+    const badgeNow = async () => (await call<{ teams: { badge: number }[] }>(ann, 'konjir_list_my_teams')).teams.reduce((n, t) => n + t.badge, 0);
+    const before = await badgeNow();
+    await call(ann, 'konjir_mark_messages_read', { with: 'bo', up_to: sent.id });
+    const after = await badgeNow();
+    expect(after).toBeLessThan(before);
+    await expect.poll(async () => (await badges()).at(-1)).toBe(after || null);
   } finally {
     await service.close();
   }

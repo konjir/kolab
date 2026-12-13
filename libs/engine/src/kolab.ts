@@ -885,8 +885,17 @@ const LIVE_DEVICE = `(dg.id is not null and dg.revoked_at is null and dg.expires
  * Whether the person `a` has anything live to push to: a device (push_device, 0058) or a browser's
  * web push subscription (web_push_subscription, 0067), each under LIVE_DEVICE.
  */
+const HAS_LIVE_WEB = `exists (select 1 from web_push_subscription d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})`;
 const HAS_LIVE_DEVICE = `(exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})
-       or exists (select 1 from web_push_subscription d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE}))`;
+       or ${HAS_LIVE_WEB})`;
+
+/**
+ * A push as the push job sends it (pushJob): `webOnly` when its person has konnect open in the
+ * team (a listen stream there on this process), so their installed phones (Expo) are skipped, as
+ * ever, and only their browsers' web push subscriptions get it, whose service worker shows it
+ * unless a konnect window is open on that very conversation (Lee, 2026-12-12).
+ */
+type Pushed = PushNotification & { webOnly?: boolean };
 
 const OPEN_SESSION = `s.ended_at is null and (g.id is null and (s.expires_at is null or s.expires_at > now())
        or g.id is not null and g.revoked_at is null and g.expires_at > now())`;
@@ -1048,7 +1057,8 @@ export type PushSend = (messages: PushMessage[]) => Promise<PushTicket[]>;
 
 /**
  * Whether one person is pushed one message (S4): never while they listen (a stream of theirs is
- * open in the team) or with `none`; a direct message with either other level; a channel message
+ * open in the team) with nothing but phones to push to (with a browser subscribed, it alone is
+ * pushed: Pushed), or with `none`; a direct message with either other level; a channel message
  * not in a channel they muted, with `all` (they follow it or are mentioned, or they wouldn't be
  * among its recipients), or with `mentions_and_dms` only if it mentions them. Agents never get here.
  */
@@ -13388,20 +13398,22 @@ export class Kolab {
    * this job made already, `held`, is its own on a retry). It says who asks and on which machine,
    * and no more: what is asked is sealed.
    */
-  private async questionPush(kolab: string, q: NonNullable<PushPayload['question']>, held: Set<string>): Promise<PushNotification[]> {
+  private async questionPush(kolab: string, q: NonNullable<PushPayload['question']>, held: Set<string>): Promise<Pushed[]> {
     const { agent, host, ref } = q;
     const owner = (await this.readersAmong(this.db, kolab, [agent])).get(agent);
     if (!owner) return [];
     const listening = this.push.listening?.() ?? [];
-    const r = (await this.db.query<{ level: NotificationLevel; agents: Record<string, string>; listening: boolean }>(
+    const r = (await this.db.query<{ level: NotificationLevel; agents: Record<string, string>; listening: boolean; has_web: boolean }>(
       `select coalesce(p.level, $4) as level, coalesce(p.agents, '{}'::jsonb) as agents,
               exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening
+                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening,
+              ${HAS_LIVE_WEB} as has_web
          from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
         where a.id = $2 and a.kind = 'person'
           and ${HAS_LIVE_DEVICE}`,
       [kolab, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
-    if (!r || r.level === 'none' || r.listening || r.agents[agent] === 'never') return [];
+    // Listening in the team: their browsers alone, if they have one to push to (Pushed).
+    if (!r || r.level === 'none' || (r.listening && !r.has_web) || r.agents[agent] === 'never') return [];
     const slot = `question ${agent} ${ref}`;
     if (!held.has(slot)) {
       const claimed = await this.inTransaction(async (tx) => {
@@ -13419,7 +13431,7 @@ export class Kolab {
     }
     return [{
       actor: owner, title: `${agentDisplay(agent, owner)} has a question on ${host}`, body: 'Answer it in konnect, on a device paired with that machine.',
-      badge: await this.badgeOf(owner), data: { team: kolab, kind: 'question', agent, host, ref },
+      badge: await this.badgeOf(owner), data: { team: kolab, kind: 'question', agent, host, ref }, ...(r.listening ? { webOnly: true } : {}),
     }];
   }
 
@@ -13744,33 +13756,36 @@ export class Kolab {
    * names that team, which the app switches to. A person's push carries the message's first words
    * only while the server's `push.preview` is on and they haven't chosen hide_preview. Someone with
    * a listen stream open in the message's team on this process (`push.listening`, the server's) is
-   * skipped (they see it there); one listening in another team is not.
+   * pushed only in their browsers (webOnly, Pushed), whose worker shows it unless that conversation
+   * is open and in front; their phones are skipped (they see it there). One listening in another
+   * team is pushed as anyone is.
    */
-  private async pushNotifications(m: SentMessage): Promise<PushNotification[]> {
+  private async pushNotifications(m: SentMessage): Promise<Pushed[]> {
     const recipients = [...new Set(m.recipients)].filter((r) => r !== m.from);
     if (!recipients.length) return [];
     const listening = this.push.listening?.() ?? [];
-    const rows = (await this.db.query<{ actor: string; level: NotificationLevel; muted: boolean; hide: boolean; listening: boolean }>(
+    const rows = (await this.db.query<{ actor: string; level: NotificationLevel; muted: boolean; hide: boolean; listening: boolean; has_web: boolean }>(
       `select a.id as actor, coalesce(p.level, $4) as level, coalesce($5::text = any(p.muted), false) as muted,
               coalesce(p.hide_preview, false) as hide,
               exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening
+                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening,
+              ${HAS_LIVE_WEB} as has_web
          from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
         where a.id = any($2::text[]) and a.kind = 'person'
           and ${HAS_LIVE_DEVICE}
         order by a.id`,
       [m.kolab, recipients, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows;
     const chosen = rows.filter((r) => wantsPush({
-      kind: m.kind, level: r.level, muted: r.muted, mentioned: m.kind === 'channel' && m.mentions.includes(r.actor), listening: r.listening,
+      kind: m.kind, level: r.level, muted: r.muted, mentioned: m.kind === 'channel' && m.mentions.includes(r.actor), listening: r.listening && !r.has_web,
     }));
     const title = m.kind === 'dm' ? m.from : `${m.from} in #${m.channel}`;
     const body = this.push.preview ? [...m.message].slice(0, PUSH_PREVIEW_CHARS).join('') : undefined;
     const data: PushData = m.kind === 'dm'
       ? { team: m.kolab, kind: 'dm', with: m.from, message_id: m.id }
       : { team: m.kolab, kind: 'channel', channel: m.channel, message_id: m.id };
-    const out: PushNotification[] = [];
+    const out: Pushed[] = [];
     // No words for a person who hides them, whatever the server's own setting.
-    for (const r of chosen) out.push({ actor: r.actor, title, ...(body === undefined || r.hide ? {} : { body }), data, badge: await this.badgeOf(r.actor) });
+    for (const r of chosen) out.push({ actor: r.actor, title, ...(body === undefined || r.hide ? {} : { body }), data, badge: await this.badgeOf(r.actor), ...(r.listening ? { webOnly: true } : {}) });
     return out;
   }
 
@@ -13786,29 +13801,30 @@ export class Kolab {
    * the slots this job claimed are `held`, which pushJob keeps on the job, so a retry still sends
    * them). A channel the owner muted pushes them nothing. `never` pushes nothing.
    */
-  private async agentPushes(m: SentMessage, already: string[], held: Set<string>): Promise<PushNotification[]> {
+  private async agentPushes(m: SentMessage, already: string[], held: Set<string>): Promise<Pushed[]> {
     const concerned = [m.from, ...(m.kind === 'dm' ? [m.to] : m.mentions)];
     const readers = await this.readersAmong(this.db, m.kolab, concerned);
     const owners = [...new Set(readers.values())].filter((o) => o !== m.from && !already.includes(o));
     if (!owners.length) return [];
     const listening = this.push.listening?.() ?? [];
-    const rows = new Map((await this.db.query<{ actor: string; level: NotificationLevel; hide: boolean; agents: Record<string, string>; listening: boolean; muted: boolean }>(
+    const rows = new Map((await this.db.query<{ actor: string; level: NotificationLevel; hide: boolean; agents: Record<string, string>; listening: boolean; muted: boolean; has_web: boolean }>(
       `select a.id as actor, coalesce(p.level, $4) as level, coalesce(p.hide_preview, false) as hide, coalesce(p.agents, '{}'::jsonb) as agents,
               coalesce($5::text = any(p.muted), false) as muted,
               exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening
+                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening,
+              ${HAS_LIVE_WEB} as has_web
          from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
         where a.id = any($2::text[]) and a.kind = 'person'
           and ${HAS_LIVE_DEVICE}`,
       [m.kolab, owners, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows.map((r) => [r.actor, r]));
     const cap = await this.agentReplyCapIn(this.db, m.kolab);
-    const out: PushNotification[] = [];
+    const out: Pushed[] = [];
     const done = new Set<string>();
     for (const agent of [...new Set(concerned)]) {
       const owner = readers.get(agent);
       const r = owner ? rows.get(owner) : undefined;
       // A channel the owner muted pushes them nothing of it, of their agents neither.
-      if (!owner || !r || done.has(owner) || r.level === 'none' || r.listening || r.muted) continue;
+      if (!owner || !r || done.has(owner) || r.level === 'none' || (r.listening && !r.has_web) || r.muted) continue;
       const choice = (AGENT_NOTIFY_LEVELS as readonly string[]).includes(r.agents[agent]) ? r.agents[agent] as AgentNotifyLevel : DEFAULT_AGENT_NOTIFY;
       if (choice === 'never') continue;
       const reached = agent !== m.from;
@@ -13837,6 +13853,7 @@ export class Kolab {
       out.push({
         actor: owner, title, ...(body === undefined ? {} : { body }), badge: await this.badgeOf(owner),
         data: { team: m.kolab, kind: 'agent', agent, reason, message_id: m.id, ...(m.kind === 'dm' ? { with: agent === m.from ? m.to : m.from } : { channel: m.channel }) },
+        ...(r.listening ? { webOnly: true } : {}),
       });
     }
     return out;
@@ -13851,20 +13868,21 @@ export class Kolab {
    * the line the agent gave for its owner, unless previews are off here or for the owner; then, and
    * with no line, words of konnect's own.
    */
-  private async saidPush(kolab: string, said: NonNullable<PushPayload['said']>, held: Set<string>): Promise<PushNotification[]> {
+  private async saidPush(kolab: string, said: NonNullable<PushPayload['said']>, held: Set<string>): Promise<Pushed[]> {
     const { agent, state } = said;
     const owner = (await this.readersAmong(this.db, kolab, [agent])).get(agent);
     if (!owner) return [];
     const listening = this.push.listening?.() ?? [];
-    const r = (await this.db.query<{ level: NotificationLevel; hide: boolean; agents: Record<string, string>; listening: boolean }>(
+    const r = (await this.db.query<{ level: NotificationLevel; hide: boolean; agents: Record<string, string>; listening: boolean; has_web: boolean }>(
       `select coalesce(p.level, $4) as level, coalesce(p.hide_preview, false) as hide, coalesce(p.agents, '{}'::jsonb) as agents,
               exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening
+                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening,
+              ${HAS_LIVE_WEB} as has_web
          from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
         where a.id = $2 and a.kind = 'person'
           and ${HAS_LIVE_DEVICE}`,
       [kolab, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
-    if (!r || r.level === 'none' || r.listening) return [];
+    if (!r || r.level === 'none' || (r.listening && !r.has_web)) return [];
     const choice = (AGENT_NOTIFY_LEVELS as readonly string[]).includes(r.agents[agent]) ? r.agents[agent] as AgentNotifyLevel : DEFAULT_AGENT_NOTIFY;
     if (choice === 'never') return [];
     const slot = `${owner} ${agent}`;
@@ -13874,7 +13892,7 @@ export class Kolab {
     }
     const note = this.push.preview && !r.hide ? stateNote(said.note) : undefined;
     const body = note ?? (state === 'blocked' ? 'It waits for your answer, where it runs.' : 'Its last turn ended in an error, and it does nothing more until you look.');
-    return [{ actor: owner, title: `${agentDisplay(agent, owner)} is stuck`, body, badge: await this.badgeOf(owner), data: { team: kolab, kind: 'agent', agent, reason: state } }];
+    return [{ actor: owner, title: `${agentDisplay(agent, owner)} is stuck`, body, badge: await this.badgeOf(owner), data: { team: kolab, kind: 'agent', agent, reason: state }, ...(r.listening ? { webOnly: true } : {}) }];
   }
 
   /**
@@ -13901,10 +13919,12 @@ export class Kolab {
         `select 1 from actor a where a.id = $1 and a.kind = 'person'
             and ${HAS_LIVE_DEVICE}`, [owner])).rows.length > 0;
       if (!device) return false;
-      // Listening in the team, they see it there: no job is queued that would push no one, however often the agent's state flips.
+      // Listening in the team, they see it there: no job is queued that would push no one, however often the agent's state flips;
+      // unless a browser of theirs would still be pushed (Pushed: its worker decides whether to show it).
       const heard = this.push.listening?.() ?? [];
       if (heard.length && (await tx.query(
-        `select 1 from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($3::text[]) and s.actor_id = $2 and s.kolab_id = $1 and ${OPEN_SESSION} limit 1`,
+        `select 1 from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($3::text[]) and s.actor_id = $2 and s.kolab_id = $1 and ${OPEN_SESSION}
+            and not exists (select 1 from actor a where a.id = $2 and ${HAS_LIVE_WEB}) limit 1`,
         [me.kolab, owner, heard])).rows.length) return false;
       await tx.exec('set local role kj_system');
       const spent = (await tx.query(
@@ -13995,7 +14015,7 @@ export class Kolab {
     // The stuck slots it claims are kept on the job before anything is sent, so a retry sends them still.
     const held = new Set(p.stuck ?? []);
     const before = held.size;
-    let notifications: PushNotification[];
+    let notifications: Pushed[];
     if (p.message) {
       const m = await this.messageForPush(p.message, p.kind ?? 'dm');
       if (!m) return;
@@ -14021,8 +14041,9 @@ export class Kolab {
         order by actor_id, token`,
       [notifications.map((n) => n.actor)])).rows;
     const of = new Map(notifications.map((n) => [n.actor, n]));
-    const messages: PushMessage[] = devices.filter((d) => !sent.has(d.token)).map((d) => {
-      const { actor: _, ...n } = of.get(d.actor_id)!;
+    // A person listening in the team (webOnly): their browsers alone, never their phones.
+    const messages: PushMessage[] = devices.filter((d) => !sent.has(d.token) && !(of.get(d.actor_id)!.webOnly && !d.p256dh)).map((d) => {
+      const { actor: _, webOnly: __, ...n } = of.get(d.actor_id)!;
       return { to: d.token, ...n, sound: 'default' as const, ...(d.p256dh && d.auth ? { web: { p256dh: d.p256dh, auth: d.auth } } : {}) };
     });
     for (let i = 0; i < messages.length; i += PUSH_BATCH) {

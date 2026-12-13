@@ -14,13 +14,15 @@
  * (`skip-waiting`); it reloads when it does. A worker installed with no page open takes over at once.
  *
  * Push: shows the notification Kolab pushed, sets the app badge to the unread count, and on a tap
- * opens the conversation at the message, in konnect's window if one is open.
+ * opens the conversation at the message, in konnect's window if one is open. Kolab pushes a browser
+ * even while konnect is open in the team (Lee, 2026-12-12), so the worker shows nothing when a
+ * konnect window in front, visible and focused, is on the push's very conversation (`seen`).
  */
 import { self } from '$app/service-worker';
 import { version } from '$app/env';
 import { immutable, assets } from '$app/manifest';
 import { asset, resolve } from '$app/paths';
-import { parsePush, pushHref } from '#lib/push.ts';
+import { isConversation, parsePush, pushHref } from '#lib/push.ts';
 
 const CACHE = `konnect-${version}`;
 const SHELL = resolve('/');
@@ -76,12 +78,29 @@ async function setBadge(n: number) {
   } catch { /* no badge here */ }
 }
 
-self.addEventListener('push', (event) => {
-  const p = parsePush(event.data?.text());
+/**
+ * Whether the person is looking at `href`'s conversation now: a konnect window, controlled or not,
+ * visible and focused, at its address (its path; the `?message=` a push opens at aside). A browser
+ * lets a push show nothing only while a page of the origin is in front, which this is.
+ */
+async function seen(href: string): Promise<boolean> {
+  const path = new URL(href, self.location.origin).pathname;
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  return windows.some((w) => {
+    const at = new URL(w.url);
+    return at.origin === self.location.origin && w.visibilityState === 'visible' && w.focused && at.pathname === path;
+  });
+}
+
+async function pushed(text: string | undefined) {
+  const p = parsePush(text);
   // A push must show something (userVisibleOnly): one konnect can't read still says so.
   const title = p?.title ?? 'konnect';
   const href = p ? pushHref(p.data) : resolve('/');
-  event.waitUntil(Promise.all([
+  // On that conversation in front: it is there already, and the page keeps the badge (+layout.svelte).
+  // A push about an agent with no message (stuck, a question) opens no conversation, and always shows.
+  if (p && isConversation(href) && await seen(href)) return;
+  await Promise.all([
     self.registration.showNotification(title, {
       body: p?.body ?? (p ? undefined : 'Something new in konnect.'),
       icon: asset('icons/konnect-192.png'),
@@ -90,8 +109,10 @@ self.addEventListener('push', (event) => {
       data: { href },
     }),
     p ? setBadge(p.badge) : Promise.resolve(),
-  ]));
-});
+  ]);
+}
+
+self.addEventListener('push', (event) => event.waitUntil(pushed(event.data?.text())));
 
 /** Opens `href` in konnect: its open window, sent there (Kit routes it), or a new one. */
 async function open(href: string) {

@@ -100,5 +100,8 @@ export function conversationQuery(api: (team: string) => Promise<KolabApi>, team
 /** A conversation's messages loaded so far, oldest first, as a list shows them top to bottom. */
 export const oldestFirst = (data: { pages: ConversationPageOf[] } | undefined) => (data ? data.pages.toReversed().flatMap((p) => p.messages.toReversed()) : []);
 
-/** What a live update does: re-reads the team's queries but its searches. */
-export const onTeamUpdate = (qc: QueryClient, team: string) => () => void qc.invalidateQueries({ queryKey: keys.team(team), predicate: liveKeys });
+/** What a live update does: re-reads the team's queries but its searches, and the person's teams, whose unread and badge it may change. */
+export const onTeamUpdate = (qc: QueryClient, team: string) => () => {
+  void qc.invalidateQueries({ queryKey: keys.team(team), predicate: liveKeys });
+  void qc.invalidateQueries({ queryKey: keys.myTeams() });
+};

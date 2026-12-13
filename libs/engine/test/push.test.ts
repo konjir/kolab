@@ -148,6 +148,34 @@ test('pushes cover every team the person is in: a device registered from one tea
   expect((await pushed()).messages).toMatchObject([{ data: { team: 'hub' } }]);
 });
 
+test('konnect open in the team (Lee, 2026-12-12): a person listening there is pushed in their browsers alone, never on their phones; one with no browser subscribed, nothing', async () => {
+  const { kolab, ann, bo, pushed, agent } = await hub();
+  kolab.push.localEndpoints = true;
+  await kolab.registerPushDevice(bo, token('b'), 'ios');
+  const keys = { p256dh: Buffer.concat([Buffer.from([4]), randomBytes(64)]).toString('base64url'), auth: randomBytes(16).toString('base64url') };
+  const boHub = (await kolab.sessionInfo(bo)).session;
+  const to = (r: { messages: PushMessage[] }) => r.messages.map((m) => [m.to, m.data.kind, !!m.web]);
+
+  // No browser of Bo's subscribed: listening in hub holds back his phone's push, as ever.
+  await kolab.sendMessage(ann, 'bo', 'while bo listens, phone only');
+  expect(to(await pushed([boHub]))).toStrictEqual([]);
+
+  // A browser of his subscribed: listening, it alone is pushed (its worker decides whether to show it); not listening, both.
+  await kolab.registerWebPush(bo, { endpoint: 'http://127.0.0.1:9/push/bo', keys });
+  await kolab.sendMessage(ann, 'bo', 'while bo listens, with a browser');
+  expect(to(await pushed([boHub]))).toStrictEqual([['http://127.0.0.1:9/push/bo', 'dm', true]]);
+  await kolab.sendMessage(ann, 'bo', 'while bo looks away');
+  expect(to(await pushed())).toStrictEqual([[token('b'), 'dm', false], ['http://127.0.0.1:9/push/bo', 'dm', true]]);
+
+  // An agent's push to its owner goes the same way: a message to Bo's agent, and its line that it is stuck.
+  await kolab.setNotificationPrefs(bo, { level: 'mentions_and_dms', agents: { 'bo-claude': 'all' } });
+  await kolab.sendMessage(ann, 'bo-claude', 'to the agent, while bo listens');
+  expect(to(await pushed([boHub]))).toStrictEqual([['http://127.0.0.1:9/push/bo', 'agent', true]]);
+  kolab.push.listening = () => [boHub];
+  expect(await kolab.agentSaidStuck(agent, 'blocked', 'x')).toStrictEqual({ queued: true });
+  expect(to(await pushed([boHub]))).toStrictEqual([['http://127.0.0.1:9/push/bo', 'agent', true]]);
+});
+
 test('across teams, the decision is the message\'s team\'s alone: each level in the other team, against each level, mention and listening in this one', async () => {
   const { kolab, ann, bo, cy, pushed } = await hub();
   await kolab.registerPushDevice(bo, token('b'), 'ios');
