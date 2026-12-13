@@ -25,8 +25,11 @@ export interface LocalKolab { url: string; origin: string; adminToken: string; s
 export async function startKolab(opts: { port?: number; env?: Record<string, string> } = {}): Promise<LocalKolab> {
   const data = mkdtempSync(join(tmpdir(), 'kolab-client-'));
   const adminToken = `test-admin-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+  // Never a Konjir job's environment (CI runs the tests in one, W7.8), under which `kolab serve` refuses to start; as jest.global-setup.js clears it.
+  const env = { ...process.env };
+  for (const k of ['KONJIR_JOB', 'KONJIR_ITEM', 'KONJIR_JOB_KIND', 'KONJIR_TOKEN', 'KONJIR_URL']) delete env[k];
   const child: ChildProcess = spawn(join(ROOT, 'bin', 'kolab'), ['serve', '--port', String(opts.port ?? 0), '--data', data], {
-    env: { ...process.env, ...opts.env, KONJIR_ADMIN_TOKEN: adminToken }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...env, ...opts.env, KONJIR_ADMIN_TOKEN: adminToken }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const url = await new Promise<string>((resolve, reject) => {
     let out = '';
