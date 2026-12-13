@@ -35,8 +35,7 @@ export function withOlderNames(value: unknown): unknown {
 export function fail(e: unknown) {
   const err = e as Error;
   const hint =
-    err instanceof RoleError ? ' Your session role cannot write this layer. Ask the owning layer with konjir_ask instead.'
-    : err instanceof AccessError ? ' Your access to this team does not allow it. Access is granted by an admin of the team; do not retry unchanged.'
+    err instanceof AccessError ? ' Your access to this team does not allow it. Access is granted by an admin of the team; do not retry unchanged.'
     : err instanceof TenancyError ? ' Read the message and adjust the request.'
     : err instanceof LimitError ? ' Nothing was written. Read the message and adjust the request; do not retry unchanged.'
     : '';

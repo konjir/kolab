@@ -1,8 +1,9 @@
 import { expect, test } from '@jest/globals';
-import { describeChange, describeStartup, quote, type InboxBody } from '../src/messages.js';
+import { describeChange, describeStartup, quote } from '../src/messages.js';
 
-const inbox = (): InboxBody => ({ layer: 'functional', queries: [], marks: [] });
-const URI = 'konjir://inbox/test/functional';
+/** An inbox as a server before migration 0071 served it, and named it for subscribing: its lists always empty. */
+const inbox = () => ({ queries: [], marks: [] });
+const URI = 'konjir://inbox/test/a';
 
 test('collaborator text cannot close the <channel> tag', () => {
   const uri = 'konjir://answers/hub/bo-claude';
@@ -13,7 +14,7 @@ test('collaborator text cannot close the <channel> tag', () => {
   expect(quote('a\n  b')).toBe('"a b"');
 });
 
-test('an inbox, whose lists are always empty now, starts no turn, at startup or after', () => {
+test('an older server\'s inbox, whose lists are always empty, starts no turn, at startup or after', () => {
   expect(describeChange(URI, inbox(), inbox())).toBeNull();
   expect(describeStartup([{ uri: URI, body: inbox() }])).toBeNull();
   expect(describeStartup([{ uri: URI, body: inbox() }, { uri: 'konjir://answers/test/pm', body: { actor: 'pm', queries: [] } }])).toBeNull();

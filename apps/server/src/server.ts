@@ -20,7 +20,7 @@ import { pushOptionsFromEnv } from './push.js';
 import type { PushOptions } from './tokens.js';
 
 export { INSTRUCTIONS } from './instructions.js';
-export { answersUri, inboxUri, uriOf } from './uris.js';
+export { answersUri, uriOf } from './uris.js';
 export { isPinnedNpmSpec } from './konnect-server.module.js';
 // konnect's JSON log lines (P11, D68), for `konnect-server`'s own lines: the CLI loads the server, never the library.
 export { log } from '@konjir/log';

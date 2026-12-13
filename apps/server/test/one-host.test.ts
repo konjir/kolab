@@ -94,7 +94,7 @@ test('one host serves konnect\'s app at its root, and the server\'s own routes b
 test('/mcp takes the person\'s web session cookie from the server\'s own origin, and from no other', async () => {
   const { konnect, port } = await serve();
   const host = `localhost:${port}`;
-  const person = await konnect.openSession('ann', 'product', { team: 'hub', by: 'admin' });
+  const person = await konnect.openSession('ann', { team: 'hub', by: 'admin' });
   const cookie = `konjir_session=${encodeURIComponent(person)}`;
   const call = (headers: Record<string, string>) => send(port, 'POST', '/mcp', {
     host, cookie, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': 'konjir_whoami', ...headers,

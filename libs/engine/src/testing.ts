@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { MIGRATIONS } from '@konjir/db';
-import { ADMIN_DOER, type AccessLevel, type ArchiveTarget, type Doer, type Layer, type OrgRole, type Role, type Visibility } from '@konjir/types';
+import { ADMIN_DOER, type AccessLevel, type ArchiveTarget, type Doer, type OrgRole, type Visibility } from '@konjir/types';
 import { APP_REDIRECT_URI, Konnect } from './konnect.js';
 
 /**
@@ -20,7 +20,7 @@ export class TestKonnect extends Konnect {
   }
   override retryOutboxJob(id: string, opts: { by?: Doer } = {}) { return super.retryOutboxJob(id, { by: opts.by ?? ADMIN_DOER }); }
   override addActor(id: string, opts: { name?: string; owner?: string; by?: Doer } = {}) { return super.addActor(id, { ...opts, by: opts.by ?? ADMIN_DOER }); }
-  override openSession(actorId: string, role: Role, opts: { team?: string; by?: Doer } = {}) { return super.openSession(actorId, role, { ...opts, by: opts.by ?? ADMIN_DOER }); }
+  override openSession(actorId: string, opts: { team?: string; by?: Doer } = {}) { return super.openSession(actorId, { ...opts, by: opts.by ?? ADMIN_DOER }); }
   override endSession(which: string | { key: string } | { actor: string }, opts: { by?: Doer } | { signingOut: true } = {}) {
     return super.endSession(which, 'by' in opts && opts.by !== undefined ? { by: opts.by } : { signingOut: true });
   }
@@ -35,7 +35,7 @@ export class TestKonnect extends Konnect {
   override addOrgTeam(org: string, name: string, opts: { parent?: string; by?: Doer } = {}) { return super.addOrgTeam(org, name, { ...opts, by: opts.by ?? ADMIN_DOER }); }
   override addOrgTeamMember(team: string, user: string, opts: { by?: Doer } = {}) { return super.addOrgTeamMember(team, user, { by: opts.by ?? ADMIN_DOER }); }
   override removeOrgTeamMember(team: string, user: string, opts: { by?: Doer } = {}) { return super.removeOrgTeamMember(team, user, { by: opts.by ?? ADMIN_DOER }); }
-  override grant(team: string, to: string, level: AccessLevel, opts: { layers?: Layer[]; by?: Doer } = {}) { return super.grant(team, to, level, { ...opts, by: opts.by ?? ADMIN_DOER }); }
+  override grant(team: string, to: string, level: AccessLevel, opts: { by?: Doer } = {}) { return super.grant(team, to, level, { by: opts.by ?? ADMIN_DOER }); }
   override revoke(team: string, to: string, opts: { by?: Doer } = {}) { return super.revoke(team, to, { by: opts.by ?? ADMIN_DOER }); }
   override archive(target: ArchiveTarget, opts: { by?: Doer; breakGlass?: boolean } = {}) { return super.archive(target, { ...opts, by: opts.by ?? ADMIN_DOER }); }
   override makeAdmin(actor: string, opts: { by?: Doer } = {}) { return super.makeAdmin(actor, { by: opts.by ?? ADMIN_DOER }); }
@@ -179,34 +179,32 @@ export async function appSignIn(konnect: Konnect, person: string, k: string, opt
 export const TEST_TEAM = 'test';
 
 /**
- * Adds each person, with Write on both layers of the test team, which is made (owned by the
- * organization `test-org`) the first time. With `owner`, each is an agent of that account
- * instead, granted Write on both layers too. With `layers`, Write covers only those; with
- * `level`, another level of access than Write.
+ * Adds each person, with Write on the test team, which is made (owned by the organization
+ * `test-org`) the first time. With `owner`, each is an agent of that account instead, granted
+ * Write too. With `level`, another level of access than Write.
  */
-export async function people(konnect: Konnect, ids: string | string[], opts: { owner?: string; layers?: Layer[]; level?: AccessLevel } = {}) {
+export async function people(konnect: Konnect, ids: string | string[], opts: { owner?: string; level?: AccessLevel } = {}) {
   if (!(await konnect.listTeams()).some((k) => k.id === TEST_TEAM)) {
     await konnect.addOrganization('test-org', { by: ADMIN_DOER });
     await konnect.createTeam(TEST_TEAM, { owner: 'test-org', by: ADMIN_DOER });
   }
   for (const id of [ids].flat()) {
     await konnect.addActor(id, { owner: opts.owner, by: ADMIN_DOER });
-    await konnect.grant(TEST_TEAM, id, opts.level ?? 'write', { ...(opts.layers ? { layers: opts.layers } : {}), by: ADMIN_DOER });
+    await konnect.grant(TEST_TEAM, id, opts.level ?? 'write', { by: ADMIN_DOER });
   }
 }
 
 /**
- * The test team with three people: Alice, in the product role, Bob, the engineer, and Carol,
- * who only reads; Alice's and Bob's sessions.
+ * The test team with three people: Alice and Bob, who write, and Carol, who only reads; Alice's
+ * and Bob's sessions.
  */
 export async function setup() {
   const konnect = await openKonnect();
-  await people(konnect, 'alice', { layers: ['functional'] });
-  await people(konnect, 'bob', { layers: ['technical'] });
+  await people(konnect, ['alice', 'bob']);
   await people(konnect, 'carol', { level: 'read' });
-  const product = await konnect.openSession('alice', 'product', { by: ADMIN_DOER });
-  const engineer = await konnect.openSession('bob', 'engineer', { by: ADMIN_DOER });
-  return { konnect, product, engineer };
+  const aliceSession = await konnect.openSession('alice', { by: ADMIN_DOER });
+  const bobSession = await konnect.openSession('bob', { by: ADMIN_DOER });
+  return { konnect, aliceSession, bobSession };
 }
 
 /**

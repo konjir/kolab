@@ -96,7 +96,7 @@ test('the header\'s old name, konjir-kolab, is read as konjir-team, which wins w
 test('a bearer token is as before: the header isn\'t read, so an app\'s sign-in, an agent\'s and a hand-issued token work where their session is', async () => {
   const { konnect, tool } = await serve();
   const phone = await appSignIn(konnect, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
-  const handIssued = await konnect.openSession('ann', 'product', { team: 'hub', ...by });
+  const handIssued = await konnect.openSession('ann', { team: 'hub', ...by });
   for (const token of [phone.access, handIssued]) {
     for (const team of ['ops', 'lab']) {
       const a = await tool('konjir_whoami', { authorization: `Bearer ${token}`, 'konjir-kolab': team });
@@ -117,10 +117,10 @@ test('konnect in a browser answers an invitation with the person\'s cookie: acce
   const { konnect, port, host, origin, cookie } = await serve();
   const lookup = { provider: 'stub', find: async (login: string) => ({ subject: `s-${login}`, login, person: true }) };
   await konnect.makeOwnTeam('cy', 'lab-2', 'Lab 2');
-  const cy = await konnect.openSession('cy', 'product', { team: 'lab', ...by });
+  const cy = await konnect.openSession('cy', { team: 'lab', ...by });
   await konnect.inviteAccounts(cy, ['ann'], lookup);
   await konnect.endSession(cy);
-  await konnect.inviteAccounts(await konnect.openSession('cy', 'product', { team: 'lab-2', ...by }), ['ann'], lookup);
+  await konnect.inviteAccounts(await konnect.openSession('cy', { team: 'lab-2', ...by }), ['ann'], lookup);
   const call = (name: string, args: Record<string, string>) => send(port, 'POST', '/mcp', {
     host, origin, cookie, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
     'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': name,

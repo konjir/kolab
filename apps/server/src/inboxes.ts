@@ -1,13 +1,13 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { McpResource, McpToolRegistry, type McpHandlerContext } from '@onivoro/server-mcp';
 import { Konnect, RoleError, type ListenerState } from '@konjir/engine';
-import { LAYERS, MESSAGES_AT_ONCE, UNREAD_COUNT_CEILING, isInboxEvent, type Layer } from '@konjir/types';
+import { MESSAGES_AT_ONCE, UNREAD_COUNT_CEILING, isInboxEvent } from '@konjir/types';
 import { ListenStreams } from './listen-streams.js';
-import { sessionOf, withOlderNames } from './results.js';
+import { sessionOf } from './results.js';
 import { KONNECT } from './tokens.js';
 import { uriOf } from './uris.js';
 
-/** Each layer's inbox and each actor's answers, and the push that signals them. */
+/** Each actor's answers, and the push that signals them. */
 @Injectable()
 export class Inboxes implements OnModuleInit, OnModuleDestroy {
   private unsubscribe?: () => void;
@@ -25,8 +25,8 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
   private scheduled = false;
 
   /**
-   * Push: every open subscriptions/listen stream that subscribed to an inbox hears when it
-   * changes, whichever konnect process on the database made the change (API5). An inbox is one
+   * Push: every open subscriptions/listen stream that subscribed to its answers hears when they
+   * change, whichever konnect process on the database made the change (API5). Answers are one
    * team's, so a change in one team signals no other's (D50). First, ListenStreams closes the
    * streams of any session that has ended (D41).
    */
@@ -66,31 +66,6 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() {
     this.unwatch?.();
     this.unsubscribe?.();
-  }
-
-  @McpResource({
-    name: 'konjir_inbox',
-    uri: 'konjir://inbox/{team}/{layer}',
-    isTemplate: true,
-    title: 'A layer\'s work queue in your team',
-    description: 'Kept for the clients that subscribe to it, as konjir_whoami lists it: its lists, queries and marks, are always empty now. Only your own team\'s inboxes can be read or subscribed to.',
-    mimeType: 'application/json',
-  })
-  inbox(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {
-    return this.readInbox(uri, vars, context);
-  }
-
-  private async readInbox(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {
-    const layer = String(vars.layer) as Layer;
-    const session = sessionOf(context?.authInfo);
-    if (!session) throw new RoleError('reading an inbox needs an agent session token');
-    const me = await this.konnect.sessionInfo(session);
-    // Only the session's own team (TEN12). Another team's inbox reads as if it didn't exist.
-    if (!LAYERS.includes(layer) || decoded(vars.team) !== me.team) throw new Error(`no inbox ${uri.href}`);
-    // The inbox held a layer's questions, notes, marks, review requests and case files, all gone with
-    // konnect's documents: it stays, empty, since every client subscribes to it and reads its lists.
-    const body = withOlderNames({ team: me.team, layer, queries: [], marks: [] });
-    return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(body, null, 2) }] };
   }
 
   @McpResource({

@@ -27,7 +27,7 @@ async function hub(opts: { answer?: (m: PushMessage) => PushTicket } = {}) {
   const signIns = { ann: await appSignIn(k, 'ann', 'hub'), bo: await appSignIn(k, 'bo', 'hub'), cy: await appSignIn(k, 'cy', 'hub') };
   const s = {
     ann: signIns.ann.access, bo: signIns.bo.access, cy: signIns.cy.access,
-    agent: await k.openSession('bo-claude', 'engineer', { team: 'hub' }),
+    agent: await k.openSession('bo-claude', { team: 'hub' }),
   };
   const phone = async (actor: string, team = 'hub') => (await appSignIn(k, actor, team)).access;
   const batches: PushMessage[][] = [];
@@ -120,7 +120,7 @@ test('pushes cover every team the person is in: a device registered from one tea
   await konnect.createTeam('side', { owner: 'cy' });
   await konnect.grant('side', 'bo', 'write');
   await konnect.endSession(cy);
-  const cySide = await konnect.openSession('cy', 'engineer', { team: 'side' });
+  const cySide = await konnect.openSession('cy', { team: 'side' });
   await konnect.setNotificationPrefs(bo, { level: 'none' });
 
   await konnect.sendMessage(ann, 'bo', 'in hub, where bo hears nothing');
@@ -182,7 +182,7 @@ test('across teams, the decision is the message\'s team\'s alone: each level in 
   await konnect.createTeam('side', { owner: 'cy' });
   await konnect.grant('side', 'bo', 'write');
   await konnect.endSession(cy);
-  const cySide = await konnect.openSession('cy', 'engineer', { team: 'side' });
+  const cySide = await konnect.openSession('cy', { team: 'side' });
   const boHub = (await konnect.sessionInfo(bo)).session;
   const levels = ['all', 'mentions_and_dms', 'none'] as const;
   let cases = 0;
@@ -408,14 +408,14 @@ test('only konnect\'s app\'s sign-in registers a device, unregisters one or sets
     const { csrf } = await konnect.identifyAuthorization(binding, state, 'bo');
     const { code } = scope
       ? await konnect.consentPerson(binding, csrf, { team: 'hub' })
-      : await konnect.consent(binding, csrf, { as: { kind: 'self' }, team: 'hub', role: 'product' });
+      : await konnect.consent(binding, csrf, { as: { kind: 'self' }, team: 'hub' });
     return (await konnect.exchangeCode({ code, clientId: client, redirectUri, codeVerifier: verifier })).accessToken;
   };
   const hosted = await signedIn('https://app.example/cb');
   const cli = await signedIn('http://127.0.0.1:9/cb', 'konjir choose:kolab');
   await konnect.addActor('dee');
   await konnect.grant('hub', 'dee', 'write');
-  const hand = await konnect.openSession('dee', 'product', { team: 'hub' });
+  const hand = await konnect.openSession('dee', { team: 'hub' });
   for (const [who, s, why] of [['hosted', hosted, /registering a device for push is for konnect's own app only/], ['cli', cli, /is for konnect's own app only/], ['hand', hand, /this session is no sign-in through an app/]] as const) {
     expect([who, await rejection(konnect.registerPushDevice(s, token(who), 'ios'))]).toStrictEqual([who, expect.stringMatching(why)]);
     expect([who, await rejection(konnect.unregisterPushDevice(s, token(who)))]).toStrictEqual([who, expect.stringMatching(/is for konnect's own app|no sign-in through an app/)]);
@@ -505,7 +505,7 @@ test('the badge is the person\'s unread across every team they are in: direct me
   await konnect.createTeam('elsewhere', { owner: 'cy' });
   await konnect.endSession(cy);
   for (const k of ['side', 'gone', 'elsewhere']) {
-    const c = await konnect.openSession('cy', 'engineer', { team: k });
+    const c = await konnect.openSession('cy', { team: k });
     await konnect.sendChannelMessage(c, 'general', `in ${k}`);
     await konnect.endSession(c);
   }
@@ -793,7 +793,7 @@ test('an organization\'s agent that says it is stuck pushes no one: it has no pe
   await konnect.addActor('acme-bot', { owner: 'acme' });
   await konnect.createTeam('acme-hub', { owner: 'acme' });
   await konnect.grant('acme-hub', 'acme-bot', 'write');
-  const bot = await konnect.openSession('acme-bot', 'engineer', { team: 'acme-hub' });
+  const bot = await konnect.openSession('acme-bot', { team: 'acme-hub' });
   expect(await konnect.agentSaidStuck(bot, 'failed', 'out of credit')).toStrictEqual({ queued: false });
   expect(await jobs(konnect)).toStrictEqual([]);
   expect((await pushed()).messages).toStrictEqual([]);
@@ -832,14 +832,14 @@ test('no line of a stuck agent waits where no push would carry it, or outlives i
   await konnect.archive({ actor: 'bo-claude' });
   expect(await payloads()).toStrictEqual([]);
   await konnect.unarchive({ actor: 'bo-claude' });
-  const again = await konnect.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const again = await konnect.openSession('bo-claude', { team: 'hub' });
   await free();
   expect(await konnect.agentSaidStuck(again, 'blocked', 'waits')).toStrictEqual({ queued: true });
   await konnect.archive({ team: 'hub' });
   expect(await payloads()).toStrictEqual([]);
   await konnect.unarchive({ team: 'hub' });
   await free();
-  const third = await konnect.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const third = await konnect.openSession('bo-claude', { team: 'hub' });
   const boAgain = await appSignIn(konnect, 'bo', 'hub');
   await konnect.registerPushDevice(boAgain.access, token('b'), 'ios');
   expect(await konnect.agentSaidStuck(third, 'blocked', 'waits')).toStrictEqual({ queued: true });

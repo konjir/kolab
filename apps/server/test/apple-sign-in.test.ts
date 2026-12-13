@@ -352,7 +352,7 @@ test('a first Sign in with Apple asks the person to choose a username, refuses o
   const form = { sign_in: field(first.html, 'sign_in'), csrf: field(first.html, 'csrf') };
   // No one is made yet, and nothing can be consented to.
   expect(await konnect.identities('zed')).toStrictEqual([{ provider: 'stub', subject: '77', login: 'zed' }]);
-  expect((await first.browser.post('/oauth/consent', { ...form, decision: 'allow', as: 'self', team: '@new', new_team_name: 'x', role: 'product' })).res.status).toBe(400);
+  expect((await first.browser.post('/oauth/consent', { ...form, decision: 'allow', as: 'self', team: '@new', new_team_name: 'x' })).res.status).toBe(400);
   // Only konnect's own page chooses.
   expect((await first.browser.post('/oauth/username', { ...form, decision: 'choose', username: 'zara' }, 'https://evil.example')).res.status).toBe(403);
   // The provider's answer counts once.
@@ -371,7 +371,7 @@ test('a first Sign in with Apple asks the person to choose a username, refuses o
   expect(titleOf(chosen.html)).toBe('Sign in · konnect');
   expect(chosen.html).toContain('Signed in with Apple as <code>zara</code>. Welcome: you are <code>zara</code> here, new to konnect.');
   expect(await konnect.identities('zara')).toStrictEqual([{ provider: 'apple', subject: SUB, login: 'zara' }]);
-  const done = await first.browser.post('/oauth/consent', { sign_in: field(chosen.html, 'sign_in'), csrf: field(chosen.html, 'csrf'), decision: 'allow', as: 'self', team: '@new', new_team_name: 'zaras', role: 'product' });
+  const done = await first.browser.post('/oauth/consent', { sign_in: field(chosen.html, 'sign_in'), csrf: field(chosen.html, 'csrf'), decision: 'allow', as: 'self', team: '@new', new_team_name: 'zaras' });
   expect(done.left!.origin + done.left!.pathname).toBe(CB);
   const t = await fetch(`${base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: done.left!.searchParams.get('code')!, client_id: client, redirect_uri: CB, code_verifier: VERIFIER }).toString() });
   expect(t.status).toBe(200);
@@ -450,7 +450,7 @@ test('an Apple person invited by a GitHub username they don\'t have is no one\'s
   const { github } = await serve(konnect);
   const { actor } = await konnect.signInWith({ provider: 'stub', subject: '88', login: 'owner' });
   await konnect.makeOwnTeam(actor, 'owners', 'Owner\'s');
-  const session = await konnect.openSession(actor, 'product', { team: 'owners', by: 'admin' });
+  const session = await konnect.openSession(actor, { team: 'owners', by: 'admin' });
   expect(github.lookup).toBeDefined();
   const r = await konnect.inviteAccounts(session, ['yuki'], { provider: 'stub', find: github.lookup! }).then(() => '', (e: Error) => e.message);
   expect(r).toMatch(/no GitHub account yuki: check the spelling\. Nothing was invited\. Someone who signs in to konnect with Apple has no GitHub account to invite by: make them an invite link on konnect's web page instead/);
@@ -545,7 +545,7 @@ test('Continue posted twice shows the same person\'s consent page both times, an
     expect(page.html).toContain('Signed in with Apple as <code>kim</code>.');
   }
   expect((await konnect.db.query(`select count(*)::int as n from actor where kind = 'person'`)).rows).toStrictEqual([{ n: 1 }]);
-  const done = await first.browser.post('/oauth/consent', { sign_in: field(twice.html, 'sign_in'), csrf: field(twice.html, 'csrf'), decision: 'allow', as: 'self', team: '@new', new_team_name: 'kims', role: 'product' });
+  const done = await first.browser.post('/oauth/consent', { sign_in: field(twice.html, 'sign_in'), csrf: field(twice.html, 'csrf'), decision: 'allow', as: 'self', team: '@new', new_team_name: 'kims' });
   expect(done.left!.origin + done.left!.pathname).toBe(CB);
 
   // The same Apple account's username page open in two browsers: one makes lou, who is archived; the other's Continue stops.

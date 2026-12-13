@@ -14,8 +14,8 @@
   import { session } from './session.svelte.ts';
   import { teamHome, teamHref } from './routes.ts';
 
-  interface Props { team: string; actor?: string; role?: string; open: boolean }
-  let { team, actor, role, open = $bindable() }: Props = $props();
+  interface Props { team: string; actor?: string; open: boolean }
+  let { team, actor, open = $bindable() }: Props = $props();
   const mine = myTeamsQuery();
   let dialog = $state<HTMLDialogElement>();
 
@@ -55,7 +55,7 @@
       <span class="tile big">{tile(team)}</span>
       <div>
         <h2>{team}</h2>
-        {#if actor}<p class="role">You're {actor}{role ? `, ${role}` : ''}</p>{/if}
+        {#if actor}<p class="who">You're {actor}</p>{/if}
       </div>
     </div>
     <section class="k-section">
@@ -109,7 +109,7 @@
   .done { padding: 4px 0; border: 0; background: none; color: var(--accent); font-weight: 600; font-size: 16px; cursor: pointer; }
   .current { display: flex; align-items: center; gap: 14px; }
   h2 { font-size: 28px; font-weight: 700; }
-  .role { margin: 0; color: var(--ink-muted); font-size: 14px; }
+  .who { margin: 0; color: var(--ink-muted); font-size: 14px; }
   .tile { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--surface-sunken); color: var(--ink); font-weight: 700; font-size: 13px; }
   .tile.here, .tile.big { background: var(--accent); color: var(--on-accent); }
   .tile.big { width: 52px; height: 52px; font-size: 20px; }

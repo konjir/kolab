@@ -71,15 +71,40 @@ test("the tools' older names answer as the new ones, with a kolab argument, and 
   expect((await tool(mcp, ADMIN, 'konjir_admin_unarchive', { kolab: 'ops' })).ok).toMatchObject({ unarchived: { team: 'ops', kolab: 'ops' }, with_teams: [], with_kolabs: [] });
 
   await konnect.grant('hub', 'bo', 'write');
-  const ann = await konnect.openSession('ann', 'product', { team: 'hub' });
-  const bo = await konnect.openSession('bo', 'product', { team: 'hub' });
+  const ann = await konnect.openSession('ann', { team: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
   expect((await tool(mcp, ann, 'konjir_whoami')).ok).toMatchObject({ actor: 'ann', team: 'hub', kolab: 'hub' });
 
   // Bo leaves by the older name; Ann archives hub and erases lab by theirs, naming each as `kolab`.
   expect((await tool(mcp, bo, 'konjir_leave_kolab')).error).toBeUndefined();
   expect((await tool(mcp, ann, 'konjir_archive_kolab', { kolab: 'lab' })).error).toMatch(/this session is in team hub, and it can archive only that one/);
   expect((await tool(mcp, ann, 'konjir_archive_kolab', { kolab: 'hub' })).ok).toMatchObject({ archived: 'hub' });
-  const lab = await konnect.openSession('ann', 'product', { team: 'lab' });
+  const lab = await konnect.openSession('ann', { team: 'lab' });
   expect((await tool(mcp, lab, 'konjir_erase_kolab', { kolab: 'lab' })).ok).toMatchObject({ erased: 'lab' });
   expect(((await tool(mcp, ADMIN, 'konjir_admin_list_teams', { owner: 'ann' })).ok!.teams as { id: string }[]).map((t) => t.id)).toStrictEqual(['ops']);
+});
+
+test('a role, which migration 0071 removed, is still said where older clients read it, and accepted and ignored where they send it', async () => {
+  const konnect = await openKonnect();
+  for (const id of ['ann', 'bo']) await konnect.addActor(id);
+  await konnect.addActor('ann-pm', { owner: 'ann' });
+  const mcp = await serve(konnect);
+  expect((await tool(mcp, ADMIN, 'konjir_admin_add_team', { name: 'hub', owner: 'ann' })).error).toBeUndefined();
+
+  // An admin's older client sends a role to open a session, and layers with a grant: both ignored.
+  expect((await tool(mcp, ADMIN, 'konjir_admin_grant', { team: 'hub', to: 'bo', level: 'write', layers: ['functional'] })).ok)
+    .toStrictEqual({ team: 'hub', kolab: 'hub', to: 'bo', level: 'write', ended_sessions: 0 });
+  expect(await konnect.access('bo', 'hub')).toStrictEqual({ level: 'write' });
+  expect((await tool(mcp, ADMIN, 'konjir_admin_grant', { team: 'hub', to: 'ann-pm', level: 'write', layers: ['technical'] })).error).toBeUndefined();
+  const opened = (await tool(mcp, ADMIN, 'konjir_admin_open_session', { actor: 'bo', role: 'engineer', team: 'hub' })).ok!;
+  expect(opened).not.toHaveProperty('role');
+  const agent = (await tool(mcp, ADMIN, 'konjir_admin_open_session', { actor: 'ann-pm', role: 'product', team: 'hub' })).ok!;
+
+  // whoami says a role, as konnect's channel bridge before 0.13.0 logs it and the installed app shows
+  // it: product for a person, engineer for an agent, whatever the older client sent.
+  expect((await tool(mcp, opened.token as string, 'konjir_whoami')).ok).toMatchObject({ actor: 'bo', team: 'hub', role: 'product' });
+  const me = (await tool(mcp, agent.token as string, 'konjir_whoami')).ok!;
+  expect(me).toMatchObject({ actor: 'ann-pm', team: 'hub', role: 'engineer' });
+  expect(me).not.toHaveProperty('layer');
+  // The team tools the installed app reads it from say it too (switch-team.test.ts).
 });

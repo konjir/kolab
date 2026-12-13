@@ -20,7 +20,7 @@ export function adminTokenMatcher(adminToken: string | null | undefined): (token
 /**
  * Identity rides the transport, not the tool arguments: every request carries
  * `Authorization: Bearer <token>`. A session's token reaches an open session (one actor, one
- * active role, one team), with the `agent` scope, and its actor in `extra.actor`.
+ * team), with the `agent` scope, and its actor in `extra.actor`.
  *
  * Admins are people (W2.22, D69). A Konjir admin's own session, opened by signing in with the
  * identity provider (D55), also has the `admin` scope, which reaches the admin verbs, for as long

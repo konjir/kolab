@@ -47,7 +47,7 @@ async function call(c: Client, name: string, args: Record<string, unknown> = {})
 /** Ann signs her agent ann-reviewer in to `team`, into `file`. */
 async function agentSignIn(server: { url: string }, idp: { next: (w: { subject: string; login: string }) => unknown }, who: { subject: string; login: string }, agent: string, team: string, file: string) {
   idp.next(who);
-  await login(server.url, { path: file, scope: `konjir kolab:${team}`, log: () => undefined, open: (u) => { void browse(u, { as: `agent:${agent}`, team: `team:${team}`, role: 'product' }); } });
+  await login(server.url, { path: file, scope: `konjir kolab:${team}`, log: () => undefined, open: (u) => { void browse(u, { as: `agent:${agent}`, team: `team:${team}` }); } });
 }
 
 test('1. receiving that fails partway shows what it had already received, then says it stopped: konnect receive and konnect_receive', async () => {
@@ -56,7 +56,7 @@ test('1. receiving that fails partway shows what it had already received, then s
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
   await signIn(bo, boId, 'hub');
-  const annS = await konnect.openSession('ann', 'product', { team: 'hub' });
+  const annS = await konnect.openSession('ann', { team: 'hub' });
   for (let i = 1; i <= 25; i++) await konnect.sendChannelMessage(annS, 'general', `note ${i}`);
   await konnect.sendMessage(annS, 'bo', 'a direct word');
   // The second round of #general fails: the direct message and the first 20 of general were received, and are shown.
@@ -157,7 +157,7 @@ test('4. a person\'s flood is received 20 at a time, oldest first, every message
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
   await signIn(bo, boId, 'hub');
-  const annS = await konnect.openSession('ann', 'product', { team: 'hub' });
+  const annS = await konnect.openSession('ann', { team: 'hub' });
   for (let i = 1; i <= 45; i++) await konnect.sendChannelMessage(annS, 'general', `flood ${i}`);
   const got = await bo.run(['receive', '#general']);
   expect(got).toMatch(/^\S+ \S+ {2}@ann\n {2}flood 1\n/);
@@ -172,7 +172,7 @@ test('4. a person\'s flood is received 20 at a time, oldest first, every message
   const { c, close } = await connectTo({ team: 'hub', url: server.url, file, label: 'reviewer' });
   try {
     await call(c, 'konnect_receive', { limit: 100 });
-    const boS = await konnect.openSession('bo', 'product', { team: 'hub' });
+    const boS = await konnect.openSession('bo', { team: 'hub' });
     for (let i = 1; i <= 7; i++) await konnect.sendMessage(boS, 'ann-reviewer', `dm ${i}`);
     for (let i = 1; i <= 4; i++) await konnect.sendChannelMessage(boS, 'general', `chan ${i}`);
     const r1 = await call(c, 'konnect_receive', { limit: 5 });

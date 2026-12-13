@@ -98,7 +98,7 @@ async function world(konnect: TestKonnect) {
   await konnect.grant('anns', 'bob', 'read');
   await konnect.addActor('bob-claude', { owner: 'bob' });
   await konnect.grant('anns', 'bob-claude', 'read');
-  return { agent: await konnect.openSession('bob-claude', 'engineer', { team: 'anns' }) };
+  return { agent: await konnect.openSession('bob-claude', { team: 'anns' }) };
 }
 
 test('only a person\'s own sign-in through konnect\'s app deletes its account, naming it: an agent\'s token, the admin token and another person\'s sign-in are refused, and nothing changes', async () => {

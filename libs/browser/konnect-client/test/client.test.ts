@@ -9,7 +9,7 @@ describe('calls', () => {
       callTool: async (req) => {
         calls.push(req);
         return req.name === 'konjir_whoami'
-          ? { structuredContent: { actor: 'ann', team: 'hub', role: 'owner', subscribe: [] } }
+          ? { structuredContent: { actor: 'ann', team: 'hub', subscribe: [] } }
           : { isError: true, content: [{ type: 'text', text: 'no channel named nope' }] };
       },
     };

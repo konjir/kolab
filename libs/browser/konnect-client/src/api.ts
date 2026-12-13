@@ -24,7 +24,7 @@ export async function call<T>(client: ToolCaller, name: string, args: Record<str
   return r.structuredContent as T;
 }
 
-export interface Me { actor: string; team: string; role: string; kind?: string; owner?: string | null; subscribe: string[] }
+export interface Me { actor: string; team: string; kind?: string; owner?: string | null; subscribe: string[] }
 export type Page<K extends string, T> = { [k in K]: T[] } & { next?: string | null };
 /** A conversation's page: `newer` toward its newer messages, there once it was opened at one (`around`). */
 export type ConversationPage<T> = Page<'messages', T> & { newer?: string | null };

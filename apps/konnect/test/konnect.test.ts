@@ -52,7 +52,7 @@ test('two people in one team exchange direct messages through konnect send and k
   // An agent is @owner/name, stored as owner-name. Sending to one says when nothing is running as it: an open
   // login alone isn't a harness that would answer.
   expect(await bo.run(['send', '@ann/reviewer', 'please review the importer'])).toBe('Sent to @ann/reviewer. It isn\'t running now, so the message waits for it.');
-  const reviewer = await konnect.openSession('ann-reviewer', 'product', { team: 'hub' });
+  const reviewer = await konnect.openSession('ann-reviewer', { team: 'hub' });
   expect(await bo.run(['send', '@ann/reviewer', 'and the exporter'])).toBe('Sent to @ann/reviewer. It isn\'t running now, so the message waits for it.');
   expect((await konnect.readMessages(reviewer)).messages).toMatchObject([{ from: 'bo', to: 'ann-reviewer', message: 'please review the importer' }, { message: 'and the exporter' }]);
   // Its answer reads as from @ann/reviewer.

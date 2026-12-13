@@ -2,7 +2,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Body, Controller, Get, HttpCode, Inject, Logger, Options, Param, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AccessError, ActorError, ArchivedSignInError, Konnect, OAuthGrantError, RoleError, TenancyError, isReservedTeamName, maskTokens, namedAgent, onPersonsDevice, personScope, redirectUriMatches, scopeLock, setupScope, signInStep, type ConsentChoice, type TeamIntent, type TeamPlan } from '@konjir/engine';
-import { ROLES, isTeamName, type Role } from '@konjir/types';
+import { isTeamName } from '@konjir/types';
+import { olderRole } from '../older-names.js';
 import { MCP_ROUTE, OAUTH_OPTIONS, KONNECT, type OAuthOptions } from '../tokens.js';
 import { choosePage, consentPage, continuePage, formActionSource, lockAllowed, lockedTitle, sendError, sendPage, setupPage, signInPage, teamPage, usernamePage, type ChooseView, type ConsentView, type ContinueView, type SetupView, type TeamView } from './pages.js';
 import type { IdentityProvider } from './identity.js';
@@ -168,18 +169,18 @@ export function addressKey(address: string): string {
 }
 
 /**
- * The scope a client asks with may name what to preselect on the consent page (D59): a team and a
- * role, `kolab:<name> role:<role>`, and who the client works as, `agent:<id>` (an agent of the
+ * The scope a client asks with may name what to preselect on the consent page (D59): a team,
+ * `team:<name>` (or `kolab:<name>`, its older name, which published konnect sends with a
+ * `role:<role>` that is ignored), and who the client works as, `agent:<id>` (an agent of the
  * person's). It only preselects: the page honours each word only for a choice the person signing
  * in has anyway (consent), and the person confirms there. No client preselects the person (D60):
  * `as:self` is ignored, from any client, and the person chooses Yourself by hand.
  */
-export function preselect(scope: string | null | undefined): { team?: string; role?: Role; agent?: string } {
+export function preselect(scope: string | null | undefined): { team?: string; agent?: string } {
   const words = (scope ?? '').split(/\s+/);
-  const team = words.find((w) => w.startsWith('kolab:'))?.slice(6);
-  const role = words.find((w) => w.startsWith('role:'))?.slice(5) as Role | undefined;
+  const team = (words.find((w) => w.startsWith('team:')) ?? words.find((w) => w.startsWith('kolab:')))?.replace(/^[a-z]+:/, '');
   const agent = words.find((w) => w.startsWith('agent:'))?.slice(6);
-  return { team, role: role && ROLES.includes(role) ? role : undefined, agent: agent || undefined };
+  return { team, agent: agent || undefined };
 }
 
 const json = (res: Response, status: number, body: unknown) => {
@@ -214,7 +215,7 @@ function cors(res: Response) {
  *   change its port, RFC 8252), the client's `state` passed back and the issuer in `iss`
  *   (RFC 9207). The person signs in at the identity provider, which konnect reaches as an OAuth
  *   client of its own, with its own state and PKCE, bound to the browser by a cookie; then they
- *   consent, choosing who the client acts as, in which team and role.
+ *   consent, choosing who the client acts as, in which team.
  * - **Tokens.** An access token is a session token that lasts 15 minutes; a refresh token
  *   rotates at each use, and a replayed one revokes its grant. konnect stores only their hashes.
  *   Revoking either (RFC 7009) ends the session, and its streams close (D41).
@@ -271,7 +272,7 @@ export class OAuthController {
     if (!base || !this.idps.length) return json(res, 404, { error: 'not_found' });
     // No scopes_supported here (RFC 9728 makes it optional): an MCP client asks with the scope its
     // configuration gives only when the resource names none (MCP's scope selection), and a scope is
-    // how a harness's configuration preselects its agent, team and role at consent (D59). konnect
+    // how a harness's configuration preselects its agent and team at consent (D59). konnect
     // requires no scope of a client.
     json(res, 200, {
       resource: `${base}/${MCP_ROUTE}`,
@@ -697,7 +698,7 @@ export class OAuthController {
     // An invite the person opened is what they came for: offered first (W3.4). Someone new, with no
     // team and no invite, makes their first team here, named after them if that name is free to try.
     const pick = extra.pick ?? {
-      team: invite ? undefined : unreached ? '' : pre.team ? `team:${pre.team}` : undefined, role: pre.role,
+      team: invite ? undefined : unreached ? '' : pre.team ? `team:${pre.team}` : undefined,
       // Who the client works as, only among the person's own choices: an agent the scope names that
       // isn't a live agent of theirs is ignored, never shown and never honoured (D59). Never
       // Yourself: no client preselects the person, who chooses that by hand (D60). Without one named,
@@ -710,7 +711,7 @@ export class OAuthController {
     // The form leads on to the client's redirect URI, Allow and Deny alike, so the page's
     // form-action names it: a browser holds the 303 there to it too.
     const target = formActionSource(pending.redirectUri);
-    // A scope naming the agent, team and role together locks the page to them (D97).
+    // A scope naming the agent and team together locks the page to them (D97).
     const locked = web ? undefined : scopeLock(pending.scope, (a) => namedAgent(a, pending.person!, agents));
     const view: ConsentView = {
       signIn: id, csrf, client: client?.name ?? 'An app', redirect: redirectShown(pending.redirectUri), web, konjirAdmin: !web && await this.konnect.isAdmin(pending.person), person: pending.person, login, provider: this.labelOf(pending.provider), created: !!extra.created,
@@ -898,18 +899,16 @@ export class OAuthController {
     // A form with no `as` is the web interface's (which works only as the person) or a hand-made one:
     // it never defaults to the person for an MCP client, only to a new agent of theirs.
     const asField = str('as') || (pending.clientId === WEB_CLIENT ? 'self' : 'new-agent');
-    // The role is a session's own, no longer chosen on the page: as the scope or the page's hidden field names it, else the default.
-    const role = (ROLES.includes(str('role') as Role) ? str('role') : 'product') as Role;
+    // A `role` field, which a page served before migration 0071 posts, is ignored.
     // The form's fields, or their older names (kolab, new_kolab_name, new_kolab_title), which a page served before 0070 posts.
     const teamField = str('team') || str('kolab');
-    const pick = { team: teamField, role, as: asField, label: str('agent_label'), newName: str('new_team_name') || str('new_kolab_name'), newTitle: str('new_team_title') || str('new_kolab_title') };
+    const pick = { team: teamField, as: asField, label: str('agent_label'), newName: str('new_team_name') || str('new_kolab_name'), newTitle: str('new_team_title') || str('new_kolab_title') };
     // The team field is `team:<name>` (`kolab:<name>` from a page served before 0070), `@new` or `@invite`: a team may be called anything a name allows.
     if (!teamField) return this.consent(res, 400, id, binding, csrf, { error: 'Choose the team to work in.', pick });
     const choice: ConsentChoice = {
       as: asField === 'self' ? { kind: 'self' } : asField === 'new-agent' ? { kind: 'new-agent', label: pick.label } : { kind: 'agent', agent: asField.replace(/^agent:/, '') },
       team: teamField === '@new' ? { name: pick.newName, title: pick.newTitle || pick.newName } : teamField === '@invite' ? { invite: true }
         : /^(team|kolab):/.test(teamField) ? teamField.slice(teamField.indexOf(':') + 1) : '',
-      role,
     };
     try {
       const r = await this.konnect.consent(binding, csrf, choice, { selfOnly: pending.clientId === WEB_CLIENT });
@@ -981,7 +980,8 @@ export class OAuthController {
       json(res, 200, {
         person: r.person, team: r.team,
         agents: r.agents.map((a) => ({
-          label: a.label, agent: a.agent, role: a.role, made: a.made,
+          // role is an older name (olderRole), which published konnect reads.
+          label: a.label, agent: a.agent, role: olderRole('agent'), made: a.made,
           ...(a.tokens ? { access_token: a.tokens.accessToken, token_type: 'Bearer', expires_in: a.tokens.expiresIn, refresh_token: a.tokens.refreshToken, scope: a.tokens.scope } : {}),
         })),
       });

@@ -93,8 +93,8 @@ test('every address opens directly: the server answers each with konnect\'s fall
   await page.goto(`${KONNECT}/hub/c/dm/bo?message=m3`);
   await expect(page.getByRole('heading', { name: 'bo', exact: true })).toBeVisible();
   await expect(page.getByTestId('missing')).toBeVisible();
-  await page.goto(`${KONNECT}/ops/agent/bob-product`);
-  await expect(page.getByRole('heading', { name: 'Agent bob-product', level: 2 })).toBeVisible();
+  await page.goto(`${KONNECT}/ops/agent/bob-builder`);
+  await expect(page.getByRole('heading', { name: 'Agent bob-builder', level: 2 })).toBeVisible();
   await expect(page.getByTestId('team')).toHaveText('ops');
   clean();
   // No route: Kit's own 404, in the app.

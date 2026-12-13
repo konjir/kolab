@@ -42,7 +42,7 @@ async function world() {
     const r = await rpc(token, 'tools/call', { name, arguments: args });
     return r.isError ? { error: r.content?.map((c) => c.text).join('\n') ?? '' } : r.structuredContent as Record<string, unknown>;
   };
-  const open = (who: string, team = 'hub') => konnect.openSession(who, 'engineer', { team: team });
+  const open = (who: string, team = 'hub') => konnect.openSession(who, { team: team });
   return { konnect, rpc, call, ann: await open('ann'), bo: await open('bo'), agent: await open('ann-claude'), codex: await open('ann-codex'), boAgent: await open('bo-claude'), orgAgent: await open('acme-bot', 'acme-hub') };
 }
 

@@ -32,7 +32,7 @@
       <Avatar name={actor} size={56} presence="here" />
       <div>
         <p class="name">{actor}</p>
-        <p class="sub">Signed in · {data.team}{me.data?.role ? `, ${me.data.role}` : ''}</p>
+        <p class="sub">Signed in · {data.team}</p>
       </div>
     </div>
   {:else}

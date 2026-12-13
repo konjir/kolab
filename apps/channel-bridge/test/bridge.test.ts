@@ -24,7 +24,7 @@ async function agentToken(url: string) {
   await admin.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${ADMIN}` } } }));
   await admin.callTool({ name: 'konjir_admin_add_actor', arguments: { id: 'pm' } });
   await admin.callTool({ name: 'konjir_admin_add_team', arguments: { name: 'test', owner: 'pm' } });
-  const r = await admin.callTool({ name: 'konjir_admin_open_session', arguments: { actor: 'pm', role: 'product' } });
+  const r = await admin.callTool({ name: 'konjir_admin_open_session', arguments: { actor: 'pm' } });
   await admin.close();
   return (r.structuredContent as { token: string }).token;
 }

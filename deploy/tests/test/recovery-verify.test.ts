@@ -53,7 +53,7 @@ async function readOnlyCopy(damage?: string) {
   await konnect.addActor('ann-cli', { owner: 'ann' });
   await konnect.createTeam('anns', { owner: 'ann' });
   await konnect.grant('anns', 'ann-cli', 'read');
-  await konnect.openSession('ann-cli', 'product', { team: 'anns' });
+  await konnect.openSession('ann-cli', { team: 'anns' });
   await konnect.close();
   const db = openDb({ databaseUrl });
   const name = new URL(databaseUrl!).pathname.slice(1);

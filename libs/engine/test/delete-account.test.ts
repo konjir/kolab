@@ -33,7 +33,7 @@ async function world(store: Store = {}) {
   await k.grant('bos', 'bo-claude', 'write');
   const ann = await appSignIn(k, 'ann', 'anns');
   const bo = await appSignIn(k, 'bo', 'anns');
-  const agent = await k.openSession('bo-claude', 'engineer', { team: 'anns' });
+  const agent = await k.openSession('bo-claude', { team: 'anns' });
   await k.registerPushDevice(bo.access, 'ExponentPushToken[bo-phone]', 'ios');
   const hi = await k.sendMessage(ann.access, 'bo', 'Hi Bo');
   await k.sendMessage(bo.access, 'ann', 'Hi Ann', { replyTo: hi.id });
@@ -145,7 +145,7 @@ test('the old id is never handed out again, in any case, nor `<old>-x`; the same
   // The same GitHub account, signing in again: a new person, bo_2.
   expect(await k.signInWith(GITHUB('22', 'bo'))).toStrictEqual({ actor: 'bo_2', created: true });
   expect(await k.reachable('bo_2')).toStrictEqual([]);
-  expect(await rejection(k.openSession('bo_2', 'product', { team: 'anns' }))).toMatch(/access|reach|no grant|team anns/i);
+  expect(await rejection(k.openSession('bo_2', { team: 'anns' }))).toMatch(/access|reach|no grant|team anns/i);
   // Someone else whose GitHub login is now Bo, or bo-claude: never the old ids, nor in their namespace.
   expect((await k.signInWith(GITHUB('99', 'Bo'))).actor).toBe('bo_3');
   expect((await k.signInWith(GITHUB('98', 'BO-claude'))).actor).toBe('gh_bo-claude');
@@ -255,7 +255,7 @@ test('a username chosen at an Apple sign-up is never a deleted account\'s, old o
 
 test('only the person, from their own sign-in through konnect\'s app, naming themselves: never another person, an agent, or any other sign-in, and nothing changes', async () => {
   const { k, ann, bo, agent } = await world();
-  const handIssued = await k.openSession('bo', 'product', { team: 'anns' });
+  const handIssued = await k.openSession('bo', { team: 'anns' });
   expect(await rejection(k.deleteOwnAccount(agent, 'bo'))).toMatch(/AccessError: bo-claude is an agent: only a person deletes their account/);
   expect(await rejection(k.deleteOwnAccount(agent, 'bo-claude'))).toMatch(/AccessError: bo-claude is an agent/);
   expect(await rejection(k.deleteOwnAccount(handIssued, 'bo'))).toMatch(/AccessError: this session is no sign-in through an app: deleting an account is for konnect's own app/);
@@ -345,7 +345,7 @@ test('an organization they alone own blocks while it has other members, owns liv
   await k.grant('acme-web', 'ann', 'read');
   await k.createTeam('acme-docs', { owner: 'acme' });
   // One session of Bo's by hand at a time (one_open_session_per_machine): each ended once used.
-  const by = async (team: string, fn: (s: string) => Promise<unknown>) => { const s = await k.openSession('bo', 'product', { team }); await fn(s); await k.endSession(s); };
+  const by = async (team: string, fn: (s: string) => Promise<unknown>) => { const s = await k.openSession('bo', { team }); await fn(s); await k.endSession(s); };
   await k.createTeam('acme-chat', { owner: 'acme' });
   await k.addActor('acme-bot', { owner: 'acme' });
   let refused = await blocked(k.deleteOwnAccount(bo.access, 'bo'));
@@ -386,9 +386,9 @@ test('every row that named them, in live and archived teams alike, names the new
   await k.createTeam('old', { owner: 'bo' });
   await k.grant('old', 'ann', 'read');
   await k.grant('old', 'bo-claude', 'write');
-  const boOld = await k.openSession('bo', 'product', { team: 'old' });
+  const boOld = await k.openSession('bo', { team: 'old' });
   await k.sendChannelMessage(boOld, 'general', 'Last one out');
-  await k.sendChannelMessage(await k.openSession('bo-claude', 'engineer', { team: 'old' }), 'general', 'Lights off');
+  await k.sendChannelMessage(await k.openSession('bo-claude', { team: 'old' }), 'general', 'Lights off');
   await k.db.query(`insert into team_invitation(id, team_id, provider, subject, login, level, invited_by) values ('ivt_0123456789abcdef', 'old', 'github', '22', 'bo', 'read', 'ann')`);
   await k.db.query(`insert into notification_pref(team_id, actor_id, level) values ('old', 'bo', 'all')`);
   await k.db.query(`update session set place = 'Bo''s MacBook' where actor_id = 'bo'`);

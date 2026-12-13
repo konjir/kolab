@@ -204,9 +204,9 @@ test('an access token is a session token that expires; refreshing rotates both t
   const konnect = await openKonnect();
   await people(konnect, 'alice');
   const { actor } = await konnect.signInWith(github('7', 'alice'));   // alice_2: someone new
-  await konnect.grant('test', actor, 'write', { layers: ['functional'] });
-  const t = await (await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test', role: 'product' })).tokens();
-  expect(t).toMatchObject({ actor, team: 'test', role: 'product', expiresIn: 900, scope: 'konjir kolab:test role:product' });
+  await konnect.grant('test', actor, 'write');
+  const t = await (await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test' })).tokens();
+  expect(t).toMatchObject({ actor, team: 'test', expiresIn: 900, scope: 'konjir team:test kolab:test' });
   expect(t.accessToken).toMatch(/^kjs_/);
   expect(t.refreshToken).toMatch(/^kjr_/);
   // Nothing stored is a token.
@@ -216,7 +216,7 @@ test('an access token is a session token that expires; refreshing rotates both t
   await konnect.sendChannelMessage(t.accessToken, 'general', 'the token works');
 
   const r = await konnect.refreshGrant({ refreshToken: t.refreshToken, clientId: (await konnect.db.query<{ client_id: string }>(`select client_id from oauth_grant`)).rows[0].client_id });
-  expect([r.session, r.team, r.role, r.actor]).toStrictEqual([t.session, 'test', 'product', actor]);
+  expect([r.session, r.team, r.actor, r.scope]).toStrictEqual([t.session, 'test', actor, 'konjir team:test kolab:test']);
   expect(r.accessToken).not.toBe(t.accessToken);
   // The old access token reaches nothing now; the new one does.
   expect(await konnect.sessionOpen(t.accessToken)).toBe(false);
@@ -245,7 +245,7 @@ test('a refresh token is used once: again before its successor is used, for up t
   await konnect.grant('test', actor, 'write');
   expect(konnect.oauth.refreshRetryS).toBe(120);
   const signIn = async () => {
-    const a = await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test', role: 'engineer' });
+    const a = await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test' });
     return { a, t: await a.tokens() };
   };
   const ended: string[] = [];
@@ -333,7 +333,7 @@ test('a request with the access token from before a refresh, checked as the refr
   await people(konnect, 'alice');
   const { actor } = await konnect.signInWith(github('8', 'ann'));
   await konnect.grant('test', actor, 'write');
-  const a = await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test', role: 'engineer' });
+  const a = await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test' });
   const t = await a.tokens();
   // A request with A1 passes its check; then, before its seals are cleared, the refresh R1 -> A2/R2 commits and seals R1.
   const query = konnect.db.query.bind(konnect.db);
@@ -361,7 +361,7 @@ test('a code is used once, by its client, at its redirect URI, with its PKCE ver
   await people(konnect, 'alice');
   const { actor } = await konnect.signInWith(github('9', 'dee'));
   await konnect.grant('test', actor, 'read');
-  const a = await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test', role: 'product' });
+  const a = await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test' });
   const bad = (p: Partial<Parameters<Konnect['exchangeCode']>[0]>) =>
     konnect.exchangeCode({ code: a.code, clientId: a.client, redirectUri: 'http://127.0.0.1:9/cb', codeVerifier: a.verifier, ...p }).catch((e: OAuthGrantError) => e.code);
   expect(await bad({ codeVerifier: randomBytes(32).toString('base64url') })).toBe('invalid_grant');
@@ -373,7 +373,7 @@ test('a code is used once, by its client, at its redirect URI, with its PKCE ver
   expect(await bad({})).toBe('invalid_grant');
   expect(await konnect.sessionOpen(t.accessToken)).toBe(false);   // the replay revoked the grant
   // An expired code.
-  const b = await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test', role: 'product' });
+  const b = await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test' });
   await konnect.db.query(`update oauth_code set expires_at = now() - interval '1 second' where key = $1`, [sessionKey(b.code)]);
   expect(await b.tokens().catch((e: OAuthGrantError) => e.code)).toBe('invalid_grant');
 });
@@ -389,7 +389,7 @@ test('a sign-in counts only with its binding and state, once; consent needs its 
   expect(await rejection(konnect.identifyAuthorization(randomBytes(32).toString('base64url'), one.state, 'alice'))).toMatch(/start again/);
   const { csrf } = await konnect.identifyAuthorization(one.binding, one.state, 'alice');
   expect(await rejection(konnect.identifyAuthorization(one.binding, one.state, 'alice'))).toMatch(/already used|start again/);
-  const choice = { as: { kind: 'self' as const }, team: 'test', role: 'product' as const };
+  const choice = { as: { kind: 'self' as const }, team: 'test' as const };
   expect(await rejection(konnect.consent(one.binding, randomBytes(32).toString('base64url'), choice))).toMatch(/expired or was already used/);
   await konnect.consent(one.binding, csrf, choice);
   expect(await rejection(konnect.consent(one.binding, csrf, choice))).toMatch(/expired or was already used/);
@@ -401,47 +401,47 @@ test('a sign-in counts only with its binding and state, once; consent needs its 
 
 test('consent: a new team of your own, a new agent capped by its owner (D30), the newest sign-in for an actor winning (ENF4), people only for the web', async () => {
   const konnect = await openKonnect();
-  await people(konnect, 'alice', { layers: ['technical'] });
+  await people(konnect, 'alice');
   const { actor: zoe } = await konnect.signInWith(github('10', 'zoe'));
   // Someone new, with no team: they make their first on the way (D54).
-  const own = await (await authorized(konnect, zoe, { as: { kind: 'self' }, team: { name: 'zoes-shop', title: 'Zoe\'s shop' }, role: 'product' })).tokens();
-  expect(await konnect.sessionInfo(own.accessToken)).toMatchObject({ actor: 'zoe', team: 'zoes-shop', role: 'product', access: { level: 'admin' } });
-  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'self' }, team: { name: 'konjir-x', title: 'x' }, role: 'product' }))).toMatch(/reserved/);
+  const own = await (await authorized(konnect, zoe, { as: { kind: 'self' }, team: { name: 'zoes-shop', title: 'Zoe\'s shop' } })).tokens();
+  expect(await konnect.sessionInfo(own.accessToken)).toMatchObject({ actor: 'zoe', team: 'zoes-shop', access: { level: 'admin' } });
+  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'self' }, team: { name: 'konjir-x', title: 'x' } }))).toMatch(/reserved/);
   // Her agent, made at consent, works in her team as itself, with what she holds, at most Write.
-  const agent = await (await authorized(konnect, zoe, { as: { kind: 'new-agent', label: 'claude' }, team: 'zoes-shop', role: 'engineer' })).tokens();
-  expect(await konnect.sessionInfo(agent.accessToken)).toMatchObject({ actor: 'zoe-claude', kind: 'agent', owner: 'zoe', access: { level: 'write', layers: ['functional', 'technical'] } });
+  const agent = await (await authorized(konnect, zoe, { as: { kind: 'new-agent', label: 'claude' }, team: 'zoes-shop' })).tokens();
+  expect(await konnect.sessionInfo(agent.accessToken)).toMatchObject({ actor: 'zoe-claude', kind: 'agent', owner: 'zoe', access: { level: 'write' } });
   expect(await konnect.sessionOpen(own.accessToken)).toBe(true);   // a different actor: both sessions stand
   // In a team where she holds only Write on technical, her agent gets no more.
-  await konnect.grant('test', zoe, 'write', { layers: ['technical'] });
-  const there = await (await authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'test', role: 'engineer' })).tokens();
-  expect((await konnect.sessionInfo(there.accessToken)).access).toStrictEqual({ level: 'write', layers: ['technical'] });
+  await konnect.grant('test', zoe, 'write');
+  const there = await (await authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'test' })).tokens();
+  expect((await konnect.sessionInfo(there.accessToken)).access).toStrictEqual({ level: 'write' });
   expect(await konnect.sessionOpen(agent.accessToken)).toBe(false);   // the newest sign-in as zoe-claude won
   // Someone else's agent, or an agent for the web, is refused.
   await konnect.addActor('alice-bot', { owner: 'alice' });
-  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'agent', agent: 'alice-bot' }, team: 'test', role: 'engineer' }))).toMatch(/no agent alice-bot of yours/);
-  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'test', role: 'engineer' }, { selfOnly: true }))).toMatch(/for people/);
+  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'agent', agent: 'alice-bot' }, team: 'test' }))).toMatch(/no agent alice-bot of yours/);
+  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'test' }, { selfOnly: true }))).toMatch(/for people/);
   // A team she reads only because it is public gives her agents nothing (D56), and stores no grant.
   await konnect.addOrganization('pubs');
   await konnect.createTeam('open-door', { owner: 'pubs', visibility: 'public' });
-  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'open-door', role: 'product' }))).toMatch(/only because it is public/);
+  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'open-door' }))).toMatch(/only because it is public/);
   expect((await konnect.db.query(`select 1 from team_grant where team_id = 'open-door'`)).rows).toStrictEqual([]);
   // As herself, she may read it.
-  expect((await konnect.sessionInfo(await (await authorized(konnect, zoe, { as: { kind: 'self' }, team: 'open-door', role: 'product' })).tokens().then((t) => t.accessToken))).access.level).toBe('read');
+  expect((await konnect.sessionInfo(await (await authorized(konnect, zoe, { as: { kind: 'self' }, team: 'open-door' })).tokens().then((t) => t.accessToken))).access.level).toBe('read');
   // Through a team of an organization she belongs to, her agent's grant is stored, and follows her access down (D30).
   await konnect.addOrganization('acme');
   await konnect.createTeam('acme-app', { owner: 'acme' });
   await konnect.addMember('acme', zoe);
   await konnect.addOrgTeam('acme', 'devs');
   await konnect.addOrgTeamMember('acme/devs', zoe);
-  await konnect.grant('acme-app', 'acme/devs', 'write', { layers: ['functional'] });
-  const viaTeam = await (await authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'acme-app', role: 'product' })).tokens();
-  expect((await konnect.sessionInfo(viaTeam.accessToken)).access).toStrictEqual({ level: 'write', layers: ['functional'] });
+  await konnect.grant('acme-app', 'acme/devs', 'write');
+  const viaTeam = await (await authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'acme-app' })).tokens();
+  expect((await konnect.sessionInfo(viaTeam.accessToken)).access).toStrictEqual({ level: 'write' });
   await konnect.grant('acme-app', 'acme/devs', 'read');
-  expect((await konnect.access('zoe-claude', 'acme-app'))).toStrictEqual({ level: 'read', layers: [] });
+  expect((await konnect.access('zoe-claude', 'acme-app'))).toStrictEqual({ level: 'read' });
   // A team she can't reach.
   await konnect.addOrganization('other');
   await konnect.createTeam('secret', { owner: 'other' });
-  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'self' }, team: 'secret', role: 'product' }))).toMatch(/no team secret you can reach/);
+  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'self' }, team: 'secret' }))).toMatch(/no team secret you can reach/);
 });
 
 test('revoking a refresh or access token ends its grant\'s session and tells its listeners (D41); a hand-issued token is left alone', async () => {
@@ -451,22 +451,21 @@ test('revoking a refresh or access token ends its grant\'s session and tells its
   await konnect.grant('test', actor, 'write');
   const ended: string[] = [];
   konnect.onEvent((e) => { if ('session' in e) ended.push(e.id); });
-  const a = await (await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test', role: 'product' })).tokens();
+  const a = await (await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test' })).tokens();
   expect(await konnect.revokeToken(a.refreshToken)).toBe(true);
   expect(await konnect.sessionOpen(a.accessToken)).toBe(false);
-  const b = await (await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test', role: 'product' })).tokens();
+  const b = await (await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test' })).tokens();
   expect(await konnect.revokeToken(b.accessToken, { clientId: 'kjcl_notthisone000000000000' })).toBe(false);
   expect(await konnect.revokeToken(b.accessToken)).toBe(true);
   expect(ended).toStrictEqual([a.session, b.session]);
-  const hand = await konnect.openSession('bob', 'engineer');
+  const hand = await konnect.openSession('bob');
   expect(await konnect.revokeToken(hand)).toBe(false);
   expect(await konnect.sessionOpen(hand)).toBe(true);
-  // Switching team or role keeps the grant: the refresh token still renews the new session.
-  const c = await (await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test', role: 'product' })).tokens();
-  const moved = await konnect.switchSession(c.accessToken, { team: 'test', role: 'engineer' });
+  // Switching team keeps the grant: the refresh token still renews the new session.
+  const c = await (await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test' })).tokens();
+  const moved = await konnect.switchSession(c.accessToken, { team: 'test' });
   const client = (await konnect.db.query<{ client_id: string }>(`select client_id from oauth_grant order by created_at desc limit 1`)).rows[0].client_id;
   const r = await konnect.refreshGrant({ refreshToken: c.refreshToken, clientId: client });
-  expect(r.role).toBe('engineer');
   expect(await konnect.sessionOpen(moved)).toBe(false);
   expect(await konnect.sessionOpen(r.accessToken)).toBe(true);
 });
@@ -478,9 +477,9 @@ test('one consent form makes one thing: submissions at once are refused but one;
   const { binding, state } = await konnect.beginAuthorization({ provider: 'github', clientId: client, redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: s256('v'.repeat(43)) });
   const { csrf } = await konnect.identifyAuthorization(binding, state, actor);
   // A mistake first: the claim is released, so the page can be corrected.
-  expect(await rejection(konnect.consent(binding, csrf, { as: { kind: 'self' }, team: { name: 'Bad Name', title: 'x' }, role: 'product' }))).toMatch(/valid team name/);
+  expect(await rejection(konnect.consent(binding, csrf, { as: { kind: 'self' }, team: { name: 'Bad Name', title: 'x' } }))).toMatch(/valid team name/);
   const tries = await Promise.allSettled(['a', 'b', 'c'].map((l) =>
-    konnect.consent(binding, csrf, { as: { kind: 'new-agent', label: l }, team: { name: `quinn-${l}`, title: l }, role: 'product' })));
+    konnect.consent(binding, csrf, { as: { kind: 'new-agent', label: l }, team: { name: `quinn-${l}`, title: l } })));
   expect(tries.filter((t) => t.status === 'fulfilled').length).toBe(1);
   expect((await konnect.listTeams({ owner: actor })).length).toBe(1);
   expect((await konnect.listActors({ owner: actor })).length).toBe(1);
@@ -528,13 +527,13 @@ test('D56 on every use: an agent holds nothing where its owner reads only by vis
   await konnect.addOrgTeamMember('acme/devs', zoe);
   await konnect.createTeam('pub-app', { owner: 'acme', visibility: 'public' });
   await konnect.grant('pub-app', 'acme/devs', 'write');
-  const t = await (await authorized(konnect, zoe, { as: { kind: 'new-agent', label: 'claude' }, team: 'pub-app', role: 'product' })).tokens();
+  const t = await (await authorized(konnect, zoe, { as: { kind: 'new-agent', label: 'claude' }, team: 'pub-app' })).tokens();
   expect((await konnect.access('zoe-claude', 'pub-app')).level).toBe('write');
   const ended: string[] = [];
   konnect.onEvent((e) => { if ('session' in e) ended.push(e.id); });
   await konnect.revoke('pub-app', 'acme/devs');
-  expect(await konnect.access(zoe, 'pub-app')).toStrictEqual({ level: 'read', layers: [] });   // public: she still reads it
-  expect(await konnect.access('zoe-claude', 'pub-app')).toStrictEqual({ level: null, layers: [] });   // her agent, nothing
+  expect(await konnect.access(zoe, 'pub-app')).toStrictEqual({ level: 'read' });   // public: she still reads it
+  expect(await konnect.access('zoe-claude', 'pub-app')).toStrictEqual({ level: null });   // her agent, nothing
   expect(ended).toStrictEqual([t.session]);
   expect(await konnect.sessionOpen(t.accessToken)).toBe(false);
   // An admin's grant to an agent counts no more than its owner lends: nothing here.
@@ -542,12 +541,12 @@ test('D56 on every use: an agent holds nothing where its owner reads only by vis
 
   // A plain member of the owning organization, of a public team with no base permission, reads it only by its visibility.
   await konnect.createTeam('pub2', { owner: 'acme', visibility: 'public' });
-  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'pub2', role: 'product' }))).toMatch(/only because it is public/);
+  expect(await rejection(authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'pub2' }))).toMatch(/only because it is public/);
   expect((await konnect.db.query(`select 1 from team_grant where team_id = 'pub2'`)).rows).toStrictEqual([]);
   // An internal team she reads as a member, through the organization: her agent may read it too.
   await konnect.createTeam('inside', { owner: 'acme', visibility: 'internal' });
-  const inside = await (await authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'inside', role: 'product' })).tokens();
-  expect((await konnect.sessionInfo(inside.accessToken)).access).toStrictEqual({ level: 'read', layers: [] });
+  const inside = await (await authorized(konnect, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, team: 'inside' })).tokens();
+  expect((await konnect.sessionInfo(inside.accessToken)).access).toStrictEqual({ level: 'read' });
 });
 
 (onPostgres ? test : test.skip)('two konnect processes at once: the agent cap and rate, and the team cap, hold in the database', async () => {
@@ -571,7 +570,7 @@ test('D56 on every use: an agent holds nothing where its owner reads only by vis
   a.ownTeams.burst = b.ownTeams.burst = 100;
   const { binding, state } = await a.beginAuthorization({ provider: 'github', clientId: client, redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: s256('v'.repeat(43)) });
   const { csrf } = await a.identifyAuthorization(binding, state, actor);
-  const tries = await Promise.allSettled([a, b, a, b].map((k, i) => k.consent(binding, csrf, { as: { kind: 'self' }, team: { name: `par-c${i}`, title: 'c' }, role: 'product' })));
+  const tries = await Promise.allSettled([a, b, a, b].map((k, i) => k.consent(binding, csrf, { as: { kind: 'self' }, team: { name: `par-c${i}`, title: 'c' } })));
   expect(tries.filter((x) => x.status === 'fulfilled').length).toBe(1);
 });
 
@@ -581,7 +580,7 @@ test('createOwnAgent: a person\'s session makes <person>-<label>, and finds it a
   const konnect = await openKonnect();
   const { actor: ann } = await konnect.signInWith(github('70', 'ann'));
   await konnect.makeOwnTeam(ann, 'anns', 'Ann\'s');
-  const s = await konnect.openSession(ann, 'product', { team: 'anns' });
+  const s = await konnect.openSession(ann, { team: 'anns' });
   expect(await konnect.createOwnAgent(s, 'product')).toStrictEqual({ agent: 'ann-product', created: true, owner: 'ann' });
   expect(await konnect.createOwnAgent(s, 'product')).toStrictEqual({ agent: 'ann-product', created: false, owner: 'ann' });
   expect(await konnect.actor('ann-product')).toMatchObject({ kind: 'agent', owner: 'ann' });
@@ -596,11 +595,11 @@ test('createOwnAgent refuses an agent\'s session, a bad label, a name someone el
   const konnect = await openKonnect();
   const { actor: ann } = await konnect.signInWith(github('71', 'ann'));
   await konnect.makeOwnTeam(ann, 'anns', 'Ann\'s');
-  const s = await konnect.openSession(ann, 'product', { team: 'anns' });
+  const s = await konnect.openSession(ann, { team: 'anns' });
   // An agent's session makes no agents.
   const { agent } = await konnect.createOwnAgent(s, 'cli');
-  await konnect.grant('anns', agent, 'write', { layers: ['functional'] });
-  const agentSession = await konnect.openSession(agent, 'product', { team: 'anns' });
+  await konnect.grant('anns', agent, 'write');
+  const agentSession = await konnect.openSession(agent, { team: 'anns' });
   expect(await rejection(konnect.createOwnAgent(agentSession, 'more'))).toMatch(/AccessError: ann-cli is an agent: only a person makes agents/);
   expect(await rejection(konnect.archiveOwnAgent(agentSession, 'cli'))).toMatch(/only a person archives their agents/);
   // Labels: lowercase letters, digits and '-', at most 24.
@@ -635,7 +634,7 @@ test('createOwnAgent refuses an agent\'s session, a bad label, a name someone el
   konnect.oauth.agentsPerPerson = 2;
   expect(await rejection(konnect.createOwnAgent(s, 'c'))).toMatch(/^ActorError: you have 2 live agents, the most a person may have here \(2\)\. Yours, least recently used first \(dates UTC\): .*\. Archive one you no longer use \(konjir archive_agent label=<label>\)$/);
   // Archiving one of hers frees its place; its sessions end; its name stays hers, archived.
-  const pmx = await konnect.openSession('ann-pmx', 'product', { team: 'anns' }).catch(() => undefined);
+  const pmx = await konnect.openSession('ann-pmx', { team: 'anns' }).catch(() => undefined);
   expect(await konnect.archiveOwnAgent(s, 'pmx')).toMatchObject({ archived: 'ann-pmx' });
   if (pmx) expect(await konnect.sessionOpen(pmx)).toBe(false);
   expect((await konnect.createOwnAgent(s, 'c')).created).toBe(true);
@@ -649,27 +648,27 @@ test('listOwnAgents (D106): a person\'s agents, when each was made and last used
   const { actor: ann } = await konnect.signInWith(github('75', 'ann'));
   await konnect.makeOwnTeam(ann, 'anns', 'Ann\'s');
   await konnect.makeOwnTeam(ann, 'old', 'Old');
-  const s = await konnect.openSession(ann, 'product', { team: 'anns' });
+  const s = await konnect.openSession(ann, { team: 'anns' });
   for (const label of ['pm', 'eng', 'qa']) await konnect.createOwnAgent(s, label);
   // An agent of hers whose name doesn't start ann-, as Konjir's admin may add one.
   await konnect.addActor('bot', { owner: ann });
   await konnect.db.query(`update actor set created_at = timestamptz '2026-10-01T00:00:00Z' where owner_id = $1`, [ann]);
-  await konnect.grant('anns', 'ann-pm', 'write', { layers: ['functional'] });
-  await konnect.grant('anns', 'ann-eng', 'write', { layers: ['functional', 'technical'] });
+  await konnect.grant('anns', 'ann-pm', 'write');
+  await konnect.grant('anns', 'ann-eng', 'write');
   // A grant that gives nothing now (its team archived) isn't listed.
   await konnect.grant('old', 'ann-qa', 'read');
   await konnect.archive({ team: 'old' }, { by: 'system' });
   // ann-pm works now; ann-eng worked a while ago, its session ended; ann-qa and bot never have.
-  await konnect.openSession('ann-pm', 'product', { team: 'anns' });
-  await konnect.endSession(await konnect.openSession('ann-eng', 'engineer', { team: 'anns' }));
+  await konnect.openSession('ann-pm', { team: 'anns' });
+  await konnect.endSession(await konnect.openSession('ann-eng', { team: 'anns' }));
   await konnect.db.query(`update session set started_at = timestamptz '2026-10-25T12:00:00Z' where actor_id = 'ann-eng'`);
 
   const listed = await konnect.listOwnAgents(s);
   const made = '2026-10-01T00:00:00.000Z';
   expect(listed).toStrictEqual({
     agents: [
-      { agent: 'ann-eng', label: 'eng', archive_with: 'label=eng', made, last_used: '2026-10-25T12:00:00.000Z', teams: [{ team: 'anns', access: { level: 'write', layers: ['functional', 'technical'] } }], session_open: false, archived: false },
-      { agent: 'ann-pm', label: 'pm', archive_with: 'label=pm', made, last_used: expect.any(String), teams: [{ team: 'anns', access: { level: 'write', layers: ['functional'] } }], session_open: true, archived: false },
+      { agent: 'ann-eng', label: 'eng', archive_with: 'label=eng', made, last_used: '2026-10-25T12:00:00.000Z', teams: [{ team: 'anns', access: { level: 'write' } }], session_open: false, archived: false },
+      { agent: 'ann-pm', label: 'pm', archive_with: 'label=pm', made, last_used: expect.any(String), teams: [{ team: 'anns', access: { level: 'write' } }], session_open: true, archived: false },
       { agent: 'ann-qa', label: 'qa', archive_with: 'label=qa', made, last_used: null, teams: [], session_open: false, archived: false },
       { agent: 'bot', label: null, archive_with: 'agent=bot', made, last_used: null, teams: [], session_open: false, archived: false },
     ],
@@ -709,17 +708,17 @@ test('listOwnAgents (D106): a person\'s agents, when each was made and last used
   expect(await rejection(konnect.archiveOwnAgent(s, {}))).toMatch(/by label=<label> or agent=<name>, one of them/);
 
   // Only a person's own session: an agent's lists nothing, and another person sees only their own.
-  const engSession = await konnect.openSession('ann-eng', 'engineer', { team: 'anns' });
+  const engSession = await konnect.openSession('ann-eng', { team: 'anns' });
   expect(await rejection(konnect.listOwnAgents(engSession))).toBe('AccessError: ann-eng is an agent: only a person lists their agents. Sign in as yourself to list them');
   expect(await rejection(konnect.archiveOwnAgent(engSession, { agent: 'ann-pm' }))).toMatch(/AccessError: ann-eng is an agent: only a person archives their agents/);
-  expect(await konnect.listOwnAgents(await konnect.openSession(bob, 'product', { team: 'bobs' }))).toMatchObject({ agents: [{ agent: 'bob-x', label: 'x', archive_with: 'label=x' }], live: 1, limit: 4 });
+  expect(await konnect.listOwnAgents(await konnect.openSession(bob, { team: 'bobs' }))).toMatchObject({ agents: [{ agent: 'bob-x', label: 'x', archive_with: 'label=x' }], live: 1, limit: 4 });
 });
 
 test('createOwnAgent at once: one label made once, whoever asks; distinct labels held to 3 in 10 minutes', async () => {
   const konnect = await openKonnect();
   const { actor: ann } = await konnect.signInWith(github('73', 'ann'));
   await konnect.makeOwnTeam(ann, 'anns', 'Ann\'s');
-  const s = await konnect.openSession(ann, 'product', { team: 'anns' });
+  const s = await konnect.openSession(ann, { team: 'anns' });
   const same = await Promise.all([1, 2, 3, 4].map(() => konnect.createOwnAgent(s, 'product')));
   expect(same.map((r) => r.agent)).toStrictEqual(['ann-product', 'ann-product', 'ann-product', 'ann-product']);
   expect(same.filter((r) => r.created).length).toBe(1);
@@ -734,7 +733,7 @@ test('createOwnAgent at once: one label made once, whoever asks; distinct labels
   const b = await openKonnect(store);
   const { actor } = await a.signInWith(github('74', 'pia'));
   await a.makeOwnTeam(actor, 'pias', 'Pia\'s');
-  const s = await a.openSession(actor, 'product', { team: 'pias' });
+  const s = await a.openSession(actor, { team: 'pias' });
   const same = await Promise.all([a, b, a, b].map((k) => k.createOwnAgent(s, 'product')));
   expect(new Set(same.map((r) => r.agent))).toStrictEqual(new Set(['pia-product']));
   expect(same.filter((r) => r.created).length).toBe(1);
@@ -765,7 +764,7 @@ test('Sign in with Apple: a first sign-in names no one until its person chooses 
   const w = await awaitingUsername(konnect, APPLE_SUB);
   expect(await konnect.pendingAuthorization(w.binding)).toMatchObject({ provider: 'apple', person: null, choosingUsername: true });
   // Nothing to consent to meanwhile, and the provider's answer counts once.
-  expect(await rejection(konnect.consent(w.binding, w.csrf, { as: { kind: 'self' }, team: { name: 'x', title: 'x' }, role: 'product' }))).toBeTruthy();
+  expect(await rejection(konnect.consent(w.binding, w.csrf, { as: { kind: 'self' }, team: { name: 'x', title: 'x' } }))).toBeTruthy();
   expect(await rejection(konnect.awaitUsername(w.binding, w.state, APPLE_SUB))).toMatch(/expired, was already used/);
   expect(await rejection(konnect.identifyAuthorization(w.binding, w.state, 'anyone'))).toMatch(/expired, was already used/);
   // Another browser's form token is no good.
@@ -780,7 +779,7 @@ test('Sign in with Apple: a first sign-in names no one until its person chooses 
   // The same form posted again (Continue pressed twice, or Back and Continue) names whoever it made, whatever name it carries.
   expect(await konnect.chooseUsername(w.binding, w.csrf, 'ada2')).toStrictEqual({ actor: 'ada-l', created: false, csrf: w.csrf });
   expect((await konnect.db.query(`select id from actor where id = 'ada2'`)).rows).toStrictEqual([]);
-  const { code } = await konnect.consent(w.binding, made.csrf, { as: { kind: 'self' }, team: { name: 'adas', title: 'Ada\'s' }, role: 'product' });
+  const { code } = await konnect.consent(w.binding, made.csrf, { as: { kind: 'self' }, team: { name: 'adas', title: 'Ada\'s' } });
   // Once consented to, the sign-in is spent: its form names no one again.
   expect(await rejection(konnect.chooseUsername(w.binding, w.csrf, 'ada-l'))).toMatch(/expired, was already used/);
   const t = await konnect.exchangeCode({ code, clientId: w.client, redirectUri: 'http://127.0.0.1:9/cb', codeVerifier: w.verifier });
@@ -928,7 +927,7 @@ test('a person may have 1000 live agents (Lee, 2026-11-23); a refusal at the cap
   expect(konnect.oauth.agentsPerPerson).toBe(1000);
   const { actor: ann } = await konnect.signInWith(github('77', 'ann'));
   await konnect.makeOwnTeam(ann, 'anns', 'Ann\'s');
-  const s = await konnect.openSession(ann, 'product', { team: 'anns' });
+  const s = await konnect.openSession(ann, { team: 'anns' });
   const labels = Array.from({ length: 25 }, (_, i) => `a${String(i).padStart(2, '0')}`);
   for (const l of labels) await konnect.addOwnAgent(ann, l, { pool: true });
   await konnect.db.query(`update actor set created_at = timestamptz '2026-10-01' + right(id, 2)::int * interval '1 hour' where owner_id = $1`, [ann]);

@@ -17,10 +17,10 @@ async function hub(konnect?: TestKonnect) {
   await k.grant('hub', 'bo', 'write');
   await k.grant('hub', 'ann-claude', 'write');
   await k.grant('hub', 'bo-claude', 'write');
-  const ann = await k.openSession('ann', 'product', { team: 'hub' });
-  const bo = await k.openSession('bo', 'engineer', { team: 'hub' });
-  const annAgent = await k.openSession('ann-claude', 'product', { team: 'hub' });
-  const boAgent = await k.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const ann = await k.openSession('ann', { team: 'hub' });
+  const bo = await k.openSession('bo', { team: 'hub' });
+  const annAgent = await k.openSession('ann-claude', { team: 'hub' });
+  const boAgent = await k.openSession('bo-claude', { team: 'hub' });
   return { konnect: k, ann, bo, annAgent, boAgent };
 }
 
@@ -260,8 +260,8 @@ test('a member removed or leaving loses their leases and their agents\' there; a
   // Leaving takes them too.
   await konnect.grant('hub', 'bo', 'write');
   await konnect.grant('hub', 'bo-claude', 'write');
-  const bo2 = await konnect.openSession('bo', 'engineer', { team: 'hub' });
-  const boAgent2 = await konnect.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const bo2 = await konnect.openSession('bo', { team: 'hub' });
+  const boAgent2 = await konnect.openSession('bo-claude', { team: 'hub' });
   await konnect.claimLease(bo2, 'bo-thing');
   await konnect.claimLease(boAgent2, 'agent-thing');
   await konnect.leaveTeam(bo2);
@@ -286,8 +286,8 @@ test('only a member lists or claims: not a reader of a public team; and a lease 
   const konnect = await openKonnect();
   for (const id of ['cy', 'dee']) await konnect.addActor(id);
   await konnect.createTeam('open', { owner: 'cy', visibility: 'public' });
-  const dee = await konnect.openSession('dee', 'product', { team: 'open' });
-  const cyOpen = await konnect.openSession('cy', 'product', { team: 'open' });
+  const dee = await konnect.openSession('dee', { team: 'open' });
+  const cyOpen = await konnect.openSession('cy', { team: 'open' });
   const refusal = /^AccessError: dee is not a member of kolab open: its leases are for those who hold access there/;
   await konnect.claimLease(cyOpen, 'testdb');
   expect(await rejection(konnect.listLeases(dee))).toMatch(refusal);

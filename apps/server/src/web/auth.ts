@@ -11,7 +11,7 @@ import { KONNECT, WEB_OPTIONS, type WebOptions } from '../tokens.js';
 /**
  * How a person signs in to the web interface (W3.1, D55). A person signs in with the identity
  * provider (GitHub), through konnect's own authorization server, as its first-party client
- * `konjir-web` (oauth.controller.ts): one person, one team, one role (ENF4, ENF5), with an access
+ * `konjir-web` (oauth.controller.ts): one person, one team (ENF4, ENF5), with an access
  * token that lasts 15 minutes and a refresh token that renews it. With token sign-in on (local
  * development, or no identity provider set up), a person may instead paste a session token of
  * their own that an admin opened. An agent's session is refused either way: the web interface is
@@ -121,7 +121,7 @@ export class WebPeople {
   /** As check, with the session's id (its key), which the page never sees. */
   async session(token: string | undefined): Promise<{ me: WebMe; session: string }> {
     if (token && this.isAdmin(token)) {
-      throw new UnauthorizedException({ error: 'unauthorized', message: 'the admin token works in no team: sign in as yourself, one team and one role' });
+      throw new UnauthorizedException({ error: 'unauthorized', message: 'the admin token works in no team: sign in as yourself, in one team' });
     }
     const signIn = this.options.tokenSignIn ? 'sign in again' : `sign in again${this.options.identityLabel ? ` with ${this.options.identityLabel}` : ''}`;
     const live = token ? await this.konnect.liveSession(token) : undefined;
@@ -136,7 +136,7 @@ export class WebPeople {
     return {
       session: i.session,
       me: {
-        actor: i.actor, name: a.name, kind: i.kind, owner: i.owner, role: i.role as WebMe['role'], layer: i.layer, team: i.team, access: i.access,
+        actor: i.actor, name: a.name, kind: i.kind, owner: i.owner, team: i.team, access: i.access,
         ...(await this.konnect.isAdmin(i.actor) ? { konjirAdmin: true as const } : {}),
       },
     };

@@ -9,7 +9,7 @@ async function owedPush() {
   const store = await persistentStore();
   const a = await openKonnect(store);
   await people(a, ['alice', 'bob']);
-  const alice = await a.openSession('alice', 'product');
+  const alice = await a.openSession('alice');
   const { id } = await a.sendMessage(alice, 'bob', 'Hello.');
   await a.db.query(`insert into outbox(id, kind, team_id, payload) values ('01JPUSHOWED0000000000000000', 'push', 'test', $1)`, [JSON.stringify({ message: id, kind: 'dm' })]);
   await a.db.close();   // as a process that dies: nothing it was doing finishes or cleans up

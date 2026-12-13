@@ -34,9 +34,9 @@ test('konjir_search_messages finds what the caller reads, with where it was said
   await konnect.addActor('ann-claude', { owner: 'ann' });
   await konnect.createTeam('hub', { owner: 'ann' });
   for (const id of ['bo', 'cy', 'ann-claude']) await konnect.grant('hub', id, 'write');
-  const ann = await konnect.openSession('ann', 'product', { team: 'hub' });
-  const bo = await konnect.openSession('bo', 'engineer', { team: 'hub' });
-  const agent = await konnect.openSession('ann-claude', 'engineer', { team: 'hub' });
+  const ann = await konnect.openSession('ann', { team: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
+  const agent = await konnect.openSession('ann-claude', { team: 'hub' });
   const mcp = await serve(konnect);
 
   const said = await konnect.sendChannelMessage(bo, 'general', 'The deploy failed');

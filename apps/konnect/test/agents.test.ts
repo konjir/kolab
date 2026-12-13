@@ -170,7 +170,8 @@ test('konnect agent run <name> claude: the agent added and logged in on konnect\
   const file = join(ann.env.KONNECT_CONFIG_DIR, 'agents', 'hub', 'helper.json');
   expect(statSync(file).mode & 0o777).toBe(0o600);
   expect(JSON.parse(readFileSync(file, 'utf8'))[server.url].tokens.refresh_token).toMatch(/^kjr_/);
-  expect(agentSetupScope('hub', 'helper')).toBe('konjir kolab:hub setup:helper:engineer');
+  expect(agentSetupScope('hub', 'helper')).toBe('konjir team:hub setup:helper');
+  expect(agentSetupScope('hub', 'a', 'b')).toBe('konjir team:hub setup:a setup:b');
 
   // Run again: the login kept still works, so no browser; --act-for nobody is named in the entry, as every choice is.
   expect(pages).toBe(1);
@@ -304,7 +305,7 @@ test('OpenCode is woken through its own API: the notice is put in its prompt box
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
   await ann.run(['agent', 'add', 'coder'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
-  const bo = await konnect.openSession('bo', 'product', { team: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
   const { wakeOpenCode, withPort } = await import('../src/opencode.js');
   // The port is settled once: the person's when it is usable, else konnect's, and an unusable one of theirs is taken out.
   const ours = async () => 4000;
@@ -376,7 +377,7 @@ test('konnect agent add prints the entry and starts nothing; agent list says wha
   expect(lines[0]).toBe('helper     not running   set up here');
   expect(lines[1]).toBe('reviewer   not running');
   expect(JSON.parse(await ann.run(['agent', 'list', '--json']))).toContainEqual({ name: 'helper', connected: expect.any(Boolean), state: null, set_up_here: true, running_here: false, running_on: [] });
-  await konnect.openSession('ann-reviewer', 'product', { team: 'hub' });
+  await konnect.openSession('ann-reviewer', { team: 'hub' });
   expect(JSON.parse(await ann.run(['agent', 'list', '--json']))).toContainEqual({ name: 'reviewer', connected: true, state: null, set_up_here: false, running_here: false, running_on: [] });
   expect((await ann.run(['agent', 'list'])).split('\n')).toContain('reviewer   not running');
   // Someone with none.

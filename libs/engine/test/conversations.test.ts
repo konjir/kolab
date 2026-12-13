@@ -13,10 +13,10 @@ async function hub() {
   await k.createTeam('hub', { owner: 'ann' });
   for (const id of ['bo', 'cy', 'bo-claude']) await k.grant('hub', id, 'write');
   const s = {
-    ann: await k.openSession('ann', 'product', { team: 'hub' }),
-    bo: await k.openSession('bo', 'engineer', { team: 'hub' }),
-    cy: await k.openSession('cy', 'engineer', { team: 'hub' }),
-    agent: await k.openSession('bo-claude', 'engineer', { team: 'hub' }),
+    ann: await k.openSession('ann', { team: 'hub' }),
+    bo: await k.openSession('bo', { team: 'hub' }),
+    cy: await k.openSession('cy', { team: 'hub' }),
+    agent: await k.openSession('bo-claude', { team: 'hub' }),
   };
   return { konnect: k, ...s };
 }

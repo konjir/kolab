@@ -20,10 +20,10 @@ async function hub(konnect?: TestKonnect) {
   await k.grant('hub', 'bo', 'write');
   await k.grant('hub', 'ann-claude', 'write');
   await k.grant('hub', 'bo-claude', 'write');
-  const ann = await k.openSession('ann', 'product', { team: 'hub' });
-  const bo = await k.openSession('bo', 'engineer', { team: 'hub' });
-  const annAgent = await k.openSession('ann-claude', 'product', { team: 'hub' });
-  const boAgent = await k.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const ann = await k.openSession('ann', { team: 'hub' });
+  const bo = await k.openSession('bo', { team: 'hub' });
+  const annAgent = await k.openSession('ann-claude', { team: 'hub' });
+  const boAgent = await k.openSession('bo-claude', { team: 'hub' });
   return { konnect: k, ann, bo, annAgent, boAgent };
 }
 
@@ -121,7 +121,7 @@ test('a reader of a public team, no member, is refused every host verb', async (
   const konnect = await openKonnect();
   for (const id of ['cy', 'dee']) await konnect.addActor(id);
   await konnect.createTeam('open', { owner: 'cy', visibility: 'public' });
-  const dee = await konnect.openSession('dee', 'product', { team: 'open' });
+  const dee = await konnect.openSession('dee', { team: 'open' });
   const refusal = /^AccessError: dee is not a member of kolab open: hosts are for those who hold access there/;
   expect(await rejection(konnect.serveHost(dee, serving('laptop')))).toMatch(refusal);
   expect(await rejection(konnect.askHost(dee, 'laptop', 'start', 'b'))).toMatch(refusal);
@@ -508,7 +508,7 @@ test('a person removed from a team, or leaving it, loses their hosts and request
 
   // Leaving takes them too.
   await konnect.grant('hub', 'bo', 'write');
-  const bo2 = await konnect.openSession('bo', 'engineer', { team: 'hub' });
+  const bo2 = await konnect.openSession('bo', { team: 'hub' });
   await konnect.serveHost(bo2, serving('desk'));
   await konnect.askHost(bo2, 'desk', 'stop', 'b');
   await konnect.leaveTeam(bo2);

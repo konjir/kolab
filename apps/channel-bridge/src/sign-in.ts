@@ -23,14 +23,15 @@ export type BridgeAuth = { token: string; login?: undefined; awaiting?: undefine
 
 /**
  * KONJIR_SCOPE, as the bridge's own browser sign-in asks for it: what konnect's consent page
- * preselects (`konjir kolab:<k> role:<r> agent:<id>`, which `konjir connect claude` writes). Never
+ * preselects (`konjir team:<k> agent:<id>`, or `konjir kolab:<k> role:<r> agent:<id>` as the
+ * published `konjir connect claude` wrote it, whose role konnect ignores but keeps locking by). Never
  * `as:self`: no app preselects acting as the person (D60). Anything but those words is dropped, and
  * with KONJIR_AGENT, so is any `agent:` but that agent's.
  */
 export function scopeFrom(env: NodeJS.ProcessEnv): string | undefined {
   const agent = env.KONJIR_AGENT?.trim() || undefined;
   const words = (env.KONJIR_SCOPE ?? '').split(/\s+/)
-    .filter((w) => w === 'konjir' || /^(kolab|role|agent):[a-z0-9][a-z0-9-]*$/.test(w))
+    .filter((w) => w === 'konjir' || /^(team|kolab|role|agent):[a-z0-9][a-z0-9-]*$/.test(w))
     .filter((w) => !agent || !w.startsWith('agent:') || w === `agent:${agent}`);
   return words.length ? words.join(' ') : undefined;
 }
@@ -154,7 +155,7 @@ export async function bridgeAuth(url: string, env: NodeJS.ProcessEnv, io: {
     } else {
       io.log(who.yielded
         ? `another team process signed in to ${shown} meanwhile, as ${who.actor}: the channel uses that sign-in, and revoked its own`
-        : `signed in to ${shown} as ${who.actor}, in team ${who.team} as ${who.role}${agent ? '' : '; kept for team too'}`);
+        : `signed in to ${shown} as ${who.actor}, in team ${who.team}${agent ? '' : '; kept for team too'}`);
     }
   } catch (e) {
     io.log(`the sign-in didn't finish (${mask(String((e as Error).message ?? e))}); waiting: ${run}`);

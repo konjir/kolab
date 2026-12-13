@@ -34,7 +34,7 @@ async function hub(konnect?: TestKonnect) {
   // An agent holds no more than its owner, so the organization's works in a team of its own.
   await k.createTeam('acme-hub', { owner: 'acme' });
   await k.grant('acme-hub', 'acme-bot', 'write');
-  const open = (who: string, team = 'hub') => k.openSession(who, 'engineer', { team });
+  const open = (who: string, team = 'hub') => k.openSession(who, { team });
   return { konnect: k, ann: await open('ann'), bo: await open('bo'), sam: await open('sam'), annAgent: await open('ann-claude'), annCodex: await open('ann-codex'), boAgent: await open('bo-claude'), orgAgent: await open('acme-bot', 'acme-hub') };
 }
 
@@ -394,7 +394,7 @@ test('the base is the person\'s in every team and a team\'s layer is that team\'
   await k.grant('bos', 'bo-claude', 'write');
   const ann = await appSignIn(k, 'ann', 'anns');
   const bo = await appSignIn(k, 'bo', 'anns');
-  const agentThere = await k.openSession('bo-claude', 'engineer', { team: 'anns' });
+  const agentThere = await k.openSession('bo-claude', { team: 'anns' });
   await k.setProfile(ann.access, 'writer', { instructions: 'Ann\'s.' });
   await k.setProfile(bo.access, '', { instructions: 'Bo\'s own.' });
   await k.setProfile(agentThere, 'researcher', { instructions: 'Bo\'s profile.' });
@@ -410,7 +410,7 @@ test('the base is the person\'s in every team and a team\'s layer is that team\'
   });
   // Read in another team: the base alone, as it was written, and nothing of anns's layer.
   await k.endSession(agentThere);
-  const agentHome = await k.openSession('bo-claude', 'engineer', { team: 'bos' });
+  const agentHome = await k.openSession('bo-claude', { team: 'bos' });
   expect(await k.readAgentConfig(agentHome, 'researcher')).toMatchObject({
     owner: 'bo', team: 'bos', instructions: { text: 'Bo\'s own.', version: 1 }, team_instructions: { text: '', version: 0 },
     profile: { name: 'researcher', updated_by: 'bo-claude', wake_on: [], from: BASE, team_version: 0 }, notes: [{ name: 'style', from: 'base' }, { name: 'sources', from: 'base' }],
@@ -539,8 +539,8 @@ test('a team\'s layer is never read in another team: leaving keeps it for when t
   await k.grant('bos', 'ann', 'write');
   for (const team of ['lab', 'bos']) await k.grant(team, 'ann-claude', 'write');
   const inLab = await appSignIn(k, 'ann', 'lab');
-  const inBos = await k.openSession('ann', 'engineer', { team: 'bos' });
-  const agentInBos = await k.openSession('ann-claude', 'engineer', { team: 'bos' });
+  const inBos = await k.openSession('ann', { team: 'bos' });
+  const agentInBos = await k.openSession('ann-claude', { team: 'bos' });
   await k.writeNote(agentInBos, { name: 'bos-secret', summary: 'Something of bos', text: 't' });
   await k.setProfile(inBos, '', { instructions: 'For bos alone.' }, undefined, 'team');
   await k.setProfile(inBos, 'p', { instructions: 'Bos\'s p.' }, undefined, 'team');
@@ -554,12 +554,12 @@ test('a team\'s layer is never read in another team: leaving keeps it for when t
   expect((await k.db.query(`select 1 from agent_note where layer = 'bos'`)).rows).toHaveLength(1);
   await k.grant('bos', 'ann', 'write');
   await k.grant('bos', 'ann-claude', 'write');
-  const back = await k.openSession('ann-claude', 'engineer', { team: 'bos' });
+  const back = await k.openSession('ann-claude', { team: 'bos' });
   expect(await k.readAgentConfig(back)).toMatchObject({ team_instructions: { text: 'For bos alone.' }, notes: [{ name: 'bos-secret', from: 'bos' }] });
 
   // Erasing the team removes its layers, history and all; the base stays.
   await k.writeNote(inLab.access, { name: 'kept', summary: 's', text: 't' });
-  await k.eraseOwnTeam(await k.openSession('bo', 'engineer', { team: 'bos' }), 'bos');
+  await k.eraseOwnTeam(await k.openSession('bo', { team: 'bos' }), 'bos');
   for (const t of ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version']) {
     expect((await k.db.query<{ layer: string }>(`select distinct layer from ${t} order by layer`)).rows.map((r) => r.layer)).toStrictEqual(t.startsWith('agent_note') ? [''] : []);
   }
@@ -579,7 +579,7 @@ test('a profile only a team\'s layer has is that team\'s in every field: no writ
   expect(await rejection(konnect.setProfile(ann, 'p', { purpose: 'x' }))).toMatch(/profile p is in ann's layer for hub alone/);
   // Written there, it stays there: another team has no p.
   await konnect.setProfile(annAgent, 'p', { schedules: [{ name: 'beat', every: '1h', words: 'Look.' }] }, 1, 'team');
-  const inBos = await konnect.openSession('ann-bos', 'engineer', { team: 'bos' });
+  const inBos = await konnect.openSession('ann-bos', { team: 'bos' });
   expect((await konnect.readAgentConfig(inBos, 'p')).profile).toBeNull();
   // Naming the base makes one there on purpose; then the team's layer sets only what it set.
   expect((await konnect.setProfile(ann, 'p', { purpose: 'Everywhere' }, undefined, 'base')).profile).toMatchObject({ version: 1 });
@@ -617,7 +617,7 @@ test('no agent brings back through a team\'s layer a profile its person removed,
   await konnect.grant('bos', 'ann', 'write');
   await konnect.addActor('ann-bos', { owner: 'ann' });
   await konnect.grant('bos', 'ann-bos', 'write');
-  expect((await konnect.readAgentConfig(await konnect.openSession('ann-bos', 'engineer', { team: 'bos' }), 'u')).profile).toBeNull();
+  expect((await konnect.readAgentConfig(await konnect.openSession('ann-bos', { team: 'bos' }), 'u')).profile).toBeNull();
   // Its person may make it in every team.
   expect((await konnect.setProfile(ann, 'u', { instructions: 'Everywhere.' })).profile).toMatchObject({ version: 1 });
 });
@@ -658,7 +658,7 @@ test('the lock, the budget, the history and the clearing away of what was remove
   await konnect.addActor('ann-lab', { owner: 'ann' });
   await konnect.createTeam('lab', { owner: 'ann' });
   await konnect.grant('lab', 'ann-lab', 'write');
-  const inLab = await konnect.openSession('ann-lab', 'engineer', { team: 'lab' });
+  const inLab = await konnect.openSession('ann-lab', { team: 'lab' });
   // One budget: writes in either team, to either layer, count together.
   konnect.configWrites.max = 3;
   await konnect.writeNote(annAgent, { name: 'a', summary: 's', text: 't' });

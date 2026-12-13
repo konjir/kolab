@@ -4,7 +4,7 @@ import { expect, test } from '@jest/globals';
 import { ActorError, sessionKey } from '@konjir/engine';
 import { TEST_TEAM, openKonnect, people, rejection } from '@konjir/engine/testing';
 
-/** Alice, with Write on both layers of the test team, and three agents of hers with the same. */
+/** Alice, with Write on the test team, and three agents of hers with the same. */
 async function aliceAndHerAgents() {
   const konnect = await openKonnect();
   await people(konnect, []);
@@ -16,14 +16,14 @@ async function aliceAndHerAgents() {
 
 test('two agents of one person hold sessions at the same time, and each message records the agent that sent it', async () => {
   const konnect = await aliceAndHerAgents();
-  const pm = await konnect.openSession('alice-pm', 'product');
-  const pm2 = await konnect.openSession('alice-pm-2', 'product');
-  const eng = await konnect.openSession('alice-eng', 'engineer');
-  const self = await konnect.openSession('alice', 'product');   // the owner keeps her own session too
+  const pm = await konnect.openSession('alice-pm');
+  const pm2 = await konnect.openSession('alice-pm-2');
+  const eng = await konnect.openSession('alice-eng');
+  const self = await konnect.openSession('alice');   // the owner keeps her own session too
 
   expect(await konnect.sessionInfo(pm)).toStrictEqual({
-    session: sessionKey(pm), actor: 'alice-pm', kind: 'agent', owner: 'alice', role: 'product', layer: 'functional',
-    team: TEST_TEAM, access: { level: 'write', layers: ['functional', 'technical'] },
+    session: sessionKey(pm), actor: 'alice-pm', kind: 'agent', owner: 'alice',
+    team: TEST_TEAM, access: { level: 'write' },
   });
   expect(await konnect.sessionInfo(pm2)).toMatchObject({ actor: 'alice-pm-2', kind: 'agent', owner: 'alice' });
   expect(await konnect.sessionInfo(self)).toMatchObject({ actor: 'alice', kind: 'person', owner: null });
@@ -41,18 +41,18 @@ test('two agents of one person hold sessions at the same time, and each message 
 
 test('one open session per agent: an agent with a session must end it before opening another', async () => {
   const konnect = await aliceAndHerAgents();
-  const first = await konnect.openSession('alice-pm', 'product');
-  expect(await rejection(konnect.openSession('alice-pm', 'engineer'))).toMatch(/ActorError: alice-pm already has an open session; end it before opening another/);
-  await konnect.openSession('alice-pm-2', 'engineer');   // her other agent is unaffected
+  const first = await konnect.openSession('alice-pm');
+  expect(await rejection(konnect.openSession('alice-pm'))).toMatch(/ActorError: alice-pm already has an open session; end it before opening another/);
+  await konnect.openSession('alice-pm-2');   // her other agent is unaffected
   await konnect.endSession(first);
-  expect(await konnect.sessionInfo(await konnect.openSession('alice-pm', 'engineer'))).toMatchObject({ actor: 'alice-pm', role: 'engineer' });
+  expect(await konnect.sessionInfo(await konnect.openSession('alice-pm'))).toMatchObject({ actor: 'alice-pm' });
 });
 
 test("an agent's owner must be an account that exists", async () => {
   const konnect = await aliceAndHerAgents();
   expect(await rejection(konnect.addActor('stray', { owner: 'nobody' }))).toMatch(/ActorError: no account nobody to own stray/);
   expect(await rejection(konnect.addActor('sub-agent', { owner: 'alice-pm' }))).toMatch(/ActorError: alice-pm is an agent/);
-  await expect(konnect.openSession('nobody', 'product')).rejects.toBeInstanceOf(ActorError);
+  await expect(konnect.openSession('nobody')).rejects.toBeInstanceOf(ActorError);
   expect(await konnect.listActors({ owner: 'alice' })).toStrictEqual([
     { id: 'alice-eng', name: 'alice-eng', kind: 'agent', owner: 'alice' },
     { id: 'alice-pm', name: 'alice-pm', kind: 'agent', owner: 'alice' },

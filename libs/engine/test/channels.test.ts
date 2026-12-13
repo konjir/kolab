@@ -23,10 +23,10 @@ async function hub(konnect?: TestKonnect) {
   await k.grant('hub', 'bo', 'write');
   await k.grant('hub', 'ann-claude', 'write');
   await k.grant('hub', 'bo-claude', 'write');
-  const ann = await k.openSession('ann', 'product', { team: 'hub' });
-  const bo = await k.openSession('bo', 'engineer', { team: 'hub' });
-  const annAgent = await k.openSession('ann-claude', 'product', { team: 'hub' });
-  const boAgent = await k.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const ann = await k.openSession('ann', { team: 'hub' });
+  const bo = await k.openSession('bo', { team: 'hub' });
+  const annAgent = await k.openSession('ann-claude', { team: 'hub' });
+  const boAgent = await k.openSession('bo-claude', { team: 'hub' });
   // Each agent is seen following general before anything is said there: its read position starts at the start.
   await k.unreadChannels(annAgent);
   await k.unreadChannels(boAgent);
@@ -154,7 +154,7 @@ test('a member who joins later starts unread at their joining, the history still
   const { konnect, ann, events } = await hub();
   await konnect.sendChannelMessage(ann, 'general', 'before sam');
   await konnect.grant('hub', 'sam', 'read');
-  const sam = await konnect.openSession('sam', 'product', { team: 'hub' });
+  const sam = await konnect.openSession('sam', { team: 'hub' });
   // What was said before is history: listed, never unread.
   expect(await konnect.unreadChannels(sam)).toStrictEqual([]);
   expect((await konnect.channelsPage(sam)).items.map((c) => [c.channel, c.unread])).toStrictEqual([['general', 0]]);
@@ -213,8 +213,8 @@ test('only a member reads or writes a channel: not a reader of a public team, an
   const konnect = await openKonnect();
   for (const id of ['ann', 'sam']) await konnect.addActor(id);
   await konnect.createTeam('open', { owner: 'ann', visibility: 'public' });
-  const sam = await konnect.openSession('sam', 'product', { team: 'open' });
-  await konnect.openSession('ann', 'product', { team: 'open' });
+  const sam = await konnect.openSession('sam', { team: 'open' });
+  await konnect.openSession('ann', { team: 'open' });
   const refusal = /AccessError: sam is not a member of kolab open: its channels are for those who hold access there/;
   expect(await rejection(konnect.channelsPage(sam))).toMatch(refusal);
   expect(await rejection(konnect.readChannel(sam, 'general'))).toMatch(refusal);
@@ -231,7 +231,7 @@ test('only a member reads or writes a channel: not a reader of a public team, an
   expect(await rejection(k.channelMessagesPage(boAgent, 'general'))).toMatch(/session|not a member/);
   // Another team's channel can't be named from here: a session reads its own team's alone.
   await k.createTeam('elsewhere', { owner: 'sam' });
-  const samThere = await k.openSession('sam', 'product', { team: 'elsewhere' });
+  const samThere = await k.openSession('sam', { team: 'elsewhere' });
   await k.makeChannel(samThere, 'secret');
   expect(await rejection(k.readChannel(ann, 'secret'))).toMatch(/LimitError: team hub has no channel #secret/);
 });
@@ -326,12 +326,12 @@ test('a person granted access to a team starts unread at their joining in the ch
   await konnect.sendChannelMessage(ann, 'general', 'before');
   // Rejoining after leaving keeps the position they had.
   await konnect.grant('hub', 'sam', 'read');
-  const sam = await konnect.openSession('sam', 'product', { team: 'hub' });
+  const sam = await konnect.openSession('sam', { team: 'hub' });
   expect(await konnect.unreadChannels(sam)).toStrictEqual([]);
   await konnect.revoke('hub', 'sam', { by: 'ann' });
   await konnect.sendChannelMessage(ann, 'general', 'while away');
   await konnect.grant('hub', 'sam', 'read');
-  const back = await konnect.openSession('sam', 'product', { team: 'hub' });
+  const back = await konnect.openSession('sam', { team: 'hub' });
   expect((await konnect.unreadChannels(back)).map((c) => c.items.map((m) => m.message))).toStrictEqual([['while away']]);
   // A grant changed for someone who holds one already starts nothing.
   await konnect.db.query(`delete from channel_read where actor_id = 'sam'`);
@@ -346,7 +346,7 @@ test('an agent\'s read position starts at the newest message the first time it i
   await konnect.sendChannelMessage(ann, 'deploys', 'more history');
   await konnect.addActor('ann-helper', { owner: 'ann' });
   await konnect.grant('hub', 'ann-helper', 'write');
-  const helper = await konnect.openSession('ann-helper', 'product', { team: 'hub' });
+  const helper = await konnect.openSession('ann-helper', { team: 'hub' });
   expect(await konnect.unreadChannels(helper)).toStrictEqual([]);
   expect((await konnect.channelsPage(helper)).items.map((c) => [c.channel, c.unread])).toStrictEqual([['deploys', 0], ['general', 0]]);
   // Following a channel starts it there too; the history stays listed.
@@ -424,7 +424,7 @@ test('the loop cap is each agent\'s own, across the whole team: hopping channels
   await konnect.setAgentReplyCap(ann, 2);
   await konnect.addActor('ann-helper', { owner: 'ann' });
   await konnect.grant('hub', 'ann-helper', 'write');
-  const helper = await konnect.openSession('ann-helper', 'product', { team: 'hub' });
+  const helper = await konnect.openSession('ann-helper', { team: 'hub' });
   await konnect.unreadChannels(helper);
   for (const c of ['one', 'two', 'three']) await konnect.makeChannel(annAgent, c);
   for (const c of ['one', 'two', 'three']) await konnect.followChannel(boAgent, c, true);
@@ -477,7 +477,7 @@ test('a mention sent before an agent is first seen following the channel still w
   await konnect.sendChannelMessage(ann, 'general', 'before');
   const early = await konnect.sendChannelMessage(ann, 'general', 'helper, when you start, look here', { mentions: ['ann/helper'] });
   const after = await konnect.sendChannelMessage(ann, 'general', 'and this');
-  const helper = await konnect.openSession('ann-helper', 'product', { team: 'hub' });
+  const helper = await konnect.openSession('ann-helper', { team: 'hub' });
   // list_channels writes nothing, and counts from where the position would start.
   expect((await konnect.channelsPage(helper)).items[0]).toMatchObject({ channel: 'general', unread: 2, mentions: 1 });
   expect((await konnect.db.query(`select 1 from channel_read where actor_id = 'ann-helper'`)).rows).toStrictEqual([]);

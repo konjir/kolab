@@ -87,20 +87,20 @@ async function konnectWithSignIn() {
   /** Signs Ann in as `konjir login` does, as an agent of hers, keeping the sign-in in the credentials file. */
   const konjirLogin = (form: Record<string, string>) => {
     idp.next({ subject: '41', login: 'ann' });
-    return login(server.url, { log: () => undefined, open: (u) => { void browse(u, { role: 'product', ...form }); } });
+    return login(server.url, { log: () => undefined, open: (u) => { void browse(u, { ...form }); } });
   };
   return { konnect, idp, server, konjirLogin };
 }
 
 /** Ann herself, in her team, as a person writing to her agents: her own client, with a hand-issued session. */
 async function annClient(url: string, konnect: Awaited<ReturnType<typeof openKonnect>>) {
-  return konnectClient(url, await annAs(konnect, 'product'));
+  return konnectClient(url, await annAs(konnect));
 }
 
 /** A hand-issued session for Ann herself in her team, ending the one she holds (one each, ENF4). */
-async function annAs(konnect: Awaited<ReturnType<typeof openKonnect>>, role: 'product' | 'engineer') {
+async function annAs(konnect: Awaited<ReturnType<typeof openKonnect>>) {
   await konnect.endSession({ actor: 'ann' }).catch(() => undefined);
-  return konnect.openSession('ann', role, { team: 'anns' });
+  return konnect.openSession('ann', { team: 'anns' });
 }
 
 const saved = (url: string) => JSON.parse(readFileSync(credentials, 'utf8'))[url].tokens as { access_token: string; refresh_token: string };
@@ -132,7 +132,7 @@ test('with the sign-in konjir login keeps, and no token, the session hears its m
 
   await listening(1);
   expect(stderr).toMatch(/using the sign-in konjir login keeps for/);
-  expect(stderr).toMatch(/connected to konnect at .* as ann-cli \(product\); watching konjir:\/\/inbox\/anns\/functional, konjir:\/\/answers\/anns\/ann-cli/);
+  expect(stderr).toMatch(/connected to konnect at .* as ann-cli; watching konjir:\/\/answers\/anns\/ann-cli$/m);
   await call(ann, 'send_message', { to: 'ann-cli', message: 'From which statuses?' });
   const asked = await until('the question', () => messages.find((m) => m.content.includes('"From which statuses?"')), 20_000, more);
   expect(asked.meta).toMatchObject({ uri: 'konjir://answers/anns/ann-cli', kind: 'answers', messages: '1' });
@@ -166,7 +166,7 @@ test('with the sign-in konjir login keeps, and no token, the session hears its m
   await claude.close();
 
   // KONJIR_TOKEN still works, and overrides the kept sign-in.
-  const handIssued = await annAs(konnect, 'engineer');
+  const handIssued = await annAs(konnect);
   const byToken = new StdioClientTransport({
     command: START,
     env: { PATH: process.env.PATH ?? '', HOME: scratchHome(), XDG_CONFIG_HOME: scratchHome(), KONJIR_URL: server.url, KONJIR_TOKEN: handIssued, KONJIR_CREDENTIALS: credentials, KONJIR_CHANNEL_BACKOFF_MS: '100,1000' },
@@ -177,7 +177,7 @@ test('with the sign-in konjir login keeps, and no token, the session hears its m
   const claude2 = new Client({ name: 'claude-code-stand-in', version: '0' });
   await claude2.connect(byToken);
   closeAtEnd(claude2);
-  await until('the token bridge', () => /connected to konnect at .* as ann \(engineer\)/.test(tokenStderr) || undefined, 40_000, () => tokenStderr);
+  await until('the token bridge', () => /connected to konnect at .* as ann;/.test(tokenStderr) || undefined, 40_000, () => tokenStderr);
   expect(tokenStderr).not.toMatch(/using the sign-in/);
   expect(tokenStderr).not.toContain(handIssued);
   await claude2.close();
@@ -194,14 +194,14 @@ test('with nothing kept, the bridge signs in with the browser by itself, for tea
   idp.next({ subject: '41', login: 'ann' });
   const auth = await bridgeAuth(server.url, { KONJIR_URL: server.url }, {
     forward, log,
-    open: (u) => browse(u, { as: 'new-agent', agent_label: 'channel', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s', role: 'product' }).then((h) => { page = h; }),
+    open: (u) => browse(u, { as: 'new-agent', agent_label: 'channel', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s' }).then((h) => { page = h; }),
   });
   expect(page).toContain(CLIENT_NAME);   // konnect's consent page names the bridge
   const told = messages.find((m) => m.meta.status === 'signing_in')!;
   // Fixed words: the link (its state, PKCE challenge and loopback port) never reaches the model; it is in the log.
   expect(told.content).toBe(`Konjir needs the user to sign in to konnect at ${server.url}: a browser window opened at konnect's sign-in page. If it didn't, the link is in the Konjir channel's log, or the user can run konjir login --url ${server.url} in a terminal. Inbox changes start arriving once that is done. Tell the user.`);
   expect(logs.join('\n')).toContain(`${new URL(server.url).origin}/oauth/authorize?`);
-  expect(logs.join('\n')).toMatch(/signed in to .* as ann-channel, in team anns as product; kept for team too/);
+  expect(logs.join('\n')).toMatch(/signed in to .* as ann-channel, in team anns; kept for team too/);
   expect(auth.login).toBeDefined();
   expect(new StoredLogin(server.url).signedIn).toBe(true);   // the konnect CLI sees the same sign-in
 
@@ -211,7 +211,7 @@ test('with nothing kept, the bridge signs in with the browser by itself, for tea
   closeAtEnd({ close: () => bridge.stop() });
   bridge.start();
   await until('the first listen', () => listens === 1 || undefined);
-  expect(bridge.me).toMatchObject({ actor: 'ann-channel', role: 'product' });
+  expect(bridge.me).toMatchObject({ actor: 'ann-channel' });
 
   // The grant is revoked and its session ended (an admin, or Ann from another device): konnect closes
   // the stream, the refresh is refused, and the bridge says so once, without opening the browser.
@@ -276,7 +276,7 @@ test('a bridge sign-in that finishes after a konjir login kept one yields: the C
       // While the person is on the bridge's page, konjir login keeps a sign-in (here, the one from before).
       writeFileSync(credentials, JSON.stringify(all));
       idp.next({ subject: '41', login: 'ann' });
-      await browse(u, { as: 'new-agent', agent_label: 'channel', team: 'kolab:anns', role: 'product' });
+      await browse(u, { as: 'new-agent', agent_label: 'channel', team: 'kolab:anns' });
     },
   });
   expect(logs.join('\n')).toMatch(/another team process signed in to .* meanwhile, as ann-cli: the channel uses that sign-in, and revoked its own/);
@@ -384,7 +384,7 @@ test('a crashed bridge\'s stale .signing-in marker is broken, and the next bridg
   idp.next({ subject: '41', login: 'ann' });
   const auth = await bridgeAuth(server.url, {}, {
     forward: async () => undefined, log: (l) => logs.push(l),
-    open: (u) => browse(u, { as: 'new-agent', agent_label: 'channel', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s', role: 'product' }).then(() => undefined),
+    open: (u) => browse(u, { as: 'new-agent', agent_label: 'channel', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s' }).then(() => undefined),
   });
   expect(logs.join('\n')).toMatch(/signed in to .* as ann-channel/);
   expect(auth.login?.signedIn).toBe(true);
@@ -408,7 +408,7 @@ test('the backoff returns to its first step only after a stream that lived stead
   const admin = await konnectClient(server.url, 'channel-backoff-admin');
   await call(admin, 'admin_add_actor', { id: 'pm' });
   await call(admin, 'admin_add_team', { name: 'test', owner: 'pm' });
-  const { token } = await call(admin, 'admin_open_session', { actor: 'pm', role: 'product' }) as { token: string };
+  const { token } = await call(admin, 'admin_open_session', { actor: 'pm' }) as { token: string };
   // Each listen stream is cut by the "network" once the bridge is listening on it: three at once,
   // then one after it has lived well past steadyMs; the fifth is left open. The test reads the
   // delays the bridge chose, not the gaps between streams, which a busy machine stretches.
@@ -459,7 +459,7 @@ test('a stream lives from when it opens: a catch-up longer than steadyMs counts,
   const admin = await konnectClient(server.url, 'channel-catch-up-admin');
   await call(admin, 'admin_add_actor', { id: 'pm' });
   await call(admin, 'admin_add_team', { name: 'test', owner: 'pm' });
-  const { token } = await call(admin, 'admin_open_session', { actor: 'pm', role: 'product' }) as { token: string };
+  const { token } = await call(admin, 'admin_open_session', { actor: 'pm' }) as { token: string };
   // Each read of the catch-up takes 600 ms, past steadyMs; each stream is cut once the bridge is listening.
   const steadyMs = 400;
   const cuts: (() => void)[] = [];
@@ -497,8 +497,8 @@ test('W3.8 done when: with only the bridge configured, as konjir connect claude 
   const agentFile = agentCredentialsPath('ann-claude');
   idp.next({ subject: '41', login: 'ann' });
   await login(server.url, {
-    path: agentFile, clientName: CLIENT_NAME, scope: 'konjir role:product', log: () => undefined,
-    open: (u) => { void browse(u, { as: 'new-agent', agent_label: 'claude', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s', role: 'product' }); },
+    path: agentFile, clientName: CLIENT_NAME, scope: 'konjir', log: () => undefined,
+    open: (u) => { void browse(u, { as: 'new-agent', agent_label: 'claude', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s' }); },
   });
   expect(existsSync(credentials)).toBe(false);   // the CLI's own sign-in is untouched: there is none
 
@@ -519,7 +519,7 @@ test('W3.8 done when: with only the bridge configured, as konjir connect claude 
 
   // The agent works through the bridge's tools: the same session the channel listens as.
   expect((await claude.listTools()).tools.map((t) => t.name)).toContain('konjir_send_message');
-  expect(await call(claude, 'whoami')).toMatchObject({ actor: 'ann-claude', team: 'anns', role: 'product' });
+  expect(await call(claude, 'whoami')).toMatchObject({ actor: 'ann-claude', team: 'anns' });
   await listening(1);
   expect(stderr).toMatch(/using the sign-in kept for ann-claude at/);
   const ann = await annClient(server.url, konnect);
@@ -556,7 +556,7 @@ test('W3.8: with KONJIR_AGENT, a sign-in kept for that agent that works as anyon
   idp.next({ subject: '41', login: 'ann' });
   await login(server.url, {
     path, clientName: CLIENT_NAME, log: () => undefined,
-    open: (u) => { void browse(u, { as: 'new-agent', agent_label: 'other', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s', role: 'product' }); },
+    open: (u) => { void browse(u, { as: 'new-agent', agent_label: 'other', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s' }); },
   });
   const messages: ChannelMessage[] = [];
   const logs: string[] = [];
@@ -578,7 +578,7 @@ test('W3.8: with KONJIR_AGENT, a sign-in kept for that agent that works as anyon
   await bridge.stop();
 
   // KONJIR_TOKEN with KONJIR_AGENT: a token that works as anyone else is refused the same way.
-  const other = await konnect.openSession('ann', 'product', { team: 'anns' });
+  const other = await konnect.openSession('ann', { team: 'anns' });
   const byToken = await bridgeAuth(server.url, { KONJIR_TOKEN: other, KONJIR_AGENT: 'ann-claude' }, { forward: async () => undefined, log: () => undefined });
   expect(byToken).toStrictEqual({ token: other, agent: 'ann-claude' });
   const said: ChannelMessage[] = [];
@@ -592,7 +592,9 @@ test('W3.8: with KONJIR_AGENT, a sign-in kept for that agent that works as anyon
   await server.close();
 }, 60_000);
 
-test('W3.8: KONJIR_SCOPE keeps only team, kolab:, role: and agent: words, never as:self, and with KONJIR_AGENT no other agent', () => {
+test('W3.8: KONJIR_SCOPE keeps only team:, kolab:, role: and agent: words, never as:self, and with KONJIR_AGENT no other agent', () => {
+  expect(scopeFrom({ KONJIR_SCOPE: 'konjir team:anns agent:ann-pm as:self openid' })).toBe('konjir team:anns agent:ann-pm');
+  // As published konjir connect claude wrote it: kept as it is, for konnect, which ignores the role.
   expect(scopeFrom({ KONJIR_SCOPE: 'konjir kolab:anns role:product agent:ann-pm as:self openid' })).toBe('konjir kolab:anns role:product agent:ann-pm');
   expect(scopeFrom({ KONJIR_SCOPE: 'konjir kolab:anns agent:ann-dev', KONJIR_AGENT: 'ann-pm' })).toBe('konjir kolab:anns');
   expect(scopeFrom({ KONJIR_SCOPE: 'konjir agent:ann-pm', KONJIR_AGENT: 'ann-pm' })).toBe('konjir agent:ann-pm');

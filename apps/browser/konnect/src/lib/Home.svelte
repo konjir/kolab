@@ -113,7 +113,7 @@
   {/if}
 </div>
 
-<TeamMenu {team} actor={me.data?.actor} role={me.data?.role} bind:open={menu} />
+<TeamMenu {team} actor={me.data?.actor} bind:open={menu} />
 
 <style>
   .home { display: flex; flex-direction: column; height: 100%; min-height: 0; }

@@ -79,7 +79,7 @@ async function world(konnect: TestKonnect) {
   await konnect.makeOwnTeam(ann, 'anns', 'Ann\'s');
   const { actor: bob } = await konnect.signInWith({ provider: 'stub', ...BOB });
   await konnect.makeOwnTeam(bob, 'bobs', 'Bob\'s');
-  const session = await konnect.openSession(ann, 'product', { team: 'anns' });
+  const session = await konnect.openSession(ann, { team: 'anns' });
   const { invited: [inv] } = await konnect.inviteAccounts(session, ['bob'], { provider: 'stub', find: async () => ({ subject: '22', login: 'bob', person: true }) });
   return { session, inv };
 }
@@ -118,8 +118,8 @@ test('choose:kolab: the page lists the invitations waiting for the account and t
   expect(done.left!.searchParams.get('state')).toBe('st');
   const t = await tokenFor(base, client, done.left!.searchParams.get('code')!);
   expect(t.status).toBe(200);
-  expect(t.body.scope).toBe('konjir kolab:anns role:product');
-  expect(await konnect.access('bob', 'anns')).toStrictEqual({ level: 'read', layers: [] });
+  expect(t.body.scope).toBe('konjir team:anns kolab:anns');
+  expect(await konnect.access('bob', 'anns')).toStrictEqual({ level: 'read' });
   expect((await konnect.sessionInfo(t.body.access_token)).actor).toBe('bob');
 });
 
@@ -168,7 +168,7 @@ test('team:<name>: a free name is made with no agent; a member is signed in; som
   expect(make.html).not.toMatch(/type="(radio|text)"/);
   const made = await make.post({ decision: 'allow', shown: 'make' });
   const t = await tokenFor(base, client, made.left!.searchParams.get('code')!);
-  expect(t.body.scope).toBe('konjir kolab:acme role:product');
+  expect(t.body.scope).toBe('konjir team:acme kolab:acme');
   expect(await konnect.teamRow('acme')).toMatchObject({ owner: 'bob', visibility: 'private' });
   expect(await konnect.listActors({ owner: 'bob' })).toStrictEqual([]);
 
@@ -178,7 +178,7 @@ test('team:<name>: a free name is made with no agent; a member is signed in; som
   // What the page showed is what Allow does: a hand-made `shown` that differs is refused.
   expect((await member.post({ decision: 'allow', shown: 'make' })).html).toContain('team acme changed since this page was shown');
   const signed = await member.post({ decision: 'allow', shown: 'member' });
-  expect((await tokenFor(base, client, signed.left!.searchParams.get('code')!)).body.scope).toBe('konjir kolab:acme role:product');
+  expect((await tokenFor(base, client, signed.left!.searchParams.get('code')!)).body.scope).toBe('konjir team:acme kolab:acme');
 
   const theirs = await page(base, idp, client, 'konjir team:anns', { subject: '55', login: 'dee' });
   expect(theirs.html).toContain('<h1>This sign-in can\'t be allowed</h1>');
@@ -218,7 +218,7 @@ test('team:<name> with an intent: the page says plainly whether Allow creates or
   expect(joining.html).toContain('Allowing it joins <code>bobs</code>, a team you are already a member of, and creates nothing.');
   expect(joining.html).toContain('konnect asked only to join an existing team.');
   const joined = await joining.post({ decision: 'allow', shown: 'member' });
-  expect((await tokenFor(base, client, joined.left!.searchParams.get('code')!)).body.scope).toBe('konjir kolab:bobs role:product');
+  expect((await tokenFor(base, client, joined.left!.searchParams.get('code')!)).body.scope).toBe('konjir team:bobs kolab:bobs');
 
   // create, the person's own team: refused with a free name, even though they are a member.
   const own = await page(base, idp, client, 'konjir team:bobs intent:create');
@@ -289,7 +289,7 @@ test('konnect\'s own app, every redirect URI on its schemes, may sign the person
   expect(done.left!.toString()).toMatch(/^https:\/\/www\.konjir\.com\/konnect\/app\/oauth\?code=kjc_[^&]+&state=st&iss=/);
   const code = done.left!.searchParams.get('code')!;
   const t = await exchange(code, APP);
-  expect([t.status, t.body.scope]).toStrictEqual([200, 'konjir kolab:bobs role:product']);
+  expect([t.status, t.body.scope]).toStrictEqual([200, 'konjir team:bobs kolab:bobs']);
   expect((await konnect.sessionInfo(t.body.access_token)).actor).toBe('bob');
   // Replayed, the code is refused, and the grant it opened revoked.
   expect((await exchange(code, APP)).body.error).toBe('invalid_grant');
@@ -302,12 +302,12 @@ test('konnect\'s own app, every redirect URI on its schemes, may sign the person
   expect(buttons(make.html)).toStrictEqual(['decision=allow', 'decision=deny']);
   const made = await make.post({ decision: 'allow', shown: 'make' });
   expect(made.left!.protocol).toBe('com.konjir.konnect.preview:');
-  expect((await exchange(made.left!.searchParams.get('code')!, PREVIEW)).body.scope).toBe('konjir kolab:acme role:product');
+  expect((await exchange(made.left!.searchParams.get('code')!, PREVIEW)).body.scope).toBe('konjir team:acme kolab:acme');
   // team:<name> intent:join, from the dev build's.
   const DEV = 'com.konjir.konnect.dev:/oauth';
   const join = await page(base, idp, app, 'konjir team:acme intent:join', BOB, DEV);
   const joined = await join.post({ decision: 'allow', shown: 'member' });
-  expect((await exchange(joined.left!.searchParams.get('code')!, DEV)).body.scope).toBe('konjir kolab:acme role:product');
+  expect((await exchange(joined.left!.searchParams.get('code')!, DEV)).body.scope).toBe('konjir team:acme kolab:acme');
 
   // Its scheme beside anything else, https or loopback, is no app on the person's own device: only Deny, and Allow forced is refused.
   for (const [other, redirect] of [['https://app.example/cb', APP], ['https://app.example/cb', 'https://app.example/cb'], [CB, APP], [CB, CB]]) {

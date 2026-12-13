@@ -6,7 +6,7 @@ import { AccessError, sessionKey, TenancyError, type Konnect } from '@konjir/eng
 import type { KonnectEvent } from '@konjir/types';
 import { openKonnect, rejection } from '@konjir/engine/testing';
 
-const WRITE_BOTH = { level: 'write', layers: ['functional', 'technical'] };
+const WRITE = { level: 'write' };
 
 /** Two accounts, each owning a team with a message in its general channel: alice's `orders`, bob's `billing`. */
 async function twoAccounts() {
@@ -15,8 +15,8 @@ async function twoAccounts() {
   await konnect.addActor('bob');
   await konnect.createTeam('orders', { owner: 'alice' });
   await konnect.createTeam('billing', { owner: 'bob' });
-  const alice = await konnect.openSession('alice', 'product');
-  const bob = await konnect.openSession('bob', 'product');
+  const alice = await konnect.openSession('alice');
+  const bob = await konnect.openSession('bob');
   await konnect.sendChannelMessage(alice, 'general', 'Orders can be cancelled.');
   await konnect.sendChannelMessage(bob, 'general', 'Invoices are monthly.');
   return { konnect, alice, bob };
@@ -32,8 +32,8 @@ const asAgent = <T extends Record<string, unknown>>(konnect: Konnect, session: s
 
 test("two accounts' teams can't see each other", async () => {
   const { konnect, alice, bob } = await twoAccounts();
-  expect(await konnect.sessionInfo(alice)).toMatchObject({ actor: 'alice', team: 'orders', access: { level: 'admin', layers: ['functional', 'technical'] } });
-  expect(await konnect.access('alice', 'billing')).toStrictEqual({ level: null, layers: [] });
+  expect(await konnect.sessionInfo(alice)).toMatchObject({ actor: 'alice', team: 'orders', access: { level: 'admin' } });
+  expect(await konnect.access('alice', 'billing')).toStrictEqual({ level: null });
 
   // Through konnect: each session reads and writes only inside its own team.
   const said = async (session: string) => (await konnect.channelMessagesPage(session, 'general')).items.map((m) => m.message);
@@ -43,7 +43,7 @@ test("two accounts' teams can't see each other", async () => {
   expect((await konnect.db.query(`select team_id from message`)).rows).toStrictEqual([]);
   // Neither can open a session in the other's team.
   await konnect.endSession(alice);
-  expect(await rejection(konnect.openSession('alice', 'product', { team: 'billing' }))).toMatch(/AccessError: alice has no access to team billing/);
+  expect(await rejection(konnect.openSession('alice', { team: 'billing' }))).toMatch(/AccessError: alice has no access to team billing/);
 
   // The database repeats it: kj_agent reads none of a team's rows, in its own team or another.
   for (const t of ['channel', 'channel_message', 'message', 'team_grant']) {
@@ -83,17 +83,15 @@ test('a team name is unique across the whole database: a duplicate is refused, w
 test("a grant its owner lacks is refused: an agent is never granted more than its owner holds (TEN11, D30)", async () => {
   const { konnect } = await twoAccounts();
   await konnect.addActor('carol');
-  await konnect.grant('orders', 'carol', 'write', { layers: ['technical'] });
+  await konnect.grant('orders', 'carol', 'write');
   await konnect.addActor('carol-eng', { owner: 'carol' });
 
   expect(await rejection(konnect.grant('orders', 'carol-eng', 'maintain')))
-    .toMatch(/AccessError: carol-eng's owner carol holds Write on the technical layer in team orders, so carol-eng can't be granted Maintain: an agent never holds more access than its owner/);
-  expect(await rejection(konnect.grant('orders', 'carol-eng', 'write', { layers: ['functional'] }))).toMatch(/can't be granted Write on the functional layer/);
-  expect(await rejection(konnect.grant('orders', 'carol-eng', 'write'))).toMatch(/can't be granted Write on both layers/);
+    .toMatch(/AccessError: carol-eng's owner carol holds Write in team orders, so carol-eng can't be granted Maintain: an agent never holds more access than its owner/);
   expect(await rejection(konnect.grant('billing', 'carol-eng', 'read'))).toMatch(/carol holds no access in team billing/);
-  await konnect.grant('orders', 'carol-eng', 'write', { layers: ['technical'] });
+  await konnect.grant('orders', 'carol-eng', 'write');
   await konnect.grant('orders', 'carol-eng', 'read');   // less is fine, and replaces the grant
-  expect(await konnect.access('carol-eng', 'orders')).toStrictEqual({ level: 'read', layers: [] });
+  expect(await konnect.access('carol-eng', 'orders')).toStrictEqual({ level: 'read' });
   expect((await konnect.db.query(`select count(*)::int as n from team_grant where agent_id = 'carol-eng'`)).rows[0]).toStrictEqual({ n: 1 });
 });
 
@@ -104,20 +102,20 @@ test("an agent's grant is checked against its owner's when its session opens", a
   await konnect.addActor('carol-pm', { owner: 'carol' });
   await konnect.grant('orders', 'carol-pm', 'write');
 
-  // Carol's own grant shrinks to Write on the technical layer only. Her agent's grant still
-  // says both, but it opens a session holding only what she does.
-  await konnect.grant('orders', 'carol', 'write', { layers: ['technical'] });
-  const pm = await konnect.openSession('carol-pm', 'product', { team: 'orders' });
-  expect((await konnect.sessionInfo(pm)).access).toStrictEqual({ level: 'write', layers: ['technical'] });
+  // Carol's own grant shrinks to Triage. Her agent's grant still says Write, but it opens a
+  // session holding only what she does.
+  await konnect.grant('orders', 'carol', 'triage');
+  const pm = await konnect.openSession('carol-pm', { team: 'orders' });
+  expect((await konnect.sessionInfo(pm)).access).toStrictEqual({ level: 'triage' });
   await konnect.endSession(pm);
 
   // With nothing left of carol's, her agent can't open one at all, though its own grant stands.
   await konnect.revoke('orders', 'carol');
-  expect(await rejection(konnect.openSession('carol-pm', 'product', { team: 'orders' })))
+  expect(await rejection(konnect.openSession('carol-pm', { team: 'orders' })))
     .toMatch(/AccessError: carol-pm has no access to team orders: an agent's access is its own grant there, never more than its owner carol's/);
   // Her grant back, and its session opens as before.
   await konnect.grant('orders', 'carol', 'write');
-  expect((await konnect.sessionInfo(await konnect.openSession('carol-pm', 'product', { team: 'orders' }))).access).toStrictEqual(WRITE_BOTH);
+  expect((await konnect.sessionInfo(await konnect.openSession('carol-pm', { team: 'orders' }))).access).toStrictEqual(WRITE);
 });
 
 test("an agent's sessions narrow when its owner's grant shrinks, and end when it goes", async () => {
@@ -126,14 +124,14 @@ test("an agent's sessions narrow when its owner's grant shrinks, and end when it
   await konnect.grant('orders', 'carol', 'write');
   await konnect.addActor('carol-pm', { owner: 'carol' });
   await konnect.grant('orders', 'carol-pm', 'write');
-  const pm = await konnect.openSession('carol-pm', 'product');   // its one team
+  const pm = await konnect.openSession('carol-pm');   // its one team
   const events: KonnectEvent[] = [];
   konnect.onEvent((e) => events.push(e));
 
   // Narrowed: carol drops to Read. The session stays open, holds Read, and still reads and talks.
   expect(await konnect.grant('orders', 'carol', 'read')).toStrictEqual({ ended: 0 });
   expect(await konnect.sessionOpen(pm)).toBe(true);
-  expect((await konnect.sessionInfo(pm)).access).toStrictEqual({ level: 'read', layers: [] });
+  expect((await konnect.sessionInfo(pm)).access).toStrictEqual({ level: 'read' });
   await konnect.sendChannelMessage(pm, 'general', 'Who may cancel?');
   expect(events.filter((e) => 'session' in e)).toStrictEqual([]);
 
@@ -154,10 +152,10 @@ test('a session ends when its own access goes, whether by a grant, a team or an 
   await konnect.addOrgTeam('acme', 'platform', { parent: 'eng' });
   await konnect.addOrgTeamMember('acme/platform', 'dan');
   await konnect.createTeam('acme-api', { owner: 'acme' });
-  await konnect.grant('acme-api', 'acme/eng', 'write', { layers: ['technical'] });   // the parent team's grant reaches its child's members
+  await konnect.grant('acme-api', 'acme/eng', 'write');   // the parent team's grant reaches its child's members
 
-  const s = await konnect.openSession('dan', 'engineer');
-  expect((await konnect.sessionInfo(s)).access).toStrictEqual({ level: 'write', layers: ['technical'] });
+  const s = await konnect.openSession('dan');
+  expect((await konnect.sessionInfo(s)).access).toStrictEqual({ level: 'write' });
   expect(await konnect.removeOrgTeamMember('acme/platform', 'dan')).toStrictEqual({ ended: 1 });
   expect(await konnect.sessionOpen(s)).toBe(false);
 
@@ -165,8 +163,8 @@ test('a session ends when its own access goes, whether by a grant, a team or an 
   await konnect.addActor('erin');
   await konnect.addMember('acme', 'erin');
   await konnect.createTeam('acme-web', { owner: 'acme', base: 'read' });
-  const e = await konnect.openSession('erin', 'product', { team: 'acme-web' });
-  expect((await konnect.sessionInfo(e)).access).toStrictEqual({ level: 'read', layers: [] });
+  const e = await konnect.openSession('erin', { team: 'acme-web' });
+  expect((await konnect.sessionInfo(e)).access).toStrictEqual({ level: 'read' });
   expect(await konnect.removeMember('acme', 'erin')).toStrictEqual({ ended: 1 });
   expect(await konnect.sessionOpen(e)).toBe(false);
 });
@@ -180,10 +178,10 @@ test('an organization can own agents: they work in its teams, and hold nothing i
   expect(await konnect.listActors({ owner: 'acme' })).toHaveLength(1);
 
   // Not until it is granted access, and then only what it is granted.
-  expect(await rejection(konnect.openSession('acme-bot', 'product'))).toMatch(/AccessError: acme-bot has no access to any team/);
-  await konnect.grant('acme-api', 'acme-bot', 'write', { layers: ['functional'] });
-  const s = await konnect.openSession('acme-bot', 'product');
-  expect(await konnect.sessionInfo(s)).toMatchObject({ actor: 'acme-bot', kind: 'agent', owner: 'acme', team: 'acme-api', access: { level: 'write', layers: ['functional'] } });
+  expect(await rejection(konnect.openSession('acme-bot'))).toMatch(/AccessError: acme-bot has no access to any team/);
+  await konnect.grant('acme-api', 'acme-bot', 'write');
+  const s = await konnect.openSession('acme-bot');
+  expect(await konnect.sessionInfo(s)).toMatchObject({ actor: 'acme-bot', kind: 'agent', owner: 'acme', team: 'acme-api', access: { level: 'write' } });
   expect((await konnect.sendChannelMessage(s, 'general', 'Requests are authenticated.')).from).toBe('acme-bot');
 
   // An organization holds nothing in a team it doesn't own, so neither can its agents.
@@ -203,30 +201,27 @@ test('access follows the GitHub model: owners, organization owners, base permiss
   await konnect.addOrgTeam('acme', 'eng');
   await konnect.addOrgTeamMember('acme/eng', 'tom');
   await konnect.createTeam('api', { owner: 'acme', base: 'triage', visibility: 'internal' });
-  await konnect.grant('api', 'acme/eng', 'write', { layers: ['technical'] });
-  await konnect.grant('api', 'otto', 'write', { layers: ['functional'] });   // an outside collaborator
+  await konnect.grant('api', 'acme/eng', 'write');
+  await konnect.grant('api', 'otto', 'write');   // an outside collaborator
   await konnect.createTeam('site', { owner: 'pat', visibility: 'public' });
 
   const access = async (actor: string, k: string) => (await konnect.access(actor, k));
-  expect(await access('olga', 'api')).toStrictEqual({ level: 'admin', layers: ['functional', 'technical'] });
-  expect(await access('mia', 'api')).toStrictEqual({ level: 'triage', layers: [] });
-  expect(await access('tom', 'api')).toStrictEqual({ level: 'write', layers: ['technical'] });
-  expect(await access('otto', 'api')).toStrictEqual({ level: 'write', layers: ['functional'] });
-  expect(await access('pat', 'api')).toStrictEqual({ level: null, layers: [] });
-  expect(await access('pat', 'site')).toStrictEqual({ level: 'admin', layers: ['functional', 'technical'] });
-  expect(await access('mia', 'site')).toStrictEqual({ level: 'read', layers: [] });   // public
+  expect(await access('olga', 'api')).toStrictEqual({ level: 'admin' });
+  expect(await access('mia', 'api')).toStrictEqual({ level: 'triage' });
+  expect(await access('tom', 'api')).toStrictEqual({ level: 'write' });
+  expect(await access('otto', 'api')).toStrictEqual({ level: 'write' });
+  expect(await access('pat', 'api')).toStrictEqual({ level: null });
+  expect(await access('pat', 'site')).toStrictEqual({ level: 'admin' });
+  expect(await access('mia', 'site')).toStrictEqual({ level: 'read' });   // public
 
   // What a grant may say.
-  expect(await rejection(konnect.grant('api', 'mia', 'read', { layers: ['functional'] }))).toMatch(/TenancyError: only a Write grant names its layers/);
-  expect(await rejection(konnect.grant('api', 'mia', 'write', { layers: [] }))).toMatch(/TenancyError: a Write grant names the layers it covers/);
   expect(await rejection(konnect.grant('site', 'acme/eng', 'read'))).toMatch(/TenancyError: team acme\/eng belongs to acme; only the owning organization's teams/);
   expect(await rejection(konnect.grant('api', 'nobody', 'read'))).toMatch(/TenancyError: no person, team or agent nobody/);
   expect(await rejection(konnect.addOrgTeamMember('acme/eng', 'pat'))).toMatch(/TenancyError: pat isn't a member of acme/);
   expect(await rejection(konnect.addOrganization('mia'))).toMatch(/TenancyError: account mia already exists/);
   expect(await rejection(konnect.addActor('acme'))).toMatch(/ActorError: account acme already exists/);
   // The database's own checks.
-  expect(await rejection(konnect.db.query(`insert into team_grant(team_id, user_id, level, functional, technical) values ('api', 'pat', 'read', true, false)`))).toMatch(/team_grant_layers/);
-  expect(await rejection(konnect.db.query(`insert into team_grant(team_id, user_id, agent_id, level, functional, technical) values ('api', 'pat', 'pat', 'read', false, false)`))).toMatch(/team_grant_one_grantee|team_grant_agent/);
+  expect(await rejection(konnect.db.query(`insert into team_grant(team_id, user_id, agent_id, level) values ('api', 'pat', 'pat', 'read')`))).toMatch(/team_grant_one_grantee|team_grant_agent/);
   expect(await rejection(konnect.db.query(`insert into org_member(org_id, user_id) values ('mia', 'pat')`))).toMatch(/org_member_org_id_org_kind_fkey/);
 });
 
@@ -234,9 +229,9 @@ test('openSession needs the team named when an actor reaches several', async () 
   const { konnect, alice } = await twoAccounts();
   await konnect.endSession(alice);
   await konnect.grant('billing', 'alice', 'read');
-  expect(await rejection(konnect.openSession('alice', 'product'))).toMatch(/AccessError: alice can reach the teams billing, orders; name the one to open the session in/);
-  expect((await konnect.sessionInfo(await konnect.openSession('alice', 'product', { team: 'billing' }))).access).toStrictEqual({ level: 'read', layers: [] });
-  expect(await rejection(konnect.openSession('bob', 'product', { team: 'nowhere' }))).toMatch(/TenancyError: no team nowhere/);
+  expect(await rejection(konnect.openSession('alice'))).toMatch(/AccessError: alice can reach the teams billing, orders; name the one to open the session in/);
+  expect((await konnect.sessionInfo(await konnect.openSession('alice', { team: 'billing' }))).access).toStrictEqual({ level: 'read' });
+  expect(await rejection(konnect.openSession('bob', { team: 'nowhere' }))).toMatch(/TenancyError: no team nowhere/);
   expect(TenancyError.name).toBe('TenancyError');
   expect(AccessError.name).toBe('AccessError');
 });
@@ -262,10 +257,10 @@ test('a public team is no default: openSession picks only from teams an actor ow
   const { konnect, alice } = await twoAccounts();
   await konnect.addActor('pat');
   await konnect.createTeam('site', { owner: 'pat', visibility: 'public' });
-  expect(await konnect.access('alice', 'site')).toStrictEqual({ level: 'read', layers: [] });
+  expect(await konnect.access('alice', 'site')).toStrictEqual({ level: 'read' });
   expect(await konnect.reachable('alice')).toStrictEqual(['orders']);
   await konnect.endSession(alice);
-  expect((await konnect.sessionInfo(await konnect.openSession('alice', 'product'))).team).toBe('orders');
+  expect((await konnect.sessionInfo(await konnect.openSession('alice'))).team).toBe('orders');
   expect(await konnect.reachable('bob')).toStrictEqual(['billing']);
 });
 
@@ -306,15 +301,15 @@ test("kj_agent can't make a temporary table, and one shadowing session doesn't c
   // konnect's own login can still make one on this connection; a forged session row in it, naming
   // bob's token in alice's team as alice, must not reach the session helpers.
   const helpers = await konnect.db.transaction(async (tx) => {
-    await tx.exec(`create temp table session (id text, actor_id text, active_role text, team_id text, ended_at timestamptz) on commit drop`);
-    await tx.query(`insert into pg_temp.session values ($1, 'alice', 'product', 'orders', null)`, [bob]);
+    await tx.exec(`create temp table session (id text, actor_id text, team_id text, ended_at timestamptz) on commit drop`);
+    await tx.query(`insert into pg_temp.session values ($1, 'alice', 'orders', null)`, [bob]);
     await tx.exec('set local role kj_agent');
     await tx.query(`select set_config('kj.session', $1, true)`, [sessionKey(bob)]);
     const r = await tx.query<Record<string, string>>(
-      `select kj_session_team() as team, kj_session_actor() as actor, kj_session_role() as role`);
+      `select kj_session_team() as team, kj_session_actor() as actor`);
     return r.rows[0];
   });
-  expect(helpers).toStrictEqual({ team: 'billing', actor: 'bob', role: 'product' });
+  expect(helpers).toStrictEqual({ team: 'billing', actor: 'bob' });
   expect((await konnect.sessionInfo(alice)).team).toBe('orders');
 });
 

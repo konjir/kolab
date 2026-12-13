@@ -32,21 +32,23 @@ async function signIn(base: string, token: string) {
 }
 
 test('a person signs in with a session token; the admin token, a stranger, another host or origin are refused', async () => {
-  const { konnect, product } = await setup();
+  const { konnect, aliceSession } = await setup();
   const base = await serve(konnect);
   const post = (body: unknown, headers: Record<string, string> = { origin: base }) => fetch(`${base}/api/session`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
   });
   expect((await post({ token: 'admin-token' })).status).toBe(401);
   expect((await post({ token: 'kjs_nope' })).status).toBe(401);
-  expect((await post({ token: product }, { origin: 'http://evil.example' })).status).toBe(403);
-  expect((await post({ token: product }, {})).status).toBe(403);   // no origin at all
-  expect((await post({ token: product }, { origin: 'null' })).status).toBe(403);   // an opaque origin
+  expect((await post({ token: aliceSession }, { origin: 'http://evil.example' })).status).toBe(403);
+  expect((await post({ token: aliceSession }, {})).status).toBe(403);   // no origin at all
+  expect((await post({ token: aliceSession }, { origin: 'null' })).status).toBe(403);   // an opaque origin
 
-  const { me, jar } = await signIn(base, product);
-  expect(me).toMatchObject({ actor: 'alice', kind: 'person', role: 'product', layer: 'functional', team: 'test' });
+  const { me, jar } = await signIn(base, aliceSession);
+  expect(me).toMatchObject({ actor: 'alice', kind: 'person', team: 'test' });
+  expect(me).not.toHaveProperty('layer');
+  expect(me).not.toHaveProperty('role');
   // The token is never in a response body.
-  expect(JSON.stringify(me)).not.toContain(product);
+  expect(JSON.stringify(me)).not.toContain(aliceSession);
 
   // A request naming a host konnect doesn't serve is refused, as /mcp refuses it (DNS rebinding).
   const port = new URL(base).port;
@@ -57,8 +59,8 @@ test('a person signs in with a session token; the admin token, a stranger, anoth
   expect(status).toBe(403);
 
   // An agent's session is refused: the web interface is for people.
-  await people(konnect, 'alice-pm', { owner: 'alice', layers: ['functional'] });
-  const agent = await konnect.openSession('alice-pm', 'product');
+  await people(konnect, 'alice-pm', { owner: 'alice' });
+  const agent = await konnect.openSession('alice-pm');
   expect((await post({ token: agent })).status).toBe(403);
   // …and signing out with one in the cookie clears the cookie but ends nothing.
   const agentOut = await fetch(`${base}/api/session`, { method: 'DELETE', headers: { origin: base, cookie: `konjir_session=${agent}` } });
@@ -68,17 +70,17 @@ test('a person signs in with a session token; the admin token, a stranger, anoth
   const out = await fetch(`${base}/api/session`, { method: 'DELETE', headers: { origin: base, cookie: jar } });
   expect(out.status).toBe(204);
   expect(out.headers.getSetCookie()[0]).toMatch(/^konjir_session=; .*Max-Age=0/);
-  expect(await konnect.sessionOpen(product)).toBe(false);
+  expect(await konnect.sessionOpen(aliceSession)).toBe(false);
 });
 
 
 test('behind the TLS proxy the cookie is __Host- prefixed: Secure, Path=/, no Domain', async () => {
-  const { konnect, product } = await setup();
+  const { konnect, aliceSession } = await setup();
   // The server names its public host in its URL, so give it a port of our own to reach it on.
   const port = await new Promise<number>((resolve) => { const t = createServer().listen(0, '127.0.0.1', () => { const p = (t.address() as AddressInfo).port; t.close(() => resolve(p)); }); });
   closeAtEnd(await startServer({ adminToken: 'admin-token', konnect, port, webRoot: null, publicHost: 'team.example.com' }));
   const res = await new Promise<{ status: number; cookie: string }>((resolve, reject) => {
-    const body = JSON.stringify({ token: product });
+    const body = JSON.stringify({ token: aliceSession });
     const r = request({ host: '127.0.0.1', port, path: '/api/session', method: 'POST',
       headers: { host: 'team.example.com', origin: 'https://team.example.com', 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } },
     (x) => { x.resume(); resolve({ status: x.statusCode!, cookie: String(x.headers['set-cookie']?.[0]) }); });
@@ -91,11 +93,11 @@ test('behind the TLS proxy the cookie is __Host- prefixed: Secure, Path=/, no Do
 
 
 test('whether a request carries a session is said without a 401, and without checking it', async () => {
-  const { konnect, product } = await setup();
+  const { konnect, aliceSession } = await setup();
   const base = await serve(konnect);
   const present = async (cookie?: string) => (await fetch(`${base}/api/session/present`, { headers: { origin: base, ...(cookie ? { cookie } : {}) } })).json();
   expect(await present()).toStrictEqual({ present: false });
-  const alice = await signIn(base, product);
+  const alice = await signIn(base, aliceSession);
   expect(await present(alice.jar)).toStrictEqual({ present: true });
   expect(await present('konjir_session=nonsense')).toStrictEqual({ present: true });
 });

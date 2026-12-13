@@ -9,7 +9,7 @@ import { NameTakenError, sessionKey, type Konnect } from '@konjir/engine';
 import type { KonnectEvent } from '@konjir/types';
 import { openKonnect, rejection } from '@konjir/engine/testing';
 
-const NONE = { level: null, layers: [] };
+const NONE = { level: null };
 
 /** Runs `sql` as kj_agent in `session`, so row-level security applies. */
 const asAgent = <T extends Record<string, unknown>>(konnect: Konnect, session: string, sql: string, params: unknown[] = []) =>
@@ -40,18 +40,18 @@ async function world() {
   await konnect.addMember('acme', 'bob');
   await konnect.createTeam('orders', { owner: 'acme' });
   await konnect.createTeam('notes', { owner: 'bob' });
-  await konnect.grant('orders', 'bob', 'write', { layers: ['technical'] });
-  const ann = await konnect.openSession('ann', 'product', { team: 'orders' });
+  await konnect.grant('orders', 'bob', 'write');
+  const ann = await konnect.openSession('ann', { team: 'orders' });
   await konnect.sendChannelMessage(ann, 'general', 'Orders can be cancelled.');
   await konnect.addActor('ann-pm', { owner: 'ann' });
-  await konnect.grant('orders', 'ann-pm', 'write', { layers: ['functional'] });
+  await konnect.grant('orders', 'ann-pm', 'write');
   await konnect.addActor('acme-bot', { owner: 'acme' });
   await konnect.grant('orders', 'acme-bot', 'read');
   const s = {
     ann,
-    bob: await konnect.openSession('bob', 'engineer', { team: 'orders' }),
-    pm: await konnect.openSession('ann-pm', 'product', { team: 'orders' }),
-    bot: await konnect.openSession('acme-bot', 'engineer', { team: 'orders' }),
+    bob: await konnect.openSession('bob', { team: 'orders' }),
+    pm: await konnect.openSession('ann-pm', { team: 'orders' }),
+    bot: await konnect.openSession('acme-bot', { team: 'orders' }),
   };
   return { konnect, s };
 }
@@ -67,7 +67,7 @@ test('an archived team ends its sessions, refuses new ones and every write, and 
   expect(await rejection(konnect.sessionInfo(s.ann))).toMatch(/no open session/);
 
   // No session opens there, for anyone, and nobody holds anything in it.
-  expect(await rejection(konnect.openSession('ann', 'product', { team: 'orders' })))
+  expect(await rejection(konnect.openSession('ann', { team: 'orders' })))
     .toMatch(/TenancyError: team orders is archived, so it opens no session; its data is kept, and an admin can unarchive it/);
   expect(await konnect.access('ann', 'orders')).toStrictEqual(NONE);
   expect(await konnect.access('ann-pm', 'orders')).toStrictEqual(NONE);
@@ -91,13 +91,13 @@ test('an archived team ends its sessions, refuses new ones and every write, and 
     `update channel set made_at = now() where team_id = 'orders'`,
     `insert into channel_follow(channel_id, team_id, actor_id, following) values ('general:orders', 'orders', 'ann', false)`,
     `update team_chat set agent_reply_cap = 7 where team_id = 'orders'`,
-    `insert into team_grant(team_id, agent_id, level, functional, technical) values ('orders', 'acme-bot', 'read', false, false)`,
-    `update team_grant set level = 'admin', functional = true, technical = true where team_id = 'orders' and user_id = 'bob'`,
-    `insert into session(id, actor_id, active_role, team_id, expires_at) values ('${sessionKey('kjs_sneak')}', 'ann', 'product', 'orders', now() + interval '1 day')`,
+    `insert into team_grant(team_id, agent_id, level) values ('orders', 'acme-bot', 'read')`,
+    `update team_grant set level = 'admin' where team_id = 'orders' and user_id = 'bob'`,
+    `insert into session(id, actor_id, team_id, expires_at) values ('${sessionKey('kjs_sneak')}', 'ann', 'orders', now() + interval '1 day')`,
   ]) expect(await rejection(konnect.db.query(sql))).toMatch(/team orders is archived/);
   // A session there, however it came to be open, reads nothing as kj_agent, and its helpers name no team.
   await konnect.db.exec(`alter table session disable trigger session_openable`);
-  await konnect.db.query(`insert into session(id, actor_id, active_role, team_id, opened_by, expires_at, machine_key) values ($1, 'ann', 'product', 'orders', 'admin', now() + interval '1 day', 'token')`, [sessionKey('kjs_backdoor')]);
+  await konnect.db.query(`insert into session(id, actor_id, team_id, opened_by, expires_at, machine_key) values ($1, 'ann', 'orders', 'admin', now() + interval '1 day', 'token')`, [sessionKey('kjs_backdoor')]);
   await konnect.db.exec(`alter table session enable trigger session_openable`);
   expect(await rejection(asAgent(konnect, 'kjs_backdoor', `select id from channel`))).toMatch(/permission denied/);
   expect(await asAgent(konnect, 'kjs_backdoor', `select kj_session_team() as k`)).toStrictEqual([{ k: null }]);
@@ -124,9 +124,9 @@ test('an unarchived team is as it was: its grants count again, its messages are 
   expect(await rejection(konnect.unarchive({ team: 'orders' }))).toMatch(/TenancyError: team orders isn't archived/);
   // The old tokens stay ended; new sessions hold what they held before.
   expect(await konnect.openSessions(Object.values(s))).toStrictEqual(new Set());
-  const ann = await konnect.openSession('ann', 'product', { team: 'orders' });
-  const bob = await konnect.openSession('bob', 'engineer', { team: 'orders' });
-  expect((await konnect.sessionInfo(bob)).access).toStrictEqual({ level: 'write', layers: ['technical'] });
+  const ann = await konnect.openSession('ann', { team: 'orders' });
+  const bob = await konnect.openSession('bob', { team: 'orders' });
+  expect((await konnect.sessionInfo(bob)).access).toStrictEqual({ level: 'write' });
   // What was said before is there, and the conversation goes on.
   expect((await konnect.channelMessagesPage(bob, 'general')).items.map((m) => m.message)).toStrictEqual(['Orders can be cancelled.']);
   await konnect.sendChannelMessage(ann, 'general', 'Back again.');
@@ -138,7 +138,7 @@ test("an archived organization takes its teams and agents with it, and its membe
   const ended = endings(konnect);
   // Bob works in his own team now: acme's archiving leaves that session be.
   await konnect.endSession(s.bob);
-  const bobNotes = await konnect.openSession('bob', 'product', { team: 'notes' });
+  const bobNotes = await konnect.openSession('bob', { team: 'notes' });
   const before = ended.length;
 
   expect(await konnect.archive({ organization: 'acme' })).toMatchObject({ archived: { organization: 'acme' }, teams: ['orders'], agents: ['acme-bot'] });
@@ -154,9 +154,9 @@ test("an archived organization takes its teams and agents with it, and its membe
   expect((await konnect.listActors({ archived: true })).filter((a) => a.archived).map((a) => a.id)).toStrictEqual(['acme-bot']);
 
   // Nothing new uses it, and its name stays reserved, for an organization and a person alike.
-  expect(await rejection(konnect.openSession('acme-bot', 'engineer', { team: 'orders' })))
+  expect(await rejection(konnect.openSession('acme-bot', { team: 'orders' })))
     .toMatch(/ActorError: acme-bot's owner acme is archived, so acme-bot opens no session; unarchive acme first/);
-  expect(await rejection(konnect.openSession('ann', 'product', { team: 'orders' })))
+  expect(await rejection(konnect.openSession('ann', { team: 'orders' })))
     .toMatch(/TenancyError: team orders is archived with its owner acme, so it opens no session; unarchive acme to restore it/);
   expect(await rejection(konnect.createTeam('orders-2', { owner: 'acme' }))).toMatch(/organization acme is archived, so it owns no new team/);
   expect(await rejection(konnect.addMember('acme', 'bob', 'owner'))).toMatch(/organization acme is archived, so it takes no members/);
@@ -179,7 +179,7 @@ test("an archived organization takes its teams and agents with it, and its membe
   expect(await konnect.access('ann', 'orders')).toStrictEqual(NONE);
   await konnect.unarchive({ team: 'orders' });
   expect(await konnect.access('ann', 'orders')).toMatchObject({ level: 'admin' });
-  expect(await konnect.access('acme-bot', 'orders')).toStrictEqual({ level: 'read', layers: [] });
+  expect(await konnect.access('acme-bot', 'orders')).toStrictEqual({ level: 'read' });
 });
 
 test("an archived person's sessions end, and their agents' too; their name stays reserved", async () => {
@@ -189,14 +189,14 @@ test("an archived person's sessions end, and their agents' too; their name stays
   expect(ended.sort()).toStrictEqual([sessionKey(s.ann), sessionKey(s.pm)].sort());
   expect(await konnect.openSessions(Object.values(s))).toStrictEqual(new Set([s.bob, s.bot]));
   // Neither she nor her agent opens a session, or holds anything, anywhere.
-  expect(await rejection(konnect.openSession('ann', 'product', { team: 'orders' }))).toMatch(/ActorError: ann is archived, so it opens no session; unarchive it first/);
-  expect(await rejection(konnect.openSession('ann-pm', 'product', { team: 'orders' })))
+  expect(await rejection(konnect.openSession('ann', { team: 'orders' }))).toMatch(/ActorError: ann is archived, so it opens no session; unarchive it first/);
+  expect(await rejection(konnect.openSession('ann-pm', { team: 'orders' })))
     .toMatch(/ActorError: ann-pm's owner ann is archived, so ann-pm opens no session; unarchive ann first/);
   expect(await konnect.access('ann-pm', 'orders')).toStrictEqual(NONE);
   expect(await rejection(konnect.grant('orders', 'ann', 'read'))).toMatch(/ann is archived, so it is granted nothing/);
   expect(await rejection(konnect.addMember('acme', 'ann'))).toMatch(/ann is archived, so it joins no organization/);
   // The team carries on for everyone else; her work in it is kept, and still hers.
-  expect((await konnect.sessionInfo(s.bob)).access).toStrictEqual({ level: 'write', layers: ['technical'] });
+  expect((await konnect.sessionInfo(s.bob)).access).toStrictEqual({ level: 'write' });
   expect((await konnect.channelMessagesPage(s.bob, 'general')).items.map((m) => [m.from, m.message])).toStrictEqual([['ann', 'Orders can be cancelled.']]);
   // Hidden from listings, she and her agent; the name is refused for a new person, agent or organization.
   expect((await konnect.listActors()).map((a) => a.id)).toStrictEqual(['acme-bot', 'bob']);
@@ -209,20 +209,20 @@ test("an archived person's sessions end, and their agents' too; their name stays
   expect(await rejection(konnect.addActor('BOB', { owner: 'acme' }))).toMatch(/the name BOB is taken: bob holds it/);
   expect(await rejection(konnect.addActor('acme', { owner: 'bob' }))).toBe('ActorError: account acme already exists');
   // The database refuses her a session too.
-  expect(await rejection(konnect.db.query(`insert into session(id, actor_id, active_role, team_id, expires_at, machine_key) values ($1, 'ann-pm', 'product', 'orders', now() + interval '1 day', 'agent')`, [sessionKey('kjs_x')])))
+  expect(await rejection(konnect.db.query(`insert into session(id, actor_id, team_id, expires_at, machine_key) values ($1, 'ann-pm', 'orders', now() + interval '1 day', 'agent')`, [sessionKey('kjs_x')])))
     .toMatch(/actor ann-pm is archived/);
 
   // Her agent comes back with her, and only then.
   expect(await rejection(konnect.unarchive({ actor: 'ann-pm' }))).toMatch(/TenancyError: ann-pm isn't archived/);
   await konnect.unarchive({ actor: 'ann' });
-  expect((await konnect.sessionInfo(await konnect.openSession('ann-pm', 'product', { team: 'orders' }))).access).toStrictEqual({ level: 'write', layers: ['functional'] });
+  expect((await konnect.sessionInfo(await konnect.openSession('ann-pm', { team: 'orders' }))).access).toStrictEqual({ level: 'write' });
 });
 
 test('an archived agent alone: its session ends, its owner and the team carry on', async () => {
   const { konnect, s } = await world();
   expect(await konnect.archive({ actor: 'ann-pm' })).toStrictEqual({ archived: { actor: 'ann-pm' }, teams: [], agents: [], ended: 1 });
   expect(await konnect.openSessions(Object.values(s))).toStrictEqual(new Set([s.ann, s.bob, s.bot]));
-  expect(await rejection(konnect.openSession('ann-pm', 'product', { team: 'orders' }))).toMatch(/ActorError: ann-pm is archived, so it opens no session/);
+  expect(await rejection(konnect.openSession('ann-pm', { team: 'orders' }))).toMatch(/ActorError: ann-pm is archived, so it opens no session/);
   expect((await konnect.listActors({ owner: 'ann' }))).toStrictEqual([]);
   expect((await konnect.listActors({ owner: 'ann', archived: true }))).toStrictEqual([{ id: 'ann-pm', name: 'ann-pm', kind: 'agent', owner: 'ann', archived: true }]);
   // A person's archive lives on their account: the database keeps it off a person's actor row.
@@ -249,9 +249,9 @@ test("a person's own team stays live for the others who work in it; only an orga
   const { konnect, s } = await world();
   await konnect.addActor('carol');
   await konnect.grant('notes', 'carol', 'write');
-  const carol = await konnect.openSession('carol', 'product', { team: 'notes' });
+  const carol = await konnect.openSession('carol', { team: 'notes' });
   await konnect.endSession(s.bob);
-  const bob = await konnect.openSession('bob', 'product', { team: 'notes' });
+  const bob = await konnect.openSession('bob', { team: 'notes' });
   expect(await konnect.archive({ actor: 'bob' })).toStrictEqual({ archived: { actor: 'bob' }, teams: [], agents: [], ended: 1 });
   expect(await konnect.openSessions([carol, bob])).toStrictEqual(new Set([carol]));
   expect(await konnect.access('bob', 'notes')).toStrictEqual(NONE);

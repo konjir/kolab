@@ -16,7 +16,7 @@ async function world() {
   await k.createTeam('anns', { owner: 'ann' });
   await k.createTeam('bobs', { owner: 'bob' });
   for (const id of ['bob', 'dee']) await k.grant('anns', id, 'read');
-  const ann = await k.openSession('ann', 'product', { team: 'anns' });
+  const ann = await k.openSession('ann', { team: 'anns' });
   const ended: string[] = [];
   k.onEvent((e) => { if ('session' in e && e.session === 'ended') ended.push(e.id); });
   return { k, ann, ended };
@@ -36,13 +36,13 @@ test('removed from its team, the app\'s sign-in moves to another of the person\'
   await k.removeTeamMember(ann, 'bob');
   expect(ended).toContain(bob.session);
   expect(await k.sessionOpen(bob.access)).toBe(false);
-  expect(await grantOf(k, bob.refresh)).toStrictEqual({ scope: 'konjir kolab:bobs role:product', revoked: false, open: ['bobs'] });
+  expect(await grantOf(k, bob.refresh)).toStrictEqual({ scope: 'konjir team:bobs kolab:bobs', revoked: false, open: ['bobs'] });
   const t = await k.refreshGrant({ refreshToken: bob.refresh, clientId: bob.client });
-  expect([t.scope, (await k.sessionInfo(t.accessToken)).team]).toStrictEqual(['konjir kolab:bobs role:product', 'bobs']);
+  expect([t.scope, (await k.sessionInfo(t.accessToken)).team]).toStrictEqual(['konjir team:bobs kolab:bobs', 'bobs']);
   // With no team left, it is revoked, as signing out revokes it.
   const dee = await appSignIn(k, 'dee', 'anns');
   await k.removeTeamMember(ann, 'dee');
-  expect(await grantOf(k, dee.refresh)).toStrictEqual({ scope: 'konjir kolab:anns role:product', revoked: true, open: [] });
+  expect(await grantOf(k, dee.refresh)).toStrictEqual({ scope: 'konjir team:anns kolab:anns', revoked: true, open: [] });
   expect(await rejection(k.refreshGrant({ refreshToken: dee.refresh, clientId: dee.client }))).toMatch(/invalid_grant|refresh token is unknown/);
 });
 
@@ -57,7 +57,7 @@ test('it moves to the team the person used last, or else the first by name, neve
   expect((await grantOf(k, first.refresh)).open).toStrictEqual(['aaa']);
   // Worked in zzz last: there.
   await k.grant('anns', 'dee', 'read');
-  await k.endSession(await k.openSession('dee', 'product', { team: 'zzz' }));
+  await k.endSession(await k.openSession('dee', { team: 'zzz' }));
   const again = await appSignIn(k, 'dee', 'anns');
   await k.removeTeamMember(ann, 'dee');
   expect((await grantOf(k, again.refresh)).open).toStrictEqual(['zzz']);
@@ -83,13 +83,13 @@ test('leaving, losing access by any change, access gone outside konnect\'s verbs
     await tx.query(`insert into audit_event(action, team_id, subject, done_by) values ('grant.removed', 'anns', 'bob', 'test')`);
   });
   const t = await k.refreshGrant({ refreshToken: outside.refresh, clientId: outside.client });
-  expect(t.scope).toBe('konjir kolab:bobs role:product');
+  expect(t.scope).toBe('konjir team:bobs kolab:bobs');
   expect((await grantOf(k, t.refreshToken)).open).toStrictEqual(['bobs']);
   // Erasing the team the app works in, from the app: on to the person's other team.
   await k.createTeam('scratch', { owner: 'bob' });
   const erasing = await appSignIn(k, 'bob', 'scratch');
   await k.eraseOwnTeam(erasing.access, 'scratch');
-  expect(await grantOf(k, erasing.refresh)).toMatchObject({ scope: 'konjir kolab:bobs role:product', revoked: false, open: ['bobs'] });
+  expect(await grantOf(k, erasing.refresh)).toMatchObject({ scope: 'konjir team:bobs kolab:bobs', revoked: false, open: ['bobs'] });
   // Archiving it.
   await k.grant('anns', 'bob', 'read');
   const archived = await appSignIn(k, 'bob', 'anns');
@@ -108,7 +108,7 @@ test('every other client\'s grant is left as it was: its session ends, and nothi
   const { code } = await k.consentPerson(binding, csrf, { team: 'anns' });
   const cli = await k.exchangeCode({ code, clientId: client, redirectUri, codeVerifier: verifier });
   await k.removeTeamMember(ann, 'bob');
-  expect(await grantOf(k, cli.refreshToken)).toStrictEqual({ scope: 'konjir kolab:anns role:product', revoked: false, open: [] });
+  expect(await grantOf(k, cli.refreshToken)).toStrictEqual({ scope: 'konjir team:anns kolab:anns', revoked: false, open: [] });
 });
 
 test('a sign-out, a switch and a refresh of one grant at once each take the access lock first: none deadlocks or fails for the order, and the grant ends revoked with no session', async () => {

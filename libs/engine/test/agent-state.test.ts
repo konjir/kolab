@@ -11,8 +11,8 @@ async function hub() {
   await k.createTeam('hub', { owner: 'ann' });
   await k.grant('hub', 'bo', 'write');
   await k.grant('hub', 'ann-claude', 'write');
-  const ann = await k.openSession('ann', 'engineer', { team: 'hub' });
-  const agent = await k.openSession('ann-claude', 'engineer', { team: 'hub' });
+  const ann = await k.openSession('ann', { team: 'hub' });
+  const agent = await k.openSession('ann-claude', { team: 'hub' });
   return { konnect: k, ann, agent };
 }
 
@@ -27,7 +27,7 @@ test('an ended or revoked session is refused', async () => {
   await konnect.revoke('hub', 'ann-claude');
   expect(await rejection(konnect.agentStateSession(agent))).toMatch(/no open session for that token|can no longer reach team hub/);
   await konnect.grant('hub', 'ann-claude', 'write');
-  const again = await konnect.openSession('ann-claude', 'engineer', { team: 'hub' });
+  const again = await konnect.openSession('ann-claude', { team: 'hub' });
   await konnect.agentStateSession(again);
   await konnect.endSession(again, { signingOut: true });
   expect(await rejection(konnect.agentStateSession(again))).toMatch(/^RoleError: no open session for that token/);

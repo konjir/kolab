@@ -151,9 +151,9 @@ test('a person signs up with the identity provider, consents, and their client g
   expect(c.status).toBe(200);
   expect(c.html).toContain('Welcome: you are <code>zed</code> here');
   expect(c.html).toContain('Test harness');
-  expect(c.html).toContain('<input type="hidden" name="role" value="engineer">');   // from the scope, never chosen on the page
+  expect(c.html).not.toContain('name="role"');   // the role an older client's scope names is ignored
   expect(c.csrf).toMatch(/^[A-Za-z0-9_-]{43}$/);
-  const done = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'new-agent', agent_label: 'harness', team: '@new', new_team_name: 'zeds', new_team_title: 'Zed\'s', role: 'engineer' });
+  const done = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'new-agent', agent_label: 'harness', team: '@new', new_team_name: 'zeds', new_team_title: 'Zed\'s' });
   expect(done.left?.origin + done.left!.pathname).toBe(CB);
   expect(done.left!.searchParams.get('state')).toBe('client-state');
   expect(done.left!.searchParams.get('iss')).toBe(base);   // RFC 9207
@@ -163,8 +163,8 @@ test('a person signs up with the identity provider, consents, and their client g
   const t = await token(base, { grant_type: 'authorization_code', client_id: client, code, redirect_uri: CB, code_verifier: verifier, resource: `${base}/mcp` });
   expect(t.status).toBe(200);
   expect(t.cache).toBe('no-store');
-  expect(t.body).toMatchObject({ token_type: 'Bearer', expires_in: 900, scope: 'konjir kolab:zeds role:engineer' });
-  expect(await konnect.sessionInfo(t.body.access_token)).toMatchObject({ actor: 'zed-harness', kind: 'agent', owner: 'zed', team: 'zeds', role: 'engineer' });
+  expect(t.body).toMatchObject({ token_type: 'Bearer', expires_in: 900, scope: 'konjir team:zeds kolab:zeds agent:zed-harness' });
+  expect(await konnect.sessionInfo(t.body.access_token)).toMatchObject({ actor: 'zed-harness', kind: 'agent', owner: 'zed', team: 'zeds' });
   expect((await initialize(mcp, t.body.access_token)).status).toBe(200);
 
   // Expired: /mcp refuses it, and a refresh brings a new one.
@@ -187,26 +187,26 @@ test('a person signs up with the identity provider, consents, and their client g
   for (const secret of [code, t.body.access_token, t.body.refresh_token, r.body.access_token, r.body.refresh_token, c.csrf]) expect(dump).not.toContain(secret);
 });
 
-test('the scope preselects the agent, team and role on the consent page, only among the person\'s own choices; an agent not theirs is ignored, and the form is still the authority (D59); `as:self` is ignored from every client (D60)', async () => {
+test('the scope preselects the agent and team on the consent page, only among the person\'s own choices; an agent not theirs is ignored, and the form is still the authority (D59); `as:self` is ignored from every client (D60)', async () => {
   const { konnect } = await setup();
   const { base, idp } = await serve(konnect);
   const client = (await register(base)).body.client_id;
   const { actor: zed } = await konnect.signInWith({ provider: 'stub', subject: '601', login: 'zed' });
   await konnect.grant('test', zed, 'write');
-  await konnect.addOwnAgent(zed, 'product');
-  await konnect.addOwnAgent(zed, 'engineer');
+  await konnect.addOwnAgent(zed, 'pm');
+  await konnect.addOwnAgent(zed, 'dev');
   await konnect.addOwnAgent('bob', 'eng');
   await konnect.addOwnAgent(zed, 'gone');
   await konnect.archive({ actor: 'zed-gone' });
   const shown = async (scope: string) => (await toConsent(base, idp, client, { subject: '601', login: 'zed' }, { scope }));
   const checked = (html: string) => [...html.matchAll(/value="([^"]+)" checked/g)].map((m) => m[1]);
 
-  // Its agent and team, named without a role: both arrive chosen, among the rest. (All three named lock the page: below.)
-  const c = await shown('konjir kolab:test agent:zed-engineer');
-  expect(checked(c.html)).toStrictEqual(['agent:zed-engineer', 'team:test']);
-  expect(c.html).toContain('value="agent:zed-product"');
+  // Its agent and team, as an older client names them (`kolab:`, no role): both arrive chosen, among the rest. (`team:` and an agent lock the page: below.)
+  const c = await shown('konjir kolab:test agent:zed-dev');
+  expect(checked(c.html)).toStrictEqual(['agent:zed-dev', 'team:test']);
+  expect(c.html).toContain('value="agent:zed-pm"');
   expect(c.html).toContain('value="self"');
-  const done = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'agent:zed-engineer', team: 'team:test', role: 'engineer' });
+  const done = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'agent:zed-dev', team: 'team:test' });
   expect(done.left?.searchParams.get('code')).toMatch(/^kjc_/);
 
   // `as:self` preselects nothing, from any client (D60): not from an app on the person's own machine
@@ -225,19 +225,19 @@ test('the scope preselects the agent, team and role on the consent page, only am
     expect(o.html).not.toContain(other);
     expect(checked(o.html)).toStrictEqual(['new-agent', 'team:test']);
     // Submitting it anyway is refused: the consent page checks whose agent it is, as before.
-    const refused = await o.browser.consent({ csrf: o.csrf, decision: 'allow', as: `agent:${other}`, team: 'team:test', role: 'product' });
+    const refused = await o.browser.consent({ csrf: o.csrf, decision: 'allow', as: `agent:${other}`, team: 'team:test' });
     expect([refused.res.status, refused.left]).toStrictEqual([400, undefined]);
     expect(await refused.res.text()).toContain(`no agent ${other} of yours`);
   }
   // A consent form with no `as` from an MCP client defaults to a new agent of theirs, never to the person.
   await konnect.db.query(`update actor set created_at = now() - interval '1 hour' where owner_id = $1`, [zed]);   // past the 3-in-10-minutes rate
   const bare = await shown('konjir kolab:test');
-  const made = await bare.browser.consent({ csrf: bare.csrf, decision: 'allow', team: 'team:test', role: 'product', agent_label: 'bare' });
+  const made = await bare.browser.consent({ csrf: bare.csrf, decision: 'allow', team: 'team:test', agent_label: 'bare' });
   expect(made.left?.searchParams.get('code')).toMatch(/^kjc_/);
   expect(await konnect.actor('zed-bare')).toMatchObject({ kind: 'agent', owner: zed });
   // A team the person can't reach: the page says so, and preselects no other team in its place (D106).
-  const elsewhere = await shown('konjir kolab:elsewhere agent:zed-product');
-  expect(checked(elsewhere.html)).toStrictEqual(['agent:zed-product']);
+  const elsewhere = await shown('konjir kolab:elsewhere agent:zed-pm');
+  expect(checked(elsewhere.html)).toStrictEqual(['agent:zed-pm']);
   expect(elsewhere.html).toContain('It asks for the team elsewhere, and you can&#39;t reach a team of that name. No team is chosen for you');
   // A word that can't be a team's name is never repeated on the page.
   const odd = await shown('konjir kolab:Call-+1-555-0100');
@@ -246,11 +246,11 @@ test('the scope preselects the agent, team and role on the consent page, only am
   // Yourself, chosen by hand, is still the person's to choose.
   const byHand = await shown('konjir as:self kolab:test');
   expect(checked(byHand.html)).not.toContain('self');
-  const mine = await byHand.browser.consent({ csrf: byHand.csrf, decision: 'allow', as: 'self', team: 'team:test', role: 'product' });
+  const mine = await byHand.browser.consent({ csrf: byHand.csrf, decision: 'allow', as: 'self', team: 'team:test' });
   expect(mine.left?.searchParams.get('code')).toMatch(/^kjc_/);
 });
 
-test('a scope naming the agent, team and role locks the consent page to them: no other agent, no new agent, no Yourself, and the server refuses any other choice; "agent N of M" is display only (D97)', async () => {
+test('a scope naming the agent and team locks the consent page to them, as one naming the role too did: no other agent, no new agent, no Yourself, and the server refuses any other choice; "agent N of M" is display only (D97)', async () => {
   const { konnect } = await setup();
   const { base, idp } = await serve(konnect);
   const client = (await register(base)).body.client_id;
@@ -259,13 +259,15 @@ test('a scope naming the agent, team and role locks the consent page to them: no
   await konnect.addOwnAgent(zed, 'writer');
   await konnect.addOwnAgent(zed, 'reviewer');
   await konnect.addOwnAgent('bob', 'eng');
-  const LOCK = 'konjir kolab:test role:engineer agent:zed-writer';
+  const LOCK = 'konjir team:test agent:zed-writer';
+  // How konnect's CLI before 0.13.0 locks it: the role is ignored, and locks it as the team did.
+  const OLDER_LOCK = 'konjir kolab:test role:engineer agent:zed-writer';
   const shown = async (scope: string, extra?: Record<string, string>, verifier?: string) =>
     toConsent(base, idp, client, { subject: '621', login: 'zed' }, { scope, extra, verifier });
   const title = (html: string) => /<title>([^<]*)<\/title>/.exec(html)?.[1];
   const heading = (html: string) => /<h1>([^]*?)<\/h1>/.exec(html)?.[1];
 
-  // The page offers that agent, team and role alone, as fixed fields: nothing on it can choose anyone else.
+  // The page offers that agent and team alone, as fixed fields: nothing on it can choose anyone else.
   const c = await shown(LOCK, { step: '2', steps: '4' });
   expect(c.status).toBe(200);
   expect(title(c.html)).toBe('Sign in as zed-writer (agent 2 of 4) · konnect');
@@ -274,34 +276,34 @@ test('a scope naming the agent, team and role locks the consent page to them: no
   expect(c.html).not.toContain('type="radio"');
   expect(c.html).not.toContain('type="text"');
   for (const absent of ['zed-reviewer', 'value="new-agent"', 'value="self"', 'agent_label', 'Yourself', '@new', 'Work as</legend>']) expect([absent, c.html.includes(absent)]).toStrictEqual([absent, false]);
-  expect([...c.html.matchAll(/<input type="hidden" name="(as|team|role)" value="([^"]+)">/g)].map((m) => `${m[1]}=${m[2]}`)).toStrictEqual(['as=agent:zed-writer', 'team=team:test', 'role=engineer']);
+  expect([...c.html.matchAll(/<input type="hidden" name="(as|team|role)" value="([^"]+)">/g)].map((m) => `${m[1]}=${m[2]}`)).toStrictEqual(['as=agent:zed-writer', 'team=team:test']);
   expect(c.html).toContain('<button class="primary" type="submit" name="decision" value="allow">Allow as zed-writer</button>');
 
-  // The server holds to it: any other agent, a new agent, Yourself, another team or role is refused,
+  // The server holds to it: any other agent, a new agent, Yourself or another team is refused,
   // the page shown again, nothing made, and the sign-in still good for the agent it names.
   for (const other of <Record<string, string>[]>[
     { as: 'agent:zed-reviewer' }, { as: 'self' }, { as: 'new-agent', agent_label: 'sneak' }, { as: 'agent:bob-eng' },
-    { team: '@new', new_team_name: 'zeds', new_team_title: 'Zed' }, { role: 'product' },
+    { team: '@new', new_team_name: 'zeds', new_team_title: 'Zed' },
   ]) {
-    const refused = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'agent:zed-writer', team: 'team:test', role: 'engineer', ...other });
+    const refused = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'agent:zed-writer', team: 'team:test', ...other });
     expect([JSON.stringify(other), refused.res.status, refused.left]).toStrictEqual([JSON.stringify(other), 400, undefined]);
     const html = await refused.res.text();
-    expect(html).toContain('this sign-in is for zed-writer only, in team test as engineer: allow that, or deny it');
+    expect(html).toContain('this sign-in is for zed-writer only, in team test: allow that, or deny it');
     expect(html).not.toContain('type="radio"');
   }
   expect((await konnect.listActors({ owner: zed })).map((a) => a.id).sort()).toStrictEqual(['zed-reviewer', 'zed-writer']);
   expect((await konnect.db.query(`select count(*)::int as n from team where id = 'zeds'`)).rows[0]).toStrictEqual({ n: 0 });
   // The same page, with no `as` at all, isn't taken for a new agent either.
-  const bare = await c.browser.consent({ csrf: c.csrf, decision: 'allow', team: 'team:test', role: 'engineer' });
+  const bare = await c.browser.consent({ csrf: c.csrf, decision: 'allow', team: 'team:test' });
   expect([bare.res.status, bare.left]).toStrictEqual([400, undefined]);
 
   // Allowed as the page says: the agent named, and the "N of M" granted nothing beyond the scope konnect gives any grant.
   const verifier = randomBytes(32).toString('base64url');
   const v = await shown(LOCK, { step: '1', steps: '2' }, verifier);
-  const done = await v.browser.consent({ csrf: v.csrf, decision: 'allow', as: 'agent:zed-writer', team: 'team:test', role: 'engineer' });
+  const done = await v.browser.consent({ csrf: v.csrf, decision: 'allow', as: 'agent:zed-writer', team: 'team:test' });
   const t = await token(base, { grant_type: 'authorization_code', client_id: client, code: done.left!.searchParams.get('code')!, redirect_uri: CB, code_verifier: verifier, resource: `${base}/mcp` });
-  expect([t.status, t.body.scope]).toStrictEqual([200, 'konjir kolab:test role:engineer']);
-  expect(await konnect.sessionInfo(t.body.access_token)).toMatchObject({ actor: 'zed-writer', kind: 'agent', owner: zed, team: 'test', role: 'engineer' });
+  expect([t.status, t.body.scope]).toStrictEqual([200, 'konjir team:test kolab:test agent:zed-writer']);
+  expect(await konnect.sessionInfo(t.body.access_token)).toMatchObject({ actor: 'zed-writer', kind: 'agent', owner: zed, team: 'test' });
 
   // "N of M" only when both are whole numbers 1 to 99, N no more than M; otherwise the page just names the agent.
   for (const [step, steps] of [['5', '4'], ['0', '4'], ['1', '100'], ['x', '2'], ['1.5', '2'], [' 1', '2'], ['01', '2']]) {
@@ -328,8 +330,16 @@ test('a scope naming the agent, team and role locks the consent page to them: no
   expect(title((await shown(LOCK, { step: '1', steps: '1' })).html)).toBe('Sign in as zed-writer · konnect');
   expect((await konnect.db.query(`select distinct scope from oauth_request where scope is not null`)).rows).toStrictEqual([{ scope: LOCK }]);
 
-  // Without `agent:` (or without its team or role), the page is as it was: every agent of theirs, a
-  // new agent and Yourself, the scope only preselecting (D59); "N of M" isn't shown there.
+  // An older client's lock: the same page, a `role` field it posts ignored, and the same grant.
+  const older = await shown(OLDER_LOCK, {}, verifier);
+  expect(older.html).toContain('<button class="primary" type="submit" name="decision" value="allow">Allow as zed-writer</button>');
+  const olderDone = await older.browser.consent({ csrf: older.csrf, decision: 'allow', as: 'agent:zed-writer', team: 'team:test', role: 'engineer' });
+  const o = await token(base, { grant_type: 'authorization_code', client_id: client, code: olderDone.left!.searchParams.get('code')!, redirect_uri: CB, code_verifier: verifier, resource: `${base}/mcp` });
+  expect([o.status, o.body.scope]).toStrictEqual([200, 'konjir team:test kolab:test agent:zed-writer']);
+
+  // Without `agent:` (or without its team: `kolab:` locks only beside the role, as older clients sent
+  // it), the page is as it was: every agent of theirs, a new agent and Yourself, the scope only
+  // preselecting (D59); "N of M" isn't shown there. (`team:` alone is a person's own sign-in.)
   for (const scope of ['konjir kolab:test role:engineer', 'konjir kolab:test agent:zed-writer', 'konjir role:engineer agent:zed-writer', '']) {
     const open = await shown(scope, { step: '1', steps: '2' });
     expect([scope, title(open.html)]).toStrictEqual([scope, 'Sign in · konnect']);
@@ -340,7 +350,7 @@ test('a scope naming the agent, team and role locks the consent page to them: no
   // An agent that isn't a live agent of theirs: never named. A team they can't reach: said so, with
   // the teams they do reach (D106), never offered. Nothing to allow but Deny.
   for (const [scope, why, hidden] of [
-    ['konjir kolab:test role:product agent:bob-eng', 'it asks to work as an agent that isn\'t a live agent of yours', 'bob-eng'],
+    ['konjir team:test agent:bob-eng', 'it asks to work as an agent that isn\'t a live agent of yours', 'bob-eng'],
     ['konjir kolab:test role:product agent:zed-nobody', 'it asks to work as an agent that isn\'t a live agent of yours', 'zed-nobody'],
     ['konjir kolab:elsewhere role:product agent:zed-writer', 'it asks to work in the team elsewhere, and you can&#39;t reach a team of that name. Yours: test', 'kolab:elsewhere'],
   ] as const) {
@@ -350,7 +360,7 @@ test('a scope naming the agent, team and role locks the consent page to them: no
     expect(o.html).not.toContain(hidden);
     expect(o.html).not.toContain('value="allow"');
     expect(o.html).not.toContain('type="radio"');
-    const refused = await o.browser.consent({ csrf: o.csrf, decision: 'allow', as: 'new-agent', agent_label: 'fallback', team: 'team:test', role: 'product' });
+    const refused = await o.browser.consent({ csrf: o.csrf, decision: 'allow', as: 'new-agent', agent_label: 'fallback', team: 'team:test' });
     expect([refused.res.status, refused.left]).toStrictEqual([400, undefined]);
     // Deny still tells the app.
     const denied = await o.browser.consent({ csrf: o.csrf, decision: 'deny' });
@@ -359,15 +369,15 @@ test('a scope naming the agent, team and role locks the consent page to them: no
 
   // A label names the person's agent <person>-<label>, as konjir login --agent takes it (API26):
   // the page is locked to zed-writer, and konnect holds the sign-in to it.
-  const labelled = await shown('konjir kolab:test role:engineer agent:writer');
+  const labelled = await shown('konjir team:test agent:writer');
   expect(title(labelled.html)).toBe('Sign in as zed-writer · konnect');
-  const sneaked = await labelled.browser.consent({ csrf: labelled.csrf, decision: 'allow', as: 'agent:zed-reviewer', team: 'team:test', role: 'engineer' });
+  const sneaked = await labelled.browser.consent({ csrf: labelled.csrf, decision: 'allow', as: 'agent:zed-reviewer', team: 'team:test' });
   expect([sneaked.res.status, sneaked.left]).toStrictEqual([400, undefined]);
-  expect(await sneaked.res.text()).toContain('this sign-in is for zed-writer only, in team test as engineer');
-  const byLabel = await labelled.browser.consent({ csrf: labelled.csrf, decision: 'allow', as: 'agent:zed-writer', team: 'team:test', role: 'engineer' });
+  expect(await sneaked.res.text()).toContain('this sign-in is for zed-writer only, in team test');
+  const byLabel = await labelled.browser.consent({ csrf: labelled.csrf, decision: 'allow', as: 'agent:zed-writer', team: 'team:test' });
   expect(byLabel.res.status).toBe(303);
   expect(byLabel.left?.searchParams.get('code')).toMatch(/^kjc_/);
-  // Without the role, it only preselects. A label of someone else's agent names nothing of theirs.
+  // Without the team, it only preselects. A label of someone else's agent names nothing of theirs.
   expect((await shown('konjir agent:reviewer')).html).toContain('value="agent:zed-reviewer" checked');
   expect((await shown('konjir agent:eng')).html).not.toContain('value="agent:bob-eng"');
   expect((await konnect.listActors({ owner: zed })).map((a) => a.id).sort()).toStrictEqual(['zed-reviewer', 'zed-writer']);
@@ -424,7 +434,7 @@ test('an agent signed in now is marked on the consent page, since choosing it en
   const first = await toConsent(base, idp, opencode, { subject: '611', login: 'zed' }, { verifier, scope: 'konjir kolab:test' });
   expect(first.html).not.toContain(ENDS);
   expect(checked(first.html)).toStrictEqual(['new-agent', 'team:test']);   // never an agent of theirs the client didn't name
-  const done = await first.browser.consent({ csrf: first.csrf, decision: 'allow', as: 'agent:zed-agent', team: 'team:test', role: 'product' });
+  const done = await first.browser.consent({ csrf: first.csrf, decision: 'allow', as: 'agent:zed-agent', team: 'team:test' });
   const t = await token(base, { grant_type: 'authorization_code', client_id: opencode, code: done.left!.searchParams.get('code')!, redirect_uri: CB, code_verifier: verifier, resource: `${base}/mcp` });
   expect(t.status).toBe(200);
 
@@ -442,7 +452,7 @@ test('an agent signed in now is marked on the consent page, since choosing it en
   const named = await toConsent(base, idp, cli, { subject: '611', login: 'zed' }, { verifier: cliVerifier, scope: 'konjir kolab:test agent:zed-agent' });
   expect(checked(named.html)).toStrictEqual(['agent:zed-agent', 'team:test']);
   expect(option(named.html, 'zed-agent')).toContain(ENDS);
-  const moved = await named.browser.consent({ csrf: named.csrf, decision: 'allow', as: 'agent:zed-agent', team: 'team:test', role: 'product' });
+  const moved = await named.browser.consent({ csrf: named.csrf, decision: 'allow', as: 'agent:zed-agent', team: 'team:test' });
   const ct = await token(base, { grant_type: 'authorization_code', client_id: cli, code: moved.left!.searchParams.get('code')!, redirect_uri: CB, code_verifier: cliVerifier, resource: `${base}/mcp` });
   expect(ct.status).toBe(200);
   // Now zed-agent is signed in through the CLI: OpenCode, signing in again, gets a new agent, not the one it would take back.
@@ -474,7 +484,7 @@ test('PKCE is required, S256 only, and the verifier must match; a refused reques
   const verifier = randomBytes(32).toString('base64url');
   const c = await toConsent(base, idp, client, { subject: '502', login: 'yan' }, { verifier });
   await konnect.grant('test', 'yan', 'write');
-  const { left } = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'self', team: 'team:test', role: 'product' });
+  const { left } = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'self', team: 'team:test' });
   const code = left!.searchParams.get('code')!;
   const wrong = await token(base, { grant_type: 'authorization_code', client_id: client, code, redirect_uri: CB, code_verifier: randomBytes(32).toString('base64url') });
   expect([wrong.status, wrong.body.error]).toStrictEqual([400, 'invalid_grant']);
@@ -543,7 +553,7 @@ test('konnect\'s development build signs in at its private-use scheme, <scheme>:
   const html = await res.text();
   expect(html).toContain(`gets its answer at <code>${APP}</code>`);
   await konnect.grant('test', 'pia', 'write');
-  const done = await browser.consent({ csrf: csrfOf(html), decision: 'allow', as: 'new-agent', agent_label: 'phone', team: 'team:test', role: 'engineer' });
+  const done = await browser.consent({ csrf: csrfOf(html), decision: 'allow', as: 'new-agent', agent_label: 'phone', team: 'team:test' });
   expect(done.res.status).toBe(303);
   expect(done.left!.toString()).toMatch(/^com\.konjir\.konnect\.dev:\/oauth\?code=kjc_[A-Za-z0-9_-]+&state=client-state&iss=/);
   expect(done.left!.searchParams.get('iss')).toBe(base);
@@ -555,7 +565,7 @@ test('konnect\'s development build signs in at its private-use scheme, <scheme>:
   expect((await at(APP, randomBytes(32).toString('base64url'))).body.error).toBe('invalid_grant');
   const t = await at(APP, verifier);
   expect(t.status).toBe(200);
-  expect(t.body).toMatchObject({ token_type: 'Bearer', scope: 'konjir kolab:test role:engineer' });
+  expect(t.body).toMatchObject({ token_type: 'Bearer', scope: 'konjir team:test kolab:test agent:pia-phone' });
   expect(await konnect.sessionInfo(t.body.access_token)).toMatchObject({ actor: 'pia-phone', kind: 'agent', owner: 'pia' });
   expect((await initialize(mcp, t.body.access_token)).status).toBe(200);
   // Replayed, the code is refused, and the grant it opened revoked.
@@ -580,7 +590,7 @@ test('state and CSRF: the provider\'s answer counts only in the browser that ask
   expect((await victim.go(tampered)).res.status).toBe(400);
   // The consent form: from another origin, or with no origin, or the wrong token, refused.
   const c = await toConsent(base, idp, client, { subject: '504', login: 'wu' });
-  const form = { csrf: c.csrf, decision: 'allow', as: 'self', team: '@new', new_team_name: 'wus', new_team_title: 'Wu', role: 'product' };
+  const form = { csrf: c.csrf, decision: 'allow', as: 'self', team: '@new', new_team_name: 'wus', new_team_title: 'Wu' };
   const post = (headers: Record<string, string>, body = form) => c.browser.fetch('/oauth/consent', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(c.browser.form(body)).toString() });
   expect((await post({ origin: 'http://evil.example' })).status).toBe(403);
   expect((await post({})).status).toBe(403);
@@ -612,7 +622,7 @@ test('state and CSRF: the provider\'s answer counts only in the browser that ask
   const nul = await toConsent(base, idp, client, { subject: '508', login: 'uma' });
   for (const origin of ['null', undefined]) {
     const r = await nul.browser.go('/oauth/consent', {
-      method: 'POST', headers: { ...(origin ? { origin } : {}), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(nul.browser.form({ csrf: nul.csrf, decision: 'allow', team: '@new', new_team_name: 'uma', role: 'product' })).toString(),
+      method: 'POST', headers: { ...(origin ? { origin } : {}), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(nul.browser.form({ csrf: nul.csrf, decision: 'allow', team: '@new', new_team_name: 'uma' })).toString(),
     });
     expect([r.res.status, await r.res.text()]).toStrictEqual([403, expect.stringContaining('confirmed from konnect')]);
   }
@@ -637,14 +647,14 @@ test('the web interface signs a person in with the identity provider, refreshes 
   const { base, idp } = await serve(konnect);
   const browser = new Browser(base);
   // Token sign-in is off once there is an identity provider.
-  const hand = await konnect.openSession('carol', 'product');
+  const hand = await konnect.openSession('carol');
   expect((await browser.fetch('/api/session', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ token: hand }) })).status).toBe(403);
 
   idp.next({ subject: '701', login: 'tess' });
   const consent = await browser.go('/api/session/oauth/start');
   const html = await consent.res.text();
   expect(html).not.toContain('name="as"');   // the web interface is for people: no agents
-  const done = await browser.consent({ csrf: csrfOf(html), decision: 'allow', team: '@new', new_team_name: 'tess', new_team_title: 'Tess', role: 'product' });
+  const done = await browser.consent({ csrf: csrfOf(html), decision: 'allow', team: '@new', new_team_name: 'tess', new_team_title: 'Tess' });
   expect([done.at.pathname, done.at.search]).toStrictEqual(['/', '']);   // back on the page, with no sign-in error (no web build here, so it says so)
   // Beside the tokens, the browser keeps a secret naming it, so signing in here again replaces only this browser's session (D103).
   expect([...browser.cookies.keys()].sort()).toStrictEqual(['konjir_browser', 'konjir_refresh', 'konjir_session']);
@@ -653,7 +663,7 @@ test('the web interface signs a person in with the identity provider, refreshes 
   expect(browser.setCookie.get('konjir_session')).not.toMatch(/max-age/i);
   expect(browser.setCookie.get('konjir_refresh')).toContain(`Max-Age=${30 * 86_400}`);
   const me = () => whoami(browser);
-  expect((await me()).me).toMatchObject({ actor: 'tess', team: 'tess', role: 'product' });
+  expect((await me()).me).toMatchObject({ actor: 'tess', team: 'tess' });
 
   // The access token expires: the next call refreshes it, and both cookies change.
   const before = browser.cookies.get('konjir_session');
@@ -681,7 +691,7 @@ test('a web sign-in replaces the session its browser still holds when it is the 
   const webIn = async (browser: Browser, who: { subject: string; login: string }, teamField: Record<string, string>) => {
     idp.next(who);
     const html = await (await browser.go('/api/session/oauth/start')).res.text();
-    await browser.consent({ csrf: csrfOf(html), decision: 'allow', role: 'product', ...teamField });
+    await browser.consent({ csrf: csrfOf(html), decision: 'allow', ...teamField });
   };
   const open = async (actor: string) => (await konnect.db.query<{ id: string }>(`select id from session where actor_id = $1 and ended_at is null order by id`, [actor])).rows.map((r) => r.id);
   const uma = { subject: '711', login: 'uma' };
@@ -710,12 +720,12 @@ test('a web sign-in replaces the session its browser still holds when it is the 
 });
 
 test('hand-issued tokens can be turned off; the admin token works either way', async () => {
-  const { konnect, product } = await setup();
+  const { konnect, aliceSession } = await setup();
   const { mcp } = await serve(konnect, { handIssuedTokens: false });
-  expect((await initialize(mcp, product)).status).toBe(401);
+  expect((await initialize(mcp, aliceSession)).status).toBe(401);
   expect((await initialize(mcp, 'admin-token')).status).toBe(200);
   const on = await serve(konnect);
-  expect((await initialize(on.mcp, product)).status).toBe(200);
+  expect((await initialize(on.mcp, aliceSession)).status).toBe(200);
 });
 
 test('GitHub: konnect asks for no scope, sends PKCE and its state, reads who signed in by their id, and doesn\'t revoke the token, so GitHub doesn\'t ask the person to authorize konnect again at every sign-in', async () => {
@@ -768,7 +778,7 @@ test('limits are per address and per client, counted only once the client checks
   const verifier = randomBytes(32).toString('base64url');
   const { binding, state } = await konnect.beginAuthorization({ provider: 'stub', clientId: client, redirectUri: CB, codeChallenge: s256(verifier) });
   const { csrf } = await konnect.identifyAuthorization(binding, state, actor);
-  const { code } = await konnect.consent(binding, csrf, { as: { kind: 'self' }, team: 'test', role: 'product' });
+  const { code } = await konnect.consent(binding, csrf, { as: { kind: 'self' }, team: 'test' });
   const t = await konnect.exchangeCode({ code, clientId: client, redirectUri: CB, codeVerifier: verifier });
   const revoke = (form: Record<string, string>) => fetch(`${base}/oauth/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() });
   expect((await revoke({ token: t.refreshToken })).status).toBe(401);
@@ -890,7 +900,7 @@ test('one binding cookie per sign-in: two in one browser, interleaved, both go t
   const one = await open('530', 'pia', 'one');
   const two = await open('531', 'quinn', 'two');
   expect([one.status, two.status, bindings().length]).toStrictEqual([200, 200, 2]);
-  const form = (csrf: string, name: string) => ({ csrf, decision: 'allow', as: 'new-agent', agent_label: 'cli', team: '@new', new_team_name: name, role: 'product' });
+  const form = (csrf: string, name: string) => ({ csrf, decision: 'allow', as: 'new-agent', agent_label: 'cli', team: '@new', new_team_name: name });
   // The earlier one first: the later one's cookie is untouched, and only its own is cleared.
   expect((await browser.consent(form(one.csrf, 'pias'))).left?.searchParams.get('state')).toBe('one');
   expect(bindings()).toHaveLength(1);
@@ -934,14 +944,14 @@ test('at most 10 sign-ins open in one browser: a new one always goes ahead, the 
     expect(bindings()).toHaveLength(Math.min(i + 1, 10));
   }
   // Never more than 10, and never a refusal: the oldest, the person's own, was let go.
-  const late = await browser.consent({ csrf: mine, decision: 'allow', as: 'new-agent', agent_label: 'cli', team: '@new', new_team_name: 'sals', role: 'product' });
+  const late = await browser.consent({ csrf: mine, decision: 'allow', as: 'new-agent', agent_label: 'cli', team: '@new', new_team_name: 'sals' });
   expect([late.res.status, /class="err">([^<]*)/.exec(await late.res.text())?.[1]]).toStrictEqual([400, expect.stringMatching(/^This sign-in didn&#39;t start in this browser, or the browser let it go: it holds 10 sign-ins at most/)]);
   // Starting again works, and makes room the same way.
   idp.next({ subject: '540', login: 'sal' });
   const again = await browser.go(authorizeUrl(base, client, { state: 'again' }));
   expect(again.res.status).toBe(200);
   expect(bindings()).toHaveLength(10);
-  const done = await browser.consent({ csrf: csrfOf(await again.res.text()), decision: 'allow', as: 'new-agent', agent_label: 'cli', team: '@new', new_team_name: 'sals', role: 'product' });
+  const done = await browser.consent({ csrf: csrfOf(await again.res.text()), decision: 'allow', as: 'new-agent', agent_label: 'cli', team: '@new', new_team_name: 'sals' });
   expect(done.left?.searchParams.get('state')).toBe('again');
 });
 
@@ -961,7 +971,7 @@ test('a sign-in that is over lets its cookie go: cancelled at the provider, expi
   const csrf = csrfOf(await page.res.text());
   expect(bindings()).toHaveLength(1);
   await konnect.db.query(`update oauth_request set expires_at = now() - interval '1 second'`);
-  const late = await browser.consent({ csrf, decision: 'allow', team: '@new', new_team_name: 'tams', role: 'product' });
+  const late = await browser.consent({ csrf, decision: 'allow', team: '@new', new_team_name: 'tams' });
   expect(await late.res.text()).toContain('This sign-in expired');
   expect(bindings()).toStrictEqual([]);
   // What an expired sign-in keeps is a tombstone: its keys and times, nothing the client sent.

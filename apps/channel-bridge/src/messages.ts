@@ -10,11 +10,6 @@
  * current counts.
  */
 
-/**
- * An inbox, as konnect's inbox resource serves it. Its lists held a layer's questions, notes and marks,
- * which went with konnect's documents: they are always empty now, and an inbox starts no turn.
- */
-export type InboxBody = { team?: string; layer: string; queries: unknown[]; marks: unknown[] };
 /** An unread message another member sent this session's actor, as konnect's answers resource serves it. */
 export interface MessageView { id: string; from: string; message: string; reply_to?: string | null; capped?: boolean }
 /** An unread message in a channel, as konnect's answers resource serves it: whether it should wake this session's agent. */
@@ -85,7 +80,6 @@ const channelCount = (b: AnswersBody) => {
 };
 const teamMeta = (b: { team?: string }): Record<string, string> => (typeof b.team === 'string' ? { team: b.team } : {});
 
-export const isInbox = (b: unknown): b is InboxBody => !!b && typeof b === 'object' && 'layer' in b && Array.isArray((b as InboxBody).queries) && Array.isArray((b as InboxBody).marks);
 export const isAnswers = (b: unknown): b is AnswersBody => !!b && typeof b === 'object' && 'actor' in b && Array.isArray((b as AnswersBody).queries);
 
 /** A message ready to send: tag-safe content, and meta values without quotes or brackets. */
@@ -101,8 +95,9 @@ function finish(content: string, meta: Record<string, string>): ChannelMessage {
  * ones. Null when there is nothing new to act on.
  */
 export function describeChange(uri: string, before: unknown, after: unknown): ChannelMessage | null {
-  // An inbox's lists are always empty: nothing in it is new.
-  if (isInbox(after)) return null;
+  // An inbox (konjir://inbox/…), which a server before migration 0071 still names for subscribing,
+  // was kept with empty lists: nothing in it is new.
+  if (uri.startsWith('konjir://inbox/')) return null;
   if (isAnswers(after)) return answersMessage(uri, isAnswers(before) ? before : { actor: after.actor, queries: [] }, after);
   return finish(`konnect changed ${uri}. Read that resource to see what changed.`, { uri, kind: 'unknown' });
 }

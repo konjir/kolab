@@ -90,7 +90,7 @@ test('two people in a channel: created, followed, sent with a mention, each rece
   expect(await bo.run(['channel', 'list'])).toMatch(/^#deploys {13}\d+ unread, 1 mentioning you\n#general  following$/);
   expect(await bo.run(['receive'])).toBe('No unread messages.\n(1 mentioning you in #deploys)');
   // An agent's mention lands for it: its place starts before it.
-  const reviewer = await konnect.openSession('ann-reviewer', 'product', { team: 'hub' });
+  const reviewer = await konnect.openSession('ann-reviewer', { team: 'hub' });
   expect((await konnect.readChannel(reviewer, 'deploys')).messages.map((m) => m.message)).toContain('and @ann/reviewer: the importer is yours');
 
   expect(await fails(bo.run(['receive', '#nowhere']))).toMatch(/no channel #nowhere/);
@@ -100,7 +100,7 @@ test('two people in a channel: created, followed, sent with a mention, each rece
 async function reviewerLogin(server: { url: string }, idp: { next: (w: { subject: string; login: string }) => unknown }, annId: { subject: string; login: string }, env: Record<string, string>) {
   const file = agentFile('hub', 'reviewer', env);
   idp.next(annId);
-  await login(server.url, { path: file, scope: 'konjir kolab:hub', log: () => undefined, open: (u) => { void browse(u, { as: 'agent:ann-reviewer', team: 'team:hub', role: 'product' }); } });
+  await login(server.url, { path: file, scope: 'konjir kolab:hub', log: () => undefined, open: (u) => { void browse(u, { as: 'agent:ann-reviewer', team: 'team:hub' }); } });
   return file;
 }
 

@@ -76,7 +76,7 @@ test('a direct message is pushed to the recipient\'s web push subscription, encr
   const { subscription: saved } = await konnect.registerWebPush(ann.access, sub);
   expect(saved.endpoint).toBe(sub.endpoint);
 
-  const bo = await konnect.openSession('bo', 'product', { team: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
   const m = await konnect.sendMessage(bo, 'ann', 'the deploy is green');
   await konnect.drainOutbox();
   expect(service.got).toHaveLength(1);
@@ -120,7 +120,7 @@ test('only konnect\'s own sign-in subscribes, a person\'s, with a subscription\'
   await konnect.createTeam('hub', { owner: 'ann' });
   konnect.push.localEndpoints = true;
   const sub = subscription('http://127.0.0.1:9/push/a');
-  const handIssued = await konnect.openSession('ann', 'product', { team: 'hub' });
+  const handIssued = await konnect.openSession('ann', { team: 'hub' });
   await expect(konnect.registerWebPush(handIssued, sub)).rejects.toThrow('this session is no sign-in through an app');
   const ann = (await appSignIn(konnect, 'ann', 'hub')).access;
   await expect(konnect.registerWebPush(ann, { ...sub, keys: { ...sub.keys, auth: 'short' } })).rejects.toThrow('keys.auth');

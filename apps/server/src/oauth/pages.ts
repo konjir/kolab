@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Response } from 'express';
 import { APP_DEV_REDIRECT_URIS, setupDigest, type SetupPlan, type TeamIntent, type TeamPlan } from '@konjir/engine';
 import { escapeHtml, standalonePage, standalonePageCss } from '@konjir/brand';
-import type { Access, InvitePreview, PendingInvitation, Role } from '@konjir/types';
+import type { Access, InvitePreview, PendingInvitation } from '@konjir/types';
 
 /** Text made safe for HTML, in content and in attribute values. */
 export const esc = escapeHtml;
@@ -88,7 +88,7 @@ export function sendError(res: Response, status: number, message: string) {
 <p class="muted">Close this tab and start again from the app you were connecting, or from konnect's own page.</p></div>`);
 }
 
-const describe = (a: Access) => (a.level === 'write' ? `Write on ${a.layers.join(' and ')}` : a.level ? a.level[0].toUpperCase() + a.level.slice(1) : 'no access');
+const describe = (a: Access) => (a.level ? a.level[0].toUpperCase() + a.level.slice(1) : 'no access');
 
 export interface ConsentView {
   /** The sign-in's id, which names its binding cookie: not secret. */
@@ -110,16 +110,16 @@ export interface ConsentView {
    * What to preselect: from the client's scope, or the last choice. `team` is a form value:
    * `team:<name>`, `@new` or `@invite`, so no team's name can be taken for either choice.
    */
-  pick: { team?: string; role?: Role; as?: string; label?: string; newName?: string; newTitle?: string };
+  pick: { team?: string; as?: string; label?: string; newName?: string; newTitle?: string };
   error?: string;
   /** The invite the person opened, while it is still good (W3.4): the web interface's sign-in only. */
   invite?: InvitePreview;
   /**
-   * The agent, team and role the client's scope names together (D97): the page offers those
+   * The agent and team the client's scope names together (D97): the page offers those
    * alone, or, when the agent isn't a live agent of the person's or the team isn't one they reach,
    * nothing to allow. `step` is which of several sign-ins this is, display only.
    */
-  lock?: { agent: string; team: string; role: Role; step: { n: number; of: number } | null };
+  lock?: { agent: string; team: string; step: { n: number; of: number } | null };
   /**
    * The team the client's scope names (`konjir login --team`) when the person can't reach it
    * (D106): the page says so, with the hint the setup page gives (Konnect.teamHint: their own teams,
@@ -143,8 +143,8 @@ export function lockedTitle(lock: NonNullable<ConsentView['lock']>, allowed: boo
 export const lockAllowed = (v: ConsentView) => !!v.lock && v.agents.includes(v.lock.agent) && v.teams.some((k) => k.id === v.lock!.team);
 
 /**
- * The consent page locked to the agent, team and role the client's scope names (D97): no list of
- * agents, no new agent and no Yourself, nor any other team or role, so nothing on it can sign in
+ * The consent page locked to the agent and team the client's scope names (D97): no list of
+ * agents, no new agent and no Yourself, nor any other team, so nothing on it can sign in
  * anyone else; the server refuses any other choice too. Its title and heading name the agent, and
  * "agent N of M" when `konjir connect` signs several in. An agent that isn't the person's, or a
  * team they can't reach, is never named (D59): the page says it can't be allowed, and offers only
@@ -181,7 +181,6 @@ ${v.error ? `<p class="err" role="alert">${esc(v.error)}</p>` : ''}
 ${hidden}
 <input type="hidden" name="as" value="agent:${esc(lock.agent)}">
 <input type="hidden" name="team" value="team:${esc(lock.team)}">
-<input type="hidden" name="role" value="${esc(lock.role)}">
 <dl class="locked">
 <dt>Work as</dt><dd><code>${esc(lock.agent)}</code><small>${v.signedIn?.includes(lock.agent) ? '<strong>Signed in elsewhere now: allowing this ends that session.</strong> An agent holds one session at a time.' : 'An agent of yours: its own actor and session, never more access than you'}</small></dd>
 <dt>In the team</dt><dd><code>${esc(team!.id)}</code> ${esc(team!.title)}<small>You hold ${esc(describe(team!.access))}</small></dd>
@@ -196,7 +195,7 @@ export const AGENTS_SHOWN = 20;
 
 /**
  * The consent page (D55): who signed in, which client asks, and the choice of who it acts as, in
- * which team and role. An MCP client defaults to an agent of yours (D30): a new one unless the
+ * which team. An MCP client defaults to an agent of yours (D30): a new one unless the
  * controller picks one, and an agent signed in now is marked, since an agent holds one session
  * (ENF4) and choosing it ends that one. Acting as yourself ends only your session through this
  * same client, if any (D103): a person holds one on each machine.
@@ -207,7 +206,6 @@ export function consentPage(v: ConsentView): string {
   // An invite is chosen already only for someone with no team yet; anyone else picks, explicitly (W3.4).
   const team = v.pick.team ?? (v.invite ? (v.teams.length ? '' : '@invite') : v.teams[0] ? `team:${v.teams[0].id}` : '@new');
   const as = v.pick.as ?? (v.web ? 'self' : 'new-agent');
-  const role = v.pick.role ?? 'product';
   const agentOption = (a: string) => `<label class="opt"><input type="radio" name="as" value="agent:${esc(a)}"${checked(as === `agent:${a}`)}><span><code>${esc(a)}</code><small>${v.signedIn?.includes(a) ? '<strong>Signed in elsewhere now: choosing it here ends that session.</strong> An agent holds one session at a time.' : 'An agent of yours: its own actor and session, never more access than you'}</small></span></label>`;
   // A person may have a thousand agents: the chosen one and those signed in now, then the rest up to
   // AGENTS_SHOWN, in the order given (more only if more are signed in); any more are folded away, still in the same choice.
@@ -239,7 +237,6 @@ ${v.teams.map((k) => `<label class="opt"><input type="radio" name="team" value="
 <small><strong>Title</strong>: what people read. Leave it empty to use the name.</small>
 <input type="text" name="new_team_title" value="${esc(v.pick.newTitle ?? '')}" maxlength="100" placeholder="for example Linkly: short links that expire" aria-label="The new team's title, what people read; empty uses the name"></span></label>
 </fieldset>
-<input type="hidden" name="role" value="${esc(role)}">
 <div class="row"><button class="primary" type="submit" name="decision" value="allow">Allow</button><button type="submit" name="decision" value="deny">Deny</button></div>
 </form>`;
 }
@@ -259,8 +256,8 @@ export interface SetupView {
 
 /**
  * The setup page: one page for everything `konjir connect` asks, locked to it. It names the team
- * (made now, private and theirs, or theirs already, with what they hold there), each agent with its
- * role (made now, or theirs already, and whether allowing this ends a session it holds elsewhere,
+ * (made now, private and theirs, or theirs already, with what they hold there), each agent (made
+ * now, or theirs already, and whether allowing this ends a session it holds elsewhere,
  * ENF4), and the app asking. Nothing on it to choose: Allow or Deny. A setup that can't be allowed
  * says why, plainly, and offers only Deny; the app is told why when the person denies it.
  */
@@ -372,7 +369,7 @@ export function choosePage(v: ChooseView): string {
   const invitations = v.invitations.length ? `<fieldset><legend>Invitations for <code>${esc(v.login)}</code></legend>
 <p class="muted">Anyone on konnect can invite any ${esc(v.provider)} account. Accept only one you expected, from someone you know.</p>
 <ul class="choices">
-${v.invitations.map((i) => `<li><span>konnect <code>${esc(i.team)}</code><small>From ${i.invited_by_login ? `${esc(v.provider)} user <code>${esc(i.invited_by_login)}</code>` : `<code>${esc(i.invited_by)}</code>`}${i.owner !== i.invited_by ? `, for <code>${esc(i.owner)}</code>` : ''}, with ${esc(describe({ level: i.level, layers: [] }))}.${i.title && i.title !== i.team ? ` Its title, as its owner gives it: ${esc(i.title)}` : ''}</small></span>
+${v.invitations.map((i) => `<li><span>konnect <code>${esc(i.team)}</code><small>From ${i.invited_by_login ? `${esc(v.provider)} user <code>${esc(i.invited_by_login)}</code>` : `<code>${esc(i.invited_by)}</code>`}${i.owner !== i.invited_by ? `, for <code>${esc(i.owner)}</code>` : ''}, with ${esc(describe({ level: i.level }))}.${i.title && i.title !== i.team ? ` Its title, as its owner gives it: ${esc(i.title)}` : ''}</small></span>
 <span class="row"><button type="submit" name="pick" value="accept:${esc(i.id)}">Accept and sign in</button><button type="submit" name="pick" value="decline:${esc(i.id)}">Decline</button></span></li>`).join('\n')}
 </ul></fieldset>` : '';
   const teams = v.teams.length ? `<fieldset><legend>Your teams</legend>

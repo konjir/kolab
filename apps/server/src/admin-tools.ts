@@ -3,7 +3,8 @@ import { McpGuard, McpScopeGuard, McpTool, type McpCanActivate, type McpToolCont
 import * as z from 'zod/v4';
 import { args } from './args.js';
 import { AccessError, Konnect, NameTakenError, SESSION_KEY, TenancyError, sessionKey } from '@konjir/engine';
-import { ACCESS_LEVELS, ADMIN_DOER, LAYERS, ORG_ROLES, OUTBOX_STATES, ROLES, VISIBILITIES, type ArchiveTarget, type Doer } from '@konjir/types';
+import { ACCESS_LEVELS, ADMIN_DOER, ORG_ROLES, OUTBOX_STATES, VISIBILITIES, type ArchiveTarget, type Doer } from '@konjir/types';
+import { OLDER_ARGUMENT } from './older-names.js';
 import { PAGED, paging } from './paging.js';
 import { OLDER_NAME, fail as toolError, ok } from './results.js';
 
@@ -80,7 +81,8 @@ const listActors = args({
   ...paging,
 });
 const openSession = args({
-  actor: z.string(), role: z.enum(ROLES),
+  actor: z.string(),
+  role: z.string().optional().describe(OLDER_ARGUMENT('a session\'s role, which konnect no longer has')),
   team: z.string().optional().describe('The team the session works in. Defaults to the one team the actor can reach.'),
 });
 const endSession = args({
@@ -115,7 +117,7 @@ const grant = args({
   team: z.string(),
   to: z.string().describe('A person, an agent, or an org team as <org>/<team>'),
   level: z.enum(ACCESS_LEVELS),
-  layers: z.array(z.enum(LAYERS)).optional().describe('For write: the layers it covers. Defaults to both.'),
+  layers: z.array(z.string()).optional().describe(OLDER_ARGUMENT('the layers a write grant covered, which konnect no longer has')),
 });
 const revoke = args({ team: z.string(), to: z.string() });
 const access = args({ actor: z.string(), team: z.string() });
@@ -221,16 +223,16 @@ export class AdminTools {
 
   @McpTool({
     name: 'konjir_admin_open_session',
-    description: 'Admin: open a session for an actor in one team, with one active role. Returns the bearer token the agent connects with, and when it expires: 30 days after it opens, by default (W2.22); an expired token is refused like an ended one. The actor must have access to the team; an agent holds its own grant there, never more than its owner.',
+    description: 'Admin: open a session for an actor in one team. Returns the bearer token the agent connects with, and when it expires: 30 days after it opens, by default (W2.22); an expired token is refused like an ended one. The actor must have access to the team; an agent holds its own grant there, never more than its owner.',
     schema: openSession,
   })
   @AdminOnly()
-  async openSession({ actor, role, team }: z.infer<typeof openSession>, context?: McpToolContext) {
+  async openSession({ actor, team }: z.infer<typeof openSession>, context?: McpToolContext) {
     try {
-      const token = await this.konnect.openSession(actor, role, { team, ...admin(context) });
+      const token = await this.konnect.openSession(actor, { team, ...admin(context) });
       // The only time the token is shown: konnect stores only its hash (P1). It expires (W2.22).
       const expires = (await this.konnect.liveSession(token))?.expiresAt;
-      return ok({ token, session: sessionKey(token), actor, role, team: await this.konnect.sessionTeam(token), expires_at: expires ? expires.toISOString() : null });
+      return ok({ token, session: sessionKey(token), actor, team: await this.konnect.sessionTeam(token), expires_at: expires ? expires.toISOString() : null });
     } catch (e) { return fail(e); }
   }
 
@@ -394,14 +396,14 @@ export class TenancyTools {
 
   @McpTool({
     name: 'konjir_admin_grant',
-    description: "Admin: grant a person, an agent or an org team (<org>/<team>) access to a team: read, triage, write, maintain or admin, replacing any grant it had there. A write grant names its layers (both by default). An agent can't be granted more than its owner holds. A lower grant narrows the grantee's sessions, and ends any that can no longer reach the team.",
+    description: "Admin: grant a person, an agent or an org team (<org>/<team>) access to a team: read, triage, write, maintain or admin, replacing any grant it had there. An agent can't be granted more than its owner holds. A lower grant narrows the grantee's sessions, and ends any that can no longer reach the team.",
     schema: grant,
   })
   @AdminOnly()
-  async grant({ team, to, level, layers }: z.infer<typeof grant>, context?: McpToolContext) {
+  async grant({ team, to, level }: z.infer<typeof grant>, context?: McpToolContext) {
     try {
-      const { ended } = await this.konnect.grant(team, to, level, { layers, ...admin(context) });
-      return ok({ team, to, level, layers: level === 'write' ? layers ?? [...LAYERS] : level === 'read' || level === 'triage' ? [] : [...LAYERS], ended_sessions: ended });
+      const { ended } = await this.konnect.grant(team, to, level, admin(context));
+      return ok({ team, to, level, ended_sessions: ended });
     } catch (e) { return fail(e); }
   }
 
@@ -411,7 +413,7 @@ export class TenancyTools {
     try { const { ended } = await this.konnect.revoke(team, to, admin(context)); return ok({ team, revoked: to, ended_sessions: ended }); } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_access', description: "Admin: an actor's access to a team: its level and the layers it may write. An agent's is its own grant, cut down to its owner's.", schema: access })
+  @McpTool({ name: 'konjir_admin_access', description: "Admin: an actor's access to a team: its level. An agent's is its own grant, cut down to its owner's.", schema: access })
   @AdminOnly()
   async access({ actor, team }: z.infer<typeof access>) {
     try { await this.konnect.actor(actor); return ok({ actor, team, ...(await this.konnect.access(actor, team)) }); } catch (e) { return fail(e); }

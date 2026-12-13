@@ -9,9 +9,9 @@ import { ADMIN_DOER } from '@konjir/types';
 const long = (n: number) => 'x'.repeat(n);
 
 test('the limit holds when many send at once: each takes its turn in the database', async () => {
-  const { konnect, engineer } = await setup();
+  const { konnect, bobSession } = await setup();
   Object.assign(konnect.rates, { messages: 5 });
-  const tries = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => konnect.sendMessage(engineer, 'alice', `At once ${i}?`)));
+  const tries = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => konnect.sendMessage(bobSession, 'alice', `At once ${i}?`)));
   expect(tries.filter((t) => t.status === 'fulfilled')).toHaveLength(5);
   expect(tries.filter((t) => t.status === 'rejected').map((t) => String((t as PromiseRejectedResult).reason).split(':')[0])).toStrictEqual(Array(35).fill('LimitError'));
   expect((await konnect.db.query(`select 1 from message where sent_by = 'bob'`)).rows).toHaveLength(5);
@@ -22,31 +22,31 @@ test('the limit holds when many send at once: each takes its turn in the databas
 }, 120_000);
 
 test('a call that fails after taking its place in the budget gives it back, and a hold its process never gave back stops counting', async () => {
-  const { konnect, engineer } = await setup();
+  const { konnect, bobSession } = await setup();
   Object.assign(konnect.rates, { messages: 2 });
   // A message to someone who isn't a member is refused: whatever place it took is given back, so Bob still sends twice.
-  for (let i = 0; i < 3; i++) expect(await rejection(konnect.sendMessage(engineer, 'nobody', 'Anyone?'))).toMatch(/not a member/);
-  await konnect.sendMessage(engineer, 'alice', 'Within a day of what?');
-  await konnect.sendMessage(engineer, 'alice', 'By whom?');
-  expect(await rejection(konnect.sendMessage(engineer, 'alice', 'And refunds?'))).toMatch(/LimitError: bob and bob's agents sent 2 messages/);
+  for (let i = 0; i < 3; i++) expect(await rejection(konnect.sendMessage(bobSession, 'nobody', 'Anyone?'))).toMatch(/not a member/);
+  await konnect.sendMessage(bobSession, 'alice', 'Within a day of what?');
+  await konnect.sendMessage(bobSession, 'alice', 'By whom?');
+  expect(await rejection(konnect.sendMessage(bobSession, 'alice', 'And refunds?'))).toMatch(/LimitError: bob and bob's agents sent 2 messages/);
   expect((await konnect.db.query(`select 1 from rate_event where held`)).rows).toStrictEqual([]);
   // A hold left by a process that stopped mid-write counts for ten minutes, then not at all.
   Object.assign(konnect.rates, { messages: 3 });
   await konnect.db.query(`insert into rate_event(id, owner_id, kind) values ('message:bob:lost', 'bob', 'message')`);
-  expect(await rejection(konnect.sendMessage(engineer, 'alice', 'And refunds?'))).toMatch(/LimitError: bob and bob's agents sent 3 messages/);
+  expect(await rejection(konnect.sendMessage(bobSession, 'alice', 'And refunds?'))).toMatch(/LimitError: bob and bob's agents sent 3 messages/);
   await konnect.db.query(`update rate_event set created_at = now() - interval '11 minutes' where id = 'message:bob:lost'`);
-  await konnect.sendMessage(engineer, 'alice', 'And refunds?');
+  await konnect.sendMessage(bobSession, 'alice', 'And refunds?');
   expect((await konnect.db.query(`select id from rate_event where held or id = 'message:bob:lost'`)).rows).toStrictEqual([]);
   // Asked with a limit of 0, kj_rate_take only counts: it holds nothing.
   expect((await konnect.db.query<{ r_count: number }>(`select * from kj_rate_take('bob', 'message', $1, 0, 0)`, [RATE_WINDOW_MS])).rows[0].r_count).toBe(3);
 });
 
 test('an organization\'s agents share one budget of the organization\'s, with its own limit, apart from each person\'s', async () => {
-  const { konnect, engineer } = await setup();
+  const { konnect, bobSession } = await setup();
   // Two agents of the organization that owns the test team, and one of Bob's.
-  await people(konnect, ['org-a', 'org-b'], { owner: 'test-org', layers: ['technical'] });
-  await people(konnect, 'bob-claude', { owner: 'bob', layers: ['technical'] });
-  const [orgA, orgB, bobs] = await Promise.all(['org-a', 'org-b', 'bob-claude'].map((id) => konnect.openSession(id, 'engineer', { by: ADMIN_DOER })));
+  await people(konnect, ['org-a', 'org-b'], { owner: 'test-org' });
+  await people(konnect, 'bob-claude', { owner: 'bob' });
+  const [orgA, orgB, bobs] = await Promise.all(['org-a', 'org-b', 'bob-claude'].map((id) => konnect.openSession(id, { by: ADMIN_DOER })));
   Object.assign(konnect.rates, { messages: 2, orgMessages: 5 });
   // Past a person's limit of 2, the organization's agents go on, to the organization's 5, together.
   for (let i = 0; i < 3; i++) await konnect.sendMessage(orgA, 'alice', `From a, ${i}?`);
@@ -55,13 +55,13 @@ test('an organization\'s agents share one budget of the organization\'s, with it
     .toMatch(/^LimitError: org-b, with the rest of organization test-org's agents, sent 5 messages in the last hour; the limit is 5 in an hour, shared by an organization's agents\. Wait \d+ minutes? before sending again/);
   expect(await rejection(konnect.sendMessage(orgA, 'alice', 'One more?'))).toMatch(/^LimitError: org-a, with the rest of organization test-org's agents, sent 5/);
   // A person's budget is apart from it, and still a person's: Bob and his agent send twice.
-  await konnect.sendMessage(engineer, 'alice', 'From Bob?');
+  await konnect.sendMessage(bobSession, 'alice', 'From Bob?');
   await konnect.sendMessage(bobs, 'alice', 'From Bob\'s agent?');
   expect(await rejection(konnect.sendMessage(bobs, 'alice', 'Again?'))).toMatch(/^LimitError: bob-claude, with the rest of bob's agents and bob, sent 2 .* the limit is 2 in an hour, shared by a person and their agents/);
   // Lifting the organization's limit lifts only the organization's.
   Object.assign(konnect.rates, { orgMessages: Infinity });
   await konnect.sendMessage(orgB, 'alice', 'One more.');
-  expect(await rejection(konnect.sendMessage(engineer, 'alice', 'Bob.'))).toMatch(/^LimitError: bob and bob's agents sent 2 messages/);
+  expect(await rejection(konnect.sendMessage(bobSession, 'alice', 'Bob.'))).toMatch(/^LimitError: bob and bob's agents sent 2 messages/);
 });
 
 test('team titles count characters, and the admin\'s names and titles are capped too', async () => {

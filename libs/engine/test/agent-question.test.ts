@@ -36,7 +36,7 @@ async function hub(store?: Awaited<ReturnType<typeof testStore>>) {
   await hosts(k, 'hub', 'bo', 'den');
   await k.createTeam('acme-hub', { owner: 'acme' });
   await k.grant('acme-hub', 'acme-bot', 'write');
-  const open = (who: string, team = 'hub') => k.openSession(who, 'engineer', { team });
+  const open = (who: string, team = 'hub') => k.openSession(who, { team });
   const batches: PushMessage[][] = [];
   k.push.send = async (messages) => { batches.push(messages); return messages.map(() => ({ ok: true as const })); };
   const pushed = async (listening: string[] = []) => {
@@ -82,7 +82,7 @@ test('an agent asks, its person lists and answers, and the agent reads the answe
   // Another agent of hers may use the same ref: a ref is the asker's own.
   await konnect.askQuestion((await hubSession(konnect, 'ann-codex')), { host: 'studio', ref: ref(1), sealed: sealed() });
 });
-const hubSession = async (k: TestKonnect, who: string) => { await k.endSession({ actor: who }); return k.openSession(who, 'engineer', { team: 'hub' }); };
+const hubSession = async (k: TestKonnect, who: string) => { await k.endSession({ actor: who }); return k.openSession(who, { team: 'hub' }); };
 
 test('who may: only a person\'s agent asks, reads its answer and withdraws; only that person lists and answers; nobody reaches another\'s', async () => {
   const { konnect, ann, bo, annAgent, annCodex, boAgent, orgAgent } = await hub();
@@ -127,7 +127,7 @@ test('a question is asked in one team, and answered and read there alone', async
   expect(await konnect.listQuestions(annLab)).toStrictEqual({ questions: [] });
   expect(await rejection(konnect.answerQuestion(annLab, { agent: 'ann-claude', ref: ref(1), sealed: sealed() }))).toMatch(/there is no such question waiting in your team/);
   await konnect.endSession({ actor: 'ann-claude' });
-  const agentLab = await konnect.openSession('ann-claude', 'engineer', { team: 'lab' });
+  const agentLab = await konnect.openSession('ann-claude', { team: 'lab' });
   expect(await konnect.readAnswer(agentLab, ref(1))).toStrictEqual({ state: 'gone' });
   expect(await konnect.withdrawQuestion(agentLab, ref(1))).toStrictEqual({ withdrawn: false });
   expect((await konnect.listQuestions(ann)).questions).toHaveLength(1);
@@ -395,7 +395,7 @@ test('no question is left in a team that reads as archived, however it came to: 
       await konnect.grant('acme-hub', 'ann-claude', 'write');
       await hosts(konnect, 'acme-hub', 'ann', 'studio');
       await konnect.endSession({ actor: 'ann-claude' });
-      await konnect.askQuestion(await konnect.openSession('ann-claude', 'engineer', { team: 'acme-hub' }), { host: 'studio', ref: ref(1), sealed: sealed() });
+      await konnect.askQuestion(await konnect.openSession('ann-claude', { team: 'acme-hub' }), { host: 'studio', ref: ref(1), sealed: sealed() });
     } else {
       await konnect.askQuestion(annAgent, { host: 'studio', ref: ref(1), sealed: sealed() });
       await konnect.askQuestion(boAgent, { host: 'den', ref: ref(2), sealed: sealed() });
@@ -405,7 +405,7 @@ test('no question is left in a team that reads as archived, however it came to: 
     expect([how, await rows(konnect)]).toStrictEqual([how, 0]);
     // The sweep of what lapsed meets nothing it can't delete.
     await konnect.endSession({ actor: 'bo-claude' });
-    await konnect.askQuestion(await konnect.openSession('bo-claude', 'engineer', { team: 'solo' }), { host: 'den', ref: ref(3), sealed: sealed() });
+    await konnect.askQuestion(await konnect.openSession('bo-claude', { team: 'solo' }), { host: 'den', ref: ref(3), sealed: sealed() });
     expect(await rows(konnect)).toBe(1);
   }
 }, 60_000);

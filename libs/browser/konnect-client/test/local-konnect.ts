@@ -77,7 +77,7 @@ export async function seedTeam(url: string, adminToken: string, opts: { team?: s
   await call(admin, 'konjir_admin_add_team', { name: team, owner: people[0] });
   for (const p of people.slice(1)) await call(admin, 'konjir_admin_grant', { team: team, to: p, level: 'write' });
   const tokens: Record<string, string> = {};
-  for (const p of people) tokens[p] = (await call<{ token: string }>(admin, 'konjir_admin_open_session', { actor: p, role: 'product', team: team })).token;
+  for (const p of people) tokens[p] = (await call<{ token: string }>(admin, 'konjir_admin_open_session', { actor: p, team: team })).token;
   await admin.close();
   const clients = await Promise.all(people.slice(1).map((p) => teamClient(url, fixedToken(tokens[p]!), { name: `seed-${p}` })));
   const senders = clients.map((c) => konnectApi(c));

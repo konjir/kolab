@@ -14,9 +14,9 @@ async function hub() {
   await k.createTeam('hub', { owner: 'ann' });
   await k.grant('hub', 'bo', 'write');
   await k.grant('hub', 'bo-claude', 'write');
-  const ann = await k.openSession('ann', 'product', { team: 'hub' });
-  const bo = await k.openSession('bo', 'engineer', { team: 'hub' });
-  const boAgent = await k.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const ann = await k.openSession('ann', { team: 'hub' });
+  const bo = await k.openSession('bo', { team: 'hub' });
+  const boAgent = await k.openSession('bo-claude', { team: 'hub' });
   await k.unreadChannels(boAgent);
   const events: KonnectEvent[] = [];
   k.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
@@ -72,8 +72,8 @@ test('mark_channel_read refuses an id of another channel, a direct message\'s, a
   const k = await openKonnect();
   for (const id of ['ann', 'sam']) await k.addActor(id);
   await k.createTeam('open', { owner: 'ann', visibility: 'public' });
-  const said = await k.sendChannelMessage(await k.openSession('ann', 'product', { team: 'open' }), 'general', 'public words');
-  const sam = await k.openSession('sam', 'product', { team: 'open' });
+  const said = await k.sendChannelMessage(await k.openSession('ann', { team: 'open' }), 'general', 'public words');
+  const sam = await k.openSession('sam', { team: 'open' });
   expect(await rejection(k.markChannelRead(sam, 'general', said.id))).toMatch(/AccessError: sam is not a member of kolab open/);
 });
 

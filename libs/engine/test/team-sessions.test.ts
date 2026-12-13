@@ -31,8 +31,8 @@ async function webSignIn(konnect: Konnect, person = 'ann', k = 'hub') {
   return s;
 }
 
-const row = async (konnect: Konnect, id: string) => (await konnect.db.query<{ team_id: string; team_of: string | null; ended_at: Date | null; grant_id: string; active_role: string; machine_key: string }>(
-  `select team_id, team_of, ended_at, grant_id, active_role, machine_key from session where id = $1`, [id])).rows[0];
+const row = async (konnect: Konnect, id: string) => (await konnect.db.query<{ team_id: string; team_of: string | null; ended_at: Date | null; grant_id: string; machine_key: string }>(
+  `select team_id, team_of, ended_at, grant_id, machine_key from session where id = $1`, [id])).rows[0];
 
 test('a web session works in each of the person\'s teams: its own token in its own, and a team session in another, made once and reused', async () => {
   const konnect = await world();
@@ -42,7 +42,7 @@ test('a web session works in each of the person\'s teams: its own token in its o
   const info = await konnect.sessionInfo(ops);
   expect(ops).toBe(teamToken(web.access, 'ops', info.session));
   expect(ops).toMatch(/^kjs_[A-Za-z0-9_-]{32}$/);
-  expect([info.actor, info.team, info.role]).toStrictEqual(['ann', 'ops', (await konnect.sessionInfo(web.access)).role]);
+  expect([info.actor, info.team]).toStrictEqual(['ann', 'ops']);
   // Its own session, on the web session's grant and machine, part of it.
   const team = (await row(konnect, info.session))!;
   const own = (await row(konnect, web.session))!;
@@ -71,9 +71,9 @@ test('only a person\'s live web session makes team sessions: an agent\'s, a hand
   const konnect = await world();
   const agent = await konnect.addOwnAgent('ann', 'claude');
   await konnect.grant('hub', agent, 'write', by);
-  const agentToken = await konnect.openSession(agent, 'engineer', { team: 'hub', ...by });
+  const agentToken = await konnect.openSession(agent, { team: 'hub', ...by });
   expect(await rejection(konnect.teamSession(agentToken, 'ops'))).toMatch(/is an agent/);
-  const handIssued = await konnect.openSession('ann', 'product', { team: 'hub', ...by });
+  const handIssued = await konnect.openSession('ann', { team: 'hub', ...by });
   expect(await rejection(konnect.teamSession(handIssued, 'ops'))).toMatch(/for a person's sign-in to konnect in a browser/);
   const app = await appSignIn(konnect, 'ann', 'hub');
   expect(await rejection(konnect.teamSession(app.access, 'ops'))).toMatch(/for a person's sign-in to konnect in a browser/);
@@ -113,7 +113,7 @@ test('signing out ends the web session and its team sessions; so does any end of
   const b = await webSignIn(konnect);
   const bOps = await konnect.teamSession(b.access, 'ops');
   const bOpsId = (await konnect.sessionInfo(bOps)).session;
-  await konnect.switchSession(b.access, { team: 'hub', role: 'engineer' });
+  await konnect.switchSession(b.access, { team: 'hub' });
   expect(await konnect.sessionOpen(bOps)).toBe(false);
   expect((await konnect.db.query(`select ended_by from session where id = $1`, [bOpsId])).rows).toStrictEqual([{ ended_by: 'ann' }]);
 
@@ -133,7 +133,7 @@ test('erasing a team where a person has only a team session ends that, and leave
   const konnect = await world();
   const web = await webSignIn(konnect);
   const ops = await konnect.teamSession(web.access, 'ops');
-  const ed = await konnect.openSession('ed', 'product', { team: 'ops', ...by });
+  const ed = await konnect.openSession('ed', { team: 'ops', ...by });
   await konnect.eraseOwnTeam(ed, 'ops');
   expect([await konnect.sessionOpen(ops), await konnect.sessionOpen(web.access)]).toStrictEqual([false, true]);
   expect((await konnect.refreshGrant({ refreshToken: web.refresh, clientId: 'konjir-web' })).team).toBe('hub');

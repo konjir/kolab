@@ -4,9 +4,7 @@
  *
  * 1. The agent is made if it is new, and logged in, by konnect's setup page, the same flow `team
  *    connect` uses (@konjir/login's setup: one page in the browser, scope
- *    `konjir kolab:<team> setup:<label>:engineer`, which mints the agent's own login). Every agent
- *    konnect makes has the role engineer, which konnect never shows: konnect's agents talk, and
- *    the role only decides what else they could do in konnect.
+ *    `konjir team:<team> setup:<label>`, which mints the agent's own login).
  * 2. Its login is kept where `konnect mcp` reads it, `<config>/agents/<team>/<label>.json`.
  * 3. The MCP entry runs `konnect mcp` with the team and the agent in its environment, and no token.
  *    Nothing is written in the folder: Claude Code takes it on its command line (--mcp-config),
@@ -33,11 +31,8 @@ import { keepCopy } from './update.js';
 export type Tool = 'claude' | 'codex' | 'opencode';
 export const HARNESSES: readonly Tool[] = ['claude', 'codex', 'opencode'];
 
-/** The role every agent konnect makes has, never shown. */
-export const AGENT_ROLE = 'engineer';
-
-/** The scope of konnect's setup page for one agent in a team: the same as `konjir connect`'s. */
-export const agentSetupScope = (team: string, ...labels: string[]) => `konjir kolab:${team} ${labels.map((label) => `setup:${label}:${AGENT_ROLE}`).join(' ')}`;
+/** The scope of konnect's setup page for the agents `labels` in a team. */
+export const agentSetupScope = (team: string, ...labels: string[]) => `konjir team:${team} ${labels.map((label) => `setup:${label}`).join(' ')}`;
 
 /** The name the agent's MCP server goes by in its tool. */
 export const serverName = (label: string) => `konnect-${label}`;

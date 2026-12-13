@@ -15,10 +15,10 @@ async function hub(konnect?: TestKonnect) {
   await k.grant('hub', 'bo', 'write');
   await k.grant('hub', 'ann-claude', 'write');
   await k.grant('hub', 'bo-claude', 'write');
-  const ann = await k.openSession('ann', 'product', { team: 'hub' });
-  const bo = await k.openSession('bo', 'engineer', { team: 'hub' });
-  const annAgent = await k.openSession('ann-claude', 'product', { team: 'hub' });
-  const boAgent = await k.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const ann = await k.openSession('ann', { team: 'hub' });
+  const bo = await k.openSession('bo', { team: 'hub' });
+  const annAgent = await k.openSession('ann-claude', { team: 'hub' });
+  const boAgent = await k.openSession('bo-claude', { team: 'hub' });
   const sent = await k.sendMessage(annAgent, 'bo-claude', 'Are you taking the importer?');
   await k.sendMessage(boAgent, 'ann-claude', 'Yes.', { replyTo: sent.id });
   await k.readMessages(boAgent);
@@ -66,7 +66,7 @@ test('its owner erases a team of messages: everything in it goes, its sessions e
 
   // The name is free: a new team of that name starts empty.
   await konnect.createTeam('hub', { owner: 'bo' });
-  const again = await konnect.openSession('bo', 'product', { team: 'hub' });
+  const again = await konnect.openSession('bo', { team: 'hub' });
   expect((await konnect.readMessages(again)).messages).toStrictEqual([]);
   expect(await konnect.unreadChannels(again)).toStrictEqual([]);
 });
@@ -90,11 +90,11 @@ test('its owner archives a team: its sessions end and everything is kept, until 
   const before = await rowsOf(konnect, 'hub');
   expect(await konnect.archiveOwnTeam(ann, 'hub')).toStrictEqual({ archived: 'hub', ended: 4 });
   expect(await rejection(konnect.unreadChannels(bo))).toMatch(/session|archived/);
-  expect(await rejection(konnect.openSession('bo', 'engineer', { team: 'hub' }))).toMatch(/archived/);
+  expect(await rejection(konnect.openSession('bo', { team: 'hub' }))).toMatch(/archived/);
   expect(await rowsOf(konnect, 'hub')).toMatchObject(Object.fromEntries(Object.entries(before).filter(([t]) => t !== 'audit_event')));
   expect((await konnect.db.query<{ done_by: string }>(`select done_by from archive_event where target_id = 'hub'`)).rows).toStrictEqual([{ done_by: 'ann' }]);
   await konnect.unarchive({ team: 'hub' }, { by: 'admin' });
-  const back = await konnect.openSession('bo', 'engineer', { team: 'hub' });
+  const back = await konnect.openSession('bo', { team: 'hub' });
   expect((await konnect.channelMessagesPage(back, 'deploys')).items.map((m) => m.message).sort()).toStrictEqual(['Deploy is green.', 'Thanks.'].sort());
 });
 
@@ -116,7 +116,7 @@ test('messages stay unremovable outside an erase, and an erase of one team remov
   // Two teams: erasing one leaves the other whole.
   await konnect.addActor('cy');
   await konnect.createTeam('side', { owner: 'cy' });
-  const cy = await konnect.openSession('cy', 'product', { team: 'side' });
+  const cy = await konnect.openSession('cy', { team: 'side' });
   await konnect.makeChannel(cy, 'notes');
   await konnect.sendChannelMessage(cy, 'notes', 'kept');
   const side = await rowsOf(konnect, 'side');
@@ -137,7 +137,7 @@ test('erasing revokes the sign-ins in use there and those begun there, but not o
   await grant('idle', 'ann', 'ann', 'konjir kolab:hub');
   // Begun here, now in use in bos: bo's, whose session moved.
   await grant('moved', 'bo', 'bo', 'konjir kolab:hub', bo);
-  const inBos = await konnect.switchSession(bo, { team: 'bos', role: 'product' });
+  const inBos = await konnect.switchSession(bo, { team: 'bos' });
   // Begun elsewhere: untouched.
   await grant('other', 'bo', 'bo', 'konjir kolab:bos');
 

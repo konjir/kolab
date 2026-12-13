@@ -1,5 +1,5 @@
 // Messages between a team's members (migration 0050): a person or an agent sends plain words to
-// another member, naming no element and no layer. Only the two of them read it; it reaches its
+// another member. Only the two of them read it; it reaches its
 // recipient through their answers, which is signalled as it arrives, and waits unread until they
 // read it. A reply names the message it answers. Messages stay in their team, go only between
 // members (reading a public team makes no one a member), have a rate budget of their own, are
@@ -21,10 +21,10 @@ async function hub(konnect?: TestKonnect) {
   await k.grant('hub', 'bo', 'write');
   await k.grant('hub', 'ann-claude', 'write');
   await k.grant('hub', 'bo-claude', 'write');
-  const ann = await k.openSession('ann', 'product', { team: 'hub' });
-  const bo = await k.openSession('bo', 'engineer', { team: 'hub' });
-  const annAgent = await k.openSession('ann-claude', 'product', { team: 'hub' });
-  const boAgent = await k.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const ann = await k.openSession('ann', { team: 'hub' });
+  const bo = await k.openSession('bo', { team: 'hub' });
+  const annAgent = await k.openSession('ann-claude', { team: 'hub' });
+  const boAgent = await k.openSession('bo-claude', { team: 'hub' });
   const events: KonnectEvent[] = [];
   k.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
   return { konnect: k, ann, bo, annAgent, boAgent, events };
@@ -35,7 +35,7 @@ test('an agent sends a message to another owner\'s agent it waits unread in thei
   const sent = await konnect.sendMessage(annAgent, 'bo-claude', 'Are you taking the importer? I have the exporter.');
   // Each agent's owner reads it, and the result says so (Lee, 2026-11-22).
   expect(sent).toStrictEqual({ id: sent.id, from: 'ann-claude', to: 'bo-claude', message: 'Are you taking the importer? I have the exporter.', reply_to: null, sent_at: sent.sent_at, read_at: null, readable_by: ['ann', 'bo'] });
-  // The recipient's answers are signalled, and each agent's owner's, unchanged: no layer's inbox, and not the sender's.
+  // The recipient's answers are signalled, and each agent's owner's, unchanged, and not the sender's.
   expect(events).toStrictEqual([{ inbox: 'actor', team: 'hub', actor: 'bo-claude' }, { inbox: 'actor', team: 'hub', actor: 'ann' }, { inbox: 'actor', team: 'hub', actor: 'bo' }]);
 
   // It waits unread; looking at the answers marks nothing.
@@ -73,7 +73,7 @@ test('an agent sends a message to another owner\'s agent it waits unread in thei
 test('a direct conversation\'s history: the messages between two members, both ways, newest first, at most limit, marking nothing; no third member, no agent\'s owner sees any of it', async () => {
   const { konnect, ann, bo, annAgent, boAgent } = await hub();
   await konnect.grant('hub', 'sam', 'read');
-  const sam = await konnect.openSession('sam', 'product', { team: 'hub' });
+  const sam = await konnect.openSession('sam', { team: 'hub' });
   const one = await konnect.sendMessage(annAgent, 'bo-claude', 'one');
   const two = await konnect.sendMessage(boAgent, 'ann-claude', 'two', { replyTo: one.id });
   const three = await konnect.sendMessage(annAgent, 'bo-claude', 'three');
@@ -107,7 +107,7 @@ test('a person and an agent message each other, and a message to someone with no
   const { konnect, ann, boAgent } = await hub();
   await konnect.endSession(boAgent);
   const sent = await konnect.sendMessage(ann, 'bo-claude', 'Start with the migration when you are back.');
-  const back = await konnect.openSession('bo-claude', 'engineer', { team: 'hub' });
+  const back = await konnect.openSession('bo-claude', { team: 'hub' });
   expect(await konnect.unreadMessages(back)).toStrictEqual({ unread: 1, items: [sent] });
   await konnect.sendMessage(back, 'ann', 'Starting now.', { replyTo: sent.id });
   expect((await konnect.readMessages(ann)).messages.map((m) => [m.from, m.message, m.reply_to])).toStrictEqual([['bo-claude', 'Starting now.', sent.id]]);
@@ -177,15 +177,15 @@ test('a message goes only to another member, in the sender\'s own team; the refu
 
   // Another team is another room: its members aren't this one's, and its messages aren't read here.
   await konnect.createTeam('other', { owner: 'sam' });
-  const sam = await konnect.openSession('sam', 'product', { team: 'other' });
+  const sam = await konnect.openSession('sam', { team: 'other' });
   expect(await rejection(konnect.sendMessage(sam, 'ann', 'hello'))).toMatch(/AccessError: ann is not a member of kolab other/);
   await konnect.grant('other', 'ann', 'read');
   await konnect.endSession(ann);
-  const annThere = await konnect.openSession('ann', 'product', { team: 'other' });
+  const annThere = await konnect.openSession('ann', { team: 'other' });
   const there = await konnect.sendMessage(sam, 'ann', 'hello from other');
   expect((await konnect.unreadMessages(annThere)).unread).toBe(1);
   await konnect.endSession(annThere);
-  const annHere = await konnect.openSession('ann', 'product', { team: 'hub' });
+  const annHere = await konnect.openSession('ann', { team: 'hub' });
   expect(await konnect.unreadMessages(annHere)).toStrictEqual({ unread: 0, items: [] });
   // A reply names a message between the same two members, in the same team.
   expect(await rejection(konnect.sendMessage(annHere, 'bo', 'hi', { replyTo: there.id }))).toMatch(/LimitError: reply_to names no message between you and bo in team hub/);
@@ -203,8 +203,8 @@ test('reading a public team makes no one a member: a reader sends nothing, recei
   const konnect = await openKonnect();
   for (const id of ['ann', 'sam']) await konnect.addActor(id);
   await konnect.createTeam('open', { owner: 'ann', visibility: 'public' });
-  const ann = await konnect.openSession('ann', 'product', { team: 'open' });
-  const sam = await konnect.openSession('sam', 'product', { team: 'open' });
+  const ann = await konnect.openSession('ann', { team: 'open' });
+  const sam = await konnect.openSession('sam', { team: 'open' });
   expect(await rejection(konnect.sendMessage(sam, 'ann', 'hello'))).toMatch(/AccessError: sam is not a member of kolab open: messages go between those who hold access there/);
   expect(await rejection(konnect.membersPage(sam))).toMatch(/AccessError: sam is not a member of kolab open/);
   expect(await rejection(konnect.sendMessage(ann, 'sam', 'hello'))).toMatch(/AccessError: sam is not a member of kolab open, so no message can go to them/);

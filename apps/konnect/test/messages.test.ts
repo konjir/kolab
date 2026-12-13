@@ -20,7 +20,7 @@ test('konnect receive pages oldest first, at most 20 by default, showing every m
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
   await signIn(bo, boId, 'hub');
-  const annS = await konnect.openSession('ann', 'product', { team: 'hub' });
+  const annS = await konnect.openSession('ann', { team: 'hub' });
   for (let i = 1; i <= 45; i++) await konnect.sendChannelMessage(annS, 'general', `flood ${i}`);
 
   const words = (text: string) => text.split('\n').filter((l) => /^ {2}flood \d+$/.test(l)).map((l) => Number(l.slice(8)));
@@ -74,7 +74,7 @@ test('konnect receive --wait: with nothing unread it looks again every 2 seconds
   expect(paused).toStrictEqual([2_000, 2_000, 1_000]);
   expect(await exitOf(bo.run(['receive', '--wait', '1s'], { pause: idle }))).toBe(5);
   // From one member, or one channel: it says which. A message from someone else doesn't end the wait.
-  await konnect.sendMessage(await konnect.openSession('ann-reviewer', 'product', { team: 'hub' }), 'bo', 'not from ann');
+  await konnect.sendMessage(await konnect.openSession('ann-reviewer', { team: 'hub' }), 'bo', 'not from ann');
   expect(await fails(bo.run(['receive', '@ann', '--wait', '3s'], { pause: idle }))).toBe('nothing arrived from @ann in the time given');
   expect(await fails(bo.run(['receive', '#general', '--wait', '2s'], { pause: idle }))).toBe('nothing arrived in #general in the time given');
   // With something unread already, it doesn't wait at all.
@@ -120,7 +120,7 @@ test('konnect search: the messages you can read that have the words, newest firs
   await ann.run(['send', '@bo', 'Can you watch the deploy?']);
   await bo.run(['send', '#general', 'Deployed, and it failed']);
   // Ann's agent's conversation with Bo is hers to search, as its owner, and his, as one end of it.
-  const reviewer = await konnect.openSession('ann-reviewer', 'engineer', { team: 'hub' });
+  const reviewer = await konnect.openSession('ann-reviewer', { team: 'hub' });
   await konnect.sendMessage(reviewer, 'bo', 'deploy review done');
 
   expect(await ann.run(['search', 'depl'])).toMatch(/^@ann\/reviewer and @bo\n\S+ \S+ {2}@ann\/reviewer\n {2}deploy review done\n\n#general\n\S+ \S+ {2}@bo\n {2}Deployed, and it failed\n\n@bo\n\S+ \S+ {2}@ann\n {2}Can you watch the deploy\?\n\n#general\n\S+ \S+ {2}@ann\n {2}The deploy is at noon$/);
@@ -143,7 +143,7 @@ test('konnect watch prints messages as they arrive, from what you follow or from
   await signIn(ann, annId, 'hub');
   await signIn(bo, boId, 'hub');
   await ann.run(['send', '#general', 'before watching']);
-  const annSession = await konnect.openSession('ann', 'product', { team: 'hub' });
+  const annSession = await konnect.openSession('ann', { team: 'hub' });
   // What is asked of the service, as it is asked.
   const asked: string[] = [];
   globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {

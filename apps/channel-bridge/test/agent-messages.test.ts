@@ -53,13 +53,13 @@ test('two agents of different owners, each behind its own bridge, exchange messa
   for (const id of ['ann', 'bo']) await call(admin, 'admin_add_actor', { id });
   await call(admin, 'admin_add_team', { name: 'hub', owner: 'ann' });
   await call(admin, 'admin_grant', { team: 'hub', to: 'bo', level: 'write' });
-  const token = async (actor: string, owner: string, role: 'product' | 'engineer') => {
+  const token = async (actor: string, owner: string) => {
     await call(admin, 'admin_add_actor', { id: actor, owner }).catch(() => undefined);
     await call(admin, 'admin_grant', { team: 'hub', to: actor, level: 'write' });
-    return (await call<{ token: string }>(admin, 'admin_open_session', { actor, role, team: 'hub' })).token;
+    return (await call<{ token: string }>(admin, 'admin_open_session', { actor, team: 'hub' })).token;
   };
-  const tokenA = await token('ann-claude', 'ann', 'product');
-  const tokenB = await token('bo-claude', 'bo', 'engineer');
+  const tokenA = await token('ann-claude', 'ann');
+  const tokenB = await token('bo-claude', 'bo');
   const [a, b] = [await client(server.url, tokenA), await client(server.url, tokenB)];
   const [toA, toB] = [await bridged(server.url, tokenA), await bridged(server.url, tokenB)];
   // Nothing waits for either: a session with an empty inbox and no messages starts no turn.
@@ -96,12 +96,12 @@ test('two agents of different owners, each behind its own bridge, exchange messa
   expect(messages.map((m) => [m.from, m.read_at !== null])).toStrictEqual([['bo-claude', false], ['ann-claude', true]]);
 
   // A third agent, away while a message was sent to it, is told when its bridge first connects.
-  const tokenC = await token('bo-reviewer', 'bo', 'engineer');
+  const tokenC = await token('bo-reviewer', 'bo');
   const c = await client(server.url, tokenC);
   await call(c, 'whoami');
   await call(admin, 'admin_end_session', { actor: 'bo-reviewer' });
   await call(a, 'send_message', { to: 'bo-reviewer', message: 'Review the exporter when you are back.' });
-  const toC = await bridged(server.url, await token('bo-reviewer', 'bo', 'engineer'));
+  const toC = await bridged(server.url, await token('bo-reviewer', 'bo'));
   await until('C to be told what waits', () => toC.length === 1);
   expect(toC[0].content.split('\n').slice(0, 2)).toStrictEqual(['You have 1 unread message in hub:', expect.stringMatching(/^- message \S+ from ann-claude: "Review the exporter when you are back\."$/)]);
   expect(toC[0].meta).toMatchObject({ uri: 'konjir://answers/hub/bo-reviewer', kind: 'answers', initial: 'true', messages: '1' });

@@ -16,8 +16,6 @@ export function isTeamName(s: string): boolean {
   return TEAM_NAME.test(s) && s.length <= TEAM_NAME_MAX;
 }
 
-export const ROLES = ['product', 'engineer'] as const;
-export type Role = typeof ROLES[number];
 /** A person, or an agent owned by an account: a user or an organization (D30). */
 export const ACTOR_KINDS = ['person', 'agent'] as const;
 export type ActorKind = typeof ACTOR_KINDS[number];
@@ -29,7 +27,7 @@ export type AccountKind = typeof ACCOUNT_KINDS[number];
 /** A member of an organization, or one of its owners, who administer all of its teams (TEN10). */
 export const ORG_ROLES = ['member', 'owner'] as const;
 export type OrgRole = typeof ORG_ROLES[number];
-/** The levels of access to a team, lowest first (TEN7). A Write grant names its layers (TEN8). */
+/** The levels of access to a team, lowest first (TEN7). */
 export const ACCESS_LEVELS = ['read', 'triage', 'write', 'maintain', 'admin'] as const;
 export type AccessLevel = typeof ACCESS_LEVELS[number];
 /** The levels an invite may grant (W3.4): every level but Admin, which a team's owners give. */
@@ -39,22 +37,22 @@ export type InviteLevel = typeof INVITE_LEVELS[number];
 export const VISIBILITIES = ['public', 'private', 'internal'] as const;
 export type Visibility = typeof VISIBILITIES[number];
 /**
- * An actor's access to a team: its level (null for none) and the layers it may write. An
- * agent's is its own grant, cut down to its owner's (D30).
+ * An actor's access to a team: its level (null for none). An agent's is its own grant, cut down
+ * to its owner's (D30).
  */
-export interface Access { level: AccessLevel | null; layers: Layer[] }
+export interface Access { level: AccessLevel | null }
 /**
  * One of a person's own open sessions (D103: one on each machine they sign in through), as they
  * see it: its id (whoami's `session`), whether it is the one asking (`current`), how it signed in
  * (`web`: konnect's web page; `app`: an app or harness, such as the konnect CLI, through its OAuth
  * client; `token`: a token an admin opened), where (konnect's own words; for an app, `app "<name>"`,
  * quoting the name the app gave itself), the app's name as it registered it (`app`, null but for
- * an app: its own claim, never checked), its team and role, when it opened, when it was last used
+ * an app: its own claim, never checked), its team, when it opened, when it was last used
  * (when it last renewed its sign-in, else when it opened), and for a token, when it expires.
  */
 export interface OwnSession {
   session: string; current: boolean; via: 'web' | 'app' | 'token'; where: string; app: string | null;
-  team: string; role: Role; started_at: string; last_used: string; expires_at: string | null;
+  team: string; started_at: string; last_used: string; expires_at: string | null;
 }
 /**
  * The level an invitation by account grants (migration 0053): Read, the lowest a member holds. A
@@ -81,14 +79,13 @@ export interface PendingInvitation {
 }
 /**
  * One of a person's teams, as konjir_list_my_teams lists it (konnect's app): a team they are a
- * member of, by their own access; the role a session of theirs works in there (the session's own,
- * which a switch keeps); whether they own it; whether the session works there now; and their own
+ * member of, by their own access; whether they own it; whether the session works there now; and their own
  * inbox there, counted as their answers there count it: `unread`, their unread direct messages and
  * the unread in the channels they follow, and `mentions`, unread messages that mention them in any
  * channel, each at most UNREAD_COUNT_CEILING, with unread_more and mentions_more true past it.
  */
 export interface MyTeam {
-  team: string; role: Role; owner: boolean; current: boolean;
+  team: string; owner: boolean; current: boolean;
   unread: number; unread_more: boolean; mentions: number; mentions_more: boolean;
   /**
    * What this team adds to the app's badge, as a push counts it: the person's unread direct
@@ -102,7 +99,7 @@ export interface MyInvitation { team: string; invited_by: string; invited_at: st
 /** What konjir_list_my_teams returns. */
 export interface MyTeams { teams: MyTeam[]; invitations: MyInvitation[] }
 /** What a person's switch of their sign-in to another of their teams returns (konjir_switch_team): where it works now. */
-export interface TeamSwitched { team: string; role: Role }
+export interface TeamSwitched { team: string }
 /**
  * konnect's addresses (apps/browser/konnect/src/lib/routes.ts) start with a team's name, `/<team>/…`.
  * These are the first parts of the addresses that never reach a team's: the app's screens that
@@ -139,7 +136,7 @@ export interface AccountDeletionBlocker {
 export interface AccountDeleted { deleted: string; left: string[]; erased: string[]; agents: number; revoked: number; ended: number; devices: number }
 /** What an invite's link shows whoever holds it, before they accept: the team, the access, and who invites them. */
 export interface InvitePreview {
-  team: string; title: string; owner: string; level: InviteLevel; layers: Layer[];
+  team: string; title: string; owner: string; level: InviteLevel;
   invited_by: string; expires_at: string;
 }
 /**
@@ -152,7 +149,7 @@ export interface InvitePreview {
 export const ACCESS_SOURCES = ['owner', 'org_owner', 'base', 'internal', 'grant', 'team'] as const;
 export type AccessSourceKind = typeof ACCESS_SOURCES[number];
 export interface AccessSource {
-  kind: AccessSourceKind; level: AccessLevel; layers: Layer[];
+  kind: AccessSourceKind; level: AccessLevel;
   /** The team whose grant it is, for `team`; the organization, for `org_owner`, `base` and `internal`. */
   team?: string; org?: string;
 }
@@ -174,7 +171,7 @@ export interface AccessHolder {
   cap?: Access; capped?: boolean;
 }
 /** A team's grant on a team (TEN9), with how many people it reaches, its sub-teams' members included. */
-export interface AccessTeamGrant { team: string; level: AccessLevel; layers: Layer[]; members: number }
+export interface AccessTeamGrant { team: string; level: AccessLevel; members: number }
 /** Who holds access to a team (W3.6): its people and agents, and its teams' grants. */
 export interface TeamAccessView {
   team: { id: string; owner: string; owner_kind: AccountKind; visibility: Visibility; base_permission: AccessLevel | null };
@@ -230,27 +227,18 @@ export const AUDIT_ACTIONS = [
 export type AuditAction = typeof AUDIT_ACTIONS[number];
 /** One row of the audit log: what was done, in which team if any, to whom, by whom and when. */
 export interface AuditEvent { id: number; action: AuditAction; team: string | null; subject: string; detail: Record<string, unknown> | null; by: Doer; at: string }
-/**
- * Who wrote a version: the actor, the account that owns it when it's an agent, and the role it
- * was acting in. konnect's own rebases are written by the actor `team`, of kind `system`.
- */
-export interface Author { actor: string; kind: ActorKind | 'system'; owner: string | null; role: string }
-export const LAYERS = ['functional', 'technical'] as const;
-export type Layer = typeof LAYERS[number];
 /** The work a transactional outbox job owes: a `push` job sends push notifications of one message (migrations 0058, 0069). */
 export const OUTBOX_KINDS = ['push'] as const;
 export type OutboxKind = typeof OUTBOX_KINDS[number];
 /** An outbox job is pending until done, or dead after too many failed attempts, until an admin retries it. */
 export const OUTBOX_STATES = ['pending', 'dead'] as const;
 export type OutboxState = typeof OUTBOX_STATES[number];
-export const LAYER_OF_ROLE: Record<Role, Layer> = { product: 'functional', engineer: 'technical' };
 
 /**
- * Something an agent should look at, in one team: a layer's work queue there (open questions,
- * notes and marks it owns) or an actor's answers there (replies to what they raised). Each names
- * its team, so only that team's subscribers are told (D50, TEN12).
+ * Something an agent should look at, in one team: an actor's answers there (the messages waiting
+ * for them). Each names its team, so only that team's subscribers are told (D50, TEN12).
  */
-export type InboxEvent = { inbox: 'layer'; team: string; layer: Layer } | { inbox: 'actor'; team: string; actor: string };
+export type InboxEvent = { inbox: 'actor'; team: string; actor: string };
 
 /**
  * A session ended, so its token is revoked: every listen stream it holds closes (D41).

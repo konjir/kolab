@@ -82,7 +82,7 @@ export class NotConnected extends NotSent {}
 /** The sign-in kept for KONJIR_AGENT works as someone else: the bridge serves and hears nothing with it. */
 class WrongActor extends Error {}
 
-export interface Whoami { actor: string; role: string; layer: string; subscribe: string[] }
+export interface Whoami { actor: string; subscribe: string[] }
 
 /** konnect answered, but the token can't drive a channel: it isn't an agent session token. */
 class NotAnAgentToken extends Error {}
@@ -246,7 +246,7 @@ export class KonnectBridge {
           // konnect's lists, read afresh on every connection, so a change missed while away is caught.
           if (this.opts.catalog !== false) await this.refresh(client, LIST_KINDS);
           this.setLive(client);
-          this.log(`${everConnected ? 'reconnected' : 'connected'} to konnect at ${safeUrl(this.opts.url)} as ${me.actor} (${me.role}); watching ${me.subscribe.join(', ')}`);
+          this.log(`${everConnected ? 'reconnected' : 'connected'} to konnect at ${safeUrl(this.opts.url)} as ${me.actor}; watching ${me.subscribe.join(', ')}`);
           everConnected = true;
           if (!this.summarized && firstReads.length) {
             this.summarized = true;
@@ -526,7 +526,7 @@ export class KonnectBridge {
   private async whoami(client: Client): Promise<Whoami> {
     const r = await client.callTool({ name: 'konjir_whoami', arguments: {} });
     const text = (r.content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join('\n');
-    if (r.isError) throw new NotAnAgentToken(text.split('\n')[0].replace(/\. Your session role.*$/, ''));
+    if (r.isError) throw new NotAnAgentToken(text.split('\n')[0]);
     const me = r.structuredContent as Whoami | undefined;
     if (!me?.subscribe?.length) throw new NotAnAgentToken('konjir_whoami named no resources to subscribe to');
     return me;

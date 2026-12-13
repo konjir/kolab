@@ -21,12 +21,12 @@ async function hub() {
   for (const id of ['bo', 'cy', 'ann-claude', 'bo-claude']) await k.grant('hub', id, 'write');
   return {
     konnect: k,
-    ann: await k.openSession('ann', 'product', { team: 'hub' }),
-    bo: await k.openSession('bo', 'engineer', { team: 'hub' }),
-    cy: await k.openSession('cy', 'engineer', { team: 'hub' }),
-    sam: await k.openSession('sam', 'product', { team: 'hub' }),
-    claude: await k.openSession('ann-claude', 'engineer', { team: 'hub' }),
-    boAgent: await k.openSession('bo-claude', 'engineer', { team: 'hub' }),
+    ann: await k.openSession('ann', { team: 'hub' }),
+    bo: await k.openSession('bo', { team: 'hub' }),
+    cy: await k.openSession('cy', { team: 'hub' }),
+    sam: await k.openSession('sam', { team: 'hub' }),
+    claude: await k.openSession('ann-claude', { team: 'hub' }),
+    boAgent: await k.openSession('bo-claude', { team: 'hub' }),
   };
 }
 
@@ -101,7 +101,7 @@ test('a reader of a public team, who holds nothing there, is refused, as channel
   await konnect.createTeam('elsewhere', { owner: 'cy' });
   await konnect.grant('elsewhere', 'ann', 'write');
   await konnect.endSession(cy);
-  const there = await konnect.openSession('cy', 'product', { team: 'elsewhere' });
+  const there = await konnect.openSession('cy', { team: 'elsewhere' });
   await konnect.makeChannel(there, 'secret');
   await konnect.sendChannelMessage(there, 'secret', 'deploy keys');
   await konnect.sendMessage(there, 'ann', 'deploy keys for you');

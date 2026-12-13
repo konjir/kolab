@@ -50,14 +50,14 @@ async function boot() {
   return server;
 }
 
-/** An agent session token for `actor`, alone on its layer of team `test`. */
-async function session(server: KonjirServer, actor: string, role: 'product' | 'engineer') {
+/** An agent session token for `actor`, writing in team `test`. */
+async function session(server: KonjirServer, actor: string) {
   const admin = await konnectClient(server.url, ADMIN);
   await call(admin, 'admin_add_actor', { id: actor }).catch(() => undefined);
   await call(admin, 'admin_add_organization', { id: 'test-org' }).catch(() => undefined);
   await call(admin, 'admin_add_team', { name: 'test', owner: 'test-org' }).catch(() => undefined);
-  await call(admin, 'admin_grant', { team: 'test', to: actor, level: 'write', layers: [role === 'product' ? 'functional' : 'technical'] });
-  const { token } = await call(admin, 'admin_open_session', { actor, role }) as { token: string };
+  await call(admin, 'admin_grant', { team: 'test', to: actor, level: 'write' });
+  const { token } = await call(admin, 'admin_open_session', { actor }) as { token: string };
   await admin.close();
   return token;
 }
@@ -85,8 +85,8 @@ async function bridge(url: string, token: string, env: Record<string, string> = 
 
 test('done when, by token: Claude Code lists konnect\'s tools, prompts and resources unchanged, calls them, and receives its channel messages, on one session', async () => {
   const server = await boot();
-  const pm = await session(server, 'pm', 'product');
-  const eng = await konnectClient(server.url, await session(server, 'eng', 'engineer'));
+  const pm = await session(server, 'pm');
+  const eng = await konnectClient(server.url, await session(server, 'eng'));
   const direct = await konnectClient(server.url, pm);
   const b = await bridge(server.url, pm);
 
@@ -111,7 +111,7 @@ test('done when, by token: Claude Code lists konnect\'s tools, prompts and resou
   expect((await b.claude.listResources()).resources.map((r) => r.uri).sort()).toStrictEqual((await direct.listResources()).resources.map((r) => r.uri).sort());
 
   // Calls go through as the bridge's own session: the one the channel listens as.
-  expect((await b.claude.callTool({ name: 'konjir_whoami', arguments: {} })).structuredContent).toMatchObject({ actor: 'pm', role: 'product', team: 'test' });
+  expect((await b.claude.callTool({ name: 'konjir_whoami', arguments: {} })).structuredContent).toMatchObject({ actor: 'pm', team: 'test' });
   const read = await b.claude.readResource({ uri: 'konjir://answers/test/pm' });
   expect(read.contents[0]).toMatchObject({ uri: 'konjir://answers/test/pm', mimeType: 'application/json' });
 
@@ -142,7 +142,7 @@ test('done when, by token: Claude Code lists konnect\'s tools, prompts and resou
 
 test('both protocol eras: a client that negotiates 2026-07-28 over stdio, where the bridge serves it, gets the same tools and calls', async () => {
   const server = await boot();
-  const pm = await session(server, 'pm', 'product');
+  const pm = await session(server, 'pm');
   for (const [protocol, era] of [['legacy', '2025-11-25'], ['auto', '2026-07-28']] as const) {
     const b = await bridge(server.url, pm, { KONJIR_CHANNEL_PROTOCOL: protocol }, { versionNegotiation: { mode: 'auto' } });
     expect(b.claude.getNegotiatedProtocolVersion()).toBe(era);
@@ -169,7 +169,7 @@ function handlers(bridge: KonnectBridge) {
 
 test('a call that got no answer in time is never sent again: the session is told it may or may not have run', async () => {
   const server = await boot();
-  const pm = await session(server, 'pm', 'product');
+  const pm = await session(server, 'pm');
   let sent = 0;
   // konnect receives the ask and never answers it, as a lost reply would look.
   const fetchStub: typeof fetch = (input, init) => {
@@ -197,7 +197,7 @@ test('a call that got no answer in time is never sent again: the session is told
 
 test('errors from konnect and the transport are masked, and konnect\'s text is otherwise kept', async () => {
   const server = await boot();
-  const pm = await session(server, 'pm', 'product');
+  const pm = await session(server, 'pm');
   const secret = 'kjs_ThisIsASessionToken0123456789';
   const fetchStub: typeof fetch = async (input, init) => {
     const body = typeof init?.body === 'string' ? init.body : '';
@@ -235,7 +235,7 @@ test('errors from konnect and the transport are masked, and konnect\'s text is o
 
 test('konnect\'s lists are read one at a time, in order: a burst of list_changed costs one more read, and the latest read wins', async () => {
   const server = await boot();
-  const pm = await session(server, 'pm', 'product');
+  const pm = await session(server, 'pm');
   let lists = 0;
   let running = 0;
   let overlapped = false;
@@ -266,7 +266,7 @@ test('konnect\'s lists are read one at a time, in order: a burst of list_changed
 
 test('after a wrong_actor refusal, what an earlier connection listed is no longer served: the lists empty, and Claude Code is told they changed', async () => {
   const server = await boot();
-  const pm = await session(server, 'pm', 'product');
+  const pm = await session(server, 'pm');
   const b = new KonnectBridge({ url: server.url, token: pm, agent: 'pm', forward: async () => undefined, log: () => undefined, backoff: { initialMs: 100, maxMs: 200 } });
   const changed: string[] = [];
   let listens = 0;

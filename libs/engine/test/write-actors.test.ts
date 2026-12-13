@@ -181,7 +181,7 @@ test('the scan finds a write through a top-level helper, a schema-qualified or t
 test('the database refuses a row that names no one, and a session ended without saying by whom', async () => {
   const konnect = await openKonnect();
   await people(konnect, 'alice');
-  const s = await konnect.openSession('alice', 'product');
+  const s = await konnect.openSession('alice');
   const nobody = /must name who made this write/;
   expect(await rejection(konnect.db.query(`insert into account(id, kind, name) values ('zed', 'user', 'Zed')`))).toMatch(nobody);
   expect(await rejection(konnect.db.query(`insert into team(id, owner_id, title) values ('k2', 'test-org', 'K')`))).toMatch(nobody);
@@ -233,9 +233,9 @@ test('the database refuses a change of access whose transaction adds no audit ro
   await konnect.addOrgTeam('test-org', 'ops');
   const unaudited = /a change of access to \S+ must be recorded in the audit log/;
   for (const sql of [
-    `update team_grant set level = 'read', functional = false, technical = false where user_id = 'bob'`,
+    `update team_grant set level = 'read' where user_id = 'bob'`,
     `delete from team_grant where user_id = 'bob'`,
-    `insert into team_grant(team_id, org_team_id, level, functional, technical) values ('${TEST_TEAM}', 'test-org/ops', 'read', false, false)`,
+    `insert into team_grant(team_id, org_team_id, level) values ('${TEST_TEAM}', 'test-org/ops', 'read')`,
     `update org_member set role = 'owner' where user_id = 'alice'`,
     `delete from org_member where user_id = 'alice'`,
     `insert into org_team_member(org_team_id, user_id) values ('test-org/ops', 'alice')`,
@@ -244,7 +244,7 @@ test('the database refuses a change of access whose transaction adds no audit ro
   for (const [action, teamId, subject] of [['grant.set', TEST_TEAM, 'alice'], ['member.set', null, 'bob'], ['grant.set', null, 'bob']] as const) {
     expect(await rejection(konnect.db.transaction(async (tx) => {
       await tx.query(`insert into audit_event(action, team_id, subject, done_by) values ($1, $2, $3, 'ada')`, [action, teamId, subject]);
-      await tx.query(`update team_grant set level = 'read', functional = false, technical = false where user_id = 'bob'`);
+      await tx.query(`update team_grant set level = 'read' where user_id = 'bob'`);
     }))).toMatch(unaudited);
   }
   // The record must be of that operation, in that organization or team, and an update needs one for its old row too.
@@ -258,7 +258,7 @@ test('the database refuses a change of access whose transaction adds no audit ro
   await konnect.addOrgTeam('orgb', 'ops');
   await konnect.addMember('orgb', 'alice');
   expect(await recorded([['grant.set', TEST_TEAM, 'bob', null]], `delete from team_grant where user_id = 'bob'`)).toMatch(unaudited);
-  expect(await recorded([['grant.removed', TEST_TEAM, 'bob', null]], `update team_grant set level = 'read', functional = false, technical = false where user_id = 'bob'`)).toMatch(unaudited);
+  expect(await recorded([['grant.removed', TEST_TEAM, 'bob', null]], `update team_grant set level = 'read' where user_id = 'bob'`)).toMatch(unaudited);
   expect(await recorded([['member.removed', null, 'bob', { org: 'test-org' }]], `insert into org_member(org_id, user_id) values ('test-org', 'bob')`)).toMatch(unaudited);
   expect(await recorded([['member.set', null, 'bob', { org: 'test-org' }]], `insert into org_member(org_id, user_id) values ('orgb', 'bob')`)).toMatch(unaudited);
   expect(await recorded([['team_member.added', null, 'alice', { team: 'test-org/ops' }]], `insert into org_team_member(org_team_id, user_id) values ('orgb/ops', 'alice')`)).toMatch(unaudited);
@@ -266,7 +266,7 @@ test('the database refuses a change of access whose transaction adds no audit ro
   expect(await recorded([['grant.set', TEST_TEAM, 'cy', null]], `update team_grant set user_id = 'cy' where user_id = 'bob'`)).toMatch(unaudited);
   // The change and its record, in one transaction, in either order, commit.
   await konnect.db.transaction(async (tx) => {
-    await tx.query(`update team_grant set level = 'read', functional = false, technical = false where user_id = 'bob'`);
+    await tx.query(`update team_grant set level = 'read' where user_id = 'bob'`);
     await tx.query(`insert into audit_event(action, team_id, subject, done_by) values ('grant.set', $1, 'bob', 'ada')`, [TEST_TEAM]);
   });
   expect((await konnect.access('bob', TEST_TEAM)).level).toBe('read');
@@ -278,7 +278,7 @@ async function adminSession(konnect: TestKonnect) {
     await konnect.addActor('ada');
     await konnect.grant(TEST_TEAM, 'ada', 'admin');
   }
-  return konnect.openSession('ada', 'product');
+  return konnect.openSession('ada');
 }
 
 const row = async (konnect: TestKonnect, sql: string, params: unknown[] = []) => (await konnect.db.query<Record<string, unknown>>(sql, params)).rows[0];
@@ -313,23 +313,23 @@ test('accounts, actors, teams, teams, identities and sessions record who made th
   expect(await row(konnect, `select created_by from team where id = 'leens'`)).toStrictEqual({ created_by: lee });
 
   // Sessions: opened by the admin; ended by their own actor signing out, or by the admin.
-  const a = await konnect.openSession('alice', 'product');
-  const b = await konnect.openSession('bob', 'engineer');
+  const a = await konnect.openSession('alice');
+  const b = await konnect.openSession('bob');
   expect(await row(konnect, `select opened_by, ended_by from session where id = $1`, [sessionKey(a)])).toStrictEqual({ opened_by: ADMIN_DOER, ended_by: null });
   await konnect.endSession(a);
   await konnect.endSession({ actor: 'bob' }, { by: ADMIN_DOER });
   expect(await row(konnect, `select ended_by from session where id = $1`, [sessionKey(a)])).toStrictEqual({ ended_by: 'alice' });
   expect(await row(konnect, `select ended_by from session where id = $1`, [sessionKey(b)])).toStrictEqual({ ended_by: ADMIN_DOER });
   // Switching team or role: the person ends the old one and opens the new one.
-  const c = await konnect.openSession('alice', 'product');
-  const d = await konnect.switchSession(c, { team: TEST_TEAM, role: 'engineer' });
+  const c = await konnect.openSession('alice');
+  const d = await konnect.switchSession(c, { team: TEST_TEAM });
   expect(await row(konnect, `select ended_by from session where id = $1`, [sessionKey(c)])).toStrictEqual({ ended_by: 'alice' });
   expect(await row(konnect, `select opened_by from session where id = $1`, [sessionKey(d)])).toStrictEqual({ opened_by: 'alice' });
   // A session that loses its access is ended by whoever took it, or by konnect when it finds out on its own.
   await konnect.revoke(TEST_TEAM, 'alice', { by: 'ada' });
   expect(await row(konnect, `select ended_by from session where id = $1`, [sessionKey(d)])).toStrictEqual({ ended_by: 'ada' });
   await konnect.grant(TEST_TEAM, 'alice', 'write');
-  const e = await konnect.openSession('alice', 'product');
+  const e = await konnect.openSession('alice');
   await outsideTeamsVerbs(konnect, `delete from team_grant where user_id = 'alice'`, 'alice');
   await rejection(konnect.sessionInfo(e));
   expect(await row(konnect, `select ended_by from session where id = $1`, [sessionKey(e)])).toStrictEqual({ ended_by: SYSTEM_ACTOR });
@@ -337,10 +337,10 @@ test('accounts, actors, teams, teams, identities and sessions record who made th
 
 test('changes of access, memberships and outbox retries leave no row of their own, so the audit log records them, with who made them', async () => {
   const konnect = await openKonnect();
-  await people(konnect, 'alice', { layers: ['functional'] });
-  await people(konnect, 'bob', { layers: ['technical'] });
+  await people(konnect, 'alice');
+  await people(konnect, 'bob');
   // An outbox retry, by the admin.
-  const s = await konnect.openSession('alice', 'product');
+  const s = await konnect.openSession('alice');
   await konnect.db.query(`insert into outbox(id, kind, team_id, payload, state, attempts) values ('01JOB', 'push', $1, '{}', 'dead', 10) on conflict do nothing`, [TEST_TEAM]);
   const job = (await konnect.outboxJobs({ state: 'dead' }))[0].id;
   expect(await konnect.retryOutboxJob(job)).toBe(true);
@@ -362,11 +362,11 @@ test('changes of access, memberships and outbox retries leave no row of their ow
   expect(log.filter((e) => e.action !== 'outbox.retried' && (!['alice', 'bob', 'ada'].includes(e.subject) || e.by !== ADMIN_DOER))).toStrictEqual([
     { action: 'member.set', team: null, subject: 'cy', detail: { org: 'test-org', role: 'member' }, by: ADMIN_DOER },
     { action: 'team_member.added', team: null, subject: 'cy', detail: { team: 'test-org/ops' }, by: ADMIN_DOER },
-    { action: 'grant.set', team: TEST_TEAM, subject: 'test-org/ops', detail: { level: 'read', layers: [] }, by: ADMIN_DOER },
+    { action: 'grant.set', team: TEST_TEAM, subject: 'test-org/ops', detail: { level: 'read' }, by: ADMIN_DOER },
     { action: 'team_member.removed', team: null, subject: 'cy', detail: { team: 'test-org/ops' }, by: ADMIN_DOER },
     { action: 'member.removed', team: null, subject: 'cy', detail: { org: 'test-org' }, by: ADMIN_DOER },
     { action: 'grant.removed', team: TEST_TEAM, subject: 'test-org/ops', detail: null, by: ADMIN_DOER },
-    { action: 'grant.set', team: TEST_TEAM, subject: 'bob', detail: { level: 'read', layers: [] }, by: 'ada' },
+    { action: 'grant.set', team: TEST_TEAM, subject: 'bob', detail: { level: 'read' }, by: 'ada' },
     { action: 'grant.removed', team: TEST_TEAM, subject: 'bob', detail: null, by: 'ada' },
   ]);
   expect((await konnect.auditLog({ subject: 'cy' })).map((e) => e.action)).toStrictEqual(['member.removed', 'team_member.removed', 'team_member.added', 'member.set']);
@@ -386,7 +386,7 @@ test('an OAuth grant records who opened and ended its sessions, and who revoked 
     const verifier = randomBytes(32).toString('base64url');
     const { binding, state } = await konnect.beginAuthorization({ provider: 'github', clientId: client, redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: s256(verifier) });
     const { csrf } = await konnect.identifyAuthorization(binding, state, 'alice');
-    const { code } = await konnect.consent(binding, csrf, { team: TEST_TEAM, role: 'product', as: { kind: 'self' } });
+    const { code } = await konnect.consent(binding, csrf, { team: TEST_TEAM, as: { kind: 'self' } });
     const exchange = () => konnect.exchangeCode({ code, clientId: client, redirectUri: 'http://127.0.0.1:9/cb', codeVerifier: verifier });
     return { client, tokens: await exchange(), exchange };
   };

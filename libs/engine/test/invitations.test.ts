@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from '@jest/globals';
 import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
-import { isReservedTeamName, PERSON_SIGN_IN_ROLE, personScope, type AccountLookup } from '../src/index.js';
+import { isReservedTeamName, personScope, type AccountLookup } from '../src/index.js';
 import { openKonnect, rejection, type TestKonnect } from '../src/testing.js';
 
 const github = (subject: string, login: string) => ({ provider: 'github', subject, login });
@@ -32,7 +32,7 @@ async function anns(konnect?: TestKonnect) {
   const k = konnect ?? await openKonnect();
   const { actor: ann } = await k.signInWith(github('11', 'ann'));
   await k.makeOwnTeam(ann, 'anns', 'Ann\'s');
-  const session = await k.openSession(ann, 'product', { team: 'anns' });
+  const session = await k.openSession(ann, { team: 'anns' });
   return { konnect: k, ann, session };
 }
 
@@ -57,12 +57,15 @@ test('a scope that leaves the team to the page names choose:kolab or team:<name>
   expect(personScope('konjir team:acme')).toStrictEqual({ team: 'acme' });
   expect(personScope('konjir kolab:anns role:product')).toBeUndefined();
   expect(personScope('konjir kolab:anns setup:cli:product')).toBeUndefined();
+  expect(personScope('konjir team:anns agent:ann-cli')).toBeUndefined();
+  // A role word, which older clients send, is ignored.
+  expect(personScope('konjir choose:kolab role:engineer')).toStrictEqual({ choose: true });
+  expect(personScope('konjir team:acme role:product')).toStrictEqual({ team: 'acme' });
   expect(personScope(null)).toBeUndefined();
   for (const bad of ['konjir team:Acme', 'konjir team:', `konjir team:${'a'.repeat(41)}`, 'konjir choose:anything', 'konjir team:a team:b', 'konjir choose:kolab team:a',
-    'konjir team:a kolab:a', 'konjir team:a agent:x', 'konjir choose:kolab role:engineer', 'konjir team:a setup:cli:product', 'konjir choose:kolab as:self']) {
+    'konjir team:a kolab:a', 'konjir choose:kolab agent:x', 'konjir team:a setup:cli:product', 'konjir choose:kolab as:self']) {
     expect([bad, 'error' in (personScope(bad) ?? {})]).toStrictEqual([bad, true]);
   }
-  expect(PERSON_SIGN_IN_ROLE).toBe('product');
 });
 
 test('the owner invites by GitHub username: each looked up first and kept by its permanent id; a name with no account, or an organization\'s, invites no one', async () => {
@@ -104,13 +107,13 @@ test('only the team\'s owner, a person, invites, lists and withdraws: never a me
   const { konnect, ann, session } = await anns();
   const { actor: eli } = await konnect.signInWith(github('44', 'eli'));
   await konnect.grant('anns', eli, 'admin');
-  const admin = await konnect.openSession(eli, 'product', { team: 'anns' });
+  const admin = await konnect.openSession(eli, { team: 'anns' });
   const l = lookup();
   expect(await rejection(konnect.inviteAccounts(admin, ['bob'], l))).toMatch(/only the owner of kolab anns invites people there/);
   expect(await rejection(konnect.invitationsPage(admin))).toMatch(/only the owner of kolab anns lists its invitations there/);
   const agent = await konnect.addOwnAgent(ann, 'cli');
   await konnect.grant('anns', agent, 'write');
-  const asAgent = await konnect.openSession(agent, 'product', { team: 'anns' });
+  const asAgent = await konnect.openSession(agent, { team: 'anns' });
   expect(await rejection(konnect.inviteAccounts(asAgent, ['bob'], l))).toMatch(/ann-cli is an agent: only a person invites people/);
   // Nothing was looked up for anyone who may not invite.
   expect(l.asked).toStrictEqual([]);
@@ -142,11 +145,11 @@ test('the invited account, and only it, accepts on its sign-in page: it joins at
   const done = await konnect.consentPerson(bob.binding, bob.csrf, { accept: inv.id });
   expect(done).toMatchObject({ team: 'anns', made: false, redirectUri: CB });
   const t = await bob.exchange(done.code);
-  expect(t).toMatchObject({ actor: 'robert', team: 'anns', role: PERSON_SIGN_IN_ROLE, scope: 'konjir kolab:anns role:product' });
-  expect(await konnect.access('robert', 'anns')).toStrictEqual({ level: 'read', layers: [] });
+  expect(t).toMatchObject({ actor: 'robert', team: 'anns', scope: 'konjir team:anns kolab:anns' });
+  expect(await konnect.access('robert', 'anns')).toStrictEqual({ level: 'read' });
   expect((await konnect.invitationsPage(session)).items).toStrictEqual([]);
   expect((await konnect.db.query(`select accepted_by from team_invitation where id = $1`, [inv.id])).rows).toStrictEqual([{ accepted_by: 'robert' }]);
-  expect((await konnect.auditLog({ team: 'anns', subject: 'robert' }))[0]).toMatchObject({ action: 'grant.set', by: 'robert', detail: { level: 'read', layers: [], invitation: inv.id } });
+  expect((await konnect.auditLog({ team: 'anns', subject: 'robert' }))[0]).toMatchObject({ action: 'grant.set', by: 'robert', detail: { level: 'read', invitation: inv.id } });
 
   // Read is enough to send and read messages…
   await konnect.sendMessage(t.accessToken, ann, 'hello from bob');
@@ -155,10 +158,10 @@ test('the invited account, and only it, accepts on its sign-in page: it joins at
   expect((await konnect.readMessages(t.accessToken)).messages.map((m) => m.message)).toStrictEqual(['welcome']);
   // …and to bring an agent of their own, which borrows their Read and sends too.
   const agentSignIn = await signingIn(konnect, { subject: '22', login: 'robert' }, 'konjir');
-  const a = await konnect.consent(agentSignIn.binding, agentSignIn.csrf, { as: { kind: 'new-agent', label: 'claude' }, team: 'anns', role: 'product' });
+  const a = await konnect.consent(agentSignIn.binding, agentSignIn.csrf, { as: { kind: 'new-agent', label: 'claude' }, team: 'anns' });
   const at = await agentSignIn.exchange(a.code);
   expect(at.actor).toBe('robert-claude');
-  expect(await konnect.access('robert-claude', 'anns')).toStrictEqual({ level: 'read', layers: [] });
+  expect(await konnect.access('robert-claude', 'anns')).toStrictEqual({ level: 'read' });
   await konnect.sendMessage(at.accessToken, ann, 'and from my agent');
 
   // Accepted once: it is no longer offered, and can't be accepted again.
@@ -174,10 +177,10 @@ test('accepting never lowers a grant; a declined or withdrawn invitation, or one
   const { konnect, session } = await anns();
   const { actor: cy } = await konnect.signInWith(github('33', 'cy'));
   const { invited: [forCy] } = await konnect.inviteAccounts(session, ['cy'], lookup());
-  await konnect.grant('anns', cy, 'write', { layers: ['technical'] });
+  await konnect.grant('anns', cy, 'write');
   const cyIn = await signingIn(konnect, { subject: '33', login: 'cy' }, 'konjir choose:kolab');
   await konnect.consentPerson(cyIn.binding, cyIn.csrf, { accept: forCy.id });
-  expect(await konnect.access(cy, 'anns')).toStrictEqual({ level: 'write', layers: ['technical'] });
+  expect(await konnect.access(cy, 'anns')).toStrictEqual({ level: 'write' });
 
   const { invited: [forBob] } = await konnect.inviteAccounts(session, ['bob'], lookup());
   const bob = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir choose:kolab');
@@ -214,10 +217,10 @@ test('the owner removes a member, and a member leaves: their grant goes, their a
   const cyAgent = await konnect.addOwnAgent(cy, 'claude');
   await konnect.grant('anns', bobAgent, 'read');
   await konnect.grant('anns', cyAgent, 'read');
-  const bobSession = await konnect.openSession(bob, 'product', { team: 'anns' });
-  const bobAgentSession = await konnect.openSession(bobAgent, 'product', { team: 'anns' });
-  const cySession = await konnect.openSession(cy, 'product', { team: 'anns' });
-  const cyAgentSession = await konnect.openSession(cyAgent, 'product', { team: 'anns' });
+  const bobSession = await konnect.openSession(bob, { team: 'anns' });
+  const bobAgentSession = await konnect.openSession(bobAgent, { team: 'anns' });
+  const cySession = await konnect.openSession(cy, { team: 'anns' });
+  const cyAgentSession = await konnect.openSession(cyAgent, { team: 'anns' });
 
   // Only the owner removes, never themselves, never an agent, never someone who isn't a member.
   expect(await rejection(konnect.removeTeamMember(bobSession, cy))).toMatch(/only the owner of kolab anns removes members there/);
@@ -259,7 +262,7 @@ test('team:<name>: a free name is made, private and the person\'s, with no agent
   expect(await konnect.teamRow('acme')).toBeUndefined();
   const made = await konnect.consentPerson(bob.binding, bob.csrf, { team: 'acme', shown: 'make' });
   expect(made).toMatchObject({ team: 'acme', made: true });
-  expect(await bob.exchange(made.code)).toMatchObject({ actor: 'bob', team: 'acme', role: 'product' });
+  expect(await bob.exchange(made.code)).toMatchObject({ actor: 'bob', team: 'acme' });
   expect(await konnect.teamRow('acme')).toMatchObject({ owner: 'bob', visibility: 'private', title: 'acme' });
   expect(await konnect.listActors({ owner: 'bob' })).toStrictEqual([]);
 
@@ -299,12 +302,12 @@ test('a person\'s own sign-in that leaves the team to the page is only for an ap
   expect(await konnect.teamRow('acme')).toBeUndefined();
   // The ordinary consent refuses it, whatever it is asked: no agent, no other team.
   const local = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir team:acme');
-  expect(await rejection(konnect.consent(local.binding, local.csrf, { as: { kind: 'new-agent', label: 'x' }, team: { name: 'acme', title: 'acme' }, role: 'product' })))
+  expect(await rejection(konnect.consent(local.binding, local.csrf, { as: { kind: 'new-agent', label: 'x' }, team: { name: 'acme', title: 'acme' } })))
     .toMatch(/this sign-in is allowed on its own page only/);
   expect(await konnect.teamRow('acme')).toBeUndefined();
   expect(await konnect.listActors({ owner: 'bob' })).toStrictEqual([]);
   // A scope that names it badly, or isn't one, is refused here too.
-  const bad = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir team:acme agent:bob-x');
+  const bad = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir choose:kolab agent:bob-x');
   expect(await rejection(konnect.consentPerson(bad.binding, bad.csrf, { team: 'acme', shown: 'make' }))).toMatch(/can't be allowed: it mixes/);
   const plain = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir');
   expect(await rejection(konnect.consentPerson(plain.binding, plain.csrf, { team: 'acme', shown: 'make' }))).toMatch(/doesn't leave its team to the page/);
@@ -328,7 +331,7 @@ test('konnect\'s own app, every redirect URI on its schemes, signs the person in
   const r = await konnect.consentPerson(app.binding, app.csrf, { team: 'acme', shown: 'make' });
   expect([r.team, r.made, r.redirectUri]).toStrictEqual(['acme', true, 'https://www.konjir.com/konnect/app/oauth']);
   const t = await app.exchange(r.code);
-  expect([t.actor, t.team, t.role, t.scope]).toStrictEqual([app.person, 'acme', 'product', 'konjir kolab:acme role:product']);
+  expect([t.actor, t.team, t.scope]).toStrictEqual([app.person, 'acme', 'konjir team:acme kolab:acme']);
   // The code is good once: used again, it is refused, and the grant it issued is revoked.
   expect(await konnect.sessionOpen(t.accessToken)).toBe(true);
   expect(await rejection(app.exchange(r.code))).toMatch(/unknown, expired, already used/);
@@ -346,8 +349,8 @@ test('an invitation whose maker no longer owns the team, or is archived, waits f
   await konnect.addMember('acme', amy, 'owner', { by: 'admin' });
   await konnect.addMember('acme', ben, 'owner', { by: 'admin' });
   await konnect.createTeam('acme-app', { owner: 'acme' });
-  const amyIn = await konnect.openSession(amy, 'product', { team: 'acme-app' });
-  const benIn = await konnect.openSession(ben, 'product', { team: 'acme-app' });
+  const amyIn = await konnect.openSession(amy, { team: 'acme-app' });
+  const benIn = await konnect.openSession(ben, { team: 'acme-app' });
   const { invited: [old] } = await konnect.inviteAccounts(amyIn, ['bob'], lookup());
   const bob = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir choose:kolab');
   expect((await konnect.chooseOptions(bob.person)).invitations.map((i) => [i.id, i.invited_by_login])).toStrictEqual([[old.id, 'amy']]);
@@ -387,14 +390,14 @@ test('removed from a public team, or leaving it, a member\'s sessions there end 
   const { actor: bob } = await konnect.signInWith(github('22', 'bob'));
   const { actor: cy } = await konnect.signInWith(github('33', 'cy'));
   for (const p of [bob, cy]) await konnect.grant('anns', p, 'write');
-  const bobIn = await konnect.openSession(bob, 'product', { team: 'anns' });
-  const cyIn = await konnect.openSession(cy, 'product', { team: 'anns' });
+  const bobIn = await konnect.openSession(bob, { team: 'anns' });
+  const cyIn = await konnect.openSession(cy, { team: 'anns' });
   expect(await konnect.removeTeamMember(session, bob)).toMatchObject({ removed: 'bob', ended: 1 });
   expect(await konnect.sessionOpen(bobIn)).toBe(false);
   expect(await konnect.leaveTeam(cyIn)).toMatchObject({ left: 'anns', ended: 1 });
   expect(await konnect.sessionOpen(cyIn)).toBe(false);
   // A public team is still readable by them, as by anyone.
-  expect(await konnect.access(bob, 'anns')).toStrictEqual({ level: 'read', layers: [] });
+  expect(await konnect.access(bob, 'anns')).toStrictEqual({ level: 'read' });
 });
 
 test('a member removed, or one who left, no longer reads or posts in the team\'s channels, even where a public team lets them read its nodes; what they wrote stays', async () => {
@@ -403,15 +406,15 @@ test('a member removed, or one who left, no longer reads or posts in the team\'s
   const { actor: bob } = await konnect.signInWith(github('22', 'bob'));
   const { actor: cy } = await konnect.signInWith(github('33', 'cy'));
   for (const p of [bob, cy]) await konnect.grant('anns', p, 'read');
-  const bobIn = await konnect.openSession(bob, 'product', { team: 'anns' });
-  const cyIn = await konnect.openSession(cy, 'product', { team: 'anns' });
+  const bobIn = await konnect.openSession(bob, { team: 'anns' });
+  const cyIn = await konnect.openSession(cy, { team: 'anns' });
   await konnect.sendChannelMessage(bobIn, 'general', 'hello from bob');
   await konnect.readChannel(cyIn, 'general');
   await konnect.removeTeamMember(session, bob);
   await konnect.leaveTeam(cyIn);
   // Signed in again, as anyone may read a public team: no channel, to read or to post.
   for (const who of [bob, cy]) {
-    const again = await konnect.openSession(who, 'product', { team: 'anns' });
+    const again = await konnect.openSession(who, { team: 'anns' });
     expect(await rejection(konnect.readChannel(again, 'general'))).toMatch(/AccessError/);
     expect(await rejection(konnect.sendChannelMessage(again, 'general', 'still here?'))).toMatch(/AccessError/);
     expect(await rejection(konnect.channelsPage(again))).toMatch(/AccessError/);
@@ -478,15 +481,15 @@ test('a person removes their own agent from the team: its grant goes, its sign-i
   const { konnect, session } = await anns();
   const { actor: bob } = await konnect.signInWith(github('22', 'bob'));
   await konnect.grant('anns', bob, 'read');
-  const bobIn = await konnect.openSession(bob, 'product', { team: 'anns' });
+  const bobIn = await konnect.openSession(bob, { team: 'anns' });
   const annAgent = await konnect.addOwnAgent('ann', 'claude');
   const annOther = await konnect.addOwnAgent('ann', 'helper');
   const bobAgent = await konnect.addOwnAgent(bob, 'claude');
   for (const a of [annAgent, annOther, bobAgent]) await konnect.grant('anns', a, 'read');
   await konnect.makeOwnTeam('ann', 'elsewhere', 'Elsewhere');
   await konnect.grant('elsewhere', annAgent, 'read');
-  const agentIn = await konnect.openSession(annAgent, 'product', { team: 'anns' });
-  const bobAgentIn = await konnect.openSession(bobAgent, 'product', { team: 'anns' });
+  const agentIn = await konnect.openSession(annAgent, { team: 'anns' });
+  const bobAgentIn = await konnect.openSession(bobAgent, { team: 'anns' });
   // Two sign-ins of the agent's: one to this team, one to another.
   await konnect.db.query(`insert into oauth_grant(id, client_id, actor_id, person_id, scope, expires_at) values
     ($2, 'c', $1, 'ann', 'konjir kolab:anns role:product', now() + interval '1 day'),
@@ -508,7 +511,7 @@ test('a person removes their own agent from the team: its grant goes, its sign-i
     .toStrictEqual([{ id: 'g'.repeat(22), revoked: true, revoked_by: 'ann' }, { id: 'h'.repeat(22), revoked: false, revoked_by: null }]);
   // Elsewhere it keeps what it had; the person, the other agents, and Bob's agent are untouched.
   expect(await konnect.access(annAgent, 'elsewhere')).toMatchObject({ level: 'read' });
-  await konnect.endSession(await konnect.openSession(annAgent, 'product', { team: 'elsewhere' }));
+  await konnect.endSession(await konnect.openSession(annAgent, { team: 'elsewhere' }));
   expect(await konnect.sessionOpen(session)).toBe(true);
   expect(await konnect.sessionOpen(bobAgentIn)).toBe(true);
   expect(await konnect.access(annOther, 'anns')).toMatchObject({ level: 'read' });
@@ -528,7 +531,7 @@ test('a person who joins by accepting an invitation starts unread at their joini
   const { invited: [inv] } = await konnect.inviteAccounts(session, ['bob'], lookup());
   const bob = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir choose:kolab');
   await konnect.consentPerson(bob.binding, bob.csrf, { accept: inv.id });
-  const bobIn = await konnect.openSession('bob', 'product', { team: 'anns' });
+  const bobIn = await konnect.openSession('bob', { team: 'anns' });
   expect(await konnect.unreadChannels(bobIn)).toStrictEqual([]);
   expect((await konnect.channelMessagesPage(bobIn, 'general')).items.map((m) => m.message)).toStrictEqual(['before anyone']);
   const now = await konnect.sendChannelMessage(session, 'general', 'after both');

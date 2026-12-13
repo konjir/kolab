@@ -15,12 +15,12 @@ import {
   MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
   MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion,
   AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_TEAM_TITLE, MAX_NAME,
-  MAX_MESSAGE_TEXT, isInboxEvent, LAYERS, LAYER_OF_ROLE, ORG_ROLES, ROLES, textLength, VISIBILITIES, type OutboxKind, type OutboxState, type Access, type AccessHolder, type AccessLevel,
+  MAX_MESSAGE_TEXT, isInboxEvent, ORG_ROLES, textLength, VISIBILITIES, type OutboxKind, type OutboxState, type Access, type AccessHolder, type AccessLevel,
   type AccessSource, type TeamAccessView, type InviteLevel, type InvitePreview, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind,
-  type Archivable, type ArchiveTarget, type TeamRow, type OrgRole, type Visibility, type KonnectEvent, type Layer, type AuditAction, type AuditEvent, type Doer, type Member, type Message,
+  type Archivable, type ArchiveTarget, type TeamRow, type OrgRole, type Visibility, type KonnectEvent, type AuditAction, type AuditEvent, type Doer, type Member, type Message,
   type Conversation, type AgentActivityItem, type AgentStatus, AGENT_SUMMARY_CHARS, AGENT_NOTIFY_LEVELS, DEFAULT_AGENT_NOTIFY, MAX_AGENT_STATE_NOTE, AGENT_STUCK_PUSH_EVERY_S, type AgentNotifyLevel,
   type Channel, type PushDevice, type NotificationPrefs, type PushNotification, type PushData, type SentMessage, type NotificationLevel, type PushPlatform, PUSH_PLATFORMS, NOTIFICATION_LEVELS,
-  DEFAULT_NOTIFICATION_LEVEL, EXPO_PUSH_TOKEN, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel, type Role,
+  DEFAULT_NOTIFICATION_LEVEL, EXPO_PUSH_TOKEN, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel,
 } from '@konjir/types';
 import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
 import { KONNECT_ROOT_ADDRESSES, isTeamName } from '@konjir/types';
@@ -80,19 +80,18 @@ export interface PendingAuthorization {
 
 /**
  * What a person consents to: who the client acts as, in which team (or a new one of theirs, or the
- * one the sign-in's invite names, W3.4), in which role.
+ * one the sign-in's invite names, W3.4).
  */
 export interface ConsentChoice {
   as: { kind: 'self' } | { kind: 'agent'; agent: string } | { kind: 'new-agent'; label: string };
   team: string | { name: string; title: string } | { invite: true };
-  role: Role;
 }
 
 /** What the token endpoint hands a client: the secrets, shown once, and the session they reach. */
 export interface OAuthTokens {
   accessToken: string; refreshToken: string; expiresIn: number; scope: string;
   /** The session's id, its key. */
-  session: string; actor: string; team: string; role: Role;
+  session: string; actor: string; team: string;
 }
 
 /** An identity provider's name, as the identity table holds it. */
@@ -105,19 +104,19 @@ const PKCE_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const PKCE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
 /**
- * The agent, team and role a sign-in's scope names together, if it names all three
- * (`agent:<id> kolab:<name> role:<role>`, as `konjir connect` writes it): such a sign-in is locked
- * to them (D97). Its consent page offers nothing else, and a consent for it
- * grants that agent, in that team and role, or nothing. A scope that names fewer only preselects
- * (D59). Never the web interface's own sign-in, which is for people.
+ * The agent and team a sign-in's scope names together (`agent:<id> team:<name>`, or as published
+ * konnect's `konjir connect` writes it, `agent:<id> kolab:<name> role:<role>`, whose role is
+ * ignored): such a sign-in is locked to them (D97). Its consent page offers nothing else, and a
+ * consent for it grants that agent, in that team, or nothing. A scope that names fewer only
+ * preselects (D59); an older scope locks only as it did, with all three words. Never the web
+ * interface's own sign-in, which is for people.
  */
-export function scopeLock(scope: string | null | undefined, agentOf: (named: string) => string = (a) => a): { agent: string; team: string; role: Role } | undefined {
+export function scopeLock(scope: string | null | undefined, agentOf: (named: string) => string = (a) => a): { agent: string; team: string } | undefined {
   const words = (scope ?? '').split(/\s+/);
   const word = (prefix: string) => words.find((w) => w.startsWith(prefix))?.slice(prefix.length);
   const agent = word('agent:');
-  const team = word('kolab:');
-  const role = word('role:') as Role | undefined;
-  return agent && team && role && ROLES.includes(role) ? { agent: agentOf(agent), team, role } : undefined;
+  const team = word('team:') ?? (word('role:') ? word('kolab:') : undefined);
+  return agent && team ? { agent: agentOf(agent), team } : undefined;
 }
 
 /**
@@ -142,12 +141,13 @@ export const SETUP_MAX_AGENTS = 10;
 /** How many of a person's live agents a refusal at the cap names, least recently used first. */
 export const LIVE_AGENTS_SHOWN = 20;
 
-/** One agent a setup names: its label, which names it `<person>-<label>`, and the role it works in. */
-export interface SetupAgent { label: string; role: Role }
+/** One agent a setup names: its label, which names it `<person>-<label>`. */
+export interface SetupAgent { label: string }
 
 /**
- * A setup's scope, as `konjir connect` asks for it (Lee's instruction of 2026-11-01):
- * `konjir kolab:<name> setup:<label>:<role> …`, one `setup:` word per agent. It names labels,
+ * A setup's scope, as `konnect` asks for it (Lee's instruction of 2026-11-01):
+ * `konjir team:<name> setup:<label> …`, one `setup:` word per agent; published konnect writes
+ * `konjir kolab:<name> setup:<label>:<role> …`, whose roles are ignored. It names labels,
  * never agent ids: the CLI doesn't know who will sign in. Such a sign-in is a setup: one page,
  * locked to what it names, that makes the team if it is new and each agent that is, grants each
  * agent in the team, and lets the client have each agent's own sign-in issued (useSetup).
@@ -158,22 +158,20 @@ export function setupScope(scope: string | null | undefined): { team: string; ag
   const words = (scope ?? '').split(/\s+/).filter(Boolean);
   const setups = words.filter((w) => w.startsWith('setup:'));
   if (!setups.length) return undefined;
-  if (words.some((w) => /^(agent|role|as):/.test(w))) return { error: 'it mixes a setup with a single sign-in\'s agent, role or person' };
-  const teams = words.filter((w) => w.startsWith('kolab:')).map((w) => w.slice('kolab:'.length));
+  if (words.some((w) => /^(agent|as):/.test(w))) return { error: 'it mixes a setup with a single sign-in\'s agent or person' };
+  const teams = words.filter((w) => w.startsWith('team:') || w.startsWith('kolab:')).map((w) => w.slice(w.indexOf(':') + 1));
   if (teams.length !== 1 || !isTeamName(teams[0])) return { error: 'it names no valid team, or more than one' };
   if (setups.length > SETUP_MAX_AGENTS) return { error: `it names ${setups.length} agents, and a setup names at most ${SETUP_MAX_AGENTS}` };
   const agents: SetupAgent[] = [];
   for (const w of setups) {
+    // A role after the label (`setup:<label>:<role>`, as published konnect writes it) is ignored.
     const [, label, role, extra] = w.split(':');
-    if (extra !== undefined || !/^[a-z0-9][a-z0-9-]{0,23}$/.test(label ?? '') || !ROLES.includes(role as Role)) return { error: `${w.slice(0, 60)} isn't setup:<label>:<role>` };
+    if (extra !== undefined || !/^[a-z0-9][a-z0-9-]{0,23}$/.test(label ?? '') || (role !== undefined && !/^[a-z]{1,24}$/.test(role))) return { error: `${w.slice(0, 60)} isn't setup:<label>` };
     if (agents.some((a) => a.label === label)) return { error: `it names the agent ${label} twice` };
-    agents.push({ label, role: role as Role });
+    agents.push({ label });
   }
   return { team: teams[0], agents };
 }
-
-/** The role a person's own sign-in through a choose or team scope works in: fixed, since what such a client does needs no layer's Write. */
-export const PERSON_SIGN_IN_ROLE: Role = 'product';
 
 /**
  * A person's own sign-in whose scope leaves the team to the sign-in page (Lee's instruction of
@@ -187,7 +185,7 @@ export const PERSON_SIGN_IN_ROLE: Role = 'product';
  *   in: a free name is refused as no such team, and nothing is made; with `intent:create`, it only
  *   makes: a taken name is refused with a free one suggested, even one the person is a member of.
  *   An intent only ever narrows what the sign-in may do (TeamIntent).
- * Either way the sign-in is the person's own, never an agent's, in PERSON_SIGN_IN_ROLE, and only for
+ * Either way the sign-in is the person's own, never an agent's, and only for
  * an app on the person's own device (onPersonsDevice: every redirect URI loopback, or every one
  * konnect's own app's). Undefined for a scope with neither word; `error` for one that names its
  * team badly or mixes them with another sign-in's words.
@@ -201,7 +199,9 @@ export function personScope(scope: string | null | undefined): { choose: true } 
   const teams = words.filter((w) => w.startsWith('team:'));
   const intents = words.filter((w) => w.startsWith('intent:'));
   if (!choose.length && !teams.length) return undefined;
-  if (words.some((w) => /^(agent|role|as|kolab|setup):/.test(w))) return { error: 'it mixes a sign-in that leaves the team to the page with another sign-in\'s agent, role, team or setup' };
+  // `team:<name>` beside `agent:<id>` is an agent's sign-in, locked to both (scopeLock), not a person's.
+  if (!choose.length && words.some((w) => w.startsWith('agent:'))) return undefined;
+  if (words.some((w) => /^(agent|as|kolab|setup):/.test(w))) return { error: 'it mixes a sign-in that leaves the team to the page with another sign-in\'s agent, team or setup' };
   if (choose.length + teams.length !== 1) return { error: 'it names more than one choose: or team: word' };
   if (intents.length > 1) return { error: 'it names more than one intent: word' };
   if (choose.length) {
@@ -385,7 +385,7 @@ export function onPersonsDevice(redirectUris: readonly string[], devSchemes: boo
 export interface SetupPlan {
   person: string;
   team: { id: string; title: string; made: boolean; owner: string; access?: Access };
-  agents: { label: string; agent: string; role: Role; made: boolean; signedIn: boolean }[];
+  agents: { label: string; agent: string; made: boolean; signedIn: boolean }[];
   refused?: string;
   /**
    * The refusal as the app is told it, in the denial's `error_description`, which goes to its
@@ -402,7 +402,7 @@ export interface SetupPlan {
  * differs (setupDigest of the plan computed again), so the person allows what they saw.
  */
 export function setupDigest(plan: SetupPlan): string {
-  const shown = { team: [plan.team.id, plan.team.made, plan.team.owner], agents: plan.agents.map((a) => [a.agent, a.role, a.made]) };
+  const shown = { team: [plan.team.id, plan.team.made, plan.team.owner], agents: plan.agents.map((a) => [a.agent, a.made]) };
   return createHash('sha256').update(JSON.stringify(shown)).digest('base64url');
 }
 
@@ -410,11 +410,18 @@ export function setupDigest(plan: SetupPlan): string {
 export interface SetupResult {
   person: string;
   team: { id: string; made: boolean };
-  agents: { label: string; agent: string; role: Role; made: boolean; tokens?: { accessToken: string; refreshToken: string; expiresIn: number; scope: string } }[];
+  agents: { label: string; agent: string; made: boolean; tokens?: { accessToken: string; refreshToken: string; expiresIn: number; scope: string } }[];
 }
 
-/** The scope a grant carries: Konjir's, with the team and role its session works in. */
-export const grantedScope = (team: string, role: Role) => `konjir kolab:${team} role:${role}`;
+/**
+ * The scope a grant carries: Konjir's, with the team its session works in, and, for an agent's,
+ * the agent. `kolab:<team>` beside `team:<team>` is the older name, which konnect's installed app
+ * reads to learn where a refreshed sign-in works.
+ */
+export const grantedScope = (team: string, agent?: string) => `konjir team:${team} kolab:${team}${agent ? ` agent:${agent}` : ''}`;
+
+/** The words by which a grant's scope names `team`, as grantedScope writes it now or wrote it before (`kolab:<team> role:<role>`), each padded for position() in ' ' || scope || ' '. */
+const scopeNames = (team: string) => [` team:${team} `, ` kolab:${team} `];
 
 /** Words no one signs up as, beside konnect's own actor and anything starting `konjir` (D55). */
 const RESERVED_PERSON_NAMES = new Set(['kolab', 'admin', 'administrator', 'root', 'system', 'superuser', 'support', 'security', 'staff', 'owner', 'agent', 'anonymous', 'nobody', 'null', 'undefined']);
@@ -814,7 +821,6 @@ export function isKonnectEvent(x: unknown): x is KonnectEvent {
   if (!isObject(x)) return false;
   // An inbox event names its team (D50): a team's name, never an id or a token.
   if ('inbox' in x && !(typeof x.team === 'string' && isTeamName(x.team))) return false;
-  if (x.inbox === 'layer') return hasKeys(x, 'inbox', 'team', 'layer') && LAYERS.includes(x.layer as Layer);
   if (x.inbox === 'actor') return hasKeys(x, 'inbox', 'team', 'actor') && typeof x.actor === 'string' && ACTOR_ID.test(x.actor);
   // A session's sessionKey: a sha256, base64url, never the token itself.
   if (x.session === 'ended') return hasKeys(x, 'session', 'id') && typeof x.id === 'string' && SESSION_KEY.test(x.id);
@@ -829,8 +835,8 @@ export function isKonnectEvent(x: unknown): x is KonnectEvent {
  *
  * An inbox event's team is the notice's `team` (WireNotice). One without it comes from a
  * release before D50, during a rolling deploy, and can't say which team changed: it is heard as
- * a resync, which tells every subscriber to re-read, rather than as that layer's change in every
- * team or in none.
+ * a resync, which tells every subscriber to re-read, rather than as that change in every team or
+ * in none.
  */
 function noticeOf(x: unknown): Notice | 'later' | undefined {
   if (!isObject(x) || typeof x.from !== 'string') return undefined;
@@ -838,6 +844,9 @@ function noticeOf(x: unknown): Notice | 'later' | undefined {
     const e = x.event;
     if (isObject(e) && 'inbox' in e) {
       if ('team' in e) return undefined;   // the team rides on the notice, never in the event
+      // A layer's inbox, which a release before migration 0071 still signals during a rolling
+      // deploy: nobody subscribes to one now, so it is ignored, not dropped.
+      if (e.inbox === 'layer') return 'later';
       // A valid event but for its team, which a release before D50 doesn't send.
       if (!('team' in x)) return isKonnectEvent({ ...e, team: 'k' }) ? { from: x.from, resync: true } : undefined;
       const event = { ...e, team: x.team };
@@ -1213,9 +1222,8 @@ export class Konnect {
   /**
    * Tells this server's listeners that everything a subscriber could hold may have changed: for
    * a change too big to name, or after missing changes while the listener reconnected. That is,
-   * in each team with an open session, every layer's inbox and the answers of each actor with an
-   * open session there, since only an open session can subscribe to them, and only to its own
-   * team's (an ended one's streams are closed before the next signal). The admin token, which may
+   * the answers of each actor with an open session, in its session's team, since only an open
+   * session can subscribe to them, and only to its own team's (an ended one's streams are closed before the next signal). The admin token, which may
    * listen to any team's, isn't covered: a team with no open session gets no resync, so an admin
    * stream on it hears what changed meanwhile only at that team's next change. One query, before
    * anything is signalled, so a failure signals nothing and the whole resync can be retried.
@@ -1224,9 +1232,6 @@ export class Konnect {
   private async resync() {
     const r = await this.db.query<{ team: string; actor: string }>(
       `select distinct team_id as team, actor_id as actor from session where ended_at is null order by team_id, actor_id`);
-    for (const team of new Set(r.rows.map((x) => x.team))) {
-      for (const layer of LAYERS) this.dispatch({ inbox: 'layer', team, layer });
-    }
     for (const { team, actor } of r.rows) this.dispatch({ inbox: 'actor', team, actor });
   }
 
@@ -1836,7 +1841,7 @@ export class Konnect {
   }
 
   /**
-   * Opens a session for an actor in one team, with one active role, and returns its bearer
+   * Opens a session for an actor in one team, and returns its bearer
    * token: random, not a sortable ULID. This is the only time the token is shown. The database
    * stores only its sessionKey, as the session's id (P1), and every other method takes the token
    * and hashes it. An agent holds at most one open session (ENF4), so a person's agents each hold
@@ -1849,7 +1854,7 @@ export class Konnect {
    * every write after: it is its own grant, never more than its owner's (D30). `by` is who opened
    * it (W2.20).
    */
-  async openSession(actorId: string, role: Role, opts: { team?: string; by: Doer; until?: Date | string }): Promise<string> {
+  async openSession(actorId: string, opts: { team?: string; by: Doer; until?: Date | string }): Promise<string> {
     const by = doer(opts?.by);
     const actor = await this.findActor(actorId);
     if (!actor) throw new ActorError(`no actor ${actorId}; add it first`);
@@ -1878,7 +1883,7 @@ export class Konnect {
           where actor_id = $1 and ended_at is null and grant_id is null and expires_at <= now()`, [actorId, by]);
         // A job's session (JOB3) ends with its job, at the latest when the job's four hours are up.
         await insertSession(tx, id, {
-          actor: actorId, role, team: team!, machine: actor.kind === 'agent' ? AGENT_MACHINE : TOKEN_MACHINE,
+          actor: actorId, team: team!, machine: actor.kind === 'agent' ? AGENT_MACHINE : TOKEN_MACHINE,
           ...(opts.until === undefined ? { ttlS: this.sessions.handIssuedTtlS } : { until: opts.until }), by,
         });
         // Checked as it opens, and again on every use (session), so a grant revoked meanwhile still binds it.
@@ -2030,7 +2035,7 @@ export class Konnect {
 
   private async session(token: string): Promise<Session> {
     const r = await this.db.query<Omit<Session, 'access'> & { grant_id: string | null }>(
-      `select s.id, s.actor_id, s.active_role, s.team_id as team, a.kind, a.owner_id as owner, s.grant_id
+      `select s.id, s.actor_id, s.team_id as team, a.kind, a.owner_id as owner, s.grant_id
          from session s join actor a on a.id = s.actor_id
         where ${LIVE_SESSION}`, [sessionKey(token)]);
     if (!r.rows[0]) throw new RoleError('no open session for that token');
@@ -2514,7 +2519,7 @@ export class Konnect {
 
   /**
    * The person consents (POST /oauth/consent, with the form's `csrf` token): the client may act as
-   * them, or as an agent of theirs, in one team and role. A new team of their own (D54, with
+   * them, or as an agent of theirs, in one team. A new team of their own (D54, with
    * makeOwnTeam's limits) or a new agent of theirs (addOwnAgent) may be made on the way. An agent
    * reaches the team by its own grant, never more than its owner holds there (D30): if it has
    * none, it is granted what its owner holds, at most Write. With `selfOnly` (the web interface,
@@ -2542,16 +2547,15 @@ export class Konnect {
     choice: ConsentChoice, opts: { selfOnly?: boolean }): Promise<{ code: string; redirectUri: string; clientState: string | null }> {
     const person = req.actor_id;
     if (await this.archivedActor(person)) throw new ActorError(`${person} is archived, so it can't sign in`);
-    if (!ROLES.includes(choice.role)) throw new RoleError(`a role is one of ${ROLES.join(', ')}`);
     if (opts.selfOnly && choice.as.kind !== 'self') throw new AccessError('the web interface is for people: sign in as yourself');
     // A sign-in that leaves its team to its own page (personScope) is allowed there alone (consentPerson), never here.
     if (!opts.selfOnly && personScope(req.scope)) throw new AccessError('this sign-in is allowed on its own page only: choose there, or deny it');
-    // A sign-in whose scope names its agent, team and role is locked to them (D97):
+    // A sign-in whose scope names its agent and team is locked to them (D97):
     // nothing posted for it grants anyone else, anywhere else, whatever the form says.
     const named = opts.selfOnly ? undefined : scopeLock(req.scope);
     const lock = named && { ...named, agent: namedAgent(named.agent, person, (await this.listActors({ owner: person })).map((a) => a.id)) };
-    if (lock && (choice.as.kind !== 'agent' || choice.as.agent !== lock.agent || choice.team !== lock.team || choice.role !== lock.role)) {
-      throw new AccessError(`this sign-in is for ${lock.agent} only, in team ${lock.team} as ${lock.role}: allow that, or deny it`);
+    if (lock && (choice.as.kind !== 'agent' || choice.as.agent !== lock.agent || choice.team !== lock.team)) {
+      throw new AccessError(`this sign-in is for ${lock.agent} only, in team ${lock.team}: allow that, or deny it`);
     }
     const code = `kjc_${randomBytes(24).toString('base64url')}`;
     // One use: whichever submission deletes the request issues the code, in the transaction `tx`.
@@ -2559,9 +2563,9 @@ export class Konnect {
       const used = await tx.query(`delete from oauth_request where id = $1 and csrf_key = $2 returning id`, [sessionKey(binding), sessionKey(csrf)]);
       if (!used.rows.length) throw new OAuthGrantError('access_denied', 'this sign-in was already used; start again');
       await tx.query(
-        `insert into oauth_code(key, client_id, redirect_uri, code_challenge, person_id, actor_id, team, role, scope, resource, expires_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() + $11 * interval '1 second')`,
-        [sessionKey(code), req.client_id, req.redirect_uri, req.code_challenge, person, actor, team, choice.role, grantedScope(team, choice.role), req.resource, this.oauth.codeTtlS]);
+        `insert into oauth_code(key, client_id, redirect_uri, code_challenge, person_id, actor_id, team, scope, resource, expires_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + $10 * interval '1 second')`,
+        [sessionKey(code), req.client_id, req.redirect_uri, req.code_challenge, person, actor, team, grantedScope(team, actor === person ? undefined : actor), req.resource, this.oauth.codeTtlS]);
     };
     const issued = { code, redirectUri: req.redirect_uri, clientState: req.client_state };
     let team: string;
@@ -2757,7 +2761,7 @@ export class Konnect {
         `insert into oauth_setup(id, client_id, redirect_uri, code_challenge, resource, person_id, team, team_made, agents, made_agents, code_expires_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, now())`,
         [key, req.client_id, req.redirect_uri, req.code_challenge, req.resource, person, setup.team, plan.team.made,
-          JSON.stringify(plan.agents.map((a) => ({ label: a.label, agent: a.agent, role: a.role, made: a.made }))), making]);
+          JSON.stringify(plan.agents.map((a) => ({ label: a.label, agent: a.agent, made: a.made }))), making]);
     });
     let made = false;
     try {
@@ -2802,7 +2806,7 @@ export class Konnect {
     const token = newSessionToken();
     let replayed = false;
     const out = await this.db.transaction(async (tx) => {
-      const s = (await tx.query<{ client_id: string; redirect_uri: string; code_challenge: string; resource: string | null; expired: boolean; code_used_at: Date | null; team: string; agents: { label: string; role: Role }[] }>(
+      const s = (await tx.query<{ client_id: string; redirect_uri: string; code_challenge: string; resource: string | null; expired: boolean; code_used_at: Date | null; team: string; agents: { label: string }[] }>(
         `select client_id, redirect_uri, code_challenge, resource, code_expires_at <= now() as expired, code_used_at, team, agents from oauth_setup where id = $1 for update`, [key])).rows[0];
       if (!s || s.client_id !== p.clientId) return undefined;
       if (s.code_used_at) { replayed = true; return undefined; }
@@ -2811,7 +2815,7 @@ export class Konnect {
       if (p.resource !== undefined && s.resource !== null && p.resource !== s.resource) return undefined;
       await tx.query(`update oauth_setup set code_used_at = now(), exchanged_by = person_id, token_key = $2, token_expires_at = now() + $3 * interval '1 second' where id = $1`,
         [key, sessionKey(token), this.setups.tokenTtlS]);
-      return { accessToken: token, expiresIn: this.setups.tokenTtlS, scope: `konjir kolab:${s.team} ${s.agents.map((a) => `setup:${a.label}:${a.role}`).join(' ')}` };
+      return { accessToken: token, expiresIn: this.setups.tokenTtlS, scope: `konjir team:${s.team} ${s.agents.map((a) => `setup:${a.label}`).join(' ')}` };
     });
     if (replayed) await this.revokeSetup(key, true);
     if (!out) throw new OAuthGrantError('invalid_grant', 'that authorization code is unknown, expired, already used, or was issued to another client, redirect URI or PKCE verifier');
@@ -2821,8 +2825,7 @@ export class Konnect {
   /**
    * The setup token's one use (POST /oauth/setup): by the client it was issued to, once, while it
    * lasts. With `mint`, each agent the person allowed on the setup's page, and only those, is
-   * issued its own grant and refresh token, to that same client, in the setup's team and the
-   * agent's role, exactly as exchangeCode issues an agent's sign-in (its session replaces any it
+   * issued its own grant and refresh token, to that same client, in the setup's team, exactly as exchangeCode issues an agent's sign-in (its session replaces any it
    * holds, ENF4): each agent is checked again to be a live agent of the setup's person, reaching the
    * team. All of them or none, in one transaction under the access lock. Without `mint`, it only
    * says what was set up (OpenCode's entries, which sign in by themselves). Either way the setup
@@ -2833,7 +2836,7 @@ export class Konnect {
     const refused = () => new OAuthGrantError('invalid_grant', 'that setup token is unknown, expired, revoked or already used, or was issued to another client; run konjir connect again');
     const out = await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
-      const s = (await tx.query<{ id: string; client_id: string; person_id: string; team: string; team_made: boolean; resource: string | null; agents: { label: string; agent: string; role: Role; made: boolean }[]; live: boolean }>(
+      const s = (await tx.query<{ id: string; client_id: string; person_id: string; team: string; team_made: boolean; resource: string | null; agents: { label: string; agent: string; made: boolean }[]; live: boolean }>(
         `select id, client_id, person_id, team, team_made, resource, agents,
                 (token_expires_at > now() and used_at is null and revoked_at is null) as live
            from oauth_setup where token_key = $1 for update`, [key])).rows[0];
@@ -2844,13 +2847,13 @@ export class Konnect {
       if ((await tx.query<{ archived: boolean }>(`select kj_actor_archived($1) as archived`, [s.person_id])).rows[0].archived) throw new AccessError(`${s.person_id} is archived, so no agent of theirs signs in`);
       const grants: string[] = [];
       for (const a of s.agents) {
-        if (!opts.mint) { result.agents.push({ label: a.label, agent: a.agent, role: a.role, made: a.made }); continue; }
+        if (!opts.mint) { result.agents.push({ label: a.label, agent: a.agent, made: a.made }); continue; }
         const actor = (await tx.query<{ kind: string; owner_id: string | null; archived: boolean }>(`select kind, owner_id, kj_actor_archived(id) as archived from actor where id = $1`, [a.agent])).rows[0];
         if (!actor || actor.kind !== 'agent' || actor.owner_id !== s.person_id || actor.archived) throw new AccessError(`${a.agent} is no longer a live agent of ${s.person_id}'s`);
         const grantId = randomBytes(24).toString('base64url');
-        const t = await this.openGrant(tx, signal, { grantId, clientId: s.client_id, actor: a.agent, person: s.person_id, team: s.team, role: a.role, scope: grantedScope(s.team, a.role), resource: s.resource });
+        const t = await this.openGrant(tx, signal, { grantId, clientId: s.client_id, actor: a.agent, person: s.person_id, team: s.team, scope: grantedScope(s.team, a.agent), resource: s.resource });
         grants.push(grantId);
-        result.agents.push({ label: a.label, agent: a.agent, role: a.role, made: a.made, tokens: { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresIn: this.oauth.accessTtlS, scope: t.scope } });
+        result.agents.push({ label: a.label, agent: a.agent, made: a.made, tokens: { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresIn: this.oauth.accessTtlS, scope: t.scope } });
       }
       if (grants.length) await tx.query(`update oauth_setup set grants = $2 where id = $1`, [s.id, grants]);
       return result;
@@ -2866,7 +2869,7 @@ export class Konnect {
    * (`machine`, by default the client's, `client:<id>`), and no other of theirs. The grant, its
    * session and its first refresh token are made; its access is checked as any session's is.
    */
-  private async openGrant(tx: Db, signal: Signal, g: { grantId: string; clientId: string; actor: string; person: string; team: string; role: Role; scope: string; resource: string | null; machine?: string; place?: string | null; replacing?: string[] }) {
+  private async openGrant(tx: Db, signal: Signal, g: { grantId: string; clientId: string; actor: string; person: string; team: string; scope: string; resource: string | null; machine?: string; place?: string | null; replacing?: string[] }) {
     const access = newSessionToken();
     const refresh = `kjr_${randomBytes(32).toString('base64url')}`;
     const agent = g.actor !== g.person;
@@ -2886,7 +2889,7 @@ export class Konnect {
     await tx.query(`insert into oauth_grant(id, client_id, actor_id, person_id, scope, resource, expires_at)
                     values ($1, $2, $3, $4, $5, $6, now() + $7 * interval '1 second')`,
       [g.grantId, g.clientId, g.actor, g.person, g.scope, g.resource, this.oauth.refreshTtlS]);
-    const session = await insertSession(tx, access, { actor: g.actor, role: g.role, team: g.team, machine, place: agent ? null : g.place ?? null, grant: g.grantId, ttlS: this.oauth.accessTtlS, by: g.person });
+    const session = await insertSession(tx, access, { actor: g.actor, team: g.team, machine, place: agent ? null : g.place ?? null, grant: g.grantId, ttlS: this.oauth.accessTtlS, by: g.person });
     if (!(await accessIn(tx, g.actor, g.team)).level) throw new OAuthGrantError('access_denied', `${g.actor} can no longer reach team ${g.team}`);
     await tx.query(`insert into oauth_refresh_token(key, grant_id, expires_at) values ($1, $2, now() + $3 * interval '1 second')`,
       [sessionKey(refresh), g.grantId, this.oauth.refreshTtlS]);
@@ -2950,7 +2953,7 @@ export class Konnect {
    * Exchanges an authorization code (POST /oauth/token, RFC 6749 §4.1.3) for an access token and a
    * refresh token: once, by the client it was issued to, at the same redirect URI, with the PKCE
    * verifier of its challenge (S256). A code used a second time revokes the grant it opened. The
-   * grant's session opens in the consented team and role, under the access lock, with access
+   * grant's session opens in the consented team, under the access lock, with access
    * checked as any session's is. It replaces the session it signs in again (D103), whose streams
    * are told (D41): an agent's one open session (ENF4: the newest sign-in wins), or the person's
    * open session on the same machine, and no other of theirs. The machine is the client's, unless
@@ -2966,8 +2969,8 @@ export class Konnect {
     let replayed: string | null = null;
     const out = await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
-      const c = (await tx.query<{ client_id: string; redirect_uri: string; code_challenge: string; person_id: string; actor_id: string; team: string; role: Role; scope: string; resource: string | null; expired: boolean; used_at: Date | null; grant_id: string | null }>(
-        `select client_id, redirect_uri, code_challenge, person_id, actor_id, team, role, scope, resource, expires_at <= now() as expired, used_at, grant_id
+      const c = (await tx.query<{ client_id: string; redirect_uri: string; code_challenge: string; person_id: string; actor_id: string; team: string; scope: string; resource: string | null; expired: boolean; used_at: Date | null; grant_id: string | null }>(
+        `select client_id, redirect_uri, code_challenge, person_id, actor_id, team, scope, resource, expires_at <= now() as expired, used_at, grant_id
            from oauth_code where key = $1 for update`, [key])).rows[0];
       if (!c || c.client_id !== p.clientId) return undefined;
       if (c.used_at) { replayed = c.grant_id; return undefined; }
@@ -2977,11 +2980,11 @@ export class Konnect {
       // The session this sign-in replaces ends (D103: an agent's one, or the person's on this machine), and its streams close (D41).
       // The person signing in ends it, and opens the new one (W2.20). The grant goes in first, then the code names it.
       const t = await this.openGrant(tx, signal, {
-        grantId, clientId: c.client_id, actor: c.actor_id, person: c.person_id, team: c.team, role: c.role, scope: c.scope, resource: c.resource,
+        grantId, clientId: c.client_id, actor: c.actor_id, person: c.person_id, team: c.team, scope: c.scope, resource: c.resource,
         ...(p.machine !== undefined ? { machine: p.machine } : {}), place: p.place === undefined ? null : placeOf(p.place), replacing: p.replacing,
       });
       await tx.query(`update oauth_code set used_at = now(), grant_id = $2 where key = $1`, [key, grantId]);
-      return { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresIn: this.oauth.accessTtlS, scope: c.scope, session: t.session, actor: c.actor_id, team: c.team, role: c.role };
+      return { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresIn: this.oauth.accessTtlS, scope: c.scope, session: t.session, actor: c.actor_id, team: c.team };
     }).catch((e) => {
       if (/is archived/.test(String(e))) throw new OAuthGrantError('access_denied', String((e as Error).message ?? e));
       throw e;
@@ -2993,7 +2996,7 @@ export class Konnect {
 
   /**
    * Refreshes a grant (RFC 6749 §6): a new access token for its session, and a new refresh token
-   * in place of the one used (rotation). The session keeps its id, team and role; its access is
+   * in place of the one used (rotation). The session keeps its id and team; its access is
    * checked again, and one that can no longer reach its team ends: konnect's app's sign-in then
    * moves to another of the person's teams and is renewed there (moveAppGrantsIn), or is revoked
    * when none is left. It takes the access lock first, as revokeGrant and switchTeam do.
@@ -3015,8 +3018,8 @@ export class Konnect {
     let replayed: string | null = null;
     const out = await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
-      const t = (await tx.query<{ grant_id: string; client_id: string; used: boolean; used_long_ago: boolean; dead: boolean; scope: string; successor: string | null }>(
-        `select t.grant_id, g.client_id, t.used_at is not null as used, coalesce(t.used_at < now() - $2 * interval '1 second', false) as used_long_ago,
+      const t = (await tx.query<{ grant_id: string; client_id: string; person_id: string; used: boolean; used_long_ago: boolean; dead: boolean; scope: string; successor: string | null }>(
+        `select t.grant_id, g.client_id, g.person_id, t.used_at is not null as used, coalesce(t.used_at < now() - $2 * interval '1 second', false) as used_long_ago,
                 (t.used_at is not null or t.expires_at <= now() or g.revoked_at is not null or g.expires_at <= now()) as dead, g.scope, t.successor
            from oauth_refresh_token t join oauth_grant g on g.id = t.grant_id where t.key = $1 for update of t`, [key, this.oauth.refreshRetryS])).rows[0];
       if (!t || t.client_id !== p.clientId) return undefined;
@@ -3030,8 +3033,8 @@ export class Konnect {
         return same;
       }
       if (t.dead) return undefined;
-      const open = () => tx.query<{ id: string; actor_id: string; team_id: string; active_role: Role }>(
-        `select id, actor_id, team_id, active_role from session where grant_id = $1 and ended_at is null and team_of is null for update`, [t.grant_id]);
+      const open = () => tx.query<{ id: string; actor_id: string; team_id: string }>(
+        `select id, actor_id, team_id from session where grant_id = $1 and ended_at is null and team_of is null for update`, [t.grant_id]);
       let s = (await open()).rows[0];
       if (!s) return undefined;
       if (!(await accessIn(tx, s.actor_id, s.team_id)).level) {
@@ -3052,7 +3055,7 @@ export class Konnect {
       // A refresh is when the session was last used (D103): every 15 minutes while it works, and never on each call.
       await tx.query(`update session set token_key = $2, expires_at = now() + $3 * interval '1 second', last_used_at = now() where id = $1`,
         [s.id, sessionKey(access), this.oauth.accessTtlS]);
-      return { accessToken: access, refreshToken: refresh, expiresIn: this.oauth.accessTtlS, scope: grantedScope(s.team_id, s.active_role), session: s.id, actor: s.actor_id, team: s.team_id, role: s.active_role };
+      return { accessToken: access, refreshToken: refresh, expiresIn: this.oauth.accessTtlS, scope: grantedScope(s.team_id, s.actor_id === t.person_id ? undefined : s.actor_id), session: s.id, actor: s.actor_id, team: s.team_id };
     });
     if (replayed) await this.revokeGrant(replayed, SYSTEM_ACTOR);
     if (out === 'unreachable') throw new OAuthGrantError('invalid_grant', 'this grant\'s actor can no longer reach its team; sign in again');
@@ -3075,14 +3078,14 @@ export class Konnect {
     const n = (await tx.query<{ used: boolean }>(
       `select n.used_at is not null as used from oauth_refresh_token n where n.key = $1 and n.grant_id = $2`, [sessionKey(was.refresh), grantId])).rows[0];
     if (n?.used) return 'replayed' as const;
-    const r = (await tx.query<{ id: string; actor_id: string; team_id: string; active_role: Role; left_s: number }>(
-      `select s.id, s.actor_id, s.team_id, s.active_role, greatest(1, floor(extract(epoch from s.expires_at - now())))::int as left_s
+    const r = (await tx.query<{ id: string; actor_id: string; team_id: string; person_id: string; left_s: number }>(
+      `select s.id, s.actor_id, s.team_id, g.person_id, greatest(1, floor(extract(epoch from s.expires_at - now())))::int as left_s
          from oauth_refresh_token n join oauth_grant g on g.id = n.grant_id join session s on s.grant_id = g.id and s.ended_at is null
         where n.key = $1 and n.grant_id = $2 and n.used_at is null and n.expires_at > now()
           and g.revoked_at is null and g.expires_at > now() and s.token_key = $3 and s.expires_at > now()`,
       [sessionKey(was.refresh), grantId, sessionKey(was.access)])).rows[0];
     if (!r) return undefined;
-    return { accessToken: was.access, refreshToken: was.refresh, expiresIn: r.left_s, scope: grantedScope(r.team_id, r.active_role), session: r.id, actor: r.actor_id, team: r.team_id, role: r.active_role };
+    return { accessToken: was.access, refreshToken: was.refresh, expiresIn: r.left_s, scope: grantedScope(r.team_id, r.actor_id === r.person_id ? undefined : r.actor_id), session: r.id, actor: r.actor_id, team: r.team_id };
   }
 
   /**
@@ -3303,8 +3306,8 @@ export class Konnect {
     if (me.kind !== 'person') throw new AccessError(`${me.actor} is an agent: only a person lists their agents. Sign in as yourself to list them`);
     const rows = await this.ownAgentRows(this.db, me.actor, !!opts.archived);
     // Each grant's access in one query, kj_access per row, since a person may have a thousand agents.
-    const grants = rows.length ? (await this.db.query<{ agent_id: string; team_id: string; rank: number; functional: boolean; technical: boolean }>(
-      `select g.agent_id, g.team_id, a.rank, a.functional, a.technical
+    const grants = rows.length ? (await this.db.query<{ agent_id: string; team_id: string; rank: number }>(
+      `select g.agent_id, g.team_id, a.rank
          from team_grant g cross join lateral kj_access(g.agent_id, g.team_id) a
         where g.agent_id = any($1) order by g.team_id`, [rows.map((r) => r.agent)])).rows : [];
     const byAgent = new Map<string, { team: string; access: Access }[]>();
@@ -3325,7 +3328,7 @@ export class Konnect {
    * used first, at most MAX_OWN_SESSIONS: each by its id (whoami's `session`), which is the caller's
    * own (`current`), how it signed in (`via`: konnect's web page, an app or harness through its OAuth
    * client, or a token an admin opened), where (`where`: the client's name, or the browser), its
-   * team and role, when it opened, and when it was last used: when it last renewed its sign-in,
+   * team, when it opened, and when it was last used: when it last renewed its sign-in,
    * which a signed-in session does every 15 minutes while it works, else when it opened. A
    * hand-issued one says when it expires. An agent's session and the admin token are refused: an
    * agent's sessions are its own (konjir_list_agents), and a job's agent's end with the job.
@@ -3333,9 +3336,9 @@ export class Konnect {
   async listOwnSessions(session: string): Promise<{ sessions: OwnSession[] }> {
     const me = await this.sessionInfo(session);
     if (me.kind !== 'person') throw new AccessError(`${me.actor} is an agent: only a person lists their sessions. Sign in as yourself to list yours`);
-    const rows = (await this.db.query<{ id: string; team_id: string; active_role: Role; started_at: Date | string; last_used: Date | string; machine_key: string;
+    const rows = (await this.db.query<{ id: string; team_id: string; started_at: Date | string; last_used: Date | string; machine_key: string;
       place: string | null; grant_id: string | null; expires_at: Date | string | null; client_id: string | null; client_name: string | null }>(
-      `select s.id, s.team_id, s.active_role, s.started_at, coalesce(s.last_used_at, s.started_at) as last_used, s.machine_key, s.place,
+      `select s.id, s.team_id, s.started_at, coalesce(s.last_used_at, s.started_at) as last_used, s.machine_key, s.place,
               s.grant_id, s.expires_at, g.client_id, c.name as client_name
          from session s left join oauth_grant g on g.id = s.grant_id left join oauth_client c on c.id = g.client_id
         where s.actor_id = $1 and ${OPEN_SESSION} and s.team_of is null
@@ -3348,7 +3351,7 @@ export class Konnect {
           // An app's name is its own claim, from its registration: quoted, and never read as konnect's own words.
           where: via === 'token' ? 'a token an admin opened' : via === 'web' ? `konnect's web page${r.place ? `, ${r.place}` : ''}` : appClaim(r.client_name),
           app: via === 'app' ? r.client_name : null,
-          team: r.team_id, role: r.active_role, started_at: iso(r.started_at)!, last_used: iso(r.last_used)!,
+          team: r.team_id, started_at: iso(r.started_at)!, last_used: iso(r.last_used)!,
           expires_at: r.grant_id === null ? iso(r.expires_at) : null,
         };
       }),
@@ -3382,7 +3385,7 @@ export class Konnect {
 
   /**
    * Gives a person's own agent access to a team where it has none (D30, D56): what its owner
-   * holds there, at most Write, on the layers its owner writes, in any team the person reaches
+   * holds there, at most Write, in any team the person reaches
    * by owning it, a grant, a team or their organization, an organization's included. The grant
    * stands, but never above its owner: an agent's access is its grant cut down, on every use, to
    * what its owner holds then (D30), so it follows the person's access down, and ends with it. A
@@ -3397,14 +3400,14 @@ export class Konnect {
       throw new AccessError(`you read team ${team} only because it is public, which gives your agents nothing there (D56): work there as yourself, or ask its owners for a grant`);
     }
     const writes = ACCESS_LEVELS.indexOf(mine.level) >= ACCESS_LEVELS.indexOf('write');
-    const lend: Access = writes && mine.layers.length ? { level: 'write', layers: mine.layers } : { level: writes ? 'read' : mine.level, layers: [] };
+    const lend: Access = { level: writes ? 'write' : mine.level };
     // A grant the agent holds stands unless this lends more: one an Admin lowered on the People page
     // is raised again, within these rules (W3.6); one above them, from Konjir's admin or the team's
     // owners, is never lowered here.
-    const g = (await this.db.query<{ level: AccessLevel; functional: boolean; technical: boolean }>(
-      `select level, functional, technical from team_grant where team_id = $1 and agent_id = $2`, [team, agent])).rows[0];
-    if (g && !raises({ level: g.level, layers: LAYERS.filter((l) => (l === 'functional' ? g.functional : g.technical)) }, lend)) return;
-    await this.grant(team, agent, lend.level!, { ...(lend.level === 'write' ? { layers: lend.layers } : {}), by: person });
+    const g = (await this.db.query<{ level: AccessLevel }>(
+      `select level from team_grant where team_id = $1 and agent_id = $2`, [team, agent])).rows[0];
+    if (g && rankOf(lend.level) <= rankOf(g.level)) return;
+    await this.grant(team, agent, lend.level!, { by: person });
   }
 
   // ---- invitations: a team's owner brings people in by their accounts (migration 0053) ----
@@ -3572,16 +3575,16 @@ export class Konnect {
             and not kj_team_archived(i.team_id) and ${INVITER_OWNS}
           for update of i`, [typeof id === 'string' ? id : '', person])).rows[0];
       if (!inv) throw new TenancyError(INVITATION_GONE);
-      const want: Access = { level: inv.level, layers: layersOf(inv.level) };
-      const g = (await tx.query<{ level: AccessLevel; functional: boolean; technical: boolean }>(
-        `select level, functional, technical from team_grant where team_id = $1 and user_id = $2`, [inv.team_id, person])).rows[0];
-      const merged = g ? mergeAccess({ level: g.level, layers: LAYERS.filter((l) => (l === 'functional' ? g.functional : g.technical)) }, want) : { level: inv.level, layers: want.layers };
+      const g = (await tx.query<{ level: AccessLevel }>(
+        `select level from team_grant where team_id = $1 and user_id = $2`, [inv.team_id, person])).rows[0];
+      // The higher of the grant held and the invitation's.
+      const level = g && rankOf(g.level) > rankOf(inv.level) ? g.level : inv.level;
       const joining = !(await ownerAccess(tx, person, inv.team_id)).level;
-      await tx.query(`insert into team_grant(team_id, user_id, level, functional, technical) values ($1, $2, $3, $4, $5)
+      await tx.query(`insert into team_grant(team_id, user_id, level) values ($1, $2, $3)
                       on conflict (team_id, user_id) where user_id is not null
-                      do update set level = excluded.level, functional = excluded.functional, technical = excluded.technical`,
-        [inv.team_id, person, merged.level, merged.layers.includes('functional'), merged.layers.includes('technical')]);
-      await audit(tx, person, 'grant.set', { team: inv.team_id, subject: person, detail: { level: merged.level, layers: merged.layers, invitation: inv.id } });
+                      do update set level = excluded.level`,
+        [inv.team_id, person, level]);
+      await audit(tx, person, 'grant.set', { team: inv.team_id, subject: person, detail: { level, invitation: inv.id } });
       // A new member's unread starts now (startFollowedPositionsIn).
       if (joining) await startFollowedPositionsIn(tx, inv.team_id, person);
       await tx.query(`update team_invitation set accepted_at = now(), accepted_by = $2 where id = $1`, [inv.id, person]);
@@ -3782,9 +3785,9 @@ export class Konnect {
       `update oauth_grant g set revoked_at = now(), revoked_by = $3
         where g.revoked_at is null
           and (g.id in (select s.grant_id from session s where s.team_id = $1 and s.ended_at is null and s.grant_id is not null and s.team_of is null)
-               or (position($2 in ' ' || g.scope || ' ') > 0
+               or (exists (select 1 from unnest($2::text[]) w(word) where position(w.word in ' ' || g.scope || ' ') > 0)
                    and not exists (select 1 from session s where s.grant_id = g.id and s.team_id <> $1 and s.ended_at is null and s.team_of is null)))
-        returning g.id`, [k, ` kolab:${k} `, by])).rows.length;
+        returning g.id`, [k, scopeNames(k), by])).rows.length;
     // Setups for it not yet exchanged or used can't be, now: a later team of its name owes them nothing.
     await tx.query(`update oauth_setup set revoked_at = now() where team = $1 and revoked_at is null`, [k]);
     const ended = await tx.query<{ id: string }>(
@@ -3840,8 +3843,9 @@ export class Konnect {
       // Its sign-ins to this team (a grant's scope names its team, grantedScope), revoked.
       revoked = (await tx.query(
         `update oauth_grant set revoked_at = now(), revoked_by = $3
-          where actor_id = $1 and revoked_at is null and position($2 in ' ' || scope || ' ') > 0 returning id`,
-        [agent, ` kolab:${s.team} `, s.actor_id])).rows.length;
+          where actor_id = $1 and revoked_at is null
+            and exists (select 1 from unnest($2::text[]) w(word) where position(w.word in ' ' || scope || ' ') > 0) returning id`,
+        [agent, scopeNames(s.team), s.actor_id])).rows.length;
       // Every session of its there ends now, even one a public team's Read would keep open.
       const out = (await tx.query<{ id: string }>(
         `update session set ended_at = now(), ended_by = $3 where team_id = $1 and actor_id = $2 and ended_at is null returning id`,
@@ -4150,7 +4154,7 @@ export class Konnect {
 
   /**
    * The person allows a sign-in that leaves its team to the page (personScope; POST /oauth/consent,
-   * with the form's `csrf` token), for themselves, never an agent, in PERSON_SIGN_IN_ROLE. Only for a
+   * with the form's `csrf` token), for themselves, never an agent. Only for a
    * registered client on the person's own device (onPersonsDevice: every redirect URI loopback, or
    * every one konnect's own app's). The scope decides what the form may choose, and nothing posted
    * widens it:
@@ -4193,15 +4197,14 @@ export class Konnect {
     if (!p || p.kind !== 'person') throw new AccessError(`${person} isn't a person: only a person signs in this way`);
     if (await this.archivedActor(person)) throw new ActorError(`${person} is archived, so it can't sign in`);
     const code = `kjc_${randomBytes(24).toString('base64url')}`;
-    const role = PERSON_SIGN_IN_ROLE;
     // One use: whichever submission deletes the request issues the code, in the transaction `tx`.
     const issue = async (tx: Q, team: string) => {
       const used = await tx.query(`delete from oauth_request where id = $1 and csrf_key = $2 returning id`, [sessionKey(binding), sessionKey(csrf)]);
       if (!used.rows.length) throw new OAuthGrantError('access_denied', 'this sign-in was already used; start again');
       await tx.query(
-        `insert into oauth_code(key, client_id, redirect_uri, code_challenge, person_id, actor_id, team, role, scope, resource, expires_at)
-         values ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9, now() + $10 * interval '1 second')`,
-        [sessionKey(code), req.client_id, req.redirect_uri, req.code_challenge, person, team, role, grantedScope(team, role), req.resource, this.oauth.codeTtlS]);
+        `insert into oauth_code(key, client_id, redirect_uri, code_challenge, person_id, actor_id, team, scope, resource, expires_at)
+         values ($1, $2, $3, $4, $5, $5, $6, $7, $8, now() + $9 * interval '1 second')`,
+        [sessionKey(code), req.client_id, req.redirect_uri, req.code_challenge, person, team, grantedScope(team), req.resource, this.oauth.codeTtlS]);
     };
     const issued = (team: string, made: boolean) => ({ code, redirectUri: req.redirect_uri, clientState: req.client_state, team, made });
     if ('choose' in scope) {
@@ -4245,8 +4248,7 @@ export class Konnect {
 
   /**
    * konjir_list_my_teams, for a person's own session: every team they are a member of, by their
-   * own access (chooseOptions', the sign-in page's list), by name, each with the role the session
-   * works in (which konjir_switch_team keeps), whether they own it (ownsTeam, as konjir_invite asks
+   * own access (chooseOptions', the sign-in page's list), by name, each with whether they own it (ownsTeam, as konjir_invite asks
    * it), whether the session works there now, and their own inbox there (inboxCounts); and the
    * invitations waiting for them, oldest first. Every count is of the person's own unread, by their
    * own id, in a team they are a member of, so it tells nothing of any other team, nor of anyone
@@ -4262,7 +4264,7 @@ export class Konnect {
     const teams: MyTeam[] = [];
     for (const k of options) {
       teams.push({
-        team: k.id, role: s.active_role, owner: await ownsTeam(this.db, s.actor_id, k.id), current: k.id === s.team,
+        team: k.id, owner: await ownsTeam(this.db, s.actor_id, k.id), current: k.id === s.team,
         ...(await this.inboxCounts({ ...s, team: k.id, access: k.access })),
         badge: await this.unreadIn(k.id, s.actor_id),
       });
@@ -4300,8 +4302,8 @@ export class Konnect {
 
   /**
    * konjir_switch_team: moves the session's sign-in, a person's grant through konnect's own app, to
-   * another team they are a member of (by their own access, as the sign-in page lists them), in the
-   * role the session works in, as the web's switch keeps it (switchSession). In one transaction
+   * another team they are a member of (by their own access, as the sign-in page lists them), as the
+   * web's switch does (switchSession). In one transaction
    * under the access lock, so all of it happens or none does: the session ends, and its streams are
    * told once that commits (D41); the grant's scope names the new team (grantedScope), so what
    * konnect does to a team's sign-ins (removing a member, erasing it) reaches it there and not where
@@ -4323,15 +4325,15 @@ export class Konnect {
       const old = await this.appSession(tx, sessionId, { does: 'switches teams', doing: 'switching teams', instead: 'sign this app in to the other team instead' }, true);
       // Access first, by the person's own, so an archived team and someone else's read as one that doesn't exist (D52).
       if (!(await accessIn(tx, old.actor_id, team)).level || !(await ownerAccess(tx, old.actor_id, team)).level) throw nowhere();
-      if (team === old.team_id) return { team, role: old.active_role };
+      if (team === old.team_id) return { team };
       await tx.query(`update session set ended_at = now(), ended_by = $2 where id = $1`, [old.id, old.actor_id]);
-      await tx.query(`update oauth_grant set scope = $2 where id = $1`, [old.grant_id, grantedScope(team, old.active_role)]);
+      await tx.query(`update oauth_grant set scope = $2 where id = $1`, [old.grant_id, grantedScope(team)]);
       // Its access token is never shown: refreshGrant gives the app the one it uses.
       await insertSession(tx, newSessionToken(), {
-        actor: old.actor_id, role: old.active_role, team, machine: old.machine_key, place: old.place, grant: old.grant_id, ttlS: this.oauth.accessTtlS, by: old.actor_id,
+        actor: old.actor_id, team, machine: old.machine_key, place: old.place, grant: old.grant_id, ttlS: this.oauth.accessTtlS, by: old.actor_id,
       });
       await signal({ session: 'ended', id: old.id });
-      return { team, role: old.active_role };
+      return { team };
     });
   }
 
@@ -4341,7 +4343,7 @@ export class Konnect {
    * which konnect keeps in its cookie): one sign-in covers every team the person is a member of, the
    * team named on each request (migration 0068; Lee, 2026-12-12). In the team the web session
    * works in, its own token. In another, a team session's: a session of its own in that team, on the
-   * same grant, machine and role, made the first time (under the access lock, the person's own
+   * same grant and machine, made the first time (under the access lock, the person's own
    * access there checked as konjir_switch_team checks it) and renewed in place each time the web
    * session's access token has rotated, expiring with it. Its token is derived from the web
    * session's and its own id (teamToken), so nothing keeps it and nobody is given it; whoever holds the web
@@ -4373,17 +4375,17 @@ export class Konnect {
       }
       const id = randomBytes(32).toString('base64url');
       await tx.query(
-        `insert into session(id, actor_id, active_role, team_id, grant_id, token_key, expires_at, opened_by, machine_key, place, team_of)
-         values ($1, $2, $3, $4, $5, $6, $7, $2, $8, $9, $10)`,
-        [id, w.actor_id, w.active_role, team, w.grant_id, sessionKey(teamToken(token, team, id)), w.expires_at, w.machine_key, w.place, w.id]);
+        `insert into session(id, actor_id, team_id, grant_id, token_key, expires_at, opened_by, machine_key, place, team_of)
+         values ($1, $2, $3, $4, $5, $6, $2, $7, $8, $9)`,
+        [id, w.actor_id, team, w.grant_id, sessionKey(teamToken(token, team, id)), w.expires_at, w.machine_key, w.place, w.id]);
       return teamToken(token, team, id);
     });
   }
 
   /** In `q`, the person's live web session `token` reaches (teamSession), its row locked with `lock`; refused otherwise. */
   private async webSession(q: Q, token: string, lock = false) {
-    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; active_role: Role; grant_id: string | null; machine_key: string; place: string | null; expires_at: Date; client_id: string | null; grant_live: boolean | null; team_of: string | null }>(
-      `select s.id, s.actor_id, a.kind, s.team_id, s.active_role, s.grant_id, s.machine_key, s.place, s.expires_at, g.client_id, s.team_of,
+    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; grant_id: string | null; machine_key: string; place: string | null; expires_at: Date; client_id: string | null; grant_live: boolean | null; team_of: string | null }>(
+      `select s.id, s.actor_id, a.kind, s.team_id, s.grant_id, s.machine_key, s.place, s.expires_at, g.client_id, s.team_of,
               (g.revoked_at is null and g.expires_at > now()) as grant_live
          from session s join actor a on a.id = s.actor_id left join oauth_grant g on g.id = s.grant_id
         where ${LIVE_SESSION}${lock ? ' for update of s' : ''}`, [sessionKey(token)])).rows[0];
@@ -4403,8 +4405,8 @@ export class Konnect {
    * hand-issued one, one whose grant was revoked or lapsed, and any other client's sign-in.
    */
   private async appSession(q: Q, sessionId: string, say: { does: string; doing: string; instead: string }, lock = false, opts: { web?: boolean } = {}) {
-    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; active_role: Role; grant_id: string | null; machine_key: string; place: string | null; client_id: string | null; redirect_uris: string[] | null; grant_live: boolean | null }>(
-      `select s.id, s.actor_id, a.kind, s.team_id, s.active_role, s.grant_id, s.machine_key, s.place, g.client_id, c.redirect_uris,
+    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; grant_id: string | null; machine_key: string; place: string | null; client_id: string | null; redirect_uris: string[] | null; grant_live: boolean | null }>(
+      `select s.id, s.actor_id, a.kind, s.team_id, s.grant_id, s.machine_key, s.place, g.client_id, c.redirect_uris,
               (g.revoked_at is null and g.expires_at > now()) as grant_live
          from session s join actor a on a.id = s.actor_id
          left join oauth_grant g on g.id = s.grant_id left join oauth_client c on c.id = g.client_id
@@ -4429,14 +4431,13 @@ export class Konnect {
    * the person to `team` is accepted exactly as Accept on the sign-in page accepts it
    * (acceptInvitation: under the access lock, their own grant raised to cover it, audited `grant.set`
    * with the invitation's id, their unread started there, the invitation settled), but no sign-in
-   * moves: the session stays where it is, and konjir_switch_team moves it. Returns the team, and the
-   * role the session would work in there.
+   * moves: the session stays where it is, and konjir_switch_team moves it. Returns the team.
    */
   async acceptTeamInvitation(sessionId: string, team: string): Promise<TeamSwitched> {
     const s = await this.appSession(this.db, sessionId, { does: 'accepts an invitation', doing: 'accepting an invitation here', instead: 'accept it on konnect\'s sign-in page instead'  }, false, { web: true });
     const inv = await this.invitationTo(s.actor_id, team);
     const joined = await this.acceptInvitation(inv.id, s.actor_id, async () => undefined);
-    return { team: joined, role: s.active_role };
+    return { team: joined };
   }
 
   /** konjir_decline_invitation, from konnect's app's sign-in (appSession): declined as Decline on the sign-in page declines it (declineInvitation). */
@@ -4453,7 +4454,7 @@ export class Konnect {
    * same plan (teamPlan: a name a team may have, not reserved, not taken, even by a team of theirs,
    * within the cap and the rate, with a free name suggested when it is taken) and the same making
    * (makeOwnTeam, which checks the cap and the rate again under the access lock). The session stays
-   * where it is. Returns the team, and the role the session would work in there.
+   * where it is. Returns the team.
    */
   async makeTeam(sessionId: string, name: string): Promise<TeamSwitched> {
     const s = await this.appSession(this.db, sessionId, { does: 'makes a team', doing: 'making a team here', instead: 'make it with a team:<name> sign-in instead' });
@@ -4461,7 +4462,7 @@ export class Konnect {
     const plan = await this.teamPlan(s.actor_id, name, 'create');
     if (plan.kind === 'refused') throw new TenancyError(plan.refused);
     await this.makeOwnTeam(s.actor_id, name, name);
-    return { team: name, role: s.active_role };
+    return { team: name };
   }
 
   /**
@@ -4469,7 +4470,7 @@ export class Konnect {
    * person can no longer work in that team (removed, left, unreachable, erased, archived): each that
    * is still live and has no other open session moves to another of the person's teams, as a switch
    * moves it (switchTeam): the grant's scope names that team, and a new session opens on it there,
-   * in the same role, on the same machine, with an access token no one is given, so the app's next
+   * on the same machine, with an access token no one is given, so the app's next
    * refresh lands there and its devices keep being pushed (LIVE_DEVICE). The ended session's end was
    * signalled already, which closes the app's stream, so it refreshes. The team is the one they used
    * last, or else the first by name (appTeamIn), never `leaving`. With none left, the grant is
@@ -4478,8 +4479,8 @@ export class Konnect {
    */
   private async moveAppGrantsIn(tx: Q, ended: string[], by: Doer, leaving?: string): Promise<void> {
     if (!ended.length) return;
-    const rows = (await tx.query<{ actor_id: string; team_id: string; active_role: Role; grant_id: string; machine_key: string; place: string | null; redirect_uris: string[] | null }>(
-      `select distinct on (s.grant_id) s.actor_id, s.team_id, s.active_role, s.grant_id, s.machine_key, s.place, c.redirect_uris
+    const rows = (await tx.query<{ actor_id: string; team_id: string; grant_id: string; machine_key: string; place: string | null; redirect_uris: string[] | null }>(
+      `select distinct on (s.grant_id) s.actor_id, s.team_id, s.grant_id, s.machine_key, s.place, c.redirect_uris
          from session s join actor a on a.id = s.actor_id and a.kind = 'person'
          join oauth_grant g on g.id = s.grant_id and g.revoked_at is null and g.expires_at > now()
          join oauth_client c on c.id = g.client_id
@@ -4492,9 +4493,9 @@ export class Konnect {
         await tx.query(`update oauth_grant set revoked_at = now(), revoked_by = $2 where id = $1 and revoked_at is null`, [r.grant_id, by]);
         continue;
       }
-      await tx.query(`update oauth_grant set scope = $2 where id = $1`, [r.grant_id, grantedScope(to, r.active_role)]);
+      await tx.query(`update oauth_grant set scope = $2 where id = $1`, [r.grant_id, grantedScope(to)]);
       await insertSession(tx, newSessionToken(), {
-        actor: r.actor_id, role: r.active_role, team: to, machine: r.machine_key, place: r.place, grant: r.grant_id, ttlS: this.oauth.accessTtlS, by,
+        actor: r.actor_id, team: to, machine: r.machine_key, place: r.place, grant: r.grant_id, ttlS: this.oauth.accessTtlS, by,
       });
     }
   }
@@ -4531,9 +4532,8 @@ export class Konnect {
       const org = k.owner_kind === 'organization' ? k.owner_id : null;
       const members = new Map((await tx.query<{ user_id: string; role: OrgRole }>(
         `select user_id, role from org_member where org_id = $1`, [org])).rows.map((m) => [m.user_id, m.role]));
-      const grants = (await tx.query<{ user_id: string | null; agent_id: string | null; org_team_id: string | null; level: AccessLevel; functional: boolean; technical: boolean }>(
-        `select user_id, agent_id, org_team_id, level, functional, technical from team_grant where team_id = $1`, [s.team])).rows;
-      const layersOfRow = (g: { functional: boolean; technical: boolean }) => LAYERS.filter((l) => (l === 'functional' ? g.functional : g.technical));
+      const grants = (await tx.query<{ user_id: string | null; agent_id: string | null; org_team_id: string | null; level: AccessLevel }>(
+        `select user_id, agent_id, org_team_id, level from team_grant where team_id = $1`, [s.team])).rows;
       // Each org team granted access here, of the organization that owns the team (kj_person_access
       // counts no other), with everyone it reaches: its members and those of every team under it.
       const teamGrants = grants.filter((g) => g.org_team_id);
@@ -4547,8 +4547,8 @@ export class Konnect {
       }
       // What each agent's owner lends it here, in one query (kj_agent_cap).
       const owners = [...new Set(holders.filter((h) => h.kind === 'agent').map((h) => h.owner_id!))];
-      const caps = new Map((await tx.query<{ owner: string; rank: number; functional: boolean; technical: boolean }>(
-        `select o.owner, c.rank, c.functional, c.technical from unnest($1::text[]) o(owner) cross join lateral kj_agent_cap(o.owner, $2) c`,
+      const caps = new Map((await tx.query<{ owner: string; rank: number }>(
+        `select o.owner, c.rank from unnest($1::text[]) o(owner) cross join lateral kj_agent_cap(o.owner, $2) c`,
         [owners, s.team])).rows.map((r) => [r.owner, toAccess(r)]));
       const own = new Map(grants.filter((g) => !g.org_team_id).map((g) => [(g.user_id ?? g.agent_id)!, g]));
       const out: AccessHolder[] = [];
@@ -4556,22 +4556,22 @@ export class Konnect {
         const sources: AccessSource[] = [];
         const role = h.kind === 'person' ? members.get(h.id) : undefined;
         if (h.kind === 'person') {
-          if (k.owner_id === h.id) sources.push({ kind: 'owner', level: 'admin', layers: [...LAYERS] });
-          if (org && role === 'owner') sources.push({ kind: 'org_owner', level: 'admin', layers: [...LAYERS], org });
-          if (org && role && k.base_permission) sources.push({ kind: 'base', level: k.base_permission, layers: layersOf(k.base_permission), org });
-          if (org && role && k.visibility === 'internal') sources.push({ kind: 'internal', level: 'read', layers: [], org });
+          if (k.owner_id === h.id) sources.push({ kind: 'owner', level: 'admin' });
+          if (org && role === 'owner') sources.push({ kind: 'org_owner', level: 'admin', org });
+          if (org && role && k.base_permission) sources.push({ kind: 'base', level: k.base_permission, org });
+          if (org && role && k.visibility === 'internal') sources.push({ kind: 'internal', level: 'read', org });
           for (const g of teamGrants) {
-            if (reach.get(g.org_team_id!)!.has(h.id)) sources.push({ kind: 'team', level: g.level, layers: layersOfRow(g), team: g.org_team_id! });
+            if (reach.get(g.org_team_id!)!.has(h.id)) sources.push({ kind: 'team', level: g.level, team: g.org_team_id! });
           }
         }
         const g = own.get(h.id);
-        const grant: Access | null = g ? { level: g.level, layers: layersOfRow(g) } : null;
-        if (g) sources.push({ kind: 'grant', level: g.level, layers: grant!.layers });
+        const grant: Access | null = g ? { level: g.level } : null;
+        if (g) sources.push({ kind: 'grant', level: g.level });
         const access = toAccess(h);
         const holder: AccessHolder = { actor: h.id, kind: h.kind, owner: h.owner_id, access, sources, grant, outside: !!(org && h.kind === 'person' && !role && g) };
         if (h.kind === 'agent') {
-          holder.cap = caps.get(h.owner_id!) ?? { level: null, layers: [] };
-          holder.capped = !!grant && (rankOf(access.level) < rankOf(grant.level) || grant.layers.some((l) => !access.layers.includes(l)));
+          holder.cap = caps.get(h.owner_id!) ?? { level: null };
+          holder.capped = !!grant && rankOf(access.level) < rankOf(grant.level);
           // An owner who holds nothing here is no one this team's admins should learn of.
           if (!holder.cap.level) holder.owner = null;
         }
@@ -4583,7 +4583,7 @@ export class Konnect {
         team: { id: s.team, owner: k.owner_id, owner_kind: k.owner_kind, visibility: k.visibility, base_permission: k.base_permission },
         holders: out,
         ...(size !== undefined ? { next } : {}),
-        teams: teamGrants.map((t) => ({ team: t.org_team_id!, level: t.level, layers: layersOfRow(t), members: reach.get(t.org_team_id!)!.size }))
+        teams: teamGrants.map((t) => ({ team: t.org_team_id!, level: t.level, members: reach.get(t.org_team_id!)!.size }))
           .sort((a, b) => a.team.localeCompare(b.team)),
       };
     });
@@ -4591,7 +4591,7 @@ export class Konnect {
 
   /**
    * Changes a person's or agent's direct grant on the session's team (W3.6), for a person with
-   * Admin there: to `level`, and at Write, `layers` (both by default, TEN8). Only an existing
+   * Admin there: to `level`. Only an existing
    * direct grant: access from owning the team, its organization, the base permission or an org team
    * is changed where those are kept, and new people come in by invite (ENF7). Admin is given, and a
    * granted Admin lowered, only by the team's owners: its owner, or an owner of the organization
@@ -4605,23 +4605,20 @@ export class Konnect {
    * marked access_lost where Read went (D53), and sessions, agents' included, that can no longer
    * reach the team end, their streams told (D41). Returns how many sessions ended.
    */
-  async changeGrant(sessionId: string, actor: string, level: AccessLevel, opts: { layers?: Layer[] } = {}): Promise<{ ended: number }> {
+  async changeGrant(sessionId: string, actor: string, level: AccessLevel): Promise<{ ended: number }> {
     if (!ACCESS_LEVELS.includes(level)) throw new TenancyError(`a level is one of ${ACCESS_LEVELS.join(', ')}`);
-    const layers = layersOf(level, opts.layers);
-    const want = { level, layers };
     return this.changeOwnGrant(sessionId, actor, async (tx, s, grantee, current) => {
       if ((await tx.query<{ archived: boolean }>(`select kj_actor_archived($1) as archived`, [actor])).rows[0].archived) {
         throw new TenancyError(`${actor} is archived, so its grant isn't changed; remove it, or unarchive ${actor} first`);
       }
-      if (grantee.column === 'agent_id' && raises(current, want)) {
+      if (grantee.column === 'agent_id' && rankOf(level) > rankOf(current.level)) {
         throw new AccessError(`an agent's grant is only lowered or removed here: raising ${actor}'s is for its owner, who lends their own agents up to their access, at most Write (D56)`);
       }
       if (level === 'admin' && rankOf(current.level) < rankOf('admin') && !(await ownsTeam(tx, s.actor_id, s.team))) {
         throw new AccessError(`Admin in team ${s.team} is given by its owners; you hold Admin there, but don't own it: grant up to Maintain`);
       }
-      await tx.query(`update team_grant set level = $3, functional = $4, technical = $5 where team_id = $1 and ${grantee.column} = $2`,
-        [s.team, grantee.id, level, layers.includes('functional'), layers.includes('technical')]);
-      await audit(tx, s.actor_id, 'grant.set', { team: s.team, subject: grantee.id, detail: { level, layers } });
+      await tx.query(`update team_grant set level = $3 where team_id = $1 and ${grantee.column} = $2`, [s.team, grantee.id, level]);
+      await audit(tx, s.actor_id, 'grant.set', { team: s.team, subject: grantee.id, detail: { level } });
     });
   }
 
@@ -4679,10 +4676,10 @@ export class Konnect {
       const a = (await tx.query<{ kind: ActorKind; owner_id: string | null }>(`select kind, owner_id from actor where id = $1`, [actor])).rows[0];
       if (!a) throw none();
       const grantee = a.kind === 'person' ? { column: 'user_id' as const, id: actor } : { column: 'agent_id' as const, id: actor, owner: a.owner_id! };
-      const g = (await tx.query<{ level: AccessLevel; functional: boolean; technical: boolean }>(
-        `select level, functional, technical from team_grant where team_id = $1 and ${grantee.column} = $2`, [s.team, actor])).rows[0];
+      const g = (await tx.query<{ level: AccessLevel }>(
+        `select level from team_grant where team_id = $1 and ${grantee.column} = $2`, [s.team, actor])).rows[0];
       if (!g) throw none();
-      const current: Access = { level: g.level, layers: LAYERS.filter((l) => (l === 'functional' ? g.functional : g.technical)) };
+      const current: Access = { level: g.level };
       if (g.level === 'admin' && actor !== s.actor_id && !(await ownsTeam(tx, s.actor_id, s.team))) {
         throw new AccessError(a.kind === 'agent'
           ? `${actor}, an agent, holds Admin in team ${s.team} by a grant from Konjir's admin or the team's owners: only the team's owners lower or remove it here`
@@ -5042,13 +5039,11 @@ export class Konnect {
   }
 
   /**
-   * Moves a session's actor to another team or role (the web interface's team picker and role
-   * switch): in one transaction under the access lock, the session ends, a new one opens and its
+   * Moves a session's actor to another team (the web interface's team picker): in one transaction under the access lock, the session ends, a new one opens and its
    * access is checked, so either both happen or neither does, and the old session's end is
    * signalled only once that commits (D41). Returns the new session's token.
    */
-  async switchSession(sessionId: string, to: { team: string; role: Role }): Promise<string> {
-    if (!ROLES.includes(to.role)) throw new RoleError(`a role is one of ${ROLES.join(', ')}`);
+  async switchSession(sessionId: string, to: { team: string }): Promise<string> {
     await this.requireTeam(to.team);
     const token = newSessionToken();
     await this.inTransaction(async (tx, signal) => {
@@ -5062,7 +5057,7 @@ export class Konnect {
       // A grant's session moves with its grant (D55): the new one carries it, with a fresh access token, so the refresh token keeps working.
       // A hand-issued one keeps its expiry (W2.22): switching never lengthens it. Either stays on its machine (D103).
       await insertSession(tx, token, {
-        actor: old.actor_id, role: to.role, team: to.team, machine: old.machine_key, place: old.place, grant: old.grant_id, by: old.actor_id,
+        actor: old.actor_id, team: to.team, machine: old.machine_key, place: old.place, grant: old.grant_id, by: old.actor_id,
         ...(old.grant_id ? { ttlS: this.oauth.accessTtlS } : old.expires_at !== null ? { until: old.expires_at } : { ttlS: this.sessions.handIssuedTtlS }),
       });
       await signal({ session: 'ended', id: old.id });
@@ -5202,38 +5197,27 @@ export class Konnect {
 
   /**
    * Grants access to a team, replacing any grant the grantee had there: to a person, a team
-   * (`<org>/<team>`, of the organization that owns the team) or an agent (TEN9). A Write grant
-   * covers `layers`, both by default (TEN8). An agent may never be granted more than its owner
-   * holds there (D30): a higher level, or a layer its owner can't write, is refused. A grant
+   * (`<org>/<team>`, of the organization that owns the team) or an agent (TEN9). An agent may
+   * never be granted more than its owner holds there (D30): a higher level is refused. A grant
    * that lowers access narrows the grantee's sessions (and its agents'), and ends any that can
    * no longer reach the team. The audit log records `by` (W2.20).
    */
-  async grant(team: string, to: string, level: AccessLevel, opts: { layers?: Layer[]; by: Doer }) {
+  async grant(team: string, to: string, level: AccessLevel, opts: { by: Doer }) {
     const by = doer(opts?.by);
     if (!ACCESS_LEVELS.includes(level)) throw new TenancyError(`a level is one of ${ACCESS_LEVELS.join(', ')}`);
     const k = await this.requireLiveTeam(team, 'grants no access');
-    let layers: Layer[];
-    if (level === 'write') {
-      layers = [...new Set(opts.layers ?? LAYERS)];
-      if (!layers.length || layers.some((l) => !LAYERS.includes(l))) throw new TenancyError(`a Write grant names the layers it covers: ${LAYERS.join(', ')}, or both`);
-    } else {
-      layers = level === 'read' || level === 'triage' ? [] : [...LAYERS];
-      if (opts.layers && (opts.layers.length !== layers.length || opts.layers.some((l) => !layers.includes(l)))) {
-        throw new TenancyError(`only a Write grant names its layers: ${level} covers ${layers.length ? 'both' : 'none'}`);
-      }
-    }
     const grantee = await this.grantee(to, k);
     if (grantee.column !== 'org_team_id' && await this.archivedActor(to)) throw new TenancyError(`${to} is archived, so it is granted nothing; unarchive it first`);
     return this.changeAccess(granted(grantee), by, async (tx) => {
       // Against what its owner holds now, in this transaction.
-      if (grantee.column === 'agent_id') await requireWithinCap(tx, grantee, team, { level, layers });
+      if (grantee.column === 'agent_id') await requireWithinCap(tx, grantee, team, level);
       const joining = grantee.column === 'user_id' && !(await ownerAccess(tx, grantee.id, team)).level;
       // Made or replaced in place, so the audit row it needs is grant.set (kj_access_audited).
-      await tx.query(`insert into team_grant(team_id, ${grantee.column}, level, functional, technical) values ($1, $2, $3, $4, $5)
+      await tx.query(`insert into team_grant(team_id, ${grantee.column}, level) values ($1, $2, $3)
                       on conflict (team_id, ${grantee.column}) where ${grantee.column} is not null
-                      do update set level = excluded.level, functional = excluded.functional, technical = excluded.technical`,
-        [team, grantee.id, level, layers.includes('functional'), layers.includes('technical')]);
-      await audit(tx, by, 'grant.set', { team, subject: grantee.id, detail: { level, layers } });
+                      do update set level = excluded.level`,
+        [team, grantee.id, level]);
+      await audit(tx, by, 'grant.set', { team, subject: grantee.id, detail: { level } });
       // A person new to the team: their unread starts now (startFollowedPositionsIn).
       if (joining) await startFollowedPositionsIn(tx, team, grantee.id);
     });
@@ -5373,7 +5357,7 @@ export class Konnect {
 
   /**
    * Sends a message from the session's actor to another member of its team, a person or an agent
-   * (konjir_send_message). It names no element and no layer, blocks no work, and no job takes it:
+   * (konjir_send_message). It blocks no work, and no job takes it:
    * only the two of them read it. It reaches its recipient through their answers, which a listening
    * session hears at once, and waits there unread for one that isn't. `replyTo` names the message it
    * answers, one between the same two members in this team. Both must be members when it is sent,
@@ -8373,7 +8357,7 @@ export class Konnect {
     const s = await this.session(sessionId);
     return {
       session: s.id, actor: s.actor_id, kind: s.kind, owner: s.owner,
-      role: s.active_role, layer: LAYER_OF_ROLE[s.active_role], team: s.team, access: s.access,
+      team: s.team, access: s.access,
     };
   }
 
@@ -8476,30 +8460,30 @@ function openSuccessor(refreshToken: string, key: string, grantId: string, seale
  * and expiry beside it, so the token can rotate while the session, and its id, stay. Each is on
  * `machine` (AGENT_MACHINE for an agent's, D103), with `place`, what its person is shown of where.
  */
-async function insertSession(tx: Q, token: string, s: { actor: string; role: Role; team: string; machine: string; place?: string | null; grant?: string | null; ttlS?: number; until?: Date | string; by: Doer }) {
+async function insertSession(tx: Q, token: string, s: { actor: string; team: string; machine: string; place?: string | null; grant?: string | null; ttlS?: number; until?: Date | string; by: Doer }) {
   if (!s.grant) {
     // A hand-issued session expires (W2.22): `until`, or `ttlS` after it opens. Then it is refused like an ended one.
     if (s.until === undefined && !(s.ttlS !== undefined && Number.isInteger(s.ttlS) && s.ttlS > 0)) throw new Error('a hand-issued session needs its lifetime, in whole seconds');
-    await tx.query(`insert into session(id, actor_id, active_role, team_id, expires_at, opened_by, machine_key, place)
-      values ($1, $2, $3, $4, coalesce($5::timestamptz, now() + $6 * interval '1 second'), $7, $8, $9)`,
-      [sessionKey(token), s.actor, s.role, s.team, s.until === undefined ? null : new Date(s.until).toISOString(), s.ttlS ?? null, s.by, s.machine, s.place ?? null]);
+    await tx.query(`insert into session(id, actor_id, team_id, expires_at, opened_by, machine_key, place)
+      values ($1, $2, $3, coalesce($4::timestamptz, now() + $5 * interval '1 second'), $6, $7, $8)`,
+      [sessionKey(token), s.actor, s.team, s.until === undefined ? null : new Date(s.until).toISOString(), s.ttlS ?? null, s.by, s.machine, s.place ?? null]);
     return sessionKey(token);
   }
   const id = randomBytes(32).toString('base64url');
   await tx.query(
-    `insert into session(id, actor_id, active_role, team_id, grant_id, token_key, expires_at, opened_by, machine_key, place)
-     values ($1, $2, $3, $4, $5, $6, now() + $7 * interval '1 second', $8, $9, $10)`, [id, s.actor, s.role, s.team, s.grant, sessionKey(token), s.ttlS ?? 900, s.by, s.machine, s.place ?? null]);
+    `insert into session(id, actor_id, team_id, grant_id, token_key, expires_at, opened_by, machine_key, place)
+     values ($1, $2, $3, $4, $5, now() + $6 * interval '1 second', $7, $8, $9)`, [id, s.actor, s.team, s.grant, sessionKey(token), s.ttlS ?? 900, s.by, s.machine, s.place ?? null]);
   return id;
 }
 
 /** What a rate budget counts (rate_event's kinds, migrations 0025 and 0050). */
 type RateKind = 'message';
 
-/** An open session: its actor, role and team, and the actor's access there now. */
+/** An open session: its actor and team, and the actor's access there now. */
 interface Session {
   /** The session's id: its key, which whoami and events name it by. */
   id: string;
-  actor_id: string; active_role: Role; team: string; kind: ActorKind; owner: string | null; access: Access;
+  actor_id: string; team: string; kind: ActorKind; owner: string | null; access: Access;
 }
 
 
@@ -8525,7 +8509,7 @@ const granted = (g: { column: 'user_id' | 'org_team_id' | 'agent_id'; id: string
  * With `only`, that actor's row alone, if they are one: a member's check costs one row's access.
  */
 async function holderRows(q: Q, team: string, page?: { after?: [number, boolean, string]; limit: number }, only?: string) {
-  return (await q.query<{ id: string; kind: ActorKind; owner_id: string | null; rank: number; functional: boolean; technical: boolean; granted: boolean }>(
+  return (await q.query<{ id: string; kind: ActorKind; owner_id: string | null; rank: number; granted: boolean }>(
     `with recursive k as (
        select id, owner_id, visibility, base_permission from team where id = $1
      ), sub(id) as (
@@ -8539,7 +8523,7 @@ async function holderRows(q: Q, team: string, page?: { after?: [number, boolean,
        union select tm.user_id from org_team_member tm where tm.org_team_id in (select id from sub)
      )
      select * from (
-       select a.id, a.kind, a.owner_id, x.rank, x.functional, x.technical,
+       select a.id, a.kind, a.owner_id, x.rank,
               exists (select 1 from team_grant g where g.team_id = $1 and (g.user_id = a.id or g.agent_id = a.id)) as granted
          from cand c join actor a on a.id = c.id cross join lateral kj_access(a.id, $1) x
         where ($6::text is null or c.id = $6::text)
@@ -8547,12 +8531,6 @@ async function holderRows(q: Q, team: string, page?: { after?: [number, boolean,
        and ($2::int is null or (-h.rank, h.kind <> 'person', h.id collate "C") > (-$2::int, $3::boolean, $4::text collate "C"))
       order by ${page ? `h.rank desc, h.kind <> 'person', h.id collate "C"` : 'h.id'} limit $5`,
     [team, page?.after?.[0] ?? null, page?.after?.[1] ?? null, page?.after?.[2] ?? null, page ? page.limit + 1 : null, only ?? null])).rows;
-}
-
-/** Whether `want` gives anything `current` doesn't: a higher level, or at Write a layer more. */
-function raises(current: Access, want: Access): boolean {
-  return rankOf(want.level) > rankOf(current.level)
-    || (want.level === 'write' && current.level === 'write' && want.layers.some((l) => !current.layers.includes(l)));
 }
 
 /** Whether `actor` owns `team`: is its owner, or an owner of the organization that owns it. */
@@ -8563,10 +8541,10 @@ async function ownsTeam(q: Q, actor: string, team: string): Promise<boolean> {
 }
 
 /** Refuses an agent a grant above what its owner lends it in `team` now, in `q`'s transaction (D30, D56). */
-async function requireWithinCap(q: Q, agent: { id: string; owner?: string }, team: string, want: { level: AccessLevel; layers: Layer[] }) {
+async function requireWithinCap(q: Q, agent: { id: string; owner?: string }, team: string, want: AccessLevel) {
   const owner = await ownerAccess(q, agent.owner!, team);
-  if (rankOf(want.level) > rankOf(owner.level) || want.layers.some((l) => !owner.layers.includes(l))) {
-    throw new AccessError(`${agent.id}'s owner ${agent.owner} holds ${describeAccess(owner)} in team ${team}, so ${agent.id} can't be granted ${describeAccess(want)}: an agent never holds more access than its owner`);
+  if (rankOf(want) > rankOf(owner.level)) {
+    throw new AccessError(`${agent.id}'s owner ${agent.owner} holds ${describeAccess(owner)} in team ${team}, so ${agent.id} can't be granted ${describeAccess({ level: want })}: an agent never holds more access than its owner`);
   }
 }
 
@@ -8660,40 +8638,16 @@ const DECLINED_FOR = `interval '30 days'`;
 /** The one refusal for an invitation that can't be used, whatever the reason. */
 const INVITATION_GONE = 'that invitation isn\'t one waiting for you: it was accepted, declined or withdrawn, or isn\'t yours. Ask the team\'s owner to invite your account again';
 
-/** The layers a grant or invite at `level` covers (TEN8): Write names one or both (both by default), Maintain and Admin both, Read and Triage none. */
-function layersOf(level: AccessLevel, given?: Layer[]): Layer[] {
-  if (level === 'write') {
-    const layers = [...new Set(given ?? LAYERS)];
-    if (!layers.length || layers.some((l) => !LAYERS.includes(l))) throw new TenancyError(`a Write grant names the layers it covers: ${LAYERS.join(', ')}, or both`);
-    return layers;
-  }
-  const layers: Layer[] = level === 'read' || level === 'triage' ? [] : [...LAYERS];
-  if (given && (given.length !== layers.length || given.some((l) => !layers.includes(l)))) {
-    throw new TenancyError(`only a Write grant names its layers: ${level} covers ${layers.length ? 'both' : 'none'}`);
-  }
-  return layers;
-}
-
 const rankOf = (level: AccessLevel | null) => (level ? ACCESS_LEVELS.indexOf(level) + 1 : 0);
-
-/** One grant that gives what both do: the higher level, and at Write, the layers of either. */
-function mergeAccess(a: Access, b: Access): { level: AccessLevel; layers: Layer[] } {
-  const level = (rankOf(a.level) >= rankOf(b.level) ? a.level : b.level)!;
-  if (level !== 'write') return { level, layers: layersOf(level) };
-  const layers = LAYERS.filter((l) => (a.level === 'write' && a.layers.includes(l)) || (b.level === 'write' && b.layers.includes(l)));
-  return { level, layers };
-}
 
 /** An actor's access to a team, from kj_access: the database is the one place it is computed. */
 async function accessIn(q: Q, actorId: string, team: string): Promise<Access> {
-  const r = (await q.query<{ rank: number; functional: boolean; technical: boolean }>(
-    `select rank, functional, technical from kj_access($1, $2)`, [actorId, team])).rows[0];
+  const r = (await q.query<{ rank: number }>(`select rank from kj_access($1, $2)`, [actorId, team])).rows[0];
   return toAccess(r);
 }
 
-function toAccess(r: { rank: number; functional: boolean; technical: boolean } | undefined): Access {
-  if (!r || r.rank < 1) return { level: null, layers: [] };
-  return { level: ACCESS_LEVELS[r.rank - 1], layers: LAYERS.filter((l) => (l === 'functional' ? r.functional : r.technical)) };
+function toAccess(r: { rank: number } | undefined): Access {
+  return { level: r && r.rank >= 1 ? ACCESS_LEVELS[r.rank - 1] : null };
 }
 
 /**
@@ -8702,8 +8656,7 @@ function toAccess(r: { rank: number; functional: boolean; technical: boolean } |
  * all of its own teams and nothing of anyone else's.
  */
 async function ownerAccess(q: Q, owner: string, team: string): Promise<Access> {
-  return toAccess((await q.query<{ rank: number; functional: boolean; technical: boolean }>(
-    `select rank, functional, technical from kj_agent_cap($1, $2)`, [owner, team])).rows[0]);
+  return toAccess((await q.query<{ rank: number }>(`select rank from kj_agent_cap($1, $2)`, [owner, team])).rows[0]);
 }
 
 /**
@@ -8716,12 +8669,9 @@ function archivedTeamSql(col: string): string {
                    and (ak.archived_at is not null or (ao.kind = 'organization' and ao.archived_at is not null)))`;
 }
 
-/** "Write on the functional layer", "Read", "no access". */
+/** "Write", "Read", "no access". */
 function describeAccess(a: Access): string {
-  if (!a.level) return 'no access';
-  const level = a.level[0].toUpperCase() + a.level.slice(1);
-  if (a.level !== 'write') return level;
-  return a.layers.length === 2 ? `${level} on both layers` : a.layers.length ? `${level} on the ${a.layers[0]} layer` : `${level} on no layer`;
+  return a.level ? a.level[0].toUpperCase() + a.level.slice(1) : 'no access';
 }
 
 /** A timestamp as ISO 8601, or null for a row written before it was recorded. */

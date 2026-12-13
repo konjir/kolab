@@ -19,11 +19,11 @@ async function hub() {
   await k.createTeam('hub', { owner: 'ann' });
   for (const id of ['bo', 'ann-claude', 'ann-codex', 'bo-claude']) await k.grant('hub', id, 'write');
   const s = {
-    ann: await k.openSession('ann', 'product', { team: 'hub' }),
-    bo: await k.openSession('bo', 'engineer', { team: 'hub' }),
-    claude: await k.openSession('ann-claude', 'engineer', { team: 'hub' }),
-    codex: await k.openSession('ann-codex', 'engineer', { team: 'hub' }),
-    boAgent: await k.openSession('bo-claude', 'engineer', { team: 'hub' }),
+    ann: await k.openSession('ann', { team: 'hub' }),
+    bo: await k.openSession('bo', { team: 'hub' }),
+    claude: await k.openSession('ann-claude', { team: 'hub' }),
+    codex: await k.openSession('ann-codex', { team: 'hub' }),
+    boAgent: await k.openSession('bo-claude', { team: 'hub' }),
   };
   const events: KonnectEvent[] = [];
   k.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
@@ -85,7 +85,7 @@ test('the owner reads their agent\'s conversations and messages, as the agent wo
   await konnect.createTeam('side', { owner: 'cy' });
   await konnect.grant('side', 'ann', 'write');
   await konnect.endSession(ann);
-  const annSide = await konnect.openSession('ann', 'product', { team: 'side' });
+  const annSide = await konnect.openSession('ann', { team: 'side' });
   expect(await rejection(konnect.agentConversationsPage(annSide, 'claude'))).toMatch(/names no agent of yours in team side/);
   await konnect.grant('side', 'ann-claude', 'write');
   expect((await konnect.agentConversationsPage(annSide, 'claude')).items).toStrictEqual([]);
@@ -119,7 +119,7 @@ test('an organization\'s agent is refused, for now', async () => {
   await konnect.addActor('acme-bot', { owner: 'acme' });
   await konnect.grant('shop', 'acme-bot', 'write');
   await konnect.grant('shop', 'olga', 'admin');
-  const olga = await konnect.openSession('olga', 'product', { team: 'shop' });
+  const olga = await konnect.openSession('olga', { team: 'shop' });
   expect(await rejection(konnect.agentConversationsPage(olga, 'acme/bot'))).toMatch(/AccessError: acme\/bot is an organization's agent: reading an organization's agents' messages isn't open yet/);
   expect(await rejection(konnect.agentConversationsPage(olga, 'acme-bot'))).toMatch(/an organization's agent/);
   expect((await konnect.myAgentsStatus(olga)).agents).toStrictEqual([]);

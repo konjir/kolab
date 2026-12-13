@@ -16,7 +16,7 @@ async function signIn(konnect: Konnect, person: string, as: Parameters<Konnect['
   const verifier = randomBytes(32).toString('base64url');
   const { binding, state } = await konnect.beginAuthorization({ provider: 'github', clientId: client, redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: s256(verifier) });
   const { csrf } = await konnect.identifyAuthorization(binding, state, person);
-  const { code, redirectUri } = await konnect.consent(binding, csrf, { as, team: 'test', role: 'product' });
+  const { code, redirectUri } = await konnect.consent(binding, csrf, { as, team: 'test' });
   return { ...await konnect.exchangeCode({ code, clientId: client, redirectUri, codeVerifier: verifier }), client };
 }
 
@@ -138,7 +138,7 @@ test('an agent of an admin\'s, a hand-issued session of an admin\'s and a person
   await konnect.makeAdmin('lee');
   const agent = await signedIn(konnect, 'lee', { kind: 'agent', agent: 'lee-claude' });
   expect(await konnect.liveSession(agent)).toMatchObject({ actor: 'lee-claude', granted: true, admin: false });
-  const handIssued = await konnect.openSession('lee', 'product');
+  const handIssued = await konnect.openSession('lee');
   expect(await konnect.liveSession(handIssued)).toMatchObject({ actor: 'lee', granted: false, admin: false });
   const ann = await signedIn(konnect, 'ann');
   expect(await konnect.liveSession(ann)).toMatchObject({ actor: 'ann', granted: true, admin: false });
@@ -196,7 +196,7 @@ test('a hand-issued session expires 30 days after it opens, and is then refused 
   const konnect = await admins();
   expect(konnect.sessions.handIssuedTtlS).toBe(30 * 86_400);
   const before = Date.now();
-  const token = await konnect.openSession('ann', 'product');
+  const token = await konnect.openSession('ann');
   const s = (await konnect.liveSession(token))!;
   expect(s.granted).toBe(false);
   expect(s.expiresAt!.getTime()).toBeGreaterThanOrEqual(before + 30 * 86_400_000 - 5_000);
@@ -216,14 +216,14 @@ test('a hand-issued session expires 30 days after it opens, and is then refused 
   });
   expect(underRls).toBeNull();
   // It holds no place: Ann opens another, and the expired one is ended as it does.
-  const again = await konnect.openSession('ann', 'product');
+  const again = await konnect.openSession('ann');
   expect(await konnect.liveSession(again)).toMatchObject({ actor: 'ann' });
   expect((await konnect.db.query(`select ended_at is not null as ended, ended_by from session where id = $1`, [s.id])).rows).toStrictEqual([{ ended: true, ended_by: ADMIN_DOER }]);
 
   // The lifetime is configurable.
   konnect.sessions.handIssuedTtlS = 3_600;
   await konnect.endSession({ actor: 'bob' }, { by: ADMIN_DOER });
-  const short = (await konnect.liveSession(await konnect.openSession('bob', 'product')))!;
+  const short = (await konnect.liveSession(await konnect.openSession('bob')))!;
   expect(short.expiresAt!.getTime() - Date.now()).toBeLessThanOrEqual(3_600_000 + 5_000);
   expect(short.expiresAt!.getTime() - Date.now()).toBeGreaterThan(3_600_000 - 60_000);
 });

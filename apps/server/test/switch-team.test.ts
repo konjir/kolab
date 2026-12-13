@@ -202,7 +202,7 @@ test('konnect\'s app shows a person with a team a page about who signed in alone
   expect(done.res.status).toBe(303);
   expect(done.left!.toString()).toMatch(/^https:\/\/www\.konjir\.com\/konnect\/app\/oauth\?code=kjc_[^&]+&state=st&iss=/);
   const t = await exchange(base, app, done.left!.searchParams.get('code')!);
-  expect([t.status, t.body.scope]).toStrictEqual([200, 'konjir kolab:bobs role:product']);
+  expect([t.status, t.body.scope]).toStrictEqual([200, 'konjir team:bobs kolab:bobs']);
   expect((await konnect.sessionInfo(t.body.access_token)).actor).toBe('bob');
   // The same form again: used once is used.
   expect((await only.post({ pick: 'continue' })).left).toBeUndefined();
@@ -215,17 +215,17 @@ test('konnect\'s app shows a person with a team a page about who signed in alone
     expect([who.login, buttons(p.html)]).toStrictEqual([who.login, ['pick=continue', 'pick=other-account']]);
     return (await exchange(base, app, (await p.post({ pick: 'continue' })).left!.searchParams.get('code')!)).body.scope;
   };
-  expect(await continued(BOB)).toBe('konjir kolab:bobs role:product');
+  expect(await continued(BOB)).toBe('konjir team:bobs kolab:bobs');
   // A session of theirs in anns, on any machine, makes anns the newest.
-  await konnect.openSession('bob', 'product', { team: 'anns' });
-  expect(await continued(BOB)).toBe('konjir kolab:anns role:product');
+  await konnect.openSession('bob', { team: 'anns' });
+  expect(await continued(BOB)).toBe('konjir team:anns kolab:anns');
   // Several teams, none ever used: no chooser, the first by name.
   await konnect.makeOwnTeam('carol', 'carols', 'Carol\'s');
   await konnect.makeOwnTeam('carol', 'aardvarks', 'Aardvarks');
-  expect(await continued(CAROL)).toBe('konjir kolab:aardvarks role:product');
+  expect(await continued(CAROL)).toBe('konjir team:aardvarks kolab:aardvarks');
 
   // An invitation waiting: the same page, no chooser and no Accept; the app takes invitations itself.
-  const inCarols = await konnect.openSession('carol', 'product', { team: 'carols' });
+  const inCarols = await konnect.openSession('carol', { team: 'carols' });
   await konnect.inviteAccounts(inCarols, ['bob', 'dave'], { provider: 'stub', find: async (login) => ({ subject: login === 'bob' ? '22' : '44', login, person: true }) });
   const invited = await signIn(base, idp, app, BOB);
   expect(titleOf(invited.html)).toBe('Continue as @bob · konnect');
@@ -243,7 +243,7 @@ test('konnect\'s app shows a person with a team a page about who signed in alone
   const [accept] = buttons(none.html).filter((b) => b.startsWith('pick=accept:'));
   expect(accept).toBeTruthy();
   const joined = await none.post({ pick: accept.slice('pick='.length) });
-  expect((await exchange(base, app, joined.left!.searchParams.get('code')!)).body.scope).toBe('konjir kolab:carols role:product');
+  expect((await exchange(base, app, joined.left!.searchParams.get('code')!)).body.scope).toBe('konjir team:carols kolab:carols');
   // And with nothing at all, it says so, and closing it tells the app there was nothing to choose, as before.
   const nothing = await signIn(base, idp, app, { subject: '55', login: 'eve' });
   expect(nothing.html).toContain('you are a member of no team yet');
@@ -279,7 +279,7 @@ test('Use a different GitHub account forgets who signed in and asks the identity
   const done = await p.postOn(again.html, { pick: 'continue' });
   expect(done.left!.searchParams.get('state')).toBe('st');
   const t = await exchange(base, app, done.left!.searchParams.get('code')!);
-  expect([t.status, t.body.scope]).toStrictEqual([200, 'konjir kolab:anns role:product']);
+  expect([t.status, t.body.scope]).toStrictEqual([200, 'konjir team:anns kolab:anns']);
   expect((await konnect.sessionInfo(t.body.access_token)).actor).toBe('ann');
 
   // GitHub is asked for its account picker only then, and the page's forms may lead to it.
@@ -294,18 +294,18 @@ test('konjir_accept_invitation, konjir_decline_invitation and konjir_make_team t
   const konnect = await openKonnect();
   const { base, mcp, idp } = await serve(konnect);
   await world(konnect);
-  const inCarols = await konnect.openSession('carol', 'product', { team: 'carols' });
+  const inCarols = await konnect.openSession('carol', { team: 'carols' });
   const lookup = { provider: 'stub', find: async (login: string) => ({ subject: login === 'bob' ? '22' : '44', login, person: true }) };
   await konnect.inviteAccounts(inCarols, ['bob', 'dave'], lookup);
-  await konnect.endSession(await konnect.openSession('bob', 'product', { team: 'bobs' }));
+  await konnect.endSession(await konnect.openSession('bob', { team: 'bobs' }));
   const app = await register(base);
   const t = await appTokens(base, idp, app, BOB);
-  expect(t.scope).toBe('konjir kolab:bobs role:product');
+  expect(t.scope).toBe('konjir team:bobs kolab:bobs');
   const me = t.access_token;
 
   // Accept: Bob is a member of carols now, his session still in bobs; the switch takes it there.
   expect((await tool(mcp, me, 'konjir_accept_invitation', { team: 'carols' })).ok).toStrictEqual({ team: 'carols', kolab: 'carols', role: 'product' });
-  expect(await konnect.access('bob', 'carols')).toStrictEqual({ level: 'read', layers: [] });
+  expect(await konnect.access('bob', 'carols')).toStrictEqual({ level: 'read' });
   expect((await konnect.sessionInfo(me)).team).toBe('bobs');
   const listed = (await tool(mcp, me, 'konjir_list_my_teams')).ok!;
   expect([(listed.teams as { team: string }[]).map((x) => x.team), listed.invitations]).toStrictEqual([['anns', 'bobs', 'carols'], []]);
@@ -318,11 +318,11 @@ test('konjir_accept_invitation, konjir_decline_invitation and konjir_make_team t
   const page = await signIn(base, idp, cli, DAVE, { redirect: CB });
   const accept = buttons(page.html).find((b) => b.startsWith('pick=accept:'))!;
   expect((await page.post({ pick: accept.slice('pick='.length) })).left!.searchParams.get('code')).toBeTruthy();
-  const audit = (await konnect.db.query<{ subject: string; action: string; team_id: string; done_by: string; detail: { level: string; layers: string[]; invitation: string } }>(
+  const audit = (await konnect.db.query<{ subject: string; action: string; team_id: string; done_by: string; detail: { level: string; invitation: string } }>(
     `select subject, action, team_id, done_by, detail from audit_event where team_id = 'carols' and subject in ('bob', 'dave') order by subject`)).rows;
   expect(audit.map(({ detail: { invitation, ...d }, ...r }) => ({ ...r, detail: d, invitation: /^ivt_/.test(invitation) }))).toStrictEqual([
-    { subject: 'bob', action: 'grant.set', team_id: 'carols', done_by: 'bob', detail: { level: 'read', layers: [] }, invitation: true },
-    { subject: 'dave', action: 'grant.set', team_id: 'carols', done_by: 'dave', detail: { level: 'read', layers: [] }, invitation: true },
+    { subject: 'bob', action: 'grant.set', team_id: 'carols', done_by: 'bob', detail: { level: 'read' }, invitation: true },
+    { subject: 'dave', action: 'grant.set', team_id: 'carols', done_by: 'dave', detail: { level: 'read' }, invitation: true },
   ]);
   const settled = (await konnect.db.query<{ accepted_by: string }>(`select accepted_by from team_invitation where team_id = 'carols' and accepted_at is not null order by accepted_by`)).rows;
   expect(settled.map((r) => r.accepted_by)).toStrictEqual(['bob', 'dave']);
@@ -330,7 +330,7 @@ test('konjir_accept_invitation, konjir_decline_invitation and konjir_make_team t
   // Decline: as Decline on the page, by him; then it is neither listed nor acceptable.
   await konnect.makeOwnTeam('carol', 'carols-2', 'Carol\'s too');
   await konnect.endSession(inCarols);
-  const inCarols2 = await konnect.openSession('carol', 'product', { team: 'carols-2' });
+  const inCarols2 = await konnect.openSession('carol', { team: 'carols-2' });
   await konnect.inviteAccounts(inCarols2, ['bob'], lookup);
   expect((await tool(mcp, me, 'konjir_list_my_teams')).ok!.invitations).toMatchObject([{ team: 'carols-2', invited_by: 'carol' }]);
   expect((await tool(mcp, me, 'konjir_decline_invitation', { team: 'carols-2' })).ok).toStrictEqual({ declined: true });
@@ -353,12 +353,12 @@ test('konjir_accept_invitation, konjir_decline_invitation and konjir_make_team t
   // Refused to an agent, a hand-issued session and the CLI's sign-in, each saying so, and nothing changes.
   await konnect.addOwnAgent('bob', 'bot');
   await konnect.grant('bobs', 'bob-bot', 'read');
-  const agent = await konnect.openSession('bob-bot', 'product', { team: 'bobs' });
-  const hand = await konnect.openSession('bob', 'product', { team: 'bobs' });
+  const agent = await konnect.openSession('bob-bot', { team: 'bobs' });
+  const hand = await konnect.openSession('bob', { team: 'bobs' });
   const bobCli = await exchange(base, cli, (await (await signIn(base, idp, cli, BOB, { redirect: CB })).post({ pick: 'team:bobs' })).left!.searchParams.get('code')!, CB);
   await konnect.makeOwnTeam('carol', 'carols-3', 'Carol\'s third');
   await konnect.endSession(inCarols2);
-  await konnect.inviteAccounts(await konnect.openSession('carol', 'product', { team: 'carols-3' }), ['bob'], lookup);
+  await konnect.inviteAccounts(await konnect.openSession('carol', { team: 'carols-3' }), ['bob'], lookup);
   const calls: [string, Record<string, string>][] = [['konjir_accept_invitation', { team: 'carols-3' }], ['konjir_decline_invitation', { team: 'carols-3' }], ['konjir_make_team', { name: 'other' }]];
   for (const [name, args] of calls) {
     expect([name, (await tool(mcp, agent, name, args)).error]).toStrictEqual([name, expect.stringMatching(/bob-bot is an agent: only a person/)]);
@@ -374,7 +374,7 @@ test('every other client sees the page as before: konnect\'s CLI on loopback, an
   const konnect = await openKonnect();
   const { base, idp } = await serve(konnect);
   await world(konnect);
-  await konnect.openSession('bob', 'product', { team: 'bobs' });
+  await konnect.openSession('bob', { team: 'bobs' });
   const cli = await register(base, [CB]);
   const p = await signIn(base, idp, cli, BOB, { redirect: CB });
   expect(p.left).toBeUndefined();
@@ -404,14 +404,14 @@ test('konjir_list_my_teams: every team the person is a member of, with their own
   await konnect.makeOwnTeam('carol', 'gone', 'Gone');
   await konnect.grant('gone', 'bob', 'read');
   await konnect.createTeam('pub', { owner: 'carol', visibility: 'public' });
-  const inGone = await konnect.openSession('carol', 'product', { team: 'gone' });
+  const inGone = await konnect.openSession('carol', { team: 'gone' });
   await konnect.sendMessage(inGone, 'bob', 'in gone');
   await konnect.sendChannelMessage(inGone, 'general', 'bob, in gone', { mentions: ['bob'] });
   await konnect.revoke('gone', 'bob');
   await konnect.endSession(inGone);
 
   // In anns: two messages to Bob and one to Dave; three in #general, which Bob follows, one mentioning him; two in #side, which he doesn't, one mentioning him.
-  const annSession = await konnect.openSession('ann', 'product', { team: 'anns' });
+  const annSession = await konnect.openSession('ann', { team: 'anns' });
   await konnect.sendMessage(annSession, 'bob', 'one');
   await konnect.sendMessage(annSession, 'bob', 'two');
   await konnect.sendMessage(annSession, 'dave', 'for dave');
@@ -423,9 +423,9 @@ test('konjir_list_my_teams: every team the person is a member of, with their own
   await konnect.sendChannelMessage(annSession, 'side', 'bob, aside', { mentions: ['bob'] });
 
   const app = await register(base);
-  await konnect.endSession(await konnect.openSession('bob', 'product', { team: 'bobs' }));
+  await konnect.endSession(await konnect.openSession('bob', { team: 'bobs' }));
   const t = await appTokens(base, idp, app, BOB);
-  expect(t.scope).toBe('konjir kolab:bobs role:product');
+  expect(t.scope).toBe('konjir team:bobs kolab:bobs');
   const listed = await tool(mcp, t.access_token, 'konjir_list_my_teams');
   expect(listed.ok).toStrictEqual({
     teams: [
@@ -435,7 +435,7 @@ test('konjir_list_my_teams: every team the person is a member of, with their own
     invitations: [],
   });
   // The same numbers as Bob's answers in each team, read by a session of his there.
-  const inAnns = await konnect.openSession('bob', 'product', { team: 'anns' });
+  const inAnns = await konnect.openSession('bob', { team: 'anns' });
   const teams = listed.ok!.teams as { team: string }[];
   const { team: _k, kolab: _kk, role: _r, owner: _o, current: _c, badge: _b, ...annsCounts } = teams[0] as Record<string, unknown>;
   expect(annsCounts).toStrictEqual(fromAnswers(await answers(mcp, inAnns, 'anns', 'bob')));
@@ -452,14 +452,14 @@ test('konjir_list_my_teams: every team the person is a member of, with their own
   expect((await answers(mcp, inAnns, 'anns', 'bob')).messages.unread).toBe(2);
 
   // An invitation waiting for him is listed, by who invited him and when.
-  const inCarols = await konnect.openSession('carol', 'product', { team: 'carols' });
+  const inCarols = await konnect.openSession('carol', { team: 'carols' });
   const { invited: [inv] } = await konnect.inviteAccounts(inCarols, ['bob'], { provider: 'stub', find: async () => ({ subject: '22', login: 'bob', person: true }) });
   expect((await tool(mcp, t.access_token, 'konjir_list_my_teams')).ok!.invitations).toStrictEqual([{ team: 'carols', kolab: 'carols', invited_by: 'carol', invited_at: inv.created_at }]);
 
   // An agent's session is refused, even its owner's agent.
   await konnect.addOwnAgent('bob', 'bot');
   await konnect.grant('bobs', 'bob-bot', 'read');
-  const agent = await konnect.openSession('bob-bot', 'product', { team: 'bobs' });
+  const agent = await konnect.openSession('bob-bot', { team: 'bobs' });
   expect((await tool(mcp, agent, 'konjir_list_my_teams')).error).toMatch(/bob-bot is an agent: only a person lists their teams/);
   // And to any sign-in but the app's: a hand-issued session of his, or his CLI's.
   expect((await tool(mcp, inAnns, 'konjir_list_my_teams')).error).toMatch(/this session is no sign-in through an app: listing your teams is for konnect's own app/);
@@ -476,7 +476,7 @@ test('konjir_switch_team moves the app\'s grant to another team: the session end
   const ended: string[] = [];
   konnect.onEvent((e) => { if ('session' in e && e.session === 'ended') ended.push(e.id); });
   const app = await register(base);
-  await konnect.openSession('bob', 'product', { team: 'bobs' });
+  await konnect.openSession('bob', { team: 'bobs' });
   const t = await appTokens(base, idp, app, BOB);
   const before = await konnect.sessionInfo(t.access_token);
   expect(before.team).toBe('bobs');
@@ -495,14 +495,14 @@ test('konjir_switch_team moves the app\'s grant to another team: the session end
   const grant = (await konnect.db.query<{ scope: string; open: number }>(
     `select g.scope, (select count(*)::int from session s where s.grant_id = g.id and s.ended_at is null) as open
        from oauth_grant g join oauth_refresh_token r on r.grant_id = g.id where r.key = $1`, [sessionKey(t.refresh_token)])).rows[0];
-  expect(grant).toStrictEqual({ scope: 'konjir kolab:anns role:product', open: 1 });
+  expect(grant).toStrictEqual({ scope: 'konjir team:anns kolab:anns', open: 1 });
 
   // The same refresh token: a new access token, in anns, on the session the switch opened; the refresh token rotates.
   const n = await refresh(base, app, t.refresh_token);
-  expect([n.status, n.body.scope]).toStrictEqual([200, 'konjir kolab:anns role:product']);
+  expect([n.status, n.body.scope]).toStrictEqual([200, 'konjir team:anns kolab:anns']);
   expect(n.body.refresh_token).not.toBe(t.refresh_token);
   const after = await konnect.sessionInfo(n.body.access_token);
-  expect([after.actor, after.team, after.role]).toStrictEqual(['bob', 'anns', 'product']);
+  expect([after.actor, after.team]).toStrictEqual(['bob', 'anns']);
   expect(after.session).not.toBe(before.session);
   expect((await tool(mcp, n.body.access_token, 'konjir_whoami')).ok).toMatchObject({ actor: 'bob', team: 'anns' });
   expect(((await tool(mcp, n.body.access_token, 'konjir_list_my_teams')).ok!.teams as { team: string; current: boolean }[]).map((x) => [x.team, x.current]))
@@ -515,7 +515,7 @@ test('konjir_switch_team moves the app\'s grant to another team: the session end
   expect(await konnect.sessionOpen(n.body.access_token)).toBe(true);
   expect((await tool(mcp, n.body.access_token, 'konjir_switch_team', { team: 'bobs' })).ok).toStrictEqual({ team: 'bobs', kolab: 'bobs', role: 'product' });
   const back = await refresh(base, app, n.body.refresh_token);
-  expect(back.body.scope).toBe('konjir kolab:bobs role:product');
+  expect(back.body.scope).toBe('konjir team:bobs kolab:bobs');
 });
 
 test('konjir_switch_team refuses a team the person can\'t reach (alike whether it exists), an agent, a hand-issued session and any other client\'s grant, and changes nothing', async () => {
@@ -527,23 +527,23 @@ test('konjir_switch_team refuses a team the person can\'t reach (alike whether i
   await konnect.grant('gone', 'bob', 'read');
   await konnect.revoke('gone', 'bob');
   const app = await register(base);
-  await konnect.endSession(await konnect.openSession('bob', 'product', { team: 'bobs' }));
+  await konnect.endSession(await konnect.openSession('bob', { team: 'bobs' }));
   const t = await appTokens(base, idp, app, BOB);
   for (const k of ['carols', 'nosuch', 'pub', 'gone', 'Bad Name', '']) {
     expect([k, (await tool(mcp, t.access_token, 'konjir_switch_team', { team: k })).error]).toStrictEqual([k, expect.stringMatching(/^AccessError: you aren't a member of a team [^:]*: konjir_list_my_teams lists yours\./)]);
   }
   expect(await konnect.sessionOpen(t.access_token)).toBe(true);
   expect((await konnect.sessionInfo(t.access_token)).team).toBe('bobs');
-  expect((await refresh(base, app, t.refresh_token)).body.scope).toBe('konjir kolab:bobs role:product');
+  expect((await refresh(base, app, t.refresh_token)).body.scope).toBe('konjir team:bobs kolab:bobs');
 
   // An agent's session, its owner's agent, signed in or hand-issued.
   await konnect.addOwnAgent('bob', 'bot');
   await konnect.grant('bobs', 'bob-bot', 'read');
   await konnect.grant('anns', 'bob-bot', 'read');
-  const agent = await konnect.openSession('bob-bot', 'product', { team: 'bobs' });
+  const agent = await konnect.openSession('bob-bot', { team: 'bobs' });
   expect((await tool(mcp, agent, 'konjir_switch_team', { team: 'anns' })).error).toMatch(/bob-bot is an agent: only a person switches teams/);
   // A hand-issued session of the person's own: no grant to move.
-  const hand = await konnect.openSession('bob', 'product', { team: 'bobs' });
+  const hand = await konnect.openSession('bob', { team: 'bobs' });
   expect((await tool(mcp, hand, 'konjir_switch_team', { team: 'anns' })).error).toMatch(/this session is no sign-in through an app/);
   expect((await konnect.sessionInfo(hand)).team).toBe('bobs');
   // konnect's CLI on loopback, signed in on choose:kolab as the app is: each team is its own sign-in there.
@@ -553,7 +553,7 @@ test('konjir_switch_team refuses a team the person can\'t reach (alike whether i
   const c = await exchange(base, cli, code, CB);
   expect((await tool(mcp, c.body.access_token, 'konjir_switch_team', { team: 'anns' })).error).toMatch(/switching teams is for konnect's own app only/);
   expect((await konnect.sessionInfo(c.body.access_token)).team).toBe('bobs');
-  expect((await refresh(base, cli, c.body.refresh_token)).body.scope).toBe('konjir kolab:bobs role:product');
+  expect((await refresh(base, cli, c.body.refresh_token)).body.scope).toBe('konjir team:bobs kolab:bobs');
   // A revoked grant's session can't switch either: it has ended.
   await konnect.revokeToken(t.refresh_token);
   expect((await tool(mcp, t.access_token, 'konjir_switch_team', { team: 'anns' })).status).toBe(401);
@@ -564,7 +564,7 @@ test('a switch and a refresh at once land in one order: the grant keeps one open
   const { base, mcp, idp } = await serve(konnect);
   await world(konnect);
   const app = await register(base);
-  await konnect.openSession('bob', 'product', { team: 'bobs' });
+  await konnect.openSession('bob', { team: 'bobs' });
   for (let i = 0; i < 3; i++) {
     const t = await appTokens(base, idp, app, BOB);
     const from = (await konnect.sessionInfo(t.access_token)).team;
@@ -575,8 +575,8 @@ test('a switch and a refresh at once land in one order: the grant keeps one open
       `select s.team_id from session s join oauth_refresh_token k on k.grant_id = s.grant_id where k.key = $1 and s.ended_at is null`, [sessionKey(r.body.refresh_token)])).rows;
     expect(open.length).toBe(1);
     // Switched first, the refresh renews the new session; refreshed first, the switch's token was already dead.
-    if (s.ok) expect([open[0].team_id, r.body.scope]).toStrictEqual([to, `konjir kolab:${to} role:product`]);
-    else expect([open[0].team_id, r.body.scope]).toStrictEqual([from, `konjir kolab:${from} role:product`]);
+    if (s.ok) expect([open[0].team_id, r.body.scope]).toStrictEqual([to, `konjir team:${to} kolab:${to}`]);
+    else expect([open[0].team_id, r.body.scope]).toStrictEqual([from, `konjir team:${from} kolab:${from}`]);
     expect((await konnect.sessionInfo(r.body.access_token)).team).toBe(open[0].team_id);
   }
 

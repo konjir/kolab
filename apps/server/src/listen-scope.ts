@@ -33,9 +33,8 @@ const tokenOf = (header: string | undefined) => verifyBearerToken(header, {
 
 /**
  * A subscriptions/listen stream may subscribe only to its own session's resources (D50, TEN12):
- * each layer's inbox in the session's team, and its own answers there. konnect signals each
- * team's changes on that team's URIs alone, so a session that could name another team's
- * inbox would hear when that team changes: this refuses it, before the stream opens, in-band
+ * its own answers in the session's team. konnect signals each team's changes on that team's
+ * URIs alone, so a session that could name another team's would hear when that team changes: this refuses it, before the stream opens, in-band
  * as the transport refuses a stream (JSON-RPC -32003), with `data.reason` 'not_subscribable'.
  *
  * Middleware, because neither the transport nor its listen-stream gate shows konnect the URIs a

@@ -37,7 +37,7 @@ function liveStream() {
 
 describe('requests', () => {
   test('a tool call carries the protocol in its _meta and headers, and its result is read from JSON', async () => {
-    const k = konnectStub((s) => Response.json({ jsonrpc: '2.0', id: s.body.id, result: { structuredContent: { actor: 'ann', team: 'hub', role: 'owner', subscribe: [] } } }));
+    const k = konnectStub((s) => Response.json({ jsonrpc: '2.0', id: s.body.id, result: { structuredContent: { actor: 'ann', team: 'hub', subscribe: [] } } }));
     const c = mcpClient('https://konnect.konjir.com/mcp', { name: 'konnect-pwa', fetch: k.send, headers: () => ({ 'x-extra': '1' }) });
     expect((await konnectApi(c).whoami()).actor).toBe('ann');
     expect(k.sent).toStrictEqual([{

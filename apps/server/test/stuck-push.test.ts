@@ -20,7 +20,7 @@ async function world() {
   const sent: PushMessage[] = [];
   konnect.push.send = async (messages) => { sent.push(...messages); return messages.map(() => ({ ok: true as const })); };
   await konnect.registerPushDevice((await appSignIn(konnect, 'ann', 'hub')).access, 'ExponentPushToken[a]', 'ios');
-  const agent = await konnect.openSession('ann-claude', 'engineer', { team: 'hub' });
+  const agent = await konnect.openSession('ann-claude', { team: 'hub' });
   const say = async (state: string, note?: string) => {
     const r = await fetch(server.url, {
       method: 'POST',

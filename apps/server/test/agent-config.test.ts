@@ -34,7 +34,7 @@ async function world() {
     const r = await rpc(token, 'tools/call', { name, arguments: args });
     return r.isError ? { error: r.content?.map((c) => c.text).join('\n') ?? '' } : r.structuredContent as Record<string, unknown>;
   };
-  const open = (who: string) => konnect.openSession(who, 'engineer', { team: 'hub' });
+  const open = (who: string) => konnect.openSession(who, { team: 'hub' });
   return { rpc, call, ann: await open('ann'), bo: await open('bo'), agent: await open('ann-claude') };
 }
 

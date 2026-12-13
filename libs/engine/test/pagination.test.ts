@@ -22,39 +22,39 @@ async function all<T>(read: (page: PageOpts) => Promise<{ items: T[]; next: stri
 }
 
 test('channels page by cursor, by name; the last page says so; one made between pages is neither repeated nor skips another', async () => {
-  const { konnect, product, engineer } = await setup();
-  for (let i = 0; i < 6; i++) await konnect.makeChannel(engineer, `c${i}`);
-  const first = await konnect.channelsPage(product, { limit: 3 });
+  const { konnect, aliceSession, bobSession } = await setup();
+  for (let i = 0; i < 6; i++) await konnect.makeChannel(bobSession, `c${i}`);
+  const first = await konnect.channelsPage(aliceSession, { limit: 3 });
   expect(first.items.map((c) => c.channel)).toStrictEqual(['c0', 'c1', 'c2']);
   expect(first.next).toEqual(expect.any(String));
   // One made now sorts after every one already listed: it shows on a later page, once.
-  await konnect.makeChannel(engineer, 'c6');
-  const rest = await all((p) => konnect.channelsPage(product, { ...p, cursor: p.cursor ?? first.next }), 3);
+  await konnect.makeChannel(bobSession, 'c6');
+  const rest = await all((p) => konnect.channelsPage(aliceSession, { ...p, cursor: p.cursor ?? first.next }), 3);
   expect(rest.items.map((c) => c.channel)).toStrictEqual(['c3', 'c4', 'c5', 'c6', 'general']);
   expect(rest.sizes).toStrictEqual([3, 2]);
   // The whole list, with no limit: one page of at most PAGE_DEFAULT, and no next.
-  expect(await konnect.channelsPage(product)).toMatchObject({ next: null });
+  expect(await konnect.channelsPage(aliceSession)).toMatchObject({ next: null });
   // Exactly a page's worth: the last page is that one, with no empty page after it.
-  expect((await konnect.channelsPage(product, { limit: 8 })).next).toBeNull();
+  expect((await konnect.channelsPage(aliceSession, { limit: 8 })).next).toBeNull();
 });
 
 test('a cursor from another list, a tampered one, and a bad limit are refused; a limit over the maximum is cut to it', async () => {
-  const { konnect, product } = await setup();
+  const { konnect, aliceSession } = await setup();
   const other = cursorFor('marks', ['2026-01-01 00:00:00+00', 'x']);
-  expect(await rejection(konnect.channelsPage(product, { cursor: other }))).toMatch(/LimitError: invalid cursor: that isn't one this list gave/);
-  expect(await rejection(konnect.channelsPage(product, { cursor: 'not-a-cursor' }))).toMatch(/LimitError/);
-  expect(await rejection(konnect.channelsPage(product, { limit: 0 }))).toMatch(new RegExp(`limit is a whole number from 1 to ${PAGE_MAX}`));
-  expect(await rejection(konnect.channelsPage(product, { limit: 1.5 }))).toMatch(/LimitError/);
-  await expect(konnect.channelsPage(product, { limit: 10_000 })).resolves.toMatchObject({ next: null });
+  expect(await rejection(konnect.channelsPage(aliceSession, { cursor: other }))).toMatch(/LimitError: invalid cursor: that isn't one this list gave/);
+  expect(await rejection(konnect.channelsPage(aliceSession, { cursor: 'not-a-cursor' }))).toMatch(/LimitError/);
+  expect(await rejection(konnect.channelsPage(aliceSession, { limit: 0 }))).toMatch(new RegExp(`limit is a whole number from 1 to ${PAGE_MAX}`));
+  expect(await rejection(konnect.channelsPage(aliceSession, { limit: 1.5 }))).toMatch(/LimitError/);
+  await expect(konnect.channelsPage(aliceSession, { limit: 10_000 })).resolves.toMatchObject({ next: null });
   expect(new LimitError('x').name).toBe('LimitError');
 });
 
 test('a cursor whose key parts are the wrong shape, or that another filter gave, is refused as invalid before it reaches the database', async () => {
-  const { konnect, product } = await setup();
+  const { konnect, aliceSession } = await setup();
   const invalid = /^LimitError: invalid cursor: that isn't one this list gave/;
   await konnect.addActor('ann');
   await konnect.createTeam('anns', { owner: 'ann' });
-  const ann = await konnect.openSession('ann', 'product', { team: 'anns' });
+  const ann = await konnect.openSession('ann', { team: 'anns' });
   // The right list and filters, a key part that isn't a timestamp, or one out of range, or not a whole number.
   const invitations = scoped('invitations', { team: 'anns' });
   // An offset's minutes or seconds out of range, or a NUL, which Postgres can't hold in text, are
@@ -68,7 +68,7 @@ test('a cursor whose key parts are the wrong shape, or that another filter gave,
     await expect(konnect.invitationsPage(ann, { cursor: cursorFor(invitations, [at, 'x']) })).resolves.toMatchObject({ items: [] });
   }
   for (const key of [['a\u0000'], ['\u0000']]) {
-    expect(await rejection(konnect.channelsPage(product, { cursor: cursorFor(scoped('channels', { team: TEST_TEAM }), key) }))).toMatch(invalid);
+    expect(await rejection(konnect.channelsPage(aliceSession, { cursor: cursorFor(scoped('channels', { team: TEST_TEAM }), key) }))).toMatch(invalid);
   }
   // An int key part past Postgres's int: refused, not cast.
   const access = scoped('access', { team: 'anns' });
@@ -78,7 +78,7 @@ test('a cursor whose key parts are the wrong shape, or that another filter gave,
   // A cursor is bound to the filters it was read with: another team's list of the same kind refuses it.
   for (let i = 0; i < 3; i++) await konnect.makeChannel(ann, `c${i}`);
   const page = await konnect.channelsPage(ann, { limit: 1 });
-  expect(await rejection(konnect.channelsPage(product, { cursor: page.next }))).toMatch(invalid);
+  expect(await rejection(konnect.channelsPage(aliceSession, { cursor: page.next }))).toMatch(invalid);
   await expect(konnect.channelsPage(ann, { cursor: page.next })).resolves.toMatchObject({ items: [expect.anything(), expect.anything(), expect.anything()], next: null });
 });
 
@@ -101,7 +101,7 @@ test('who holds access to a team pages for its admin, highest access first', asy
   for (const id of ['ann', 'eli', 'fay', 'gus']) await k.addActor(id);
   await k.createTeam('anns', { owner: 'ann' });
   for (const id of ['eli', 'fay', 'gus']) await k.grant('anns', id, 'read');
-  const ann = await k.openSession('ann', 'product', { team: 'anns' });
+  const ann = await k.openSession('ann', { team: 'anns' });
   const whole = await k.listAccess(ann);
   const holders: string[] = [];
   let cursor: string | null | undefined = null;

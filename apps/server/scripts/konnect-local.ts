@@ -38,7 +38,7 @@ for (const p of others) await konnect.addActor(p, { name: p[0]!.toUpperCase() + 
 await konnect.createTeam('hub', { owner: 'ann', title: 'Hub', ...by });
 for (const p of others) await konnect.grant('hub', p, 'write', by);
 const tokens: Record<string, string> = {};
-for (const p of ['ann', ...others]) tokens[p] = await konnect.openSession(p, 'product', { team: 'hub', ...by });
+for (const p of ['ann', ...others]) tokens[p] = await konnect.openSession(p, { team: 'hub', ...by });
 
 /** Message `i`'s words: one line to a paragraph, by turns (as konnect-client's seedTeam writes them). */
 function text(i: number): string {
@@ -63,7 +63,7 @@ const dmIds = [(await konnect.sendMessage(tokens.bo!, 'ann', 'Hi Ann: the previe
 await konnect.addActor('ed', { name: 'Ed', ...by });
 await konnect.createTeam('ops', { owner: 'ed', title: 'Ops', ...by });
 await konnect.grant('ops', 'ann', 'write', by);
-const opsTokens = { ed: await konnect.openSession('ed', 'product', { team: 'ops', ...by }) };
+const opsTokens = { ed: await konnect.openSession('ed', { team: 'ops', ...by }) };
 const opsIds: string[] = [];
 for (let i = 1; i <= 3; i++) opsIds.push((await konnect.sendChannelMessage(opsTokens.ed, 'general', `Ops message ${i}: the deploy window is at noon.`)).id);
 await konnect.createTeam('lab', { owner: 'cy', title: 'Lab', ...by });

@@ -28,3 +28,16 @@ export class OlderArguments implements NestMiddleware {
     next();
   }
 }
+
+/**
+ * The role a session worked in before migration 0071 (Lee, 2026-12-13: "yes, remove the role and
+ * the layers"): every person's sign-in was `product`, every agent's `engineer`, and nothing in
+ * konnect behaved differently by it. It is gone, but published konnect, its channel and konnect's
+ * installed app read a `role` in konjir_whoami's answer (shown beside the actor), in what switching,
+ * accepting and making a team answer, in konjir_list_my_teams' teams, and in each agent a setup
+ * returns (README.md, "Older konnect keeps working"): they are still given this, by the actor's kind.
+ */
+export const olderRole = (kind: 'person' | 'agent' | string) => (kind === 'agent' ? 'engineer' : 'product');
+
+/** The description of an argument published clients may still send, which is accepted and ignored. */
+export const OLDER_ARGUMENT = (what: string) => `Ignored: ${what}, accepted from older clients that still send it.`;

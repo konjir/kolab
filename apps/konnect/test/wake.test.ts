@@ -70,7 +70,7 @@ test('konnect mcp wakes its agent: a mention once, a listened channel, a direct 
   try {
     expect(c.getServerCapabilities()?.experimental).toStrictEqual({ 'claude/channel': {} });
     await until('the waking stream listening', () => !!(s.bridge as unknown as { live?: unknown } | undefined)?.live);
-    const bo = await konnect.openSession('bo', 'product', { team: 'hub' });
+    const bo = await konnect.openSession('bo', { team: 'hub' });
 
     // A channel message that doesn't mention it: no turn.
     await konnect.sendChannelMessage(bo, 'general', 'lunch?');
@@ -92,11 +92,11 @@ test('konnect mcp wakes its agent: a mention once, a listened channel, a direct 
     expect(events[1].content).not.toContain('green');
 
     // Past the loop cap: an agent's second message in a row, with the cap at 1, starts no turn.
-    const owner = await konnect.openSession('ann', 'product', { team: 'hub' });
+    const owner = await konnect.openSession('ann', { team: 'hub' });
     await konnect.setAgentReplyCap(owner, 1);
     await konnect.addActor('bo-bot', { owner: 'bo' });
     await konnect.grant('hub', 'bo-bot', 'write');
-    const bot = await konnect.openSession('bo-bot', 'engineer', { team: 'hub' });
+    const bot = await konnect.openSession('bo-bot', { team: 'hub' });
     await konnect.sendChannelMessage(bot, 'deploys', 'one');
     await until('the bot\'s first message to wake it', () => events.length === 3);
     await konnect.sendChannelMessage(bot, 'deploys', 'two, past the cap');
@@ -129,7 +129,7 @@ test('konnect wake, the hook a harness runs after each turn: it waits as the age
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
   await ann.run(['agent', 'add', 'helper'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
-  const bo = await konnect.openSession('bo', 'product', { team: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
   const asHelper = { env: { ...ann.env, KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper' }, hookInput: async () => '{"session_id":"one"}' };
 
   // It is the agent's to run: as the person, nothing is listened to. Its own mistakes never exit 2,
@@ -215,7 +215,7 @@ test('Codex is woken with its own codex queue: its session is named by the agent
   c.fallbackNotificationHandler = async (n) => { events.push(n); };
   await c.connect(a);
   const receive = (meta: Record<string, unknown>) => c.callTool({ name: 'konnect_receive', arguments: {}, _meta: meta });
-  const bo = await konnect.openSession('bo', 'product', { team: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
   try {
     await until('the waking stream listening', () => !!(s.bridge as unknown as { live?: unknown } | undefined)?.live);
     const mention = (words: string) => konnect.sendChannelMessage(bo, 'general', words, { mentions: ['ann/helper'] });

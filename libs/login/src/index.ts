@@ -3,7 +3,7 @@
  * signs in as any MCP client does, through konnect's OAuth 2.1 authorization server: it registers
  * itself (RFC 7591) as a public client whose redirect is a loopback address (RFC 8252), opens the
  * browser at konnect's sign-in, where the person signs in with GitHub and chooses who the CLI works as
- * (an agent of theirs by default, D30), in which team and role, and receives the code on a port of
+ * (an agent of theirs by default, D30), in which team, and receives the code on a port of
  * its own on 127.0.0.1. Its tokens are kept in a file only the person can read, and every later
  * `team` command uses them, refreshing the 15-minute access token as it expires. `konjir logout`
  * revokes the grant and forgets them.
@@ -619,7 +619,7 @@ async function signInWithBrowser<P extends OAuthClientProvider & { expectedState
   const port = (server.address() as { port: number }).port;
   try {
     const provider = make(`http://127.0.0.1:${port}/callback`, async (u) => {
-      // What to preselect on konnect's page: the team and role (konnect reads them from the scope).
+      // What to preselect on konnect's page: the team (konnect reads it from the scope).
       if (opts.scope) u.searchParams.set('scope', opts.scope);
       // Only konnect's own sign-in page is ever printed or opened.
       checkAuthorizeUrl(u, url);
@@ -668,8 +668,8 @@ async function signInWithBrowser<P extends OAuthClientProvider & { expectedState
 export const SIGN_IN_WAIT_MS = 20 * 60_000;
 
 /**
- * Signs in (`konjir login`): `scope` may preselect the team and role on konnect's page
- * (`konjir kolab:<name> role:<role>`). `open` is how the person's browser is sent to konnect; by
+ * Signs in (`konjir login`): `scope` may preselect the team on konnect's page
+ * (`konjir team:<name>`). `open` is how the person's browser is sent to konnect; by
  * default it is opened, and the URL printed to `log`. A sign-in kept from before is revoked first,
  * so no grant is left behind. Resolves once the CLI's session works, with who it is.
  *
@@ -693,7 +693,7 @@ export async function login(url: string, opts: { path?: string; clientName?: str
   let me;
   try {
     const r = await client.callTool({ name: 'konjir_whoami', arguments: {} });
-    me = r.structuredContent as { actor: string; kind: string; owner: string | null; team: string; role: string; layer: string };
+    me = r.structuredContent as { actor: string; kind: string; owner: string | null; team: string };
   } finally {
     await client.close();
   }
@@ -735,9 +735,9 @@ export function teamScope(name: string, intent?: TeamIntent): string {
   return intent ? `konjir team:${name} intent:${intent}` : `konjir team:${name}`;
 }
 
-/** A person's own sign-in, kept: the team it works in (the one chosen or made on konnect's page), who it is, its role, and where its credentials are kept. */
+/** A person's own sign-in, kept: the team it works in (the one chosen or made on konnect's page), who it is, and where its credentials are kept. */
 export interface PersonSignIn {
-  team: string; actor: string; role: string;
+  team: string; actor: string;
   /** The credentials file the sign-in is kept in, under the server's MCP URL. */
   credentials: string;
   /** Another konjir's sign-in, kept meanwhile, was kept in place of this one (see login's yieldTo). */
@@ -775,7 +775,7 @@ async function signInAsPerson(url: string, scope: string, opts: { path?: string;
     if (!me.yielded) await logout(url, { path: opts.path, forget: true }).catch(() => undefined);
     throw new Error(`${wrong}: the sign-in was revoked. Run it again`);
   }
-  return { team: me.team, actor: me.actor, role: me.role, credentials: opts.path ?? credentialsPath(), yielded: me.yielded };
+  return { team: me.team, actor: me.actor, credentials: opts.path ?? credentialsPath(), yielded: me.yielded };
 }
 
 /**
@@ -839,7 +839,7 @@ export class MemoryLogin implements OAuthClientProvider {
 }
 
 /** One agent a setup set up (konjir connect): made now or found again, and, when its sign-in was issued, its tokens. */
-export interface SetupAgent { label: string; agent: string; role: string; made: boolean; tokens?: StoredOAuthTokens }
+export interface SetupAgent { label: string; agent: string; made: boolean; tokens?: StoredOAuthTokens }
 
 /**
  * What a setup gives konjir connect: who allowed it, the team (made now or theirs already), each
@@ -853,7 +853,7 @@ export interface SetupDone {
 
 /**
  * `konjir connect`'s one sign-in (Lee's instruction of 2026-11-01): the browser opens once, at
- * konnect's setup page, whose scope (`konjir kolab:<k> setup:<label>:<role> …`) names the team and
+ * konnect's setup page, whose scope (`konjir team:<k> setup:<label> …`) names the team and
  * the agents; the person signs in and allows it there. Its code is exchanged, as any code is, for a
  * setup token, kept in memory only and used once, at konnect's POST /oauth/setup: with `mint`, konnect
  * issues each agent the person allowed its own grant and refresh token, to this sign-in's own
@@ -886,7 +886,7 @@ export async function setup(url: string, opts: { scope: string; mint: boolean; c
     }
     type Answer = {
       error_description?: string; person?: string; team?: { id: string; made: boolean };
-      agents?: { label: string; agent: string; role: string; made: boolean; access_token?: string; token_type?: string; expires_in?: number; refresh_token?: string; scope?: string }[];
+      agents?: { label: string; agent: string; made: boolean; access_token?: string; token_type?: string; expires_in?: number; refresh_token?: string; scope?: string }[];
     };
     const body = await res.json().catch(() => ({})) as Answer;
     if (!res.ok || !body.person || !body.team || !Array.isArray(body.agents)) {
@@ -898,7 +898,7 @@ export async function setup(url: string, opts: { scope: string; mint: boolean; c
     return {
       person: body.person, team: body.team, client, discovery: memory.discoveryState(),
       agents: body.agents.map((a) => ({
-        label: a.label, agent: a.agent, role: a.role, made: a.made,
+        label: a.label, agent: a.agent, made: a.made,
         ...(a.access_token && a.refresh_token
           ? { tokens: { access_token: a.access_token, token_type: a.token_type ?? 'Bearer', expires_in: a.expires_in, refresh_token: a.refresh_token, scope: a.scope, ...stamp } as StoredOAuthTokens }
           : {}),

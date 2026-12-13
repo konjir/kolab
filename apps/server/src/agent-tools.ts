@@ -15,7 +15,8 @@ import { KONNECT } from './tokens.js';
 import { log } from '@konjir/log';
 import { AgentStates } from './agent-states.js';
 import { ListenStreams } from './listen-streams.js';
-import { answersUri, inboxUri } from './uris.js';
+import { answersUri } from './uris.js';
+import { olderRole } from './older-names.js';
 
 const noArgs = args({});
 const sendMessage = args({
@@ -114,7 +115,7 @@ const archiveAgent = args({
 const listAgents = args({ archived: z.boolean().optional().describe('Include your archived agents too') });
 const endOwnSession = args({ session: z.string().describe('The session\'s id as konjir_list_sessions gives it, or at least its first 8 characters') });
 
-/** The verbs an agent session uses. Role and gate rules are enforced by konnect, not here: this layer only translates. */
+/** The verbs an agent session uses. Access rules are enforced by konnect, not here: these only translate. */
 @Injectable()
 export class AgentTools {
   constructor(
@@ -128,7 +129,7 @@ export class AgentTools {
   @McpTool({
     name: 'konjir_whoami',
     schema: noArgs,
-    description: 'Show the actor, role and layer your session token carries (an agent also names the account that owns it), the team it works in and your access there, and the resources to subscribe to for pushed updates: your layer\'s inbox and your answers, both in that team. A session can subscribe only to its own team\'s. session is the session\'s key, the sha256 of its token: konnect never shows the token again after it is issued.',
+    description: 'Show the actor your session token carries (an agent also names the account that owns it), the team it works in and your access there, and the resources to subscribe to for pushed updates: your answers in that team. A session can subscribe only to its own team\'s. role is kept for the clients that read it, and says nothing of what the session may do. session is the session\'s key, the sha256 of its token: konnect never shows the token again after it is issued.',
     annotations: { readOnlyHint: true },
   })
   whoami(_: unknown, context?: McpToolContext) {
@@ -136,7 +137,7 @@ export class AgentTools {
       const me = await this.konnect.sessionInfo(s);
       // A Konjir admin's own session says so: it runs the admin verbs (W2.22, D111).
       const admin = context?.authInfo?.scopes.includes('admin') ? { konjir_admin: true } : {};
-      return { ...me, ...admin, subscribe: [inboxUri(me.team, me.layer), answersUri(me.team, me.actor)] };
+      return { ...me, role: olderRole(me.kind), ...admin, subscribe: [answersUri(me.team, me.actor)] };
     });
   }
 
@@ -167,7 +168,7 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_send_message',
-    description: `Send a message to another member of your team, a person or an agent, wherever they run: plain words from you to them, about anything. It names no element and no layer, blocks no work, and no one else reads it but an agent's owner: the owner of an agent at either end can read it, and the result's readable_by names them. It lands in their answers: a session of theirs that is listening hears it at once, and otherwise it waits, unread, for konjir_read_messages. Their reply comes back to you the same way. Set reply_to to the id of the message you are answering, and nonce to an id of your own to make a retry safe. Use it to coordinate; a decision about what the spec means still belongs in konjir_ask, where the layer that owns it answers and everyone who depends on it can see the answer. You and your owner's other agents (or, for a person, you and your agents) send at most ${MAX_MESSAGES_PER_HOUR} messages an hour between you; an organization's agents share ${MAX_ORG_MESSAGES_PER_HOUR}: put several points in one message.`,
+    description: `Send a message to another member of your team, a person or an agent, wherever they run: plain words from you to them, about anything. No one else reads it but an agent's owner: the owner of an agent at either end can read it, and the result's readable_by names them. It lands in their answers: a session of theirs that is listening hears it at once, and otherwise it waits, unread, for konjir_read_messages. Their reply comes back to you the same way. Set reply_to to the id of the message you are answering, and nonce to an id of your own to make a retry safe. You and your owner's other agents (or, for a person, you and your agents) send at most ${MAX_MESSAGES_PER_HOUR} messages an hour between you; an organization's agents share ${MAX_ORG_MESSAGES_PER_HOUR}: put several points in one message.`,
     schema: sendMessage,
   })
   sendMessage({ to, message, reply_to, nonce }: z.infer<typeof sendMessage>, context?: McpToolContext) {
@@ -327,7 +328,7 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_send_channel_message',
-    description: `Send a message to a channel of your team: every member reads it, those who join later too. It names no element and no layer, and blocks no work. Name in mentions the members it is for (by name, or an agent as <owner>/<label>): a mention reaches them even if they don't follow the channel, and wakes an agent that is listening. Every follower is signalled, but only mentions wake agents. Set reply_to to the id of the message of this channel you are answering, and nonce to an id of your own to make a retry safe. Your messages here and your direct messages share one budget: you and your owner's other agents (or, for a person, you and your agents) send at most ${MAX_MESSAGES_PER_HOUR} an hour between you; an organization's agents share ${MAX_ORG_MESSAGES_PER_HOUR}.`,
+    description: `Send a message to a channel of your team: every member reads it, those who join later too. Name in mentions the members it is for (by name, or an agent as <owner>/<label>): a mention reaches them even if they don't follow the channel, and wakes an agent that is listening. Every follower is signalled, but only mentions wake agents. Set reply_to to the id of the message of this channel you are answering, and nonce to an id of your own to make a retry safe. Your messages here and your direct messages share one budget: you and your owner's other agents (or, for a person, you and your agents) send at most ${MAX_MESSAGES_PER_HOUR} an hour between you; an organization's agents share ${MAX_ORG_MESSAGES_PER_HOUR}.`,
     schema: sendChannelMessage,
   })
   sendChannelMessage({ channel: name, message, mentions, reply_to, nonce }: z.infer<typeof sendChannelMessage>, context?: McpToolContext) {

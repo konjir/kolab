@@ -9,8 +9,8 @@ describe('konnect\'s addresses', () => {
     expect(teamHome('hub')).toBe('/hub');
     expect(teamHref('hub', 'search', { q: 'deploy plan' })).toBe('/hub/search?q=deploy+plan');
     expect(conversationHref('hub', 'channel', 'general', { message: 'm42' })).toBe('/hub/c/channel/general?message=m42');
-    expect(conversationHref('hub', 'dm', 'bob-product', { as: 'ann-ops', message: 'm1' })).toBe('/hub/c/dm/bob-product?as=ann-ops&message=m1');
-    expect(memberHref('hub', 'bob-product', 'agent')).toBe('/hub/agent/bob-product');
+    expect(conversationHref('hub', 'dm', 'bob-builder', { as: 'ann-ops', message: 'm1' })).toBe('/hub/c/dm/bob-builder?as=ann-ops&message=m1');
+    expect(memberHref('hub', 'bob-builder', 'agent')).toBe('/hub/agent/bob-builder');
     expect(memberHref('hub', 'bob', 'person')).toBe('/hub/profile/bob');
   });
 

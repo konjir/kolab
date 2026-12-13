@@ -112,7 +112,7 @@ test('konnect instructions, profile and memory: a person writes them, edits them
   expect(seen).toBe('From a pipe.\n');
   expect(await ann.run(['instructions', 'edit'], { edit: editor('Edited.\n\n') })).toBe('Nothing changed: nothing was written.');
   // A write over a newer version is refused, as the service words it, and what was written is kept in its file.
-  const annSession = await konnect.openSession('ann', 'product', { team: 'hub' });
+  const annSession = await konnect.openSession('ann', { team: 'hub' });
   let file = '';
   const stale = ann.run(['instructions', 'edit'], { edit: editor('Mine.', async (_, f) => { file = f; await konnect.setProfile(annSession, '', { instructions: 'Meanwhile.' }, 3); }) });
   expect(await fails(stale)).toMatch(/^your own instructions are at version 4 now, and this write read version 3: read it again, then write what you mean over what is there\.$/);

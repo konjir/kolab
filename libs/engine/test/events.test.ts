@@ -63,15 +63,15 @@ test('a rolled-back change signals no one; a committed one signals this server o
  * each knowing nothing of the first.
  */
 async function twoTeamsIn(konnect: TestKonnect) {
-  await people(konnect, 'alice', { layers: ['functional'] }); await people(konnect, 'bob', { layers: ['technical'] });
+  await people(konnect, 'alice'); await people(konnect, 'bob');
   await konnect.createTeam('other', { owner: 'test-org' });
-  for (const [id, layer] of [['dana', 'functional'], ['erin', 'technical']] as const) {
+  for (const id of ['dana', 'erin']) {
     await konnect.addActor(id);
-    await konnect.grant('other', id, 'write', { layers: [layer] });
+    await konnect.grant('other', id, 'write');
   }
   const sessions = {
-    product: await konnect.openSession('alice', 'product'), engineer: await konnect.openSession('bob', 'engineer'),
-    otherProduct: await konnect.openSession('dana', 'product', { team: 'other' }), otherEngineer: await konnect.openSession('erin', 'engineer', { team: 'other' }),
+    aliceS: await konnect.openSession('alice'), bobS: await konnect.openSession('bob'),
+    dana: await konnect.openSession('dana', { team: 'other' }), erin: await konnect.openSession('erin', { team: 'other' }),
   };
   return sessions;
 }
@@ -80,12 +80,12 @@ test('a change in one team signals that team\'s inboxes alone, by its name', asy
   const konnect = await openKonnect();
   const s = await twoTeamsIn(konnect);
   const events = heard(konnect);
-  await konnect.sendMessage(s.engineer, 'alice', 'By whom?');
-  await konnect.sendMessage(s.product, 'bob', 'Office staff.');
+  await konnect.sendMessage(s.bobS, 'alice', 'By whom?');
+  await konnect.sendMessage(s.aliceS, 'bob', 'Office staff.');
   expect(events).toStrictEqual([{ inbox: 'actor', team: 'test', actor: 'alice' }, { inbox: 'actor', team: 'test', actor: 'bob' }]);
   events.length = 0;
-  await konnect.sendMessage(s.otherEngineer, 'dana', 'By whom?');
-  await konnect.sendMessage(s.otherProduct, 'erin', 'Finance.');
+  await konnect.sendMessage(s.erin, 'dana', 'By whom?');
+  await konnect.sendMessage(s.dana, 'erin', 'Finance.');
   expect(events).toStrictEqual([{ inbox: 'actor', team: 'other', actor: 'dana' }, { inbox: 'actor', team: 'other', actor: 'erin' }]);
   // Never a token, a session or a row's id: only names a subscriber of that team already knows.
   expect(JSON.stringify(events)).not.toMatch(/kjs_|[0-9A-HJKMNP-TV-Z]{26}/);
@@ -114,11 +114,13 @@ test('a listener that can\'t LISTEN at boot rejects, and leaves nothing behind s
 
 test('isKonnectEvent accepts the events konnect sends, and nothing else', () => {
   expect([
-    { inbox: 'layer', team: 'test', layer: 'functional' }, { inbox: 'actor', team: 'test', actor: 'alice-pm' },
+    { inbox: 'actor', team: 'test', actor: 'alice-pm' },
     { session: 'ended', id: sessionKey('kjs_anything') },
   ].every(isKonnectEvent)).toBe(true);
   expect([
-    undefined, null, 'null', 3, [], {}, { inbox: 'layer', team: 'test', layer: '<script>' }, { inbox: 'actor', team: 'test', actor: 7 },
+    undefined, null, 'null', 3, [], {},
+    // A layer's inbox, which konnect signalled before migration 0071, is no event of konnect's now.
+    { inbox: 'layer', team: 'test', layer: 'functional' }, { inbox: 'layer', team: 'test', layer: '<script>' }, { inbox: 'actor', team: 'test', actor: 7 },
     { inbox: 'actor', team: 'test', actor: '../x' }, { inbox: 'mailbox' }, { inbox: 'actor', team: 'test', actor: 'x', extra: 1 },
     { session: 'ended', id: 'kjs_a-raw-token' }, { session: 'open', id: sessionKey('kjs_x') },
     // An inbox event names its team, by a team's name (D50).
@@ -185,13 +187,13 @@ async function silenceableProxy(databaseUrl: string) {
 
   test('a change made through one server signals the other once, and a rolled-back one signals neither', async () => {
     const { b, onA, onB } = await twoTeams();
-    await people(b, 'alice', { layers: ['functional'] }); await people(b, 'bob', { layers: ['technical'] });
-    const product = await b.openSession('alice', 'product');
-    const engineer = await b.openSession('bob', 'engineer');
+    await people(b, 'alice'); await people(b, 'bob');
+    const aliceS = await b.openSession('alice');
+    const bobS = await b.openSession('bob');
 
-    await b.sendMessage(engineer, 'alice', 'By whom?');
+    await b.sendMessage(bobS, 'alice', 'By whom?');
     await until(() => onA.length > 0);
-    await b.sendMessage(product, 'bob', 'Office staff.');
+    await b.sendMessage(aliceS, 'bob', 'Office staff.');
     await until(() => onA.length >= 2);
     await settle();
     const expected = [
@@ -215,7 +217,7 @@ async function silenceableProxy(databaseUrl: string) {
   test('a session ended through one server reaches the other by its sessionKey, never its token', async () => {
     const { b, onA } = await twoTeams();
     await people(b, 'alice');
-    const token = await b.openSession('alice', 'product');
+    const token = await b.openSession('alice');
     await b.endSession(token);
     await until(() => onA.length > 0);
     expect(onA).toStrictEqual([{ session: 'ended', id: sessionKey(token) }]);
@@ -225,18 +227,17 @@ async function silenceableProxy(databaseUrl: string) {
   test('an event too long for NOTIFY reaches the other konnect as a signal to re-read every inbox', async () => {
     const { a, b, onA, onB } = await twoTeams();
     await people(a, 'alice'); await people(a, 'bob'); await people(a, 'carol');
-    await a.openSession('alice', 'product'); await a.openSession('bob', 'engineer');
-    const ended = await a.openSession('carol', 'product');
+    await a.openSession('alice'); await a.openSession('bob');
+    const ended = await a.openSession('carol');
     await a.endSession(ended);
     await until(() => onB.some((e) => 'session' in e));   // a told itself at once; b hears it over NOTIFY
     onA.length = 0; onB.length = 0;
     const long = { inbox: 'actor', team: 'test', actor: 'x'.repeat(9000) } as const;
     await internals(b).inTransaction((_tx, signal) => signal(long));
     expect(onB).toStrictEqual([long]);
-    await until(() => onA.length >= 4);
-    // Every inbox, and the answers of each actor with an open session: carol has none, so no one can be listening to hers.
+    await until(() => onA.length >= 2);
+    // The answers of each actor with an open session: carol has none, so no one can be listening to hers.
     expect(onA).toStrictEqual([
-      { inbox: 'layer', team: 'test', layer: 'functional' }, { inbox: 'layer', team: 'test', layer: 'technical' },
       { inbox: 'actor', team: 'test', actor: 'alice' }, { inbox: 'actor', team: 'test', actor: 'bob' },
     ]);
   });
@@ -246,25 +247,23 @@ async function silenceableProxy(databaseUrl: string) {
     const s = await twoTeamsIn(b);
     await settle();
     onA.length = 0;
-    await b.sendMessage(s.otherEngineer, 'dana', 'By whom?');
+    await b.sendMessage(s.erin, 'dana', 'By whom?');
     await until(() => onA.length > 0);
     await settle();
     expect(onA).toStrictEqual([{ inbox: 'actor', team: 'other', actor: 'dana' }]);
     expect(a.droppedNotifications).toBe(0);
   });
 
-  test('a resync re-reads each team with an open session, every inbox there and its sessions\' answers', async () => {
+  test('a resync re-reads each team with an open session, its sessions\' answers', async () => {
     const { b, onA } = await twoTeams();
     await twoTeamsIn(b);
     await settle();
     onA.length = 0;
     const long = { inbox: 'actor', team: 'other', actor: 'x'.repeat(9000) } as const;
     await internals(b).inTransaction((_tx, signal) => signal(long));
-    await until(() => onA.length >= 8);
+    await until(() => onA.length >= 4);
     await settle();
     expect(onA).toStrictEqual([
-      { inbox: 'layer', team: 'other', layer: 'functional' }, { inbox: 'layer', team: 'other', layer: 'technical' },
-      { inbox: 'layer', team: 'test', layer: 'functional' }, { inbox: 'layer', team: 'test', layer: 'technical' },
       { inbox: 'actor', team: 'other', actor: 'dana' }, { inbox: 'actor', team: 'other', actor: 'erin' },
       { inbox: 'actor', team: 'test', actor: 'alice' }, { inbox: 'actor', team: 'test', actor: 'bob' },
     ]);
@@ -279,14 +278,14 @@ async function silenceableProxy(databaseUrl: string) {
     await admin.connect();
     try {
       // What a release before D50 notifies when bob's answers change, and then the functional inbox:
-      // a burst like this costs one resync, not one each.
+      // a burst like this costs one resync, not one each, and a layer's inbox (gone with 0071) none.
       await admin.query(`select pg_notify($1, $2)`, [EVENT_CHANNEL, '{"from":"old-release","event":{"inbox":"actor","actor":"bob"}}']);
       await admin.query(`select pg_notify($1, $2)`, [EVENT_CHANNEL, '{"from":"old-release","event":{"inbox":"layer","layer":"functional"}}']);
-      await until(() => onA.length >= 8 && onB.length >= 8);
+      await until(() => onA.length >= 4 && onB.length >= 4);
       await settle();
       // Not bob's answers in some team, nor in every team: everything, as after a reconnect, which says nothing of where it changed.
       for (const heardBy of [onA, onB]) {
-        expect(heardBy).toHaveLength(8);
+        expect(heardBy).toHaveLength(4);
         expect(new Set(heardBy.map((e) => (e as { team: string }).team))).toStrictEqual(new Set(['test', 'other']));
       }
       expect([a.droppedNotifications, b.droppedNotifications]).toStrictEqual([0, 0]);
@@ -305,7 +304,7 @@ async function silenceableProxy(databaseUrl: string) {
     try {
       await admin.query(`notify ${EVENT_CHANNEL}`);                                  // no payload
       for (const bad of ['null', '"str"', '7', '[]', '{}', '{"from":"x"}',
-        '{"from":"x","team":"test","event":{"inbox":"layer","layer":"<script>"}}', '{"from":"x","team":"test","event":{"inbox":"actor","actor":"x","session":"kjs_secret"}, "resync": false}',
+        '{"from":"x","team":"test","event":{"inbox":"actor","actor":"<script>"}}', '{"from":"x","team":"test","event":{"inbox":"actor","actor":"x","session":"kjs_secret"}, "resync": false}',
         // A team that isn't a team's name, and a team inside the event rather than on the notice.
         '{"from":"x","team":"No Such/../konnect","event":{"inbox":"actor","actor":"x"}}', '{"from":"x","team":"test","event":{"inbox":"actor","team":"test","actor":"x"}}']) {
         await admin.query(`select pg_notify($1, $2)`, [EVENT_CHANNEL, bad]);
@@ -361,9 +360,9 @@ async function silenceableProxy(databaseUrl: string) {
     const { a, b, url, onA } = await twoTeams();
     const states: ListenerState[] = [];
     a.onListenerState((s) => states.push(s));
-    await people(b, 'alice', { layers: ['functional'] }); await people(b, 'bob', { layers: ['technical'] });
-    await b.openSession('alice', 'product');
-    const engineer = await b.openSession('bob', 'engineer');
+    await people(b, 'alice'); await people(b, 'bob');
+    await b.openSession('alice');
+    const bobS = await b.openSession('bob');
     await settle();
     const admin = new pg.Client({ connectionString: url });
     await admin.connect();
@@ -378,23 +377,20 @@ async function silenceableProxy(databaseUrl: string) {
       await until(async () => (await a.listenerConnected()) === false);
 
       // While it's down, bob asks alice a question through b: a doesn't hear it...
-      await b.sendMessage(engineer, 'alice', 'By whom?');
+      await b.sendMessage(bobS, 'alice', 'By whom?');
       expect(await a.listenerConnected()).toBe(false);   // committed during the outage
       expect(onA).toStrictEqual([]);
 
-      // ...until its listener is back, when a resyncs: every inbox, and each open session's answers.
+      // ...until its listener is back, when a resyncs: each open session's answers.
       await until(async () => (await a.listenerConnected()) === true, 20_000);
-      await until(() => onA.length >= 4);
+      await until(() => onA.length >= 2);
       await settle();
-      expect(onA).toStrictEqual([
-        { inbox: 'layer', team: 'test', layer: 'functional' }, { inbox: 'layer', team: 'test', layer: 'technical' },
-        { inbox: 'actor', team: 'test', actor: 'alice' }, { inbox: 'actor', team: 'test', actor: 'bob' },
-      ]);
+      expect(onA).toStrictEqual([{ inbox: 'actor', team: 'test', actor: 'alice' }, { inbox: 'actor', team: 'test', actor: 'bob' }]);
       expect(states).toStrictEqual([{ state: 'lost' }, { state: 'restored' }]);
 
       // And it hears what's committed from then on.
       onA.length = 0;
-      await b.sendMessage(engineer, 'alice', 'And refunds?');
+      await b.sendMessage(bobS, 'alice', 'And refunds?');
       await until(() => onA.length > 0);
       expect(onA).toStrictEqual([{ inbox: 'actor', team: 'test', actor: 'alice' }]);
     } finally {
@@ -448,9 +444,9 @@ async function silenceableProxy(databaseUrl: string) {
 
   test('a resync that fails after a reconnect signals nothing, and is retried until everything is signalled', async () => {
     const { a, b, url, onA } = await twoTeams();
-    await people(b, 'alice', { layers: ['functional'] }); await people(b, 'bob', { layers: ['technical'] });
-    const product = await b.openSession('alice', 'product');
-    await b.openSession('bob', 'engineer');
+    await people(b, 'alice'); await people(b, 'bob');
+    const aliceS = await b.openSession('alice');
+    await b.openSession('bob');
     await settle();
     const states: ListenerState[] = [];
     let atFailure: KonnectEvent[] | undefined;
@@ -471,7 +467,7 @@ async function silenceableProxy(databaseUrl: string) {
       await admin.query(`select pg_terminate_backend(pid) from pg_stat_activity where application_name = $1`,
         [`team-listen-${(a as unknown as { origin: string }).origin}`]);
       await until(async () => (await a.listenerConnected()) === false);
-      await b.sendMessage(product, 'bob', 'Office staff.');   // bob's answers change while a can't hear it
+      await b.sendMessage(aliceS, 'bob', 'Office staff.');   // bob's answers change while a can't hear it
 
       await until(() => states.some((s) => s.state === 'restored'), 20_000);
       expect(states).toStrictEqual([
@@ -480,10 +476,7 @@ async function silenceableProxy(databaseUrl: string) {
         { state: 'restored' },
       ]);
       expect(atFailure).toStrictEqual([]);   // the failed attempt signalled nothing
-      expect(onA).toStrictEqual([
-        { inbox: 'layer', team: 'test', layer: 'functional' }, { inbox: 'layer', team: 'test', layer: 'technical' },
-        { inbox: 'actor', team: 'test', actor: 'alice' }, { inbox: 'actor', team: 'test', actor: 'bob' },
-      ]);
+      expect(onA).toStrictEqual([{ inbox: 'actor', team: 'test', actor: 'alice' }, { inbox: 'actor', team: 'test', actor: 'bob' }]);
     } finally {
       Object.assign(console, originals);
       a.db.query = query;
