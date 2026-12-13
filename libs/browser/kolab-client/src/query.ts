@@ -71,6 +71,12 @@ export const keys = {
   /** The person's teams (konjir_list_my_teams), which belong to no one team: '' is no team's name. */
   myTeams: () => ['', 'teams'] as const,
   channels: (team: string) => [team, 'channels'] as const,
+  members: (team: string) => [team, 'members'] as const,
+  conversations: (team: string) => [team, 'conversations'] as const,
+  answers: (team: string) => [team, 'answers'] as const,
+  notificationPrefs: (team: string) => [team, 'notification-prefs'] as const,
+  /** A search's results: never re-read by a live update (liveKeys). */
+  search: (team: string, q: string, where?: string) => [team, 'search', q, where ?? ''] as const,
   /** A conversation, read from its newest; or, with `around`, opened at that message (a query of its own). */
   conversation: (team: string, kind: ConversationKind, name: string, around?: string) =>
     (around ? [team, kind, name, 'around', around] : [team, kind, name]) as readonly string[],

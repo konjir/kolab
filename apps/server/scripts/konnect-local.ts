@@ -9,14 +9,15 @@
  *   `kolab serve` with KONJIR_STUB_IDENTITY does, but signing in to Ann's existing person (her
  *   identity linked), not a new one, so she is in the seeded team.
  * - The team `hub`, owned by Ann, with Bo, Cy and Di, and KONJIR_SEED_MESSAGES (300) messages in
- *   #general from the three in turn, of lengths that vary from a line to a paragraph.
+ *   #general from the three in turn, of lengths that vary from a line to a paragraph; Ann's agent
+ *   ann-kj and Bo's bo-builder and bo-reviewer, with no conversations, and a DM from Bo to Ann.
  * - The team `ops`, owned by Ed (in no other team), with Ann in it, and a few messages in its #general; and `lab`,
  *   Cy's, which Ann isn't in: one sign-in covers hub and ops, and lab is refused.
  * - Web push on, with a VAPID key pair made in the database, previews on, and subscriptions taken
  *   at http on this machine too (a test's mock push service).
  * - KONJIR_E2E_SEED_FILE, if given: JSON { team, tokens, ids } written before it listens, each
  *   person's hand-issued session token (for a test's own calls, as Bo, say: a browser signs in) and
- *   the messages' ids, oldest first; and `ops`'s, { tokens, ids }, alike.
+ *   the messages' ids, oldest first, and the DM's (dmIds); and `ops`'s, { tokens, ids }, alike.
  *
  *   PORT=7462 tsx --conditions=@konjir/source apps/server/scripts/konnect-local.ts
  */
@@ -52,6 +53,14 @@ function text(i: number): string {
 const ids: string[] = [];
 for (let i = 1; i <= messages; i++) ids.push((await kolab.sendChannelMessage(tokens[others[(i - 1) % others.length]!]!, 'general', text(i))).id);
 
+// Agents, owned by people in hub, for konnect's DM list, which groups each person's agents under
+// them: Ann's kj, Bo's builder and reviewer. None has a conversation yet; Bo has one with Ann.
+for (const [agent, owner] of [['ann-kj', 'ann'], ['bo-builder', 'bo'], ['bo-reviewer', 'bo']] as const) {
+  await kolab.addActor(agent, { owner, ...by });
+  await kolab.grant('hub', agent, 'write', by);
+}
+const dmIds = [(await kolab.sendMessage(tokens.bo!, 'ann', 'Hi Ann: the preview build is green, can you look before the review?')).id];
+
 // A second team of Ann's, and one she isn't in.
 // (A person holds one hand-issued session at a time, so ops's own member, Ed, sends there.)
 await kolab.addActor('ed', { name: 'Ed', ...by });
@@ -64,7 +73,7 @@ await kolab.createKolab('lab', { owner: 'cy', title: 'Lab', ...by });
 
 const stub = new StubIdentity();
 stub.as = { subject: ann.subject, login: ann.login, name: ann.name };
-if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_FILE, JSON.stringify({ team: 'hub', tokens, ids, ops: { tokens: opsTokens, ids: opsIds } }), { mode: 0o600 });
+if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_FILE, JSON.stringify({ team: 'hub', tokens, ids, dmIds, ops: { tokens: opsTokens, ids: opsIds } }), { mode: 0o600 });
 
 const server = await startServer({
   kolab, port, host: '127.0.0.1', adminToken: null, konnectHost, identity: stub,

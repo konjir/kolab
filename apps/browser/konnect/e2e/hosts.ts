@@ -21,14 +21,16 @@ export const seeded = (): Seeded => JSON.parse(readFileSync(process.env.KONJIR_E
 
 /**
  * Signs `page` in as Ann, the way a person signs in to konnect: Kolab's own sign-in, through the
- * stub identity in place of GitHub, which sets Kolab's session cookie and comes back to `next`.
+ * stub identity in place of GitHub, which sets Kolab's session cookie and comes back to `next`:
+ * by default konnect's checks (`/dev`), which say who is signed in.
  */
-export async function signIn(page: Page, next = '/') {
+export async function signIn(page: Page, next = '/dev') {
   await page.goto(`${KONNECT}/sign-in?next=${encodeURIComponent(next)}`);
   await page.getByTestId('sign-in-with-kolab').click();
   await page.getByRole('button', { name: 'Allow' }).click();
   await expect(page).toHaveURL(`${KONNECT}${next}`);
-  await expect(page.getByTestId('who')).toHaveText('ann in hub');
+  if (next === '/dev') await expect(page.getByTestId('who')).toHaveText('ann in hub');
+  else await expect(page.getByTestId('shell')).toBeVisible();
 }
 
 /** The session cookie's token, as a test's own Node process calls /mcp with it (the browser's script never sees it). */

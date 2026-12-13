@@ -47,12 +47,12 @@ async function annSignedIn(page: Page, at = '/hub/notifications'): Promise<strin
 }
 
 /**
- * Ann's page on the teams list, which holds no live stream: the person looks elsewhere. Kolab pushes
+ * Ann's page on konnect's checks (/dev), which hold no live stream: the person looks elsewhere. Kolab pushes
  * a browser even while konnect is open in the team (Lee, 2026-12-12), and the worker leaves out only
  * a push for the conversation in front; this keeps these tests about the push alone.
  */
 async function annLooksAway(page: Page) {
-  await page.goto(`${KONNECT}/`);
+  await page.goto(`${KONNECT}/dev`);
   await expect(page.getByTestId('who')).toHaveText('ann in hub');
 }
 
@@ -84,7 +84,7 @@ test('Chrome: konnect subscribes at FCM, Kolab pushes Bo\'s message through it, 
     // A tap (the worker's own handler, asked through its test seam: no browser automation clicks a system notification).
     await page.evaluate((tag) => navigator.serviceWorker.controller!.postMessage({ type: 'tap-notification', tag }), sent.id);
     await expect(page).toHaveURL(`${KONNECT}/hub/c/dm/bo?message=${sent.id}`);
-    await expect(page.getByRole('heading', { name: 'bo' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'bo', exact: true })).toBeVisible();
     expect(await page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).length)).toBe(0);
 
     // Turned off: Kolab forgets the subscription, and the browser drops it.
@@ -196,7 +196,7 @@ test('konnect open (Lee, 2026-12-12): Kolab pushes Ann\'s browser while she is i
     const read = (body: Buffer) => decryptPush(body, { ...sub.keys, privateKey: ecdh.getPrivateKey() }).toString();
 
     // Ann is on her conversation with Bo, its live stream open; Bo writes: Kolab pushes her browser all the same.
-    await expect(page.getByTestId('live')).toHaveAttribute('data-open', 'true');
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
     const { sent } = await call<{ sent: { id: string } }>(bo(), 'konjir_send_message', { to: 'ann', message: 'Seen it?' });
     await expect.poll(() => service.got.length, { timeout: 15_000 }).toBe(1);
     const fromBo = read(service.got[0].body);
@@ -209,15 +209,16 @@ test('konnect open (Lee, 2026-12-12): Kolab pushes Ann\'s browser while she is i
 
     // Cy writes: another conversation, so it shows, while Ann stays on Bo's.
     const cy = seeded().tokens.cy!;
-    await call(cy, 'konjir_send_message', { to: 'ann', message: 'Lunch?' });
+    const { sent: lunch } = await call<{ sent: { id: string } }>(cy, 'konjir_send_message', { to: 'ann', message: 'Lunch?' });
     await expect.poll(() => service.got.length, { timeout: 15_000 }).toBe(2);
     await deliver(page, context, read(service.got[1].body));
     await expect.poll(() => shownNow(page)).toStrictEqual([['cy', 'Lunch?']]);
 
-    // Ann reads what Bo and Cy sent (marked from elsewhere: her other sessions hear it): her unread drops, and so does the badge.
+    // Bo's, in front at its newest, konnect read; Ann reads Cy's from elsewhere (her other sessions
+    // hear it): her unread drops, and so does the badge.
     const badgeNow = async () => (await call<{ teams: { badge: number }[] }>(ann, 'konjir_list_my_teams')).teams.reduce((n, t) => n + t.badge, 0);
     const before = await badgeNow();
-    await call(ann, 'konjir_mark_messages_read', { with: 'bo', up_to: sent.id });
+    await call(ann, 'konjir_mark_messages_read', { with: 'cy', up_to: lunch.id });
     const after = await badgeNow();
     expect(after).toBeLessThan(before);
     await expect.poll(async () => (await badges()).at(-1)).toBe(after || null);

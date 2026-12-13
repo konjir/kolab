@@ -8,21 +8,23 @@ test('one server: konnect at konnect.konjir.localhost, Kolab at kolab.konjir.loc
 
   await page.goto(`${KONNECT}/hub`);
   await expect(page).toHaveTitle('hub · konnect');
-  // The shared header, from libs/browser/ui, with the theme switch.
-  await expect(page.locator('header .kj-product')).toHaveText('konnect');
+  await expect(page.getByTestId('shell')).toHaveAttribute('data-team', 'hub');
+  // You links to Kolab's own pages (people, invitations, access), at Kolab's root.
+  await page.getByTestId('side-you').click();
   await page.getByTestId('to-kolab').click();
   await expect(page).toHaveURL(`${KOLAB}/`);
-  await expect(page).toHaveTitle('Kolab');
+  await expect(page).toHaveTitle(/(^| · )Kolab$/);
   await expect(page.locator('header .kj-product')).toHaveText('Kolab');
-  await page.getByRole('link', { name: 'People' }).click();
+  await expect(page.getByTestId('who')).toHaveText(/^ann in /);
+  await page.getByRole('link', { name: 'People' }).first().click();
   await expect(page).toHaveURL(`${KOLAB}/people`);
-  await page.getByRole('link', { name: 'Access' }).click();
-  await page.getByTestId('to-konnect-message').click();
-  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general?message=m42`);
+  // An address of konnect's opens on konnect's host.
+  await page.goto(`${KONNECT}/hub/c/channel/general?message=m42`);
   await expect(page.getByTestId('missing')).toBeVisible();
 
-  // The theme switch, kept across a reload.
+  // The theme switch, on You, kept across a reload.
   // Playwright's browser prefers light, so the page opens in Daybreak; the switch is a radio group.
+  await page.goto(`${KONNECT}/hub/you`);
   const predawn = page.getByRole('radio', { name: 'Predawn, the dark theme' });
   await expect(page.getByRole('radio', { name: 'Daybreak, the light theme' })).toHaveAttribute('aria-checked', 'true');
   await predawn.click();

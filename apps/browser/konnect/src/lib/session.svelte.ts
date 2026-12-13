@@ -104,6 +104,8 @@ class Session {
   private async forget() {
     this.me = null;
     localStorage.removeItem(LAST_PERSON);
+    // The team konnect last opened was theirs (the [team] layout keeps it, for konnect's start).
+    localStorage.removeItem('konnect.team');
     if (!this.cache.person) return;
     const old = this.cache;
     this.cache = cacheOf(null);

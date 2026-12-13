@@ -1,55 +1,63 @@
+<!--
+  A team's screens, in the Expo app's layout: at a desk's width the sidebar (Home's list) beside the
+  screen open; narrower, one screen at a time, the tabs along the bottom of a tab's screen. The live
+  stream is open while a team's screens are, and each update re-reads the team's queries.
+-->
 <script lang="ts">
   import { page } from '$app/state';
-  import { teamHome, teamHref } from '#lib/routes.ts';
+  import { desk } from '#lib/desk.svelte.ts';
+  import Home from '#lib/Home.svelte';
   import { listenTo } from '#lib/kolab.ts';
+  import { meQuery } from '#lib/queries.svelte.ts';
+  import { teamHome, teamHref } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
+  import TabBar from '#lib/TabBar.svelte';
   import { McpHttpError } from '@konjir/kolab-client/mcp';
-  import { keys, onTeamUpdate } from '@konjir/kolab-client/query';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { onTeamUpdate } from '@konjir/kolab-client/query';
+  import { useQueryClient } from '@tanstack/svelte-query';
 
   let { data, children } = $props();
   const qc = useQueryClient();
   let live = $state(false);
   // One sign-in covers every team the person is in (Lee, 2026-12-12): who they are here, asked in this team.
-  const me = createQuery(() => ({
-    queryKey: keys.me(data.team),
-    queryFn: async () => (await session.api(data.team)).whoami(),
-    enabled: !!session.me,
-    retry: (n: number, e: Error) => !(e instanceof McpHttpError && e.status === 403) && n < 1,
-  }));
+  const me = meQuery(() => data.team);
   // A team the person isn't a member of: Kolab refuses it (403), and nothing of it shows.
   const refused = $derived(me.error instanceof McpHttpError && me.error.status === 403 ? me.error.message : undefined);
-  // The live stream, while the team's screens are open and the person is a member: each update re-reads its queries.
+  // konnect's start no longer opens a team that refused the person.
+  $effect(() => { if (refused && localStorage.getItem('konnect.team') === data.team) localStorage.removeItem('konnect.team'); });
   $effect(() => {
     const team = data.team;
     if (!session.me || refused || !me.data) return;
+    localStorage.setItem('konnect.team', team);
     const stop = listenTo(team, onTeamUpdate(qc, team), (open) => { live = open; });
     return () => { stop(); live = false; };
   });
-  const tabs = $derived([
-    { href: teamHome(data.team), label: 'Home' },
-    { href: teamHref(data.team, 'dms'), label: 'DMs' },
-    { href: teamHref(data.team, 'activity'), label: 'Activity' },
-    { href: teamHref(data.team, 'search'), label: 'Search' },
-    { href: teamHref(data.team, 'you'), label: 'You' },
-    { href: teamHref(data.team, 'notifications'), label: 'Notifications' },
-  ]);
+  const tab = $derived([teamHome(data.team), ...(['dms', 'activity', 'you'] as const).map((t) => teamHref(data.team, t))].includes(page.url.pathname));
 </script>
 
-<nav class="tabs" aria-label="{data.team}'s screens">
-  <strong data-testid="team">{data.team}</strong>
-  <span class="live" data-testid="live" data-open={live} title={live ? 'Live' : 'Not live'}>{live ? '●' : '○'}</span>
-  {#each tabs as t (t.href)}
-    <a href={t.href} aria-current={page.url.pathname === t.href ? 'page' : undefined}>{t.label}</a>
-  {/each}
-</nav>
-{#if refused}
-  <p role="alert" data-testid="not-member">You aren't a member of {data.team}. <a href="/">Your teams</a></p>
-{:else}
-  {@render children()}
-{/if}
+<div class="shell" class:desk={desk.current} data-testid="shell" data-team={data.team} data-live={live}>
+  {#if refused}
+    <div class="refused" role="alert" data-testid="not-member">
+      <p>You aren't a member of {data.team}.</p>
+      <a class="kb line" href="/">Your teams</a>
+    </div>
+  {:else}
+    {#if desk.current}
+      <aside class="side"><Home team={data.team} sidebar /></aside>
+    {/if}
+    <div class="pane">
+      <div class="screen">{@render children()}</div>
+      {#if !desk.current && tab}<TabBar team={data.team} />{/if}
+    </div>
+  {/if}
+</div>
 
 <style>
-  .live { color: var(--accent); }
-  .tabs { display: flex; gap: 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+  .shell { box-sizing: border-box; display: flex; justify-content: center; height: 100%; padding-bottom: 11px; }
+  .shell.desk { max-width: 1240px; margin: 0 auto; }
+  .side { flex: none; width: 320px; min-height: 0; border-right: 1px solid var(--line); }
+  .shell.desk { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+  .screen { flex: 1; min-height: 0; }
+  .refused { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; height: 100%; padding: 24px; text-align: center; font-size: 17px; }
 </style>

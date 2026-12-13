@@ -48,31 +48,33 @@ test('one sign-in, two teams: the home lists them, and /hub/… and /ops/… eac
   const calls = mcpCalls(page);
   const hubNewest = seeded().ids.at(-1)!;
   const opsNewest = ops().ids.at(-1)!;
-  await page.goto(`${KONNECT}/`);
+  await page.goto(`${KONNECT}/dev`);
   await expect(page.getByTestId('teams').getByRole('link')).toHaveText(['hub', 'ops']);
 
-  // Within the app (Kit's router, no reload): ops's #general, then hub's, then back.
+  // Within the app (Kit's router, no reload): ops's #general, then hub's through the team menu, then back.
   await page.getByTestId('teams').getByRole('link', { name: 'ops' }).click();
   await expect(page).toHaveURL(`${KONNECT}/ops`);
-  await page.getByRole('link', { name: '#general', exact: true }).click();
+  await page.getByTestId('channel-row-general').click();
   await expect(page).toHaveURL(`${KONNECT}/ops/c/channel/general`);
   await expect(row(page, opsNewest)).toBeVisible();
   await expect(row(page, opsNewest)).toContainText('Ops message 3');
-  await expect(page.getByTestId('live')).toHaveAttribute('data-open', 'true');
+  await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
 
-  await page.getByRole('link', { name: 'Teams', exact: true }).click();
-  await page.getByTestId('teams').getByRole('link', { name: 'hub' }).click();
-  await page.getByRole('link', { name: '#general', exact: true }).click();
+  await page.getByTestId('team-switcher').click();
+  await page.getByTestId('team-hub').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub`);
+  await expect(page.getByTestId('team-switcher-sheet')).not.toBeVisible();
+  await page.getByTestId('channel-row-general').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general`);
   await expect(row(page, hubNewest)).toBeVisible();
   await expect(row(page, opsNewest)).toHaveCount(0);
-  await expect(page.getByTestId('live')).toHaveAttribute('data-open', 'true');
+  await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
 
-  for (let i = 0; i < 3; i++) await page.goBack();
+  for (let i = 0; i < 2; i++) await page.goBack();
   await expect(page).toHaveURL(`${KONNECT}/ops/c/channel/general`);
   await expect(row(page, opsNewest)).toBeVisible();
   await expect(row(page, hubNewest)).toHaveCount(0);
-  await expect(page.getByTestId('who')).toHaveText('ann in hub');
+  await expect(page.getByTestId('shell')).toHaveAttribute('data-team', 'ops');
 
   // Every call carried the cookie and no token of its own, each team's naming it, and none was refused.
   expect(calls.length).toBeGreaterThan(0);
@@ -88,7 +90,7 @@ test('one sign-in, two teams: the home lists them, and /hub/… and /ops/… eac
 test('a message another member sends in ops arrives over ops\'s live stream', async ({ page }) => {
   await page.goto(`${KONNECT}/ops/c/channel/general`);
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
-  await expect(page.getByTestId('live')).toHaveAttribute('data-open', 'true');
+  await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
   const ed = await teamClient(MCP_FROM_NODE, fixedToken(ops().tokens.ed));
   const { sent } = await kolab(ed).sendChannelMessage('general', `Ed in ops, ${Date.now()}`);
   await ed.close();
@@ -104,6 +106,7 @@ test('a team Ann isn\'t in is refused, and she stays signed in to hers', async (
   await expect(list(page)).toHaveCount(0);
   expect(calls.filter((c) => c.team === 'lab').map((c) => c.status)).toContain(403);
   // Still signed in, everywhere she is a member.
+  await page.goto(`${KONNECT}/dev`);
   await expect(page.getByTestId('who')).toHaveText('ann in hub');
   await expect(page.getByTestId('ended')).toHaveCount(0);
   await page.goto(`${KONNECT}/ops/c/channel/general`);
@@ -116,7 +119,8 @@ test('signing out ends the sign-in in both teams, and deletes the one cache', as
   await page.goto(`${KONNECT}/hub/c/channel/general`);
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
   const token = await sessionToken(page);
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.goto(`${KONNECT}/hub/you`);
+  await page.getByTestId('sign-out').click();
   await expect(page.getByTestId('sign-in-link')).toBeVisible();
   await expect.poll(() => cachedTeams(page)).toStrictEqual({});
   // The old cookie opens neither team at Kolab.

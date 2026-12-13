@@ -37,7 +37,7 @@ test('konnect starts offline: a page opened with no network is the cached app sh
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await context.setOffline(true);
   await page.goto(`${KONNECT}/ops/c/dm/bob?message=m3`);
-  await expect(page.getByRole('heading', { name: 'bob' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'bob', exact: true })).toBeVisible();
   await expect(page.getByTestId('team')).toHaveText('ops');
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await context.setOffline(false);

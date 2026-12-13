@@ -104,20 +104,20 @@ test('the cache is the signed-in person\'s, deleted when they sign out; the sign
   await page.goto(`${KONNECT}/hub/c/channel/general`);
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
   await expect.poll(() => cacheKeys(page), { timeout: 5_000 }).toStrictEqual(['konnect.query-cache.ann']);
-  // Who that is, kept for showing their cache before Kolab answers: a name, never a token.
-  expect(await page.evaluate(() => ({ ...localStorage }))).toStrictEqual({ 'konnect.person': 'ann' });
+  // Who that is, kept for showing their cache before Kolab answers, and the team last opened, for konnect's start: names, never a token.
+  expect(await page.evaluate(() => ({ ...localStorage }))).toStrictEqual({ 'konnect.person': 'ann', 'konnect.team': 'hub' });
   // The access token's cookie goes with the browser; the refresh token's lasts as long as the grant, 30 days.
   const cookies = Object.fromEntries((await context.cookies(KOLAB)).map((c) => [c.name, c.expires]));
   expect(cookies.konjir_session).toBe(-1);
   expect(cookies.konjir_refresh! - Date.now() / 1000).toBeGreaterThan(29.9 * 86_400);
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByTestId('side-you').click();
+  await page.getByTestId('sign-out').click();
   await expect(page.getByTestId('sign-in-link')).toBeVisible();
-  await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect.poll(() => cacheKeys(page)).toStrictEqual([]);
   expect(await page.evaluate(() => ({ ...localStorage }))).toStrictEqual({});
   // Opened again, nothing of Ann's shows.
-  await page.reload();
+  await page.goto(`${KONNECT}/hub/c/channel/general`);
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(list(page)).toHaveCount(0);
 });
@@ -188,7 +188,7 @@ test('a message another member sends arrives at the bottom, over the live stream
   const { tokens } = seeded();
   await page.goto(`${KONNECT}/hub/c/channel/general`);
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
-  await expect(page.getByTestId('live')).toHaveAttribute('data-open', 'true');
+  await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
   const bo = await teamClient(MCP_FROM_NODE, fixedToken(tokens.bo!));
   const text = `Live from bo, ${Date.now()}: a message long enough to wrap onto a second line in the list, so its height is measured as it arrives rather than guessed.`;
   const { sent } = await kolab(bo).sendChannelMessage('general', text);
