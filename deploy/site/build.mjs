@@ -3,7 +3,7 @@
 //
 //   node deploy/site/build.mjs
 //
-// The site is split by product (docs/plans/rebrand-and-site.md): each section's source is in
+// The site is split by product (D92): each section's source is in
 // site/src/<section>/, and its pages are under /<section>/ (PAGES below):
 //
 //   /                 site/src/www/main.html, the org page (its <main>)

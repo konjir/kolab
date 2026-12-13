@@ -25,7 +25,7 @@
 // the production build and /konnect/app/preview/oauth for the preview build, each served from its
 // own index.html in place, so the code in its query is never sent anywhere again by a redirect;
 // the page never reads it.
-// Tested in apps/cli/test/site-www-redirect.test.ts.
+// Tested in deploy/tests/test/site-www-redirect.test.ts.
 function handler(event) {
   var request = event.request;
   var host = request.headers.host ? request.headers.host.value.toLowerCase() : '';

@@ -3,7 +3,7 @@ import { Injectable, type NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
 /**
- * Which name the server's errors give the CLI's commands (step 1b of docs/plans/rebrand-and-site.md).
+ * Which name the server's errors give the CLI's commands (step 1b of README.md, "Older konnect keeps working").
  *
  * Published clients read some of Kolab's errors by their words: every konnect up to 0.8.0 turns
  * `run konjir connect again` and `konjir connect` in a setup's errors into its own command, and

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The contract a published konnect holds this checkout's server to: an older @konjir/konnect from
 // npm, run against a Kolab started from this checkout, still works, and still recognises the
-// server's words it depends on (docs/plans/rebrand-and-site.md, "Older konnect keeps working"):
+// server's words it depends on (README.md, "Older konnect keeps working"):
 //
 //   node apps/konnect/scripts/compat.mjs --konnect <an installed @konjir/konnect's bin/konnect>
 //   node apps/konnect/scripts/compat.mjs --versions    the versions to test, from npm, as JSON

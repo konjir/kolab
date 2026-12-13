@@ -1,6 +1,6 @@
 /**
  * Kolab's own words for the CLI, as the kolab command says them. The server words its texts for a
- * client that says it is `kolab` (KOLAB_CLIENT; step 1b of docs/plans/rebrand-and-site.md), but
+ * client that says it is `kolab` (KOLAB_CLIENT; step 1b of README.md, "Older konnect keeps working"), but
  * @konjir/login's own texts, and the server's wherever that opt-in doesn't reach, still tell a
  * person to run `konjir login`, `konjir connect` and the like, the command's name before the
  * rename. Where kolab, or its channel, prints such a text, it says `kolab` instead, as konnect's

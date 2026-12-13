@@ -17,7 +17,7 @@ const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAX_LENGTH) : n
  * which versions, can be counted from the logs (CloudWatch Logs Insights: `filter event =
  * "mcp_client" | stats count() by client_name, client_version`): before the server changes
  * anything a released client depends on, such as the words of an error published konnect
- * recognises (docs/plans/rebrand-and-site.md).
+ * recognises (README.md, "Older konnect keeps working").
  *
  * A line means the request was authenticated and answered with HTTP 2xx: the transport refuses a
  * missing or failed token with 401 before then, so that logs nothing; a JSON-RPC error answered

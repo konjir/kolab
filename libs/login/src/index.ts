@@ -599,7 +599,7 @@ interface BrowserOpts {
   /**
    * What the sign-in's MCP connections tell Kolab they are (clientInfo): `konjir-cli` 0.6.0 by
    * default, as every published konnect's does; the kolab CLI gives its own, `kolab`, which opts in
-   * to Kolab's wording for it (docs/plans/rebrand-and-site.md, step 1b).
+   * to Kolab's wording for it (README.md, "Older konnect keeps working", step 1b).
    */
   clientInfo?: { name: string; version: string };
 }

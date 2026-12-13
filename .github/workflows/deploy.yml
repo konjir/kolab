@@ -1,7 +1,7 @@
 name: Deploy
 run-name: Deploy${{ inputs.release && format(' for release {0}', inputs.release) || '' }}
 
-# Deploys Kolab's production from CI (W2.23, P9, D73, D76, D83): each run is approved in the
+# Deploys konnect's production from CI (W2.23, P9, D73, D76, D83): each run is approved in the
 # production environment, by Claude after reading the plan, or Lee (D107); the laptop is out of the
 # deploy path. There is no staging for now (D83).
 #
@@ -138,7 +138,7 @@ jobs:
     # workflow, on main, in this environment, whose deployment branch is main.
     environment:
       name: production
-      url: https://kolab.konjir.com
+      url: https://konnect.konjir.com
     concurrency:
       group: plan-production
       cancel-in-progress: false
@@ -212,7 +212,7 @@ jobs:
     # The second approval: to apply the plan the approver read in the run's summary.
     environment:
       name: production
-      url: https://kolab.konjir.com
+      url: https://konnect.konjir.com
     concurrency:
       group: deploy-production
       cancel-in-progress: false

@@ -17,8 +17,6 @@
     "test": "nx run-many -t test",
     "typecheck": "nx run-many -t typecheck",
     "build": "nx run-many -t build",
-    "measure": "nx run @konjir/engine:measure --output-style=stream --",
-    "rebase-storm": "nx run @konjir/engine:rebase-storm --output-style=stream --",
     "test:postgres": "KONJIR_TEST_POSTGRES=1 nx run-many -t test",
     "release:trust": "bash tools/npm-trust.sh",
     "serve": "bin/konnect-server"

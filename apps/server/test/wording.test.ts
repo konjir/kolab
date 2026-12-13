@@ -1,4 +1,4 @@
-// How Kolab's errors name the CLI's commands (step 1b of docs/plans/rebrand-and-site.md): `kolab
+// How Kolab's errors name the CLI's commands (step 1b of README.md, "Older konnect keeps working"): `kolab
 // <command>` only for a client that opts in by saying it is the kolab CLI, `konjir <command>` for
 // every other, as published konnect and konjir read them. End to end over MCP in
 // apps/cli/test/server-wording.test.ts, and over OAuth in setup.test.ts.

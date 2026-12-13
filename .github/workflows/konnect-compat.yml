@@ -1,7 +1,7 @@
 name: konnect compat
 
 # Every published @konjir/konnect still works against the server as this branch has it
-# (docs/plans/rebrand-and-site.md, "Older konnect keeps working"). Each talks to the hosted Kolab,
+# (README.md, "Older konnect keeps working"). Each talks to the hosted Kolab,
 # and some recognise the server's errors by their words, so a change to the server, the engine or
 # the sign-in could break people who never update. Nothing is published, and nothing reaches the
 # hosted Kolab or GitHub.
