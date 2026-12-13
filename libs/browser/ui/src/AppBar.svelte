@@ -76,7 +76,8 @@
     .kj-bar { position: static; }
     .kj-bar-in { padding: 8px 16px; gap: 8px 12px; }
   }
-  @media (max-width: 420px) {
-    .kj-bar-brand :global(svg) { height: 26px; }
+  /* On a phone the bar keeps to two rows: the switcher gives way (the app links to the other product elsewhere). */
+  @media (max-width: 560px) {
+    .kj-bar-products { display: none; }
   }
 </style>

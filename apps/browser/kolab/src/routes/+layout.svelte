@@ -26,12 +26,13 @@
   let { children } = $props();
   const konnect = konnectHere();
 
-  onMount(() => {
+  /** What the address carries that isn't a place: taken out of it, as the page loads and as it moves. */
+  function take(url: URL) {
     // An address in apps/web's form (#/node/…, #/invite/…) opens the same place, at its path.
-    const legacy = fromLegacyHash(location.hash);
-    const at = legacy ? new URL(legacy, location.origin) : new URL(location.href);
+    const legacy = fromLegacyHash(url.hash);
+    const at = legacy ? new URL(legacy, url.origin) : url;
     // A sign-in with the identity provider that didn't finish comes back with why (D55).
-    const params = new URLSearchParams(location.search);
+    const params = new URLSearchParams(url.search);
     const why = params.get('signin_error');
     if (why) { app.signInError = why; params.delete('signin_error'); }
     // An invite's secret is read, and taken out of the address, so it stays in no history or bookmark.
@@ -41,8 +42,9 @@
       const q = params.toString();
       void goto(`${invitePlace(at.pathname) ? '/' : at.pathname}${q ? `?${q}` : ''}${at.hash}`, { replace: true });
     }
-    void app.start();
-  });
+  }
+  $effect(() => { take(new URL(page.url.href)); });
+  onMount(() => { void app.start(); });
 
   // Live while signed in: one stream per session, opened again after a move (API8).
   $effect(() => {
