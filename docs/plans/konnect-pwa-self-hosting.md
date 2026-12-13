@@ -1,5 +1,25 @@
 # konnect as a PWA, three SvelteKit apps, and Kolab self-hosted from one image
 
+## Removing Kolab (Lee, 2026-12-13)
+
+Lee's decision: Kolab, the product (its document model, its `kolab` CLI, its web interface), leaves this repository; a fresh Kolab is to be built elsewhere later. konnect stays, functionally as it is, with no Kolab dependency. Konjir is the company, konnect the product. Settled with it:
+
+- **One host.** konnect's server, app, sign-in, `/mcp`, `/api`, push and `/healthz` all on `konnect.<domain>`; the two-host machinery (`KONJIR_KONNECT_HOST`, the paired hosts, cross-origin CORS for konnect, the `konjir-kolab`/`konjir-konnect` meta links, the cookie's cross-host handling) goes.
+- **The `kolab` CLI is deleted.** Running the server moves to the server's own entry point; the admin verbs move into the `konnect` CLI as `konnect admin …`.
+- **Kolab's tables are dropped by a migration, with no snapshot** (Lee's explicit choice for this one release, overriding the snapshot rule).
+- **konnect's team, called a "kolab" in the data model, is renamed "team"** in the code, the tools and the schema (a renaming migration). Old tool and argument names stay accepted as aliases for published konnects and running agents.
+
+Inventory, from the code (each decided by what konnect uses, not by name):
+
+| Goes (Kolab's) | Stays (konnect's), renamed where it said kolab |
+| --- | --- |
+| `apps/web`, `apps/browser/kolab`, `apps/cli` (but `serve` and the admin verbs) | `apps/konnect`, `apps/browser/konnect`, `apps/browser/www`, `apps/channel-bridge` (konnect's), `apps/server` |
+| Engine: nodes, versions, elements, deltas, links, marks, the cascade and rebases, questions about documents, case files and rulings, review requests, work packages and evidence, repositories, jobs and the runner, the autonomy policy, playbooks, import, docs, lineage, views | Engine: accounts, organizations, teams (was `kolab`) and grants, sessions and OAuth sign-in, admins and the audit log, archiving and erasing, deleting an account, messages, channels, agent config (profiles, memory, schedules), agents' questions, hosts, leases, push (Expo and web), the outbox (push jobs) |
+| Server: Kolab's tools (`konjir_create_node` … `konjir_list_jobs`, the doc tools, `konjir_admin_apply_ruling`), the web API under `/api` but `/api/session`, the web event stream, Kolab's instructions | Server: konnect's tools, `/api/session`, OAuth, `/mcp`, `/healthz`, push |
+| Tables: `node`, `node_name`, `version`, `element`, `delta`, `edge`, `invalidation`, `invalidation_cause`, `query`, `case_file`, `position`, `ruling`, `precedent`, `review_request`, `link_removal`, `evidence`, `repository`, `work_package`, `work_package_moved`, `work_event`, `job`, `kolab_policy`, `kolab_invite` (invite links, made only on Kolab's web page), the `doc*` tables; the outbox's cascade and rebase jobs | Tables renamed: `kolab` → `team`, `kolab_*` → `team_*`, `kolab_id` → `team_id`; the organizations' teams (`team`, `team_member`) → `org_team`, `org_team_member` |
+| Workflows `cli.yml`, `release-cli.yml`; the release's kolab step; `docs/verbs.md`, `docs/demo.md`, `docs/rebase-storms.md` | `deploy.yml`, `release.yml`, `konnect*.yml`; deploy, release and recovery docs |
+
+
 Lee, 2026-12-12. Konjir's browser code becomes three SvelteKit apps that share code: konnect, a progressive web app with web push; Kolab's web interface; and the marketing site. Each has its own subdomain (Lee): www for the site, with a path for each product (`/konnect/`, `/kolab/`), `konnect` for konnect and `kolab` for Kolab. Kolab's server serves the last two, telling them apart by host. Kolab ships as a Docker image and as a one-click CloudFormation stack that a third-party organization deploys into its own AWS account, and Konjir's own production runs on that same stack. The native app (iOS, and Android, never shipped) and both React web apps go, and so does the marketing site's hand-rolled build.
 
 | App | Path | Replaces | Served |
