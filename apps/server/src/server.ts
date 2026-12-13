@@ -13,7 +13,7 @@ import { KolabServerModule } from './kolab-server.module.js';
 import type { IdentityProvider } from './oauth/identity.js';
 import { defaultBrowserRoot, defaultWebRoot, konnectApp, webApp } from './web/static.js';
 import { isKonnectOrigin, konnectHostFromEnv, pairedKolabHost } from './web/hosts.js';
-import { mcpCookieAuth } from './web/mcp-cookie.js';
+import { mcpCookieAuth, mcpTeamRefused } from './web/mcp-cookie.js';
 import { WebPeople, WebRefresher } from './web/auth.js';
 import { WEB_OPTIONS, type WebOptions } from './tokens.js';
 import { pushOptionsFromEnv } from './push.js';
@@ -175,11 +175,12 @@ export async function startServer(opts: {
   // before appCors, which takes a local request's Origin off.
   if (konnectHost) {
     const webOptions = app.get<WebOptions>(WEB_OPTIONS);
-    app.use('/mcp', mcpCookieAuth(webOptions, app.get(WebPeople), app.get(WebRefresher)));
+    app.use('/mcp', mcpCookieAuth(webOptions, app.get(WebPeople), app.get(WebRefresher), kolab));
     // konnect signs out of the session it shares with Kolab's pages: DELETE /api/session, with the cookie.
     app.use('/api/session', appCors([], false, konnectOrigin, konnectOrigin, 'DELETE, OPTIONS'));
   }
   app.use('/mcp', appCors(appWebOrigins(kolab.appRedirects.devSchemes), !opts.publicHost, konnectOrigin, konnectOrigin));
+  if (konnectHost) app.use('/mcp', mcpTeamRefused());
   const auth = app.get(KonjirAuth);
   app.use('/mcp', (req: Request, res: Response, next: NextFunction) => {
     signedIn(auth, req).then((ok) => {

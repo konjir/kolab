@@ -39,7 +39,7 @@
     try {
       permission = await Notification.requestPermission();
       if (permission !== 'granted') throw new Error('Notifications are blocked for konnect: allow them in the browser\'s settings.');
-      const kolab = await session.api();
+      const kolab = await session.api(data.team);
       const { public_key } = await kolab.webPushKey();
       const reg = await navigator.serviceWorker.ready;
       let sub = await answered(reg.pushManager.getSubscription());
@@ -62,7 +62,7 @@
     try {
       const reg = await navigator.serviceWorker.ready;
       const sub = await answered(reg.pushManager.getSubscription());
-      if (sub) { await (await session.api()).unregisterWebPush(sub.endpoint); await sub.unsubscribe(); }
+      if (sub) { await (await session.api(data.team)).unregisterWebPush(sub.endpoint); await sub.unsubscribe(); }
       endpoint = null;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);

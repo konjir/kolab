@@ -305,52 +305,74 @@ export function listen(connect: () => Promise<McpClient>, onUpdate: () => void, 
   return () => { stopped = true; clearTimeout(timer); void close?.(); };
 }
 
+/** The header naming the kolab a request with the person's web session works in (the server's KOLAB_HEADER). */
+export const KOLAB_HEADER = 'konjir-kolab';
+
 export interface KolabSession {
-  /** Who is signed in, or null when nobody is (or the session has ended). */
-  whoami(): Promise<Me | null>;
-  /** Kolab's calls, over /mcp with the cookie. A call after the session ends throws SignedOut. */
-  api(): Promise<KolabApi>;
-  /** The client itself, for the live stream. */
-  client(): Promise<McpClient>;
+  /** Who is signed in (in `team`, if named), or null when nobody is (or the session has ended). */
+  whoami(team?: string): Promise<Me | null>;
+  /**
+   * Kolab's calls, over /mcp with the cookie, in `team` (one of the person's kolabs, named on each
+   * request), or without one in the kolab the person signed in to. A call after the session ends
+   * throws SignedOut; one in a kolab the person isn't a member of, McpHttpError 403.
+   */
+  api(team?: string): Promise<KolabApi>;
+  /** The client itself, in `team`, for the live stream. */
+  client(team?: string): Promise<McpClient>;
   signInHref(back: string): string;
   signOut(): Promise<void>;
 }
 
 /**
- * The session with the Kolab at `origin`, over its cookie (session.ts). One client, made on first
- * use (its `server/discover` answered) and made again after Kolab says the session ended;
- * `onSignedOut` hears each time it does.
+ * The session with the Kolab at `origin`, over its cookie (session.ts): the person's, across all
+ * their kolabs, each request naming the one it works in (KOLAB_HEADER; Lee, 2026-12-12). Connected
+ * once, on first use (its `server/discover` answered), and again after Kolab says the session
+ * ended; `onSignedOut` hears each time it does. One client for each kolab named, sharing the fetch.
  */
 export function kolabSession(origin: string, opts: { onSignedOut?: () => void; fetch?: Fetch; name?: string } = {}): KolabSession {
-  let client: Promise<McpClient> | undefined;
+  const url = new URL('/mcp', origin).toString();
+  let connected: Promise<void> | undefined;
+  const clients = new Map<string, McpClient>();
   let ended = false;
-  const fetch = sessionFetch(() => { ended = true; client = undefined; opts.onSignedOut?.(); }, opts.fetch);
-  const connect = () => (client ??= (async () => {
-    ended = false;
-    const c = mcpClient(new URL('/mcp', origin).toString(), { name: opts.name ?? 'kolab-browser', fetch });
-    await c.request('server/discover');
+  const forget = () => {
+    connected = undefined;
+    const all = [...clients.values()];
+    clients.clear();
+    return Promise.all(all.map((c) => c.close()));
+  };
+  const fetch = sessionFetch(() => { ended = true; void forget(); opts.onSignedOut?.(); }, opts.fetch);
+  const clientOf = (team = '') => {
+    let c = clients.get(team);
+    if (!c) {
+      c = mcpClient(url, { name: opts.name ?? 'kolab-browser', fetch, headers: team ? () => ({ [KOLAB_HEADER]: team }) : undefined });
+      clients.set(team, c);
+    }
     return c;
-  })().catch((e: unknown) => { client = undefined; throw ended ? new SignedOut('signed out') : e; }));
+  };
+  const connect = async (team?: string) => {
+    await (connected ??= (async () => {
+      ended = false;
+      await clientOf().request('server/discover');
+    })().catch((e: unknown) => { connected = undefined; throw ended ? new SignedOut('signed out') : e; }));
+    return clientOf(team);
+  };
   // A call Kolab answered 401 is the session ended, whatever error the client made of it.
   const guard = <T>(p: Promise<T>) => p.catch((e: unknown) => { throw ended ? new SignedOut('signed out') : e; });
-  const api = async () => {
-    const c = await connect();
-    const raw = kolab(c);
+  const api = async (team?: string) => {
+    const raw = kolab(await connect(team));
     return Object.fromEntries(Object.entries(raw).map(([k, f]) => [k, (...a: unknown[]) => guard((f as (...x: unknown[]) => Promise<unknown>)(...a))])) as KolabApi;
   };
   return {
     api,
-    client: () => guard(connect()),
-    async whoami() {
-      if (!client && !await present(origin, opts.fetch)) return null;
-      try { return await (await api()).whoami(); } catch (e) { if (e instanceof SignedOut) return null; throw e; }
+    client: (team) => guard(connect(team)),
+    async whoami(team) {
+      if (!connected && !await present(origin, opts.fetch)) return null;
+      try { return await (await api(team)).whoami(); } catch (e) { if (e instanceof SignedOut) return null; throw e; }
     },
     signInHref: (back) => signInHref(origin, back),
     async signOut() {
       await signOut(origin, opts.fetch);
-      const c = client;
-      client = undefined;
-      await c?.then((x) => x.close(), () => undefined);
+      await forget();
     },
   };
 }

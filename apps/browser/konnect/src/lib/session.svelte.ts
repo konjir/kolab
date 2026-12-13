@@ -5,6 +5,12 @@
  * (kolabHere). Signing in goes through Kolab's own sign-in and comes back; signing in or out of
  * Kolab's pages signs in or out of konnect too.
  *
+ * The session is the person's, across every team they are a member of (Lee, 2026-12-12): each
+ * call names its team (`api(team)`, `client(team)`), and Kolab works there through a team session
+ * of its own (the server's mcp-cookie.ts), so `/hub/…` and `/ops/…` are one sign-in apart. A team
+ * the person isn't a member of is refused (403), and the session stays signed in. Signing out ends
+ * them all.
+ *
  * The cache is the signed-in person's own (`konnect.query-cache.<person>` in IndexedDB), so two
  * people on one browser never see each other's. Who that is is known only once Kolab answers; until
  * then (and offline) it is whoever was last signed in here, kept in localStorage (`konnect.person`,
@@ -51,10 +57,10 @@ class Session {
     }));
   }
 
-  /** Kolab's calls, with the session's cookie. */
-  async api(): Promise<KolabApi> { return (await this.session()).api(); }
-  /** The connected /mcp client, for the live stream. */
-  async client(): ReturnType<KolabSession['client']> { return (await this.session()).client(); }
+  /** Kolab's calls, with the session's cookie, in `team` (or, without one, the team signed in to). */
+  async api(team?: string): Promise<KolabApi> { return (await this.session()).api(team); }
+  /** The connected /mcp client in `team`, for its live stream. */
+  async client(team?: string): ReturnType<KolabSession['client']> { return (await this.session()).client(team); }
 
   async check() {
     if (!kolab) { this.me = null; this.error = 'konnect doesn\'t know where Kolab is'; return; }

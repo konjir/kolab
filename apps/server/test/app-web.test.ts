@@ -65,7 +65,7 @@ test('/mcp answers konnect\'s app in a browser across origins: its one origin, i
   expect([pre.status, cors(pre), pre.headers.vary]).toStrictEqual([204, {
     'access-control-allow-origin': APP_WEB_ORIGIN,
     'access-control-allow-methods': 'POST, GET, OPTIONS',
-    'access-control-allow-headers': 'authorization, content-type, accept, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, last-event-id',
+    'access-control-allow-headers': 'authorization, content-type, accept, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, last-event-id, konjir-kolab',
     'access-control-expose-headers': 'mcp-protocol-version, mcp-session-id, www-authenticate',
     'access-control-max-age': '600',
   }, 'Origin']);

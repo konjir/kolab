@@ -1,7 +1,13 @@
 import type { NextFunction, Request, Response } from 'express';
 
-/** What konnect's app in a browser may send to /mcp across origins: what an MCP client sends, and its token. */
-export const APP_CORS_REQUEST_HEADERS = ['authorization', 'content-type', 'accept', 'mcp-protocol-version', 'mcp-session-id', 'mcp-method', 'mcp-name', 'last-event-id'];
+/**
+ * The kolab a request from konnect or Kolab's pages works in, with the person's web session (web/mcp-cookie.ts,
+ * migration 0068): one sign-in covers all their kolabs. A request with a bearer token ignores it.
+ */
+export const KOLAB_HEADER = 'konjir-kolab';
+
+/** What konnect's app in a browser may send to /mcp across origins: what an MCP client sends, its token, and the kolab it works in. */
+export const APP_CORS_REQUEST_HEADERS = ['authorization', 'content-type', 'accept', 'mcp-protocol-version', 'mcp-session-id', 'mcp-method', 'mcp-name', 'last-event-id', KOLAB_HEADER];
 /** What its script may read of an answer beyond the body. */
 export const APP_CORS_EXPOSED_HEADERS = ['mcp-protocol-version', 'mcp-session-id', 'www-authenticate'];
 

@@ -83,6 +83,8 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   switchSession: { recorded: ['session.ended_by', 'session.opened_by'] },
   // konnect's app moves its grant to another of the person's kolabs (konjir_switch_team): the session ended, and the new one opened, by the person.
   switchTeam: { recorded: ['session.ended_by', 'session.opened_by'] },
+  // A person's web session works in another of their kolabs through a team session it opens there, by them (migration 0068).
+  teamSession: { recorded: ['session.opened_by'] },
   // From konnect's app's sign-in, as the sign-in page's Accept, Decline and team:<name> intent:create do it.
   acceptTeamInvitation: { recorded: ['kolab_invitation.accepted_by', 'audit_event:grant.set'] },
   declineTeamInvitation: { recorded: ['kolab_invitation.declined_by'] },

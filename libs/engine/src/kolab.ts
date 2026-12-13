@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { resolve as resolvePath } from 'node:path';
 import { decodeTime, monotonicFactory, ulid } from 'ulid';
 import {
@@ -3577,7 +3577,7 @@ export class Kolab {
       }
       if (t.dead) return undefined;
       const open = () => tx.query<{ id: string; actor_id: string; kolab_id: string; active_role: Role }>(
-        `select id, actor_id, kolab_id, active_role from session where grant_id = $1 and ended_at is null for update`, [t.grant_id]);
+        `select id, actor_id, kolab_id, active_role from session where grant_id = $1 and ended_at is null and team_of is null for update`, [t.grant_id]);
       let s = (await open()).rows[0];
       if (!s) return undefined;
       if (!(await accessIn(tx, s.actor_id, s.kolab_id)).level) {
@@ -3888,7 +3888,7 @@ export class Kolab {
       `select s.id, s.kolab_id, s.active_role, s.started_at, coalesce(s.last_used_at, s.started_at) as last_used, s.machine_key, s.place,
               s.grant_id, s.expires_at, g.client_id, c.name as client_name
          from session s left join oauth_grant g on g.id = s.grant_id left join oauth_client c on c.id = g.client_id
-        where s.actor_id = $1 and ${OPEN_SESSION}
+        where s.actor_id = $1 and ${OPEN_SESSION} and s.team_of is null
         order by coalesce(s.last_used_at, s.started_at) desc, s.id limit ${MAX_OWN_SESSIONS}`, [me.actor])).rows;
     return {
       sessions: rows.map((r) => {
@@ -3919,7 +3919,7 @@ export class Kolab {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{8,43}$/.test(id)) throw new ActorError('name the session to end by its id, or at least its first 8 characters, as konjir_list_sessions gives it');
     const found = (await this.db.query<{ id: string; grant_id: string | null }>(
       `select s.id, s.grant_id from session s left join oauth_grant g on g.id = s.grant_id
-        where s.actor_id = $1 and left(s.id, $3) = $2 and ${OPEN_SESSION} order by s.id limit 2`, [me.actor, id, id.length])).rows;
+        where s.actor_id = $1 and left(s.id, $3) = $2 and ${OPEN_SESSION} and s.team_of is null order by s.id limit 2`, [me.actor, id, id.length])).rows;
     if (found.length > 1) throw new ActorError(`more than one session of yours starts ${id}: give more of its id`);
     // Plainly "not there", whoever's it is, so no one learns of another's session.
     if (!found.length) throw new Error(`you have no open session ${id}`);
@@ -4508,9 +4508,9 @@ export class Kolab {
     const revoked = (await tx.query(
       `update oauth_grant g set revoked_at = now(), revoked_by = $3
         where g.revoked_at is null
-          and (g.id in (select s.grant_id from session s where s.kolab_id = $1 and s.ended_at is null and s.grant_id is not null)
+          and (g.id in (select s.grant_id from session s where s.kolab_id = $1 and s.ended_at is null and s.grant_id is not null and s.team_of is null)
                or (position($2 in ' ' || g.scope || ' ') > 0
-                   and not exists (select 1 from session s where s.grant_id = g.id and s.kolab_id <> $1 and s.ended_at is null)))
+                   and not exists (select 1 from session s where s.grant_id = g.id and s.kolab_id <> $1 and s.ended_at is null and s.team_of is null)))
         returning g.id`, [k, ` kolab:${k} `, by])).rows.length;
     // Setups for it not yet exchanged or used can't be, now: a later kolab of its name owes them nothing.
     await tx.query(`update oauth_setup set revoked_at = now() where kolab = $1 and revoked_at is null`, [k]);
@@ -4990,13 +4990,14 @@ export class Kolab {
    * it), whether the session works there now, and their own inbox there (inboxCounts); and the
    * invitations waiting for them, oldest first. Every count is of the person's own unread, by their
    * own id, in a kolab they are a member of, so it tells nothing of any other kolab, nor of anyone
-   * else's inbox. Refused to an agent, and to any sign-in but konnect's app's (appSession).
+   * else's inbox. Refused to an agent, and to any sign-in but konnect's app's and Kolab's own web
+   * sign-in's (appSession), which konnect in a browser shares.
    */
   async myTeams(sessionId: string): Promise<MyTeams> {
     const s = await this.session(sessionId);
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person lists their teams, from their own session`);
-    // Every team's unread is the app's alone to see, as the switch is.
-    await this.appSession(this.db, sessionId, { does: 'lists their teams', doing: 'listing your teams', instead: 'sign in with konnect\'s app' });
+    // Every team's unread is the app's alone to see, as the switch is, and konnect's in a browser, whose one web sign-in covers every team (migration 0068).
+    await this.appSession(this.db, sessionId, { does: 'lists their teams', doing: 'listing your teams', instead: 'sign in with konnect\'s app' }, false, { web: true });
     const { invitations, kolabs } = await this.chooseOptions(s.actor_id);
     const teams: MyTeam[] = [];
     for (const k of kolabs) {
@@ -5073,6 +5074,66 @@ export class Kolab {
       await this.signalRequestsOf(tx, signal, old.actor_id);
       return { kolab, role: old.active_role };
     });
+  }
+
+  /**
+   * The token to work in kolab `kolab` with, for a person's web session (`token`, the access token
+   * of a sign-in to Kolab's web pages or to konnect in a browser, Kolab's own client konjir-web,
+   * which Kolab keeps in its cookie): one sign-in covers every kolab the person is a member of, the
+   * kolab named on each request (migration 0068; Lee, 2026-12-12). In the kolab the web session
+   * works in, its own token. In another, a team session's: a session of its own in that kolab, on the
+   * same grant, machine and role, made the first time (under the access lock, the person's own
+   * access there checked as konjir_switch_team checks it) and renewed in place each time the web
+   * session's access token has rotated, expiring with it. Its token is derived from the web
+   * session's and its own id (teamToken), so nothing keeps it and nobody is given it; whoever holds the web
+   * session's token reaches no more by it than by naming the kolab. On every call its access is
+   * checked as any session's is, and it ends when its web session ends, or when the person can no
+   * longer reach that kolab, as any session there does. Refused, alike whether the kolab exists or
+   * not, for one the person isn't a member of; and for any session but a person's live web session
+   * (an agent's, a hand-issued token, another client's sign-in, a team session itself).
+   */
+  async teamSession(token: string, kolab: string): Promise<string> {
+    const nowhere = () => new AccessError(`you aren't a member of a kolab ${typeof kolab === 'string' ? kolab.slice(0, 60) : ''}`);
+    if (typeof kolab !== 'string' || !isKolabName(kolab)) throw nowhere();
+    const web = await this.webSession(this.db, token);
+    if (web.kolab_id === kolab) return token;
+    const open = (q: Q, webId: string, lock = false) => q.query<{ id: string; token_key: string; live: boolean }>(
+      `select id, token_key, expires_at > now() as live from session where team_of = $1 and kolab_id = $2 and ended_at is null${lock ? ' for update' : ''}`, [webId, kolab]);
+    // Made already, and renewed since the web session's token last rotated: as it is.
+    const had = (await open(this.db, web.id)).rows[0];
+    if (had?.live && had.token_key === sessionKey(teamToken(token, kolab, had.id))) return teamToken(token, kolab, had.id);
+    return this.inTransaction(async (tx) => {
+      await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
+      const w = await this.webSession(tx, token, true);
+      // Access by the person's own, as a switch checks it, so an archived kolab and someone else's read as one that doesn't exist (D52).
+      if (!(await accessIn(tx, w.actor_id, kolab)).level || !(await ownerAccess(tx, w.actor_id, kolab)).level) throw nowhere();
+      const t = (await open(tx, w.id, true)).rows[0];
+      if (t) {
+        await tx.query(`update session set token_key = $2, expires_at = $3 where id = $1`, [t.id, sessionKey(teamToken(token, kolab, t.id)), w.expires_at]);
+        return teamToken(token, kolab, t.id);
+      }
+      const id = randomBytes(32).toString('base64url');
+      await tx.query(
+        `insert into session(id, actor_id, active_role, kolab_id, grant_id, token_key, expires_at, opened_by, machine_key, place, team_of)
+         values ($1, $2, $3, $4, $5, $6, $7, $2, $8, $9, $10)`,
+        [id, w.actor_id, w.active_role, kolab, w.grant_id, sessionKey(teamToken(token, kolab, id)), w.expires_at, w.machine_key, w.place, w.id]);
+      return teamToken(token, kolab, id);
+    });
+  }
+
+  /** In `q`, the person's live web session `token` reaches (teamSession), its row locked with `lock`; refused otherwise. */
+  private async webSession(q: Q, token: string, lock = false) {
+    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; kolab_id: string; active_role: Role; grant_id: string | null; machine_key: string; place: string | null; expires_at: Date; client_id: string | null; grant_live: boolean | null; team_of: string | null }>(
+      `select s.id, s.actor_id, a.kind, s.kolab_id, s.active_role, s.grant_id, s.machine_key, s.place, s.expires_at, g.client_id, s.team_of,
+              (g.revoked_at is null and g.expires_at > now()) as grant_live
+         from session s join actor a on a.id = s.actor_id left join oauth_grant g on g.id = s.grant_id
+        where ${LIVE_SESSION}${lock ? ' for update of s' : ''}`, [sessionKey(token)])).rows[0];
+    if (!s) throw new RoleError('no open session for that token');
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: an agent works in the kolab its session is in`);
+    if (s.team_of !== null || s.client_id !== 'konjir-web' || !s.grant_live) {
+      throw new AccessError('naming a kolab on a request is for a person\'s sign-in to Kolab\'s web pages or konnect in a browser: this session works in its own kolab');
+    }
+    return s as typeof s & { grant_id: string };
   }
 
   /**
@@ -18546,6 +18607,15 @@ interface MarkInput {
 
 /** A new bearer token for a session: random, not a sortable ULID. An OAuth access token is one too (D55). */
 const newSessionToken = () => `kjs_${randomBytes(24).toString('base64url')}`;
+
+/**
+ * A team session's access token (teamSession, migration 0068): derived from its web session's
+ * access token, its kolab and its own id, as a newSessionToken looks, so it is never kept or handed
+ * out, and no one without the web session's token can make it. The web session's next token derives
+ * the next one; a team session made anew (after one ended) has another id, so another token.
+ */
+export const teamToken = (webToken: string, kolab: string, teamSessionId: string) =>
+  `kjs_${createHmac('sha256', webToken).update(`konjir team session\0${kolab}\0${teamSessionId}`).digest().subarray(0, 24).toString('base64url')}`;
 
 /** An outbox job as a log line names it: a version's job by its version, a push job (which names none) by its own id. */
 const jobName = (job: { kind: OutboxKind; versionId: string }) => (job.kind === 'push' ? `push job ${job.versionId}` : `outbox job ${job.kind} for version ${job.versionId}`);

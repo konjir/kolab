@@ -4,7 +4,7 @@
  * Ported from the Expo app's src/kolab/api.ts (since deleted), the part the prototype needs. Nothing here
  * makes a request: an app that only needs these types and calls pays for no client.
  */
-import type { Channel, ChannelMessage, Member, Message } from '@konjir/types';
+import type { Channel, ChannelMessage, Member, Message, MyTeams } from '@konjir/types';
 
 /** The part of an MCP client the calls need, so a test can stand in for one. */
 export interface ToolCaller {
@@ -48,6 +48,8 @@ export const kolab = (client: ToolCaller) => ({
     }),
   sendMessage: (to: string, message: string, opts: { replyTo?: string; nonce?: string } = {}) =>
     call<{ sent: Message }>(client, 'konjir_send_message', { to, message, ...(opts.replyTo ? { reply_to: opts.replyTo } : {}), ...(opts.nonce ? { nonce: opts.nonce } : {}) }),
+  /** Every kolab the person is a member of, with their unread there, and their invitations (one sign-in covers them all). */
+  myTeams: () => call<MyTeams>(client, 'konjir_list_my_teams'),
   // Web push (PROTOTYPE, the plan's part 4).
   webPushKey: () => call<{ public_key: string }>(client, 'konjir_get_web_push_key'),
   registerWebPush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>

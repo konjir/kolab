@@ -1,5 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
+import { AccessError, type Kolab } from '@konjir/engine';
+import { KOLAB_HEADER } from '../app-cors.js';
 import type { WebOptions } from '../tokens.js';
 import { type WebPeople, type WebRefresher, konnectOriginOk, refreshCookieName, setSessionCookie, tokenOf } from './auth.js';
 import { originOf } from '../oauth/oauth.controller.js';
@@ -27,8 +29,14 @@ import { originOf } from '../oauth/oauth.controller.js';
  * as /api's guard does (WebRefresher, once however many calls arrive together), and both cookies
  * are set anew on the answer. A session that has ended, or no cookie, leaves the request without
  * a token, so the endpoint answers 401, and the page signs out.
+ *
+ * The session is the person's, not one kolab's (migration 0068; Lee, 2026-12-12): a request names
+ * the kolab it works in (the `konjir-kolab` header, KOLAB_HEADER), and the cookie's session stands
+ * for a team session there (Kolab.teamSession), its access checked as any session's is. Without
+ * the header, the kolab the person signed in to. A kolab they aren't a member of is refused, 403,
+ * with the endpoint's CORS headers (mcpTeamRefused), and the session stays signed in.
  */
-export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher: WebRefresher) {
+export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher: WebRefresher, kolab: Pick<Kolab, 'teamSession'>) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (req.method === 'OPTIONS' || req.headers.authorization) return next();
     const token = tokenOf(req, options);
@@ -36,10 +44,31 @@ export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher:
     if (!token && !refresh) return next();
     if (!fromTheApps(req, options)) return next();
     if (req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return next();
-    session(token, refresh, people, refresher, res, options).then((t) => {
+    const team = req.headers[KOLAB_HEADER];
+    session(token, refresh, people, refresher, res, options).then(async (t) => {
+      if (t && typeof team === 'string' && team) {
+        try {
+          t = await kolab.teamSession(t, team);
+        } catch (e) {
+          if (!(e instanceof AccessError)) throw e;
+          (req as Refused).konjirTeamRefused = e.message;
+          return next();
+        }
+      }
       if (t) req.headers.authorization = `Bearer ${t}`;
       next();
-    }, next);
+    }).catch(next);
+  };
+}
+
+type Refused = Request & { konjirTeamRefused?: string };
+
+/** After appCors: a request whose kolab mcpCookieAuth refused is answered 403, readable by the page that asked. */
+export function mcpTeamRefused() {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const why = (req as Refused).konjirTeamRefused;
+    if (why === undefined) return next();
+    res.status(403).json({ error: 'forbidden', message: why });
   };
 }
 

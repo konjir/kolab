@@ -68,6 +68,8 @@ export function idbPersister(key: string, opts: { throttleMs?: number; dbName?: 
 export const keys = {
   team: (team: string) => [team] as const,
   me: (team: string) => [team, 'me'] as const,
+  /** The person's teams (konjir_list_my_teams), which belong to no one team: '' is no team's name. */
+  myTeams: () => ['', 'teams'] as const,
   channels: (team: string) => [team, 'channels'] as const,
   /** A conversation, read from its newest; or, with `around`, opened at that message (a query of its own). */
   conversation: (team: string, kind: ConversationKind, name: string, around?: string) =>

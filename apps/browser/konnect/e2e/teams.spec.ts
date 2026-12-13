@@ -1,0 +1,132 @@
+/**
+ * One sign-in across a person's teams (Lee, 2026-12-12), against the local Kolab of
+ * playwright.config.ts: Ann owns hub and is in ops (Ed's); lab is Cy's. konnect names the team on
+ * each call to Kolab's /mcp (the konjir-kolab header) with the one session cookie, and Kolab works
+ * there through a team session of its own.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { kolab } from '@konjir/kolab-client';
+import { teamClient } from '@konjir/kolab-client/mcp';
+import { fixedToken } from '@konjir/kolab-client/testing';
+import { KOLAB, KONNECT, MCP_FROM_NODE, seeded, sessionToken, signIn } from './hosts.ts';
+
+const list = (page: Page) => page.getByTestId('message-list');
+const row = (page: Page, id: string) => list(page).locator(`[data-id="${id}"]`);
+/** ops's seed, beside hub's (apps/server/scripts/konnect-local.ts). */
+const ops = () => (seeded() as ReturnType<typeof seeded> & { ops: { tokens: { ed: string }; ids: string[] } }).ops;
+
+/** Every /mcp request the page sends: the team it names, whether it carried a token of its own, and Kolab's answer. */
+function mcpCalls(page: Page) {
+  const seen: { team?: string; authorization?: string; cookie: boolean; status: number }[] = [];
+  page.on('response', async (res) => {
+    const req = res.request();
+    if (!req.url().startsWith(`${KOLAB}/mcp`) || req.method() === 'OPTIONS') return;
+    const h = await req.allHeaders();
+    seen.push({ team: h['konjir-kolab'], authorization: h.authorization, cookie: /konjir_session=/.test(h.cookie ?? ''), status: res.status() });
+  });
+  return seen;
+}
+
+/** The queries kept in IndexedDB under each key: one key per person, each query's key's first part its team. */
+const cachedTeams = (page: Page) => page.evaluate(() => new Promise<Record<string, string[]>>((done) => {
+  const open = indexedDB.open('konnect');
+  open.onsuccess = () => {
+    const store = open.result.transaction('query-cache').objectStore('query-cache');
+    const keys = store.getAllKeys();
+    const values = store.getAll();
+    values.onsuccess = () => done(Object.fromEntries(keys.result.map((k, i) => {
+      const queries = (values.result[i] as { clientState?: { queries?: { queryKey: unknown[] }[] } }).clientState?.queries ?? [];
+      return [String(k), [...new Set(queries.map((q) => String(q.queryKey[0])))].sort()];
+    })));
+  };
+  open.onerror = () => done({});
+}));
+
+test.beforeEach(async ({ page }) => { await signIn(page); });
+
+test('one sign-in, two teams: the home lists them, and /hub/… and /ops/… each read their own team, back and forth, with the one cookie', async ({ page }) => {
+  const calls = mcpCalls(page);
+  const hubNewest = seeded().ids.at(-1)!;
+  const opsNewest = ops().ids.at(-1)!;
+  await page.goto(`${KONNECT}/`);
+  await expect(page.getByTestId('teams').getByRole('link')).toHaveText(['hub', 'ops']);
+
+  // Within the app (Kit's router, no reload): ops's #general, then hub's, then back.
+  await page.getByTestId('teams').getByRole('link', { name: 'ops' }).click();
+  await expect(page).toHaveURL(`${KONNECT}/ops`);
+  await page.getByRole('link', { name: '#general', exact: true }).click();
+  await expect(page).toHaveURL(`${KONNECT}/ops/c/channel/general`);
+  await expect(row(page, opsNewest)).toBeVisible();
+  await expect(row(page, opsNewest)).toContainText('Ops message 3');
+  await expect(page.getByTestId('live')).toHaveAttribute('data-open', 'true');
+
+  await page.getByRole('link', { name: 'Teams', exact: true }).click();
+  await page.getByTestId('teams').getByRole('link', { name: 'hub' }).click();
+  await page.getByRole('link', { name: '#general', exact: true }).click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general`);
+  await expect(row(page, hubNewest)).toBeVisible();
+  await expect(row(page, opsNewest)).toHaveCount(0);
+  await expect(page.getByTestId('live')).toHaveAttribute('data-open', 'true');
+
+  for (let i = 0; i < 3; i++) await page.goBack();
+  await expect(page).toHaveURL(`${KONNECT}/ops/c/channel/general`);
+  await expect(row(page, opsNewest)).toBeVisible();
+  await expect(row(page, hubNewest)).toHaveCount(0);
+  await expect(page.getByTestId('who')).toHaveText('ann in hub');
+
+  // Every call carried the cookie and no token of its own, each team's naming it, and none was refused.
+  expect(calls.length).toBeGreaterThan(0);
+  for (const c of calls) expect(c).toMatchObject({ authorization: undefined, cookie: true });
+  expect(new Set(calls.map((c) => c.team))).toEqual(new Set([undefined, 'hub', 'ops']));
+  expect(calls.filter((c) => c.status >= 400)).toStrictEqual([]);
+
+  // One person's cache, holding both teams' queries.
+  await expect.poll(() => cachedTeams(page), { timeout: 5_000 }).toMatchObject({ 'konnect.query-cache.ann': expect.arrayContaining(['hub', 'ops']) });
+  expect(Object.keys(await cachedTeams(page))).toStrictEqual(['konnect.query-cache.ann']);
+});
+
+test('a message another member sends in ops arrives over ops\'s live stream', async ({ page }) => {
+  await page.goto(`${KONNECT}/ops/c/channel/general`);
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  await expect(page.getByTestId('live')).toHaveAttribute('data-open', 'true');
+  const ed = await teamClient(MCP_FROM_NODE, fixedToken(ops().tokens.ed));
+  const { sent } = await kolab(ed).sendChannelMessage('general', `Ed in ops, ${Date.now()}`);
+  await ed.close();
+  await expect(row(page, sent.id)).toBeVisible({ timeout: 10_000 });
+});
+
+test('a team Ann isn\'t in is refused, and she stays signed in to hers', async ({ page }) => {
+  const calls = mcpCalls(page);
+  await page.goto(`${KONNECT}/lab`);
+  await expect(page.getByTestId('not-member')).toHaveText(/You aren't a member of lab/);
+  await page.goto(`${KONNECT}/lab/c/channel/general`);
+  await expect(page.getByTestId('not-member')).toBeVisible();
+  await expect(list(page)).toHaveCount(0);
+  expect(calls.filter((c) => c.team === 'lab').map((c) => c.status)).toContain(403);
+  // Still signed in, everywhere she is a member.
+  await expect(page.getByTestId('who')).toHaveText('ann in hub');
+  await expect(page.getByTestId('ended')).toHaveCount(0);
+  await page.goto(`${KONNECT}/ops/c/channel/general`);
+  await expect(row(page, ops().ids.at(-1)!)).toBeVisible();
+});
+
+test('signing out ends the sign-in in both teams, and deletes the one cache', async ({ page, context }) => {
+  await page.goto(`${KONNECT}/ops/c/channel/general`);
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  await page.goto(`${KONNECT}/hub/c/channel/general`);
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  const token = await sessionToken(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByTestId('sign-in-link')).toBeVisible();
+  await expect.poll(() => cachedTeams(page)).toStrictEqual({});
+  // The old cookie opens neither team at Kolab.
+  for (const team of ['hub', 'ops']) {
+    const r = await context.request.post(`${KOLAB}/mcp`, {
+      headers: { origin: KONNECT, cookie: `konjir_session=${encodeURIComponent(token)}`, 'konjir-kolab': team, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    });
+    expect([team, r.status()]).toStrictEqual([team, 401]);
+  }
+  await page.goto(`${KONNECT}/ops/c/channel/general`);
+  await expect(page.getByTestId('signed-out')).toBeVisible();
+});

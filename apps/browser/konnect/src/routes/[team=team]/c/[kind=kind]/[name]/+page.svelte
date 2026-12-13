@@ -14,13 +14,11 @@
   const here = $derived(conversationHref(team, data.kind, data.name));
   // Someone's cache shows (whoever was last signed in, till Kolab says who is), and asks Kolab, with the session's cookie.
   const signedIn = $derived(!!session.cache.person);
-  // A session works in one team: another team's address says so, and asks nothing.
-  const elsewhere = $derived(session.me && session.me.kolab !== team ? session.me.kolab : undefined);
   let refused = $state('');
 
   // A conversation, opened at a message (`?message=`) or at its newest: a query of each.
   const at = $derived(data.message ?? undefined);
-  const convo = createInfiniteQuery(() => ({ ...conversationQuery(() => session.api(), team, data.kind, data.name, at), enabled: signedIn && !elsewhere }));
+  const convo = createInfiniteQuery(() => ({ ...conversationQuery((t) => session.api(t), team, data.kind, data.name, at), enabled: signedIn }));
   const messages = $derived(oldestFirst(convo.data));
   // Only the page it was opened at says how (a refetch from a newer page's cursor doesn't), so the message itself is what's looked for.
   const opened = $derived(convo.data?.pages.find((p) => p.opened)?.opened);
@@ -49,8 +47,6 @@
 
   {#if !signedIn}
     <p role="status" data-testid="signed-out">Not signed in. <a href="/sign-in?next={encodeURIComponent(page.url.pathname + page.url.search)}">Sign in</a></p>
-  {:else if elsewhere}
-    <p role="status" data-testid="elsewhere">You're signed in to {elsewhere}, not {team}.</p>
   {:else if convo.isError && !convo.data}
     <p role="alert" data-testid="error">Couldn't read this conversation: {convo.error?.message}</p>
   {:else if convo.isPending}
