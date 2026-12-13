@@ -46,6 +46,32 @@ export function appDevSchemesFromEnv(env: Record<string, string | undefined> = p
   throw new Error('KONJIR_APP_DEV_SCHEMES is on or off');
 }
 
+/**
+ * KONJIR_INITIAL_ADMIN: the GitHub username made a Konjir admin when it signs in while this Kolab
+ * has no admin (docs/plans/konnect-pwa-self-hosting.md, part 5; Kolab.initialAdmin). Unset or
+ * empty, none. Anything but a GitHub username's shape is refused, so a typo never waits for a stranger.
+ */
+export function initialAdminFromEnv(env: Record<string, string | undefined> = process.env): string | undefined {
+  const v = env.KONJIR_INITIAL_ADMIN?.trim();
+  if (!v) return undefined;
+  if (!GITHUB_LOGIN.test(v)) throw new Error(`KONJIR_INITIAL_ADMIN is a GitHub username (letters, digits and single hyphens, at most 39), with no @: not ${JSON.stringify(env.KONJIR_INITIAL_ADMIN)}`);
+  return v;
+}
+const GITHUB_LOGIN = /^(?=.{1,39}$)[A-Za-z0-9](-?[A-Za-z0-9])*$/;
+
+/**
+ * KONJIR_TRUST_PROXY: `on` when a load balancer in the same network is the only way in (deploy/aws's
+ * stack), so a client is counted by the address the balancer appends to X-Forwarded-For, whatever
+ * the balancer's own address (OAuthOptions.trustProxy); `off` or unset trusts only a proxy on this
+ * machine. Anything else is refused.
+ */
+export function trustProxyFromEnv(env: Record<string, string | undefined> = process.env): boolean {
+  const v = env.KONJIR_TRUST_PROXY?.trim().toLowerCase();
+  if (v === undefined || v === '' || v === 'off') return false;
+  if (v === 'on') return true;
+  throw new Error('KONJIR_TRUST_PROXY is on or off');
+}
+
 export async function startServer(opts: {
   port?: number; host?: string; dataDir?: string; kolab?: Kolab;
   /** The break-glass admin token (W2.22, D69); null disables it, leaving Konjir's admins, people who sign in, alone. */
@@ -106,8 +132,19 @@ export async function startServer(opts: {
    * local-kolab; never in production. A Kolab given with them on keeps them unless this says false.
    */
   appDevSchemes?: boolean;
+  /**
+   * The GitHub username made a Konjir admin on signing in while Kolab has none (KONJIR_INITIAL_ADMIN
+   * by default, initialAdminFromEnv); null for none, whatever the environment says.
+   */
+  initialAdmin?: string | null;
+  /** Whether any peer is the trusted proxy in front (KONJIR_TRUST_PROXY by default, trustProxyFromEnv); only with a public host. */
+  trustProxy?: boolean;
 }): Promise<KonjirServer> {
+  const trustProxy = opts.trustProxy ?? trustProxyFromEnv();
+  if (trustProxy && !opts.publicHost) throw new Error('KONJIR_TRUST_PROXY=on is for a Kolab behind a load balancer, on a public host (KONJIR_PUBLIC_HOST)');
+  const initialAdmin = opts.initialAdmin === undefined ? initialAdminFromEnv() : opts.initialAdmin ?? undefined;
   const kolab = opts.kolab ?? await Kolab.open({ dataDir: opts.dataDir, databaseUrl: opts.databaseUrl, migrate: opts.migrate });
+  if (initialAdmin) kolab.initialAdmin.login = initialAdmin;
   if (opts.kolabsPerPerson !== undefined) kolab.ownKolabs.max = opts.kolabsPerPerson;
   if (opts.agentsPerPerson !== undefined) kolab.oauth.agentsPerPerson = opts.agentsPerPerson;
   const devSchemes = opts.appDevSchemes ?? appDevSchemesFromEnv();
@@ -129,7 +166,7 @@ export async function startServer(opts: {
     KolabServerModule.register({
       kolab, adminToken: opts.adminToken, publicHost: opts.publicHost, konnectHost, localHosts, webVersionsPollMs: opts.webVersionsPollMs,
       identity: opts.identity, webTokenSignIn: opts.webTokenSignIn, handIssuedTokens: opts.handIssuedTokens,
-      cliNpmSpec: opts.cliNpmSpec, agentStateClock: opts.agentStateClock, clientLog: opts.clientLog,
+      cliNpmSpec: opts.cliNpmSpec, agentStateClock: opts.agentStateClock, clientLog: opts.clientLog, trustProxy,
       // Push off is said in Kolab's own log, by a server that logs (kolab serve gives a clientLog), never by a test's.
       push,
     }),

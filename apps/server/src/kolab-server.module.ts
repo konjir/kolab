@@ -54,6 +54,8 @@ export interface KolabServerModuleOptions extends ServerOptions {
   cliNpmSpec?: string;
   /** Push notifications to konnect's app (S4): off without an Expo access token. */
   push?: PushOptions;
+  /** As OAuthOptions.trustProxy (KONJIR_TRUST_PROXY). */
+  trustProxy?: boolean;
 }
 
 /**
@@ -80,7 +82,7 @@ export class KolabServerModule implements NestModule {
   }
 
   static register(options: KolabServerModuleOptions): DynamicModule {
-    const { kolab, publicHost, konnectHost, localHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, ...serverOptions } = options;
+    const { kolab, publicHost, konnectHost, localHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, ...serverOptions } = options;
     if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/kolab@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];
@@ -116,12 +118,12 @@ export class KolabServerModule implements NestModule {
       providers: [
         { provide: KOLAB, useValue: kolab },
         { provide: SERVER_OPTIONS, useValue: { ...serverOptions, handIssuedTokens } },
-        { provide: OAUTH_OPTIONS, useValue: { identities, publicHost, localHosts, konnectHost } },
+        { provide: OAUTH_OPTIONS, useValue: { identities, publicHost, localHosts, konnectHost, trustProxy } },
         { provide: PUSH_OPTIONS, useValue: push ?? { accessToken: null, preview: true } },
         {
           provide: WEB_OPTIONS,
           useValue: {
-            adminToken: serverOptions.adminToken, publicHost, localHosts, konnectHost, versionsPollMs: webVersionsPollMs,
+            adminToken: serverOptions.adminToken, publicHost, localHosts, konnectHost, trustProxy, versionsPollMs: webVersionsPollMs,
             // One button on the web page, which leads to Kolab's own sign-in page, where each provider has its own.
             tokenSignIn: webTokenSignIn ?? !identities.length, identityLabel: identities.length ? identities.map((i) => i.label).join(' or ') : undefined, handIssuedTokens, cliNpmSpec,
             // How long a grant lasts past its last refresh: the refresh token's cookie lasts as long.
