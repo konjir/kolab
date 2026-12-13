@@ -108,7 +108,7 @@ test('a setup: one page names the new kolab and each new agent, nothing to choos
   expect(page.html).toContain('<h1>Set up 5 agents in <code>anns</code></h1>');
   expect(page.html).not.toMatch(/type="(radio|text)"/);
   expect(listed(page.html)).toStrictEqual(['anns: New: made now, private, yours', ...['writer', 'reviewer', 'builder', 'engineer', 'approver'].map((l) => `ann-${l}: New: made now`)]);
-  expect(page.html).toContain('<code>ann-builder</code> as Engineer');
+  expect(page.html).toContain('<code>ann-builder</code><small>');
   const code = done!.left!.searchParams.get('code')!;
   expect(done!.left!.origin + done!.left!.pathname).toBe(CB);
   expect(done!.left!.searchParams.get('state')).toBe('st');

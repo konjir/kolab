@@ -138,7 +138,7 @@ test('a person signs up with the identity provider, consents, and their client g
   expect(c.status).toBe(200);
   expect(c.html).toContain('Welcome: you are <code>zed</code> here');
   expect(c.html).toContain('Test harness');
-  expect(c.html).toMatch(/value="engineer" checked/);   // preselected from the scope
+  expect(c.html).toContain('<input type="hidden" name="role" value="engineer">');   // from the scope, never chosen on the page
   expect(c.csrf).toMatch(/^[A-Za-z0-9_-]{43}$/);
   const done = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'new-agent', agent_label: 'harness', kolab: '@new', new_kolab_name: 'zeds', new_kolab_title: 'Zed\'s', role: 'engineer' });
   expect(done.left?.origin + done.left!.pathname).toBe(CB);
@@ -190,7 +190,7 @@ test('the scope preselects the agent, kolab and role on the consent page, only a
 
   // Its agent and kolab, named without a role: both arrive chosen, among the rest. (All three named lock the page: below.)
   const c = await shown('konjir kolab:test agent:zed-engineer');
-  expect(checked(c.html)).toStrictEqual(['agent:zed-engineer', 'kolab:test', 'product']);
+  expect(checked(c.html)).toStrictEqual(['agent:zed-engineer', 'kolab:test']);
   expect(c.html).toContain('value="agent:zed-product"');
   expect(c.html).toContain('value="self"');
   const done = await c.browser.consent({ csrf: c.csrf, decision: 'allow', as: 'agent:zed-engineer', kolab: 'kolab:test', role: 'engineer' });
@@ -202,7 +202,7 @@ test('the scope preselects the agent, kolab and role on the consent page, only a
   for (const uris of [[CB], ['https://app.example.com/cb'], [CB, 'https://app.example.com/cb']]) {
     const other = (await register(base, uris)).body.client_id;
     const h = await toConsent(base, idp, other, { subject: '601', login: 'zed' }, { scope: 'konjir as:self role:product', redirect: uris.at(-1) });
-    expect(checked(h.html)).toStrictEqual(['new-agent', 'kolab:test', 'product']);
+    expect(checked(h.html)).toStrictEqual(['new-agent', 'kolab:test']);
     expect(h.html).not.toContain('asks to act as you');
   }
   // An agent that isn't the person's (another's, an archived one of theirs, or none at all) is ignored:
@@ -210,7 +210,7 @@ test('the scope preselects the agent, kolab and role on the consent page, only a
   for (const other of ['bob-eng', 'zed-gone', 'zed-nobody']) {
     const o = await shown(`konjir kolab:test agent:${other}`);
     expect(o.html).not.toContain(other);
-    expect(checked(o.html)).toStrictEqual(['new-agent', 'kolab:test', 'product']);
+    expect(checked(o.html)).toStrictEqual(['new-agent', 'kolab:test']);
     // Submitting it anyway is refused: the consent page checks whose agent it is, as before.
     const refused = await o.browser.consent({ csrf: o.csrf, decision: 'allow', as: `agent:${other}`, kolab: 'kolab:test', role: 'product' });
     expect([refused.res.status, refused.left]).toStrictEqual([400, undefined]);
@@ -224,7 +224,7 @@ test('the scope preselects the agent, kolab and role on the consent page, only a
   expect(await kolab.actor('zed-bare')).toMatchObject({ kind: 'agent', owner: zed });
   // A kolab the person can't reach: the page says so, and preselects no other kolab in its place (D106).
   const elsewhere = await shown('konjir kolab:elsewhere agent:zed-product');
-  expect(checked(elsewhere.html)).toStrictEqual(['agent:zed-product', 'product']);
+  expect(checked(elsewhere.html)).toStrictEqual(['agent:zed-product']);
   expect(elsewhere.html).toContain('It asks for the kolab elsewhere, and you can&#39;t reach a kolab of that name. No kolab is chosen for you');
   // A word that can't be a kolab's name is never repeated on the page.
   const odd = await shown('konjir kolab:Call-+1-555-0100');
@@ -410,7 +410,7 @@ test('an agent signed in now is marked on the consent page, since choosing it en
   const verifier = randomBytes(32).toString('base64url');
   const first = await toConsent(base, idp, opencode, { subject: '611', login: 'zed' }, { verifier, scope: 'konjir kolab:test' });
   expect(first.html).not.toContain(ENDS);
-  expect(checked(first.html)).toStrictEqual(['new-agent', 'kolab:test', 'product']);   // never an agent of theirs the client didn't name
+  expect(checked(first.html)).toStrictEqual(['new-agent', 'kolab:test']);   // never an agent of theirs the client didn't name
   const done = await first.browser.consent({ csrf: first.csrf, decision: 'allow', as: 'agent:zed-agent', kolab: 'kolab:test', role: 'product' });
   const t = await token(base, { grant_type: 'authorization_code', client_id: opencode, code: done.left!.searchParams.get('code')!, redirect_uri: CB, code_verifier: verifier, resource: `${base}/mcp` });
   expect(t.status).toBe(200);
@@ -418,32 +418,32 @@ test('an agent signed in now is marked on the consent page, since choosing it en
   // A CLI, registering for the first time: a new agent is chosen, and zed-agent says choosing it ends its session.
   const cli = (await register(base)).body.client_id;
   const c = await toConsent(base, idp, cli, { subject: '611', login: 'zed' }, { scope: 'konjir kolab:test' });
-  expect(checked(c.html)).toStrictEqual(['new-agent', 'kolab:test', 'product']);
+  expect(checked(c.html)).toStrictEqual(['new-agent', 'kolab:test']);
   expect(option(c.html, 'zed-agent')).toContain(ENDS);
   expect(option(c.html, 'zed-spare')).not.toContain(ENDS);
   // OpenCode signing in again gets the agent it was granted before: its own session, which it renews.
   const again = await toConsent(base, idp, opencode, { subject: '611', login: 'zed' }, { scope: 'konjir kolab:test' });
-  expect(checked(again.html)).toStrictEqual(['agent:zed-agent', 'kolab:test', 'product']);
+  expect(checked(again.html)).toStrictEqual(['agent:zed-agent', 'kolab:test']);
   // The scope naming it still preselects it (D59), marked all the same; chosen, it signs zed-agent in through the CLI.
   const cliVerifier = randomBytes(32).toString('base64url');
   const named = await toConsent(base, idp, cli, { subject: '611', login: 'zed' }, { verifier: cliVerifier, scope: 'konjir kolab:test agent:zed-agent' });
-  expect(checked(named.html)).toStrictEqual(['agent:zed-agent', 'kolab:test', 'product']);
+  expect(checked(named.html)).toStrictEqual(['agent:zed-agent', 'kolab:test']);
   expect(option(named.html, 'zed-agent')).toContain(ENDS);
   const moved = await named.browser.consent({ csrf: named.csrf, decision: 'allow', as: 'agent:zed-agent', kolab: 'kolab:test', role: 'product' });
   const ct = await token(base, { grant_type: 'authorization_code', client_id: cli, code: moved.left!.searchParams.get('code')!, redirect_uri: CB, code_verifier: cliVerifier, resource: `${base}/mcp` });
   expect(ct.status).toBe(200);
   // Now zed-agent is signed in through the CLI: OpenCode, signing in again, gets a new agent, not the one it would take back.
   const taken = await toConsent(base, idp, opencode, { subject: '611', login: 'zed' }, { scope: 'konjir kolab:test' });
-  expect(checked(taken.html)).toStrictEqual(['new-agent', 'kolab:test', 'product']);
+  expect(checked(taken.html)).toStrictEqual(['new-agent', 'kolab:test']);
   expect(option(taken.html, 'zed-agent')).toContain(ENDS);
   // The CLI's grant revoked by the person: its session is over, nothing is marked, and the CLI's next sign-in doesn't take zed-agent back.
   const rv = await fetch(`${base}/oauth/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: ct.body.refresh_token, client_id: cli }).toString() });
   expect(rv.status).toBe(200);
   const after = await toConsent(base, idp, cli, { subject: '611', login: 'zed' }, { scope: 'konjir kolab:test' });
   expect(after.html).not.toContain(ENDS);
-  expect(checked(after.html)).toStrictEqual(['new-agent', 'kolab:test', 'product']);
+  expect(checked(after.html)).toStrictEqual(['new-agent', 'kolab:test']);
   // OpenCode's grant still stands, and zed-agent is signed in nowhere now: OpenCode gets it back.
-  expect(checked((await toConsent(base, idp, opencode, { subject: '611', login: 'zed' }, { scope: 'konjir kolab:test' })).html)).toStrictEqual(['agent:zed-agent', 'kolab:test', 'product']);
+  expect(checked((await toConsent(base, idp, opencode, { subject: '611', login: 'zed' }, { scope: 'konjir kolab:test' })).html)).toStrictEqual(['agent:zed-agent', 'kolab:test']);
 });
 
 test('PKCE is required, S256 only, and the verifier must match; a refused request is a page, never a redirect', async () => {

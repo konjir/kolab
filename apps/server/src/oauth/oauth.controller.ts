@@ -911,7 +911,8 @@ export class OAuthController {
     // A form with no `as` is the web interface's (which works only as the person) or a hand-made one:
     // it never defaults to the person for an MCP client, only to a new agent of theirs.
     const asField = str('as') || (pending.clientId === WEB_CLIENT ? 'self' : 'new-agent');
-    const role = str('role') as Role;
+    // The role is a session's own, no longer chosen on the page: as the scope or the page's hidden field names it, else the default.
+    const role = (ROLES.includes(str('role') as Role) ? str('role') : 'product') as Role;
     const kolabField = str('kolab');
     const pick = { kolab: kolabField, role, as: asField, label: str('agent_label'), newName: str('new_kolab_name'), newTitle: str('new_kolab_title') };
     // The kolab field is `kolab:<name>`, `@new` or `@invite`: a kolab may be called anything a name allows.

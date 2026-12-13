@@ -136,11 +136,6 @@ const unreachedSays = (u: NonNullable<ConsentView['unreached']>, locked: boolean
   u.kolab === undefined ? `${locked ? 'it asks to work in' : 'It asks for'} a kolab you can't reach.`
     : `${locked ? 'it asks to work in' : 'It asks for'} the kolab ${u.kolab}, and you can't reach a kolab of that name.${u.meant}${locked ? u.yours : ''}`;
 
-const ROLE_SHOWN: Record<Role, [string, string]> = {
-  product: ['Product', 'Writes the functional layer: what it does'],
-  engineer: ['Engineer', 'Writes the technical layer: how it\'s built'],
-};
-
 /** The title and heading of a page locked to one agent: the agent, and which of several sign-ins it is. */
 export function lockedTitle(lock: NonNullable<ConsentView['lock']>, allowed: boolean): string {
   const step = lock.step && lock.step.of > 1 ? ` (agent ${lock.step.n} of ${lock.step.of})` : '';
@@ -182,7 +177,6 @@ ${hidden}
 <div class="row"><button class="primary" type="submit" name="decision" value="deny">Deny</button></div>
 </form>`;
   }
-  const [roleName, roleSays] = ROLE_SHOWN[lock.role];
   return `<h1>Sign in as <code>${esc(lock.agent)}</code>${lock.step && lock.step.of > 1 ? ` <span class="muted">(agent ${lock.step.n} of ${lock.step.of})</span>` : ''}</h1>
 ${intro}
 <form class="card" method="post" action="/oauth/consent">
@@ -195,7 +189,6 @@ ${hidden}
 <dl class="locked">
 <dt>Work as</dt><dd><code>${esc(lock.agent)}</code><small>${v.signedIn?.includes(lock.agent) ? '<strong>Signed in elsewhere now: allowing this ends that session.</strong> An agent holds one session at a time.' : 'An agent of yours: its own actor and session, never more access than you'}</small></dd>
 <dt>In the kolab</dt><dd><code>${esc(kolab!.id)}</code> ${esc(kolab!.title)}<small>You hold ${esc(describe(kolab!.access))}</small></dd>
-<dt>As</dt><dd>${roleName}<small>${roleSays}</small></dd>
 </dl>
 <p class="muted">This page signs in <code>${esc(lock.agent)}</code> and no one else. To sign in as anyone else, deny it and start again from your app.</p>
 <div class="row"><button class="primary" type="submit" name="decision" value="allow">Allow as ${esc(lock.agent)}</button><button type="submit" name="decision" value="deny">Deny</button></div>
@@ -251,10 +244,7 @@ ${v.kolabs.map((k) => `<label class="opt"><input type="radio" name="kolab" value
 <small><strong>Title</strong>: what people read. Leave it empty to use the name.</small>
 <input type="text" name="new_kolab_title" value="${esc(v.pick.newTitle ?? '')}" maxlength="100" placeholder="for example Linkly: short links that expire" aria-label="The new kolab's title, what people read; empty uses the name"></span></label>
 </fieldset>
-<fieldset><legend>As</legend>
-<label class="opt"><input type="radio" name="role" value="product"${checked(role === 'product')}><span>Product<small>Writes the functional layer: what it does</small></span></label>
-<label class="opt"><input type="radio" name="role" value="engineer"${checked(role === 'engineer')}><span>Engineer<small>Writes the technical layer: how it's built</small></span></label>
-</fieldset>
+<input type="hidden" name="role" value="${esc(role)}">
 <div class="row"><button class="primary" type="submit" name="decision" value="allow">Allow</button><button type="submit" name="decision" value="deny">Deny</button></div>
 </form>`;
 }
@@ -291,9 +281,8 @@ export function setupPage(v: SetupView): string {
   const list = plan && !v.refused ? `<dl class="locked">
 <dt>Kolab</dt><dd><code>${esc(plan.kolab.id)}</code>${plan.kolab.made || plan.kolab.title === plan.kolab.id ? '' : ` ${esc(plan.kolab.title)}`}<small>${plan.kolab.made ? 'New: made now, private, yours' : `Yours, existing: you hold ${plan.kolab.access ? esc(describe(plan.kolab.access)) : 'access'}`}</small></dd>
 <dt>Agents</dt>${plan.agents.map((a) => {
-    const [roleName] = ROLE_SHOWN[a.role];
     const status = a.made ? 'New: made now' : a.signedIn ? '<strong>Yours, existing, signed in elsewhere now: allowing this ends that session.</strong>' : 'Yours, existing';
-    return `<dd><code>${esc(a.agent)}</code> as ${roleName}<small>${status}</small></dd>`;
+    return `<dd><code>${esc(a.agent)}</code><small>${status}</small></dd>`;
   }).join('\n')}
 <dt>For</dt><dd>${esc(v.client)}<small>Each agent signs in here, as itself, with no more access than you hold in <code>${esc(plan.kolab.id)}</code>, at most Write. Its sign-in renews itself until you revoke it or archive the agent.</small></dd>
 </dl>` : '';
