@@ -11,11 +11,11 @@ import { StackSynthesizer, type DockerImageAssetLocation, type FileAssetLocation
  */
 export class SelfContainedSynthesizer extends StackSynthesizer {
   override addFileAsset(): FileAssetLocation {
-    throw new Error('Kolab\'s template stands alone: it holds no file assets (no Lambda code, no files to upload)');
+    throw new Error('The template stands alone: it holds no file assets (no Lambda code, no files to upload)');
   }
 
   override addDockerImageAsset(): DockerImageAssetLocation {
-    throw new Error('Kolab\'s template stands alone: its image is a parameter (ImageUri), never an asset built by CDK');
+    throw new Error('The template stands alone: its image is a parameter (ImageUri), never an asset built by CDK');
   }
 
   override synthesize(session: ISynthesisSession): void {

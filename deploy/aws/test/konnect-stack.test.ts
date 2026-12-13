@@ -1,4 +1,4 @@
-// Kolab's stack (docs/plans/konnect-pwa-self-hosting.md, part 5, "The stack"), checked as
+// konnect's stack (docs/plans/konnect-pwa-self-hosting.md, part 5, "The stack"), checked as
 // CloudFormation will see it: CDK's assertions on the synthesized template, and AWS's offline
 // validator (@aws/cloudformation-validate, the rules cfn-lint's successor runs) over all of it.
 import { afterAll, expect, test } from '@jest/globals';
@@ -7,11 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { CompositeEngine, TemplateContent } from '@aws/cloudformation-validate';
-import { kolabApp, releaseVersion } from '../src/app.js';
+import { konnectApp, releaseVersion } from '../src/app.js';
 
-const outdir = mkdtempSync(join(tmpdir(), 'kolab-cdk-test-'));
+const outdir = mkdtempSync(join(tmpdir(), 'konnect-cdk-test-'));
 afterAll(() => rmSync(outdir, { recursive: true, force: true }));
-const { app, stack } = kolabApp({ outdir });
+const { app, stack } = konnectApp({ outdir });
 const assembly = app.synth();
 const template = Template.fromStack(stack);
 const json = template.toJSON() as { Parameters: Record<string, { Default?: unknown; NoEcho?: boolean; AllowedValues?: string[] }>; Resources: Record<string, { Type: string; Condition?: string; Properties: Record<string, unknown>; DeletionPolicy?: string; UpdateReplacePolicy?: string }>; Conditions: Record<string, unknown>; Outputs: Record<string, unknown>; Rules?: Record<string, unknown> };
@@ -20,7 +20,7 @@ const one = (type: string) => { const all = ofType(type); expect(all.length).toB
 const container = () => (one('AWS::ECS::TaskDefinition').Properties.ContainerDefinitions as Record<string, unknown>[])[0];
 
 test('it stands alone: no assets, no bootstrap rule or parameter, no bootstrap roles, no Lambda, no lookups, no CDK metadata; small enough to send inline', () => {
-  const artifact = assembly.getStackByName('kolab');
+  const artifact = assembly.getStackByName('konnect');
   expect(artifact.assets).toStrictEqual([]);
   expect(assembly.artifacts.map((a) => a.constructor.name).filter((n) => n.includes('Asset'))).toStrictEqual([]);
   expect(artifact.assumeRoleArn).toBeUndefined();
@@ -28,7 +28,7 @@ test('it stands alone: no assets, no bootstrap rule or parameter, no bootstrap r
   expect(artifact.requiresBootstrapStackVersion).toBeUndefined();
   expect(artifact.stackTemplateAssetObjectUrl).toBeUndefined();
   expect(json.Parameters.BootstrapVersion).toBeUndefined();
-  expect(Object.keys(json.Rules ?? {}).sort()).toStrictEqual(['ExistingVpcNamesSubnets', 'TwoHosts']);
+  expect(Object.keys(json.Rules ?? {}).sort()).toStrictEqual(['ExistingVpcNamesSubnets']);
   expect(ofType('AWS::Lambda::Function')).toStrictEqual([]);
   expect(ofType('AWS::CDK::Metadata')).toStrictEqual([]);
   expect(ofType('Custom::AWSCDKCfnUtilsProviderEnumResource')).toStrictEqual([]);
@@ -39,20 +39,20 @@ test('it stands alone: no assets, no bootstrap rule or parameter, no bootstrap r
   expect(text.length).toBeLessThan(36 * 1024);
   // Nothing in it is Konjir's account's but the image the form offers, which the customer may replace.
   expect(text).not.toMatch(/747533038441/);
-  expect(json.Parameters.ImageUri.Default).toBe(`public.ecr.aws/konjir/kolab:${releaseVersion()}`);
+  expect(json.Parameters.ImageUri.Default).toBe(`public.ecr.aws/konjir/konnect:${releaseVersion()}`);
 });
 
 test('AWS\'s own validator finds nothing wrong, the acknowledged defaults aside', () => {
   const engine = new CompositeEngine();
   try {
-    const report = engine.validateTemplate(new TemplateContent(JSON.stringify(json), 'kolab.template.json'));
+    const report = engine.validateTemplate(new TemplateContent(JSON.stringify(json), 'konnect.template.json'));
     const found = report.diagnostics
       // The validator reads parameters at their defaults: the existing VPC's subnet lists empty
-      // (used only with VpcId, which the rule ExistingVpcNamesSubnets holds to them) and both hosts
-      // empty (then each under the domain, apart). The stack acknowledges both to CDK.
+      // (used only with VpcId, which the rule ExistingVpcNamesSubnets holds to them). The stack
+      // acknowledges it to CDK.
       // Information (tags that could be set, and the like) aside.
       .filter((d) => d.severity !== 'INFO')
-      .filter((d) => !(d.ruleId === 'E1154' && /Subnets/.test(d.propertyPath ?? '')) && !(d.ruleId === 'F3037' && /HostHeaderConfig/.test(d.propertyPath ?? '')))
+      .filter((d) => !(d.ruleId === 'E1154' && /Subnets/.test(d.propertyPath ?? '')))
       .map((d) => `${d.severity} ${d.ruleId} ${d.entity?.logicalId ?? ''} ${d.propertyPath ?? ''}: ${d.message}`);
     expect(found).toStrictEqual([]);
   } finally {
@@ -63,14 +63,14 @@ test('AWS\'s own validator finds nothing wrong, the acknowledged defaults aside'
 test('the form: the hosts, sign-in, alarms, sizes and network are parameters, the secret never echoed; each new-or-existing choice a condition', () => {
   expect(Object.keys(json.Parameters).sort()).toStrictEqual([
     'AlarmEmail', 'AllowedCidr', 'CertificateArn', 'CpuArchitecture', 'DatabaseSubnetIds', 'DbAllocatedStorage', 'DbBackupRetentionDays', 'DbInstanceClass', 'DbMultiAz',
-    'DomainName', 'GitHubClientId', 'GitHubClientSecret', 'HostedZoneId', 'ImageUri', 'InitialAdmin', 'KolabHost', 'KonnectHost', 'LoadBalancerScheme', 'LoadBalancerSubnetIds',
+    'DomainName', 'GitHubClientId', 'GitHubClientSecret', 'HostedZoneId', 'ImageUri', 'InitialAdmin', 'KonnectHost', 'LoadBalancerScheme', 'LoadBalancerSubnetIds',
     'LogRetentionDays', 'TaskCpu', 'TaskMemory', 'TaskPublicIp', 'TaskSubnetIds', 'VpcId',
   ]);
   expect(json.Parameters.GitHubClientSecret.NoEcho).toBe(true);
   expect(json.Parameters.LoadBalancerScheme).toMatchObject({ Default: 'internet-facing', AllowedValues: ['internet-facing', 'internal'] });
   expect(json.Parameters).toMatchObject({ TaskCpu: { Default: '512' }, TaskMemory: { Default: '1024' }, DbInstanceClass: { Default: 'db.t4g.micro' }, DbAllocatedStorage: { Default: 20 }, DbBackupRetentionDays: { Default: 7 }, LogRetentionDays: { Default: '30' }, DbMultiAz: { Default: 'false' }, CpuArchitecture: { Default: 'ARM64' } });
-  for (const optional of ['KolabHost', 'KonnectHost', 'HostedZoneId', 'CertificateArn', 'InitialAdmin', 'AlarmEmail', 'VpcId']) expect([optional, json.Parameters[optional].Default]).toStrictEqual([optional, '']);
-  expect(Object.keys(json.Conditions).sort()).toStrictEqual(['DefaultKolabHost', 'DefaultKonnectHost', 'HasAlarmEmail', 'HasZone', 'NewCertificate', 'NewVpc', 'NoZone']);
+  for (const optional of ['KonnectHost', 'HostedZoneId', 'CertificateArn', 'InitialAdmin', 'AlarmEmail', 'VpcId']) expect([optional, json.Parameters[optional].Default]).toStrictEqual([optional, '']);
+  expect(Object.keys(json.Conditions).sort()).toStrictEqual(['DefaultKonnectHost', 'HasAlarmEmail', 'HasZone', 'NewCertificate', 'NewVpc', 'NoZone']);
   // The console groups them.
   const groups = (template.toJSON() as { Metadata: { 'AWS::CloudFormation::Interface': { ParameterGroups: { Parameters: string[] }[] } } }).Metadata['AWS::CloudFormation::Interface'].ParameterGroups;
   expect(groups.flatMap((g) => g.Parameters).sort()).toStrictEqual(Object.keys(json.Parameters).sort());
@@ -93,7 +93,7 @@ test('a new VPC: public subnets in two zones with an internet gateway and no NAT
   } } });
   template.hasResourceProperties('AWS::RDS::DBSubnetGroup', { SubnetIds: { 'Fn::If': ['NewVpc', [{ Ref: 'DatabaseSubnet1' }, { Ref: 'DatabaseSubnet2' }], { Ref: 'DatabaseSubnetIds' }] } });
   // In a new VPC the load balancer, and so the service, waits for the way out, through a tag (DependsOn can't name a conditional resource).
-  const tag = (one('AWS::ElasticLoadBalancingV2::LoadBalancer').Properties.Tags as { Key: string; Value: unknown }[]).find((t) => t.Key === 'kolab:network')!;
+  const tag = (one('AWS::ElasticLoadBalancingV2::LoadBalancer').Properties.Tags as { Key: string; Value: unknown }[]).find((t) => t.Key === 'konnect:network')!;
   for (const ref of ['InternetGatewayAttachment', 'PublicDefaultRoute', 'PublicSubnet1Routes', 'PublicSubnet2Routes']) expect(JSON.stringify(tag.Value)).toContain(`{"Ref":"${ref}"}`);
   // Only the new VPC's own resources depend on one another by name, under the same condition.
   expect(Object.values(json.Resources).some((r) => r.Condition !== 'NewVpc' && 'DependsOn' in r && JSON.stringify((r as { DependsOn: unknown }).DependsOn).match(/InternetGateway|PublicSubnet|PublicDefaultRoute/))).toBe(false);
@@ -131,6 +131,16 @@ test('the database: PostgreSQL 18, encrypted, deletion protection, backups, the 
   });
   expect(db.Properties.MasterUserPassword).toBeUndefined();
   expect([db.DeletionPolicy, db.UpdateReplacePolicy]).toStrictEqual(['Snapshot', 'Snapshot']);
+  // The name and master user are the ones the first stacks were made with: changing either would
+  // replace the instance with an empty one on an update. The task names the same database.
+  expect((container() as { Environment: { Name: string; Value: unknown }[] }).Environment.find((e) => e.Name === 'KONJIR_DATABASE_NAME')?.Value).toBe(db.Properties.DBName);
+});
+
+test('an update keeps what holds data: the database, its subnets, the logs, the secrets and the DNS record keep their logical ids', () => {
+  for (const [id, type] of [['Database', 'AWS::RDS::DBInstance'], ['DatabaseSubnets', 'AWS::RDS::DBSubnetGroup'], ['Logs', 'AWS::Logs::LogGroup'],
+    ['GitHubClientSecretValue', 'AWS::SecretsManager::Secret'], ['AdminToken', 'AWS::SecretsManager::Secret'], ['KonnectRecord', 'AWS::Route53::RecordSet']]) {
+    expect([id, json.Resources[id]?.Type]).toStrictEqual([id, type]);
+  }
 });
 
 test('the task: the image on Fargate, its settings KONJIR_* variables, its secrets from Secrets Manager, the database over verified TLS, logs to CloudWatch, a health check', () => {
@@ -144,11 +154,12 @@ test('the task: the image on Fargate, its settings KONJIR_* variables, its secre
   const env = Object.fromEntries(c.Environment.map((e) => [e.Name, e.Value]));
   expect(Object.keys(env).every((k) => k.startsWith('KONJIR_'))).toBe(true);
   expect(env).toMatchObject({
-    KONJIR_PUBLIC_HOST: { 'Fn::If': ['DefaultKolabHost', { 'Fn::Join': ['.', ['kolab', { Ref: 'DomainName' }]] }, { Ref: 'KolabHost' }] },
-    KONJIR_KONNECT_HOST: { 'Fn::If': ['DefaultKonnectHost', { 'Fn::Join': ['.', ['konnect', { Ref: 'DomainName' }]] }, { Ref: 'KonnectHost' }] },
+    KONJIR_PUBLIC_HOST: { 'Fn::If': ['DefaultKonnectHost', { 'Fn::Join': ['.', ['konnect', { Ref: 'DomainName' }]] }, { Ref: 'KonnectHost' }] },
     KONJIR_TRUST_PROXY: 'on', KONJIR_INITIAL_ADMIN: { Ref: 'InitialAdmin' }, KONJIR_GITHUB_CLIENT_ID: { Ref: 'GitHubClientId' },
     KONJIR_DATABASE_HOST: { 'Fn::GetAtt': ['Database', 'Endpoint.Address'] }, KONJIR_DATABASE_SSLMODE: 'verify-full', KONJIR_DATABASE_SSLROOTCERT: '/etc/ssl/certs/rds-global-bundle.pem',
   });
+  // One host: the server's, konnect's.
+  expect(env.KONJIR_KONNECT_HOST).toBeUndefined();
   // No secret is a plain variable.
   expect(Object.keys(env).filter((k) => /SECRET|TOKEN|PASSWORD/.test(k))).toStrictEqual([]);
   const dbSecret = { 'Fn::GetAtt': ['Database', 'MasterUserSecret.SecretArn'] };
@@ -169,23 +180,23 @@ test('one task, and a deployment stops the old before it starts the new; a relea
   template.hasResourceProperties('AWS::ECS::Service', {
     DesiredCount: 1, LaunchType: 'FARGATE',
     DeploymentConfiguration: { MinimumHealthyPercent: 0, MaximumPercent: 100, DeploymentCircuitBreaker: { Enable: true, Rollback: true } },
-    LoadBalancers: [{ ContainerName: 'kolab', ContainerPort: 7420, TargetGroupArn: { Ref: 'Targets' } }],
+    LoadBalancers: [{ ContainerName: 'konnect', ContainerPort: 7420, TargetGroupArn: { Ref: 'Targets' } }],
     EnableExecuteCommand: true,
   });
-  expect((json.Resources.Service as { DependsOn?: string[] }).DependsOn).toStrictEqual(['KolabHosts']);
+  expect((json.Resources.Service as { DependsOn?: string[] }).DependsOn).toStrictEqual(['HostRule']);
 });
 
-test('in front: one certificate for both hosts, HTTPS only with HTTP redirected, an hour\'s idle timeout, /healthz checked, only Kolab\'s hosts forwarded, internet-facing or internal', () => {
+test('in front: one certificate for the one host, HTTPS only with HTTP redirected, an hour\'s idle timeout, /healthz checked, only that host forwarded, internet-facing or internal', () => {
   template.hasResourceProperties('AWS::ElasticLoadBalancingV2::LoadBalancer', {
     Type: 'application', Scheme: { Ref: 'LoadBalancerScheme' },
     LoadBalancerAttributes: Match.arrayWith([{ Key: 'idle_timeout.timeout_seconds', Value: '3600' }, { Key: 'routing.http.drop_invalid_header_fields.enabled', Value: 'true' }]),
   });
-  const kolabHost = { 'Fn::If': ['DefaultKolabHost', { 'Fn::Join': ['.', ['kolab', { Ref: 'DomainName' }]] }, { Ref: 'KolabHost' }] };
-  const konnectHost = { 'Fn::If': ['DefaultKonnectHost', { 'Fn::Join': ['.', ['konnect', { Ref: 'DomainName' }]] }, { Ref: 'KonnectHost' }] };
+  const host = { 'Fn::If': ['DefaultKonnectHost', { 'Fn::Join': ['.', ['konnect', { Ref: 'DomainName' }]] }, { Ref: 'KonnectHost' }] };
   const cert = one('AWS::CertificateManager::Certificate');
   expect(cert.Condition).toBe('NewCertificate');
-  expect(cert.Properties).toMatchObject({ DomainName: kolabHost, SubjectAlternativeNames: [konnectHost], ValidationMethod: 'DNS' });
-  expect(cert.Properties.DomainValidationOptions).toStrictEqual({ 'Fn::If': ['HasZone', [{ DomainName: kolabHost, HostedZoneId: { Ref: 'HostedZoneId' } }, { DomainName: konnectHost, HostedZoneId: { Ref: 'HostedZoneId' } }], { Ref: 'AWS::NoValue' }] });
+  expect(cert.Properties).toMatchObject({ DomainName: host, ValidationMethod: 'DNS' });
+  expect(cert.Properties.SubjectAlternativeNames).toBeUndefined();
+  expect(cert.Properties.DomainValidationOptions).toStrictEqual({ 'Fn::If': ['HasZone', [{ DomainName: host, HostedZoneId: { Ref: 'HostedZoneId' } }], { Ref: 'AWS::NoValue' }] });
   template.hasResourceProperties('AWS::ElasticLoadBalancingV2::Listener', { Port: 80, Protocol: 'HTTP', DefaultActions: [{ Type: 'redirect', RedirectConfig: { Protocol: 'HTTPS', Port: '443', StatusCode: 'HTTP_301' } }] });
   template.hasResourceProperties('AWS::ElasticLoadBalancingV2::Listener', {
     Port: 443, Protocol: 'HTTPS', SslPolicy: Match.stringLikeRegexp('^ELBSecurityPolicy-TLS13'),
@@ -193,20 +204,23 @@ test('in front: one certificate for both hosts, HTTPS only with HTTP redirected,
     DefaultActions: [{ Type: 'fixed-response', FixedResponseConfig: Match.objectLike({ StatusCode: '404' }) }],
   });
   expect(ofType('AWS::ElasticLoadBalancingV2::Listener').length).toBe(2);
+  // Priority 2, not 1: an older stack's rule held 1 until an update removes it.
   template.hasResourceProperties('AWS::ElasticLoadBalancingV2::ListenerRule', {
-    Conditions: [{ Field: 'host-header', HostHeaderConfig: { Values: [kolabHost, konnectHost] } }],
+    Priority: 2,
+    Conditions: [{ Field: 'host-header', HostHeaderConfig: { Values: [host] } }],
     Actions: [{ Type: 'forward', TargetGroupArn: { Ref: 'Targets' } }],
   });
   template.hasResourceProperties('AWS::ElasticLoadBalancingV2::TargetGroup', { TargetType: 'ip', Port: 7420, Protocol: 'HTTP', HealthCheckPath: '/healthz', Matcher: { HttpCode: '200' } });
 });
 
-test('a hosted zone given: both hosts are aliases of the load balancer in it; without one, the outputs say what to add', () => {
+test('a hosted zone given: the host is an alias of the load balancer in it; without one, the outputs say what to add', () => {
   const records = ofType('AWS::Route53::RecordSet');
-  expect(records.map(([id, r]) => [id, r.Condition, r.Properties.Type])).toStrictEqual([['KolabRecord', 'HasZone', 'A'], ['KonnectRecord', 'HasZone', 'A']]);
+  expect(records.map(([id, r]) => [id, r.Condition, r.Properties.Type])).toStrictEqual([['KonnectRecord', 'HasZone', 'A']]);
   for (const [, r] of records) expect(r.Properties.AliasTarget).toMatchObject({ DNSName: { 'Fn::GetAtt': ['LoadBalancer', 'DNSName'] }, HostedZoneId: { 'Fn::GetAtt': ['LoadBalancer', 'CanonicalHostedZoneID'] } });
   template.hasOutput('DnsRecords', { Condition: 'NoZone' });
-  template.hasOutput('GitHubCallbackUrl', { Value: { 'Fn::Join': ['', ['https://', Match.anyValue(), '/oauth/callback/github']] } });
-  for (const o of ['KolabUrl', 'KonnectUrl', 'LoadBalancerDnsName', 'AdminTokenSecret', 'DatabaseInstance', 'DatabaseSecret', 'LogGroup', 'ClusterName', 'ServiceName']) template.hasOutput(o, {});
+  template.hasOutput('GitHubCallbackUrl', { Value: { 'Fn::Join': ['', ['https://', { 'Fn::If': ['DefaultKonnectHost', { 'Fn::Join': ['.', ['konnect', { Ref: 'DomainName' }]] }, { Ref: 'KonnectHost' }] }, '/oauth/callback/github']] } });
+  template.hasOutput('KonnectUrl', { Value: { 'Fn::Join': ['', ['https://', Match.anyValue()]] } });
+  for (const o of ['KonnectUrl', 'LoadBalancerDnsName', 'AdminTokenSecret', 'DatabaseInstance', 'DatabaseSecret', 'LogGroup', 'ClusterName', 'ServiceName']) template.hasOutput(o, {});
 });
 
 test('alarms for what production watches, to an SNS topic emailing the address given', () => {
@@ -215,7 +229,7 @@ test('alarms for what production watches, to an SNS topic emailing the address g
   const alarms = Object.fromEntries(ofType('AWS::CloudWatch::Alarm').map(([id, r]) => [id, r.Properties]));
   expect(Object.keys(alarms).sort()).toStrictEqual(['AdminsGranted', 'BreakGlassUses', 'DatabaseCpu', 'DatabaseStorage', 'ErrorLines', 'LoadBalancer5xx', 'LogFlood', 'OutboxJobsDead', 'Unhealthy']);
   for (const [id, a] of Object.entries(alarms)) expect([id, a.AlarmActions, a.OKActions]).toStrictEqual([id, [{ Ref: 'Alarms' }], [{ Ref: 'Alarms' }]]);
-  // Kolab's JSON log lines, as production's metric filters read them.
+  // The server's JSON log lines, as production's metric filters read them.
   const filters = Object.fromEntries(ofType('AWS::Logs::MetricFilter').map(([, r]) => [(r.Properties.MetricTransformations as { MetricName: string }[])[0].MetricName, r.Properties.FilterPattern]));
   expect(filters).toStrictEqual({
     ErrorLines: '{ $.level = "error" }', OutboxJobsDead: '{ $.event = "outbox_job_dead" }',
@@ -228,12 +242,12 @@ test('alarms for what production watches, to an SNS topic emailing the address g
 });
 
 test('the image the form offers can be another, and the stack named otherwise', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'kolab-cdk-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'konnect-cdk-test-'));
   try {
-    const other = kolabApp({ outdir: dir, image: '123456789012.dkr.ecr.us-east-1.amazonaws.com/kolab:abc', stackName: 'kolab-test' });
+    const other = konnectApp({ outdir: dir, image: '123456789012.dkr.ecr.us-east-1.amazonaws.com/konnect:abc', stackName: 'konnect-test' });
     const t = Template.fromStack(other.stack).toJSON() as typeof json;
-    expect(t.Parameters.ImageUri.Default).toBe('123456789012.dkr.ecr.us-east-1.amazonaws.com/kolab:abc');
-    expect(other.stack.stackName).toBe('kolab-test');
+    expect(t.Parameters.ImageUri.Default).toBe('123456789012.dkr.ecr.us-east-1.amazonaws.com/konnect:abc');
+    expect(other.stack.stackName).toBe('konnect-test');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,24 +1,25 @@
-# Kolab in your AWS account
+# konnect in your AWS account
 
-`deploy/aws` is Kolab's CloudFormation stack, written in CDK (TypeScript), and
+`deploy/aws` is konnect's CloudFormation stack, written in CDK (TypeScript), and
 `deploy/image` is the Docker image it runs (docs/plans/konnect-pwa-self-hosting.md, part 5).
 One template, with no CDK bootstrap and no assets, makes:
 
-- **Kolab's task** on ECS Fargate: one task of the image, its settings `KONJIR_*` variables, its
+- **konnect's task** on ECS Fargate: one task of the image (the server and konnect's web app), its settings `KONJIR_*` variables, its
   logs in CloudWatch Logs. A deployment stops the old task before it starts the new one, so two
   releases never share the database (a minute or two without service, as a restart is today).
 - **PostgreSQL 18 on RDS**: encrypted, deletion protection on, 7 days of backups (point-in-time
   restore), the master password managed by RDS in Secrets Manager, a final snapshot kept if the
   stack is deleted or the database replaced. Only the task reaches it, over verified TLS.
-- **An Application Load Balancer** with one ACM certificate for `kolab.<domain>` and
-  `konnect.<domain>`: HTTPS only (HTTP redirects), an hour's idle timeout for live streams, health
-  checks on `/healthz`, and any other host answered 404. Internet-facing, or internal.
+- **An Application Load Balancer** with an ACM certificate for one host, `konnect.<domain>`,
+  which serves everything: the app, sign-in, `/mcp`, `/api`, push and `/healthz`. HTTPS only (HTTP
+  redirects), an hour's idle timeout for live streams, health checks on `/healthz`, and any other
+  host answered 404. Internet-facing, or internal.
 - **A network**: a new VPC (two public subnets for the load balancer and the task, which has a
   public address instead of a NAT gateway; two subnets with no way out for the database), or your
   own VPC and subnets. The task takes traffic from the load balancer alone.
 - **Secrets** in Secrets Manager: the GitHub OAuth app's secret and the break-glass admin token.
 - **Alarms** to an SNS topic emailing you: no healthy task, the load balancer's own 5xx answers,
-  Kolab's error lines, a dead outbox job, the break-glass token used, someone made an admin, a log
+  konnect's error lines, a dead outbox job, the break-glass token used, someone made an admin, a log
   flood, and the database's CPU and free storage.
 
 ## The first install
@@ -27,35 +28,36 @@ What you need: an AWS account and a profile for it in the AWS CLI (v2) that may 
 above (an administrator's, for the first install); Docker with buildx; Node and this checkout,
 with `npm install` run at its top.
 
-1. **Choose the hosts.** By default Kolab is at `kolab.<domain>` and konnect at
-   `konnect.<domain>` (`--kolab-host` and `--konnect-host` name others).
+1. **Choose the host.** By default konnect is at `konnect.<domain>` (`--konnect-host` names
+   another).
 
 2. **The hosted zone** (optional, and the easy way). In Route 53, use the public hosted zone of
    `<domain>`, or make one (Route 53 → Hosted zones → Create hosted zone, `<domain>`, public) and
    give its four NS records to your registrar. Its id (`Z…`) is `--hosted-zone-id`. The stack then
-   validates the certificate and points both hosts at the load balancer by itself. Without a zone,
-   the stack waits while you add the certificate's two CNAME records at your DNS provider (they are
-   in the stack's events, and in ACM, a minute after it starts), and its `DnsRecords` output says
-   which CNAMEs point the two hosts at the load balancer.
+   validates the certificate and points the host at the load balancer by itself. Without a zone,
+   the stack waits while you add the certificate's CNAME record at your DNS provider (it is in the
+   stack's events, and in ACM, a minute after it starts), and its `DnsRecords` output says which
+   CNAME points the host at the load balancer: two records in all.
 
 3. **The GitHub OAuth app.** On GitHub: your organization's (or your own) Settings → Developer
    settings → OAuth Apps → New OAuth App:
-   - Application name: Kolab
-   - Homepage URL: `https://kolab.<domain>`
-   - Authorization callback URL: `https://kolab.<domain>/oauth/callback/github`
+   - Application name: konnect
+   - Homepage URL: `https://konnect.<domain>`
+   - Authorization callback URL: `https://konnect.<domain>/oauth/callback/github` (the stack's
+     `GitHubCallbackUrl` output says it too)
 
    Register it, note its **Client ID**, and generate a **client secret**.
 
 4. **Deploy**, from this checkout (commit first: the image is tagged with the commit):
 
    ```sh
-   export KOLAB_GITHUB_CLIENT_SECRET='<the client secret>'   # or leave it unset, and the script asks
+   export KONJIR_GITHUB_CLIENT_SECRET='<the client secret>'   # or leave it unset, and the script asks
    deploy/aws/scripts/deploy-branch.sh --profile <profile> --region <region> --domain <domain> \
      --hosted-zone-id <Z…> --github-client-id <client id> \
      --initial-admin <your GitHub username> --alarm-email <you@example.com>
    ```
 
-   It says each step as it goes: it checks who the profile is, makes the ECR repository `kolab`
+   It says each step as it goes: it checks who the profile is, makes the ECR repository `konnect`
    in that account (scanned on push, tags immutable), builds the image for Graviton (`--arch amd64`
    for x86) and pushes it, synthesizes the template with that image, and runs `cdk deploy`, which
    shows the IAM and security group changes and asks before making them. `--dry-run` stops before
@@ -64,10 +66,10 @@ with `npm install` run at its top.
 
 5. **Confirm the alarms' email**: AWS sends a subscription confirmation to the alarm email.
 
-6. **Sign in.** Open `https://kolab.<domain>` and sign in with GitHub as the initial admin:
-   Kolab makes you its first admin (an `AdminsGranted` alarm says so, as it will for every admin
-   made). From then on you run the admin verbs as yourself. konnect is at `https://konnect.<domain>`,
-   installable from the browser.
+6. **Sign in.** Open `https://konnect.<domain>` (the `KonnectUrl` output) and sign in with GitHub
+   as the initial admin: konnect makes you its first admin (an `AdminsGranted` alarm says so, as it
+   will for every admin made). From then on you run the admin verbs as yourself. The app installs
+   from the browser.
 
 The break-glass admin token, for when no admin can sign in, is the secret the `AdminTokenSecret`
 output names (`aws secretsmanager get-secret-value --secret-id <arn>`); every use of it is
@@ -75,14 +77,14 @@ recorded and alarmed.
 
 ## Updating
 
-Run `deploy-branch.sh` again from a newer commit, with only `--profile`, `--region` and `--domain`:
-every other parameter keeps its value. A release with a new migration can't be undone by an older
+Run `deploy-branch.sh` again from a newer commit, with only `--profile`, `--region` and `--domain`
+(and `--stack-name` if the stack isn't named `konnect`): every other parameter keeps its value. A release with a new migration can't be undone by an older
 image (an earlier release refuses a newer database), so take a snapshot first:
-`aws rds create-db-snapshot --db-instance-identifier <DatabaseInstance> --db-snapshot-identifier kolab-before-<release>`.
+`aws rds create-db-snapshot --db-instance-identifier <DatabaseInstance> --db-snapshot-identifier konnect-before-<release>`.
 
 The database's master password is rotated by RDS every 7 days. The task reads it as it starts, and
 connections already open keep working; a new one after a rotation fails until the task restarts,
-which the health checks do by themselves (a few minutes without service). Until Kolab reads the
+which the health checks do by themselves (a few minutes without service). Until konnect reads the
 password again on its own, restart the service soon after a rotation, or set the rotation's
 schedule to a quiet time in Secrets Manager.
 
@@ -90,33 +92,37 @@ schedule to a quiet time in Secrets Manager.
 
 | Parameter | Default | |
 | --- | --- | --- |
-| `DomainName` | (required) | Kolab at `kolab.<domain>`, konnect at `konnect.<domain>` |
-| `KolabHost`, `KonnectHost` | under the domain | other host names |
-| `HostedZoneId` | none | a Route 53 zone holding both hosts: DNS validation and alias records |
-| `CertificateArn` | none | your own ACM certificate for both hosts, instead of a new one |
+| `DomainName` | (required) | konnect at `konnect.<domain>` |
+| `KonnectHost` | `konnect.<domain>` | another host name |
+| `HostedZoneId` | none | a Route 53 zone holding the host: DNS validation and an alias record |
+| `CertificateArn` | none | your own ACM certificate for the host, instead of a new one |
 | `GitHubClientId`, `GitHubClientSecret` | (required) | the OAuth app's; the secret is kept in Secrets Manager |
 | `InitialAdmin` | none | the GitHub username made admin on first sign-in |
 | `AlarmEmail` | none | where alarms go |
-| `ImageUri` | `public.ecr.aws/konjir/kolab:<version>` | the image, or your copy of it |
+| `ImageUri` | `public.ecr.aws/konjir/konnect:<version>` | the image, or your copy of it |
 | `CpuArchitecture` | `ARM64` | or `X86_64` |
 | `TaskCpu`, `TaskMemory` | `512`, `1024` | half a vCPU, 1 GiB |
 | `DbInstanceClass`, `DbAllocatedStorage` | `db.t4g.micro`, `20` | GiB of gp3 |
 | `DbMultiAz`, `DbBackupRetentionDays` | `false`, `7` | |
-| `LoadBalancerScheme`, `AllowedCidr` | `internet-facing`, `0.0.0.0/0` | `internal` for a Kolab only on your network |
+| `LoadBalancerScheme`, `AllowedCidr` | `internet-facing`, `0.0.0.0/0` | `internal` for a konnect only on your network |
 | `VpcId`, `LoadBalancerSubnetIds`, `TaskSubnetIds`, `DatabaseSubnetIds`, `TaskPublicIp` | a new VPC | your own; the task needs HTTPS out to GitHub, the push services (`fcm.googleapis.com`, `push.services.mozilla.com`, `web.push.apple.com`) and the image's registry |
 | `LogRetentionDays` | `30` | |
 
-The task's settings, all `KONJIR_*` variables (`kolab help` lists the rest): `KONJIR_PUBLIC_HOST`,
-`KONJIR_KONNECT_HOST`, `KONJIR_TRUST_PROXY=on` (clients counted by the load balancer's
+The task's settings, all `KONJIR_*` variables (the server, `apps/server`, reads the rest):
+`KONJIR_PUBLIC_HOST` (the one host), `KONJIR_TRUST_PROXY=on` (clients counted by the load balancer's
 `X-Forwarded-For`), `KONJIR_INITIAL_ADMIN`, `KONJIR_GITHUB_CLIENT_ID` and `_SECRET`,
 `KONJIR_ADMIN_TOKEN`, and the database as `KONJIR_DATABASE_HOST`, `_PORT`, `_NAME`, `_USER`,
 `_PASSWORD`, `_SSLMODE` and `_SSLROOTCERT` (the image's entry makes the URL from them). The image
 sets `KONJIR_LISTEN_HOST=0.0.0.0` and `KONJIR_PORT=7420`.
 
+The database's name and master user are fixed when RDS makes it, and changing either would replace
+it with an empty one on an update, so the stack keeps the ones its first version made, for new
+stacks too (`DATABASE` in `src/konnect-stack.ts`), and tells the task the same name.
+
 ## A shell in the task
 
-`aws ecs execute-command --cluster <ClusterName> --task <task id> --container kolab --interactive --command "kolab --version"`
-(the Session Manager plugin for the AWS CLI is needed). The image holds the `kolab` CLI.
+`aws ecs execute-command --cluster <ClusterName> --task <task id> --container konnect --interactive --command sh`
+(the Session Manager plugin for the AWS CLI is needed).
 
 ## Costs
 
@@ -128,14 +134,14 @@ $14, and a NAT gateway, if your own VPC routes the task through one, about $33.
 
 ## Deleting it
 
-Deleting the stack keeps the database's final snapshot and Kolab's logs. Turn the database's
+Deleting the stack keeps the database's final snapshot and konnect's logs. Turn the database's
 deletion protection off first (RDS console, or `aws rds modify-db-instance --db-instance-identifier
 <id> --no-deletion-protection --apply-immediately`), or CloudFormation stops at it. The ECR
-repository `kolab` is the script's, not the stack's: delete it yourself.
+repository `konnect` is the script's, not the stack's: delete it yourself.
 
 ## Development
 
 `npx nx run @konjir/aws:build` writes the template a release publishes to
-`deploy/aws/dist/kolab.template.json`; `test` checks it with CDK's assertions and AWS's offline
-validator; `npm run synth -w @konjir/aws` runs `cdk synth` (the CLI runs `bin/kolab.ts` with tsx: no
+`deploy/aws/dist/konnect.template.json`; `test` checks it with CDK's assertions and AWS's offline
+validator; `npm run synth -w @konjir/aws` runs `cdk synth` (the CLI runs `bin/konnect.ts` with tsx: no
 TypeScript compiler API is used, so TypeScript 7 is enough).

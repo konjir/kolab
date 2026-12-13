@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Deploys Kolab's stack (deploy/aws) into an AWS account, with an image built from this checkout
+# Deploys konnect's stack (deploy/aws) into an AWS account, with an image built from this checkout
 # and pushed to that account's own ECR: the first install, before any image is published
 # (docs/plans/konnect-pwa-self-hosting.md, part 5; deploy/aws/README.md has the steps around it).
 #
 #   deploy/aws/scripts/deploy-branch.sh --profile <aws profile> --region <region> --domain <domain> \
 #     [--hosted-zone-id Z…] [--github-client-id Iv1.…] [--initial-admin <GitHub username>] \
-#     [--alarm-email you@example.com] [--stack-name kolab] [--kolab-host h] [--konnect-host h] \
+#     [--alarm-email you@example.com] [--stack-name konnect] [--konnect-host h] \
 #     [--arch arm64|amd64] [--parameter Key=Value]… [--image <uri>] [--dry-run] [--yes]
 #
-# The GitHub OAuth app's client secret is read from KOLAB_GITHUB_CLIENT_SECRET, or asked for
+# The GitHub OAuth app's client secret is read from KONJIR_GITHUB_CLIENT_SECRET, or asked for
 # without echo; never from the command line, where it would be kept in the shell's history. On an
 # update, a parameter not given keeps its value (cdk deploy's --previous-parameters), the secret too.
 #
 # What it does, in order, saying each step:
 #   1. checks the checkout is committed (the image is tagged with its commit), and who the profile is;
-#   2. makes the ECR repository `kolab` if it isn't there (scanned on push, tags immutable);
+#   2. makes the ECR repository `konnect` if it isn't there (scanned on push, tags immutable);
 #   3. builds deploy/image/Dockerfile for the task's platform and pushes it, unless that tag is there
 #      already (--image takes one built elsewhere instead);
 #   4. synthesizes the stack with that image, and checks the template stands alone (no assets);
@@ -26,7 +26,7 @@ set -euo pipefail
 ROOT=$(cd -P "$(dirname "$0")/../../.." && pwd -P)
 HERE="$ROOT/deploy/aws"
 
-profile='' region='' domain='' zone='' github_id='' admin='' email='' stack=kolab kolab_host='' konnect_host='' arch=arm64 image='' dry=0 yes=0
+profile='' region='' domain='' zone='' github_id='' admin='' email='' stack=konnect konnect_host='' arch=arm64 image='' dry=0 yes=0
 extra=()
 usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 while [ $# -gt 0 ]; do
@@ -39,7 +39,6 @@ while [ $# -gt 0 ]; do
     --initial-admin) admin=$2; shift 2 ;;
     --alarm-email) email=$2; shift 2 ;;
     --stack-name) stack=$2; shift 2 ;;
-    --kolab-host) kolab_host=$2; shift 2 ;;
     --konnect-host) konnect_host=$2; shift 2 ;;
     --arch) arch=$2; shift 2 ;;
     --image) image=$2; shift 2 ;;
@@ -64,7 +63,7 @@ commit=$(git rev-parse --short=12 HEAD)
 echo "branch $(git rev-parse --abbrev-ref HEAD), commit $commit"
 account=$(aws sts get-caller-identity --query Account --output text)
 echo "profile $profile is account $account, region $region"
-repo="$account.dkr.ecr.$region.amazonaws.com/kolab"
+repo="$account.dkr.ecr.$region.amazonaws.com/konnect"
 image=${image:-$repo:$commit-$arch}
 echo "image $image ($arch), stack $stack"
 
@@ -73,7 +72,6 @@ params=(--parameters "DomainName=$domain" --parameters "CpuArchitecture=$cpu" --
 [ -n "$github_id" ] && params+=(--parameters "GitHubClientId=$github_id")
 [ -n "$admin" ] && params+=(--parameters "InitialAdmin=$admin")
 [ -n "$email" ] && params+=(--parameters "AlarmEmail=$email")
-[ -n "$kolab_host" ] && params+=(--parameters "KolabHost=$kolab_host")
 [ -n "$konnect_host" ] && params+=(--parameters "KonnectHost=$konnect_host")
 for p in ${extra[@]+"${extra[@]}"}; do params+=(--parameters "$p"); done
 first=1
@@ -92,8 +90,8 @@ if [ "$dry" = 1 ]; then
 fi
 
 secret_param=()
-if [ -n "${KOLAB_GITHUB_CLIENT_SECRET:-}" ]; then
-  secret_param=(--parameters "GitHubClientSecret=$KOLAB_GITHUB_CLIENT_SECRET")
+if [ -n "${KONJIR_GITHUB_CLIENT_SECRET:-}" ]; then
+  secret_param=(--parameters "GitHubClientSecret=$KONJIR_GITHUB_CLIENT_SECRET")
 elif [ "$first" = 1 ]; then
   read -r -s -p "The GitHub OAuth app's client secret: " secret; echo
   [ -n "$secret" ] || { echo "deploy-branch.sh: a new stack needs the client secret" >&2; exit 1; }
@@ -101,33 +99,33 @@ elif [ "$first" = 1 ]; then
 fi
 
 if [[ "$image" == "$repo:"* ]]; then
-  say "2. The ECR repository kolab"
-  if ! aws ecr describe-repositories --repository-names kolab >/dev/null 2>&1; then
-    aws ecr create-repository --repository-name kolab --image-tag-mutability IMMUTABLE \
+  say "2. The ECR repository konnect"
+  if ! aws ecr describe-repositories --repository-names konnect >/dev/null 2>&1; then
+    aws ecr create-repository --repository-name konnect --image-tag-mutability IMMUTABLE \
       --image-scanning-configuration scanOnPush=true --encryption-configuration encryptionType=AES256 >/dev/null
     echo "made $repo"
   else
     echo "$repo is there"
   fi
   say "3. The image"
-  if aws ecr describe-images --repository-name kolab --image-ids imageTag="${image##*:}" >/dev/null 2>&1; then
+  if aws ecr describe-images --repository-name konnect --image-ids imageTag="${image##*:}" >/dev/null 2>&1; then
     echo "$image is there already"
   else
     if command -v container >/dev/null 2>&1; then
       # Apple's container (macOS): builds with its own BuildKit, then pushes as a separate step.
-      aws ecr get-login-password | container registry login --username AWS --password-stdin "${repo%/kolab}"
+      aws ecr get-login-password | container registry login --username AWS --password-stdin "${repo%/konnect}"
       container build -f deploy/image/Dockerfile --platform "linux/$arch" \
         --build-arg VERSION="$commit" --build-arg REVISION="$(git rev-parse HEAD)" \
         -t "$image" .
       # container pushes the platform's manifest, then an index under the same tag, which ECR's
       # immutable tags refuse: the image is there all the same, as a single-platform manifest.
       if ! container image push "$image"; then
-        aws ecr describe-images --repository-name kolab --image-ids imageTag="${image##*:}" >/dev/null 2>&1 \
+        aws ecr describe-images --repository-name konnect --image-ids imageTag="${image##*:}" >/dev/null 2>&1 \
           || { echo "deploy-branch.sh: the image didn't reach $repo" >&2; exit 1; }
         echo "$image is there (ECR kept the platform's manifest and refused the index under the same tag)"
       fi
     else
-      aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%/kolab}"
+      aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%/konnect}"
       docker buildx build -f deploy/image/Dockerfile --platform "linux/$arch" \
         --build-arg VERSION="$commit" --build-arg REVISION="$(git rev-parse HEAD)" \
         --provenance=false -t "$image" --push .
@@ -143,7 +141,7 @@ node -e '
   const m = require("./cdk.out/manifest.json");
   const bad = Object.entries(m.artifacts).filter(([, a]) => a.type === "cdk:asset-manifest" || a.properties?.assumeRoleArn || a.properties?.requiresBootstrapStackVersion);
   if (bad.length) { console.error("the template wants a bootstrap: " + bad.map(([k]) => k).join(", ")); process.exit(1); }
-  const t = require("./cdk.out/Kolab.template.json");
+  const t = require("./cdk.out/Konnect.template.json");
   console.log(`${Object.keys(t.Resources).length} resources, ${JSON.stringify(t).length} bytes, no assets, no bootstrap`);
 '
 
@@ -151,5 +149,5 @@ say "5. Deploy"
 approve=()
 [ "$yes" = 1 ] && approve=(--require-approval never)
 npx cdk deploy --app cdk.out --no-notices --previous-parameters ${approve[@]+"${approve[@]}"} \
-  "${params[@]}" ${secret_param[@]+"${secret_param[@]}"} Kolab
+  "${params[@]}" ${secret_param[@]+"${secret_param[@]}"} Konnect
 aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output table

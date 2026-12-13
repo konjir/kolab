@@ -2,11 +2,11 @@
   "name": "@konjir/aws",
   "version": "0.0.0",
   "private": true,
-  "description": "Kolab in a customer's AWS (docs/plans/konnect-pwa-self-hosting.md, part 5): a CDK app synthesizing one self-contained CloudFormation template, Fargate, RDS and an ALB",
+  "description": "konnect in a customer's AWS (docs/plans/konnect-pwa-self-hosting.md, part 5): a CDK app synthesizing one self-contained CloudFormation template, Fargate, RDS and an ALB",
   "license": "FSL-1.1-ALv2",
   "type": "module",
   "scripts": {
-    "build": "tsx scripts/template.ts dist/kolab.template.json",
+    "build": "tsx scripts/template.ts dist/konnect.template.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest",
     "synth": "cdk synth --quiet",
