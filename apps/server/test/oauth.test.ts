@@ -10,9 +10,9 @@ import { StubIdentity, isPinnedNpmSpec, startServer } from '../src/server.js';
 const CB = 'http://127.0.0.1:9/cb';
 const s256 = (v: string) => createHash('sha256').update(v).digest('base64url');
 
-async function serve(kolab: Kolab, opts: { identity?: StubIdentity | null; handIssuedTokens?: boolean; webTokenSignIn?: boolean; konnectHost?: string } = {}) {
+async function serve(kolab: Kolab, opts: { identity?: StubIdentity | null; handIssuedTokens?: boolean; webTokenSignIn?: boolean } = {}) {
   const identity = opts.identity === null ? undefined : opts.identity ?? new StubIdentity();
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity, handIssuedTokens: opts.handIssuedTokens, webTokenSignIn: opts.webTokenSignIn, konnectHost: opts.konnectHost ?? null, konnectRoot: null });
+  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity, handIssuedTokens: opts.handIssuedTokens, webTokenSignIn: opts.webTokenSignIn });
   closeAtEnd(server);
   return { base: new URL(server.url).origin, mcp: server.url, idp: identity as StubIdentity };
 }
@@ -634,7 +634,7 @@ test('sign-up names: a login taken by a live or archived account, or reserved, s
 
 test('the web interface signs a person in with the identity provider, refreshes their token as it expires, and signs out for good', async () => {
   const { kolab } = await setup();
-  const { base, idp } = await serve(kolab, { konnectHost: 'konnect.localhost' });
+  const { base, idp } = await serve(kolab);
   const browser = new Browser(base);
   // Token sign-in is off once there is an identity provider.
   const hand = await kolab.openSession('carol', 'product');
@@ -677,7 +677,7 @@ test('the web interface signs a person in with the identity provider, refreshes 
 
 test('a web sign-in replaces the session its browser still holds when it is the same person\'s, and leaves another person\'s alone (D103)', async () => {
   const { kolab } = await setup();
-  const { base, idp } = await serve(kolab, { konnectHost: 'konnect.localhost' });
+  const { base, idp } = await serve(kolab);
   const webIn = async (browser: Browser, who: { subject: string; login: string }, kolabField: Record<string, string>) => {
     idp.next(who);
     const html = await (await browser.go('/api/session/oauth/start')).res.text();
