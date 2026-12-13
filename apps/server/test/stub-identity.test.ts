@@ -30,7 +30,7 @@ test('KONJIR_STUB_IDENTITY: the stub signs everyone in as its login, on a local 
 });
 
 test('the deployed Kolab can\'t turn the stub on: its config never names it, and always gives the public host that refuses it', () => {
-  const userdata = readFileSync(join(root, 'deploy/terraform/modules/kolab/userdata.sh.tftpl'), 'utf8');
+  const userdata = readFileSync(join(root, 'deploy/terraform/modules/konnect/userdata.sh.tftpl'), 'utf8');
   const start = readFileSync(join(root, 'deploy/release/start.sh'), 'utf8');
   for (const text of [userdata, start]) expect(text).not.toContain('KONJIR_STUB_IDENTITY');
   expect(userdata).toMatch(/^KONJIR_PUBLIC_HOST=\$DOMAIN$/m);

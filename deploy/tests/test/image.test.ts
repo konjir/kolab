@@ -33,7 +33,7 @@ test('the Dockerfile: installs run no package\'s scripts, the image runs as node
   expect(dockerfile.match(/^EXPOSE .*/gm)).toStrictEqual(['EXPOSE 7420']);
   expect(dockerfile).toMatch(/^HEALTHCHECK [\s\S]*\/healthz/m);
   expect(dockerfile).toMatch(/KONJIR_LISTEN_HOST=0\.0\.0\.0 KONJIR_PORT=7420/);
-  const tf = readFileSync(resolve(ROOT, 'deploy/terraform/modules/kolab/main.tf'), 'utf8');
+  const tf = readFileSync(resolve(ROOT, 'deploy/terraform/modules/konnect/main.tf'), 'utf8');
   const production = /variable "node_version" \{[^}]*default\s*=\s*"([0-9.]+)"/.exec(tf)?.[1];
   expect(dockerfile).toContain(`ARG NODE_VERSION=${production}`);
 });

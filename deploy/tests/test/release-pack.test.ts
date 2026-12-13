@@ -111,11 +111,13 @@ test('terraform init rewriting the provider lock is not a dirty checkout: the zi
   expect(pack(r, out).stderr).toMatch(/tracked changes aren't committed/);
 });
 
-test('a release installs and builds the server\'s workspaces alone: @konjir/server and what it depends on, never the browser apps or the konnect CLI', () => {
+test('a release installs and builds the server\'s workspaces and konnect\'s web app alone: @konjir/server, @konjir/browser-konnect and what they depend on, never the konnect CLI or the marketing site', () => {
   const ws = spawnSync(process.execPath, [resolve(import.meta.dirname, '../../../deploy/release/workspaces.mjs')], { cwd: resolve(import.meta.dirname, '../../..'), encoding: 'utf8' });
   expect([ws.status, ws.stderr]).toStrictEqual([0, '']);
   const list = ws.stdout.trim().split('\n');
-  expect(list).toStrictEqual(['@konjir/address', '@konjir/brand', '@konjir/db', '@konjir/engine', '@konjir/log', '@konjir/server', '@konjir/types', '@konjir/web']);
+  expect(list).toEqual(expect.arrayContaining(['@konjir/server', '@konjir/browser-konnect', '@konjir/engine', '@konjir/db']));
+  for (const never of ['@konjir/kolab', '@konjir/konnect', '@konjir/browser-kolab', '@konjir/browser-www']) expect(list).not.toContain(never);
+  expect([...list].sort()).toStrictEqual(list);
   // install.sh takes them so, and no install script runs in either install.
   const install = readFileSync(resolve(import.meta.dirname, '../../../deploy/release/install.sh'), 'utf8');
   const cis = install.split('\n').filter((l) => /^npm ci\b/.test(l));

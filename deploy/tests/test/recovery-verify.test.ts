@@ -80,7 +80,7 @@ const resultOf = (lines: string[]) => JSON.parse(lines.find((l) => l.startsWith(
 (onPostgres ? test : test.skip)('a copy whose audit log can\'t take the row for another reason fails the audit step, never crediting read-only', async () => {
   const run = await verify(await readOnlyCopy('alter table audit_event rename column subject to subject_gone'));
   const lines = run.output.split('\n');
-  expect(lines).toContainEqual(expect.stringMatching(/^FAIL smoke: admin_list_actors with the break-glass token failed \(exit 1\), but not because its audit row couldn't be written/));
+  expect(lines).toContainEqual(expect.stringMatching(/^FAIL smoke: admin_list_actors with the break-glass token failed \(status \d+\), but not because its audit row couldn't be written/));
   expect(lines).not.toContainEqual(expect.stringMatching(/^ok {3}smoke: the break-glass token's admin_list_actors is refused here/));
   expect(resultOf(lines).ok).toBe(false);
   expect(run.code).toBe(1);
@@ -94,7 +94,7 @@ const resultOf = (lines: string[]) => JSON.parse(lines.find((l) => l.startsWith(
   const lines = run.output.split('\n');
   expect(lines.filter((l) => l.startsWith('FAIL'))).toEqual([]);
   expect(lines).toEqual(expect.arrayContaining([
-    expect.stringMatching(/^ok {3}smoke: a read-only Kolab on the copy .* answered \/healthz/),
+    expect.stringMatching(/^ok {3}smoke: a read-only server on the copy .* answered \/healthz/),
     expect.stringMatching(/^ok {3}smoke: it authenticates against the copy: a token that is no session's is refused \(401\)/),
     expect.stringMatching(/^ok {3}smoke: the break-glass token's admin_list_actors is refused here, since its audit row \(break_glass\.used\) can't be written/),
     expect.stringMatching(new RegExp(`^ok {3}smoke: the release's engine, opened read-only on the copy, lists all ${before.actors} of its actors`)),
