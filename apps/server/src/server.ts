@@ -11,7 +11,7 @@ import { KonjirAuth } from './auth.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { KolabServerModule } from './kolab-server.module.js';
 import type { IdentityProvider } from './oauth/identity.js';
-import { defaultBrowserRoot, defaultWebRoot, konnectApp, webApp } from './web/static.js';
+import { defaultBrowserRoot, konnectApp, webApp } from './web/static.js';
 import { isKonnectOrigin, konnectHostFromEnv, pairedKolabHost } from './web/hosts.js';
 import { mcpCookieAuth, mcpTeamRefused } from './web/mcp-cookie.js';
 import { WebPeople, WebRefresher } from './web/auth.js';
@@ -229,8 +229,7 @@ export async function startServer(opts: {
   app.use(tooLarge);
   // The web interface's pages, at the root (API8); its API is the module's, under /api.
   // With a konnect host, Kolab's pages are the SvelteKit app's (apps/browser/kolab), until it replaces apps/web.
-  app.use(webApp(opts.webRoot !== undefined ? opts.webRoot : konnectHost ? defaultBrowserRoot('kolab') : defaultWebRoot(),
-    konnectHost ? { missing: 'Kolab\'s web app is not built. Run `npx nx run @konjir/browser-kolab:build` in the Kolab checkout, then reload.\n', links: { meta: 'konjir-konnect', origin: sibling(konnectHost) } } : {}));
+  app.use(webApp(opts.webRoot ?? null, konnectHost ? { links: { meta: 'konjir-konnect', origin: sibling(konnectHost) } } : {}));
   const host = opts.host ?? '127.0.0.1';
   await app.listen(opts.port ?? 0, host);
   // Its own Kolab runs the outbox (REV3, W1.8): at once, for work a stopped process left, then as

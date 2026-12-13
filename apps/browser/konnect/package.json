@@ -2,7 +2,7 @@
   "name": "@konjir/browser-konnect",
   "version": "0.0.0",
   "private": true,
-  "description": "konnect as a progressive web app (docs/plans/konnect-pwa-self-hosting.md): SvelteKit 3 and Svelte 5, a single-page app served by Kolab's server at konnect.<domain>",
+  "description": "konnect as a progressive web app (docs/plans/konnect-pwa-self-hosting.md): SvelteKit 3 and Svelte 5, a single-page app served by konnect's server at konnect.<domain>",
   "license": "FSL-1.1-ALv2",
   "type": "module",
   "imports": {
@@ -46,13 +46,7 @@
     "targets": {
       "e2e": {
         "dependsOn": [
-          "build",
-          {
-            "projects": [
-              "@konjir/browser-kolab"
-            ],
-            "target": "build"
-          }
+          "build"
         ],
         "cache": false
       },

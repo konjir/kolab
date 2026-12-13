@@ -1,9 +1,9 @@
 /**
  * Konjir's design tokens and marks, stated once: the two themes' colors, the type, the radii, the
  * wordmark, and the CSS that carries them. Pure data and string functions with no dependency and
- * no Node or browser API, so the same module is read by the web page (apps/web, whose brand.css is
- * generated from it), by Kolab's own pages (apps/server, the sign-in, consent and setup pages) and
- * by the CLI's sign-in page (libs/login, the loopback page a browser lands on).
+ * no Node or browser API, so the same module is read by the server's own pages (apps/server, the
+ * sign-in, consent and setup pages) and by the CLI's sign-in page (libs/login, the loopback page a
+ * browser lands on).
  *
  * The values are the Konjir design system's (brand/README.md): Predawn, the dark theme, is the
  * default, and Daybreak the light one.

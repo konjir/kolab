@@ -14,14 +14,14 @@ type Parts = (env: Record<string, string | undefined>) => string | undefined;
 const { databaseUrlFromParts } = await import(pathToFileURL(resolve(IMAGE, 'entrypoint.mjs')).href) as { databaseUrlFromParts: Parts };
 
 test('the image builds the server\'s workspaces, and konnect\'s app with its libraries: never www, nor konnect\'s CLI', () => {
-  const ws = spawnSync(process.execPath, [resolve(ROOT, 'deploy/release/workspaces.mjs'), '@konjir/server', '@konjir/browser-konnect', '@konjir/browser-kolab'], { cwd: ROOT, encoding: 'utf8' });
+  const ws = spawnSync(process.execPath, [resolve(ROOT, 'deploy/release/workspaces.mjs'), '@konjir/server', '@konjir/browser-konnect'], { cwd: ROOT, encoding: 'utf8' });
   expect([ws.status, ws.stderr]).toStrictEqual([0, '']);
   const list = ws.stdout.trim().split('\n');
-  expect(list).toEqual(expect.arrayContaining(['@konjir/server', '@konjir/engine', '@konjir/browser-konnect', '@konjir/browser-kolab', '@konjir/browser-ui', '@konjir/kolab-client']));
+  expect(list).toEqual(expect.arrayContaining(['@konjir/server', '@konjir/engine', '@konjir/browser-konnect', '@konjir/browser-ui', '@konjir/kolab-client']));
   expect(list).not.toContain('@konjir/browser-www');
   expect(list).not.toContain('@konjir/konnect');
   const dockerfile = readFileSync(resolve(IMAGE, 'Dockerfile'), 'utf8');
-  expect(dockerfile).toContain('node deploy/release/workspaces.mjs @konjir/server @konjir/browser-konnect @konjir/browser-kolab');
+  expect(dockerfile).toContain('node deploy/release/workspaces.mjs @konjir/server @konjir/browser-konnect');
 });
 
 test('the Dockerfile: installs run no package\'s scripts, the image runs as node on one port with a health check on /healthz, and Node is production\'s', () => {

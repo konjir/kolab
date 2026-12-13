@@ -1,5 +1,5 @@
 // @konjir/brand: the tokens are stated once, and everything that shows them says what they say:
-// the web page's generated style sheet, the brand's own SVG files, the marketing site's theme key.
+// the brand's own SVG files and the marketing site's theme key.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@jest/globals';
@@ -7,7 +7,6 @@ import {
   FONTS, HORIZON_HTML, PALETTES, RADII, SKY, THEMES, THEME_NAMES, THEME_STORAGE_KEY, WORDMARK, WORDMARK_CSS,
   constantsCss, escapeHtml, paletteCss, standalonePage, standalonePageCss, themeCss, wordmarkSvg, type Palette,
 } from '../src/index.js';
-import { webCss } from '../scripts/web-css-text.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const read = (...p: string[]) => readFileSync(join(root, ...p), 'utf8');
@@ -57,23 +56,6 @@ test('as CSS: Predawn by default, Daybreak where the system prefers light or the
   expect(css.split(constantsCss())).toHaveLength(2);
   // Every token of every theme is a custom property of its name.
   for (const t of THEMES) for (const [k, v] of Object.entries(PALETTES[t]) as [keyof Palette, string][]) expect(paletteCss(t)).toContain(`--${k}:${v}`);
-});
-
-test('the web page\'s brand.css is what the tokens say: run npm run brand after changing them', () => {
-  expect(read('apps', 'web', 'src', 'brand.css')).toBe(webCss());
-  // The page loads it, before its own styles, which state no token:
-  const main = read('apps', 'web', 'src', 'main.tsx');
-  expect(main).toContain("import './brand.css';");
-  expect(main.indexOf("import './brand.css';")).toBeLessThan(main.indexOf("import './styles.css';"));
-  // And it is the only place the web page states a token: styles.css defines none of them.
-  const styles = read('apps', 'web', 'src', 'styles.css');
-  for (const k of Object.keys(PALETTES.dark)) expect(styles).not.toMatch(new RegExp(`(^|[\\s;{])--${k}\\s*:`));
-  expect(styles).not.toMatch(/--font-(display|sans|mono)\s*:/);
-  // The values survive the formatting: parsed back, they are the palettes.
-  const declared = (block: string) => Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*([^;}\n]+)/g)].map((m) => [m[1], m[2].trim()]));
-  const text = webCss();
-  expect(declared(text.slice(text.indexOf(':root{'), text.indexOf('@media')))).toMatchObject(PALETTES.dark);
-  expect(declared(text.slice(text.indexOf(':root[data-theme="light"]')))).toMatchObject(PALETTES.light);
 });
 
 test('the marketing site keeps the theme under the same key', () => {

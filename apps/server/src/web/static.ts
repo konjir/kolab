@@ -6,22 +6,10 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { hostNameOf } from './hosts.js';
 
 /**
- * The built web interface (apps/web's dist/), as the server finds it: @konjir/web's package, a
- * workspace of this repository. Null when it can't be found.
- */
-export function defaultWebRoot(): string | null {
-  try {
-    return join(dirname(createRequire(import.meta.url).resolve('@konjir/web/package.json')), 'dist');
-  } catch {
-    return null;
-  }
-}
-
-/**
  * The SvelteKit builds of konnect and Kolab's web app (apps/browser, docs/plans/konnect-pwa-self-hosting.md),
  * as the server finds them: each a workspace package's dist/. Null when one can't be found.
  */
-export function defaultBrowserRoot(app: 'konnect' | 'kolab'): string | null {
+export function defaultBrowserRoot(app: 'konnect'): string | null {
   try {
     return join(dirname(createRequire(import.meta.url).resolve(`@konjir/browser-${app}/package.json`)), 'dist');
   } catch {

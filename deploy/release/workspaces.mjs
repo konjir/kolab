@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// The workspaces a Kolab release installs and builds: `kolab serve`'s, the @konjir/kolab package
-// (apps/cli) and every workspace it depends on, from the package.json files the release holds.
+// The workspaces a release of konnect's server installs and builds: the server, @konjir/server
+// (apps/server), and every workspace it depends on, from the package.json files the release holds.
 // Nothing else: not the konnect CLI, which production never runs. install.sh reads it.
 //
 //   node deploy/release/workspaces.mjs          one name a line
-//   node deploy/release/workspaces.mjs @konjir/kolab @konjir/browser-konnect @konjir/browser-kolab
+//   node deploy/release/workspaces.mjs @konjir/server @konjir/browser-konnect
 //                                               the closure of the packages named instead: the
 //                                               Docker image's (deploy/image/Dockerfile), which
-//                                               carries konnect's and Kolab's browser builds too
+//                                               carries konnect's browser build too
 //
 // Run from the release's top. A workspace the closure names that isn't there fails, so a release
 // never builds half of what it runs.

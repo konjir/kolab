@@ -21,7 +21,6 @@
     "rebase-storm": "nx run @konjir/engine:rebase-storm --output-style=stream --",
     "test:postgres": "KONJIR_TEST_POSTGRES=1 nx run-many -t test",
     "release:trust": "bash tools/npm-trust.sh",
-    "brand": "tsx --conditions=@konjir/source libs/brand/scripts/web-css.ts",
     "serve": "bin/konnect-server"
   },
   "devDependencies": {

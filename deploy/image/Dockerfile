@@ -24,10 +24,10 @@ ENV NX_DAEMON=false NX_NO_CLOUD=true NX_TUI=false CI=true
 COPY . .
 # Only the image's workspaces (deploy/release/workspaces.mjs): the server with what it depends on,
 # and konnect's app with its libraries. Never www, nor konnect's CLI.
-RUN node deploy/release/workspaces.mjs @konjir/server @konjir/browser-konnect @konjir/browser-kolab > /tmp/workspaces \
+RUN node deploy/release/workspaces.mjs @konjir/server @konjir/browser-konnect > /tmp/workspaces \
  && npm ci --ignore-scripts --include-workspace-root $(sed 's/^/--workspace /' /tmp/workspaces) --no-audit --no-fund --loglevel=error \
  && node_modules/.bin/nx run-many -t build -p $(tr '\n' ' ' < /tmp/workspaces) --skip-nx-cache --output-style=static \
- && test -f apps/browser/konnect/dist/index.html && test -f apps/browser/kolab/dist/index.html && test -f apps/server/dist/main.js
+ && test -f apps/browser/konnect/dist/index.html && test -f apps/server/dist/main.js
 # What the image holds, gathered in /out: each workspace's package.json and dist/, which node
 # resolves through node_modules' links, and the root's package files for the install below.
 RUN mkdir -p /out/data \
