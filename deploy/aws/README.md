@@ -119,6 +119,43 @@ The database's name and master user are fixed when RDS makes it, and changing ei
 it with an empty one on an update, so the stack keeps the ones its first version made, for new
 stacks too (`DATABASE` in `src/konnect-stack.ts`), and tells the task the same name.
 
+## Reading the database
+
+The database is private: it takes connections only from konnect's task, inside the stack's network,
+with a password RDS keeps in Secrets Manager. To look at what's in it, to see whether an invitation
+was accepted, say, run SQL from your terminal with `scripts/db-query.sh`:
+
+```sh
+deploy/aws/scripts/db-query.sh --profile <aws profile> --region <region> --stack-name konnect \
+  --sql "select team_id, login, accepted_at, declined_at, withdrawn_at from team_invitation"
+```
+
+It prints each statement's rows as JSON. Several statements go in one `--sql` (or `--file`),
+separated by a line holding only `;;`:
+
+```
+### 1 [{"team_id":"acme","login":"octocat","accepted_at":null,"declined_at":null,"withdrawn_at":null}]
+```
+
+How it works, so you can check it or do it by hand:
+
+1. It reads the stack's outputs for the cluster, service and log group, and the service's task
+   definition and network.
+2. It registers a temporary task definition, `<stack>-db-query`. This is a copy of konnect's own:
+   the same image, role, database secret, subnets and security group. Only the command changes, to a
+   small Node script that connects as konnect does.
+3. It runs that once on Fargate. The script runs every statement inside one `begin read only`
+   transaction, then rolls back. PostgreSQL refuses anything that would write (`cannot execute
+   UPDATE in a read-only transaction`), so the query can't change your data.
+4. It prints the rows the task logged. Then it deletes that log stream, so your data doesn't stay
+   in CloudWatch Logs, and deletes the temporary task definition.
+
+The running service is never touched. It costs a few seconds of Fargate, and it needs the AWS CLI v2
+and python3. The account's ECS task history keeps the SQL itself (as an environment variable of the
+one-off task) for about an hour, not its results.
+
+For anything beyond reading, use the shell below. Be careful: it's inside the live task.
+
 ## A shell in the task
 
 `aws ecs execute-command --cluster <ClusterName> --task <task id> --container konnect --interactive --command sh`
