@@ -107,6 +107,12 @@ A CDK app in TypeScript, `deploy/aws` (an Nx project, with tests), synthesized t
 - **Parameters, the form the customer fills in:** the domain, with Kolab's and konnect's hosts (`kolab.` and `konnect.` under it by default, either changeable); a Route 53 hosted zone (optional: without one, the stack outputs the DNS records to add for the certificate and the two hosts); the GitHub OAuth app's id and secret; the first admin's GitHub username; the alarm email; sizes (task CPU and memory, database class and storage, Multi-AZ); new VPC or existing; internet-facing or internal; the image (to pull from the customer's own ECR copy instead).
 - **Self-contained:** the template needs no CDK bootstrap and no assets in the customer's account. Nothing in it depends on Konjir's account at runtime, except the image's registry, which the customer can replace.
 
+### Where it stands (2026-12-12, branch `konnect-pwa-aws`)
+
+- The image is `deploy/image` (Dockerfile, its entry, and `smoke.sh`, which runs it beside Postgres 18 and checks it as the stack runs it), and `KONJIR_INITIAL_ADMIN`, `KONJIR_TRUST_PROXY`, `KONJIR_PORT` and `KONJIR_LISTEN_HOST` are `kolab serve`'s. release.yml's `image` job builds and pushes it to both registries, but is off until they exist (the job's comment says what to make).
+- The stack is `deploy/aws` (an Nx project, `@konjir/aws`), its template `dist/kolab.template.json`, tested with CDK's assertions and AWS's offline validator. `deploy/aws/README.md` has the first install's exact steps (the GitHub OAuth app, the hosted zone, `deploy/aws/scripts/deploy-branch.sh`, the first sign-in), the parameters, and the costs at the default sizes (about $60 to $70 a month).
+- Still to do here: publishing the template and the Launch Stack link, the release's fresh-stack and update tests, Compose, and reading the database's password again after RDS rotates it (today the task restarts).
+
 ### Publishing it
 
 - Every release publishes the template to a public S3 bucket of Konjir's, at `kolab/<version>/kolab.template.json` and `kolab/latest/…`, and the release notes and the self-hosting page carry the "Launch Stack" link: `https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=<the template's URL>&stackName=kolab`.
