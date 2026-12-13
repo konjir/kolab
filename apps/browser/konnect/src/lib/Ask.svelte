@@ -1,0 +1,32 @@
+<!-- konnect's question before something that can't simply be taken back (ask.svelte.ts): a title, what it does, Cancel and the action. -->
+<script lang="ts">
+  import { asking } from './ask.svelte.ts';
+
+  let dialog = $state<HTMLDialogElement>();
+  const q = $derived(asking.current);
+  $effect(() => {
+    if (!dialog) return;
+    if (q && !dialog.open) dialog.showModal();
+    if (!q && dialog.open) dialog.close();
+  });
+</script>
+
+<dialog bind:this={dialog} class="ask" data-testid="ask" aria-labelledby="ask-title" onclose={() => q?.answer(false)}>
+  {#if q}
+    <h2 id="ask-title">{q.title}</h2>
+    <p>{q.message}</p>
+    <div class="buttons">
+      <button type="button" class="kb line" data-testid="ask-cancel" onclick={() => q.answer(false)}>Cancel</button>
+      <button type="button" class="kb fill" class:destructive={q.destructive} data-testid="ask-yes" onclick={() => q.answer(true)}>{q.yes}</button>
+    </div>
+  {/if}
+</dialog>
+
+<style>
+  .ask { box-sizing: border-box; width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
+  .ask::backdrop { background: rgba(10, 9, 6, 0.55); }
+  h2 { font-size: 19px; font-weight: 700; }
+  p { margin: 10px 0 18px; color: var(--ink-muted); }
+  .buttons { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+  .destructive { --kb-fill: var(--boundary); --kb-line: var(--boundary); }
+</style>
