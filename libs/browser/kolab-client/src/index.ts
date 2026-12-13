@@ -3,7 +3,7 @@
  * types, where each app finds the other, and signing in and out of Kolab's session cookie. The
  * rest is by subpath, so an app loads only what it uses:
  *
- * - `@konjir/kolab-client/mcp`: the MCP client (the MCP SDK, with zod, ~140 kB minified), the
+ * - `@konjir/kolab-client/mcp`: the /mcp client (a few kB over fetch, no MCP SDK), the
  *   session over Kolab's cookie (kolabSession), and the live stream;
  * - `@konjir/kolab-client/query`: TanStack Query's cache, persisted to IndexedDB, and the queries.
  */

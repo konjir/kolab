@@ -14,7 +14,7 @@
  *   expired, access removed); the session says so once (onSignedOut), and the page offers sign-in.
  * - Sign out: DELETE /api/session, which ends the session and clears the cookies, in both apps.
  *
- * Nothing here loads the MCP SDK: the session's MCP client, kolabSession, is `@konjir/kolab-client/mcp`'s.
+ * The session's /mcp client, kolabSession, is `@konjir/kolab-client/mcp`'s.
  */
 
 /** A fetch as the browser's, which a test may stand in for. */

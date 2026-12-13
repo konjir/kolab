@@ -2,7 +2,7 @@
  * Kolab's tools as the apps call them, typed: every operation is a `tools/call`, and its result is
  * the call's structuredContent; a refused call (isError) throws a KolabRefused with Kolab's words.
  * Ported from the Expo app's src/kolab/api.ts (since deleted), the part the prototype needs. Nothing here
- * imports the MCP SDK: an app that only needs these types and calls pays for none of it.
+ * makes a request: an app that only needs these types and calls pays for no client.
  */
 import type { Channel, ChannelMessage, Member, Message } from '@konjir/types';
 

@@ -5,17 +5,13 @@
  * (kolabHere). Signing in goes through Kolab's own sign-in and comes back; signing in or out of
  * Kolab's pages signs in or out of konnect too.
  *
- * The MCP SDK (`@konjir/kolab-client/mcp`, about 300 kB minified, 80 kB gzipped, most of it zod's
- * schemas for the whole protocol) is loaded only when Kolab is first asked something, never before
- * a screen renders: what the cache in IndexedDB holds shows while it loads.
- *
  * The cache is the signed-in person's own (`konnect.query-cache.<person>` in IndexedDB), so two
  * people on one browser never see each other's. Who that is is known only once Kolab answers; until
  * then (and offline) it is whoever was last signed in here, kept in localStorage (`konnect.person`,
  * a name, never a token). Signing out, or Kolab saying the session ended, deletes the person's cache.
  */
 import { kolabHere, signInHref, type KolabApi, type Me } from '@konjir/kolab-client';
-import type { KolabSession } from '@konjir/kolab-client/mcp';
+import { kolabSession, type KolabSession } from '@konjir/kolab-client/mcp';
 import { QUERY_CLIENT, idbPersister } from '@konjir/kolab-client/query';
 import { QueryClient } from '@tanstack/svelte-query';
 import { dropPush } from './pwa.ts';
@@ -45,19 +41,19 @@ class Session {
   /** The cache shown: the signed-in person's, or the last one's until Kolab says who. */
   cache = $state.raw<Cache>(cacheOf(globalThis.localStorage?.getItem(LAST_PERSON) ?? null));
 
-  #session: Promise<KolabSession> | undefined;
-  /** The session's client, the MCP SDK loaded on first use. */
-  private session(): Promise<KolabSession> {
-    if (!kolab) return Promise.reject(new Error('konnect doesn\'t know where Kolab is'));
-    return (this.#session ??= import('@konjir/kolab-client/mcp').then((m) => m.kolabSession(kolab, {
+  #session: KolabSession | undefined;
+  /** The session's client, made on first use. */
+  private async session(): Promise<KolabSession> {
+    if (!kolab) throw new Error('konnect doesn\'t know where Kolab is');
+    return (this.#session ??= kolabSession(kolab, {
       name: 'konnect-pwa',
       onSignedOut: () => { if (this.me) this.ended = true; void this.forget(); },
-    })));
+    }));
   }
 
   /** Kolab's calls, with the session's cookie. */
   async api(): Promise<KolabApi> { return (await this.session()).api(); }
-  /** The connected MCP client, for the live stream. */
+  /** The connected /mcp client, for the live stream. */
   async client(): ReturnType<KolabSession['client']> { return (await this.session()).client(); }
 
   async check() {
