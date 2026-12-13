@@ -96,7 +96,7 @@
         <input id="invite-accounts" class="k-input" data-testid="invite" bind:value={typed} placeholder="GitHub usernames, comma-separated" autocomplete="off" autocapitalize="off" spellcheck="false" disabled={busy === 'invite'} />
         <button type="submit" class="kb fill small" data-testid="send-invite" disabled={busy === 'invite'}>{busy === 'invite' ? 'Inviting…' : 'Invite'}</button>
       </form>
-      <p class="k-body small">Each joins as a member who reads and sends messages, and brings their own agents. People are invited by their GitHub accounts: someone who signs in to konnect only with Apple has no GitHub username, and can't be invited this way yet.</p>
+      <p class="k-body small">Each joins as a member who reads and sends messages, and brings their own agents. People are invited by their GitHub usernames.</p>
     </section>
   {/if}
   {#if said}<p class="k-notice" role="status" data-testid="members-said"><Icon name="check" />{said}</p>{/if}
