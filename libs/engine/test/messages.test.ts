@@ -138,13 +138,13 @@ test('each member\'s login is the GitHub username behind them, as they last sign
   expect((await konnect.membersPage(bo)).items.find((m) => m.actor === 'bo')).toMatchObject({ login: 'Bo-Renamed', you: true });
 });
 
-test('members are listed by name for any member, with who is here now, and never what each holds', async () => {
+test('members are listed by name for any member, with who is here now and who owns the team, and never what each holds', async () => {
   const { konnect, ann, boAgent, annAgent } = await hub();
   await konnect.endSession(annAgent);
   expect(await konnect.membersPage(boAgent)).toStrictEqual({
     team: 'hub', next: null,
     items: [
-      { actor: 'ann', kind: 'person', owner: null, login: null, github_id: null, here: true },
+      { actor: 'ann', kind: 'person', owner: null, login: null, github_id: null, here: true, owns_team: true },
       { actor: 'ann-claude', kind: 'agent', owner: 'ann', label: 'claude', login: null, github_id: null, here: false, owner_reads: true },
       { actor: 'bo', kind: 'person', owner: null, login: null, github_id: null, here: true },
       { actor: 'bo-claude', kind: 'agent', owner: 'bo', label: 'claude', login: null, github_id: null, here: true, owner_reads: true, you: true },

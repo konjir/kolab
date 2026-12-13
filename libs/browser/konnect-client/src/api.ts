@@ -4,7 +4,11 @@
  * Ported from the Expo app's src/team/api.ts (since deleted), the part the prototype needs. Nothing here
  * makes a request: an app that only needs these types and calls pays for no client.
  */
-import { SEARCH_PAGE_DEFAULT, type Channel, type ChannelMessage, type Conversation, type Member, type Message, type MyTeams, type NotificationPrefs, type SearchResult } from '@konjir/types';
+import {
+  SEARCH_PAGE_DEFAULT,
+  type AgentConfig, type AgentNote, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
+  type InvitationView, type Member, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
+} from '@konjir/types';
 
 /** The part of an MCP client the calls need, so a test can stand in for one. */
 export interface ToolCaller {
@@ -44,6 +48,22 @@ export interface Answers {
 }
 export interface AnswerMessage { id: string; from: string; message: string; reply_to?: string | null; capped?: boolean; sent_at?: string; from_deleted?: boolean }
 export interface AnswerChannelItem { id: string; channel: string; from: string; message: string; reply_to?: string | null; mentions_you?: boolean; capped?: boolean; sent_at?: string; from_deleted?: boolean }
+
+/** What konjir_invite says of the names it was given. */
+export interface Invited { team: string; invited: InvitationView[]; already_invited: InvitationView[]; already_members: string[]; declined_recently: string[] }
+
+/** What a profile's write may change: only what is named changes (konjir_set_profile). */
+export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'>>;
+
+/**
+ * A profile or a note, as the history tools name one: `profile` '' is the person's own
+ * instructions (or, with `note`, their own memory); `layer` the one it is in.
+ */
+export interface ConfigTarget { profile: string; note?: string; layer?: ConfigLayer }
+
+const scoped = (profile: string) => (profile ? { profile } : {});
+const inLayer = (layer: ConfigLayer | undefined) => (layer ? { layer } : {});
+const targetArgs = (t: ConfigTarget) => ({ profile: t.profile, ...(t.note ? { note: t.note } : {}), ...inLayer(t.layer) });
 
 const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}), ...(at?.around ? { around: at.around } : {}) });
 
@@ -88,6 +108,41 @@ export const konnectApi = (client: ToolCaller) => ({
   /** The invitation waiting for the person to `team`: accepted (they become a member) or declined. */
   acceptInvitation: (team: string) => call<{ team: string }>(client, 'konjir_accept_invitation', { team }),
   declineInvitation: (team: string) => call<{ declined: true }>(client, 'konjir_decline_invitation', { team }),
+  // Who belongs to the team (member-tools.ts): the owner invites people by their GitHub usernames, lists and withdraws those invitations, and removes members.
+  /** For the team's owner: invites GitHub accounts, by username. */
+  invite: (accounts: string[]) => call<Invited>(client, 'konjir_invite', { accounts }),
+  /** For the team's owner: the invitations waiting for an answer, newest first. */
+  invitations: () => call<Page<'invitations', InvitationView> & { team: string }>(client, 'konjir_list_invitations', { limit: 100 }),
+  withdrawInvitation: (invitation: string) => call<{ withdrawn: InvitationView }>(client, 'konjir_withdraw_invitation', { invitation }),
+  /** For the team's owner: removes a person, with their agents' grants. */
+  removeMember: (member: string) => call<{ agents: string[]; ended: number }>(client, 'konjir_remove_member', { member }),
+  /** One of the person's own agents, out of the team. */
+  removeAgent: (agent: string) => call<{ removed: string }>(client, 'konjir_remove_agent', { agent }),
+
+  // A person's instructions, profiles and memory (agent-config.ts), in two layers: the base, theirs in every team, and theirs for this team.
+  /** Merged, as an agent in the team is given it; with `layer`, that layer's profile and notes alone. */
+  readConfig: (profile = '', layer?: ConfigLayer) => call<AgentConfig>(client, 'konjir_read_agent_config', { ...scoped(profile), ...inLayer(layer) }),
+  profiles: async (layer?: ConfigLayer) => (await call<{ profiles: AgentProfileLine[] }>(client, 'konjir_list_profiles', inLayer(layer))).profiles,
+  /**
+   * Writes a profile, or with the empty name the person's own instructions, in `layer` (left out,
+   * the base). `version` is that layer's, the one read; none for what isn't there yet. `useBase`,
+   * in the team's layer, hands fields back to the base.
+   */
+  setProfile: (name: string, changes: ProfileChanges, version?: number, layer?: ConfigLayer, useBase?: ProfileField[]) =>
+    call<{ profile: AgentProfile; changed: boolean }>(client, 'konjir_set_profile', { name, ...changes, ...(version ? { version } : {}), ...inLayer(layer), ...(useBase?.length ? { use_base: useBase } : {}) }),
+  removeProfile: (name: string, layer?: ConfigLayer) => call<{ removed: boolean }>(client, 'konjir_remove_profile', { name, ...inLayer(layer) }),
+  notes: async (profile = '', layer?: ConfigLayer) => (await call<{ notes: AgentNoteLine[] }>(client, 'konjir_list_notes', { ...scoped(profile), ...inLayer(layer) })).notes,
+  note: async (profile: string, name: string, layer?: ConfigLayer) => (await call<{ note: AgentNote }>(client, 'konjir_read_note', { name, ...scoped(profile), ...inLayer(layer) })).note,
+  writeNote: (profile: string, name: string, summary: string, text: string, version?: number, layer?: ConfigLayer) =>
+    call<{ note: AgentNoteLine; changed: boolean }>(client, 'konjir_write_note', { name, ...scoped(profile), summary, text, ...(version ? { version } : {}), ...inLayer(layer) }),
+  removeNote: (profile: string, name: string, layer?: ConfigLayer) => call<{ removed: boolean }>(client, 'konjir_remove_note', { name, ...scoped(profile), ...inLayer(layer) }),
+  /** The history of one profile or note, newest first; naming nothing (`changes`), the person's latest writes across all of it. */
+  versions: async (t: ConfigTarget) => (await call<{ versions: ConfigVersion[] }>(client, 'konjir_list_config_versions', targetArgs(t))).versions,
+  /** One version, with what it held. */
+  version: async (t: ConfigTarget, version: number) => (await call<{ versions: ConfigVersion[] }>(client, 'konjir_list_config_versions', { ...targetArgs(t), version })).versions[0] ?? null,
+  changes: async () => (await call<{ versions: ConfigVersion[] }>(client, 'konjir_list_config_versions', {})).versions,
+  revert: (t: ConfigTarget, version: number) => call<{ profile?: AgentProfile; note?: AgentNoteLine }>(client, 'konjir_revert_config', { ...targetArgs(t), version }),
+
   // Web push (PROTOTYPE, the plan's part 4).
   webPushKey: () => call<{ public_key: string }>(client, 'konjir_get_web_push_key'),
   registerWebPush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>

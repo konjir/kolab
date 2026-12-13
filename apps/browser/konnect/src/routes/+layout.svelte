@@ -10,6 +10,7 @@
   import { QueryClientProvider, createQuery } from '@tanstack/svelte-query';
   import { PersistQueryClientProvider } from '@tanstack/svelte-query-persist-client';
   import { keys } from '@konjir/konnect-client/query';
+  import Ask from '#lib/Ask.svelte';
   import { navigated } from '#lib/back.ts';
   import { badgeFollower, badgeOf } from '#lib/badge.ts';
   import { followTappedPushes, reloadToNewest } from '#lib/pwa.ts';
@@ -60,6 +61,7 @@
     {/if}
   {/key}
 </div>
+<Ask />
 <Horizon />
 
 <style>

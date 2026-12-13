@@ -1,7 +1,8 @@
 <!--
   An agent, anyone's (the Expo app's agent/[actor].tsx): its owner's initials with an agent's mark
   and its state's dot, whose it is, its state and whether it is signed in here, and a button for
-  your own DM with it.
+  your own DM with it. One of yours leads to what it is told: the person's instructions and memory,
+  and their profiles.
 -->
 <script lang="ts">
   import { page } from '$app/state';
@@ -39,6 +40,16 @@
     </div>
   </div>
   {#if m && !gone}<a class="kb fill" href={conversationHref(data.team, 'dm', actor)} data-testid="message-agent">Message {handle}</a>{/if}
+  {#if yours}
+    <section class="k-section">
+      <h2 class="k-section-title">What it is told</h2>
+      <div class="k-card" data-testid="owner-tools">
+        <a class="k-row" href={teamHref(data.team, 'instructions')} data-testid="agent-instructions"><Icon name="instructions" /><span class="k-row-label">Your instructions</span><span class="k-row-detail">and memory</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+        <a class="k-row" href={teamHref(data.team, 'profiles')} data-testid="agent-profiles"><Icon name="profiles" /><span class="k-row-label">Profiles</span><span class="k-row-detail">start it with one</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+      </div>
+      <p class="k-body small">Every agent of yours is told your instructions and keeps your memory; a profile adds its own. Start it with one on its machine: <code>konnect agent run --profile</code>, then the profile's name.</p>
+    </section>
+  {/if}
   {#if m?.owner}
     <section class="k-section">
       <h2 class="k-section-title">About</h2>
@@ -55,4 +66,6 @@
   .who .k-title { font-size: 28px; }
   .who p { margin: 0; }
   .kb { align-self: flex-start; }
+  .small { font-size: 14px; }
+  code { font-family: var(--font-mono); font-size: 14px; }
 </style>

@@ -1,6 +1,6 @@
 <!--
   The team menu, opened from the team at the top of Home, as Slack's workspace menu (the Expo app's
-  TeamSwitcher.tsx): the team shown and who you are in it, what notifies you from it and its
+  TeamSwitcher.tsx): the team shown and who you are in it, its people and invitations, and its
   notification settings; then the person's teams (konjir_list_my_teams), each with its unread and
   mentions, the one shown ticked; and their invitations, each accepted or declined here.
 -->
@@ -61,6 +61,9 @@
     <section class="k-section">
       <h3 class="k-section-title">{team}</h3>
       <div class="k-card">
+        <a class="k-row" href={teamHref(team, 'members')} data-testid="team-members" onclick={() => { open = false; }}>
+          <Icon name="team" /><span class="k-row-label">People and invitations</span><span class="chev"><Icon name="chevron" size={16} /></span>
+        </a>
         <a class="k-row" href={teamHref(team, 'notifications')} data-testid="notification-settings" onclick={() => { open = false; }}>
           <Icon name="notifications" /><span class="k-row-label">Notifications</span><span class="chev"><Icon name="chevron" size={16} /></span>
         </a>

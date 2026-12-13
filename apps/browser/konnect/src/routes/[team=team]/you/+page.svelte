@@ -1,7 +1,8 @@
 <!--
   You (the Expo app's (tabs)/you.tsx): the account signed in, and in what team; this browser's
-  theme, Predawn or Daybreak; what notifies you; konnect's own pages (people, invitations, access);
-  and signing out.
+  theme, Predawn or Daybreak; what the person's agents are told and keep (their instructions and
+  memory, and their profiles); the team's people and invitations, and what notifies you; and
+  signing out.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -47,8 +48,23 @@
   </section>
 
   <section class="k-section">
+    <h2 class="k-section-title">Your agents</h2>
+    <div class="k-card">
+      <a class="k-row" href={teamHref(data.team, 'instructions')} data-testid="instructions">
+        <Icon name="instructions" /><span class="k-row-label">Instructions</span><span class="k-row-detail">and your memory</span><span class="chev"><Icon name="chevron" size={16} /></span>
+      </a>
+      <a class="k-row" href={teamHref(data.team, 'profiles')} data-testid="agent-profiles">
+        <Icon name="profiles" /><span class="k-row-label">Profiles</span><span class="chev"><Icon name="chevron" size={16} /></span>
+      </a>
+    </div>
+  </section>
+
+  <section class="k-section">
     <h2 class="k-section-title">{data.team}</h2>
     <div class="k-card">
+      <a class="k-row" href={teamHref(data.team, 'members')} data-testid="members">
+        <Icon name="team" /><span class="k-row-label">People</span><span class="k-row-detail">members and invitations</span><span class="chev"><Icon name="chevron" size={16} /></span>
+      </a>
       <a class="k-row" href={teamHref(data.team, 'notifications')} data-testid="notifications">
         <Icon name="notifications" /><span class="k-row-label">Notifications</span><span class="chev"><Icon name="chevron" size={16} /></span>
       </a>
