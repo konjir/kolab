@@ -568,6 +568,8 @@ export interface Member {
    * owner can read its direct messages (konjir_list_agent_messages; Lee's decision, 2026-11-22).
    */
   owner_reads?: true;
+  /** Only a person's entry has it, true for the team's owner: who invites people there, and removes members. */
+  owns_team?: true;
   you?: true;
 }
 

@@ -5334,8 +5334,9 @@ export class Konnect {
    * signed in with, which their actor id was made from, D55), an agent's its owner's; null for one
    * with no GitHub identity (an organization's agent, or a person an admin made and never linked).
    * An agent whose owner is a person who is a member here says `owner_reads`: its owner reads its
-   * direct messages (agentMessagesPage). Not what each holds: that is for the team's Admins
-   * (listAccess). A page at a time, by name (W2.21).
+   * direct messages (agentMessagesPage). The team's owner says `owns_team`: who invites people and
+   * removes members. Not what each holds: that is for the team's Admins (listAccess). A page at a
+   * time, by name (W2.21).
    */
   async membersPage(sessionId: string, page: PageOpts = {}): Promise<{ team: string; items: Member[]; next: string | null }> {
     const s = await this.session(sessionId);
@@ -5348,6 +5349,8 @@ export class Konnect {
       `select distinct s.actor_id from session s left join oauth_grant g on g.id = s.grant_id
         where s.team_id = $1 and ${OPEN_SESSION}`, [s.team])).rows.map((r) => r.actor_id));
     const names = new Set(members.map((h) => h.id));
+    // The team's owner, a person, said on their entry (owns_team): who invites, and removes members.
+    const owner = (await this.db.query<{ owner_id: string }>(`select owner_id from team where id = $1`, [s.team])).rows[0]?.owner_id;
     const sorted = members.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).filter((h) => after === undefined || h.id > after);
     const { rows, next } = pageOf(sorted.slice(0, size + 1), size, list, (h) => [h.id]);
     // The person behind each shown: an agent's owner only when the owner is a member here, as `owner`
@@ -5364,6 +5367,7 @@ export class Konnect {
         login: logins.get(behind(h) ?? '')?.login ?? null,
         github_id: logins.get(behind(h) ?? '')?.subject ?? null,
         here: here.has(h.id),
+        ...(h.id === owner && h.kind === 'person' ? { owns_team: true as const } : {}),
         // Its owner, a person who is a member here, reads its direct messages (konjir_list_agent_messages).
         ...(h.kind === 'agent' && h.owner_id !== null && names.has(h.owner_id) ? { owner_reads: true as const } : {}),
         ...(h.id === s.actor_id ? { you: true as const } : {}),
