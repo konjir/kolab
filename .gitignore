@@ -43,3 +43,4 @@ deploy/drills/
 /.claude/konjir-*.json
 # SvelteKit's generated files (apps/browser/*)
 .svelte-kit/
+.claude/
