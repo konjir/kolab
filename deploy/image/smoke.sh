@@ -105,8 +105,8 @@ case "${1:-}" in
     for _ in $(seq 1 90); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$net-kolab")" = healthy ] && break; sleep 2; done
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$net-kolab")" = healthy ] || fail "the image's health check"
     ok "the image's own health check passes"
-    docker exec "$net-kolab" kolab --version >/dev/null || fail "the kolab CLI in the image"
-    ok "the kolab CLI runs in the image"
+    docker exec "$net-kolab" konnect-server --version >/dev/null || fail "konnect-server in the image"
+    ok "konnect-server runs in the image"
     ;;
   *) sed -n '2,16p' "$0"; exit 2 ;;
 esac

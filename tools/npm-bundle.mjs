@@ -1,8 +1,7 @@
-// What the published one-file packages share: kolab (@konjir/kolab, apps/cli) and konnect
-// (apps/konnect). Each bundles its client into one .mjs with Bun, checks it carries only the
-// Apache-2.0 code of this repository it may, and lists every package it inlines, with its licence,
-// beside it. The two packages' scripts (apps/cli/scripts/bundle.mjs and package.mjs,
-// apps/konnect/scripts/bundle.mjs and package.mjs) say what each bundles; this file is how.
+// How the published one-file konnect (apps/konnect) is bundled: its client in one .mjs, built with
+// Bun, checked to carry only the Apache-2.0 code of this repository it may, with every package it
+// inlines listed, with its licence, beside it. apps/konnect/scripts/bundle.mjs and package.mjs say
+// what it bundles; this file is how.
 //
 // Pure functions over files and text, with no Bun API, so both Node (package.mjs) and Bun
 // (bundle.mjs) load it, and tests call it.
@@ -27,7 +26,7 @@ export const builtinsOnly = (product) => 'var __require=(()=>{const real=createR
 
 /**
  * A finished bundle's text, its require replaced by builtinsOnly's. `required`: the bundle must
- * define its require exactly once (kolab's always does); otherwise it may define none, and never
+ * define its require exactly once (konnect's always does); otherwise it may define none, and never
  * more than one. Throws on an import() of anything but a literal, which would be resolved as it runs.
  */
 export function guardBundle(text, product, { required = true } = {}) {
@@ -108,13 +107,13 @@ export function notices(packages, { title, intro, after = [] }) {
   ].join('\n');
 }
 
-/** Refuses a bun on PATH that isn't the pinned version (apps/cli/bun-runtimes.json). */
+/** Refuses a bun on PATH that isn't the pinned version (apps/konnect/bun-runtimes.json). */
 export function checkBun(version) {
   let have;
   try {
     have = execFileSync('bun', ['--version'], { encoding: 'utf8' }).trim();
   } catch {
-    throw new Error(`no bun on PATH; install Bun ${version} (node apps/cli/scripts/package.mjs bun <dir> installs a verified one)`);
+    throw new Error(`no bun on PATH; install Bun ${version} (node apps/konnect/scripts/bun.mjs <dir> installs a verified one)`);
   }
-  if (have !== version) throw new Error(`bun on PATH is ${have}, but apps/cli/bun-runtimes.json pins ${version}`);
+  if (have !== version) throw new Error(`bun on PATH is ${have}, but apps/konnect/bun-runtimes.json pins ${version}`);
 }

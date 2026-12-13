@@ -126,7 +126,7 @@ jobs:
 
       - name: Install Bun
         run: |
-          bun=$(node apps/cli/scripts/package.mjs bun "$RUNNER_TEMP/bun")
+          bun=$(node apps/konnect/scripts/bun.mjs "$RUNNER_TEMP/bun")
           dirname "$bun" >> "$GITHUB_PATH"
 
       # Plain semver, computed here rather than by nx release (release-cli.yml's): a bump from the

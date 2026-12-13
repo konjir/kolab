@@ -6,7 +6,7 @@
 //   node tools/release-steps.mjs start                         starts the parts' own workflows at this commit
 //   node tools/release-steps.mjs checks                        waits for main's required checks on this commit
 //   node tools/release-steps.mjs ready                         waits until every started part is built, or planned
-//   node tools/release-steps.mjs finished <deploy|konnect|kolab>...   waits until those runs have succeeded
+//   node tools/release-steps.mjs finished <deploy|konnect>...     waits until those runs have succeeded
 //   node tools/release-steps.mjs say <ready|live> <success|failure>   tells the started runs
 //   node tools/release-steps.mjs stop                          cancels the started runs that wait, never a deploy under way
 //   node tools/release-steps.mjs record                        tags the release and says what went out
@@ -17,23 +17,18 @@ import { pathToFileURL } from 'node:url';
 /**
  * What each published part is made of. A part none of whose files changed since its last release is
  * left as it is: publishing it again would give people an update with nothing in it. The server and
- * the web interface aren't here: every release deploys them, and Terraform changes only what differs.
+ * konnect's web app aren't here: every release deploys them, and Terraform changes only what differs.
  */
 export const PARTS = {
   konnect: {
     tags: 'konnect@*',
     paths: ['apps/konnect/src', 'apps/konnect/man', 'apps/konnect/README.npm.md', 'apps/konnect/package.json', 'apps/konnect/scripts/package.mjs', 'apps/channel-bridge/src', 'libs/login/src', 'libs/brand/src', 'libs/types/src', 'tools/npm-bundle.mjs'],
   },
-  kolab: {
-    tags: 'kolab@*',
-    paths: ['apps/cli/src', 'apps/cli/README.npm.md', 'apps/cli/package.json', 'apps/cli/scripts/package.mjs', 'apps/channel-bridge/src', 'libs/login/src', 'libs/brand/src', 'libs/types/src', 'tools/npm-bundle.mjs'],
-  },
 };
 /** Each started run: its workflow, and the job that says it is ready to ship. */
 export const RUNS = {
   deploy: { workflow: 'deploy.yml', ready: 'Plan production' },
   konnect: { workflow: 'release-konnect.yml', ready: 'Build konnect release' },
-  kolab: { workflow: 'release-cli.yml', ready: 'Build kolab release' },
 };
 const REQUIRED = ['Test on PGlite', 'Test on Postgres', 'Check Terraform'];
 /** The commit status a started run waits on, by what it says: this release's alone. */
@@ -85,7 +80,7 @@ export function stopping(jobs) {
   return at('Plan production') === 'in_progress' ? 'wait' : 'cancel';
 }
 
-const started = () => Object.entries({ deploy: env.DEPLOY_RUN, konnect: env.KONNECT_RUN, kolab: env.KOLAB_RUN }).filter(([, id]) => id);
+const started = () => Object.entries({ deploy: env.DEPLOY_RUN, konnect: env.KONNECT_RUN }).filter(([, id]) => id);
 
 const steps = {
   parts() {
@@ -101,7 +96,7 @@ const steps = {
     const { GITHUB_RUN_ID: release, GITHUB_SHA: commit, BUMP: bump } = env;
     // A dry run's packages are dry runs of their own, which end once built; its deploy is stopped at its plan.
     const version = ['-f', `version=${bump}`, '-f', `dry-run=${env.DRY_RUN === 'true'}`];
-    const want = [['deploy', []], ...(env.KONNECT === 'true' ? [['konnect', version]] : []), ...(env.KOLAB === 'true' ? [['kolab', version]] : [])];
+    const want = [['deploy', []], ...(env.KONNECT === 'true' ? [['konnect', version]] : [])];
     // Started again (a re-run): the runs of the first attempt are found by their name, not made twice.
     const find = (name) => api(`actions/workflows/${RUNS[name].workflow}/runs?event=workflow_dispatch&head_sha=${commit}&per_page=30`).workflow_runs.find((r) => r.display_title.endsWith(`for release ${release}`))?.id;
     for (const [name, inputs] of want) {
@@ -180,9 +175,9 @@ const steps = {
     const link = (t) => `[${t}](https://github.com/${env.GITHUB_REPOSITORY}/releases/tag/${encodeURIComponent(t)})`;
     const notes = [
       '| Part | |', '| --- | --- |', '| Server and web | live |',
-      `| konnect | ${newest('konnect@*') ? link(newest('konnect@*')) : 'unchanged'} |`, `| kolab | ${newest('kolab@*') ? link(newest('kolab@*')) : 'unchanged'} |`,
+      `| konnect | ${newest('konnect@*') ? link(newest('konnect@*')) : 'unchanged'} |`,
     ].join('\n');
-    // Not the repository's latest, which stays kolab's.
+    // Not marked the repository's latest: each konnect@ release is its own.
     gh('release', 'create', tag, '--repo', env.GITHUB_REPOSITORY, '--target', at, '--latest=false', '--title', env.MESSAGE, '--notes', notes, '--generate-notes', ...(previous ? ['--notes-start-tag', previous] : []));
     summary(`Released as ${link(tag)}`);
   },

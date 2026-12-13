@@ -25,6 +25,7 @@ import { host } from './cmd-host.js';
 import { lease } from './cmd-lease.js';
 import { history, receive, search, sendMessage, status } from './cmd-messages.js';
 import { channel, logOut, login, team } from './cmd-team.js';
+import { admin } from './cmd-admin.js';
 import { ask } from './cmd-ask.js';
 import { harness, harnessSaid } from './cmd-harness.js';
 import { waitingNow, wake } from './cmd-wake.js';
@@ -220,6 +221,7 @@ export async function main(argv: string[], io: IO = {}) {
     case 'instructions': return instructions(ctx, rest);
     case 'profile': return profile(ctx, rest[0], rest.slice(1));
     case 'memory': return memory(ctx, rest[0], rest.slice(1));
+    case 'admin': return admin(ctx, rest);
     case 'doctor': return doctor(ctx, rest);
     case 'update': return update(ctx, rest);
     case 'completion': return completion(ctx, rest);

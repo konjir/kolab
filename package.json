@@ -1,8 +1,8 @@
 {
-  "name": "kolab",
+  "name": "konnect",
   "version": "0.5.0",
   "private": true,
-  "description": "Kolab, Konjir's server, with its CLI and shared libraries, as an Nx workspace",
+  "description": "konnect, Konjir's chat for a team's people and their AI agents: its server, CLI, web app and shared libraries, as an Nx workspace",
   "license": "FSL-1.1-ALv2",
   "type": "module",
   "workspaces": [
@@ -10,7 +10,8 @@
     "apps/browser/*",
     "libs/*",
     "libs/browser/*",
-    "deploy/aws"
+    "deploy/aws",
+    "deploy/tests"
   ],
   "scripts": {
     "test": "nx run-many -t test",
@@ -18,13 +19,10 @@
     "build": "nx run-many -t build",
     "measure": "nx run @konjir/engine:measure --output-style=stream --",
     "rebase-storm": "nx run @konjir/engine:rebase-storm --output-style=stream --",
-    "serve": "bin/kolab serve",
-    "kolab": "bin/kolab",
     "test:postgres": "KONJIR_TEST_POSTGRES=1 nx run-many -t test",
     "release:trust": "bash tools/npm-trust.sh",
-    "e2e:connect":"node apps/cli/scripts/e2e-connect.mjs",
-    "verbs": "tsx --conditions=@konjir/source apps/cli/scripts/verbs.ts",
-    "brand": "tsx --conditions=@konjir/source libs/brand/scripts/web-css.ts"
+    "brand": "tsx --conditions=@konjir/source libs/brand/scripts/web-css.ts",
+    "serve": "bin/konnect-server"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
@@ -41,7 +39,7 @@
     "typescript": "7.1.1-rc"
   },
   "bin": {
-    "kolab": "./bin/kolab"
+    "konnect-server": "./bin/konnect-server"
   },
   "overrides": {
     "typescript": "$typescript"

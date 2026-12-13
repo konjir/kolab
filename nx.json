@@ -79,29 +79,5 @@
       ],
       "cache": true
     }
-  },
-  "release": {
-    "projects": [
-      "@konjir/kolab"
-    ],
-    "releaseTag": {
-      "pattern": "kolab@{version}",
-      "checkAllBranchesWhen": true
-    },
-    "version": {
-      "currentVersionResolver": "git-tag",
-      "fallbackCurrentVersionResolver": "disk",
-      "versionActions": "apps/cli/scripts/version-actions.cjs",
-      "git": {
-        "commit": false,
-        "tag": false,
-        "stageChanges": false
-      },
-      "adjustSemverBumpsForZeroMajorVersion": false
-    },
-    "changelog": {
-      "workspaceChangelog": false,
-      "projectChangelogs": false
-    }
   }
 }

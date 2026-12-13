@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Checks that a packed konnect carries its licence, and only Apache-2.0 code of this repository:
-# konnect is Apache-2.0, as kolab is (D63), and the rest of the repository is FSL-1.1-ALv2 (D64).
+# konnect is Apache-2.0 (D63), and the rest of the repository is FSL-1.1-ALv2 (D64).
 #
 #   apps/konnect/scripts/check-licence.sh <konjir-konnect-x.y.z.tgz>
 #
-# The tarball must hold LICENSE, the Apache License 2.0 text that apps/konnect/LICENSE and
-# apps/cli/LICENSE are, THIRD-PARTY-NOTICES.md and konnect.mjs, and its package.json must declare
+# The tarball must hold LICENSE, the Apache License 2.0 text that apps/konnect/LICENSE is,
+# THIRD-PARTY-NOTICES.md and konnect.mjs, and its package.json must declare
 # "license": "Apache-2.0". The only first-party sources konnect may bundle are apps/konnect's,
 # libs/login's, libs/brand's and apps/channel-bridge's; scripts/package.mjs fails the build on any other. Here, each must
 # still declare Apache-2.0 and carry the licence, and the notices (every package the bundle inlines)
@@ -18,7 +18,7 @@ fail() { echo "::error::$*" >&2; exit 1; }
 declared() { node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>console.log(JSON.parse(s).license))'; }
 
 head -4 "$licence" | grep -q 'Version 2.0, January 2004' || fail "apps/konnect/LICENSE isn't the Apache License"
-for pkg in apps/cli libs/login libs/brand apps/channel-bridge; do
+for pkg in libs/login libs/brand apps/channel-bridge; do
   cmp -s "$repo/$pkg/LICENSE" "$licence" || fail "$pkg has no LICENSE, or not apps/konnect/LICENSE"
 done
 for pkg in apps/konnect libs/login libs/brand apps/channel-bridge; do

@@ -1,33 +1,33 @@
 # syntax=docker/dockerfile:1
-# Kolab's Docker image (docs/plans/konnect-pwa-self-hosting.md, part 5): Kolab's server, konnect's
-# and Kolab's browser builds (apps/browser/konnect and apps/browser/kolab; not www) and the kolab
-# CLI, as one non-root process on one port, its data all in Postgres. Every setting is a KONJIR_*
-# environment variable (deploy/aws/README.md lists them). Migrations run as it starts, as
-# `kolab serve` always runs them, and GET /healthz answers ok once the database does.
+# konnect's Docker image (docs/plans/konnect-pwa-self-hosting.md, part 5): konnect's server
+# (konnect-server) and konnect's web app (apps/browser/konnect; not www), as one non-root process
+# on one port, its data all in Postgres. Every setting is a KONJIR_* environment variable
+# (deploy/aws/README.md lists them). Migrations run as it starts, as the server always runs them,
+# and GET /healthz answers ok once the database does.
 #
 # Built from the repository's top, for linux/amd64 and linux/arm64:
 #
-#   docker buildx build -f deploy/image/Dockerfile --platform linux/amd64,linux/arm64 -t kolab .
+#   docker buildx build -f deploy/image/Dockerfile --platform linux/amd64,linux/arm64 -t konnect .
 #
-# Everything is built on the builder's own platform: Kolab's code and its production dependencies
+# Everything is built on the builder's own platform: konnect's code and its production dependencies
 # are plain JavaScript (no native module), so the last stage only copies them onto each platform's
 # Node, and a multi-platform build runs nothing under emulation.
 #
-# Node is production's (deploy/terraform/modules/kolab/main.tf's node_version); release.yml's image
+# Node is production's (node_version in production's Terraform); release.yml's image
 # job passes it as NODE_VERSION.
 ARG NODE_VERSION=22.23.3
 
-# ---- build: the workspaces the image runs, compiled (tsc for the server and the CLI, Vite for the apps)
+# ---- build: the workspaces the image runs, compiled (tsc for the server, Vite for the app)
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm-slim AS build
 WORKDIR /src
 ENV NX_DAEMON=false NX_NO_CLOUD=true NX_TUI=false CI=true
 COPY . .
-# Only the image's workspaces (deploy/release/workspaces.mjs): the CLI and the server with what they
-# depend on, and konnect's and Kolab's apps with their libraries. Never www, nor konnect's CLI.
-RUN node deploy/release/workspaces.mjs @konjir/kolab @konjir/browser-konnect @konjir/browser-kolab > /tmp/workspaces \
+# Only the image's workspaces (deploy/release/workspaces.mjs): the server with what it depends on,
+# and konnect's app with its libraries. Never www, nor konnect's CLI.
+RUN node deploy/release/workspaces.mjs @konjir/server @konjir/browser-konnect @konjir/browser-kolab > /tmp/workspaces \
  && npm ci --ignore-scripts --include-workspace-root $(sed 's/^/--workspace /' /tmp/workspaces) --no-audit --no-fund --loglevel=error \
  && node_modules/.bin/nx run-many -t build -p $(tr '\n' ' ' < /tmp/workspaces) --skip-nx-cache --output-style=static \
- && test -f apps/browser/konnect/dist/index.html && test -f apps/browser/kolab/dist/index.html && test -f apps/cli/dist/main.js
+ && test -f apps/browser/konnect/dist/index.html && test -f apps/browser/kolab/dist/index.html && test -f apps/server/dist/main.js
 # What the image holds, gathered in /out: each workspace's package.json and dist/, which node
 # resolves through node_modules' links, and the root's package files for the install below.
 RUN mkdir -p /out/data \
@@ -52,8 +52,8 @@ RUN npm ci --omit=dev --ignore-scripts --include-workspace-root $(sed 's/^/--wor
 FROM node:${NODE_VERSION}-bookworm-slim
 ARG VERSION=development
 ARG REVISION=unknown
-LABEL org.opencontainers.image.title="Kolab" \
-      org.opencontainers.image.description="Kolab's server, with konnect and Kolab's web app, by Konjir" \
+LABEL org.opencontainers.image.title="konnect" \
+      org.opencontainers.image.description="konnect's server and web app: chat for a team's people and their AI agents, by Konjir" \
       org.opencontainers.image.source="https://github.com/konjir/kolab" \
       org.opencontainers.image.licenses="FSL-1.1-ALv2" \
       org.opencontainers.image.version="${VERSION}" \
@@ -67,8 +67,8 @@ RUN install -D -m 644 /tmp/rds/global-bundle.pem /etc/ssl/certs/rds-global-bundl
 WORKDIR /app
 COPY --from=deps /app/ ./
 COPY --chmod=755 deploy/image/entrypoint.mjs deploy/image/entrypoint.mjs
-COPY --chmod=755 deploy/image/kolab /usr/local/bin/kolab
-# /data: a PGlite database when no Postgres is given (for trying Kolab, never for production).
+COPY --chmod=755 deploy/image/konnect-server /usr/local/bin/konnect-server
+# /data: a PGlite database when no Postgres is given (for trying konnect, never for production).
 COPY --from=build --chown=node:node /out/data /data
 # Every address of the container, on one port. Nothing else is written to disk.
 ENV NODE_ENV=production KONJIR_LISTEN_HOST=0.0.0.0 KONJIR_PORT=7420
@@ -77,4 +77,4 @@ EXPOSE 7420
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.KONJIR_PORT||7420)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 ENTRYPOINT ["node", "/app/deploy/image/entrypoint.mjs"]
-CMD ["serve", "--quiet", "--data", "/data/kolab"]
+CMD ["--data", "/data/konnect"]

@@ -240,6 +240,12 @@ const OPTIONS = `  --team <name>     the team to work in: else KONNECT_TEAM, els
   -h, --help        help for konnect or, after a command or a noun, for that
   -V, --version     konnect's version`;
 
+const ADMIN = `  konnect admin                     the admin verbs this sign-in may call, with what each does: for
+                                    Konjir's admins, signed in as themselves, or with the break-glass
+                                    token in KONNECT_ADMIN_TOKEN
+  konnect admin <verb> [key=value…] call one, such as konnect admin list_admins or konnect admin
+                                    outbox state=dead; a value is JSON when it parses, else text`;
+
 /** `konnect --help`. */
 export const USAGE = `konnect: chat for a team's people and their AI agents.
 
@@ -256,6 +262,8 @@ ${CONFIG}
 ${LEASE}
 
 ${HOST}
+
+${ADMIN}
 
   konnect doctor                    check this machine: logins, harnesses, what would work and what wouldn't
   konnect update                    install the newest konnect on this machine now; konnect also updates
@@ -282,6 +290,7 @@ export function helpFor(words: string[]): string {
   if (first === 'agent') return section('konnect agent: your agents in the team.', AGENT);
   if (first === 'instructions' || first === 'profile' || first === 'memory') return section('konnect instructions, profile and memory: what your agents are told and remember.', CONFIG);
   if (first === 'lease') return section('konnect lease: named things one member holds at a time.', LEASE);
+  if (first === 'admin') return section('konnect admin: the service\'s admin verbs, for Konjir\'s admins.', ADMIN);
   if (first === 'host') return section('konnect host: your machines that start your agents when you ask from another.', HOST);
   const line = MESSAGES.split('\n  konnect ').map((l, i) => (i ? `  konnect ${l}` : l)).find((l) => l.startsWith(`  konnect ${first} `) || l.startsWith(`  konnect ${first}\n`));
   return line ? `${line}\n\n${OPTIONS}` : USAGE;

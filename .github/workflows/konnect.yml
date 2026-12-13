@@ -6,7 +6,7 @@ name: konnect
 #
 # One job, "Build konnect", on arm64 with production's Node version, as cli.yml's job runs:
 # - apps/konnect/scripts/package.mjs bundles konnect into one file for npm, with the Bun
-#   apps/cli/bun-runtimes.json pins, and fails on first-party code other than apps/konnect's,
+#   apps/konnect/bun-runtimes.json pins, and fails on first-party code other than apps/konnect's,
 #   libs/login's and libs/brand's (tools/npm-bundle.mjs). The tarball is packed and its licence
 #   checked.
 # - The bundle, and the package installed outside the workspace as npx installs it, each run
@@ -30,9 +30,9 @@ on:
       - libs/login/**
       - libs/brand/**
       - tools/npm-bundle.mjs
-      - apps/cli/bun-runtimes.json
-      - apps/cli/scripts/bun-runtime.mjs
-      - apps/cli/scripts/download.mjs
+      - apps/konnect/bun-runtimes.json
+      - apps/konnect/scripts/bun-runtime.mjs
+      - apps/konnect/scripts/download.mjs
       - package.json
       - package-lock.json
       - nx.json
@@ -81,10 +81,10 @@ jobs:
 
       - run: npm ci --ignore-scripts --no-audit --no-fund
 
-      # The Bun apps/cli/bun-runtimes.json pins, checked against its pin, as cli.yml installs it.
+      # The Bun apps/konnect/bun-runtimes.json pins, checked against its pin, as cli.yml installs it.
       - name: Install Bun
         run: |
-          bun=$(node apps/cli/scripts/package.mjs bun "$RUNNER_TEMP/bun")
+          bun=$(node apps/konnect/scripts/bun.mjs "$RUNNER_TEMP/bun")
           dirname "$bun" >> "$GITHUB_PATH"
 
       - name: Bundle for npm

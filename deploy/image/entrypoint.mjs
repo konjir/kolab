@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Kolab's Docker image's entry (docs/plans/konnect-pwa-self-hosting.md, part 5, deploy/image/Dockerfile).
-// With no arguments it runs `kolab serve --quiet`, its settings all KONJIR_* environment variables
-// (`kolab help`, and deploy/aws/README.md for the stack's); with arguments it is the kolab CLI
-// (`docker run … kolab --version`, `docker run … kolab help`).
+// konnect's Docker image's entry (docs/plans/konnect-pwa-self-hosting.md, part 5, deploy/image/Dockerfile).
+// It runs konnect's server, konnect-server (apps/server/src/main.ts), with the arguments it is given
+// (`docker run … --version`, `docker run … --help`), and --quiet always; its settings are all KONJIR_*
+// environment variables (`konnect-server --help`, and deploy/aws/README.md for the stack's).
 //
-// One thing serve itself doesn't take: the database's URL in parts. Secrets Manager's secret for an
+// One thing the server itself doesn't take: the database's URL in parts. Secrets Manager's secret for an
 // RDS database (the stack's, managed by RDS) holds a username and a password, which ECS gives the
 // task as two variables, and a password RDS makes may hold any punctuation, so it is encoded here:
 //
-//   KONJIR_DATABASE_HOST, KONJIR_DATABASE_PORT (5432), KONJIR_DATABASE_NAME (kolab),
+//   KONJIR_DATABASE_HOST, KONJIR_DATABASE_PORT (5432), KONJIR_DATABASE_NAME (konnect),
 //   KONJIR_DATABASE_USER, KONJIR_DATABASE_PASSWORD
 //   KONJIR_DATABASE_SSLMODE (verify-full, say) and KONJIR_DATABASE_SSLROOTCERT (a CA bundle's path:
 //   the image carries RDS's at /etc/ssl/certs/rds-global-bundle.pem)
@@ -29,7 +29,7 @@ export function databaseUrlFromParts(env) {
   if (!/^[0-9]{1,5}$/.test(port)) throw new Error('KONJIR_DATABASE_PORT is a port number');
   const host = env.KONJIR_DATABASE_HOST.trim();
   if (!/^[A-Za-z0-9.-]+$/.test(host)) throw new Error('KONJIR_DATABASE_HOST is a host name, with no scheme, port or path');
-  const name = env.KONJIR_DATABASE_NAME?.trim() || 'kolab';
+  const name = env.KONJIR_DATABASE_NAME?.trim() || 'konnect';
   const q = new URLSearchParams();
   if (env.KONJIR_DATABASE_SSLMODE?.trim()) q.set('sslmode', env.KONJIR_DATABASE_SSLMODE.trim());
   if (env.KONJIR_DATABASE_SSLROOTCERT?.trim()) q.set('sslrootcert', env.KONJIR_DATABASE_SSLROOTCERT.trim());
@@ -45,14 +45,16 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     // The parts aren't left for anything the server starts to read.
     delete process.env.KONJIR_DATABASE_PASSWORD;
   } catch (e) {
-    // One of Kolab's JSON log lines (P11, D68).
+    // One of the server's JSON log lines (P11, D68).
     console.error(JSON.stringify({ time: new Date().toISOString(), level: 'error', message: String(e.message ?? e) }));
     process.exit(1);
   }
   const args = process.argv.slice(2);
-  if (args[0] === 'kolab') args.shift();
-  // The CLI reads its arguments from process.argv, as when it runs as kolab.
-  process.argv = [process.argv[0], 'kolab', ...(args.length ? args : ['serve', '--quiet'])];
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-  await import(pathToFileURL(join(root, 'apps/cli/dist/main.js')).href);
+  const { main } = await import(pathToFileURL(join(root, 'apps/server/dist/main.js')).href);
+  const asked = args.includes('--version') || args.includes('--help') || args.includes('-h');
+  await main(asked || args.includes('--quiet') ? args : [...args, '--quiet']).catch((e) => {
+    console.error(JSON.stringify({ time: new Date().toISOString(), level: 'error', message: String(e?.message ?? e), event: 'start_failed' }));
+    process.exit(1);
+  });
 }

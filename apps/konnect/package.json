@@ -48,7 +48,7 @@
           "{projectRoot}/scripts/package.mjs",
           "{projectRoot}/scripts/bundle.mjs",
           "{workspaceRoot}/tools/npm-bundle.mjs",
-          "{workspaceRoot}/apps/cli/bun-runtimes.json",
+          "{workspaceRoot}/apps/konnect/bun-runtimes.json",
           {
             "externalDependencies": [
               "@modelcontextprotocol/client",

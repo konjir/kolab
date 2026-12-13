@@ -14,7 +14,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const roots = process.argv.slice(2).length ? process.argv.slice(2) : ['@konjir/kolab'];
+const roots = process.argv.slice(2).length ? process.argv.slice(2) : ['@konjir/server'];
 const byName = new Map();
 for (const dir of ['apps', 'libs', 'apps/browser', 'libs/browser']) {
   if (!existsSync(dir)) continue;

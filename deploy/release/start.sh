@@ -67,4 +67,4 @@ if [ -n "${AWS_REGION:-}" ] && [ -n "${KONJIR_TOKEN_PARAM:-}" ] && [ -z "${KONJI
   unset EXPO_TOKEN
 fi
 # Plain node on the output install.sh compiled: each package's default export is its dist/.
-exec node apps/cli/dist/main.js serve "$@" --quiet
+exec node apps/server/dist/main.js "$@" --quiet
