@@ -56,9 +56,9 @@ test('in an organization\'s kolab: its owners, the base permission, an internal 
   await kolab.addMember('acme', 'mia');
   await kolab.addMember('acme', 'ben');
   await kolab.createKolab('shop', { owner: 'acme', visibility: 'internal', base: 'triage' });
-  await kolab.addTeam('acme', 'eng');
-  await kolab.addTeam('acme', 'backend', { parent: 'eng' });
-  await kolab.addTeamMember('acme/backend', 'ben');
+  await kolab.addOrgTeam('acme', 'eng');
+  await kolab.addOrgTeam('acme', 'backend', { parent: 'eng' });
+  await kolab.addOrgTeamMember('acme/backend', 'ben');
   await kolab.grant('shop', 'acme/eng', 'write', { layers: ['technical'] });
   await kolab.grant('shop', 'otto', 'read');
   await kolab.addActor('acme-bot', { owner: 'acme' });

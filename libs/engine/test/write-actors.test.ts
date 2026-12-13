@@ -185,10 +185,10 @@ test('the database refuses a row that names no one, and a session ended without 
   const nobody = /must name who made this write/;
   expect(await rejection(kolab.db.query(`insert into account(id, kind, name) values ('zed', 'user', 'Zed')`))).toMatch(nobody);
   expect(await rejection(kolab.db.query(`insert into kolab(id, owner_id, title) values ('k2', 'test-org', 'K')`))).toMatch(nobody);
-  expect(await rejection(kolab.db.query(`insert into team(id, org_id, name) values ('test-org/t', 'test-org', 't')`))).toMatch(nobody);
+  expect(await rejection(kolab.db.query(`insert into org_team(id, org_id, name) values ('test-org/t', 'test-org', 't')`))).toMatch(nobody);
   expect(await rejection(kolab.db.query(`update session set ended_at = now() where id = $1`, [sessionKey(s)]))).toMatch(nobody);
   // Nor one that names someone blank.
-  expect(await rejection(kolab.db.query(`insert into team(id, org_id, name, created_by) values ('test-org/t', 'test-org', 't', '  ')`))).toMatch(nobody);
+  expect(await rejection(kolab.db.query(`insert into org_team(id, org_id, name, created_by) values ('test-org/t', 'test-org', 't', '  ')`))).toMatch(nobody);
   // No actor or account may be called admin or kolab, in any case: they name the admin token and Kolab.
   expect(await rejection(kolab.addActor('Admin'))).toMatch(/"admin" is reserved/);
   expect(await rejection(kolab.addActor('KOLAB'))).toMatch(/"kolab" is reserved/);
@@ -209,8 +209,8 @@ test('Kolab makes every caller name who made its write: none is taken as the adm
   for (const [name, args] of [
     ['addActor', ['cy', {}]], ['addOrganization', ['acme', {}]], ['createKolab', ['k2', { owner: 'test-org' }]], ['openSession', ['bob', 'engineer', {}]],
     ['endSession', [{ actor: 'alice' }, {}]], ['linkIdentity', ['bob', { provider: 'github', subject: '9' }, {}]], ['addMember', ['test-org', 'bob', 'member', {}]],
-    ['removeMember', ['test-org', 'bob', {}]], ['addTeam', ['test-org', 'ops', {}]], ['addTeamMember', ['test-org/ops', 'bob', {}]],
-    ['removeTeamMember', ['test-org/ops', 'bob', {}]], ['grant', [TEST_KOLAB, 'bob', 'read', {}]], ['revoke', [TEST_KOLAB, 'bob', {}]],
+    ['removeMember', ['test-org', 'bob', {}]], ['addOrgTeam', ['test-org', 'ops', {}]], ['addOrgTeamMember', ['test-org/ops', 'bob', {}]],
+    ['removeOrgTeamMember', ['test-org/ops', 'bob', {}]], ['grant', [TEST_KOLAB, 'bob', 'read', {}]], ['revoke', [TEST_KOLAB, 'bob', {}]],
     ['archive', [{ actor: 'bob' }, {}]], ['unarchive', [{ actor: 'bob' }, {}]], ['retryOutboxJob', ['01JOB', {}]],
   ] as const) {
     expect([name, await rejection(bare[name].call(kolab, ...args))]).toStrictEqual([name, expect.stringMatching(nobody)]);
@@ -226,15 +226,15 @@ test('the database refuses a change of access whose transaction adds no audit ro
   const kolab = await openKolab();
   await people(kolab, ['alice', 'bob']);
   await kolab.addMember('test-org', 'alice');
-  await kolab.addTeam('test-org', 'ops');
+  await kolab.addOrgTeam('test-org', 'ops');
   const unaudited = /a change of access to \S+ must be recorded in the audit log/;
   for (const sql of [
     `update kolab_grant set level = 'read', functional = false, technical = false where user_id = 'bob'`,
     `delete from kolab_grant where user_id = 'bob'`,
-    `insert into kolab_grant(kolab_id, team_id, level, functional, technical) values ('${TEST_KOLAB}', 'test-org/ops', 'read', false, false)`,
+    `insert into kolab_grant(kolab_id, org_team_id, level, functional, technical) values ('${TEST_KOLAB}', 'test-org/ops', 'read', false, false)`,
     `update org_member set role = 'owner' where user_id = 'alice'`,
     `delete from org_member where user_id = 'alice'`,
-    `insert into team_member(team_id, user_id) values ('test-org/ops', 'alice')`,
+    `insert into org_team_member(org_team_id, user_id) values ('test-org/ops', 'alice')`,
   ]) expect([sql, await rejection(kolab.db.query(sql))]).toStrictEqual([sql, expect.stringMatching(unaudited)]);
   // An audit row for someone else, or another kolab, or another kind of change, doesn't do.
   for (const [action, kolabId, subject] of [['grant.set', TEST_KOLAB, 'alice'], ['member.set', null, 'bob'], ['grant.set', null, 'bob']] as const) {
@@ -251,13 +251,13 @@ test('the database refuses a change of access whose transaction adds no audit ro
     await tx.query(sql);
   }));
   await kolab.addOrganization('orgb');
-  await kolab.addTeam('orgb', 'ops');
+  await kolab.addOrgTeam('orgb', 'ops');
   await kolab.addMember('orgb', 'alice');
   expect(await recorded([['grant.set', TEST_KOLAB, 'bob', null]], `delete from kolab_grant where user_id = 'bob'`)).toMatch(unaudited);
   expect(await recorded([['grant.removed', TEST_KOLAB, 'bob', null]], `update kolab_grant set level = 'read', functional = false, technical = false where user_id = 'bob'`)).toMatch(unaudited);
   expect(await recorded([['member.removed', null, 'bob', { org: 'test-org' }]], `insert into org_member(org_id, user_id) values ('test-org', 'bob')`)).toMatch(unaudited);
   expect(await recorded([['member.set', null, 'bob', { org: 'test-org' }]], `insert into org_member(org_id, user_id) values ('orgb', 'bob')`)).toMatch(unaudited);
-  expect(await recorded([['team_member.added', null, 'alice', { team: 'test-org/ops' }]], `insert into team_member(team_id, user_id) values ('orgb/ops', 'alice')`)).toMatch(unaudited);
+  expect(await recorded([['team_member.added', null, 'alice', { team: 'test-org/ops' }]], `insert into org_team_member(org_team_id, user_id) values ('orgb/ops', 'alice')`)).toMatch(unaudited);
   await kolab.addActor('cy');
   expect(await recorded([['grant.set', TEST_KOLAB, 'cy', null]], `update kolab_grant set user_id = 'cy' where user_id = 'bob'`)).toMatch(unaudited);
   // The change and its record, in one transaction, in either order, commit.
@@ -294,8 +294,8 @@ test('accounts, actors, kolabs, teams, identities and sessions record who made t
   expect(await row(kolab, `select a.created_by as actor, o.created_by as account from actor a join account o on o.id = a.id where a.id = 'alice'`)).toStrictEqual({ actor: ADMIN_DOER, account: ADMIN_DOER });
   expect(await row(kolab, `select created_by from kolab where id = $1`, [TEST_KOLAB])).toStrictEqual({ created_by: ADMIN_DOER });
   // An admin who is a person (W2.22) passes who they are.
-  await kolab.addTeam('test-org', 'ops', { by: 'alice' });
-  expect(await row(kolab, `select created_by from team where id = 'test-org/ops'`)).toStrictEqual({ created_by: 'alice' });
+  await kolab.addOrgTeam('test-org', 'ops', { by: 'alice' });
+  expect(await row(kolab, `select created_by from org_team where id = 'test-org/ops'`)).toStrictEqual({ created_by: 'alice' });
   await kolab.linkIdentity('alice', { provider: 'github', subject: '7' });
   expect(await row(kolab, `select linked_by from identity where actor_id = 'alice'`)).toStrictEqual({ linked_by: ADMIN_DOER });
 
@@ -344,10 +344,10 @@ test('changes of access, memberships and outbox retries leave no row of their ow
 
   await kolab.addActor('cy');
   await kolab.addMember('test-org', 'cy', 'member');
-  await kolab.addTeam('test-org', 'ops');
-  await kolab.addTeamMember('test-org/ops', 'cy');
+  await kolab.addOrgTeam('test-org', 'ops');
+  await kolab.addOrgTeamMember('test-org/ops', 'cy');
   await kolab.grant(TEST_KOLAB, 'test-org/ops', 'read');
-  await kolab.removeTeamMember('test-org/ops', 'cy');
+  await kolab.removeOrgTeamMember('test-org/ops', 'cy');
   await kolab.removeMember('test-org', 'cy');
   await kolab.revoke(TEST_KOLAB, 'test-org/ops');
   // A kolab's own Admin changes a grant there (W3.6).

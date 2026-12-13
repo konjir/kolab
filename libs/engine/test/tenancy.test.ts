@@ -150,15 +150,15 @@ test('a session ends when its own access goes, whether by a grant, a team or an 
   await kolab.addOrganization('acme');
   await kolab.addActor('dan');
   await kolab.addMember('acme', 'dan');
-  await kolab.addTeam('acme', 'eng');
-  await kolab.addTeam('acme', 'platform', { parent: 'eng' });
-  await kolab.addTeamMember('acme/platform', 'dan');
+  await kolab.addOrgTeam('acme', 'eng');
+  await kolab.addOrgTeam('acme', 'platform', { parent: 'eng' });
+  await kolab.addOrgTeamMember('acme/platform', 'dan');
   await kolab.createKolab('acme-api', { owner: 'acme' });
   await kolab.grant('acme-api', 'acme/eng', 'write', { layers: ['technical'] });   // the parent team's grant reaches its child's members
 
   const s = await kolab.openSession('dan', 'engineer');
   expect((await kolab.sessionInfo(s)).access).toStrictEqual({ level: 'write', layers: ['technical'] });
-  expect(await kolab.removeTeamMember('acme/platform', 'dan')).toStrictEqual({ ended: 1 });
+  expect(await kolab.removeOrgTeamMember('acme/platform', 'dan')).toStrictEqual({ ended: 1 });
   expect(await kolab.sessionOpen(s)).toBe(false);
 
   // Membership with a base permission, then leaving the organization.
@@ -200,8 +200,8 @@ test('access follows the GitHub model: owners, organization owners, base permiss
   await kolab.addMember('acme', 'olga', 'owner');
   await kolab.addMember('acme', 'mia');
   await kolab.addMember('acme', 'tom');
-  await kolab.addTeam('acme', 'eng');
-  await kolab.addTeamMember('acme/eng', 'tom');
+  await kolab.addOrgTeam('acme', 'eng');
+  await kolab.addOrgTeamMember('acme/eng', 'tom');
   await kolab.createKolab('api', { owner: 'acme', base: 'triage', visibility: 'internal' });
   await kolab.grant('api', 'acme/eng', 'write', { layers: ['technical'] });
   await kolab.grant('api', 'otto', 'write', { layers: ['functional'] });   // an outside collaborator
@@ -221,7 +221,7 @@ test('access follows the GitHub model: owners, organization owners, base permiss
   expect(await rejection(kolab.grant('api', 'mia', 'write', { layers: [] }))).toMatch(/TenancyError: a Write grant names the layers it covers/);
   expect(await rejection(kolab.grant('site', 'acme/eng', 'read'))).toMatch(/TenancyError: team acme\/eng belongs to acme; only the owning organization's teams/);
   expect(await rejection(kolab.grant('api', 'nobody', 'read'))).toMatch(/TenancyError: no person, team or agent nobody/);
-  expect(await rejection(kolab.addTeamMember('acme/eng', 'pat'))).toMatch(/TenancyError: pat isn't a member of acme/);
+  expect(await rejection(kolab.addOrgTeamMember('acme/eng', 'pat'))).toMatch(/TenancyError: pat isn't a member of acme/);
   expect(await rejection(kolab.addOrganization('mia'))).toMatch(/TenancyError: account mia already exists/);
   expect(await rejection(kolab.addActor('acme'))).toMatch(/ActorError: account acme already exists/);
   // The database's own checks.
@@ -286,8 +286,8 @@ test("a team's grant counts only on its own organization's kolabs, even after th
   await kolab.addOrganization('acme');
   await kolab.addActor('tom');
   await kolab.addMember('acme', 'tom');
-  await kolab.addTeam('acme', 'eng');
-  await kolab.addTeamMember('acme/eng', 'tom');
+  await kolab.addOrgTeam('acme', 'eng');
+  await kolab.addOrgTeamMember('acme/eng', 'tom');
   await kolab.createKolab('api', { owner: 'acme' });
   await kolab.grant('api', 'acme/eng', 'write');
   expect((await kolab.access('tom', 'api')).level).toBe('write');

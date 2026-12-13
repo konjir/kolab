@@ -143,9 +143,9 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   createKolab: { recorded: ['kolab.created_by'] },
   addMember: { recorded: ['audit_event:member.set', 'session.ended_by'] },
   removeMember: { recorded: ['audit_event:member.removed', 'session.ended_by'] },
-  addTeam: { recorded: ['team.created_by'] },
-  addTeamMember: { recorded: ['audit_event:team_member.added', 'session.ended_by'] },
-  removeTeamMember: { recorded: ['audit_event:team_member.removed', 'session.ended_by'] },
+  addOrgTeam: { recorded: ['org_team.created_by'] },
+  addOrgTeamMember: { recorded: ['audit_event:team_member.added', 'session.ended_by'] },
+  removeOrgTeamMember: { recorded: ['audit_event:team_member.removed', 'session.ended_by'] },
   grant: { recorded: ['audit_event:grant.set', 'session.ended_by'] },
   revoke: { recorded: ['audit_event:grant.removed', 'session.ended_by'] },
 

@@ -74,7 +74,7 @@ test('kolab titles count characters, and the admin\'s names and titles are cappe
   expect(await rejection(kolab.addActor('a'.repeat(MAX_NAME + 1)))).toMatch(/LimitError: an actor's id is 101 characters; the limit is 100/);
   expect(await rejection(kolab.addActor('zed', { name: long(MAX_NAME + 1) }))).toMatch(/LimitError: an actor's name is/);
   expect(await rejection(kolab.addOrganization('o'.repeat(MAX_NAME + 1)))).toMatch(/LimitError: an account's id is/);
-  expect(await rejection(kolab.addTeam('test-org', 't'.repeat(MAX_NAME + 1)))).toMatch(/LimitError: a team's name is/);
+  expect(await rejection(kolab.addOrgTeam('test-org', 't'.repeat(MAX_NAME + 1)))).toMatch(/LimitError: a team's name is/);
 });
 
 

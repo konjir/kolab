@@ -431,8 +431,8 @@ test('consent: a new kolab of your own, a new agent capped by its owner (D30), t
   await kolab.addOrganization('acme');
   await kolab.createKolab('acme-app', { owner: 'acme' });
   await kolab.addMember('acme', zoe);
-  await kolab.addTeam('acme', 'devs');
-  await kolab.addTeamMember('acme/devs', zoe);
+  await kolab.addOrgTeam('acme', 'devs');
+  await kolab.addOrgTeamMember('acme/devs', zoe);
   await kolab.grant('acme-app', 'acme/devs', 'write', { layers: ['functional'] });
   const viaTeam = await (await authorized(kolab, zoe, { as: { kind: 'agent', agent: 'zoe-claude' }, kolab: 'acme-app', role: 'product' })).tokens();
   expect((await kolab.sessionInfo(viaTeam.accessToken)).access).toStrictEqual({ level: 'write', layers: ['functional'] });
@@ -524,8 +524,8 @@ test('D56 on every use: an agent holds nothing where its owner reads only by vis
   const { actor: zoe } = await kolab.signInWith(github('40', 'zoe'));
   await kolab.addOrganization('acme');
   await kolab.addMember('acme', zoe);
-  await kolab.addTeam('acme', 'devs');
-  await kolab.addTeamMember('acme/devs', zoe);
+  await kolab.addOrgTeam('acme', 'devs');
+  await kolab.addOrgTeamMember('acme/devs', zoe);
   await kolab.createKolab('pub-app', { owner: 'acme', visibility: 'public' });
   await kolab.grant('pub-app', 'acme/devs', 'write');
   const t = await (await authorized(kolab, zoe, { as: { kind: 'new-agent', label: 'claude' }, kolab: 'pub-app', role: 'product' })).tokens();

@@ -160,7 +160,7 @@ test("an archived organization takes its kolabs and agents with it, and its memb
     .toMatch(/TenancyError: kolab orders is archived with its owner acme, so it opens no session; unarchive acme to restore it/);
   expect(await rejection(kolab.createKolab('orders-2', { owner: 'acme' }))).toMatch(/organization acme is archived, so it owns no new kolab/);
   expect(await rejection(kolab.addMember('acme', 'bob', 'owner'))).toMatch(/organization acme is archived, so it takes no members/);
-  expect(await rejection(kolab.addTeam('acme', 'eng'))).toMatch(/organization acme is archived, so it gets no new team/);
+  expect(await rejection(kolab.addOrgTeam('acme', 'eng'))).toMatch(/organization acme is archived, so it gets no new team/);
   expect(await rejection(kolab.addActor('acme-bot-2', { owner: 'acme' }))).toMatch(/acme is archived, so it can't own a new agent/);
   expect(await rejection(kolab.addOrganization('acme'))).toBe('TenancyError: account acme already exists');
   expect(await rejection(kolab.addActor('acme'))).toBe('ActorError: account acme already exists');

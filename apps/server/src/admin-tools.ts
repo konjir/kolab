@@ -91,9 +91,9 @@ const endSession = args({
 const addOrganization = args({ id: z.string(), name: z.string().optional() });
 const addMember = args({ org: z.string(), user: z.string(), role: z.enum(ORG_ROLES).optional().describe('owner administers every kolab the organization owns. Defaults to member.') });
 const removeMember = args({ org: z.string(), user: z.string() });
-const removeTeamMember = args({ team: z.string().describe('<org>/<team>'), user: z.string() });
-const addTeam = args({ org: z.string(), name: z.string(), parent: z.string().optional().describe('A team of the same organization to nest this one under; its members inherit the parent\'s access') });
-const addTeamMember = args({ team: z.string().describe('<org>/<team>'), user: z.string() });
+const removeOrgTeamMember = args({ org_team: z.string().describe('The org team: <org>/<name>'), user: z.string() });
+const addOrgTeam = args({ org: z.string(), name: z.string(), parent: z.string().optional().describe('An org team of the same organization to nest this one under; its members inherit the parent\'s access') });
+const addOrgTeamMember = args({ org_team: z.string().describe('The org team: <org>/<name>'), user: z.string() });
 const addKolab = args({
   name: z.string().describe('The short name, unique across all of Konjir: lowercase letters, digits and -'),
   owner: z.string().describe('The account that owns it: a person or an organization'),
@@ -314,22 +314,22 @@ export class TenancyTools {
     try { const { ended } = await this.kolab.removeMember(org, user, admin(context)); return ok({ org, removed: user, ended_sessions: ended }); } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_add_team', description: "Admin: create a team in an organization, optionally under a parent team. Teams hold no konstructs; they are granted access.", schema: addTeam })
+  @McpTool({ name: 'konjir_admin_add_org_team', description: "Admin: create an org team, a group of an organization's members that a grant can name, optionally under a parent org team. An org team holds nothing itself; it is granted access to the organization's teams.", schema: addOrgTeam })
   @AdminOnly()
-  async addTeam({ org, name, parent }: z.infer<typeof addTeam>, context?: McpToolContext) {
-    try { return ok({ team: await this.kolab.addTeam(org, name, { parent, ...admin(context) }) }); } catch (e) { return fail(e); }
+  async addOrgTeam({ org, name, parent }: z.infer<typeof addOrgTeam>, context?: McpToolContext) {
+    try { return ok({ org_team: await this.kolab.addOrgTeam(org, name, { parent, ...admin(context) }) }); } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_add_team_member', description: "Admin: add a member of the team's organization to the team.", schema: addTeamMember })
+  @McpTool({ name: 'konjir_admin_add_org_team_member', description: "Admin: add a member of the org team's organization to the org team.", schema: addOrgTeamMember })
   @AdminOnly()
-  async addTeamMember({ team, user }: z.infer<typeof addTeamMember>, context?: McpToolContext) {
-    try { await this.kolab.addTeamMember(team, user, admin(context)); return ok({ team, user }); } catch (e) { return fail(e); }
+  async addOrgTeamMember({ org_team, user }: z.infer<typeof addOrgTeamMember>, context?: McpToolContext) {
+    try { await this.kolab.addOrgTeamMember(org_team, user, admin(context)); return ok({ org_team, user }); } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_remove_team_member', description: "Admin: remove a person from a team. Their sessions, and their agents', narrow, and any that can no longer reach their kolab end.", schema: removeTeamMember })
+  @McpTool({ name: 'konjir_admin_remove_org_team_member', description: "Admin: remove a person from an org team. Their sessions, and their agents', narrow, and any that can no longer reach their kolab end.", schema: removeOrgTeamMember })
   @AdminOnly()
-  async removeTeamMember({ team, user }: z.infer<typeof removeTeamMember>, context?: McpToolContext) {
-    try { const { ended } = await this.kolab.removeTeamMember(team, user, admin(context)); return ok({ team, removed: user, ended_sessions: ended }); } catch (e) { return fail(e); }
+  async removeOrgTeamMember({ org_team, user }: z.infer<typeof removeOrgTeamMember>, context?: McpToolContext) {
+    try { const { ended } = await this.kolab.removeOrgTeamMember(org_team, user, admin(context)); return ok({ org_team, removed: user, ended_sessions: ended }); } catch (e) { return fail(e); }
   }
 
   @McpTool({ name: 'konjir_admin_add_kolab', description: 'Admin: create a kolab owned by a person or an organization. Its name is unique across all of Konjir.', schema: addKolab })

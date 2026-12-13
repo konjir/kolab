@@ -605,7 +605,7 @@ export const ACTOR_ID_COLUMNS: readonly { table: string; column: string; key?: s
   { table: 'identity', column: 'linked_by' },
   { table: 'kolab', column: 'created_by' },
   { table: 'konjir_admin', column: 'granted_by' }, { table: 'oauth_grant', column: 'revoked_by' },
-  { table: 'session', column: 'opened_by' }, { table: 'session', column: 'ended_by' }, { table: 'team', column: 'created_by' },
+  { table: 'session', column: 'opened_by' }, { table: 'session', column: 'ended_by' }, { table: 'org_team', column: 'created_by' },
 ];
 
 /** A deleted account's new id (migration 0060): `deleted-` and 12 random hex digits, which say nothing of whose it was. */
@@ -3785,7 +3785,7 @@ export class Kolab {
     const ended = await tx.query<{ id: string }>(
       `update session set ended_at = now(), ended_by = $2 where kolab_id = $1 and ended_at is null returning id`, [k, by]);
     for (const { id } of ended.rows) await signal({ session: 'ended', id });
-    const grants = await tx.query<{ subject: string }>(`select coalesce(user_id, agent_id, team_id) as subject from kolab_grant where kolab_id = $1`, [k]);
+    const grants = await tx.query<{ subject: string }>(`select coalesce(user_id, agent_id, org_team_id) as subject from kolab_grant where kolab_id = $1`, [k]);
     for (const g of grants.rows) await audit(tx, by, 'grant.removed', { kolab: k, subject: g.subject, detail: { erased: true } });
     await tx.query(`delete from kolab_grant where kolab_id = $1`, [k]);
     const messages = Number((await tx.query<{ n: string }>(
@@ -3915,7 +3915,7 @@ export class Kolab {
       const erase: string[] = [];
       // Who else holds kolab `k`, or is granted in it: anyone but them and their agents, or a team.
       const othersIn = async (k: string) => (await holderRows(tx, k)).filter((h) => !mine.includes(h.id)).length
-        + Number((await tx.query<{ n: string }>(`select count(*) as n from kolab_grant where kolab_id = $1 and team_id is not null`, [k])).rows[0].n);
+        + Number((await tx.query<{ n: string }>(`select count(*) as n from kolab_grant where kolab_id = $1 and org_team_id is not null`, [k])).rows[0].n);
       const weigh = async (k: string, org?: string) => {
         const others = await othersIn(k);
         if (others) blockers.push({ name: k, kind: 'kolab', reason: 'members', why: blockerWhy({ kind: 'kolab', name: k, reason: 'members', count: others, org }) });
@@ -3976,12 +3976,12 @@ export class Kolab {
       await tx.query(`delete from kolab_host where owner = $1 and not kj_kolab_archived(kolab_id)`, [me]);
       // Organizations and their teams.
       for (const { org_id: o } of (await tx.query<{ org_id: string }>(`select org_id from org_member where user_id = $1 order by org_id`, [me])).rows) {
-        const teams = (await tx.query<{ team_id: string }>(
-          `delete from team_member where user_id = $2 and team_id in (select id from team where org_id = $1) returning team_id`, [o, me])).rows.map((x) => x.team_id).sort();
+        const teams = (await tx.query<{ org_team_id: string }>(
+          `delete from org_team_member where user_id = $2 and org_team_id in (select id from org_team where org_id = $1) returning org_team_id`, [o, me])).rows.map((x) => x.org_team_id).sort();
         await tx.query(`delete from org_member where org_id = $1 and user_id = $2`, [o, me]);
         await audit(tx, me, 'member.removed', { subject: me, detail: { org: o, ...(teams.length ? { teams } : {}), deleted: true } });
       }
-      for (const { team_id: t } of (await tx.query<{ team_id: string }>(`delete from team_member where user_id = $1 returning team_id`, [me])).rows) {
+      for (const { org_team_id: t } of (await tx.query<{ org_team_id: string }>(`delete from org_team_member where user_id = $1 returning org_team_id`, [me])).rows) {
         await audit(tx, me, 'team_member.removed', { subject: me, detail: { team: t } });
       }
       // An organization they alone owned has nobody to administer it now: archived, for good (setArchived).
@@ -4526,26 +4526,26 @@ export class Kolab {
       const org = k.owner_kind === 'organization' ? k.owner_id : null;
       const members = new Map((await tx.query<{ user_id: string; role: OrgRole }>(
         `select user_id, role from org_member where org_id = $1`, [org])).rows.map((m) => [m.user_id, m.role]));
-      const grants = (await tx.query<{ user_id: string | null; agent_id: string | null; team_id: string | null; level: AccessLevel; functional: boolean; technical: boolean }>(
-        `select user_id, agent_id, team_id, level, functional, technical from kolab_grant where kolab_id = $1`, [s.kolab])).rows;
+      const grants = (await tx.query<{ user_id: string | null; agent_id: string | null; org_team_id: string | null; level: AccessLevel; functional: boolean; technical: boolean }>(
+        `select user_id, agent_id, org_team_id, level, functional, technical from kolab_grant where kolab_id = $1`, [s.kolab])).rows;
       const layersOfRow = (g: { functional: boolean; technical: boolean }) => LAYERS.filter((l) => (l === 'functional' ? g.functional : g.technical));
       // Each team granted access here, of the organization that owns the kolab (kj_person_access
       // counts no other), with everyone it reaches: its members and those of every team under it.
-      const teamGrants = grants.filter((g) => g.team_id);
+      const teamGrants = grants.filter((g) => g.org_team_id);
       const reach = new Map<string, Set<string>>();
       for (const g of teamGrants) {
-        reach.set(g.team_id!, new Set((await tx.query<{ user_id: string }>(
+        reach.set(g.org_team_id!, new Set((await tx.query<{ user_id: string }>(
           `with recursive sub(id) as (
-             select id from team where id = $1 and org_id = $2
-             union select t.id from team t join sub on t.parent_id = sub.id
-           ) select distinct user_id from team_member where team_id in (select id from sub)`, [g.team_id, k.owner_id])).rows.map((r) => r.user_id)));
+             select id from org_team where id = $1 and org_id = $2
+             union select t.id from org_team t join sub on t.parent_id = sub.id
+           ) select distinct user_id from org_team_member where org_team_id in (select id from sub)`, [g.org_team_id, k.owner_id])).rows.map((r) => r.user_id)));
       }
       // What each agent's owner lends it here, in one query (kj_agent_cap).
       const owners = [...new Set(holders.filter((h) => h.kind === 'agent').map((h) => h.owner_id!))];
       const caps = new Map((await tx.query<{ owner: string; rank: number; functional: boolean; technical: boolean }>(
         `select o.owner, c.rank, c.functional, c.technical from unnest($1::text[]) o(owner) cross join lateral kj_agent_cap(o.owner, $2) c`,
         [owners, s.kolab])).rows.map((r) => [r.owner, toAccess(r)]));
-      const own = new Map(grants.filter((g) => !g.team_id).map((g) => [(g.user_id ?? g.agent_id)!, g]));
+      const own = new Map(grants.filter((g) => !g.org_team_id).map((g) => [(g.user_id ?? g.agent_id)!, g]));
       const out: AccessHolder[] = [];
       for (const h of holders) {
         const sources: AccessSource[] = [];
@@ -4556,7 +4556,7 @@ export class Kolab {
           if (org && role && k.base_permission) sources.push({ kind: 'base', level: k.base_permission, layers: layersOf(k.base_permission), org });
           if (org && role && k.visibility === 'internal') sources.push({ kind: 'internal', level: 'read', layers: [], org });
           for (const g of teamGrants) {
-            if (reach.get(g.team_id!)!.has(h.id)) sources.push({ kind: 'team', level: g.level, layers: layersOfRow(g), team: g.team_id! });
+            if (reach.get(g.org_team_id!)!.has(h.id)) sources.push({ kind: 'team', level: g.level, layers: layersOfRow(g), team: g.org_team_id! });
           }
         }
         const g = own.get(h.id);
@@ -4578,7 +4578,7 @@ export class Kolab {
         kolab: { id: s.kolab, owner: k.owner_id, owner_kind: k.owner_kind, visibility: k.visibility, base_permission: k.base_permission },
         holders: out,
         ...(size !== undefined ? { next } : {}),
-        teams: teamGrants.map((t) => ({ team: t.team_id!, level: t.level, layers: layersOfRow(t), members: reach.get(t.team_id!)!.size }))
+        teams: teamGrants.map((t) => ({ team: t.org_team_id!, level: t.level, layers: layersOfRow(t), members: reach.get(t.org_team_id!)!.size }))
           .sort((a, b) => a.team.localeCompare(b.team)),
       };
     });
@@ -5146,33 +5146,33 @@ export class Kolab {
     const by = doer(opts?.by);
     await this.requireAccount(org, 'organization');
     return this.changeAccess({ users: [user] }, by, async (tx) => {
-      const teams = (await tx.query<{ team_id: string }>(
-        `delete from team_member where user_id = $2 and team_id in (select id from team where org_id = $1) returning team_id`, [org, user])).rows.map((r) => r.team_id).sort();
+      const teams = (await tx.query<{ org_team_id: string }>(
+        `delete from org_team_member where user_id = $2 and org_team_id in (select id from org_team where org_id = $1) returning org_team_id`, [org, user])).rows.map((r) => r.org_team_id).sort();
       const r = await tx.query(`delete from org_member where org_id = $1 and user_id = $2 returning user_id`, [org, user]);
       if (r.rows.length || teams.length) await audit(tx, by, 'member.removed', { subject: user, detail: { org, ...(teams.length ? { teams } : {}) } });
     });
   }
 
   /** Creates a team in an organization, under `parent` (a team of the same organization) if given. Returns its id, `<org>/<name>`. `by` is who (W2.20). */
-  async addTeam(org: string, name: string, opts: { parent?: string; by: Doer }): Promise<string> {
+  async addOrgTeam(org: string, name: string, opts: { parent?: string; by: Doer }): Promise<string> {
     const by = doer(opts?.by);
     if (!TEAM_NAME.test(name)) throw new TenancyError(`"${name}" isn't a valid team name: use lowercase letters, digits and '-', starting with a letter or digit`);
     checkText('a team\'s name', name, MAX_NAME);
     await this.requireLiveAccount(org, 'organization', 'gets no new team');
     const id = `${org}/${name}`;
     const parent = opts.parent === undefined ? null : opts.parent.includes('/') ? opts.parent : `${org}/${opts.parent}`;
-    if (parent && !(await this.db.query(`select 1 from team where id = $1 and org_id = $2`, [parent, org])).rows.length) {
+    if (parent && !(await this.db.query(`select 1 from org_team where id = $1 and org_id = $2`, [parent, org])).rows.length) {
       throw new TenancyError(`no team ${parent} in ${org} to nest ${id} under`);
     }
-    if ((await this.db.query(`select 1 from team where id = $1`, [id])).rows.length) throw new TenancyError(`team ${id} already exists`);
-    await this.db.query(`insert into team(id, org_id, name, parent_id, created_by) values ($1, $2, $3, $4, $5)`, [id, org, name, parent, by]);
+    if ((await this.db.query(`select 1 from org_team where id = $1`, [id])).rows.length) throw new TenancyError(`team ${id} already exists`);
+    await this.db.query(`insert into org_team(id, org_id, name, parent_id, created_by) values ($1, $2, $3, $4, $5)`, [id, org, name, parent, by]);
     return id;
   }
 
   /** Adds a member of the team's organization to the team. The audit log records `by` (W2.20). */
-  async addTeamMember(team: string, user: string, opts: { by: Doer }) {
+  async addOrgTeamMember(team: string, user: string, opts: { by: Doer }) {
     const by = doer(opts?.by);
-    const t = (await this.db.query<{ org_id: string }>(`select org_id from team where id = $1`, [team])).rows[0];
+    const t = (await this.db.query<{ org_id: string }>(`select org_id from org_team where id = $1`, [team])).rows[0];
     if (!t) throw new TenancyError(`no team ${team}`);
     await this.requireLiveAccount(t.org_id, 'organization', 'adds no team members');
     await this.requireLiveAccount(user, 'user', 'joins no team');
@@ -5180,17 +5180,17 @@ export class Kolab {
       throw new TenancyError(`${user} isn't a member of ${t.org_id}; add them to it first`);
     }
     return this.changeAccess({ users: [user] }, by, async (tx) => {
-      const r = await tx.query(`insert into team_member(team_id, user_id) values ($1, $2) on conflict do nothing returning team_id`, [team, user]);
+      const r = await tx.query(`insert into org_team_member(org_team_id, user_id) values ($1, $2) on conflict do nothing returning org_team_id`, [team, user]);
       if (r.rows.length) await audit(tx, by, 'team_member.added', { subject: user, detail: { team } });
     });
   }
 
   /** Removes a user from a team. Their sessions narrow, or end if nothing is left. The audit log records `by` (W2.20). */
-  async removeTeamMember(team: string, user: string, opts: { by: Doer }) {
+  async removeOrgTeamMember(team: string, user: string, opts: { by: Doer }) {
     const by = doer(opts?.by);
-    if (!(await this.db.query(`select 1 from team where id = $1`, [team])).rows.length) throw new TenancyError(`no team ${team}`);
+    if (!(await this.db.query(`select 1 from org_team where id = $1`, [team])).rows.length) throw new TenancyError(`no team ${team}`);
     return this.changeAccess({ users: [user] }, by, async (tx) => {
-      const r = await tx.query(`delete from team_member where team_id = $1 and user_id = $2 returning team_id`, [team, user]);
+      const r = await tx.query(`delete from org_team_member where org_team_id = $1 and user_id = $2 returning org_team_id`, [team, user]);
       if (r.rows.length) await audit(tx, by, 'team_member.removed', { subject: user, detail: { team } });
     });
   }
@@ -5218,7 +5218,7 @@ export class Kolab {
       }
     }
     const grantee = await this.grantee(to, k);
-    if (grantee.column !== 'team_id' && await this.archivedActor(to)) throw new TenancyError(`${to} is archived, so it is granted nothing; unarchive it first`);
+    if (grantee.column !== 'org_team_id' && await this.archivedActor(to)) throw new TenancyError(`${to} is archived, so it is granted nothing; unarchive it first`);
     return this.changeAccess(granted(grantee), by, async (tx) => {
       // Against what its owner holds now, in this transaction.
       if (grantee.column === 'agent_id') await requireWithinCap(tx, grantee, kolab, { level, layers });
@@ -5245,12 +5245,12 @@ export class Kolab {
   }
 
   /** Who a grant names: a team if it has a '/', else an actor: a person (by their user account) or an agent. */
-  private async grantee(to: string, k: KolabRow): Promise<{ column: 'user_id' | 'team_id' | 'agent_id'; id: string; owner?: string }> {
+  private async grantee(to: string, k: KolabRow): Promise<{ column: 'user_id' | 'org_team_id' | 'agent_id'; id: string; owner?: string }> {
     if (to.includes('/')) {
-      const t = (await this.db.query<{ org_id: string }>(`select org_id from team where id = $1`, [to])).rows[0];
+      const t = (await this.db.query<{ org_id: string }>(`select org_id from org_team where id = $1`, [to])).rows[0];
       if (!t) throw new TenancyError(`no team ${to}`);
       if (t.org_id !== k.owner) throw new TenancyError(`team ${to} belongs to ${t.org_id}; only the owning organization's teams are granted access to kolab ${k.id}`);
-      return { column: 'team_id', id: to };
+      return { column: 'org_team_id', id: to };
     }
     const a = await this.findActor(to);
     if (!a) {
@@ -8508,8 +8508,8 @@ function isUniqueViolation(e: unknown, name: string): boolean {
 type Affected = { users?: string[]; team?: string };
 
 /** Who a grant names, as Affected. */
-const granted = (g: { column: 'user_id' | 'team_id' | 'agent_id'; id: string }): Affected =>
-  g.column === 'team_id' ? { team: g.id } : { users: [g.id] };
+const granted = (g: { column: 'user_id' | 'org_team_id' | 'agent_id'; id: string }): Affected =>
+  g.column === 'org_team_id' ? { team: g.id } : { users: [g.id] };
 
 /**
  * Who holds access to `kolab`, with what they hold now (kj_access), or holds a grant there that
@@ -8524,14 +8524,14 @@ async function holderRows(q: Q, kolab: string, page?: { after?: [number, boolean
     `with recursive k as (
        select id, owner_id, visibility, base_permission from kolab where id = $1
      ), sub(id) as (
-       select t.id from kolab_grant g join team t on t.id = g.team_id join k on t.org_id = k.owner_id where g.kolab_id = $1
-       union select t.id from team t join sub on t.parent_id = sub.id
+       select t.id from kolab_grant g join org_team t on t.id = g.org_team_id join k on t.org_id = k.owner_id where g.kolab_id = $1
+       union select t.id from org_team t join sub on t.parent_id = sub.id
      ), cand(id) as (
        select owner_id from k
        union select m.user_id from org_member m join k on m.org_id = k.owner_id
               where m.role = 'owner' or k.base_permission is not null or k.visibility = 'internal'
-       union select coalesce(g.user_id, g.agent_id) from kolab_grant g where g.kolab_id = $1 and g.team_id is null
-       union select tm.user_id from team_member tm where tm.team_id in (select id from sub)
+       union select coalesce(g.user_id, g.agent_id) from kolab_grant g where g.kolab_id = $1 and g.org_team_id is null
+       union select tm.user_id from org_team_member tm where tm.org_team_id in (select id from sub)
      )
      select * from (
        select a.id, a.kind, a.owner_id, x.rank, x.functional, x.technical,
@@ -8603,14 +8603,14 @@ async function appTeamIn(q: Q, person: string, except: string[]): Promise<string
 async function reachableIn(q: Q, actorId: string): Promise<string[]> {
   return (await q.query<{ id: string }>(
     `with recursive teams(id) as (
-       select team_id from team_member where user_id = $1
+       select org_team_id from org_team_member where user_id = $1
        union
-       select t.parent_id from team t join teams on t.id = teams.id where t.parent_id is not null
+       select t.parent_id from org_team t join teams on t.id = teams.id where t.parent_id is not null
      ), candidates(id) as (
        select k.id from kolab k where k.owner_id = $1
        union select k.id from kolab k join org_member m on m.org_id = k.owner_id and m.user_id = $1
               where m.role = 'owner' or k.base_permission is not null
-       union select g.kolab_id from kolab_grant g where g.user_id = $1 or g.agent_id = $1 or g.team_id in (select id from teams)
+       union select g.kolab_id from kolab_grant g where g.user_id = $1 or g.agent_id = $1 or g.org_team_id in (select id from teams)
      )
      select c.id from candidates c where (select a.rank from kj_access($1, c.id) a) >= 1 order by c.id`, [actorId])).rows.map((r) => r.id);
 }

@@ -32,9 +32,9 @@ export class TestKolab extends Kolab {
   override createKolab(name: string, opts: { owner: string; title?: string; visibility?: Visibility; base?: AccessLevel; by?: Doer }) { return super.createKolab(name, { ...opts, by: opts.by ?? ADMIN_DOER }); }
   override addMember(org: string, user: string, role: OrgRole = 'member', opts: { by?: Doer } = {}) { return super.addMember(org, user, role, { by: opts.by ?? ADMIN_DOER }); }
   override removeMember(org: string, user: string, opts: { by?: Doer } = {}) { return super.removeMember(org, user, { by: opts.by ?? ADMIN_DOER }); }
-  override addTeam(org: string, name: string, opts: { parent?: string; by?: Doer } = {}) { return super.addTeam(org, name, { ...opts, by: opts.by ?? ADMIN_DOER }); }
-  override addTeamMember(team: string, user: string, opts: { by?: Doer } = {}) { return super.addTeamMember(team, user, { by: opts.by ?? ADMIN_DOER }); }
-  override removeTeamMember(team: string, user: string, opts: { by?: Doer } = {}) { return super.removeTeamMember(team, user, { by: opts.by ?? ADMIN_DOER }); }
+  override addOrgTeam(org: string, name: string, opts: { parent?: string; by?: Doer } = {}) { return super.addOrgTeam(org, name, { ...opts, by: opts.by ?? ADMIN_DOER }); }
+  override addOrgTeamMember(team: string, user: string, opts: { by?: Doer } = {}) { return super.addOrgTeamMember(team, user, { by: opts.by ?? ADMIN_DOER }); }
+  override removeOrgTeamMember(team: string, user: string, opts: { by?: Doer } = {}) { return super.removeOrgTeamMember(team, user, { by: opts.by ?? ADMIN_DOER }); }
   override grant(kolab: string, to: string, level: AccessLevel, opts: { layers?: Layer[]; by?: Doer } = {}) { return super.grant(kolab, to, level, { ...opts, by: opts.by ?? ADMIN_DOER }); }
   override revoke(kolab: string, to: string, opts: { by?: Doer } = {}) { return super.revoke(kolab, to, { by: opts.by ?? ADMIN_DOER }); }
   override archive(target: ArchiveTarget, opts: { by?: Doer; breakGlass?: boolean } = {}) { return super.archive(target, { ...opts, by: opts.by ?? ADMIN_DOER }); }
