@@ -48,13 +48,13 @@ resource "aws_db_instance" "this" {
   #checkov:skip=CKV_AWS_129:Log exports to CloudWatch are a production step (P11)
   #checkov:skip=CKV2_AWS_30:Query logging is a production step (P11)
   #checkov:skip=CKV_AWS_161:The server logs in with a password from SSM; IAM auth is a production step
-  identifier                 = "${var.name}-db"
-  engine                     = "postgres"
-  engine_version             = var.postgres_version
-  instance_class             = var.instance_class
-  allocated_storage          = var.allocated_gib
-  storage_type               = local.storage_type
-  storage_encrypted          = true
+  identifier        = "${var.name}-db"
+  engine            = "postgres"
+  engine_version    = var.postgres_version
+  instance_class    = var.instance_class
+  allocated_storage = var.allocated_gib
+  storage_type      = local.storage_type
+  storage_encrypted = true
   # The database and its login keep the name kolab: either changing replaces the database.
   db_name                    = "kolab"
   username                   = "kolab"

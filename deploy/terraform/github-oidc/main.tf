@@ -92,12 +92,12 @@ locals {
   issuer = "token.actions.githubusercontent.com"
 
   # Production, as deploy/terraform names it.
-  name          = "konjir-test"
-  state_key     = "konjir/test/terraform.tfstate"
-  zone          = "konjir.com"
-  zone_id       = "Z0507288XMQWHJUJUA0O" # konjir.com's hosted zone
+  name      = "konjir-test"
+  state_key = "konjir/test/terraform.tfstate"
+  zone      = "konjir.com"
+  zone_id   = "Z0507288XMQWHJUJUA0O" # konjir.com's hosted zone
   # An ACM DNS validation label after its underscore: 32 characters (an MD5 in hex).
-  acm_label     = join("", [for i in range(32) : "?"])
+  acm_label = join("", [for i in range(32) : "?"])
   # konnect's one public host (deploy/terraform's domain_name), and the legacy alias it keeps for
   # konnect clients set up before the move (legacy_domain_names), to be removed once they have moved.
   domain        = "konnect.konjir.com"
