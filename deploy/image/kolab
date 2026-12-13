@@ -1,0 +1,3 @@
+#!/bin/sh
+# The kolab CLI inside Kolab's image: `docker exec <container> kolab …`.
+exec node /app/deploy/image/entrypoint.mjs kolab "$@"

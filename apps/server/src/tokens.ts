@@ -45,6 +45,13 @@ export interface OAuthOptions {
   publicHost?: string;
   /** konnect's host, where Kolab's own page's sign-in may end (prototype item 8). */
   konnectHost?: string;
+  /**
+   * Whether the peer of every request is the proxy in front, whatever its address (KONJIR_TRUST_PROXY=on):
+   * a load balancer in the same network (deploy/aws's), so a client is counted by the address it
+   * appends to X-Forwarded-For. Off, only a proxy on this machine (loopback, Caddy's) is trusted.
+   * Only with a public host, and only where nothing but the proxy can reach the server.
+   */
+  trustProxy?: boolean;
 }
 
 export const PUSH_OPTIONS = Symbol('PUSH_OPTIONS');
@@ -90,6 +97,8 @@ export interface WebOptions {
   publicHost?: string;
   /** Host names beside loopback's that a local Kolab's pages are served on (kolab.localhost). */
   localHosts?: string[];
+  /** As OAuthOptions.trustProxy. */
+  trustProxy?: boolean;
   /**
    * konnect's host (KONJIR_KONNECT_HOST, docs/plans/konnect-pwa-self-hosting.md, prototype item 8):
    * one site with Kolab's, so the session cookie signs a person in to both apps at once. Its origin

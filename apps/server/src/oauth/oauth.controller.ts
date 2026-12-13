@@ -142,9 +142,10 @@ export class Limit {
  * X-Forwarded-For, which the proxy writes with the address it saw and doesn't take from the
  * client; otherwise the socket's own address.
  */
-export function clientAddress(req: Request, options: { publicHost?: string }): string | undefined {
+export function clientAddress(req: Request, options: { publicHost?: string; trustProxy?: boolean }): string | undefined {
   const socket = req.socket?.remoteAddress ?? '';
-  const viaProxy = !!options.publicHost && /^(127\.|::1$|::ffff:127\.)/.test(socket);
+  // Behind a load balancer in the same network (trustProxy), its address is any; otherwise only a proxy on this machine's.
+  const viaProxy = !!options.publicHost && (!!options.trustProxy || /^(127\.|::1$|::ffff:127\.)/.test(socket));
   const forwarded = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',').pop()?.trim() : undefined;
   const address = viaProxy && forwarded ? forwarded : socket;
   // No address to count it by (a socket already gone): refused, never one bucket everyone shares.

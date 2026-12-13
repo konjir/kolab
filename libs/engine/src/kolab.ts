@@ -2659,6 +2659,36 @@ export class Kolab {
    * archived, or whose identity is linked to an archived person, doesn't sign in.
    */
   async signInWith(who: { provider: string; subject: string; login: string; name?: string }): Promise<{ actor: string; created: boolean }> {
+    const person = await this.signInWithIdentity(who);
+    await this.grantInitialAdmin(person.actor, who);
+    return person;
+  }
+
+  /**
+   * The first admin (KONJIR_INITIAL_ADMIN, docs/plans/konnect-pwa-self-hosting.md, part 5): a GitHub
+   * login (`stub` beside it, for a local Kolab's tests) that is made a Konjir admin when it signs in
+   * while Kolab has no admin at all, archived ones included, so a new Kolab needs neither the admin
+   * token nor a CLI call to start. Once Kolab has an admin it does nothing, so a login that later
+   * changes hands on GitHub gains nothing. Unset by default; startServer sets it.
+   */
+  readonly initialAdmin: { login?: string } = {};
+
+  private async grantInitialAdmin(actor: string, who: { provider: string; login: string }): Promise<void> {
+    const want = this.initialAdmin.login?.trim().toLowerCase();
+    if (!want || ![GITHUB_PROVIDER, 'stub'].includes(who.provider) || who.login.trim().toLowerCase() !== want) return;
+    const made = await this.inTransaction(async (tx) => {
+      // Under the access lock, as makeAdmin is, so two first sign-ins at once make one admin.
+      await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
+      if ((await tx.query(`select 1 from konjir_admin limit 1`)).rows.length) return false;
+      // Recorded as Kolab's own work (SYSTEM_ACTOR): no one ran a verb, the setting did.
+      await tx.query(`insert into konjir_admin(actor_id, granted_by) values ($1, $2)`, [actor, SYSTEM_ACTOR]);
+      await audit(tx, SYSTEM_ACTOR, 'admin.granted', { subject: actor, detail: { initial_admin: true } });
+      return true;
+    });
+    if (made) log.warn(`${actor} made the first Konjir admin on signing in as ${who.provider} ${who.login} (KONJIR_INITIAL_ADMIN)`, { event: 'admin_granted', actor, by: SYSTEM_ACTOR, initial: true });
+  }
+
+  private async signInWithIdentity(who: { provider: string; subject: string; login: string; name?: string }): Promise<{ actor: string; created: boolean }> {
     if (!IDP_NAME.test(who.provider) || !IDP_SUBJECT.test(who.subject)) throw new ActorError('that identity provider gave no usable identity');
     const login = who.login.trim();
     if (!login || login.length > 200) throw new ActorError('that identity provider gave no usable login');

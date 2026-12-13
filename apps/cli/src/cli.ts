@@ -2,7 +2,7 @@
  * kolab: the same verbs as the MCP server, for a shell or a harness without MCP.
  * It is an MCP client of Kolab, so there is exactly one backend.
  *
- *   kolab serve [--port 7420] [--data .konjir] [--admin-token T|off] [--public-host H]
+ *   kolab serve [--port 7420] [--listen-host 127.0.0.1] [--data .konjir] [--admin-token T|off] [--public-host H]
  *                [--database-url postgres://…] [--no-migrate] [--no-worker] [--quiet]
  *                (KONJIR_STUB_IDENTITY=<login>: a local Kolab signs everyone in as <login>, no GitHub)
  *   kolab tools
@@ -294,8 +294,11 @@ Connection: KONJIR_URL (default ${defaultUrl()}) and KONJIR_TOKEN, or --url / --
            takes the default; kolab connect sets up at ${HOSTED_URL} unless a URL is given or
            the project names one). kolab repo register's own --url is the repository's: give Kolab's before repo.
 Version:   kolab --version
-${canServe ? `Server: kolab serve [--port 7420] [--data .konjir | --database-url postgres://…] [--admin-token T|off] [--public-host kolab.example.com]
+${canServe ? `Server: kolab serve [--port 7420] [--listen-host 127.0.0.1] [--data .konjir | --database-url postgres://…] [--admin-token T|off] [--public-host kolab.example.com]
         [--no-migrate] [--no-worker] [--quiet]
+        KONJIR_PORT and KONJIR_LISTEN_HOST stand for --port and --listen-host (0.0.0.0 in a container). Behind a
+        load balancer in the same network, KONJIR_TRUST_PROXY=on counts clients by its X-Forwarded-For.
+        KONJIR_INITIAL_ADMIN=<GitHub username> makes that person a Konjir admin when they sign in while Kolab has none.
         Kolab runs structural checks only and makes no model calls; reviewing agents review.
         --no-migrate applies no migration (a database that needs one is refused) and --no-worker runs no
         outbox jobs, so a restored database can be checked without changing it (docs/recovery.md). --quiet
@@ -663,7 +666,10 @@ export async function main(argv: string[], io: { open?: (u: URL) => void | Promi
     // Kolab's own lines are JSON, one object per line (P11, D68), from the server's logger: the
     // CLI bundle never inlines the server's code (D63), so it reaches it through the server it loads.
     const { startServer, log } = await server();
-    const port = Number(flag(rest, 'port') ?? 7420);
+    const port = Number(flag(rest, 'port') ?? (process.env.KONJIR_PORT?.trim() || 7420));
+    if (!(Number.isInteger(port) && port >= 0 && port < 65536)) throw new Error('--port (or KONJIR_PORT) is a port number');
+    // Where it listens: loopback unless told (a container's 0.0.0.0, where the load balancer reaches it).
+    const listenHost = flag(rest, 'listen-host') ?? (process.env.KONJIR_LISTEN_HOST?.trim() || undefined);
     const dataDir = flag(rest, 'data') ?? '.konjir';
     // The break-glass admin token (W2.22, D69): `off` disables it, leaving Konjir's admins, people
     // who sign in, alone; unset, a local Kolab makes one and prints it.
@@ -699,7 +705,7 @@ export async function main(argv: string[], io: { open?: (u: URL) => void | Promi
     if (sign.appleOff) log.warn(sign.appleOff, { event: 'apple_sign_in_off' });
     const { describe, webTokenSignIn, ...identity } = await sign.identity(server, (m) => log.warn(m, { event: 'apple_sign_in_off' }));
     // The stub signs anyone in: its Kolab binds 127.0.0.1, named here, before it listens.
-    const s = await startServer({ ...(sign.stub ? { host: '127.0.0.1' } : {}), port, dataDir, databaseUrl, adminToken, publicHost, kolabsPerPerson, agentsPerPerson, handIssuedTokenDays, ...identity, webTokenSignIn, handIssuedTokens: sign.handIssuedTokens, cliNpmSpec, migrate, worker, clientLog: log });
+    const s = await startServer({ ...(listenHost ? { host: listenHost } : {}), ...(sign.stub ? { host: '127.0.0.1' } : {}), port, dataDir, databaseUrl, adminToken, publicHost, kolabsPerPerson, agentsPerPerson, handIssuedTokenDays, ...identity, webTokenSignIn, handIssuedTokens: sign.handIssuedTokens, cliNpmSpec, migrate, worker, clientLog: log });
     // Browser tests of a session that expires (prototype item 8): with the stub alone, short lifetimes,
     // KONJIR_STUB_TOKEN_TTL_S=<access seconds>:<grant seconds>.
     const ttl = process.env.KONJIR_STUB_TOKEN_TTL_S?.trim();
@@ -716,6 +722,7 @@ export async function main(argv: string[], io: { open?: (u: URL) => void | Promi
     else log.info(`sign-in: ${describe}`);
     log.info(`Kolab listening on ${s.url}`, { event: 'listening', url: s.url });
     log.info(`data: ${databaseUrl ? withoutPassword(databaseUrl) : dataDir}`);
+    if (s.kolab.initialAdmin.login) log.info(`first admin: ${s.kolab.initialAdmin.login} is made a Konjir admin on signing in with GitHub while Kolab has none (KONJIR_INITIAL_ADMIN)`);
     // Not a log line: the generated admin token, shown once to whoever started a local Kolab by
     // hand. A deployed Kolab is given its token (KONJIR_ADMIN_TOKEN) and runs with --quiet.
     if (!givenToken && !rest.includes('--quiet')) console.log(`admin token: ${adminToken}`);

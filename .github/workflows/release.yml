@@ -175,6 +175,81 @@ jobs:
           persist-credentials: false
       - run: node tools/release-steps.mjs finished konnect kolab
 
+  # Kolab's Docker image (deploy/image, docs/plans/konnect-pwa-self-hosting.md, part 5), from the
+  # release's commit, once the server is live: public.ecr.aws/konjir/kolab:<version> and
+  # ghcr.io/konjir/kolab:<version> (and :latest), for linux/amd64 and linux/arm64, with its build
+  # provenance attested in each registry, as the CLI's files are.
+  #
+  # OFF until its registries and credentials exist (`if: false` below). Lee makes, once:
+  #   - the ECR Public registry alias `konjir` (ECR Public console, us-east-1) and its repository
+  #     `kolab`;
+  #   - an IAM role that release.yml's image job may assume from this repository's main branch
+  #     (deploy/terraform/github-oidc beside konjir-deploy-production, applied from his machine),
+  #     allowed ecr-public:GetAuthorizationToken, sts:GetServiceBearerToken and the push actions
+  #     on that repository alone, named in the repository variable KOLAB_IMAGE_ROLE;
+  #   - nothing for ghcr.io: GITHUB_TOKEN pushes there with packages: write, and the package
+  #     ghcr.io/konjir/kolab is made public once, in the organization's package settings.
+  # Then: remove `false &&`, and make the record job need this one.
+  image:
+    name: Image
+    needs: [start, server]
+    if: ${{ false && !cancelled() && needs.server.result == 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write # ghcr.io/konjir/kolab
+      id-token: write # the OIDC token the ECR Public role is assumed with, and the attestations' Sigstore certificate
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The version and production's Node
+        id: v
+        run: |
+          echo "version=$(node -p "require('./apps/cli/package.json').version")" >> "$GITHUB_OUTPUT"
+          node=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/kolab/main.tf)
+          [[ "$node" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::can't read node_version"; exit 1; }
+          echo "node=$node" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.KOLAB_IMAGE_ROLE }}
+          aws-region: us-east-1
+      - name: Sign in to both registries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws
+          echo "$GH_TOKEN" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+      - name: Build and push, both platforms
+        id: push
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          NODE_VERSION: ${{ steps.v.outputs.node }}
+        run: |
+          docker buildx create --use --name kolab
+          docker buildx build -f deploy/image/Dockerfile --platform linux/amd64,linux/arm64 \
+            --build-arg NODE_VERSION="$NODE_VERSION" --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
+            -t "public.ecr.aws/konjir/kolab:$VERSION" -t public.ecr.aws/konjir/kolab:latest \
+            -t "ghcr.io/konjir/kolab:$VERSION" -t ghcr.io/konjir/kolab:latest \
+            --metadata-file "$RUNNER_TEMP/image.json" --push .
+          echo "digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >> "$GITHUB_OUTPUT"
+      - name: Check the image as the stack runs it
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: deploy/image/smoke.sh docker "public.ecr.aws/konjir/kolab:$VERSION"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: public.ecr.aws/konjir/kolab
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/konjir/kolab
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
   record:
     name: Record the release
     needs: [server, packages]

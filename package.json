@@ -9,7 +9,8 @@
     "apps/*",
     "apps/browser/*",
     "libs/*",
-    "libs/browser/*"
+    "libs/browser/*",
+    "deploy/aws"
   ],
   "scripts": {
     "test": "nx run-many -t test",
