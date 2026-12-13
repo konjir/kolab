@@ -22,7 +22,7 @@ const TOKENS = /(kj[a-z])_[A-Za-z0-9_-]+/g;
 /** GitHub's tokens: OAuth (`gho_`), user-to-server (`ghu_`), server-to-server (`ghs_`), refresh (`ghr_`) and personal (`ghp_`, `github_pat_`). */
 const GITHUB_TOKENS = /\b(gh[opusr]|github_pat)_[A-Za-z0-9_]+/g;
 /**
- * A URL's password: `postgres://kolab:<password>@host`. The password runs to the last `@` before a
+ * A URL's password: `postgres://konnect:<password>@host`. The password runs to the last `@` before a
  * space or quote, so one with an `@` or a `/` in it is masked whole.
  */
 const URL_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/[^:/@\s"'<>]*):[^\s"'<>]*@/gi;

@@ -36,7 +36,7 @@ playwright-report/
 # Restore drill logs (deploy/recovery-drill.sh)
 deploy/drills/
 
-# kolab connect's harness entries and kolab claude's session files name this machine's paths
+# The harness entries an agent's connect writes and the session files it keeps name this machine's paths
 /.mcp.json
 /.claude/konjir-*.json
 # SvelteKit's generated files (apps/browser/*)

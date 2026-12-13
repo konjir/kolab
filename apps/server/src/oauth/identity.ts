@@ -109,7 +109,7 @@ export class GitHubIdentity implements IdentityProvider {
     if (!res.ok || typeof t.access_token !== 'string') throw new Error(`GitHub didn't accept the sign-in (${typeof t.error === 'string' ? t.error.slice(0, 80) : res.status})`);
     const token = t.access_token;
     const u = await this.fetch(new URL('/user', this.api), {
-      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'user-agent': 'konjir-kolab', 'x-github-api-version': '2022-11-28' },
+      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'user-agent': 'konjir-konnect', 'x-github-api-version': '2022-11-28' },
       signal: this.signal(),
     });
     const me = await u.json().catch(() => ({})) as { id?: unknown; login?: unknown; name?: unknown };
@@ -134,7 +134,7 @@ export class GitHubIdentity implements IdentityProvider {
     if (!/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(login)) return undefined;
     const res = await this.fetch(new URL(`/users/${encodeURIComponent(login)}`, this.api), {
       headers: {
-        accept: 'application/vnd.github+json', 'user-agent': 'konjir-kolab', 'x-github-api-version': '2022-11-28',
+        accept: 'application/vnd.github+json', 'user-agent': 'konjir-konnect', 'x-github-api-version': '2022-11-28',
         authorization: `Basic ${Buffer.from(`${this.config.clientId}:${this.config.clientSecret}`).toString('base64')}`,
       },
       signal: this.signal(),

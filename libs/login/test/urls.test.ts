@@ -12,13 +12,13 @@ const servers: Server[] = [];
 afterEach(async () => { for (const s of servers.splice(0)) await new Promise((r) => s.close(r)); });
 
 test('a sign-in uses https, or http on this machine only', () => {
-  for (const ok of ['https://kolab.konjir.com/mcp', 'http://127.0.0.1:7420/mcp', 'http://localhost:7420/mcp', 'http://[::1]:7420/mcp', 'http://127.1.2.3/mcp']) {
+  for (const ok of ['https://konnect.konjir.com/mcp', 'http://127.0.0.1:7420/mcp', 'http://localhost:7420/mcp', 'http://[::1]:7420/mcp', 'http://127.1.2.3/mcp']) {
     expect(checkKonnectUrl(ok).toString()).toBe(new URL(ok).toString());
   }
   expect(isLoopback('127.0.0.1') && isLoopback('[::1]') && isLoopback('LOCALHOST')).toBe(true);
   expect(isLoopback('127.0.0.1.evil.example') || isLoopback('10.0.0.1') || isLoopback('localhost.evil.example')).toBe(false);
-  expect(() => checkKonnectUrl('http://kolab.konjir.com/mcp')).toThrow(/only over https, or http on this machine: http:\/\/kolab\.konjir\.com\/mcp is http to another host/);
-  expect(() => checkKonnectUrl('ftp://kolab.konjir.com/mcp')).toThrow(/is ftp/);
+  expect(() => checkKonnectUrl('http://konnect.konjir.com/mcp')).toThrow(/only over https, or http on this machine: http:\/\/konnect\.konjir\.com\/mcp is http to another host/);
+  expect(() => checkKonnectUrl('ftp://konnect.konjir.com/mcp')).toThrow(/is ftp/);
   expect(() => checkKonnectUrl('not a url')).toThrow(/isn't a URL/);
   // The shared client refuses it too, so the CLI and the bridge both do.
   const path = join(mkdtempSync(join(tmpdir(), 'konjir-urls-')), 'c.json');

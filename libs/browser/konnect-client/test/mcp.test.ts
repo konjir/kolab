@@ -38,10 +38,10 @@ function liveStream() {
 describe('requests', () => {
   test('a tool call carries the protocol in its _meta and headers, and its result is read from JSON', async () => {
     const k = konnectStub((s) => Response.json({ jsonrpc: '2.0', id: s.body.id, result: { structuredContent: { actor: 'ann', team: 'hub', role: 'owner', subscribe: [] } } }));
-    const c = mcpClient('https://kolab.konjir.com/mcp', { name: 'konnect-pwa', fetch: k.send, headers: () => ({ 'x-extra': '1' }) });
+    const c = mcpClient('https://konnect.konjir.com/mcp', { name: 'konnect-pwa', fetch: k.send, headers: () => ({ 'x-extra': '1' }) });
     expect((await konnectApi(c).whoami()).actor).toBe('ann');
     expect(k.sent).toStrictEqual([{
-      url: 'https://kolab.konjir.com/mcp',
+      url: 'https://konnect.konjir.com/mcp',
       headers: {
         'x-extra': '1', 'content-type': 'application/json', accept: 'application/json, text/event-stream',
         'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': 'konjir_whoami',

@@ -2,13 +2,13 @@ name: Release konnect
 run-name: Release konnect ${{ inputs.version }}${{ inputs.release && format(' for release {0}', inputs.release) || '' }}
 
 # Publishes konnect: the npm package @konjir/konnect, and a GitHub release named konnect@<version>
-# with its tarball. Modelled on release-cli.yml, which publishes kolab. release.yml starts it, as one
+# with its tarball. release.yml starts it, as one
 # part of a release of everything; by hand from main (Actions > Release konnect > Run workflow) it
 # releases konnect alone, or does a dry run. It never runs on its own: a merge publishes nothing.
 # konnects from 0.10.0 on install a release a day after it was signed, and only one this workflow
 # built on main, so it keeps its name (apps/konnect/src/provenance.ts).
 #
-# The version is worked out here, from the newest konnect@* tag, and never committed, as kolab's is:
+# The version is worked out here, from the newest konnect@* tag, and never committed:
 # apps/konnect/package.json and the manual's heading on main say the release they were last set to.
 #
 # Five jobs, each with only the permissions it needs:
@@ -260,7 +260,8 @@ jobs:
           subject-path: |
             release/konjir-konnect-*.tgz
 
-      # Not marked latest: the repository's latest release stays kolab's.
+      # Not marked latest: the repository's latest release stays the one it was (konnect's releases
+      # are found by their konnect@* tags, not by latest).
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
