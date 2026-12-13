@@ -181,10 +181,13 @@ test('without an Expo access token push is off and nothing is queued; KONJIR_PUS
   await new Promise((r) => setTimeout(r, 200));
   expect((await server.kolab.db.query(`select 1 from outbox`)).rows).toStrictEqual([]);
 
-  expect(pushOptionsFromEnv({})).toStrictEqual({ accessToken: null, preview: true });
-  expect(pushOptionsFromEnv({ KONJIR_EXPO_ACCESS_TOKEN: 'unset' })).toStrictEqual({ accessToken: null, preview: true });
-  expect(pushOptionsFromEnv({ KONJIR_EXPO_ACCESS_TOKEN: ' tok ', KONJIR_PUSH_PREVIEW: 'off' })).toStrictEqual({ accessToken: 'tok', preview: false });
-  expect(pushOptionsFromEnv({ KONJIR_EXPO_ACCESS_TOKEN: 'tok', KONJIR_PUSH_PREVIEW: 'on' })).toStrictEqual({ accessToken: 'tok', preview: true });
+  // Web push is on by default, with Kolab's own VAPID key pair (kept in its database); KONJIR_WEB_PUSH=off turns it off.
+  const WEB_DEFAULT = { vapid: null, localEndpoints: false };
+  expect(pushOptionsFromEnv({ KONJIR_WEB_PUSH: 'off' })).toStrictEqual({ accessToken: null, preview: true, web: undefined });
+  expect(pushOptionsFromEnv({})).toStrictEqual({ accessToken: null, preview: true, web: WEB_DEFAULT });
+  expect(pushOptionsFromEnv({ KONJIR_EXPO_ACCESS_TOKEN: 'unset' })).toStrictEqual({ accessToken: null, preview: true, web: WEB_DEFAULT });
+  expect(pushOptionsFromEnv({ KONJIR_EXPO_ACCESS_TOKEN: ' tok ', KONJIR_PUSH_PREVIEW: 'off' })).toStrictEqual({ accessToken: 'tok', preview: false, web: WEB_DEFAULT });
+  expect(pushOptionsFromEnv({ KONJIR_EXPO_ACCESS_TOKEN: 'tok', KONJIR_PUSH_PREVIEW: 'on' })).toStrictEqual({ accessToken: 'tok', preview: true, web: WEB_DEFAULT });
 
   const expo = fakeExpo();
   const quiet = await hub({ push: { accessToken: 'expo-test-token', preview: false, fetch: expo.fetch } });

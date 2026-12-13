@@ -121,7 +121,12 @@ test('a database from the previous release is migrated on open', async () => {
     // since 0006 made it.
     const keyed = ['version', 'element', 'delta', 'edge', 'invalidation', 'invalidation_cause', 'query', 'case_file', 'position', 'ruling', 'precedent'];
     const newlyRls = ['node', 'invalidation', 'invalidation_cause', 'case_file', 'position', 'ruling', 'precedent'];
-    // 0066's docs first: its tables hang off actors and kolabs.
+    // 0068's team sessions and 0067's web push first, newest first (0067's audit action goes with UNDO_0060_SCHEMA).
+    await kolab.db.exec(`drop trigger session_end_teams on session; drop function kj_session_end_teams(); drop index one_open_team_session;
+      drop index one_open_session_per_machine; alter table session drop constraint session_team_of_not_own; alter table session drop column team_of;
+      create unique index one_open_session_per_machine on session(actor_id, machine_key) where ended_at is null;
+      drop table web_push_subscription; drop table web_push_vapid;`);
+    // 0066's docs next: its tables hang off actors and kolabs.
     await kolab.db.exec(`drop table doc_link_removal; drop table doc_mark; drop table doc_link; drop table doc_statement_rev; drop table doc_statement; drop table doc_version; drop table doc;`);
     await kolab.db.exec(UNDO_0060_SCHEMA);
     await kolab.db.exec(`

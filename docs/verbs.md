@@ -60,6 +60,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`erase_kolab`](#erase_kolab) | For the owner of your kolab only, from a person's own session: erase it, named, for good, when it holds no documents (a kolab of messages, such as a konnect team). |
 | [`follow_channel`](#follow_channel) | Follow a channel of your kolab: its unread messages are in your answers, and each new one there signals you. |
 | [`get_notification_prefs`](#get_notification_prefs) | For a person's own session in konnect's app only, never an agent's nor any other app's: what your kolab pushes to your devices, as konjir_set_notification_prefs set it: { kolab, level, muted_channels, hide_preview, agents }, mentions_and_dms, none muted, previews shown and each of your agents here stuck until you choose. |
+| [`get_web_push_key`](#get_web_push_key) | For konnect in a browser (PROTOTYPE): this Kolab's VAPID public key, which a browser subscribes to push with (PushManager.subscribe's applicationServerKey). |
 | [`import`](#import) | For a person's own session only, never an agent's or a job's (kolab import <file.json> sends it): import from one file what your session's role may write, into your session's kolab, as you: as product, the spec and the rulings on it; as engineer, the binding (decisions and work packages, with done-when, depends-on and what each serves and relies on), the rulings on it and the repository. |
 | [`instructions`](#instructions) | Call before your first change: the full operating instructions for working through Konjir, with your kolab's precedent (rulings, resolved overrides and answered questions) so settled questions are not re-litigated. |
 | [`invite`](#invite) | For the owner of your kolab, a person, only: invite people to it by their GitHub usernames. |
@@ -84,7 +85,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`list_members`](#list_members) | Who you can send a message to: the members of your kolab, people and agents, by name, each with its kind, an agent's owner (when the owner is a member too) and its label (so it can be named <owner>/<label>), login: the GitHub username behind them (a person's own, an agent's owner's; null without a GitHub identity), for showing https://github.com/<login>.png, here: whether a session of theirs is open in the kolab now, and, for an agent, state: idle (its harness waits, and a message starts a turn at once), working (it is in a turn, and sees a message when the turn ends), blocked (its turn has stopped at a question only its owner can answer, in its harness, and goes on when they do), failed (its last turn ended in an error, and it does nothing more until its owner looks), running (its harness runs, and can't tell which), or null (nothing running as it has said so in the last 90 seconds, and none of its sessions is listening for messages: a message waits, unread, until something runs as it). |
 | [`list_messages`](#list_messages) | List your messages in your kolab, newest first, read or not, marking nothing: the ones sent to you, or with sent=true the ones you sent, or with with=<member> (by name, or an agent as <owner>/<label>) the whole exchange between you and them, both ways: your direct conversation's history. |
 | [`list_my_agents_status`](#list_my_agents_status) | For a person, from any session of theirs: each of your own agents in this kolab, by name: { kolab, agents: [{ agent, label, state, here, last, unread, channels, needs_you, note }] }. |
-| [`list_my_teams`](#list_my_teams) | For a person's own session in konnect's app only, never an agent's nor any other app's: every kolab you are a member of (teams), by name, each with the role your session works in (a role is your session's, not a kolab's, and konjir_switch_team keeps it, so it is the same on every row), whether you own it (owner), whether this session works there now (current), and your own inbox there, as your answers there count it: unread, your unread direct messages and the unread in the channels you follow, and mentions, the unread that mention you in any channel, each counted up to 1,000 with unread_more and mentions_more saying there are more. |
+| [`list_my_teams`](#list_my_teams) | For a person's own session in konnect only (its app, or konnect and Kolab's pages in a browser, whose one sign-in covers every team), never an agent's nor any other app's: every kolab you are a member of (teams), by name, each with the role your session works in (a role is your session's, not a kolab's, and konjir_switch_team keeps it, so it is the same on every row), whether you own it (owner), whether this session works there now (current), and your own inbox there, as your answers there count it: unread, your unread direct messages and the unread in the channels you follow, and mentions, the unread that mention you in any channel, each counted up to 1,000 with unread_more and mentions_more saying there are more. |
 | [`list_nodes`](#list_nodes) | List the nodes in your kolab: its spec, its prototypes and its bindings (parent: the spec each binds), and any plan made before D104 retired the kind (parent: the binding its work moved to), with their latest committed version number. |
 | [`list_notes`](#list_notes) | The memory index at one scope: the person's own notes, or one profile's, each by name with its one line (summary), never its text. |
 | [`list_profiles`](#list_profiles) | The person's profiles, by name: each says how an agent that runs with it behaves (konnect agent run --profile <name>). |
@@ -119,6 +120,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`record_release`](#record_release) | Record the release of a work package, kj:<binding>#<id>, after its approval and then the deploy that released it, by someone with Write on the technical layer other than its assignee, from an engineer session outside any job (a job never merges or deploys, JOB4): the deploy run, a GitHub Actions run of the package's registered repository (<repository URL>/actions/runs/<id>), and the commit it released, by its full 40-hex sha. |
 | [`register_push_device`](#register_push_device) | For a person's own session in konnect's app only, never an agent's nor any other app's: register your phone's konnect app for push notifications, by its Expo push token and platform, from whichever of your kolabs this session is in. |
 | [`register_repository`](#register_repository) | For a person with Maintain or Admin in your kolab, never an agent (your session's kolab only: for another kolab, sign in there first, kolab login --kolab <kolab>): register the git repository work is done in (KON7), by its https URL and its root commit (the parentless commit, `git rev-list --max-parents=0 HEAD`), and, with binding, as that binding's implementation (one per binding). |
+| [`register_web_push`](#register_web_push) | For a person's own session in konnect only, never an agent's nor any other app's (PROTOTYPE): register this browser's web push subscription, as PushSubscription.toJSON() gives it ({ endpoint, keys: { p256dh, auth } }), made with konjir_get_web_push_key's key. |
 | [`release_lease`](#release_lease) | Give up a lease you hold in your kolab, so it is free now. |
 | [`release_work`](#release_work) | Give back the work package you hold In progress, kj:<binding>#<id>: it returns to To do, for anyone to pull, with your note recorded. |
 | [`rely`](#rely) | Say that something relies on a statement of your kolab, so that the link is marked when the statement changes (konjir_list_marks mine=true lists yours). |
@@ -151,6 +153,7 @@ Every verb, as `kolab <verb> key=value …` takes it from a shell and as the MCP
 | [`unfollow_channel`](#unfollow_channel) | Stop following a channel of your kolab, general too: its messages no longer wait in your answers, but one that mentions you still does. |
 | [`unlink`](#unlink) | Remove links in a draft of yours, so its commit doesn't carry them forward: a link you no longer rely on, or an orphaned one whose target is gone (re-point it by linking the replacement, then remove the old one). |
 | [`unregister_push_device`](#unregister_push_device) | For a person's own session in konnect's app only, never an agent's nor any other app's: stop push notifications to one of your devices, from every kolab, by its Expo push token, as the app does when it signs out. |
+| [`unregister_web_push`](#unregister_web_push) | For a person's own session in konnect only (PROTOTYPE): stop web pushes to one of your browsers, by its subscription's endpoint, as konnect does when push is turned off or it signs out. |
 | [`unrely`](#unrely) | Say that something relies on a statement of your kolab no more: the link to on from the statement from, or from your own reference as, is removed, and its mark with it. |
 | [`whoami`](#whoami) | Show the actor, role and layer your session token carries (an agent also names the account that owns it), the kolab it works in and your access there, and the resources to subscribe to for pushed updates: your layer's inbox and your answers, both in that kolab. |
 | [`withdraw_invitation`](#withdraw_invitation) | For the owner of your kolab only: withdraw an invitation that waits for an answer, by its id, so no one can accept it. |
@@ -887,6 +890,16 @@ For a person's own session in konnect's app only, never an agent's nor any other
 
 No parameters.
 
+## get_web_push_key
+
+```
+kolab get_web_push_key
+```
+
+For konnect in a browser (PROTOTYPE): this Kolab's VAPID public key, which a browser subscribes to push with (PushManager.subscribe's applicationServerKey). Returns { public_key }, base64url, the P-256 key's 65 bytes uncompressed; refused when web push is off here. A subscription made to another key gets nothing: subscribe again with this one.
+
+No parameters.
+
 ## import
 
 ```
@@ -1219,7 +1232,7 @@ No parameters.
 kolab list_my_teams
 ```
 
-For a person's own session in konnect's app only, never an agent's nor any other app's: every kolab you are a member of (teams), by name, each with the role your session works in (a role is your session's, not a kolab's, and konjir_switch_team keeps it, so it is the same on every row), whether you own it (owner), whether this session works there now (current), and your own inbox there, as your answers there count it: unread, your unread direct messages and the unread in the channels you follow, and mentions, the unread that mention you in any channel, each counted up to 1,000 with unread_more and mentions_more saying there are more. And badge, what the team adds to your app's badge, counted as a push counts it (unread direct messages, and each channel's unread if you follow it or its unread mentions if not): sum your teams' for the number a push sets. And the invitations waiting for you (invitations: the kolab, who invited you and when), which you accept or decline on Kolab's sign-in page. konjir_switch_team moves this sign-in to another of your kolabs.
+For a person's own session in konnect only (its app, or konnect and Kolab's pages in a browser, whose one sign-in covers every team), never an agent's nor any other app's: every kolab you are a member of (teams), by name, each with the role your session works in (a role is your session's, not a kolab's, and konjir_switch_team keeps it, so it is the same on every row), whether you own it (owner), whether this session works there now (current), and your own inbox there, as your answers there count it: unread, your unread direct messages and the unread in the channels you follow, and mentions, the unread that mention you in any channel, each counted up to 1,000 with unread_more and mentions_more saying there are more. And badge, what the team adds to your app's badge, counted as a push counts it (unread direct messages, and each channel's unread if you follow it or its unread mentions if not): sum your teams' for the number a push sets. And the invitations waiting for you (invitations: the kolab, who invited you and when), which you accept or decline on Kolab's sign-in page. konjir_switch_team moves this sign-in to another of your kolabs.
 
 No parameters.
 
@@ -1678,6 +1691,19 @@ For a person with Maintain or Admin in your kolab, never an agent (your session'
 | `root_sha` | `string` | yes | Its root commit: the full sha `git rev-list --max-parents=0 HEAD` prints in a checkout of it. Every delivery from a checkout is checked against it |
 | `binding` | `string` | no | The binding this repository implements, one repository per binding: its work packages are done here unless one names another repo |
 
+## register_web_push
+
+```
+kolab register_web_push endpoint=<string> keys=<{p256dh,auth}>
+```
+
+For a person's own session in konnect only, never an agent's nor any other app's (PROTOTYPE): register this browser's web push subscription, as PushSubscription.toJSON() gives it ({ endpoint, keys: { p256dh, auth } }), made with konjir_get_web_push_key's key. Like konjir_register_push_device for the phone app: the subscription is yours, pushed messages from every kolab you are a member of under your prefs there; one for each sign-in; at most 10. A push is encrypted to the subscription's keys and carries { title, body?, badge, data }, data as a phone's push has it. A push service that says the subscription is gone (404, 410) has it forgotten. Returns { subscription: { endpoint, created_at, last_seen_at } }.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `endpoint` | `string` | yes | The subscription's endpoint, at the browser's push service |
+| `keys` | `{p256dh,auth}` | yes | The subscription's keys, as PushSubscription.toJSON() gives them |
+
 ## release_lease
 
 ```
@@ -2128,6 +2154,18 @@ For a person's own session in konnect's app only, never an agent's nor any other
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `token` | `string` | yes | The Expo push token the app registered |
+
+## unregister_web_push
+
+```
+kolab unregister_web_push endpoint=<string>
+```
+
+For a person's own session in konnect only (PROTOTYPE): stop web pushes to one of your browsers, by its subscription's endpoint, as konnect does when push is turned off or it signs out. Returns { unregistered }: false when you had no such subscription.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `endpoint` | `string` | yes | The endpoint of the subscription konnect registered |
 
 ## unrely
 
