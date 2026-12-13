@@ -121,13 +121,19 @@ export class PushNotifications implements OnModuleInit, OnModuleDestroy {
   vapid?: VapidKeys;
 
   async onModuleInit() {
-    const web = this.options.web;
+    let web = this.options.web;
     if (web) {
       if (web.vapid) vapidPrivateKey(web.vapid);
-      const { dropped, ...keys } = await this.kolab.webPushVapid(web.vapid, makeVapidKeys);
-      if (dropped) this.options.log?.info(`web push's VAPID key changed: ${dropped} subscription(s) made to the old one are dropped, and konnect subscribes again`, { event: 'web_push_rekeyed', dropped });
-      this.vapid = keys;
-      this.kolab.push.localEndpoints = web.localEndpoints ?? false;
+      try {
+        const { dropped, ...keys } = await this.kolab.webPushVapid(web.vapid, makeVapidKeys);
+        if (dropped) this.options.log?.info(`web push's VAPID key changed: ${dropped} subscription(s) made to the old one are dropped, and konnect subscribes again`, { event: 'web_push_rekeyed', dropped });
+        this.vapid = keys;
+        this.kolab.push.localEndpoints = web.localEndpoints ?? false;
+      } catch (e) {
+        // A database Kolab can't write its key pair to (a read-only copy, as recovery's smoke check starts one on): web push stays off, and the rest starts.
+        this.options.log?.warn(`web push is off: its VAPID key pair couldn't be kept in the database: ${e instanceof Error ? e.message : String(e)}`, { event: 'web_push_off' });
+        web = undefined;
+      }
     }
     if (!this.options.accessToken && !web) {
       this.options.log?.info('push notifications are off: no Expo access token is configured (KONJIR_EXPO_ACCESS_TOKEN), and web push is off (KONJIR_WEB_PUSH)', { event: 'push_off' });
