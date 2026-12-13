@@ -1,7 +1,7 @@
 // KONJIR_STUB_IDENTITY (Lee's instruction of 2026-11-01): `konnect-server` with the stub identity
-// provider, for local development and browser tests, so a browser completes Kolab's sign-in with no
-// GitHub. It signs anyone in, so it can never be on in a deployed Kolab: refused with a public host
-// (every deployed Kolab has one) and beside GitHub's settings, and the deployed config never sets it.
+// provider, for local development and browser tests, so a browser completes konnect's sign-in with no
+// GitHub. It signs anyone in, so it can never be on in a deployed konnect: refused with a public host
+// (every deployed konnect has one) and beside GitHub's settings, and the deployed config never sets it.
 import { expect, test } from '@jest/globals';
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
@@ -14,7 +14,7 @@ import { signInSettings } from '../src/settings.js';
 const root = resolve(import.meta.dirname, '../../..');
 const load = async () => ({ StubIdentity, GitHubIdentity: class {} as never });
 
-test('KONJIR_STUB_IDENTITY: the stub signs everyone in as its login, on a local Kolab only; refused with a public host, beside GitHub, or naming no login', async () => {
+test('KONJIR_STUB_IDENTITY: the stub signs everyone in as its login, on a local konnect only; refused with a public host, beside GitHub, or naming no login', async () => {
   const s = signInSettings({ KONJIR_STUB_IDENTITY: 'icedlee337' });
   expect(s.stub).toBe('icedlee337');
   const made = await s.identity(load);
@@ -29,14 +29,14 @@ test('KONJIR_STUB_IDENTITY: the stub signs everyone in as its login, on a local 
   for (const bad of ['a b', '-ann', 'ann;rm', 'x'.repeat(40)]) expect(() => signInSettings({ KONJIR_STUB_IDENTITY: bad })).toThrow(/the login everyone signs in as/);
 });
 
-test('the deployed Kolab can\'t turn the stub on: its config never names it, and always gives the public host that refuses it', () => {
+test('the deployed konnect can\'t turn the stub on: its config never names it, and always gives the public host that refuses it', () => {
   const userdata = readFileSync(join(root, 'deploy/terraform/modules/konnect/userdata.sh.tftpl'), 'utf8');
   const start = readFileSync(join(root, 'deploy/release/start.sh'), 'utf8');
   for (const text of [userdata, start]) expect(text).not.toContain('KONJIR_STUB_IDENTITY');
   expect(userdata).toMatch(/^KONJIR_PUBLIC_HOST=\$DOMAIN$/m);
 });
 
-test('Sign in with Apple: on beside GitHub with all four of its settings; with any missing, or a key that isn\'t Apple\'s, off and said so, and Kolab runs on; never beside the stub', async () => {
+test('Sign in with Apple: on beside GitHub with all four of its settings; with any missing, or a key that isn\'t Apple\'s, off and said so, and konnect runs on; never beside the stub', async () => {
   const { AppleIdentity, GitHubIdentity } = await import('@konjir/server');
   const load = async () => ({ StubIdentity, GitHubIdentity, AppleIdentity });
   const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
@@ -59,7 +59,7 @@ test('Sign in with Apple: on beside GitHub with all four of its settings; with a
   expect(signInSettings(github).appleOff).toBeUndefined();
 
   // A key that isn't Apple's: off, said through `warn`, never with the key; GitHub goes on, and
-  // what Kolab says signs people in is what was made, not what was set.
+  // what konnect says signs people in is what was made, not what was set.
   const warned: string[] = [];
   const badKey = await signInSettings({ ...github, ...apple, KONJIR_APPLE_PRIVATE_KEY: 'not-a-key' }).identity(load, (m) => warned.push(m));
   expect([ids(badKey), badKey.describe, badKey.webTokenSignIn]).toStrictEqual([['github'], 'GitHub; hand-issued session tokens', false]);

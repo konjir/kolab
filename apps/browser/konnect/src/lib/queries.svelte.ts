@@ -1,11 +1,11 @@
 /**
- * A team's data as TanStack queries, each keyed `[team, …]` (kolab-client's keys) so a live update
+ * A team's data as TanStack queries, each keyed `[team, …]` (konnect-client's keys) so a live update
  * re-reads them all, read through the session's cookie in that team. Called in a component, with
- * the team as a function so a query follows the address. Someone's cache shows while Kolab is asked
+ * the team as a function so a query follows the address. Someone's cache shows while konnect is asked
  * who is signed in (whoever was last, session.svelte.ts), so the queries run once there is one.
  */
-import { keys } from '@konjir/kolab-client/query';
-import { McpHttpError } from '@konjir/kolab-client/mcp';
+import { keys } from '@konjir/konnect-client/query';
+import { McpHttpError } from '@konjir/konnect-client/mcp';
 import { createQuery } from '@tanstack/svelte-query';
 import { session } from './session.svelte.ts';
 

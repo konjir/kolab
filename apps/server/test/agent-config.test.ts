@@ -3,7 +3,7 @@
 // them; what an agent is refused, as a tool error that says why; and words that say konnect and
 // "your team", never the server's name.
 import { expect, test } from '@jest/globals';
-import { closeAtEnd, openKolab } from '@konjir/engine/testing';
+import { closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
@@ -14,13 +14,13 @@ const TOOLS = [
 ];
 
 async function world() {
-  const kolab = await openKolab();
-  for (const id of ['ann', 'bo']) await kolab.addActor(id);
-  await kolab.addActor('ann-claude', { owner: 'ann' });
-  await kolab.createKolab('hub', { owner: 'ann' });
-  await kolab.grant('hub', 'bo', 'admin');
-  await kolab.grant('hub', 'ann-claude', 'write');
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null });
+  const konnect = await openKonnect();
+  for (const id of ['ann', 'bo']) await konnect.addActor(id);
+  await konnect.addActor('ann-claude', { owner: 'ann' });
+  await konnect.createTeam('hub', { owner: 'ann' });
+  await konnect.grant('hub', 'bo', 'admin');
+  await konnect.grant('hub', 'ann-claude', 'write');
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null });
   closeAtEnd(server);
   const rpc = async (token: string, method: string, params: Record<string, unknown>) => {
     const r = await fetch(server.url, {
@@ -34,11 +34,11 @@ async function world() {
     const r = await rpc(token, 'tools/call', { name, arguments: args });
     return r.isError ? { error: r.content?.map((c) => c.text).join('\n') ?? '' } : r.structuredContent as Record<string, unknown>;
   };
-  const open = (who: string) => kolab.openSession(who, 'engineer', { kolab: 'hub' });
+  const open = (who: string) => konnect.openSession(who, 'engineer', { team: 'hub' });
   return { rpc, call, ann: await open('ann'), bo: await open('bo'), agent: await open('ann-claude') };
 }
 
-test('the tools are listed, and say konnect and your team, never Kolab or a kolab', async () => {
+test('the tools are listed, and say konnect and your team, never kolab', async () => {
   const { rpc, ann } = await world();
   const tools = (await rpc(ann, 'tools/list', {})).tools!;
   const ours = tools.filter((t) => TOOLS.includes(t.name));
@@ -48,7 +48,7 @@ test('the tools are listed, and say konnect and your team, never Kolab or a kola
 
 test('a person and their agent read and write the person\'s own, over MCP; another person, the team\'s Admin, reads none of it', async () => {
   const { call, ann, bo, agent } = await world();
-  expect(await call(agent, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'ann', team: 'hub', instructions: { text: '', version: 0 }, team_instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await call(agent, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'ann', team: 'hub', kolab: 'hub', instructions: { text: '', version: 0 }, team_instructions: { text: '', version: 0 }, profile: null, notes: [] });
   expect(await call(ann, 'konjir_set_profile', { name: '', instructions: 'Be brief.' })).toMatchObject({ changed: true, profile: { name: '', instructions: 'Be brief.', version: 1, updated_by: 'ann' } });
   expect(await call(ann, 'konjir_set_profile', { name: 'researcher', purpose: 'Papers', instructions: 'Cite.', act_for: 'me', permissions: { level: 'edits' } }))
     .toMatchObject({ profile: { name: 'researcher', act_for: 'me', permissions: { level: 'edits' }, version: 1 } });
@@ -72,7 +72,7 @@ test('a person and their agent read and write the person\'s own, over MCP; anoth
   expect(await call(ann, 'konjir_list_profiles')).toStrictEqual({ profiles: [] });
 
   // Bo, the team's Admin, has only his own, which is nothing.
-  expect(await call(bo, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'bo', team: 'hub', instructions: { text: '', version: 0 }, team_instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await call(bo, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'bo', team: 'hub', kolab: 'hub', instructions: { text: '', version: 0 }, team_instructions: { text: '', version: 0 }, profile: null, notes: [] });
   expect(await call(bo, 'konjir_list_config_versions')).toStrictEqual({ versions: [] });
 });
 

@@ -1,14 +1,14 @@
 /**
- * The message list (prototype items 4 and 5) against a local Kolab seeded with SEEDED_MESSAGES
- * real messages in hub's #general (apps/server/scripts/konnect-local.ts), signed in as Ann with Kolab's session cookie: read through TanStack Query and kolab-client, kept
+ * The message list (prototype items 4 and 5) against a local konnect seeded with SEEDED_MESSAGES
+ * real messages in hub's #general (apps/server/scripts/konnect-local.ts), signed in as Ann with konnect's session cookie: read through TanStack Query and konnect-client, kept
  * in IndexedDB, anchored to the newest, opened at a message, paging both ways without a jump, and
  * a message another member sends arriving at the bottom over the live stream.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { kolab } from '@konjir/kolab-client';
-import { teamClient } from '@konjir/kolab-client/mcp';
-import { fixedToken } from '@konjir/kolab-client/testing';
-import { KOLAB, KONNECT, MCP_FROM_NODE, SEEDED_MESSAGES, seeded, signIn } from './hosts.ts';
+import { konnectApi } from '@konjir/konnect-client';
+import { teamClient } from '@konjir/konnect-client/mcp';
+import { fixedToken } from '@konjir/konnect-client/testing';
+import { KONNECT, MCP_FROM_NODE, SEEDED_MESSAGES, seeded, signIn } from './hosts.ts';
 
 const list = (page: Page) => page.getByTestId('message-list');
 const row = (page: Page, id: string) => list(page).locator(`[data-id="${id}"]`);
@@ -47,9 +47,9 @@ const watchRow = (page: Page, id: string, ms: number) => page.evaluate(([id, ms]
   requestAnimationFrame(frame);
 }), [id, ms] as const);
 
-/** Holds each page of messages Kolab answers for `ms`, so the test sees the list before and after it lands. */
+/** Holds each page of messages konnect answers for `ms`, so the test sees the list before and after it lands. */
 async function slowPages(page: Page, ms: number) {
-  await page.route(`${KOLAB}/mcp`, async (route) => {
+  await page.route(`${KONNECT}/mcp`, async (route) => {
     if (route.request().method() === 'POST' && route.request().postData()?.includes('konjir_list_channel_messages')) await new Promise((r) => setTimeout(r, ms));
     await route.continue();
   });
@@ -57,7 +57,7 @@ async function slowPages(page: Page, ms: number) {
 
 test.beforeEach(async ({ page }) => { await signIn(page); });
 
-test('a conversation opens at its newest, the newest message at the bottom; the cache is kept in IndexedDB and shows without Kolab', async ({ page }) => {
+test('a conversation opens at its newest, the newest message at the bottom; the cache is kept in IndexedDB and shows without konnect', async ({ page }) => {
   const { ids } = seeded();
   expect(ids).toHaveLength(SEEDED_MESSAGES);
   await page.goto(`${KONNECT}/hub/c/channel/general`);
@@ -83,11 +83,11 @@ test('a conversation opens at its newest, the newest message at the bottom; the 
     open.onerror = () => done(false);
   })), { timeout: 5_000 }).toBe(true);
 
-  // With Kolab unreachable, the same conversation still shows, from the cache.
-  await page.route(`${KOLAB}/mcp`, (route) => route.abort());
+  // With konnect unreachable, the same conversation still shows, from the cache.
+  await page.route(`${KONNECT}/mcp`, (route) => route.abort());
   await page.reload();
   await expect(row(page, newest)).toBeVisible();
-  await page.unroute(`${KOLAB}/mcp`);
+  await page.unroute(`${KONNECT}/mcp`);
 });
 
 /** The keys IndexedDB's cache holds, one per person. */
@@ -104,10 +104,10 @@ test('the cache is the signed-in person\'s, deleted when they sign out; the sign
   await page.goto(`${KONNECT}/hub/c/channel/general`);
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
   await expect.poll(() => cacheKeys(page), { timeout: 5_000 }).toStrictEqual(['konnect.query-cache.ann']);
-  // Who that is, kept for showing their cache before Kolab answers, and the team last opened, for konnect's start: names, never a token.
+  // Who that is, kept for showing their cache before konnect answers, and the team last opened, for konnect's start: names, never a token.
   expect(await page.evaluate(() => ({ ...localStorage }))).toStrictEqual({ 'konnect.person': 'ann', 'konnect.team': 'hub' });
   // The access token's cookie goes with the browser; the refresh token's lasts as long as the grant, 30 days.
-  const cookies = Object.fromEntries((await context.cookies(KOLAB)).map((c) => [c.name, c.expires]));
+  const cookies = Object.fromEntries((await context.cookies(KONNECT)).map((c) => [c.name, c.expires]));
   expect(cookies.konjir_session).toBe(-1);
   expect(cookies.konjir_refresh! - Date.now() / 1000).toBeGreaterThan(29.9 * 86_400);
 
@@ -134,7 +134,7 @@ test('opened at a message in the middle: centred and marked; older pages load ab
   await expect(page.getByTestId('jump-newest')).toBeVisible();
 
   // Up, page by page: each older page lands above what is on screen, which stays put.
-  await page.unroute(`${KOLAB}/mcp`);
+  await page.unroute(`${KONNECT}/mcp`);
   await slowPages(page, 700);
   await list(page).hover();
   for (let pages = 0; pages < 2; pages++) {
@@ -175,7 +175,7 @@ test('opened at a message, newer pages load below it with no visible jump, up to
   expect(newerPages).toBeGreaterThanOrEqual(2);
 
   // Back to the middle, then Jump to the newest: the conversation from its newest, at the bottom.
-  await page.unroute(`${KOLAB}/mcp`);
+  await page.unroute(`${KONNECT}/mcp`);
   await page.goto(`${KONNECT}/hub/c/channel/general?message=${mid}`);
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
   await page.getByTestId('jump-newest').click();
@@ -191,7 +191,7 @@ test('a message another member sends arrives at the bottom, over the live stream
   await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
   const bo = await teamClient(MCP_FROM_NODE, fixedToken(tokens.bo!));
   const text = `Live from bo, ${Date.now()}: a message long enough to wrap onto a second line in the list, so its height is measured as it arrives rather than guessed.`;
-  const { sent } = await kolab(bo).sendChannelMessage('general', text);
+  const { sent } = await konnectApi(bo).sendChannelMessage('general', text);
   await bo.close();
   await expect(row(page, sent.id)).toBeVisible({ timeout: 10_000 });
   await expect(row(page, sent.id)).toContainText(text);

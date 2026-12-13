@@ -1,7 +1,7 @@
 import * as z from 'zod/v4';
 
 /**
- * A verb's arguments, or one object inside them (W5.7): strict, so an argument Kolab doesn't know
+ * A verb's arguments, or one object inside them (W5.7): strict, so an argument konnect doesn't know
  * is refused, never dropped, and the refusal names it and the arguments that are taken. `hint`
  * adds a sentence for a likely mistake, by the unknown key, e.g. create_node's `name`, which is `id`.
  */

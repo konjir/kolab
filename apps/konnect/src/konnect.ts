@@ -1,6 +1,6 @@
 /**
- * konnect: chat for a team's people and their AI agents, across machines. A team is a kolab on
- * Kolab underneath, and konnect is an MCP client of Kolab, as the kolab CLI is.
+ * konnect: chat for a team's people and their AI agents, across machines: an MCP client of
+ * konnect's server.
  *
  * Every command names what it does:
  *
@@ -50,7 +50,7 @@ export { joinTeam, signInToTeam } from './sign-in.js';
 export { agentSetupScope, entryEnv, konnectCommand, serverName, toolCommand, withSettings } from './agents.js';
 export { HOSTED_URL, LEGACY_HOSTED_URL, agentFile, agentFileReady, allTeams, configDir, teamFile, teamsAt } from './teams.js';
 export { parseArgs, duration, type Args } from './args.js';
-export { Ctx, chooseTeam, kolabUrl, normalUrl, type IO } from './context.js';
+export { Ctx, chooseTeam, konnectUrl, normalUrl, type IO } from './context.js';
 export { UsageError, WaitRanOut, Woke, exitStatus } from './errors.js';
 export { unannounced, wakeFile } from './cmd-wake.js';
 export { harnessFile, harnessSaid, noteOf, readHook, type HarnessSaid } from './cmd-harness.js';

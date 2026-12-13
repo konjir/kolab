@@ -6,7 +6,7 @@
 import type { PushData } from '@konjir/types';
 import { conversationHref, memberHref, teamHome } from './routes.ts';
 
-/** A push's payload, as Kolab's server encrypts it to the subscription (apps/server/src/web-push.ts). */
+/** A push's payload, as konnect's server encrypts it to the subscription (apps/server/src/web-push.ts). */
 export interface WebPushPayload { title: string; body?: string; badge: number; data: PushData }
 
 /** Where tapping a push opens: the conversation at its message, or the agent it is about. */

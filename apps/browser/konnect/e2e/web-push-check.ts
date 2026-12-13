@@ -1,7 +1,7 @@
 /**
  * The test's own reading of a web push (RFC 8291's aes128gcm, RFC 8292's VAPID), written apart from
  * the server's (apps/server/src/web-push.ts), so the two check each other: a mock push service
- * decrypts with the subscription's private key and verifies the signature with Kolab's public key.
+ * decrypts with the subscription's private key and verifies the signature with konnect's public key.
  */
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, verify } from 'node:crypto';
 
@@ -27,7 +27,7 @@ export function decryptPush(body: Buffer, sub: { p256dh: string; auth: string; p
 
 export function verifyVapid(authorization: string, publicKey: string): { aud: string; exp: number; sub: string } {
   const m = /^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/.exec(authorization);
-  if (!m || m[4] !== publicKey) throw new Error('not signed with Kolab\'s key');
+  if (!m || m[4] !== publicKey) throw new Error('not signed with konnect\'s key');
   const raw = u(publicKey);
   const key = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') }, format: 'jwk' });
   if (!verify('sha256', Buffer.from(`${m[1]}.${m[2]}`), { key, dsaEncoding: 'ieee-p1363' }, u(m[3]))) throw new Error('bad VAPID signature');

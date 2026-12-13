@@ -1,20 +1,20 @@
 /**
  * The server cache and live updates, for TanStack Query 6 for Svelte (runes), as
- * apps/konnect-mobile/src/kolab/live.tsx and hooks.ts have them for React:
+ * apps/konnect-mobile/src/team/live.tsx and hooks.ts have them for React:
  *
- * - The cache holds what Kolab said, per team: every query key starts with the team's name.
+ * - The cache holds what konnect said, per team: every query key starts with the team's name.
  * - It is kept in IndexedDB (idbPersister), so the last of everything shows at once and offline;
- *   what comes from Kolab replaces it.
+ *   what comes from konnect replaces it.
  * - Each team the app shows holds one `subscriptions/listen` stream (mcp.ts's listen); each
  *   update invalidates the team's queries, which re-read: all but its searches, each a search the
  *   server limits a minute (liveKeys).
  *
- * `@konjir/kolab-client/query`: an app imports it where it keeps the cache.
+ * `@konjir/konnect-client/query`: an app imports it where it keeps the cache.
  */
 import type { InfiniteData, QueryClient, QueryClientConfig, QueryKey } from '@tanstack/svelte-query';
 import type { PersistedClient, Persister } from '@tanstack/svelte-query-persist-client';
 import { createStore, del, get, set } from 'idb-keyval';
-import { conversationPage, type ConversationKind, type ConversationPageOf, type KolabApi, type PageAt } from './api.ts';
+import { conversationPage, type ConversationKind, type ConversationPageOf, type KonnectApi, type PageAt } from './api.ts';
 
 const WEEK_MS = 7 * 24 * 60 * 60_000;
 
@@ -44,7 +44,7 @@ export function idbPersister(key: string, opts: { throttleMs?: number; dbName?: 
     if (retired || !latest) return;
     const value = latest;
     latest = undefined;
-    // Svelte's state proxies can't be cloned: a JSON round trip leaves plain data, as Kolab sent it.
+    // Svelte's state proxies can't be cloned: a JSON round trip leaves plain data, as konnect sent it.
     writing = set(key, JSON.parse(JSON.stringify(value)), store).catch(() => undefined);
   };
   return {
@@ -93,7 +93,7 @@ export type ConversationData = InfiniteData<ConversationPageOf, PageAt>;
  * through `next`), newer ones before it (fetchPreviousPage, through `newer`), so the pages stay
  * newest first. A live update re-reads every page loaded, so what is new shows once its page is.
  */
-export function conversationQuery(api: (team: string) => Promise<KolabApi>, team: string, kind: ConversationKind, name: string, around?: string) {
+export function conversationQuery(api: (team: string) => Promise<KonnectApi>, team: string, kind: ConversationKind, name: string, around?: string) {
   return {
     queryKey: keys.conversation(team, kind, name, around),
     initialPageParam: (around ? { around } : {}) as PageAt,

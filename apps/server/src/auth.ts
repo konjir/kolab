@@ -2,9 +2,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { OAuthError, OAuthErrorCode, type McpAuthInfo, type McpAuthStrategy, type McpListenStream, type McpListenStreamRefusal } from '@onivoro/server-mcp';
 import type { AuthInfo, OAuthTokenVerifier } from '@modelcontextprotocol/server';
-import { Kolab, maskTokens } from '@konjir/engine';
+import { Konnect, maskTokens } from '@konjir/engine';
 import { log } from '@konjir/log';
-import { KOLAB, SERVER_OPTIONS, type ServerOptions } from './tokens.js';
+import { KONNECT, SERVER_OPTIONS, type ServerOptions } from './tokens.js';
 
 /**
  * Whether a token is the break-glass admin token, compared in constant time: the digests are
@@ -20,7 +20,7 @@ export function adminTokenMatcher(adminToken: string | null | undefined): (token
 /**
  * Identity rides the transport, not the tool arguments: every request carries
  * `Authorization: Bearer <token>`. A session's token reaches an open session (one actor, one
- * active role, one kolab), with the `agent` scope, and its actor in `extra.actor`.
+ * active role, one team), with the `agent` scope, and its actor in `extra.actor`.
  *
  * Admins are people (W2.22, D69). A Konjir admin's own session, opened by signing in with the
  * identity provider (D55), also has the `admin` scope, which reaches the admin verbs, for as long
@@ -42,7 +42,7 @@ export function adminTokenMatcher(adminToken: string | null | undefined): (token
 @Injectable()
 export class KonjirAuth implements McpAuthStrategy, OAuthTokenVerifier {
   constructor(
-    @Inject(KOLAB) private readonly kolab: Kolab,
+    @Inject(KONNECT) private readonly konnect: Konnect,
     @Inject(SERVER_OPTIONS) private readonly options: ServerOptions,
   ) {
     this.isAdmin = adminTokenMatcher(options.adminToken);
@@ -56,9 +56,9 @@ export class KonjirAuth implements McpAuthStrategy, OAuthTokenVerifier {
       log.warn('the break-glass admin token was used', { event: 'break_glass_used' });
       return { token, clientId: 'admin', scopes: ['admin', 'break-glass'], expiresAt: now + 300 };
     }
-    const s = await this.kolab.liveSession(token);
+    const s = await this.konnect.liveSession(token);
     if (!s) throw new OAuthError(OAuthErrorCode.InvalidToken, 'missing, expired or invalid Konjir token');
-    // A job's agent session (JOB3) is Kolab's own issue, handed to its runner once: it stands when hand-issued tokens don't.
+    // A job's agent session (JOB3) is konnect's own issue, handed to its runner once: it stands when hand-issued tokens don't.
     if (!s.granted && !s.job && this.options.handIssuedTokens === false) {
       throw new OAuthError(OAuthErrorCode.InvalidToken, 'hand-issued Konjir tokens are turned off here: connect with OAuth');
     }
@@ -71,7 +71,7 @@ export class KonjirAuth implements McpAuthStrategy, OAuthTokenVerifier {
    * The gate on each subscriptions/listen stream, as it opens (API4, D41): the break-glass
    * token's streams pass; a session's only while it is open, an admin's too. A session ended
    * since its request was verified is refused in-band (JSON-RPC -32003, `data.reason` 'session_ended'), which
-   * Kolab's own clients, the channel bridge and `kolab watch`, treat as the token revoked, as
+   * konnect's own clients, the channel bridge and `team watch`, treat as the token revoked, as
    * they do a 401. If the check itself fails, the package refuses the stream as 'gate_failed'
    * (or 'gate_timeout' after 10 s), which they treat as worth retrying. The stream is already
    * tracked while this runs, so a session that ends now or later still has it closed
@@ -82,7 +82,7 @@ export class KonjirAuth implements McpAuthStrategy, OAuthTokenVerifier {
     if (auth?.scopes.includes('break-glass')) return true;
     let open: boolean;
     try {
-      open = !!auth && await this.kolab.sessionOpen(auth.token);
+      open = !!auth && await this.konnect.sessionOpen(auth.token);
     } catch (e) {
       // The package logs a failed gate's message (and refuses with gate_failed): never with a token in it.
       throw new Error(`could not check the listening session: ${maskTokens(e)}`);

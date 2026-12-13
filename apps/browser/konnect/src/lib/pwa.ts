@@ -3,7 +3,7 @@
  * chooses to, following a tapped push to its address.
  */
 import { goto } from '$app/navigation';
-import type { KolabApi } from '@konjir/kolab-client';
+import type { KonnectApi } from '@konjir/konnect-client';
 
 /**
  * Reloads into the newest version: a worker waiting with it is told to take over first, and the
@@ -39,11 +39,11 @@ export function followTappedPushes(): () => void {
 }
 
 /**
- * On signing out: Kolab forgets this browser's push subscription, and the browser drops it, so the
+ * On signing out: konnect forgets this browser's push subscription, and the browser drops it, so the
  * next person to sign in here starts with none. Best effort, and never long: a push service that
  * doesn't answer (the iOS simulator's) holds up nobody's sign-out.
  */
-export async function dropPush(api: () => Promise<KolabApi>): Promise<void> {
+export async function dropPush(api: () => Promise<KonnectApi>): Promise<void> {
   const drop = async () => {
     const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription();
     if (!sub) return;

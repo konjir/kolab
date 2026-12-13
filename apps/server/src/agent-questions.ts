@@ -6,11 +6,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { McpTool, type McpToolContext } from '@onivoro/server-mcp';
 import * as z from 'zod/v4';
-import { Kolab } from '@konjir/engine';
+import { Konnect } from '@konjir/engine';
 import { MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_AGENT_HOUR, MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, MAX_QUESTIONS_PER_HOUR, QUESTION_KEPT_S } from '@konjir/types';
 import { args } from './args.js';
 import { asAgent } from './results.js';
-import { KOLAB } from './tokens.js';
+import { KONNECT } from './tokens.js';
 
 const KEPT = `${Math.round(QUESTION_KEPT_S / 60)} minutes`;
 const SEALED = `sealed by konnect with the pairing code of the machine the agent runs on, which the service never has, at most ${MAX_QUESTION_SEALED.toLocaleString('en-US')} characters`;
@@ -30,12 +30,12 @@ const byRef = args({ ref });
 
 /**
  * The tools that carry an agent's question to its owner and the answer back. An agent of a person's
- * asks, reads its answer and withdraws; only that person lists and answers (Kolab.askQuestion and
+ * asks, reads its answer and withdraws; only that person lists and answers (Konnect.askQuestion and
  * the verbs beside it). Nothing here reads what is sealed.
  */
 @Injectable()
 export class AgentQuestionTools {
-  constructor(@Inject(KOLAB) private readonly kolab: Kolab) {}
+  constructor(@Inject(KONNECT) private readonly konnect: Konnect) {}
 
   @McpTool({
     name: 'konjir_ask_question',
@@ -43,7 +43,7 @@ export class AgentQuestionTools {
     schema: askQuestion,
   })
   askQuestion(input: z.infer<typeof askQuestion>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.askQuestion(s, input));
+    return asAgent(context, (s) => this.konnect.askQuestion(s, input));
   }
 
   @McpTool({
@@ -53,7 +53,7 @@ export class AgentQuestionTools {
     annotations: { readOnlyHint: true },
   })
   listQuestions(_: z.infer<typeof noArgs>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.listQuestions(s));
+    return asAgent(context, (s) => this.konnect.listQuestions(s));
   }
 
   @McpTool({
@@ -62,7 +62,7 @@ export class AgentQuestionTools {
     schema: answerQuestion,
   })
   answerQuestion(input: z.infer<typeof answerQuestion>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.answerQuestion(s, input));
+    return asAgent(context, (s) => this.konnect.answerQuestion(s, input));
   }
 
   @McpTool({
@@ -71,7 +71,7 @@ export class AgentQuestionTools {
     schema: byRef,
   })
   readAnswer({ ref: r }: z.infer<typeof byRef>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.readAnswer(s, r));
+    return asAgent(context, (s) => this.konnect.readAnswer(s, r));
   }
 
   @McpTool({
@@ -81,6 +81,6 @@ export class AgentQuestionTools {
     annotations: { idempotentHint: true },
   })
   withdrawQuestion({ ref: r }: z.infer<typeof byRef>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.withdrawQuestion(s, r));
+    return asAgent(context, (s) => this.konnect.withdrawQuestion(s, r));
   }
 }

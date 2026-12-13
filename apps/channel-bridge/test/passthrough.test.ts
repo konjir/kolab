@@ -1,6 +1,6 @@
-// W3.8 (D61): the channel bridge is Claude Code's one Konjir server. It serves Kolab's own tools,
+// W3.8 (D61): the channel bridge is Claude Code's one Konjir server. It serves konnect's own tools,
 // resources and prompts, unchanged, passed through on its one sign-in, beside the channel, so the
-// session's tool calls and its channel are one session (ENF4). End to end: Kolab in-process, the
+// session's tool calls and its channel are one session (ENF4). End to end: konnect in-process, the
 // bridge as a child process on stdio (as Claude Code starts it), and this test as Claude Code.
 // In-process: a call is sent once (never again after a timeout), and errors are masked.
 import { expect, test } from '@jest/globals';
@@ -11,7 +11,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { startServer, type KonjirServer } from '@konjir/server';
 import { closeAtEnd, testStore } from '@konjir/engine/testing';
-import { KolabBridge } from '../src/bridge.js';
+import { KonnectBridge } from '../src/bridge.js';
 import { servePassthrough, type BridgeHolder, type LowServer } from '../src/passthrough.js';
 import { mask } from '../src/sign-in.js';
 import type { ChannelMessage } from '../src/messages.js';
@@ -21,7 +21,7 @@ const START = resolve(import.meta.dirname, '../scripts/start.sh');
 /** A scratch home for each spawned bridge: none ever reaches the person's own ~/.config. */
 const scratchHome = () => mkdtempSync(join(tmpdir(), 'konjir-home-'));
 
-async function kolabClient(url: string, token: string) {
+async function konnectClient(url: string, token: string) {
   const c = new Client({ name: 'passthrough-test', version: '0' }, { versionNegotiation: { mode: 'auto' } });
   await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   closeAtEnd(c);
@@ -50,13 +50,13 @@ async function boot() {
   return server;
 }
 
-/** An agent session token for `actor`, alone on its layer of kolab `test`. */
+/** An agent session token for `actor`, alone on its layer of team `test`. */
 async function session(server: KonjirServer, actor: string, role: 'product' | 'engineer') {
-  const admin = await kolabClient(server.url, ADMIN);
+  const admin = await konnectClient(server.url, ADMIN);
   await call(admin, 'admin_add_actor', { id: actor }).catch(() => undefined);
   await call(admin, 'admin_add_organization', { id: 'test-org' }).catch(() => undefined);
-  await call(admin, 'admin_add_kolab', { name: 'test', owner: 'test-org' }).catch(() => undefined);
-  await call(admin, 'admin_grant', { kolab: 'test', to: actor, level: 'write', layers: [role === 'product' ? 'functional' : 'technical'] });
+  await call(admin, 'admin_add_team', { name: 'test', owner: 'test-org' }).catch(() => undefined);
+  await call(admin, 'admin_grant', { team: 'test', to: actor, level: 'write', layers: [role === 'product' ? 'functional' : 'technical'] });
   const { token } = await call(admin, 'admin_open_session', { actor, role }) as { token: string };
   await admin.close();
   return token;
@@ -83,26 +83,26 @@ async function bridge(url: string, token: string, env: Record<string, string> = 
   return { claude, messages, listChanged, stderr: () => stderr, more: () => `messages: ${JSON.stringify(messages, null, 2)}\nbridge stderr:\n${stderr}` };
 }
 
-test('done when, by token: Claude Code lists Kolab\'s tools, prompts and resources unchanged, calls them, and receives its channel messages, on one session', async () => {
+test('done when, by token: Claude Code lists konnect\'s tools, prompts and resources unchanged, calls them, and receives its channel messages, on one session', async () => {
   const server = await boot();
   const pm = await session(server, 'pm', 'product');
-  const eng = await kolabClient(server.url, await session(server, 'eng', 'engineer'));
-  const direct = await kolabClient(server.url, pm);
+  const eng = await konnectClient(server.url, await session(server, 'eng', 'engineer'));
+  const direct = await konnectClient(server.url, pm);
   const b = await bridge(server.url, pm);
 
-  // The bridge declares the channel, and Kolab's tools, prompts and resources; nothing of its own.
+  // The bridge declares the channel, and konnect's tools, prompts and resources; nothing of its own.
   const caps = b.claude.getServerCapabilities()!;
   expect(caps.experimental).toStrictEqual({ 'claude/channel': {} });
   expect(caps.tools).toStrictEqual({ listChanged: true });
   expect(b.claude.getNegotiatedProtocolVersion()).toBe('2025-11-25');
   expect(b.claude.getInstructions()).toMatch(/tells you when a message comes for you/);
 
-  // Exactly Kolab's tools: names, descriptions, input and output schemas, annotations.
-  const kolabTools = (await direct.listTools()).tools;
+  // Exactly konnect's tools: names, descriptions, input and output schemas, annotations.
+  const konnectTools = (await direct.listTools()).tools;
   const served = (await b.claude.listTools()).tools;
-  expect(served.map((t) => t.name).sort()).toStrictEqual(kolabTools.map((t) => t.name).sort());
+  expect(served.map((t) => t.name).sort()).toStrictEqual(konnectTools.map((t) => t.name).sort());
   expect(served.every((t) => t.name.startsWith('konjir_'))).toBe(true);
-  const byName = new Map(kolabTools.map((t) => [t.name, t]));
+  const byName = new Map(konnectTools.map((t) => [t.name, t]));
   for (const t of served) {
     const k = byName.get(t.name)!;
     expect({ description: t.description, inputSchema: t.inputSchema, outputSchema: t.outputSchema, annotations: t.annotations })
@@ -111,18 +111,18 @@ test('done when, by token: Claude Code lists Kolab\'s tools, prompts and resourc
   expect((await b.claude.listResources()).resources.map((r) => r.uri).sort()).toStrictEqual((await direct.listResources()).resources.map((r) => r.uri).sort());
 
   // Calls go through as the bridge's own session: the one the channel listens as.
-  expect((await b.claude.callTool({ name: 'konjir_whoami', arguments: {} })).structuredContent).toMatchObject({ actor: 'pm', role: 'product', kolab: 'test' });
+  expect((await b.claude.callTool({ name: 'konjir_whoami', arguments: {} })).structuredContent).toMatchObject({ actor: 'pm', role: 'product', team: 'test' });
   const read = await b.claude.readResource({ uri: 'konjir://answers/test/pm' });
   expect(read.contents[0]).toMatchObject({ uri: 'konjir://answers/test/pm', mimeType: 'application/json' });
 
   // Work through the bridge; the engineer writes to it; the same session hears it on the channel.
-  await until('listening', () => /connected to Kolab/.test(b.stderr()) || undefined, 20_000, b.more);
+  await until('listening', () => /connected to konnect/.test(b.stderr()) || undefined, 20_000, b.more);
   await call(b.claude, 'send_message', { to: 'eng', message: 'Which statuses can staff cancel from?' });
   await call(eng, 'send_message', { to: 'pm', message: 'From which statuses?' });
   const asked = await until('the message', () => b.messages.find((m) => m.content.includes('"From which statuses?"')), 20_000, b.more);
   expect(asked.meta).toMatchObject({ uri: 'konjir://answers/test/pm', kind: 'answers' });
 
-  // A list pages through the bridge as it does direct: cursor and limit reach Kolab, and next comes back (W2.21, D71).
+  // A list pages through the bridge as it does direct: cursor and limit reach konnect, and next comes back (W2.21, D71).
   const first = await call(b.claude, 'list_members', { limit: 1 }) as { members: { actor: string }[]; next: string | null };
   expect(first.members).toHaveLength(1);
   expect(first.next).toEqual(expect.any(String));
@@ -131,10 +131,10 @@ test('done when, by token: Claude Code lists Kolab\'s tools, prompts and resourc
   expect([...first.members, ...rest.members].map((n) => n.actor).sort()).toStrictEqual(['eng', 'pm']);
   expect(rest.next).toBeNull();
 
-  // Kolab's own errors come back as Kolab gave them.
+  // konnect's own errors come back as konnect gave them.
   const bad = await b.claude.callTool({ name: 'konjir_send_message', arguments: { to: 'nowhere', message: 'hi' } });
-  const kolabBad = await direct.callTool({ name: 'konjir_send_message', arguments: { to: 'nowhere', message: 'hi' } });
-  expect(bad).toStrictEqual(kolabBad);
+  const konnectBad = await direct.callTool({ name: 'konjir_send_message', arguments: { to: 'nowhere', message: 'hi' } });
+  expect(bad).toStrictEqual(konnectBad);
   expect(b.stderr()).not.toContain(pm);
   await b.claude.close();
   await server.close();
@@ -155,7 +155,7 @@ test('both protocol eras: a client that negotiates 2026-07-28 over stdio, where 
 }, 90_000);
 
 /** The pass-through's handlers on a stand-in server, to call as Claude Code would. */
-function handlers(bridge: KolabBridge) {
+function handlers(bridge: KonnectBridge) {
   const at = new Map<string, (request: { params: Record<string, unknown> }, ctx: { mcpReq: { signal: AbortSignal } }) => unknown>();
   const low: LowServer = {
     registerCapabilities: () => undefined,
@@ -171,7 +171,7 @@ test('a call that got no answer in time is never sent again: the session is told
   const server = await boot();
   const pm = await session(server, 'pm', 'product');
   let sent = 0;
-  // Kolab receives the ask and never answers it, as a lost reply would look.
+  // konnect receives the ask and never answers it, as a lost reply would look.
   const fetchStub: typeof fetch = (input, init) => {
     if (typeof init?.body === 'string' && init.body.includes('"method":"tools/call"') && init.body.includes('"konjir_send_message"')) {
       sent++;
@@ -180,7 +180,7 @@ test('a call that got no answer in time is never sent again: the session is told
     return fetch(input, init);
   };
   let listens = 0;
-  const b = new KolabBridge({ url: server.url, token: pm, fetch: fetchStub as never, forward: async () => undefined, log: () => undefined, passthrough: { callTimeoutMs: 500 } });
+  const b = new KonnectBridge({ url: server.url, token: pm, fetch: fetchStub as never, forward: async () => undefined, log: () => undefined, passthrough: { callTimeoutMs: 500 } });
   b.onListening = () => { listens++; };
   closeAtEnd({ close: () => b.stop() });
   b.start();
@@ -188,14 +188,14 @@ test('a call that got no answer in time is never sent again: the session is told
   const callTool = handlers(b);
   const r = await callTool('tools/call', { name: 'konjir_send_message', arguments: { to: 'eng', message: 'Twice?' } });
   expect(r.isError).toBe(true);
-  expect(JSON.stringify(r.content)).toMatch(/Kolab didn't answer konjir_send_message in time. The call was sent once and may or may not have run: check \(with a read\) before calling it again/);
+  expect(JSON.stringify(r.content)).toMatch(/konnect didn't answer konjir_send_message in time. The call was sent once and may or may not have run: check \(with a read\) before calling it again/);
   await new Promise((r) => setTimeout(r, 1000));
   expect(sent).toBe(1);
   await b.stop();
   await server.close();
 }, 60_000);
 
-test('errors from Kolab and the transport are masked, and Kolab\'s text is otherwise kept', async () => {
+test('errors from konnect and the transport are masked, and konnect\'s text is otherwise kept', async () => {
   const server = await boot();
   const pm = await session(server, 'pm', 'product');
   const secret = 'kjs_ThisIsASessionToken0123456789';
@@ -212,7 +212,7 @@ test('errors from Kolab and the transport are masked, and Kolab\'s text is other
     return fetch(input, init);
   };
   let listens = 0;
-  const b = new KolabBridge({ url: server.url, token: pm, fetch: fetchStub as never, forward: async () => undefined, log: () => undefined });
+  const b = new KonnectBridge({ url: server.url, token: pm, fetch: fetchStub as never, forward: async () => undefined, log: () => undefined });
   b.onListening = () => { listens++; };
   closeAtEnd({ close: () => b.stop() });
   b.start();
@@ -233,7 +233,7 @@ test('errors from Kolab and the transport are masked, and Kolab\'s text is other
   await server.close();
 }, 60_000);
 
-test('Kolab\'s lists are read one at a time, in order: a burst of list_changed costs one more read, and the latest read wins', async () => {
+test('konnect\'s lists are read one at a time, in order: a burst of list_changed costs one more read, and the latest read wins', async () => {
   const server = await boot();
   const pm = await session(server, 'pm', 'product');
   let lists = 0;
@@ -249,7 +249,7 @@ test('Kolab\'s lists are read one at a time, in order: a burst of list_changed c
     return fetch(input, init);
   };
   let listens = 0;
-  const b = new KolabBridge({ url: server.url, token: pm, fetch: fetchStub as never, forward: async () => undefined, log: () => undefined });
+  const b = new KonnectBridge({ url: server.url, token: pm, fetch: fetchStub as never, forward: async () => undefined, log: () => undefined });
   b.onListening = () => { listens++; };
   closeAtEnd({ close: () => b.stop() });
   b.start();
@@ -267,7 +267,7 @@ test('Kolab\'s lists are read one at a time, in order: a burst of list_changed c
 test('after a wrong_actor refusal, what an earlier connection listed is no longer served: the lists empty, and Claude Code is told they changed', async () => {
   const server = await boot();
   const pm = await session(server, 'pm', 'product');
-  const b = new KolabBridge({ url: server.url, token: pm, agent: 'pm', forward: async () => undefined, log: () => undefined, backoff: { initialMs: 100, maxMs: 200 } });
+  const b = new KonnectBridge({ url: server.url, token: pm, agent: 'pm', forward: async () => undefined, log: () => undefined, backoff: { initialMs: 100, maxMs: 200 } });
   const changed: string[] = [];
   let listens = 0;
   b.onListening = () => { listens++; };

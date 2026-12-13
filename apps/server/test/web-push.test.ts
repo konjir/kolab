@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@jest/globals';
 import { webPushEndpoint } from '@konjir/engine';
-import { appSignIn, closeAtEnd, openKolab } from '@konjir/engine/testing';
+import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { startServer } from '../src/server.js';
 import { decryptPush, encryptPush, makeVapidKeys, vapidAuthorization, verifyVapid } from '../src/web-push.js';
 
@@ -23,11 +23,11 @@ test('RFC 8291, Appendix A: the example push encrypts to the RFC\'s bytes, and d
   expect(plain.toString()).toBe('When I grow up, I want to be a watermelon');
 });
 
-test('VAPID: the header verifies against Kolab\'s public key, for the endpoint\'s origin, and not against another key', () => {
+test('VAPID: the header verifies against konnect\'s public key, for the endpoint\'s origin, and not against another key', () => {
   const keys = makeVapidKeys();
   expect([keys.publicKey.length, keys.privateKey.length]).toStrictEqual([87, 43]);
-  const header = vapidAuthorization('https://fcm.googleapis.com/fcm/send/abc', keys, 'https://kolab.example', 1_000_000_000_000);
-  expect(verifyVapid(header, keys.publicKey)).toStrictEqual({ aud: 'https://fcm.googleapis.com', exp: 1_000_000_000 + 12 * 3600, sub: 'https://kolab.example' });
+  const header = vapidAuthorization('https://fcm.googleapis.com/fcm/send/abc', keys, 'https://team.example', 1_000_000_000_000);
+  expect(verifyVapid(header, keys.publicKey)).toStrictEqual({ aud: 'https://fcm.googleapis.com', exp: 1_000_000_000 + 12 * 3600, sub: 'https://team.example' });
   expect(() => verifyVapid(header, makeVapidKeys().publicKey)).toThrow('not a VAPID authorization by that key');
 });
 
@@ -62,87 +62,87 @@ function subscription(endpoint: string) {
 }
 
 test('a direct message is pushed to the recipient\'s web push subscription, encrypted to it and VAPID-signed; a 410 forgets it', async () => {
-  const kolab = await openKolab();
-  await kolab.addActor('ann');
-  await kolab.addActor('bo');
-  await kolab.createKolab('hub', { owner: 'ann' });
-  await kolab.grant('hub', 'bo', 'write');
-  const server = await startServer({ adminToken: null, kolab, webRoot: null, push: { accessToken: null, preview: true, web: { vapid: null, subject: 'https://kolab.example', localEndpoints: true } } });
+  const konnect = await openKonnect();
+  await konnect.addActor('ann');
+  await konnect.addActor('bo');
+  await konnect.createTeam('hub', { owner: 'ann' });
+  await konnect.grant('hub', 'bo', 'write');
+  const server = await startServer({ adminToken: null, konnect, webRoot: null, push: { accessToken: null, preview: true, web: { vapid: null, subject: 'https://team.example', localEndpoints: true } } });
   closeAtEnd(server);
-  const vapid = (await kolab.db.query<{ public_key: string }>(`select public_key from web_push_vapid`)).rows[0].public_key;
+  const vapid = (await konnect.db.query<{ public_key: string }>(`select public_key from web_push_vapid`)).rows[0].public_key;
   const service = await mockPushService();
-  const ann = await appSignIn(kolab, 'ann', 'hub');
+  const ann = await appSignIn(konnect, 'ann', 'hub');
   const sub = subscription(`${service.origin}/push/ann-1`);
-  const { subscription: saved } = await kolab.registerWebPush(ann.access, sub);
+  const { subscription: saved } = await konnect.registerWebPush(ann.access, sub);
   expect(saved.endpoint).toBe(sub.endpoint);
 
-  const bo = await kolab.openSession('bo', 'product', { kolab: 'hub' });
-  const m = await kolab.sendMessage(bo, 'ann', 'the deploy is green');
-  await kolab.drainOutbox();
+  const bo = await konnect.openSession('bo', 'product', { team: 'hub' });
+  const m = await konnect.sendMessage(bo, 'ann', 'the deploy is green');
+  await konnect.drainOutbox();
   expect(service.got).toHaveLength(1);
   const [push] = service.got;
   expect([push.path, push.headers['content-encoding'], push.headers.ttl, push.headers.urgency]).toStrictEqual(['/push/ann-1', 'aes128gcm', '3600', 'high']);
-  expect(verifyVapid(String(push.headers.authorization), vapid)).toMatchObject({ aud: service.origin, sub: 'https://kolab.example' });
+  expect(verifyVapid(String(push.headers.authorization), vapid)).toMatchObject({ aud: service.origin, sub: 'https://team.example' });
   expect(JSON.parse(decryptPush(push.body, { ...sub.keys, privateKey: sub.privateKey }).toString())).toStrictEqual({
     title: 'bo', body: 'the deploy is green', badge: 1, data: { team: 'hub', kind: 'dm', with: 'bo', message_id: m.id },
   });
 
-  // The push service says the subscription is gone: Kolab forgets it, and pushes it nothing more.
+  // The push service says the subscription is gone: konnect forgets it, and pushes it nothing more.
   service.answer(410);
-  await kolab.sendMessage(bo, 'ann', 'are you there?');
-  await kolab.drainOutbox();
+  await konnect.sendMessage(bo, 'ann', 'are you there?');
+  await konnect.drainOutbox();
   expect(service.got).toHaveLength(2);
-  expect((await kolab.db.query(`select 1 from web_push_subscription`)).rows).toHaveLength(0);
-  await kolab.sendMessage(bo, 'ann', 'hello?');
-  await kolab.drainOutbox();
+  expect((await konnect.db.query(`select 1 from web_push_subscription`)).rows).toHaveLength(0);
+  await konnect.sendMessage(bo, 'ann', 'hello?');
+  await konnect.drainOutbox();
   expect(service.got).toHaveLength(2);
 });
 
 test('the VAPID key pair: made once and kept; a key given in its place drops every subscription made to the old one', async () => {
-  const kolab = await openKolab();
+  const konnect = await openKonnect();
   const made = makeVapidKeys();
-  const first = await kolab.webPushVapid(null, () => made);
+  const first = await konnect.webPushVapid(null, () => made);
   expect(first).toStrictEqual({ ...made, dropped: 0 });
-  expect(await kolab.webPushVapid(null, () => { throw new Error('made again'); })).toStrictEqual({ ...made, dropped: 0 });
-  await kolab.addActor('ann');
-  await kolab.createKolab('hub', { owner: 'ann' });
-  kolab.push.localEndpoints = true;
-  await kolab.registerWebPush((await appSignIn(kolab, 'ann', 'hub')).access, subscription('http://127.0.0.1:9/push/a'));
+  expect(await konnect.webPushVapid(null, () => { throw new Error('made again'); })).toStrictEqual({ ...made, dropped: 0 });
+  await konnect.addActor('ann');
+  await konnect.createTeam('hub', { owner: 'ann' });
+  konnect.push.localEndpoints = true;
+  await konnect.registerWebPush((await appSignIn(konnect, 'ann', 'hub')).access, subscription('http://127.0.0.1:9/push/a'));
   const given = makeVapidKeys();
-  expect(await kolab.webPushVapid(given, makeVapidKeys)).toStrictEqual({ ...given, dropped: 1 });
+  expect(await konnect.webPushVapid(given, makeVapidKeys)).toStrictEqual({ ...given, dropped: 1 });
   // Given, the private key lives in the environment alone.
-  expect((await kolab.db.query(`select public_key, private_key from web_push_vapid`)).rows).toStrictEqual([{ public_key: given.publicKey, private_key: null }]);
+  expect((await konnect.db.query(`select public_key, private_key from web_push_vapid`)).rows).toStrictEqual([{ public_key: given.publicKey, private_key: null }]);
 });
 
 test('only konnect\'s own sign-in subscribes, a person\'s, with a subscription\'s keys as the browser gives them', async () => {
-  const kolab = await openKolab();
-  await kolab.addActor('ann');
-  await kolab.createKolab('hub', { owner: 'ann' });
-  kolab.push.localEndpoints = true;
+  const konnect = await openKonnect();
+  await konnect.addActor('ann');
+  await konnect.createTeam('hub', { owner: 'ann' });
+  konnect.push.localEndpoints = true;
   const sub = subscription('http://127.0.0.1:9/push/a');
-  const handIssued = await kolab.openSession('ann', 'product', { kolab: 'hub' });
-  await expect(kolab.registerWebPush(handIssued, sub)).rejects.toThrow('this session is no sign-in through an app');
-  const ann = (await appSignIn(kolab, 'ann', 'hub')).access;
-  await expect(kolab.registerWebPush(ann, { ...sub, keys: { ...sub.keys, auth: 'short' } })).rejects.toThrow('keys.auth');
-  await expect(kolab.registerWebPush(ann, { ...sub, endpoint: 'https://evil.example/x' })).rejects.toThrow('endpoint is the subscription\'s endpoint');
-  await kolab.registerWebPush(ann, sub);
-  expect(await kolab.unregisterWebPush(ann, sub.endpoint)).toStrictEqual({ unregistered: true });
-  expect(await kolab.unregisterWebPush(ann, sub.endpoint)).toStrictEqual({ unregistered: false });
+  const handIssued = await konnect.openSession('ann', 'product', { team: 'hub' });
+  await expect(konnect.registerWebPush(handIssued, sub)).rejects.toThrow('this session is no sign-in through an app');
+  const ann = (await appSignIn(konnect, 'ann', 'hub')).access;
+  await expect(konnect.registerWebPush(ann, { ...sub, keys: { ...sub.keys, auth: 'short' } })).rejects.toThrow('keys.auth');
+  await expect(konnect.registerWebPush(ann, { ...sub, endpoint: 'https://evil.example/x' })).rejects.toThrow('endpoint is the subscription\'s endpoint');
+  await konnect.registerWebPush(ann, sub);
+  expect(await konnect.unregisterWebPush(ann, sub.endpoint)).toStrictEqual({ unregistered: true });
+  expect(await konnect.unregisterWebPush(ann, sub.endpoint)).toStrictEqual({ unregistered: false });
 });
 
-test('konnect in a browser subscribes with Kolab\'s own web sign-in, the session cookie it shares with Kolab\'s pages; another app\'s sign-in does not', async () => {
-  const kolab = await openKolab();
-  await kolab.addActor('ann');
-  await kolab.createKolab('hub', { owner: 'ann' });
-  kolab.push.localEndpoints = true;
+test('konnect in a browser subscribes with konnect\'s own web sign-in, the session cookie it shares with konnect\'s pages; another app\'s sign-in does not', async () => {
+  const konnect = await openKonnect();
+  await konnect.addActor('ann');
+  await konnect.createTeam('hub', { owner: 'ann' });
+  konnect.push.localEndpoints = true;
   const sub = subscription('http://127.0.0.1:9/push/web');
-  // A grant of Kolab's own web client, konjir-web, as its sign-in page leaves one (web.controller.ts's callback).
-  const signIn = await appSignIn(kolab, 'ann', 'hub');
-  await kolab.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [signIn.session]);
+  // A grant of konnect's own web client, konjir-web, as its sign-in page leaves one (web.controller.ts's callback).
+  const signIn = await appSignIn(konnect, 'ann', 'hub');
+  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [signIn.session]);
   const web = signIn.access;
-  expect((await kolab.registerWebPush(web, sub)).subscription.endpoint).toBe(sub.endpoint);
-  expect(await kolab.unregisterWebPush(web, sub.endpoint)).toStrictEqual({ unregistered: true });
+  expect((await konnect.registerWebPush(web, sub)).subscription.endpoint).toBe(sub.endpoint);
+  expect(await konnect.unregisterWebPush(web, sub.endpoint)).toStrictEqual({ unregistered: true });
   // Another app on the person's computer (a loopback redirect): not konnect's.
-  const other = (await appSignIn(kolab, 'ann', 'hub', { redirectUri: 'http://127.0.0.1:8123/callback' })).access;
-  await expect(kolab.registerWebPush(other, sub)).rejects.toThrow('is for konnect\'s own app only');
+  const other = (await appSignIn(konnect, 'ann', 'hub', { redirectUri: 'http://127.0.0.1:8123/callback' })).access;
+  await expect(konnect.registerWebPush(other, sub)).rejects.toThrow('is for konnect\'s own app only');
 });

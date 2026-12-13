@@ -1,6 +1,6 @@
 import { Module, RequestMethod, type DynamicModule, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import { McpHttpModule } from '@onivoro/server-mcp';
-import type { Kolab } from '@konjir/engine';
+import type { Konnect } from '@konjir/engine';
 import { AdminTools, BreakGlassAudit, TenancyTools } from './admin-tools.js';
 import { AgentTools } from './agent-tools.js';
 import { MemberTools } from './member-tools.js';
@@ -11,10 +11,10 @@ import { Inboxes } from './inboxes.js';
 import { ListenScope } from './listen-scope.js';
 import { ListenStreams } from './listen-streams.js';
 import { McpClients } from './mcp-clients.js';
-import { McpWording } from './wording.js';
+import { OlderArguments } from './older-names.js';
 import { AgentStates } from './agent-states.js';
 import { SERVER_INSTRUCTIONS } from './instructions.js';
-import { KOLAB, MCP_ROUTE, OAUTH_OPTIONS, PUSH_OPTIONS, SERVER_INFO, SERVER_OPTIONS, WEB_OPTIONS, type PushOptions, type ServerOptions } from './tokens.js';
+import { KONNECT, MCP_ROUTE, OAUTH_OPTIONS, PUSH_OPTIONS, SERVER_INFO, SERVER_OPTIONS, WEB_OPTIONS, type PushOptions, type ServerOptions } from './tokens.js';
 import { AgentConfigTools } from './agent-config.js';
 import { AgentQuestionTools } from './agent-questions.js';
 import { PushNotifications, PushTools } from './push.js';
@@ -25,28 +25,28 @@ import { WebSessionController } from './web/web.controller.js';
 import { WebService } from './web/web.service.js';
 
 /**
- * Whether `spec` names an npm package at one exact version (`@konjir/kolab@1.2.3`, `kolab@1.2.3-rc.1`):
+ * Whether `spec` names an npm package at one exact version (`@konjir/konnect@1.2.3`, `team@1.2.3-rc.1`):
  * what `npx` may be told to run (W3.7). A bare name or a range would run whatever is published under it next.
  */
 export const isPinnedNpmSpec = (spec: string) => /^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/.test(spec);
 
-export interface KolabServerModuleOptions extends ServerOptions {
-  kolab: Kolab;
+export interface KonnectServerModuleOptions extends ServerOptions {
+  konnect: Konnect;
   /** The one public hostname a TLS proxy serves it on (e.g. konnect.konjir.com). */
   publicHost?: string;
   /** Hosts it answered on before (KONJIR_LEGACY_HOSTS, web/hosts.ts), which installed clients still call. */
   legacyHosts?: string[];
-  /** How often a web event stream checks its kolab's versions, in ms (3 s by default). */
+  /** How often a web event stream checks its team's versions, in ms (3 s by default). */
   webVersionsPollMs?: number;
   /**
    * Who signs people in (D55): GitHub, and Apple once it is set up, in production; several are
-   * offered on Kolab's sign-in page in this order. Without one, there is no OAuth, and only
+   * offered on konnect's sign-in page in this order. Without one, there is no OAuth, and only
    * hand-issued tokens work.
    */
   identity?: IdentityProvider | IdentityProvider[];
   /** Whether the web interface still takes a pasted session token: by default, only when there is no identity provider. */
   webTokenSignIn?: boolean;
-  /** The published kolab CLI's npm spec, pinned to an exact version (KONJIR_CLI_NPM_SPEC, W3.7). */
+  /** The published konnect CLI's npm spec, pinned to an exact version (KONJIR_CLI_NPM_SPEC, W3.7). */
   cliNpmSpec?: string;
   /** Push notifications to konnect's app (S4): off without an Expo access token. */
   push?: PushOptions;
@@ -55,37 +55,37 @@ export interface KolabServerModuleOptions extends ServerOptions {
 }
 
 /**
- * Kolab over MCP, served by @onivoro/server-mcp as a stateless Streamable
+ * konnect over MCP, served by @onivoro/server-mcp as a stateless Streamable
  * HTTP endpoint at /mcp (MCP 2026-07-28, with the SDK's fallback for 2025-era clients),
- * plus GET /healthz, the web interface's API and server-sent events under /api (API8), and Kolab's
+ * plus GET /healthz, the web interface's API and server-sent events under /api (API8), and konnect's
  * OAuth 2.1 authorization server (D55): its metadata under /.well-known, its endpoints under /oauth.
  * startServer serves the web interface's pages themselves.
  */
 @Module({})
-export class KolabServerModule implements NestModule {
+export class KonnectServerModule implements NestModule {
   /**
-   * A listen stream may subscribe only to its own session's kolab's resources (D50). ListenScope
+   * A listen stream may subscribe only to its own session's team's resources (D50). ListenScope
    * sees subscriptions/listen alone, which suffices only while the transport is stateless (no
    * `session` below): a 2025-era resources/subscribe would bypass it. apps/cli/test/listen.test.ts
    * pins that.
    */
   configure(consumer: MiddlewareConsumer) {
-    // How its errors name the CLI's commands, by the client it comes from (McpWording): first, so all that answers it runs within it.
-    consumer.apply(McpWording).forRoutes({ path: MCP_ROUTE, method: RequestMethod.POST });
+    // A tool call's `kolab` argument, as older clients send it, is its `team` (OlderArguments): first, so all that reads the call sees it so.
+    consumer.apply(OlderArguments).forRoutes({ path: MCP_ROUTE, method: RequestMethod.POST });
     consumer.apply(ListenScope).forRoutes({ path: MCP_ROUTE, method: RequestMethod.POST });
     // Who connects: each client's name and version, logged when the server is given a clientLog (McpClients).
     consumer.apply(McpClients).forRoutes({ path: MCP_ROUTE, method: RequestMethod.POST });
   }
 
-  static register(options: KolabServerModuleOptions): DynamicModule {
-    const { kolab, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, ...serverOptions } = options;
-    if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/kolab@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
+  static register(options: KonnectServerModuleOptions): DynamicModule {
+    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, ...serverOptions } = options;
+    if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/konnect@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];
     const ids = identities.map((i) => i.id);
     if (new Set(ids).size !== ids.length || ids.some((i) => !/^[a-z][a-z0-9-]{0,31}$/.test(i))) throw new Error(`identity providers have distinct lowercase ids, not ${ids.join(', ')}`);
     return {
-      module: KolabServerModule,
+      module: KonnectServerModule,
       imports: [
         McpHttpModule.registerAndServeHttp({
           metadata: { ...SERVER_INFO, instructions: SERVER_INSTRUCTIONS },
@@ -93,7 +93,7 @@ export class KolabServerModule implements NestModule {
           // Its acceptListenStream gates each listen stream as it opens (D41).
           authStrategy: KonjirAuth,
           // A request without a valid token gets 401, naming the protected-resource metadata that
-          // leads an MCP client to Kolab's authorization server (D55). Behind the TLS proxy, its URL
+          // leads an MCP client to konnect's authorization server (D55). Behind the TLS proxy, its URL
           // is the public one; on loopback, the request's own origin.
           requireBearerAuth: publicHost
             ? { resourceMetadataUrl: `https://${publicHost}/.well-known/oauth-protected-resource/${MCP_ROUTE}` }
@@ -111,7 +111,7 @@ export class KolabServerModule implements NestModule {
       ],
       controllers: [HealthController, OAuthController, WebSessionController],
       providers: [
-        { provide: KOLAB, useValue: kolab },
+        { provide: KONNECT, useValue: konnect },
         { provide: SERVER_OPTIONS, useValue: { ...serverOptions, handIssuedTokens } },
         { provide: OAUTH_OPTIONS, useValue: { identities, publicHost, legacyHosts, trustProxy } },
         { provide: PUSH_OPTIONS, useValue: push ?? { accessToken: null, preview: true } },
@@ -119,10 +119,10 @@ export class KolabServerModule implements NestModule {
           provide: WEB_OPTIONS,
           useValue: {
             adminToken: serverOptions.adminToken, publicHost, trustProxy, versionsPollMs: webVersionsPollMs,
-            // One button on the web page, which leads to Kolab's own sign-in page, where each provider has its own.
+            // One button on the web page, which leads to konnect's own sign-in page, where each provider has its own.
             tokenSignIn: webTokenSignIn ?? !identities.length, identityLabel: identities.length ? identities.map((i) => i.label).join(' or ') : undefined, handIssuedTokens, cliNpmSpec,
             // How long a grant lasts past its last refresh: the refresh token's cookie lasts as long.
-            grantTtlS: () => kolab.oauth.refreshTtlS,
+            grantTtlS: () => konnect.oauth.refreshTtlS,
           },
         },
         WebService,
@@ -145,7 +145,7 @@ export class KolabServerModule implements NestModule {
         AgentStates,
         ListenScope,
         McpClients,
-        McpWording,
+        OlderArguments,
       ],
     };
   }

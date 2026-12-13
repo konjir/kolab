@@ -187,7 +187,7 @@ test('konnect _harness keeps what the harness waits for, and konnect mcp says it
   } finally { await c.close(); await s.close(); }
 });
 
-test('a refusal that isn\'t an older Kolab\'s (a note past the limit, say) is of that one say: the next is said in full', async () => {
+test('a refusal that isn\'t an older konnect\'s (a note past the limit, say) is of that one say: the next is said in full', async () => {
   const { server, idp, signIn, ann: annId } = await teams();
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
@@ -215,7 +215,7 @@ test('a refusal that isn\'t an older Kolab\'s (a note past the limit, say) is of
   } finally { await c.close(); await s.close(); globalThis.fetch = realFetch; }
 });
 
-test('a Kolab older than blocked and failed refuses them: konnect then says working in their place, so the agent still reads as running', async () => {
+test('a server older than blocked and failed refuses them: konnect then says working in their place, so the agent still reads as running', async () => {
   const { server, idp, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');

@@ -5,22 +5,22 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { MIGRATIONS } from '@konjir/db';
 import { ADMIN_DOER, type AccessLevel, type ArchiveTarget, type Doer, type Layer, type OrgRole, type Role, type Visibility } from '@konjir/types';
-import { APP_REDIRECT_URI, Kolab } from './kolab.js';
+import { APP_REDIRECT_URI, Konnect } from './konnect.js';
 
 /**
- * Kolab as tests drive it. Kolab itself makes every write name who made it, with no default
+ * konnect as tests drive it. konnect itself makes every write name who made it, with no default
  * (W2.20, D70), so a caller that forgets is refused. A test is not such a caller: here, a write
  * that names no one is made as the admin token, ADMIN_DOER, as an admin's MCP verb makes it; and
  * a session a test ends signs itself out.
  * Each says so explicitly below. A test of who is recorded passes `by` as the real caller would.
  */
-export class TestKolab extends Kolab {
-  static override async open(opts: Parameters<typeof Kolab.open>[0] = {}): Promise<TestKolab> {
-    return asTestKolab(await Kolab.open(opts));
+export class TestKonnect extends Konnect {
+  static override async open(opts: Parameters<typeof Konnect.open>[0] = {}): Promise<TestKonnect> {
+    return asTestKonnect(await Konnect.open(opts));
   }
   override retryOutboxJob(id: string, opts: { by?: Doer } = {}) { return super.retryOutboxJob(id, { by: opts.by ?? ADMIN_DOER }); }
   override addActor(id: string, opts: { name?: string; owner?: string; by?: Doer } = {}) { return super.addActor(id, { ...opts, by: opts.by ?? ADMIN_DOER }); }
-  override openSession(actorId: string, role: Role, opts: { kolab?: string; by?: Doer } = {}) { return super.openSession(actorId, role, { ...opts, by: opts.by ?? ADMIN_DOER }); }
+  override openSession(actorId: string, role: Role, opts: { team?: string; by?: Doer } = {}) { return super.openSession(actorId, role, { ...opts, by: opts.by ?? ADMIN_DOER }); }
   override endSession(which: string | { key: string } | { actor: string }, opts: { by?: Doer } | { signingOut: true } = {}) {
     return super.endSession(which, 'by' in opts && opts.by !== undefined ? { by: opts.by } : { signingOut: true });
   }
@@ -29,23 +29,23 @@ export class TestKolab extends Kolab {
   }
   override linkIdentity(actorId: string, who: { provider: string; subject: string; login?: string }, opts: { by?: Doer } = {}) { return super.linkIdentity(actorId, who, { by: opts.by ?? ADMIN_DOER }); }
   override addOrganization(id: string, opts: { name?: string; by?: Doer } = {}) { return super.addOrganization(id, { ...opts, by: opts.by ?? ADMIN_DOER }); }
-  override createKolab(name: string, opts: { owner: string; title?: string; visibility?: Visibility; base?: AccessLevel; by?: Doer }) { return super.createKolab(name, { ...opts, by: opts.by ?? ADMIN_DOER }); }
+  override createTeam(name: string, opts: { owner: string; title?: string; visibility?: Visibility; base?: AccessLevel; by?: Doer }) { return super.createTeam(name, { ...opts, by: opts.by ?? ADMIN_DOER }); }
   override addMember(org: string, user: string, role: OrgRole = 'member', opts: { by?: Doer } = {}) { return super.addMember(org, user, role, { by: opts.by ?? ADMIN_DOER }); }
   override removeMember(org: string, user: string, opts: { by?: Doer } = {}) { return super.removeMember(org, user, { by: opts.by ?? ADMIN_DOER }); }
   override addOrgTeam(org: string, name: string, opts: { parent?: string; by?: Doer } = {}) { return super.addOrgTeam(org, name, { ...opts, by: opts.by ?? ADMIN_DOER }); }
   override addOrgTeamMember(team: string, user: string, opts: { by?: Doer } = {}) { return super.addOrgTeamMember(team, user, { by: opts.by ?? ADMIN_DOER }); }
   override removeOrgTeamMember(team: string, user: string, opts: { by?: Doer } = {}) { return super.removeOrgTeamMember(team, user, { by: opts.by ?? ADMIN_DOER }); }
-  override grant(kolab: string, to: string, level: AccessLevel, opts: { layers?: Layer[]; by?: Doer } = {}) { return super.grant(kolab, to, level, { ...opts, by: opts.by ?? ADMIN_DOER }); }
-  override revoke(kolab: string, to: string, opts: { by?: Doer } = {}) { return super.revoke(kolab, to, { by: opts.by ?? ADMIN_DOER }); }
+  override grant(team: string, to: string, level: AccessLevel, opts: { layers?: Layer[]; by?: Doer } = {}) { return super.grant(team, to, level, { ...opts, by: opts.by ?? ADMIN_DOER }); }
+  override revoke(team: string, to: string, opts: { by?: Doer } = {}) { return super.revoke(team, to, { by: opts.by ?? ADMIN_DOER }); }
   override archive(target: ArchiveTarget, opts: { by?: Doer; breakGlass?: boolean } = {}) { return super.archive(target, { ...opts, by: opts.by ?? ADMIN_DOER }); }
   override makeAdmin(actor: string, opts: { by?: Doer } = {}) { return super.makeAdmin(actor, { by: opts.by ?? ADMIN_DOER }); }
   override removeAdmin(actor: string, opts: { by?: Doer; breakGlass?: boolean } = {}) { return super.removeAdmin(actor, { by: opts.by ?? ADMIN_DOER, breakGlass: opts.breakGlass ?? true }); }
   override unarchive(target: ArchiveTarget, opts: { by?: Doer } = {}) { return super.unarchive(target, { by: opts.by ?? ADMIN_DOER }); }
 }
 
-/** `kolab`, made a TestKolab: what Kolab.open made, with TestKolab's defaults. */
-export function asTestKolab(kolab: Kolab): TestKolab {
-  return Object.setPrototypeOf(kolab, TestKolab.prototype) as TestKolab;
+/** `team`, made a TestKonnect: what Konnect.open made, with TestKonnect's defaults. */
+export function asTestKonnect(konnect: Konnect): TestKonnect {
+  return Object.setPrototypeOf(konnect, TestKonnect.prototype) as TestKonnect;
 }
 
 /**
@@ -60,7 +60,7 @@ const POSTGRES = process.env.KONJIR_TEST_DATABASE_URL;
 const RUN = process.env.KONJIR_TEST_RUN;
 
 const closers: (() => Promise<unknown>)[] = [];
-const opened: Kolab[] = [];
+const opened: Konnect[] = [];
 const dirs: string[] = [];
 const adhoc: string[] = [];
 
@@ -71,7 +71,7 @@ export async function testStore(): Promise<Store> {
   return POSTGRES ? { databaseUrl: await freshDatabase() } : {};
 }
 
-/** An empty store that survives closing and reopening Kolab: a fresh directory on PGlite. */
+/** An empty store that survives closing and reopening konnect: a fresh directory on PGlite. */
 export async function persistentStore(): Promise<Store> {
   if (POSTGRES) return { databaseUrl: await freshDatabase() };
   const dataDir = mkdtempSync(join(tmpdir(), 'konjir-'));
@@ -95,24 +95,24 @@ async function onServer(sql: string) {
 }
 
 /**
- * Opens a Kolab for a test. `closeOpened` closes the ones a test opened after it, and every one
+ * Opens a server for a test. `closeOpened` closes the ones a test opened after it, and every one
  * after the file. Its outbox worker isn't started: a test drains the outbox (drainOutbox) or
  * starts the worker as it needs.
  */
-export async function openKolab(options: Parameters<typeof Kolab.open>[0] & { appDevSchemes?: boolean } = {}): Promise<TestKolab> {
+export async function openKonnect(options: Parameters<typeof Konnect.open>[0] & { appDevSchemes?: boolean } = {}): Promise<TestKonnect> {
   const { appDevSchemes, ...rest } = options;
   const store = rest.dataDir || rest.databaseUrl ? {} : await testStore();
-  const kolab = await TestKolab.open({ ...rest, ...store });
-  // konnect's development builds' schemes are redirect URIs in tests, as in local-kolab (KONJIR_APP_DEV_SCHEMES=on); never in production.
-  kolab.appRedirects.devSchemes = appDevSchemes ?? true;
-  opened.push(kolab);
-  return kolab;
+  const konnect = await TestKonnect.open({ ...rest, ...store });
+  // konnect's development builds' schemes are redirect URIs in tests, as in local-konnect (KONJIR_APP_DEV_SCHEMES=on); never in production.
+  konnect.appRedirects.devSchemes = appDevSchemes ?? true;
+  opened.push(konnect);
+  return konnect;
 }
 
 /**
  * Closes `things` when the test that registered them ends (or the file, if registered outside a
- * test; markOpened), before the Kolabs and databases: servers, clients,
- * child processes, anything that holds a Kolab or a connection to a database. Everything
+ * test; markOpened), before the servers and databases: servers, clients,
+ * child processes, anything that holds a server or a connection to a database. Everything
  * registered closes in the reverse of the order it was registered, so a client registered after
  * its server closes first. A test may close something itself as well; its `close` must then
  * do nothing the second time.
@@ -127,7 +127,7 @@ const NOTHING_OPENED: OpenedMark = { closers: 0, opened: 0, dirs: 0, adhoc: 0 };
 
 /**
  * What the file has opened so far. jest.setup.js marks it before each test and, after the test,
- * closes only what the test opened (closeOpened(mark)): each test's Kolabs (PGlite instances,
+ * closes only what the test opened (closeOpened(mark)): each test's servers (PGlite instances,
  * hundreds of megabytes each), servers and clients go when it ends, not when the file does, so a
  * file holds one test's at a time. What a file opens outside a test (at its top level, or in a
  * beforeAll) stays until the file ends.
@@ -138,10 +138,10 @@ export function markOpened(): OpenedMark {
 
 /**
  * Tears down what a test file opened (with `since`, only what it opened after that mark), in order: what it registered with `closeAtEnd` (its servers
- * and clients), then the Kolabs `openKolab` opened, then their databases (PGlite data directories,
+ * and clients), then the servers `openKonnect` opened, then their databases (PGlite data directories,
  * and Postgres databases made without a run name). jest.setup.js runs it after each test, from the
  * mark it took before it, and after each file, as the file's only teardown, so no server is left
- * holding a Kolab or a connection to a database that is going away. Each step runs even if an earlier one fails, and then the failures are thrown,
+ * holding a server or a connection to a database that is going away. Each step runs even if an earlier one fails, and then the failures are thrown,
  * so a teardown error fails the file instead of hiding.
  *
  * The run's Postgres databases stay until jest.global-teardown.js drops them.
@@ -150,7 +150,7 @@ export async function closeOpened(since: OpenedMark = NOTHING_OPENED) {
   const errors: unknown[] = [];
   const attempt = async (fn: () => Promise<unknown>) => { try { await fn(); } catch (e) { errors.push(e); } };
   for (const close of closers.splice(since.closers).reverse()) await attempt(close);
-  for (const kolab of opened.splice(since.opened)) await attempt(() => kolab.close());
+  for (const konnect of opened.splice(since.opened)) await attempt(() => konnect.close());
   for (const dir of dirs.splice(since.dirs)) await attempt(async () => rmSync(dir, { recursive: true, force: true }));
   for (const name of adhoc.splice(since.adhoc)) await attempt(() => onServer(`drop database if exists ${name} with (force)`));
   if (errors.length === 1) throw errors[0];
@@ -161,52 +161,52 @@ export async function closeOpened(since: OpenedMark = NOTHING_OPENED) {
  * Signs `person` in through konnect's own app, straight through the engine, as its phone does over
  * HTTP: a client whose one redirect URI is the app's production one, APP_REDIRECT_URI (a new one each time, as each install
  * registers its own, unless `client` names one; `redirectUri` gives another of the app's, such as the browser's), a `choose:kolab` sign-in, the person identified,
- * consent to `kolab`, and the code exchanged. Its grant is the app's, which the app-only verbs
+ * consent to `team`, and the code exchanged. Its grant is the app's, which the app-only verbs
  * (switchTeam, registerPushDevice and the like) take.
  */
-export async function appSignIn(kolab: Kolab, person: string, k: string, opts: { client?: string; redirectUri?: string } = {}) {
+export async function appSignIn(konnect: Konnect, person: string, k: string, opts: { client?: string; redirectUri?: string } = {}) {
   const redirectUri = opts.redirectUri ?? APP_REDIRECT_URI;
-  const client = opts.client ?? (await kolab.registerClient({ name: 'konnect', redirectUris: [redirectUri] })).id;
+  const client = opts.client ?? (await konnect.registerClient({ name: 'konnect', redirectUris: [redirectUri] })).id;
   const verifier = randomBytes(32).toString('base64url');
-  const { binding, state } = await kolab.beginAuthorization({ provider: 'github', clientId: client, redirectUri, codeChallenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'konjir choose:kolab' });
-  const { csrf } = await kolab.identifyAuthorization(binding, state, person);
-  const { code } = await kolab.consentPerson(binding, csrf, { kolab: k });
-  const t = await kolab.exchangeCode({ code, clientId: client, redirectUri, codeVerifier: verifier });
+  const { binding, state } = await konnect.beginAuthorization({ provider: 'github', clientId: client, redirectUri, codeChallenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'konjir choose:kolab' });
+  const { csrf } = await konnect.identifyAuthorization(binding, state, person);
+  const { code } = await konnect.consentPerson(binding, csrf, { team: k });
+  const t = await konnect.exchangeCode({ code, clientId: client, redirectUri, codeVerifier: verifier });
   return { access: t.accessToken, refresh: t.refreshToken, client, session: t.session };
 }
 
-/** The kolab tests work in, owned by the organization `test-org`. */
-export const TEST_KOLAB = 'test';
+/** The team tests work in, owned by the organization `test-org`. */
+export const TEST_TEAM = 'test';
 
 /**
- * Adds each person, with Write on both layers of the test kolab, which is made (owned by the
+ * Adds each person, with Write on both layers of the test team, which is made (owned by the
  * organization `test-org`) the first time. With `owner`, each is an agent of that account
  * instead, granted Write on both layers too. With `layers`, Write covers only those; with
  * `level`, another level of access than Write.
  */
-export async function people(kolab: Kolab, ids: string | string[], opts: { owner?: string; layers?: Layer[]; level?: AccessLevel } = {}) {
-  if (!(await kolab.listKolabs()).some((k) => k.id === TEST_KOLAB)) {
-    await kolab.addOrganization('test-org', { by: ADMIN_DOER });
-    await kolab.createKolab(TEST_KOLAB, { owner: 'test-org', by: ADMIN_DOER });
+export async function people(konnect: Konnect, ids: string | string[], opts: { owner?: string; layers?: Layer[]; level?: AccessLevel } = {}) {
+  if (!(await konnect.listTeams()).some((k) => k.id === TEST_TEAM)) {
+    await konnect.addOrganization('test-org', { by: ADMIN_DOER });
+    await konnect.createTeam(TEST_TEAM, { owner: 'test-org', by: ADMIN_DOER });
   }
   for (const id of [ids].flat()) {
-    await kolab.addActor(id, { owner: opts.owner, by: ADMIN_DOER });
-    await kolab.grant(TEST_KOLAB, id, opts.level ?? 'write', { ...(opts.layers ? { layers: opts.layers } : {}), by: ADMIN_DOER });
+    await konnect.addActor(id, { owner: opts.owner, by: ADMIN_DOER });
+    await konnect.grant(TEST_TEAM, id, opts.level ?? 'write', { ...(opts.layers ? { layers: opts.layers } : {}), by: ADMIN_DOER });
   }
 }
 
 /**
- * The test kolab with three people: Alice, in the product role, Bob, the engineer, and Carol,
+ * The test team with three people: Alice, in the product role, Bob, the engineer, and Carol,
  * who only reads; Alice's and Bob's sessions.
  */
 export async function setup() {
-  const kolab = await openKolab();
-  await people(kolab, 'alice', { layers: ['functional'] });
-  await people(kolab, 'bob', { layers: ['technical'] });
-  await people(kolab, 'carol', { level: 'read' });
-  const product = await kolab.openSession('alice', 'product', { by: ADMIN_DOER });
-  const engineer = await kolab.openSession('bob', 'engineer', { by: ADMIN_DOER });
-  return { kolab, product, engineer };
+  const konnect = await openKonnect();
+  await people(konnect, 'alice', { layers: ['functional'] });
+  await people(konnect, 'bob', { layers: ['technical'] });
+  await people(konnect, 'carol', { level: 'read' });
+  const product = await konnect.openSession('alice', 'product', { by: ADMIN_DOER });
+  const engineer = await konnect.openSession('bob', 'engineer', { by: ADMIN_DOER });
+  return { konnect, product, engineer };
 }
 
 /**
@@ -252,7 +252,7 @@ const REKEYED_FUNCTIONS = ['kj_message_fixed', 'kj_channel_fixed', 'kj_audit_eve
  * Undoes migration 0060's schema on a database at 0060, to 0059's exactly (migrations.test.ts checks
  * it): for a test of 0060 itself, and for one that rewinds a database to an older release and
  * migrates it again (apps/cli's questions.test.ts). It changes no row: forgetting that 0060 ran
- * (its kj_migration row) is the caller's, so no write but Kolab's own is outside kolab.ts
+ * (its kj_migration row) is the caller's, so no write but konnect's own is outside konnect.ts
  * (write-actors.test.ts).
  */
 export const UNDO_0060_SCHEMA = String.raw`do $$

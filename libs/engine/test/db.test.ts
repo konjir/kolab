@@ -43,7 +43,7 @@ test('a database closed twice at once, and again, closes its PGlite once', async
 
 // Kysely before 0.29.7 lost a client the pool was still connecting when it was destroyed: the
 // query failed, the client was never given back, and the pool's end waited for it for ever. A
-// test's Kolab closed while its server was still answering a request hung its teardown so.
+// test's konnect closed while its server was still answering a request hung its teardown so.
 (process.env.KONJIR_TEST_DATABASE_URL ? test : test.skip)('a database closed while a query waits for a new connection closes, and the query is refused', async () => {
   const db = openDb(await testStore());
   await db.query('select 1');

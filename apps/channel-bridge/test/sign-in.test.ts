@@ -1,9 +1,9 @@
-// W3.5's done-when (D55): a person's Claude Code session receives Kolab's channel messages with no
-// hand-issued token. The bridge listens with the sign-in `kolab login` keeps (shared with the CLI,
+// W3.5's done-when (D55): a person's Claude Code session receives konnect's channel messages with no
+// hand-issued token. The bridge listens with the sign-in `konjir login` keeps (shared with the CLI,
 // through @konjir/login), lives through its access token expiring and being refreshed, signs in with
-// the browser by itself when nothing is kept, waits for kolab login once signed out, and never
+// the browser by itself when nothing is kept, waits for konjir login once signed out, and never
 // prints a token. KONJIR_TOKEN still works, and overrides a kept sign-in. The identity provider is a
-// stub in GitHub's place, and the "browser" follows Kolab's redirects with its cookies.
+// stub in GitHub's place, and the "browser" follows konnect's redirects with its cookies.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,8 +12,8 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { StubIdentity, startServer } from '@konjir/server';
 import { FileLock, StoredLogin, agentCredentials, agentCredentialsPath, login } from '@konjir/login';
-import { closeAtEnd, openKolab, rejection } from '@konjir/engine/testing';
-import { KolabBridge } from '../src/bridge.js';
+import { closeAtEnd, openKonnect, rejection } from '@konjir/engine/testing';
+import { KonnectBridge } from '../src/bridge.js';
 import type { ChannelMessage } from '../src/messages.js';
 import { CLIENT_NAME, bridgeAuth, browserAvailable, scopeFrom } from '../src/sign-in.js';
 
@@ -21,7 +21,7 @@ const START = resolve(import.meta.dirname, '../scripts/start.sh');
 /** A scratch home for each spawned bridge: none ever reaches the person's own ~/.config. */
 const scratchHome = () => mkdtempSync(join(tmpdir(), 'konjir-home-'));
 
-/** The person's browser: follows Kolab's redirects with its cookies, submits the consent page as `form` says, and lands on the client's loopback callback. */
+/** The person's browser: follows konnect's redirects with its cookies, submits the consent page as `form` says, and lands on the client's loopback callback. */
 async function browse(start: URL, form: Record<string, string>): Promise<string> {
   const jar = new Map<string, string>();
   const go = async (url: URL, init: RequestInit = {}) => {
@@ -59,8 +59,8 @@ async function call(c: Client, name: string, args: Record<string, unknown> = {})
   return r.structuredContent as Record<string, unknown>;
 }
 
-/** An MCP client of Kolab with a bearer token, or with a kept sign-in, as the kolab CLI connects. */
-async function kolabClient(url: string, auth: string | StoredLogin) {
+/** An MCP client of konnect with a bearer token, or with a kept sign-in, as the konnect CLI connects. */
+async function konnectClient(url: string, auth: string | StoredLogin) {
   const c = new Client({ name: 'sign-in-test', version: '0' }, { versionNegotiation: { mode: 'auto' } });
   await c.connect(new StreamableHTTPClientTransport(new URL(url), typeof auth === 'string'
     ? { requestInit: { headers: { Authorization: `Bearer ${auth}` } } }
@@ -78,41 +78,41 @@ beforeEach(() => {
 });
 afterEach(() => { process.env = { ...env }; });
 
-/** A Kolab with GitHub sign-in (a stub), where Ann, new here, will make her first kolab, `anns`. */
-async function kolabWithSignIn() {
-  const kolab = await openKolab();
+/** A server with GitHub sign-in (a stub), where Ann, new here, will make her first team, `anns`. */
+async function konnectWithSignIn() {
+  const konnect = await openKonnect();
   const idp = new StubIdentity();
-  const server = await startServer({ adminToken: 'channel-sign-in-admin', kolab, identity: idp, webRoot: null });
+  const server = await startServer({ adminToken: 'channel-sign-in-admin', konnect, identity: idp, webRoot: null });
   closeAtEnd(server);
-  /** Signs Ann in as `kolab login` does, as an agent of hers, keeping the sign-in in the credentials file. */
+  /** Signs Ann in as `konjir login` does, as an agent of hers, keeping the sign-in in the credentials file. */
   const konjirLogin = (form: Record<string, string>) => {
     idp.next({ subject: '41', login: 'ann' });
     return login(server.url, { log: () => undefined, open: (u) => { void browse(u, { role: 'product', ...form }); } });
   };
-  return { kolab, idp, server, konjirLogin };
+  return { konnect, idp, server, konjirLogin };
 }
 
-/** Ann herself, in her kolab, as a person writing to her agents: her own client, with a hand-issued session. */
-async function annClient(url: string, kolab: Awaited<ReturnType<typeof openKolab>>) {
-  return kolabClient(url, await annAs(kolab, 'product'));
+/** Ann herself, in her team, as a person writing to her agents: her own client, with a hand-issued session. */
+async function annClient(url: string, konnect: Awaited<ReturnType<typeof openKonnect>>) {
+  return konnectClient(url, await annAs(konnect, 'product'));
 }
 
-/** A hand-issued session for Ann herself in her kolab, ending the one she holds (one each, ENF4). */
-async function annAs(kolab: Awaited<ReturnType<typeof openKolab>>, role: 'product' | 'engineer') {
-  await kolab.endSession({ actor: 'ann' }).catch(() => undefined);
-  return kolab.openSession('ann', role, { kolab: 'anns' });
+/** A hand-issued session for Ann herself in her team, ending the one she holds (one each, ENF4). */
+async function annAs(konnect: Awaited<ReturnType<typeof openKonnect>>, role: 'product' | 'engineer') {
+  await konnect.endSession({ actor: 'ann' }).catch(() => undefined);
+  return konnect.openSession('ann', role, { team: 'anns' });
 }
 
 const saved = (url: string) => JSON.parse(readFileSync(credentials, 'utf8'))[url].tokens as { access_token: string; refresh_token: string };
 
-test('with the sign-in kolab login keeps, and no token, the session hears its messages, through an access token expiring and being refreshed; no token is ever printed', async () => {
-  const { kolab, server, konjirLogin } = await kolabWithSignIn();
-  await konjirLogin({ as: 'new-agent', agent_label: 'cli', kolab: '@new', new_kolab_name: 'anns', new_kolab_title: 'Ann\'s' });
+test('with the sign-in konjir login keeps, and no token, the session hears its messages, through an access token expiring and being refreshed; no token is ever printed', async () => {
+  const { konnect, server, konjirLogin } = await konnectWithSignIn();
+  await konjirLogin({ as: 'new-agent', agent_label: 'cli', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s' });
   const first = saved(server.url);
 
-  // Ann's agent works through the same sign-in, as the kolab CLI would; Ann herself writes to it.
-  const agent = await kolabClient(server.url, new StoredLogin(server.url));
-  const ann = await annClient(server.url, kolab);
+  // Ann's agent works through the same sign-in, as the konnect CLI would; Ann herself writes to it.
+  const agent = await konnectClient(server.url, new StoredLogin(server.url));
+  const ann = await annClient(server.url, konnect);
 
   // The bridge as Claude Code starts it, with no KONJIR_TOKEN, and its own browser sign-in off: it must use what is kept.
   const transport = new StdioClientTransport({
@@ -128,34 +128,34 @@ test('with the sign-in kolab login keeps, and no token, the session hears its me
   await claude.connect(transport);
   closeAtEnd(claude);
   const more = () => `messages: ${JSON.stringify(messages, null, 2)}\nbridge stderr:\n${stderr}`;
-  const listening = (n: number) => until(`listen #${n}`, () => stderr.split('\n').filter((l) => /\b(re)?connected to Kolab\b/.test(l)).length >= n || undefined, 40_000, more);
+  const listening = (n: number) => until(`listen #${n}`, () => stderr.split('\n').filter((l) => /\b(re)?connected to konnect\b/.test(l)).length >= n || undefined, 40_000, more);
 
   await listening(1);
-  expect(stderr).toMatch(/using the sign-in kolab login keeps for/);
-  expect(stderr).toMatch(/connected to Kolab at .* as ann-cli \(product\); watching konjir:\/\/inbox\/anns\/functional, konjir:\/\/answers\/anns\/ann-cli/);
+  expect(stderr).toMatch(/using the sign-in konjir login keeps for/);
+  expect(stderr).toMatch(/connected to konnect at .* as ann-cli \(product\); watching konjir:\/\/inbox\/anns\/functional, konjir:\/\/answers\/anns\/ann-cli/);
   await call(ann, 'send_message', { to: 'ann-cli', message: 'From which statuses?' });
   const asked = await until('the question', () => messages.find((m) => m.content.includes('"From which statuses?"')), 20_000, more);
   expect(asked.meta).toMatchObject({ uri: 'konjir://answers/anns/ann-cli', kind: 'answers', messages: '1' });
 
-  // The access token expires. Kolab closes the stream before it signals the next change; the bridge
+  // The access token expires. konnect closes the stream before it signals the next change; the bridge
   // connects again, the MCP client refreshing the token, and re-reads what changed meanwhile.
-  await kolab.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-cli' and ended_at is null`);
+  await konnect.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-cli' and ended_at is null`);
   await call(ann, 'send_message', { to: 'ann-cli', message: 'And refunds?' });
   await listening(2);
   const next = await until('the question asked while the token had expired', () => messages.find((m) => m.content.includes('"And refunds?"')), 20_000, more);
   expect(next.meta).toMatchObject({ uri: 'konjir://answers/anns/ann-cli', kind: 'answers' });
   const second = saved(server.url);
-  expect(second.refresh_token).not.toBe(first.refresh_token);   // rotated, and kept for kolab too
+  expect(second.refresh_token).not.toBe(first.refresh_token);   // rotated, and kept for team too
 
-  // And again: a refresh by another kolab process (the agent's own CLI) rotates the token under the bridge.
-  await kolab.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-cli' and ended_at is null`);
+  // And again: a refresh by another team process (the agent's own CLI) rotates the token under the bridge.
+  await konnect.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-cli' and ended_at is null`);
   expect(await call(agent, 'whoami')).toMatchObject({ actor: 'ann-cli' });
   const third = saved(server.url);
   expect(third.refresh_token).not.toBe(second.refresh_token);
   await call(ann, 'send_message', { to: 'ann-cli', message: 'Partial refunds too?' });
   await until('the question after the CLI refreshed', () => messages.find((m) => m.content.includes('"Partial refunds too?"')), 40_000, more);
   // One grant, never revoked: the bridge and the CLI share the sign-in, and no refresh token was used twice.
-  expect((await kolab.db.query(`select revoked_at from oauth_grant where actor_id = 'ann-cli'`)).rows).toStrictEqual([{ revoked_at: null }]);
+  expect((await konnect.db.query(`select revoked_at from oauth_grant where actor_id = 'ann-cli'`)).rows).toStrictEqual([{ revoked_at: null }]);
 
   const printed = JSON.stringify(messages) + stderr;
   for (const t of [first, second, third, saved(server.url)]) {
@@ -166,7 +166,7 @@ test('with the sign-in kolab login keeps, and no token, the session hears its me
   await claude.close();
 
   // KONJIR_TOKEN still works, and overrides the kept sign-in.
-  const handIssued = await annAs(kolab, 'engineer');
+  const handIssued = await annAs(konnect, 'engineer');
   const byToken = new StdioClientTransport({
     command: START,
     env: { PATH: process.env.PATH ?? '', HOME: scratchHome(), XDG_CONFIG_HOME: scratchHome(), KONJIR_URL: server.url, KONJIR_TOKEN: handIssued, KONJIR_CREDENTIALS: credentials, KONJIR_CHANNEL_BACKOFF_MS: '100,1000' },
@@ -177,15 +177,15 @@ test('with the sign-in kolab login keeps, and no token, the session hears its me
   const claude2 = new Client({ name: 'claude-code-stand-in', version: '0' });
   await claude2.connect(byToken);
   closeAtEnd(claude2);
-  await until('the token bridge', () => /connected to Kolab at .* as ann \(engineer\)/.test(tokenStderr) || undefined, 40_000, () => tokenStderr);
+  await until('the token bridge', () => /connected to konnect at .* as ann \(engineer\)/.test(tokenStderr) || undefined, 40_000, () => tokenStderr);
   expect(tokenStderr).not.toMatch(/using the sign-in/);
   expect(tokenStderr).not.toContain(handIssued);
   await claude2.close();
   await server.close();
 }, 180_000);
 
-test('with nothing kept, the bridge signs in with the browser by itself, for kolab too; signed out, it says to run kolab login and picks the new sign-in up with no restart', async () => {
-  const { kolab, idp, server, konjirLogin } = await kolabWithSignIn();
+test('with nothing kept, the bridge signs in with the browser by itself, for team too; signed out, it says to run konjir login and picks the new sign-in up with no restart', async () => {
+  const { konnect, idp, server, konjirLogin } = await konnectWithSignIn();
   const messages: ChannelMessage[] = [];
   const logs: string[] = [];
   const forward = async (m: ChannelMessage) => { messages.push(m); };
@@ -194,18 +194,18 @@ test('with nothing kept, the bridge signs in with the browser by itself, for kol
   idp.next({ subject: '41', login: 'ann' });
   const auth = await bridgeAuth(server.url, { KONJIR_URL: server.url }, {
     forward, log,
-    open: (u) => browse(u, { as: 'new-agent', agent_label: 'channel', kolab: '@new', new_kolab_name: 'anns', new_kolab_title: 'Ann\'s', role: 'product' }).then((h) => { page = h; }),
+    open: (u) => browse(u, { as: 'new-agent', agent_label: 'channel', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s', role: 'product' }).then((h) => { page = h; }),
   });
-  expect(page).toContain(CLIENT_NAME);   // Kolab's consent page names the bridge
+  expect(page).toContain(CLIENT_NAME);   // konnect's consent page names the bridge
   const told = messages.find((m) => m.meta.status === 'signing_in')!;
   // Fixed words: the link (its state, PKCE challenge and loopback port) never reaches the model; it is in the log.
-  expect(told.content).toBe(`Konjir needs the user to sign in to Kolab at ${server.url}: a browser window opened at Kolab's sign-in page. If it didn't, the link is in the Konjir channel's log, or the user can run kolab login --url ${server.url} in a terminal. Inbox changes start arriving once that is done. Tell the user.`);
+  expect(told.content).toBe(`Konjir needs the user to sign in to konnect at ${server.url}: a browser window opened at konnect's sign-in page. If it didn't, the link is in the Konjir channel's log, or the user can run konjir login --url ${server.url} in a terminal. Inbox changes start arriving once that is done. Tell the user.`);
   expect(logs.join('\n')).toContain(`${new URL(server.url).origin}/oauth/authorize?`);
-  expect(logs.join('\n')).toMatch(/signed in to .* as ann-channel, in kolab anns as product; kept for kolab too/);
+  expect(logs.join('\n')).toMatch(/signed in to .* as ann-channel, in team anns as product; kept for team too/);
   expect(auth.login).toBeDefined();
-  expect(new StoredLogin(server.url).signedIn).toBe(true);   // the kolab CLI sees the same sign-in
+  expect(new StoredLogin(server.url).signedIn).toBe(true);   // the konnect CLI sees the same sign-in
 
-  const bridge = new KolabBridge({ url: server.url, ...auth, forward, log, backoff: { initialMs: 100, maxMs: 300 } });
+  const bridge = new KonnectBridge({ url: server.url, ...auth, forward, log, backoff: { initialMs: 100, maxMs: 300 } });
   let listens = 0;
   bridge.onListening = () => { listens++; };
   closeAtEnd({ close: () => bridge.stop() });
@@ -213,20 +213,20 @@ test('with nothing kept, the bridge signs in with the browser by itself, for kol
   await until('the first listen', () => listens === 1 || undefined);
   expect(bridge.me).toMatchObject({ actor: 'ann-channel', role: 'product' });
 
-  // The grant is revoked and its session ended (an admin, or Ann from another device): Kolab closes
+  // The grant is revoked and its session ended (an admin, or Ann from another device): konnect closes
   // the stream, the refresh is refused, and the bridge says so once, without opening the browser.
-  await kolab.db.query(`update oauth_grant set revoked_at = now(), revoked_by = 'admin' where actor_id = 'ann-channel'`);
-  await kolab.endSession({ actor: 'ann-channel' });
+  await konnect.db.query(`update oauth_grant set revoked_at = now(), revoked_by = 'admin' where actor_id = 'ann-channel'`);
+  await konnect.endSession({ actor: 'ann-channel' });
   const out = await until('the sign-out', () => messages.find((m) => m.meta.status === 'signed_out'), 20_000, () => logs.join('\n'));
-  expect(out.content).toMatch(/was signed out of Kolab at .*: its sign-in ended or was revoked.* run kolab login --url .* The channel picks the sign-in up by itself, with no restart\./);
+  expect(out.content).toMatch(/was signed out of konnect at .*: its sign-in ended or was revoked.* run konjir login --url .* The channel picks the sign-in up by itself, with no restart\./);
   await new Promise((r) => setTimeout(r, 800));
   expect(messages.filter((m) => m.meta.status === 'signed_out').length).toBe(1);
 
-  // kolab login signs in again, as the same agent: the bridge listens again, and the session hears its messages.
-  await konjirLogin({ as: 'agent:ann-channel', kolab: 'kolab:anns' });
-  await until('the listen after kolab login', () => listens === 2 || undefined, 20_000, () => logs.join('\n'));
-  const agent = await kolabClient(server.url, new StoredLogin(server.url));
-  const ann = await annClient(server.url, kolab);
+  // konjir login signs in again, as the same agent: the bridge listens again, and the session hears its messages.
+  await konjirLogin({ as: 'agent:ann-channel', team: 'kolab:anns' });
+  await until('the listen after konjir login', () => listens === 2 || undefined, 20_000, () => logs.join('\n'));
+  const agent = await konnectClient(server.url, new StoredLogin(server.url));
+  const ann = await annClient(server.url, konnect);
   await call(ann, 'send_message', { to: 'ann-channel', message: 'Which statuses?' });
   await until('the question', () => messages.find((m) => m.content.includes('"Which statuses?"')), 20_000, () => logs.join('\n'));
 
@@ -236,60 +236,60 @@ test('with nothing kept, the bridge signs in with the browser by itself, for kol
   await server.close();
 }, 120_000);
 
-test('with nothing kept and its own sign-in off, the bridge tells the session to run kolab login, and waits', async () => {
-  const { server } = await kolabWithSignIn();
+test('with nothing kept and its own sign-in off, the bridge tells the session to run konjir login, and waits', async () => {
+  const { server } = await konnectWithSignIn();
   const messages: ChannelMessage[] = [];
   const logs: string[] = [];
   const forward = async (m: ChannelMessage) => { messages.push(m); };
   const auth = await bridgeAuth(server.url, { KONJIR_CHANNEL_SIGN_IN: 'off' }, { forward, log: (l) => logs.push(l), open: () => { throw new Error('no browser'); } });
-  expect(logs.join('\n')).toMatch(/KONJIR_CHANNEL_SIGN_IN is off: run kolab login --url/);
-  const bridge = new KolabBridge({ url: server.url, ...auth, forward, log: (l) => logs.push(l), backoff: { initialMs: 100, maxMs: 200 } });
+  expect(logs.join('\n')).toMatch(/KONJIR_CHANNEL_SIGN_IN is off: run konjir login --url/);
+  const bridge = new KonnectBridge({ url: server.url, ...auth, forward, log: (l) => logs.push(l), backoff: { initialMs: 100, maxMs: 200 } });
   closeAtEnd({ close: () => bridge.stop() });
   bridge.start();
   const told = await until('the message', () => messages.find((m) => m.meta.status === 'unconfigured'));
-  expect(told.content).toMatch(/has no sign-in to Kolab at .* run kolab login --url/);
+  expect(told.content).toMatch(/has no sign-in to konnect at .* run konjir login --url/);
   await new Promise((r) => setTimeout(r, 600));
   expect(messages.length).toBe(1);
-  // It registered no client while waiting: nothing reached Kolab's registration endpoint.
-  expect((await server.kolab.db.query(`select count(*)::int as n from oauth_client`)).rows).toStrictEqual([{ n: 0 }]);
+  // It registered no client while waiting: nothing reached konnect's registration endpoint.
+  expect((await server.konnect.db.query(`select count(*)::int as n from oauth_client`)).rows).toStrictEqual([{ n: 0 }]);
   await bridge.stop();
   await server.close();
 });
 
-test('the bridge masks any Kolab secret in what it prints', () => {
-  const b = new KolabBridge({ url: 'http://127.0.0.1:9/mcp', token: 'kjs_given', forward: async () => undefined, log: () => undefined });
+test('the bridge masks any server secret in what it prints', () => {
+  const b = new KonnectBridge({ url: 'http://127.0.0.1:9/mcp', token: 'kjs_given', forward: async () => undefined, log: () => undefined });
   expect(b.redact('a kjs_given, kjr_abc-DEF_1 and kjc_x9 here')).toBe('a ***, *** and *** here');
-  expect(() => new KolabBridge({ url: 'http://127.0.0.1:9/mcp', forward: async () => undefined, log: () => undefined })).toThrow(/exactly one/);
+  expect(() => new KonnectBridge({ url: 'http://127.0.0.1:9/mcp', forward: async () => undefined, log: () => undefined })).toThrow(/exactly one/);
 });
 
-test('a bridge sign-in that finishes after a kolab login kept one yields: the CLI\'s is kept, and the bridge\'s own grant is revoked', async () => {
-  const { kolab, idp, server, konjirLogin } = await kolabWithSignIn();
-  await konjirLogin({ as: 'new-agent', agent_label: 'cli', kolab: '@new', new_kolab_name: 'anns', new_kolab_title: 'Ann\'s' });
+test('a bridge sign-in that finishes after a konjir login kept one yields: the CLI\'s is kept, and the bridge\'s own grant is revoked', async () => {
+  const { konnect, idp, server, konjirLogin } = await konnectWithSignIn();
+  await konjirLogin({ as: 'new-agent', agent_label: 'cli', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s' });
   const cli = saved(server.url);
-  // Forgotten here only, so the bridge starts a sign-in of its own; the CLI's grant still holds at Kolab.
+  // Forgotten here only, so the bridge starts a sign-in of its own; the CLI's grant still holds at konnect.
   const all = JSON.parse(readFileSync(credentials, 'utf8'));
   writeFileSync(credentials, JSON.stringify({}));
   const logs: string[] = [];
   const auth = await bridgeAuth(server.url, {}, {
     forward: async () => undefined, log: (l) => logs.push(l),
     open: async (u) => {
-      // While the person is on the bridge's page, kolab login keeps a sign-in (here, the one from before).
+      // While the person is on the bridge's page, konjir login keeps a sign-in (here, the one from before).
       writeFileSync(credentials, JSON.stringify(all));
       idp.next({ subject: '41', login: 'ann' });
-      await browse(u, { as: 'new-agent', agent_label: 'channel', kolab: 'kolab:anns', role: 'product' });
+      await browse(u, { as: 'new-agent', agent_label: 'channel', team: 'kolab:anns', role: 'product' });
     },
   });
-  expect(logs.join('\n')).toMatch(/another kolab process signed in to .* meanwhile, as ann-cli: the channel uses that sign-in, and revoked its own/);
+  expect(logs.join('\n')).toMatch(/another team process signed in to .* meanwhile, as ann-cli: the channel uses that sign-in, and revoked its own/);
   expect(saved(server.url).refresh_token).toBe(cli.refresh_token);
   expect(new StoredLogin(server.url).saved().client?.client_id).toBe(all[server.url].client.client_id);
-  const grants = (await kolab.db.query<{ actor_id: string; revoked: boolean }>(`select actor_id, revoked_at is not null as revoked from oauth_grant order by created_at`)).rows;
+  const grants = (await konnect.db.query<{ actor_id: string; revoked: boolean }>(`select actor_id, revoked_at is not null as revoked from oauth_grant order by created_at`)).rows;
   expect(grants).toStrictEqual([{ actor_id: 'ann-cli', revoked: false }, { actor_id: 'ann-channel', revoked: true }]);
-  expect(await call(await kolabClient(server.url, auth.login!), 'whoami')).toMatchObject({ actor: 'ann-cli' });
+  expect(await call(await konnectClient(server.url, auth.login!), 'whoami')).toMatchObject({ actor: 'ann-cli' });
   await server.close();
 }, 60_000);
 
 test('one bridge signs in at a time; none signs in over http to another host, or with no browser to open', async () => {
-  const { server } = await kolabWithSignIn();
+  const { server } = await konnectWithSignIn();
   const logs: string[] = [];
   const io = { forward: async () => undefined, log: (l: string) => { logs.push(l); }, open: () => { throw new Error('opened'); } };
   // Another bridge holds the marker: this one opens nothing and waits for that sign-in.
@@ -301,23 +301,23 @@ test('one bridge signs in at a time; none signs in over http to another host, or
   expect(auth.awaiting).toBe('another-channel');
   // The session is told what is really happening, not that nothing is kept.
   const told: ChannelMessage[] = [];
-  const waiting = new KolabBridge({ url: server.url, ...auth, forward: async (m) => { told.push(m); }, log: () => undefined, backoff: { initialMs: 50, maxMs: 100 } });
+  const waiting = new KonnectBridge({ url: server.url, ...auth, forward: async (m) => { told.push(m); }, log: () => undefined, backoff: { initialMs: 50, maxMs: 100 } });
   waiting.start();
   await until('the waiting message', () => told[0]);
   await waiting.stop();
   expect(told[0].meta.status).toBe('awaiting_sign_in');
-  expect(told[0].content).toMatch(/waiting for a sign-in to Kolab at .* that another Konjir channel started in the browser, and picks it up by itself once it is done\. If none finishes, tell the user to run kolab login --url/);
+  expect(told[0].content).toMatch(/waiting for a sign-in to konnect at .* that another Konjir channel started in the browser, and picks it up by itself once it is done\. If none finishes, tell the user to run konjir login --url/);
   marker.release('other-bridge');
-  expect((await server.kolab.db.query(`select count(*)::int as n from oauth_client`)).rows).toStrictEqual([{ n: 0 }]);
+  expect((await server.konnect.db.query(`select count(*)::int as n from oauth_client`)).rows).toStrictEqual([{ n: 0 }]);
 
-  await expect(bridgeAuth('http://kolab.example/mcp', {}, io)).rejects.toThrow(/only over https, or http on this machine: http:\/\/kolab\.example\/mcp is http to another host/);
-  expect((await bridgeAuth('http://kolab.example/mcp', { KONJIR_TOKEN: 'kjs_t' }, io)).token).toBe('kjs_t');   // a hand-issued token, as before
-  // An empty or blank KONJIR_TOKEN is unset (kolab connect claude writes ""): the bridge goes on to sign in, here refused.
-  for (const blank of ['', '   ']) await expect(bridgeAuth('http://kolab.example/mcp', { KONJIR_TOKEN: blank }, io)).rejects.toThrow(/only over https/);
+  await expect(bridgeAuth('http://team.example/mcp', {}, io)).rejects.toThrow(/only over https, or http on this machine: http:\/\/team\.example\/mcp is http to another host/);
+  expect((await bridgeAuth('http://team.example/mcp', { KONJIR_TOKEN: 'kjs_t' }, io)).token).toBe('kjs_t');   // a hand-issued token, as before
+  // An empty or blank KONJIR_TOKEN is unset (konjir connect claude writes ""): the bridge goes on to sign in, here refused.
+  for (const blank of ['', '   ']) await expect(bridgeAuth('http://team.example/mcp', { KONJIR_TOKEN: blank }, io)).rejects.toThrow(/only over https/);
 
   logs.length = 0;
   await bridgeAuth(server.url, { CI: 'true' }, { ...io, open: undefined });
-  expect(logs.join('\n')).toMatch(/no browser can be opened here \(CI, SSH or no display\): run kolab login --url/);
+  expect(logs.join('\n')).toMatch(/no browser can be opened here \(CI, SSH or no display\): run konjir login --url/);
   expect(browserAvailable({}, 'darwin')).toBe(true);
   expect(browserAvailable({ SSH_CONNECTION: '1 2 3 4' }, 'darwin')).toBe(false);
   expect(browserAvailable({}, 'linux')).toBe(false);
@@ -325,12 +325,12 @@ test('one bridge signs in at a time; none signs in over http to another host, or
   await server.close();
 });
 
-test('Kolab closing the stream while the bridge refreshes: the refresh keeps its lock, the CLI uses the newer tokens, and nothing is revoked', async () => {
-  const { kolab, server, konjirLogin } = await kolabWithSignIn();
-  await konjirLogin({ as: 'new-agent', agent_label: 'cli', kolab: '@new', new_kolab_name: 'anns', new_kolab_title: 'Ann\'s' });
-  const agent = await kolabClient(server.url, new StoredLogin(server.url));
-  const ann = await annClient(server.url, kolab);
-  // The bridge's token requests take 1.5 s: long enough for Kolab to close its stream, and the CLI to need a token, meanwhile.
+test('konnect closing the stream while the bridge refreshes: the refresh keeps its lock, the CLI uses the newer tokens, and nothing is revoked', async () => {
+  const { konnect, server, konjirLogin } = await konnectWithSignIn();
+  await konjirLogin({ as: 'new-agent', agent_label: 'cli', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s' });
+  const agent = await konnectClient(server.url, new StoredLogin(server.url));
+  const ann = await annClient(server.url, konnect);
+  // The bridge's token requests take 1.5 s: long enough for konnect to close its stream, and the CLI to need a token, meanwhile.
   let refreshing = 0;
   const slow: typeof fetch = async (input, init) => {
     if (String(input instanceof Request ? input.url : input).endsWith('/oauth/token')) {
@@ -341,7 +341,7 @@ test('Kolab closing the stream while the bridge refreshes: the refresh keeps its
   };
   const messages: ChannelMessage[] = [];
   const logs: string[] = [];
-  const bridge = new KolabBridge({
+  const bridge = new KonnectBridge({
     url: server.url, login: new StoredLogin(server.url), fetch: slow as never,
     forward: async (m) => { messages.push(m); }, log: (l) => logs.push(l),
     backoff: { initialMs: 100, maxMs: 400 }, liveness: { intervalMs: 150, timeoutMs: 5000 },
@@ -354,9 +354,9 @@ test('Kolab closing the stream while the bridge refreshes: the refresh keeps its
   const before = saved(server.url);
 
   // The token expires: the bridge's next liveness check starts a refresh, holding the lock.
-  await kolab.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-cli' and ended_at is null`);
+  await konnect.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-cli' and ended_at is null`);
   await until('the bridge refreshing', () => refreshing > 0 || undefined);
-  // Meanwhile a change: Kolab closes the bridge's stream (its token has expired), and the bridge's connection ends.
+  // Meanwhile a change: konnect closes the bridge's stream (its token has expired), and the bridge's connection ends.
   await call(ann, 'send_message', { to: 'ann-cli', message: 'Asked mid-refresh?' });
   // The CLI needs a token now too: it waits for the bridge's refresh and uses its tokens, refreshing nothing itself.
   expect(await call(agent, 'whoami')).toMatchObject({ actor: 'ann-cli' });
@@ -365,15 +365,15 @@ test('Kolab closing the stream while the bridge refreshes: the refresh keeps its
   await until('the listen after the refresh', () => listens >= 2 || undefined, 20_000, () => logs.join('\n'));
   await until('the question', () => messages.find((m) => m.content.includes('"Asked mid-refresh?"')), 20_000, () => logs.join('\n'));
   // One refresh token at a time: the grant stands, and the tokens kept are the newest, which both use.
-  expect((await kolab.db.query(`select revoked_at from oauth_grant where actor_id = 'ann-cli'`)).rows).toStrictEqual([{ revoked_at: null }]);
-  expect(await call(await kolabClient(server.url, new StoredLogin(server.url)), 'whoami')).toMatchObject({ actor: 'ann-cli' });
+  expect((await konnect.db.query(`select revoked_at from oauth_grant where actor_id = 'ann-cli'`)).rows).toStrictEqual([{ revoked_at: null }]);
+  expect(await call(await konnectClient(server.url, new StoredLogin(server.url)), 'whoami')).toMatchObject({ actor: 'ann-cli' });
   expect(() => statSync(`${credentials}.lock`)).toThrow();
   await bridge.stop();
   await server.close();
 }, 60_000);
 
 test('a crashed bridge\'s stale .signing-in marker is broken, and the next bridge signs in; a marker that is a symbolic link is said as it is', async () => {
-  const { idp, server } = await kolabWithSignIn();
+  const { idp, server } = await konnectWithSignIn();
   const marker = `${credentials}.signing-in`;
   const logs: string[] = [];
   // A marker a bridge left when it was killed, untouched for two minutes.
@@ -384,7 +384,7 @@ test('a crashed bridge\'s stale .signing-in marker is broken, and the next bridg
   idp.next({ subject: '41', login: 'ann' });
   const auth = await bridgeAuth(server.url, {}, {
     forward: async () => undefined, log: (l) => logs.push(l),
-    open: (u) => browse(u, { as: 'new-agent', agent_label: 'channel', kolab: '@new', new_kolab_name: 'anns', new_kolab_title: 'Ann\'s', role: 'product' }).then(() => undefined),
+    open: (u) => browse(u, { as: 'new-agent', agent_label: 'channel', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s', role: 'product' }).then(() => undefined),
   });
   expect(logs.join('\n')).toMatch(/signed in to .* as ann-channel/);
   expect(auth.login?.signedIn).toBe(true);
@@ -395,19 +395,19 @@ test('a crashed bridge\'s stale .signing-in marker is broken, and the next bridg
   symlinkSync(join(credentials, '..', 'nowhere'), marker);
   logs.length = 0;
   const refused = await bridgeAuth(server.url, {}, { forward: async () => undefined, log: (l) => logs.push(l), open: () => { throw new Error('opened'); } });
-  expect(logs.join('\n')).toMatch(/the channel can't sign in by itself \(.*is a symbolic link.*\); run kolab login --url/);
+  expect(logs.join('\n')).toMatch(/the channel can't sign in by itself \(.*is a symbolic link.*\); run konjir login --url/);
   expect(refused.awaiting).toBeUndefined();
   unlinkSync(marker);
   await server.close();
 }, 60_000);
 
 test('the backoff returns to its first step only after a stream that lived steadyMs; shorter ones keep doubling', async () => {
-  const kolab = await openKolab();
-  const server = await startServer({ adminToken: 'channel-backoff-admin', kolab, webRoot: null });
+  const konnect = await openKonnect();
+  const server = await startServer({ adminToken: 'channel-backoff-admin', konnect, webRoot: null });
   closeAtEnd(server);
-  const admin = await kolabClient(server.url, 'channel-backoff-admin');
+  const admin = await konnectClient(server.url, 'channel-backoff-admin');
   await call(admin, 'admin_add_actor', { id: 'pm' });
-  await call(admin, 'admin_add_kolab', { name: 'test', owner: 'pm' });
+  await call(admin, 'admin_add_team', { name: 'test', owner: 'pm' });
   const { token } = await call(admin, 'admin_open_session', { actor: 'pm', role: 'product' }) as { token: string };
   // Each listen stream is cut by the "network" once the bridge is listening on it: three at once,
   // then one after it has lived well past steadyMs; the fifth is left open. The test reads the
@@ -427,7 +427,7 @@ test('the backoff returns to its first step only after a stream that lived stead
     });
     return new Response(body, { status: res.status, headers: res.headers });
   };
-  const bridge = new KolabBridge({ url: server.url, token, fetch: cut as never, forward: async () => undefined, log: () => undefined, backoff: { initialMs: 200, maxMs: 5000, steadyMs } });
+  const bridge = new KonnectBridge({ url: server.url, token, fetch: cut as never, forward: async () => undefined, log: () => undefined, backoff: { initialMs: 200, maxMs: 5000, steadyMs } });
   closeAtEnd({ close: () => bridge.stop() });
   const delays: number[] = [];
   bridge.onBackoff = (ms) => { delays.push(ms); };
@@ -453,12 +453,12 @@ test('the backoff returns to its first step only after a stream that lived stead
 }, 60_000);
 
 test('a stream lives from when it opens: a catch-up longer than steadyMs counts, so a stream cut as soon as it is caught up resets the backoff', async () => {
-  const kolab = await openKolab();
-  const server = await startServer({ adminToken: 'channel-catch-up-admin', kolab, webRoot: null });
+  const konnect = await openKonnect();
+  const server = await startServer({ adminToken: 'channel-catch-up-admin', konnect, webRoot: null });
   closeAtEnd(server);
-  const admin = await kolabClient(server.url, 'channel-catch-up-admin');
+  const admin = await konnectClient(server.url, 'channel-catch-up-admin');
   await call(admin, 'admin_add_actor', { id: 'pm' });
-  await call(admin, 'admin_add_kolab', { name: 'test', owner: 'pm' });
+  await call(admin, 'admin_add_team', { name: 'test', owner: 'pm' });
   const { token } = await call(admin, 'admin_open_session', { actor: 'pm', role: 'product' }) as { token: string };
   // Each read of the catch-up takes 600 ms, past steadyMs; each stream is cut once the bridge is listening.
   const steadyMs = 400;
@@ -477,7 +477,7 @@ test('a stream lives from when it opens: a catch-up longer than steadyMs counts,
     });
     return new Response(stream, { status: res.status, headers: res.headers });
   };
-  const bridge = new KolabBridge({ url: server.url, token, fetch: slow as never, forward: async () => undefined, log: () => undefined, backoff: { initialMs: 200, maxMs: 5000, steadyMs } });
+  const bridge = new KonnectBridge({ url: server.url, token, fetch: slow as never, forward: async () => undefined, log: () => undefined, backoff: { initialMs: 200, maxMs: 5000, steadyMs } });
   closeAtEnd({ close: () => bridge.stop() });
   const delays: number[] = [];
   bridge.onBackoff = (ms) => { delays.push(ms); };
@@ -491,14 +491,14 @@ test('a stream lives from when it opens: a catch-up longer than steadyMs counts,
   await server.close();
 }, 60_000);
 
-test('W3.8 done when: with only the bridge configured, as kolab connect claude writes it (KONJIR_AGENT), Claude Code calls Kolab\'s tools and hears its channel on one sign-in, through an access token expiring mid-session, and no session ends another', async () => {
-  const { kolab, idp, server } = await kolabWithSignIn();
-  // kolab connect claude signs the entry in as its own agent, kept apart from the CLI's sign-in.
+test('W3.8 done when: with only the bridge configured, as konjir connect claude writes it (KONJIR_AGENT), Claude Code calls konnect\'s tools and hears its channel on one sign-in, through an access token expiring mid-session, and no session ends another', async () => {
+  const { konnect, idp, server } = await konnectWithSignIn();
+  // konjir connect claude signs the entry in as its own agent, kept apart from the CLI's sign-in.
   const agentFile = agentCredentialsPath('ann-claude');
   idp.next({ subject: '41', login: 'ann' });
   await login(server.url, {
     path: agentFile, clientName: CLIENT_NAME, scope: 'konjir role:product', log: () => undefined,
-    open: (u) => { void browse(u, { as: 'new-agent', agent_label: 'claude', kolab: '@new', new_kolab_name: 'anns', new_kolab_title: 'Ann\'s', role: 'product' }); },
+    open: (u) => { void browse(u, { as: 'new-agent', agent_label: 'claude', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s', role: 'product' }); },
   });
   expect(existsSync(credentials)).toBe(false);   // the CLI's own sign-in is untouched: there is none
 
@@ -515,14 +515,14 @@ test('W3.8 done when: with only the bridge configured, as kolab connect claude w
   await claude.connect(transport);
   closeAtEnd(claude);
   const more = () => `messages: ${JSON.stringify(messages, null, 2)}\nbridge stderr:\n${stderr}`;
-  const listening = (n: number) => until(`listen #${n}`, () => stderr.split('\n').filter((l) => /\b(re)?connected to Kolab\b/.test(l)).length >= n || undefined, 40_000, more);
+  const listening = (n: number) => until(`listen #${n}`, () => stderr.split('\n').filter((l) => /\b(re)?connected to konnect\b/.test(l)).length >= n || undefined, 40_000, more);
 
   // The agent works through the bridge's tools: the same session the channel listens as.
   expect((await claude.listTools()).tools.map((t) => t.name)).toContain('konjir_send_message');
-  expect(await call(claude, 'whoami')).toMatchObject({ actor: 'ann-claude', kolab: 'anns', role: 'product' });
+  expect(await call(claude, 'whoami')).toMatchObject({ actor: 'ann-claude', team: 'anns', role: 'product' });
   await listening(1);
   expect(stderr).toMatch(/using the sign-in kept for ann-claude at/);
-  const ann = await annClient(server.url, kolab);
+  const ann = await annClient(server.url, konnect);
   await call(ann, 'send_message', { to: 'ann-claude', message: 'From which statuses?' });
   await until('the question', () => messages.find((m) => m.content.includes('"From which statuses?"')), 20_000, more);
 
@@ -530,7 +530,7 @@ test('W3.8 done when: with only the bridge configured, as kolab connect claude w
   // under the lock and sent again, once; the channel reconnects with the refreshed token.
   const keptRefresh = () => JSON.parse(readFileSync(agentFile, 'utf8'))[server.url].tokens.refresh_token as string;
   const before = keptRefresh();
-  await kolab.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-claude' and ended_at is null`);
+  await konnect.db.query(`update session set expires_at = now() - interval '1 second' where actor_id = 'ann-claude' and ended_at is null`);
   await call(claude, 'send_message', { to: 'ann', message: 'Is a note enough here?' });
   expect(keptRefresh()).not.toBe(before);   // refreshed, and kept in the agent's own file
   const mine = JSON.stringify(await call(claude, 'list_messages', { sent: true }));
@@ -540,8 +540,8 @@ test('W3.8 done when: with only the bridge configured, as kolab connect claude w
   expect(await call(claude, 'whoami')).toMatchObject({ actor: 'ann-claude' });
 
   // One sign-in, one grant, never revoked; one open session; nothing told the session it was signed out.
-  expect((await kolab.db.query(`select revoked_at from oauth_grant where actor_id = 'ann-claude'`)).rows).toStrictEqual([{ revoked_at: null }]);
-  expect((await kolab.db.query(`select count(*)::int as n from session where actor_id = 'ann-claude' and ended_at is null`)).rows).toStrictEqual([{ n: 1 }]);
+  expect((await konnect.db.query(`select revoked_at from oauth_grant where actor_id = 'ann-claude'`)).rows).toStrictEqual([{ revoked_at: null }]);
+  expect((await konnect.db.query(`select count(*)::int as n from session where actor_id = 'ann-claude' and ended_at is null`)).rows).toStrictEqual([{ n: 1 }]);
   expect(messages.filter((m) => m.meta.kind === 'bridge')).toStrictEqual([]);
   expect(JSON.stringify(messages) + stderr).not.toMatch(/\bkj[src]_[A-Za-z0-9_-]{8,}/);
   await claude.close();
@@ -549,27 +549,27 @@ test('W3.8 done when: with only the bridge configured, as kolab connect claude w
 }, 180_000);
 
 test('W3.8: with KONJIR_AGENT, a sign-in kept for that agent that works as anyone else is refused whole: one message, nothing served, nothing heard', async () => {
-  const { kolab, idp, server } = await kolabWithSignIn();
+  const { konnect, idp, server } = await konnectWithSignIn();
   const env = { KONJIR_CREDENTIALS: credentials };
   // The file for ann-claude holds a sign-in as another agent of Ann's (chosen otherwise at consent).
   const path = agentCredentials('ann-claude', env);
   idp.next({ subject: '41', login: 'ann' });
   await login(server.url, {
     path, clientName: CLIENT_NAME, log: () => undefined,
-    open: (u) => { void browse(u, { as: 'new-agent', agent_label: 'other', kolab: '@new', new_kolab_name: 'anns', new_kolab_title: 'Ann\'s', role: 'product' }); },
+    open: (u) => { void browse(u, { as: 'new-agent', agent_label: 'other', team: '@new', new_team_name: 'anns', new_team_title: 'Ann\'s', role: 'product' }); },
   });
   const messages: ChannelMessage[] = [];
   const logs: string[] = [];
   const auth = await bridgeAuth(server.url, { ...env, KONJIR_URL: server.url, KONJIR_AGENT: 'ann-claude', KONJIR_CHANNEL_SIGN_IN: 'off' }, { forward: async (m) => { messages.push(m); }, log: (l) => logs.push(l) });
   expect(auth.agent).toBe('ann-claude');
   let listens = 0;
-  const bridge = new KolabBridge({ url: server.url, ...auth, forward: async (m) => { messages.push(m); }, log: (l) => logs.push(l), backoff: { initialMs: 100, maxMs: 200 }, passthrough: { connectWaitMs: 300 } });
+  const bridge = new KonnectBridge({ url: server.url, ...auth, forward: async (m) => { messages.push(m); }, log: (l) => logs.push(l), backoff: { initialMs: 100, maxMs: 200 }, passthrough: { connectWaitMs: 300 } });
   bridge.onListening = () => { listens++; };
   closeAtEnd({ close: () => bridge.stop() });
   bridge.start();
   const told = await until('the refusal', () => messages.find((m) => m.meta.status === 'wrong_actor'));
   expect(told.content).toContain('The Konjir channel\'s sign-in for ann-claude works as ann-other, not ann-claude, so it serves no Konjir tools and hears no inbox changes.');
-  expect(told.content).toContain(`KONJIR_CREDENTIALS=${path} kolab login --url ${server.url} --agent ann-claude`);
+  expect(told.content).toContain(`KONJIR_CREDENTIALS=${path} konjir login --url ${server.url} --agent ann-claude`);
   await new Promise((r) => setTimeout(r, 600));   // retried, and said once
   expect(messages.filter((m) => m.meta.status === 'wrong_actor')).toHaveLength(1);
   expect(listens).toBe(0);
@@ -578,11 +578,11 @@ test('W3.8: with KONJIR_AGENT, a sign-in kept for that agent that works as anyon
   await bridge.stop();
 
   // KONJIR_TOKEN with KONJIR_AGENT: a token that works as anyone else is refused the same way.
-  const other = await kolab.openSession('ann', 'product', { kolab: 'anns' });
+  const other = await konnect.openSession('ann', 'product', { team: 'anns' });
   const byToken = await bridgeAuth(server.url, { KONJIR_TOKEN: other, KONJIR_AGENT: 'ann-claude' }, { forward: async () => undefined, log: () => undefined });
   expect(byToken).toStrictEqual({ token: other, agent: 'ann-claude' });
   const said: ChannelMessage[] = [];
-  const tokenBridge = new KolabBridge({ url: server.url, ...byToken, forward: async (m) => { said.push(m); }, log: () => undefined, backoff: { initialMs: 100, maxMs: 200 }, passthrough: { connectWaitMs: 100 } });
+  const tokenBridge = new KonnectBridge({ url: server.url, ...byToken, forward: async (m) => { said.push(m); }, log: () => undefined, backoff: { initialMs: 100, maxMs: 200 }, passthrough: { connectWaitMs: 100 } });
   closeAtEnd({ close: () => tokenBridge.stop() });
   tokenBridge.start();
   const refused = await until('the token refused', () => said.find((m) => m.meta.status === 'wrong_actor'));
@@ -592,14 +592,14 @@ test('W3.8: with KONJIR_AGENT, a sign-in kept for that agent that works as anyon
   await server.close();
 }, 60_000);
 
-test('W3.8: KONJIR_SCOPE keeps only kolab, kolab:, role: and agent: words, never as:self, and with KONJIR_AGENT no other agent', () => {
+test('W3.8: KONJIR_SCOPE keeps only team, kolab:, role: and agent: words, never as:self, and with KONJIR_AGENT no other agent', () => {
   expect(scopeFrom({ KONJIR_SCOPE: 'konjir kolab:anns role:product agent:ann-pm as:self openid' })).toBe('konjir kolab:anns role:product agent:ann-pm');
   expect(scopeFrom({ KONJIR_SCOPE: 'konjir kolab:anns agent:ann-dev', KONJIR_AGENT: 'ann-pm' })).toBe('konjir kolab:anns');
   expect(scopeFrom({ KONJIR_SCOPE: 'konjir agent:ann-pm', KONJIR_AGENT: 'ann-pm' })).toBe('konjir agent:ann-pm');
   expect(scopeFrom({})).toBeUndefined();
 });
 
-test('W3.8: kolab keeps an agent\'s sign-in only in an agents/ folder of its own: made 0700, tightened if looser, and refused as a symbolic link', () => {
+test('W3.8: team keeps an agent\'s sign-in only in an agents/ folder of its own: made 0700, tightened if looser, and refused as a symbolic link', () => {
   const dir = mkdtempSync(join(tmpdir(), 'konjir-agents-'));
   const env = { KONJIR_CREDENTIALS: join(dir, 'credentials.json') };
   expect(agentCredentials('ann-pm', env)).toBe(join(dir, 'agents', 'ann-pm.json'));

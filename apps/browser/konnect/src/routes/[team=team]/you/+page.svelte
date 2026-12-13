@@ -1,7 +1,7 @@
 <!--
   You (the Expo app's (tabs)/you.tsx): the account signed in, and in what team; this browser's
-  theme, Predawn or Daybreak; what notifies you; Kolab's own pages (people, invitations, access);
-  and signing out, of konnect and Kolab's pages at once.
+  theme, Predawn or Daybreak; what notifies you; konnect's own pages (people, invitations, access);
+  and signing out.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';

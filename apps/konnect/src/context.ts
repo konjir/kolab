@@ -87,7 +87,7 @@ export function normalUrl(given: string): string {
  * The service konnect talks to: KONNECT_URL, else the hosted one; on a machine whose sign-ins are
  * all kept under the hosted service's old URL (LEGACY_HOSTED_URL), that one, which still answers.
  */
-export function kolabUrl(env: Env): string {
+export function konnectUrl(env: Env): string {
   if (env.KONNECT_URL) return checkUrl(normalUrl(env.KONNECT_URL), 'KONNECT_URL');
   const kept = allTeams(env).flatMap((t) => t.urls);
   return kept.includes(LEGACY_HOSTED_URL) && !kept.includes(HOSTED_URL) ? LEGACY_HOSTED_URL : HOSTED_URL;
@@ -143,7 +143,7 @@ export class Ctx {
     this.cwd = io.cwd ?? process.cwd();
     this.out = io.out ?? ((l: string) => console.log(l));
     this.err = io.err ?? ((l: string) => console.error(l));
-    this.url = kolabUrl(this.env);
+    this.url = konnectUrl(this.env);
     this.as = actingAs(args, this.env);
   }
 

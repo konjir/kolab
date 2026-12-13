@@ -7,7 +7,7 @@ import pg from 'pg';
 import { log } from '@konjir/log';
 
 /**
- * Kolab's database, reached through Kysely (DAT1): managed Postgres over pg in production,
+ * konnect's database, reached through Kysely (DAT1): managed Postgres over pg in production,
  * PGlite in tests and local development. The engine speaks raw SQL with positional
  * parameters, for its recursive walks and row-level security.
  */
@@ -99,7 +99,7 @@ let pgNotify: Promise<typeof import('@onivoro/server-pg-notify/listener')> | und
 const loadPgNotify = () => (pgNotify ??= import('@onivoro/server-pg-notify/listener'));
 
 /**
- * The listener's own log lines, in Kolab's format, at warn and error only, as the server logs.
+ * The listener's own log lines, in konnect's format, at warn and error only, as the server logs.
  * It never puts a payload in them.
  */
 const listenerLogger = {

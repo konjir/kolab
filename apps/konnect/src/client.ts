@@ -1,11 +1,11 @@
 /**
- * konnect's client of Kolab: one team's sign-in, and one method per server tool it calls. Each
+ * konnect's client of konnect: one team's sign-in, and one method per server tool it calls. Each
  * command is built from these, so a new server tool is a new method here and nothing else changes
  * below the command.
  *
  * A tool an older service may not have (leases, hosts, direct-message history, removing an agent,
  * archiving or deleting a team, saying state) is called through `newer`, which refuses with NotYet,
- * said plainly, where Kolab's own refusal would mislead.
+ * said plainly, where konnect's own refusal would mislead.
  */
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StoredLogin, safeUrl } from '@konjir/login';
@@ -15,7 +15,7 @@ import type { AgentState, Channel, ChannelMessage, Found, Member, Message } from
 /** What a server that can't do something yet answers, said plainly. */
 export class NotYet extends Error {}
 
-/** Kolab's own refusal of a call (a tool error), told apart from a call that never reached it. */
+/** konnect's own refusal of a call (a tool error), told apart from a call that never reached it. */
 export class Refused extends Error {}
 
 /**
@@ -27,14 +27,14 @@ export class SignInError extends Error {}
 /** What a drain of a read tool read: oldest first, how many are still unread, and what stopped it, if anything did. */
 export interface Drained<T> { messages: T[]; more: number; error?: Error }
 
-/** How long the unread line may wait for Kolab: a command that has done its work never stalls on it. */
+/** How long the unread line may wait for konnect: a command that has done its work never stalls on it. */
 export const UNREAD_WAIT_MS = 2_000;
 
 /** Who a session is, as konjir_whoami says. */
 /** A question one of the person's agents has waiting, as the service keeps it: sealed between the machine it asks on and a device paired with it. */
 export interface AgentQuestion { agent: string; host: string; ref: string; sealed: string; asked_at: string; expires_at: string }
 
-export interface Me { actor: string; kind: string; owner: string | null; kolab: string; role: string; subscribe?: string[] }
+export interface Me { actor: string; kind: string; owner: string | null; team: string; role: string; subscribe?: string[] }
 
 /** What is unread for the session, from its answers: direct messages, and each channel with any. */
 export interface Unread {
@@ -52,14 +52,14 @@ export type As = { kind: 'person' } | { kind: 'agent'; label: string; owner?: st
 export const DIRECT_HISTORY_TOOL = 'konjir_list_messages';
 export const REMOVE_AGENT_TOOL = 'konjir_remove_agent';
 
-/** The client's name on Kolab's sign-in page. */
+/** The client's name on konnect's sign-in page. */
 export const CLIENT_NAME = 'konnect';
 
 // The published build (scripts/bundle.mjs) defines this as the package's version.
 declare const KONNECT_VERSION: string | undefined;
 
 /**
- * Who konnect says it is as it connects (MCP's clientInfo), which Kolab logs (event mcp_client):
+ * Who konnect says it is as it connects (MCP's clientInfo), which konnect logs (event mcp_client):
  * its own version, so how many still run each one can be counted. Up to 0.8.0 it always said
  * 0.1.0. Its name stays `konnect`.
  */
@@ -67,7 +67,7 @@ export const CLIENT_INFO = { name: CLIENT_NAME, version: typeof KONNECT_VERSION 
 
 /** At most this many pages, or rounds of unread messages, in one command. */
 const MAX_ROUNDS = 50;
-/** Kolab's read tools read at most this many at a time (MESSAGES_AT_ONCE). */
+/** konnect's read tools read at most this many at a time (MESSAGES_AT_ONCE). */
 const AT_ONCE = 20;
 /** The most messages one drain reads, when no limit is given. */
 export const DRAIN_MAX = MAX_ROUNDS * AT_ONCE;
@@ -87,7 +87,7 @@ export class TeamClient {
 
   /**
    * Connects with the team's kept sign-in (`file`), and checks, before anything else is called,
-   * that it is `as` in the team's kolab (konjir_whoami): the person's own by default, or with `as`
+   * that it is `as` in the team (konjir_whoami): the person's own by default, or with `as`
    * an agent's, by its label. A file holding anyone else's sign-in is refused. Throws when there is
    * none, or it has ended.
    */
@@ -95,7 +95,7 @@ export class TeamClient {
     const c = await TeamClient.connect(team, url, file, as);
     try {
       const me = await c.whoami();
-      const ok = !!me && typeof me === 'object' && me.kolab === team && (as.kind === 'person'
+      const ok = !!me && typeof me === 'object' && me.team === team && (as.kind === 'person'
         ? me.kind === 'person'
         : me.kind === 'agent' && !!me.owner && me.actor === `${me.owner}-${as.label}` && (as.owner === undefined || me.owner === as.owner));
       if (!ok) {
@@ -134,11 +134,11 @@ export class TeamClient {
 
   /**
    * The MCP client itself, for what outlives one call. Nothing uses it: `konnect mcp` wakes an
-   * agent through the channel bridge's own subscription (KolabBridge, in mcp.ts).
+   * agent through the channel bridge's own subscription (KonnectBridge, in mcp.ts).
    */
   get session(): Client { return this.mcp; }
 
-  /** One tool call: its structured result, or Refused with Kolab's words. */
+  /** One tool call: its structured result, or Refused with konnect's words. */
   private async call<T>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
     let r: Awaited<ReturnType<Client['callTool']>>;
     try {
@@ -170,7 +170,7 @@ export class TeamClient {
    * Reads a read tool until nothing more is unread, or `max` are read (DRAIN_MAX by default):
    * oldest first, each marked read as it is read. A failure partway is returned with what was read
    * before it, never thrown, so the caller still shows what is now marked read. `more` is how many
-   * Kolab says are still unread after the last round.
+   * konnect says are still unread after the last round.
    */
   private async drain<T>(tool: string, args: Record<string, unknown>, max = DRAIN_MAX): Promise<Drained<T>> {
     const messages: T[] = [];
@@ -243,12 +243,12 @@ export class TeamClient {
   }
 
   /**
-   * What is unread for the session, in one read of its answers (konjir://answers/<kolab>/<actor>):
+   * What is unread for the session, in one read of its answers (konjir://answers/<team>/<actor>):
    * how many direct messages, and per channel followed with any unread, or with an unread mention,
    * the counts. It reads; it marks nothing.
    */
   async unread(): Promise<Unread> {
-    const uri = `konjir://answers/${encodeURIComponent(this.me.kolab)}/${encodeURIComponent(this.me.actor)}`;
+    const uri = `konjir://answers/${encodeURIComponent(this.me.team)}/${encodeURIComponent(this.me.actor)}`;
     let body: { messages?: { unread?: number; unread_more?: boolean }; channels?: Unread['channels'] } = {};
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -274,7 +274,7 @@ export class TeamClient {
 
   /** konjir_invite: the owner invites people by their GitHub usernames (at most 10 a call). */
   invite(accounts: string[]) {
-    return this.call<{ kolab: string; invited: Invitation[]; already_invited: Invitation[]; already_members: string[]; declined_recently: string[] }>('konjir_invite', { accounts });
+    return this.call<{ team: string; invited: Invitation[]; already_invited: Invitation[]; already_members: string[]; declined_recently: string[] }>('konjir_invite', { accounts });
   }
 
   /** konjir_list_invitations, every page: the owner's invitations still waiting for an answer. */
@@ -284,7 +284,7 @@ export class TeamClient {
   async withdraw(invitation: string): Promise<Invitation> { return (await this.call<{ withdrawn: Invitation }>('konjir_withdraw_invitation', { invitation })).withdrawn; }
 
   /** konjir_remove_member: the owner removes a person, and their agents go with them. */
-  removeMember(member: string) { return this.call<{ kolab: string; removed: string; agents: string[]; ended: number }>('konjir_remove_member', { member }); }
+  removeMember(member: string) { return this.call<{ team: string; removed: string; agents: string[]; ended: number }>('konjir_remove_member', { member }); }
 
   /** A tool this service may not have yet (an older one): NotYet says so plainly, where a refusal would mislead. */
   private async newer<T>(tool: string, args: Record<string, unknown>, what: string): Promise<T> {
@@ -308,7 +308,7 @@ export class TeamClient {
 
   /** REMOVE_AGENT_TOOL: a person removes an agent of their own, by its name. */
   removeAgent(label: string) {
-    return this.newer<{ kolab: string; removed: string; label: string; revoked: number; ended: number }>(REMOVE_AGENT_TOOL, { agent: label }, 'remove an agent');
+    return this.newer<{ team: string; removed: string; label: string; revoked: number; ended: number }>(REMOVE_AGENT_TOOL, { agent: label }, 'remove an agent');
   }
 
   // ---- leases: a named thing one member holds at a time, for a while --------------------------------
@@ -382,14 +382,14 @@ export class TeamClient {
   /** konjir_end_host: forgets a machine of the person's; with `instance`, only while it is still that one. */
   endHost(name: string, instance?: string) { return this.newer<{ ended: boolean }>('konjir_end_host', { name, ...(instance ? { instance } : {}) }, 'start agents on another machine'); }
 
-  /** konjir_archive_kolab: the owner archives the team, named: everything is kept, and a Konjir admin can unarchive it. */
-  archiveTeam(team: string) { return this.newer<{ archived: string; ended: number }>('konjir_archive_kolab', { kolab: team }, 'archive a team'); }
+  /** konjir_archive_team: the owner archives the team, named: everything is kept, and a Konjir admin can unarchive it. */
+  archiveTeam(team: string) { return this.newer<{ archived: string; ended: number }>('konjir_archive_team', { team: team }, 'archive a team'); }
 
-  /** konjir_erase_kolab: the owner deletes the team, named, and everything in it, for good. */
-  deleteTeam(team: string) { return this.newer<{ erased: string; ended: number; revoked: number; messages: number }>('konjir_erase_kolab', { kolab: team }, 'delete a team'); }
+  /** konjir_erase_team: the owner deletes the team, named, and everything in it, for good. */
+  deleteTeam(team: string) { return this.newer<{ erased: string; ended: number; revoked: number; messages: number }>('konjir_erase_team', { team: team }, 'delete a team'); }
 
-  /** konjir_leave_kolab: the person leaves the team, and their agents with them. */
-  leave() { return this.call<{ left: string; agents: string[]; ended: number }>('konjir_leave_kolab'); }
+  /** konjir_leave_team: the person leaves the team, and their agents with them. */
+  leave() { return this.call<{ left: string; agents: string[]; ended: number }>('konjir_leave_team'); }
 
   // ---- instructions, profiles and memory: the person's own, read and written by them and their agents ----
   // Each names a layer only when it means one (`layer`): left out, a read is both layers merged, as
@@ -444,17 +444,17 @@ export interface AgentStatus {
   needs_you: { mentioned_unread: number; capped: number; not_running_with_unread: number; blocked?: number; failed?: number };
 }
 
-/** A machine of the person's that hosts, as Kolab's host tools give one: `serving` while it has said so in the last half minute. */
+/** A machine of the person's that hosts, as konnect's host tools give one: `serving` while it has said so in the last half minute. */
 export interface Host { name: string; folder: string | null; serving: boolean; started_at: string; seen_at: string; agents: string[]; running: string[]; public_key: string }
 
 /** A request a hosting machine took: `from` is who asked, always the machine's own person. */
 export interface HostRequest { id: string; kind: 'hello' | 'start' | 'stop' | 'end'; body: string; from: string; requested_at: string; expires_at: string }
 
-/** A lease, as Kolab's lease tools give one: `holder` a stored name. */
+/** A lease, as konnect's lease tools give one: `holder` a stored name. */
 export interface Lease { name: string; holder: string; claimed_at: string; expires_at: string; note: string | null }
 
-/** An invitation, as Kolab's invitation tools give one. */
-export interface Invitation { id: string; kolab: string; account: string; state: string; invited_by: string; created_at: string }
+/** An invitation, as konnect's invitation tools give one. */
+export interface Invitation { id: string; team: string; account: string; state: string; invited_by: string; created_at: string }
 
 /** An error from the transport or the sign-in, in konnect's words, with what to do next. */
 export function said(e: unknown, team: string, url: string, as: As = { kind: 'person' }): Error {

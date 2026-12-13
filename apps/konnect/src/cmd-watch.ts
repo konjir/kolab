@@ -8,7 +8,7 @@
  * missed however much is unread there. --json prints one JSON object a line.
  */
 import { StoredLogin } from '@konjir/login';
-import { KolabBridge } from '@konjir/channel-bridge/bridge';
+import { KonnectBridge } from '@konjir/channel-bridge/bridge';
 import { isAnswers, type AnswersBody } from '@konjir/channel-bridge/messages';
 import { targetOf, type Target } from './chat.js';
 import { CLIENT_NAME, type TeamClient } from './client.js';
@@ -73,7 +73,7 @@ export async function watch(ctx: Ctx, rest: string[]): Promise<void> {
 
     if (!ctx.json) ctx.err(`Watching ${from ? (from.kind === 'channel' ? `#${from.channel}` : printable(from.given)) : `team ${team}`} as @${printable(me)}. Nothing is marked as received. Ctrl-C ends it.`);
     await new Promise<void>((resolve) => {
-      const bridge = new KolabBridge({
+      const bridge = new KonnectBridge({
         url: ctx.url, login: new StoredLogin(ctx.url, { path: ctx.file(team), clientName: CLIENT_NAME }), agent: me,
         catalog: false, channelName: 'konnect',
         describe: {

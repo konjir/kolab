@@ -15,8 +15,8 @@
     ["postgres://kolab:p@ss/w0rd@db.internal/kolab", "postgres://kolab:***@db.internal/kolab"],
     ["postgresql://kolab:ab/cd@db", "postgresql://kolab:***@db"],
     ["{\"url\":\"postgres://u:pw@h/d\",\"to\":\"lee@konjir.com\"}", "{\"url\":\"postgres://u:***@h/d\",\"to\":\"lee@konjir.com\"}"],
-    ["host=db.internal port=5432 password=hunter2 dbname=kolab", "host=db.internal port=5432 password=*** dbname=kolab"],
-    ["host=db password='two words' user=kolab", "host=db password=*** user=kolab"],
+    ["host=db.internal port=5432 password=hunter2 dbname=team", "host=db.internal port=5432 password=*** dbname=team"],
+    ["host=db password='two words' user=team", "host=db password=*** user=team"],
     ["https://kolab.konjir.com/healthz", "https://kolab.konjir.com/healthz"],
     ["GET /api/session/oauth/callback?code=kjc_abc&state=xyz123 answered 502", "GET /api/session/oauth/callback?code=***&state=*** answered 502"],
     ["/oauth/callback/github?state=s1&code=3584d83530557fdd1f46", "/oauth/callback/github?state=***&code=***"],
@@ -38,5 +38,5 @@
     ["éBearer abcdefgh12345678 and épostgres://u:pw@h", "éBearer *** and épostgres://u:***@h"]
   ],
   "secretFields": ["token", "adminToken", "client_secret", "password", "Authorization", "cookie", "code_verifier", "codeVerifier", "apiKey", "refreshToken", "refresh_token", "code", "state", "privateKey", "private_key", "secret", "pass", "pwd", "sessionId", "session_id"],
-  "plainFields": ["event", "status", "codeName", "actor", "kolab", "session", "passes", "statement"]
+  "plainFields": ["event", "status", "codeName", "actor", "team", "session", "passes", "statement"]
 }

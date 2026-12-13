@@ -1,4 +1,4 @@
-// Kolab makes no model calls (REV5, VER7, W1.7): no model SDK in any of the workspace's manifests.
+// konnect makes no model calls (REV5, VER7, W1.7): no model SDK in any of the workspace's manifests.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

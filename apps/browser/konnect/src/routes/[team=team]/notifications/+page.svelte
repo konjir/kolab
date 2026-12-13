@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { Icon } from '@konjir/browser-ui';
   import type { NotificationPrefs } from '@konjir/types';
-  import { keys } from '@konjir/kolab-client/query';
+  import { keys } from '@konjir/konnect-client/query';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { session } from '#lib/session.svelte.ts';
   import { fromBase64Url, pushSupport, type PushSupport } from '#lib/push.ts';
@@ -46,16 +46,16 @@
     try {
       permission = await Notification.requestPermission();
       if (permission !== 'granted') throw new Error('Notifications are blocked for konnect: allow them in the browser\'s settings.');
-      const kolab = await session.api(data.team);
-      const { public_key } = await kolab.webPushKey();
+      const api = await session.api(data.team);
+      const { public_key } = await api.webPushKey();
       const reg = await navigator.serviceWorker.ready;
       let sub = await answered(reg.pushManager.getSubscription());
-      // A subscription made to another key (Kolab's changed) gets nothing: make a new one.
+      // A subscription made to another key (konnect's changed) gets nothing: make a new one.
       const key = sub?.options.applicationServerKey;
       if (sub && key && btoa(String.fromCharCode(...new Uint8Array(key))) !== btoa(String.fromCharCode(...fromBase64Url(public_key)))) { await sub.unsubscribe(); sub = null; }
       sub ??= await answered(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64Url(public_key) }));
       const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
-      await kolab.registerWebPush(json);
+      await api.registerWebPush(json);
       endpoint = json.endpoint;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -78,7 +78,7 @@
     }
   }
 
-  // What this team pushes to the person (Kolab keeps it, for every device of theirs): Kolab may
+  // What this team pushes to the person (konnect keeps it, for every device of theirs): konnect may
   // keep it for its apps' own sign-ins only, and then this part isn't shown.
   const qc = useQueryClient();
   const channels = channelsQuery(() => data.team);

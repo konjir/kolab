@@ -37,7 +37,7 @@
   const directory = $derived(directoryOf({ me: actor, members: members.data?.members ?? [], conversations: conversations.data?.conversations ?? [], query: jump }));
   const problem = $derived([channels, members, conversations].find((x) => x.error)?.error);
   // Something unread in another team: a dot on the team's tile.
-  const elsewhere = $derived((myTeams.data?.teams ?? []).some((t) => t.kolab !== team && t.unread > 0));
+  const elsewhere = $derived((myTeams.data?.teams ?? []).some((t) => t.team !== team && t.unread > 0));
   const path = $derived(decodeURIComponent(page.url.pathname));
   const shownDm = $derived(sidebar && !page.url.searchParams.get('as') && path.startsWith(`/${team}/c/dm/`) ? path.slice(`/${team}/c/dm/`.length) : undefined);
   const shownChannel = $derived(sidebar && path.startsWith(`/${team}/c/channel/`) ? path.slice(`/${team}/c/channel/`.length) : undefined);

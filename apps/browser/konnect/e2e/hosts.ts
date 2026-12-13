@@ -1,26 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
-import type { Seeded } from '@konjir/kolab-client/testing';
+import type { Seeded } from '@konjir/konnect-client/testing';
 
 /**
  * The server the tests run against (playwright.config.ts: apps/server/scripts/konnect-local.ts):
  * konnect's app and the server on one origin.
  */
 const PORT = Number(process.env.KONJIR_E2E_PORT ?? 7461);
+/** The app, and the server on the same origin. */
 export const KONNECT = `http://localhost:${PORT}`;
-/** The server: the same origin as the app. */
-export const KOLAB = KONNECT;
 /** The server's /mcp as the tests' own Node process reaches it. */
 export const MCP_FROM_NODE = `http://127.0.0.1:${PORT}/mcp`;
-/** How many messages the Kolab is seeded with in hub's #general. */
+/** How many messages the server is seeded with in hub's #general. */
 export const SEEDED_MESSAGES = 300;
 
-/** What the Kolab was seeded with: hub's people's hand-issued tokens, for the tests' own calls, and #general's ids. */
+/** What the server was seeded with: hub's people's hand-issued tokens, for the tests' own calls, and #general's ids. */
 export const seeded = (): Seeded => JSON.parse(readFileSync(process.env.KONJIR_E2E_SEED_FILE!, 'utf8')) as Seeded;
 
 /**
- * Signs `page` in as Ann, the way a person signs in to konnect: Kolab's own sign-in, through the
- * stub identity in place of GitHub, which sets Kolab's session cookie and comes back to `next`:
+ * Signs `page` in as Ann, the way a person signs in to konnect: konnect's own sign-in, through the
+ * stub identity in place of GitHub, which sets konnect's session cookie and comes back to `next`:
  * by default konnect's checks (`/dev`), which say who is signed in.
  */
 export async function signIn(page: Page, next = '/dev') {
@@ -34,8 +33,8 @@ export async function signIn(page: Page, next = '/dev') {
 
 /** The session cookie's token, as a test's own Node process calls /mcp with it (the browser's script never sees it). */
 export const sessionToken = async (page: Page) =>
-  decodeURIComponent((await page.context().cookies(KOLAB)).find((c) => c.name === 'konjir_session')!.value);
+  decodeURIComponent((await page.context().cookies(KONNECT)).find((c) => c.name === 'konjir_session')!.value);
 
-/** The sign-in Kolab (playwright.config.ts): short-lived tokens, and the stub signing in someone new. */
+/** The sign-in konnect (playwright.config.ts): short-lived tokens, and the stub signing in someone new. */
 const SIGNIN_PORT = Number(process.env.KONJIR_E2E_SIGNIN_PORT ?? PORT + 1);
 export const SIGNIN_KONNECT = `http://localhost:${SIGNIN_PORT}`;

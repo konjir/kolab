@@ -1,9 +1,9 @@
-// konnect's teams and agents end to end, against a Kolab started here (test/team.ts): the owner
+// konnect's teams and agents end to end, against a server started here (test/team.ts): the owner
 // invites a teammate by GitHub username, who runs konnect login with no team, picks the invitation
-// on Kolab's page and lands in the team; team list shows the owner who is invited; team remove
+// on konnect's page and lands in the team; team list shows the owner who is invited; team remove
 // withdraws an invitation or removes a member; team leave names the team and drops the agents'
 // logins with it. Then `konnect agent run|add|list|remove`: the agent made and logged in through
-// Kolab's setup page, its entry with no token, the harness started (or what to install), and
+// konnect's setup page, its entry with no token, the harness started (or what to install), and
 // `--agent` acting as it.
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +13,7 @@ import { browse, exitOf, fails, machine, pressing, teams } from './team.js';
 
 const cy = { subject: '43', login: 'cy' };
 
-test('the owner invites by GitHub username; the teammate runs konnect login with no team, accepts on Kolab\'s page and lands in it; team list, remove and leave', async () => {
+test('the owner invites by GitHub username; the teammate runs konnect login with no team, accepts on konnect\'s page and lands in it; team list, remove and leave', async () => {
   const { server, idp, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
@@ -40,7 +40,7 @@ test('the owner invites by GitHub username; the teammate runs konnect login with
   expect(JSON.parse(await ann.run(['team', 'list', '--json'])).invited).toMatchObject([{ account: 'cy', invited_by: 'ann' }]);
   expect(await bo.run(['team', 'list'])).not.toContain('@cy');
 
-  // Cy runs konnect login with no team: Kolab's page lists the invitation, and Cy accepts it.
+  // Cy runs konnect login with no team: konnect's page lists the invitation, and Cy accepts it.
   let page = '';
   idp.next(cy);
   const joined = await cyM.run(['login'], { open: (u) => { void browse(u, (b, h) => { page = h; return pressing('pick=accept:')(b); }); } });
@@ -122,7 +122,7 @@ test('the owner archives a team, named: everyone is logged out of it, and it is 
   expect(await exitOf(bo.run(['receive', '#general']))).toBe(3);
 });
 
-test('konnect agent run <name> claude: the agent added and logged in on Kolab\'s setup page, its .mcp.json entry with no token and with its system prompt\'s parts, and Claude Code started as the agent', async () => {
+test('konnect agent run <name> claude: the agent added and logged in on konnect\'s setup page, its .mcp.json entry with no token and with its system prompt\'s parts, and Claude Code started as the agent', async () => {
   const { server, idp, signIn, ann: annId } = await teams();
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
@@ -300,11 +300,11 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
 });
 
 test('OpenCode is woken through its own API: the notice is put in its prompt box and submitted, each message once, and tried again while OpenCode isn\'t up', async () => {
-  const { kolab, server, idp, signIn, ann: annId } = await teams();
+  const { konnect, server, idp, signIn, ann: annId } = await teams();
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
   await ann.run(['agent', 'add', 'coder'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
-  const bo = await kolab.openSession('bo', 'product', { kolab: 'hub' });
+  const bo = await konnect.openSession('bo', 'product', { team: 'hub' });
   const { wakeOpenCode, withPort } = await import('../src/opencode.js');
   // The port is settled once: the person's when it is usable, else konnect's, and an unusable one of theirs is taken out.
   const ours = async () => 4000;
@@ -326,7 +326,7 @@ test('OpenCode is woken through its own API: the notice is put in its prompt box
   });
   try {
     // A message while OpenCode isn't answering yet: tried again, and given once it is.
-    await kolab.sendMessage(bo, 'ann-coder', 'SECRET are you there?');
+    await konnect.sendMessage(bo, 'ann-coder', 'SECRET are you there?');
     await new Promise((r) => setTimeout(r, 600));
     expect(given).toStrictEqual([]);
     // It takes the notice but not the submit, at first: the notice is put in once, never twice.
@@ -341,7 +341,7 @@ test('OpenCode is woken through its own API: the notice is put in its prompt box
     expect(given[0]).toMatch(/^New for you in team hub: a direct message from @bo\.\nReceive it now with konnect_receive/);
     expect(given[0]).not.toContain('SECRET');
     // Another message: a second notice, of that one alone.
-    await kolab.sendChannelMessage(bo, 'general', 'and this?', { mentions: ['ann/coder'] });
+    await konnect.sendChannelMessage(bo, 'general', 'and this?', { mentions: ['ann/coder'] });
     for (const end = Date.now() + 10_000; given.length < 2 && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
     expect(given[1]).toMatch(/^New for you in team hub: a message in #general \(mentioning you\)\./);
     expect(given).toHaveLength(2);
@@ -349,7 +349,7 @@ test('OpenCode is woken through its own API: the notice is put in its prompt box
 });
 
 test('konnect agent add prints the entry and starts nothing; agent list says what each agent is doing and which are set up here', async () => {
-  const { kolab, server, idp, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, idp, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
   const self = () => ({ command: 'node', args: ['k.mjs'] });
@@ -376,7 +376,7 @@ test('konnect agent add prints the entry and starts nothing; agent list says wha
   expect(lines[0]).toBe('helper     not running   set up here');
   expect(lines[1]).toBe('reviewer   not running');
   expect(JSON.parse(await ann.run(['agent', 'list', '--json']))).toContainEqual({ name: 'helper', connected: expect.any(Boolean), state: null, set_up_here: true, running_here: false, running_on: [] });
-  await kolab.openSession('ann-reviewer', 'product', { kolab: 'hub' });
+  await konnect.openSession('ann-reviewer', 'product', { team: 'hub' });
   expect(JSON.parse(await ann.run(['agent', 'list', '--json']))).toContainEqual({ name: 'reviewer', connected: true, state: null, set_up_here: false, running_here: false, running_on: [] });
   expect((await ann.run(['agent', 'list'])).split('\n')).toContain('reviewer   not running');
   // Someone with none.

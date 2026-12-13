@@ -1,7 +1,7 @@
 /**
- * Web push from Kolab to konnect in a browser (docs/plans/konnect-pwa-self-hosting.md, part 4;
+ * Web push from konnect to konnect in a browser (docs/plans/konnect-pwa-self-hosting.md, part 4;
  * PROTOTYPE, branch proto-push): each push encrypted to its subscription's keys (RFC 8291, with
- * RFC 8188's aes128gcm), signed with Kolab's VAPID key (RFC 8292), and posted to the subscription's
+ * RFC 8188's aes128gcm), signed with konnect's VAPID key (RFC 8292), and posted to the subscription's
  * endpoint at the browser's push service. Node's own crypto, and no library: the whole of it is an
  * ECDH, two HKDFs, one AES-GCM and one ES256 signature.
  */
@@ -44,7 +44,7 @@ export function vapidPrivateKey(keys: VapidKeys): KeyObject {
 /**
  * The Authorization header of a push to `endpoint` (RFC 8292): `vapid t=<JWT>, k=<public key>`, the
  * JWT ES256-signed, its audience the push service's origin, valid for 12 hours, its subject who
- * runs this Kolab (a mailto: or https: URL; Apple refuses a push without one).
+ * runs this server (a mailto: or https: URL; Apple refuses a push without one).
  */
 export function vapidAuthorization(endpoint: string, keys: VapidKeys, subject: string, now = Date.now(), key = vapidPrivateKey(keys)): string {
   const header = b64u(Buffer.from(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
@@ -69,7 +69,7 @@ function keySchedule(ecdhSecret: Buffer, authSecret: Buffer, uaPublic: Buffer, a
 
 /**
  * `plaintext` encrypted to a subscription's keys (RFC 8291): one aes128gcm record (RFC 8188), whose
- * header carries a random salt and a fresh ECDH key of Kolab's, the only key the push service sees.
+ * header carries a random salt and a fresh ECDH key of konnect's, the only key the push service sees.
  */
 export function encryptPush(plaintext: Uint8Array, keys: { p256dh: string; auth: string }, opts: { salt?: Buffer; ecdh?: ReturnType<typeof createECDH> } = {}): Buffer {
   if (plaintext.length > MAX_WEB_PUSH_PLAINTEXT) throw new Error(`a web push carries at most ${MAX_WEB_PUSH_PLAINTEXT} bytes, not ${plaintext.length}`);
@@ -110,7 +110,7 @@ export function decryptPush(body: Buffer, sub: { privateKey: Buffer; p256dh: str
   return padded.subarray(0, end);
 }
 
-/** Checks a VAPID Authorization header against Kolab's public key; its claims when it holds. */
+/** Checks a VAPID Authorization header against konnect's public key; its claims when it holds. */
 export function verifyVapid(authorization: string, publicKey: string): { aud: string; exp: number; sub: string } {
   const m = /^vapid t=([^,\s]+),\s*k=([A-Za-z0-9_-]+)$/.exec(authorization);
   if (!m || m[2] !== publicKey) throw new Error('not a VAPID authorization by that key');
@@ -131,7 +131,7 @@ const WEB_PUSH_TIMEOUT_MS = 5_000;
 /**
  * A PushSend for web push subscriptions (PushMessage.web): each message encrypted to its
  * subscription and posted to its endpoint, all of a batch at once. A 2xx is sent; 404 or 410 means
- * the subscription is gone (`unregistered`, so Kolab forgets it); any other refusal is an error
+ * the subscription is gone (`unregistered`, so konnect forgets it); any other refusal is an error
  * ticket, logged at warn. Unreachable, timed out, 429 or 5xx is worth trying again: the batch
  * throws, so the outbox retries it, only when every push of it failed so (PROTOTYPE: a batch that
  * half failed so keeps error tickets for the rest; the real thing needs a ticket that says "again").
@@ -184,7 +184,7 @@ export function pushSenders(expo: PushSend | null, web: PushSend | null): PushSe
   return async (messages) => {
     const toWeb = messages.filter((m) => m.web);
     const toExpo = messages.filter((m) => !m.web);
-    const off = (what: string) => (): PushTicket => ({ ok: false, unregistered: false, error: `${what} is off on this Kolab` });
+    const off = (what: string) => (): PushTicket => ({ ok: false, unregistered: false, error: `${what} is off on this server` });
     const [w, e] = await Promise.all([
       toWeb.length ? (web ? web(toWeb) : toWeb.map(off('web push'))) : [],
       toExpo.length ? (expo ? expo(toExpo) : toExpo.map(off('push to konnect\'s phone app'))) : [],

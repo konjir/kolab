@@ -1,4 +1,4 @@
-// A person's own sign-in to a named team, and what it asks of Kolab's page beside the name: an
+// A person's own sign-in to a named team, and what it asks of konnect's page beside the name: an
 // `intent:join` or `intent:create` word, which only narrows what the page may do.
 import { expect, test } from '@jest/globals';
 import { CHOOSE_SCOPE, teamScope } from '../src/index.js';

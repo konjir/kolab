@@ -1,12 +1,12 @@
 // Sign in with Apple beside GitHub (Lee, 2026-11-23; Apple's guideline 4.8, for konnect's app):
 // AppleIdentity against a fake Apple, with keys made here (its authorize URL, its client secret, its
-// token exchange, and its id_token checks); and over HTTP, Kolab's sign-in page with a button for
+// token exchange, and its id_token checks); and over HTTP, konnect's sign-in page with a button for
 // each provider, a first Apple sign-in choosing a username before anyone is made, a later one found
 // by Apple's id alone, and the nonce binding a code to its own sign-in. Nothing reaches Apple.
 import { createHash, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 import { expect, test } from '@jest/globals';
-import type { Kolab } from '@konjir/engine';
-import { appSignIn, closeAtEnd, openKolab } from '@konjir/engine/testing';
+import type { Konnect } from '@konjir/engine';
+import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { APPLE_ORIGIN, applePrivateKey } from '../src/oauth/identity.js';
 import { NOTHING_TO_CHOOSE_UNINVITABLE } from '../src/oauth/oauth.controller.js';
 import { AppleIdentity, StubIdentity, startServer } from '../src/server.js';
@@ -183,7 +183,7 @@ test('Apple: an id_token that isn\'t Apple\'s, isn\'t for this Services ID, has 
   }
 });
 
-test('Apple: a key id Apple\'s keys don\'t name asks for them again, at most once a minute, so Apple\'s key rotation is picked up and a forged kid can\'t make Kolab hammer Apple', async () => {
+test('Apple: a key id Apple\'s keys don\'t name asks for them again, at most once a minute, so Apple\'s key rotation is picked up and a forged kid can\'t make konnect hammer Apple', async () => {
   let t = Date.parse('2026-11-23T12:00:00Z');
   const rotated = generateKeyPairSync('rsa', { modulusLength: 2048 });
   let keys = [jwk(appleKey.publicKey, 'apple-1')];
@@ -198,7 +198,7 @@ test('Apple: a key id Apple\'s keys don\'t name asks for them again, at most onc
   const nowS = () => Math.floor(t / 1000);
   token = idToken({ nonce: s256(VERIFIER), iat: nowS(), exp: nowS() + 600 });
   expect(await identify()).toBe(SUB);
-  // Apple rotates to a key Kolab hasn't seen: asked for again at once, the cache being older than a minute.
+  // Apple rotates to a key konnect hasn't seen: asked for again at once, the cache being older than a minute.
   keys = [jwk(appleKey.publicKey, 'apple-1'), jwk(rotated.publicKey, 'apple-2')];
   t += 61_000;
   token = idToken({ nonce: s256(VERIFIER), iat: nowS(), exp: nowS() + 600 }, { key: rotated.privateKey, kid: 'apple-2' });
@@ -211,7 +211,7 @@ test('Apple: a key id Apple\'s keys don\'t name asks for them again, at most onc
   expect(fetched()).toBe(2);
 });
 
-test('Apple: its settings are checked when Kolab starts, the private key as the .p8 file, joined by \\n, or its body alone, and nothing else', () => {
+test('Apple: its settings are checked when konnect starts, the private key as the .p8 file, joined by \\n, or its body alone, and nothing else', () => {
   const body = P8.split('\n').filter((l) => l && !l.startsWith('-----')).join('');
   for (const text of [P8, P8.replace(/\n/g, '\\n'), body]) expect(applePrivateKey(text).asymmetricKeyType).toBe('ec');
   const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
@@ -228,7 +228,7 @@ test('Apple: its settings are checked when Kolab starts, the private key as the 
 
 // ---- over HTTP --------------------------------------------------------------------------------
 
-/** A browser: cookies kept, Kolab's redirects followed, stopping at one that leaves it. */
+/** A browser: cookies kept, konnect's redirects followed, stopping at one that leaves it. */
 class Browser {
   readonly cookies = new Map<string, string>();
   constructor(readonly base: string) {}
@@ -248,7 +248,7 @@ class Browser {
       init = {};
     }
   }
-  /** Posts a form of Kolab's, as its page would: from Kolab's origin unless `origin` says otherwise. */
+  /** Posts a form of konnect's, as its page would: from konnect's origin unless `origin` says otherwise. */
   post(path: string, fields: Record<string, string>, origin = this.base) {
     return this.go(path, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() });
   }
@@ -259,8 +259,8 @@ const titleOf = (html: string) => /<title>([^<]*)<\/title>/.exec(html)?.[1];
 const csp = (res: Response) => res.headers.get('content-security-policy') ?? '';
 const hrefs = (html: string) => [...html.matchAll(/<a class="idp[^"]*" href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
 
-/** Kolab with GitHub's stand-in and the real AppleIdentity against a fake Apple, which answers each code with the id_token `tokens` holds for it. */
-async function serve(kolab: Kolab, opts: { revoke?: () => Response; warn?: (m: string) => void } = {}) {
+/** konnect with GitHub's stand-in and the real AppleIdentity against a fake Apple, which answers each code with the id_token `tokens` holds for it. */
+async function serve(konnect: Konnect, opts: { revoke?: () => Response; warn?: (m: string) => void } = {}) {
   const github = new StubIdentity({ label: 'GitHub' });
   const tokens = new Map<string, string>();
   const fake = fakeApple((form) => {
@@ -268,7 +268,7 @@ async function serve(kolab: Kolab, opts: { revoke?: () => Response; warn?: (m: s
     return t ? Response.json({ access_token: 'a.x', refresh_token: 'r.x', id_token: t }) : Response.json({ error: 'invalid_grant' }, { status: 400 });
   }, undefined, opts.revoke);
   const appleIdp = apple(fake.fetch, { warn: opts.warn });
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity: [github, appleIdp] });
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null, identity: [github, appleIdp] });
   closeAtEnd(server);
   return { base: new URL(server.url).origin, github, tokens, calls: fake.calls };
 }
@@ -288,14 +288,14 @@ function authorize(base: string, client: string, opts: { scope?: string; redirec
 }
 
 /**
- * The person presses Sign in with Apple on Kolab's sign-in page and signs in there as `sub`: Apple
- * answers Kolab's callback with a code whose id_token carries the nonce Kolab asked for (or
- * `nonce`). Returns the page Kolab shows then.
+ * The person presses Sign in with Apple on konnect's sign-in page and signs in there as `sub`: Apple
+ * answers konnect's callback with a code whose id_token carries the nonce konnect asked for (or
+ * `nonce`). Returns the page konnect shows then.
  */
 async function withApple(base: string, tokens: Map<string, string>, client: string, sub = SUB, opts: { scope?: string; redirect?: string; nonce?: string; browser?: Browser } = {}) {
   const browser = opts.browser ?? new Browser(base);
   const page = await browser.go(authorize(base, client, opts));
-  expect(titleOf(page.html)).toBe('Sign in · Kolab');
+  expect(titleOf(page.html)).toBe('Sign in · konnect');
   const toApple = await browser.go(hrefs(page.html)[0]);
   const at = toApple.left!;
   expect(at.origin + at.pathname).toBe(`${FAKE}/auth/authorize`);
@@ -306,16 +306,16 @@ async function withApple(base: string, tokens: Map<string, string>, client: stri
   return { ...(await browser.go(back)), browser, at };
 }
 
-test('with GitHub and Apple, Kolab\'s sign-in page offers a button for each, Sign in with Apple first and as Apple draws it, each leading to its provider for the same request', async () => {
-  const kolab = await openKolab();
-  const { base } = await serve(kolab);
+test('with GitHub and Apple, konnect\'s sign-in page offers a button for each, Sign in with Apple first and as Apple draws it, each leading to its provider for the same request', async () => {
+  const konnect = await openKonnect();
+  const { base } = await serve(konnect);
   const client = await register(base);
   const browser = new Browser(base);
   const page = await browser.go(authorize(base, client));
   expect(page.res.status).toBe(200);
   // Nothing started yet: no sign-in's cookie until a provider is chosen.
   expect(browser.cookies.size).toBe(0);
-  expect(page.html).toContain('<strong>konnect</strong> asks to work in Kolab, and gets its answer at <code>http://127.0.0.1:9</code>.');
+  expect(page.html).toContain('<strong>konnect</strong> asks to work in konnect, and gets its answer at <code>http://127.0.0.1:9</code>.');
   expect(page.html).toMatch(/<a class="idp apple" href="[^"]+"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="[^"]+"\/><\/svg><span>Sign in with Apple<\/span><\/a>\n<a class="idp" href="[^"]+">Sign in with GitHub<\/a>/);
   // Apple's colors: white on the dark theme, black on the light, in the system font.
   expect(page.html).toContain('a.idp.apple{background:#fff;border-color:#fff;color:#000;font-family:-apple-system');
@@ -331,29 +331,29 @@ test('with GitHub and Apple, Kolab\'s sign-in page offers a button for each, Sig
   expect(apple.left!.origin).toBe(FAKE);
   expect(apple.left!.searchParams.get('nonce')).toMatch(/^[A-Za-z0-9_-]{43}$/);
   expect(apple.left!.searchParams.get('redirect_uri')).toBe(`${base}/oauth/callback/apple`);
-  // A provider Kolab doesn't have is no choice: the page again.
-  expect(titleOf((await new Browser(base).go(`${authorize(base, client)}&provider=facebook`)).html)).toBe('Sign in · Kolab');
+  // A provider konnect doesn't have is no choice: the page again.
+  expect(titleOf((await new Browser(base).go(`${authorize(base, client)}&provider=facebook`)).html)).toBe('Sign in · konnect');
 });
 
 test('a first Sign in with Apple asks the person to choose a username, refuses one that is taken, then makes them and goes on to consent; the next finds them by Apple\'s id alone', async () => {
-  const kolab = await openKolab();
-  const { base, tokens, github } = await serve(kolab);
+  const konnect = await openKonnect();
+  const { base, tokens, github } = await serve(konnect);
   // A GitHub person called zed is someone else, whom no Apple sign-in can reach by name.
-  await kolab.signInWith({ provider: 'stub', subject: '77', login: 'zed' });
+  await konnect.signInWith({ provider: 'stub', subject: '77', login: 'zed' });
   const client = await register(base);
 
   const first = await withApple(base, tokens, client);
   expect(first.res.status).toBe(200);
-  expect(titleOf(first.html)).toBe('Choose your username · Kolab');
-  expect(first.html).toContain('Signed in with Apple. Welcome: you are new to Kolab.');
+  expect(titleOf(first.html)).toBe('Choose your username · konnect');
+  expect(first.html).toContain('Signed in with Apple. Welcome: you are new to konnect.');
   expect(first.html).toContain('<form class="card" method="post" action="/oauth/username">');
   // Cancel leads back to the app, so the page names its redirect URI; nothing else.
   expect(csp(first.res)).toContain('form-action \'self\' http://127.0.0.1:9;');
   const form = { sign_in: field(first.html, 'sign_in'), csrf: field(first.html, 'csrf') };
   // No one is made yet, and nothing can be consented to.
-  expect(await kolab.identities('zed')).toStrictEqual([{ provider: 'stub', subject: '77', login: 'zed' }]);
-  expect((await first.browser.post('/oauth/consent', { ...form, decision: 'allow', as: 'self', kolab: '@new', new_kolab_name: 'x', role: 'product' })).res.status).toBe(400);
-  // Only Kolab's own page chooses.
+  expect(await konnect.identities('zed')).toStrictEqual([{ provider: 'stub', subject: '77', login: 'zed' }]);
+  expect((await first.browser.post('/oauth/consent', { ...form, decision: 'allow', as: 'self', team: '@new', new_team_name: 'x', role: 'product' })).res.status).toBe(400);
+  // Only konnect's own page chooses.
   expect((await first.browser.post('/oauth/username', { ...form, decision: 'choose', username: 'zara' }, 'https://evil.example')).res.status).toBe(403);
   // The provider's answer counts once.
   expect((await first.browser.go(new URL(`/oauth/callback/apple?code=again&state=${encodeURIComponent(first.at.searchParams.get('state')!)}`, base))).html).toMatch(/Apple&#39;s answer for this sign-in was already used/);
@@ -362,26 +362,26 @@ test('a first Sign in with Apple asks the person to choose a username, refuses o
   expect(taken.res.status).toBe(400);
   expect(taken.html).toContain('the username zed is taken: choose another');
   expect(field(taken.html, 'username')).toBe('Zed');
-  expect(await kolab.identities('zed')).toStrictEqual([{ provider: 'stub', subject: '77', login: 'zed' }]);
+  expect(await konnect.identities('zed')).toStrictEqual([{ provider: 'stub', subject: '77', login: 'zed' }]);
   const agentLike = await first.browser.post('/oauth/username', { ...form, decision: 'choose', username: 'zed-bot' });
   expect(agentLike.html).toContain('zed-bot reads as an agent of zed&#39;s');
 
   const chosen = await first.browser.post('/oauth/username', { ...form, decision: 'choose', username: 'zara' });
   expect(chosen.res.status).toBe(200);
-  expect(titleOf(chosen.html)).toBe('Sign in · Kolab');
-  expect(chosen.html).toContain('Signed in with Apple as <code>zara</code>. Welcome: you are <code>zara</code> here, new to Kolab.');
-  expect(await kolab.identities('zara')).toStrictEqual([{ provider: 'apple', subject: SUB, login: 'zara' }]);
-  const done = await first.browser.post('/oauth/consent', { sign_in: field(chosen.html, 'sign_in'), csrf: field(chosen.html, 'csrf'), decision: 'allow', as: 'self', kolab: '@new', new_kolab_name: 'zaras', role: 'product' });
+  expect(titleOf(chosen.html)).toBe('Sign in · konnect');
+  expect(chosen.html).toContain('Signed in with Apple as <code>zara</code>. Welcome: you are <code>zara</code> here, new to konnect.');
+  expect(await konnect.identities('zara')).toStrictEqual([{ provider: 'apple', subject: SUB, login: 'zara' }]);
+  const done = await first.browser.post('/oauth/consent', { sign_in: field(chosen.html, 'sign_in'), csrf: field(chosen.html, 'csrf'), decision: 'allow', as: 'self', team: '@new', new_team_name: 'zaras', role: 'product' });
   expect(done.left!.origin + done.left!.pathname).toBe(CB);
   const t = await fetch(`${base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: done.left!.searchParams.get('code')!, client_id: client, redirect_uri: CB, code_verifier: VERIFIER }).toString() });
   expect(t.status).toBe(200);
   const { access_token } = await t.json() as { access_token: string };
-  expect(await kolab.sessionOpen(access_token)).toBe(true);
-  expect((await kolab.db.query(`select actor_id, kolab_id from session where actor_id = 'zara'`)).rows).toStrictEqual([{ actor_id: 'zara', kolab_id: 'zaras' }]);
+  expect(await konnect.sessionOpen(access_token)).toBe(true);
+  expect((await konnect.db.query(`select actor_id, team_id from session where actor_id = 'zara'`)).rows).toStrictEqual([{ actor_id: 'zara', team_id: 'zaras' }]);
 
   // Again: Apple's id alone finds zara, and there is no username to choose.
   const again = await withApple(base, tokens, client);
-  expect(titleOf(again.html)).toBe('Sign in · Kolab');
+  expect(titleOf(again.html)).toBe('Sign in · konnect');
   expect(again.html).toContain('Signed in with Apple as <code>zara</code>. You are <code>zara</code> here.');
   // GitHub's sign-in beside it still works as it did.
   github.next({ subject: '77', login: 'zed' });
@@ -391,15 +391,15 @@ test('a first Sign in with Apple asks the person to choose a username, refuses o
 });
 
 test('Apple\'s answer counts only for its own sign-in: a code whose id_token carries another sign-in\'s nonce, a callback at the wrong provider, and a cancelled username are refused', async () => {
-  const kolab = await openKolab();
-  const { base, tokens } = await serve(kolab);
+  const konnect = await openKonnect();
+  const { base, tokens } = await serve(konnect);
   const client = await register(base);
 
-  // The nonce of some other sign-in (a code taken from someone else's): Kolab doesn't trust who it names.
+  // The nonce of some other sign-in (a code taken from someone else's): konnect doesn't trust who it names.
   const stolen = await withApple(base, tokens, client, SUB, { nonce: s256('w'.repeat(43)) });
   expect(stolen.res.status).toBe(502);
   expect(stolen.html).toContain('Apple didn&#39;t confirm who signed in.');
-  expect(await kolab.signInKnown({ provider: 'apple', subject: SUB })).toBeUndefined();
+  expect(await konnect.signInKnown({ provider: 'apple', subject: SUB })).toBeUndefined();
 
   // A sign-in sent to Apple, answered at GitHub's callback.
   const browser = new Browser(base);
@@ -414,18 +414,18 @@ test('Apple\'s answer counts only for its own sign-in: a code whose id_token car
   const first = await withApple(base, tokens, client);
   const cancelled = await first.browser.post('/oauth/username', { sign_in: field(first.html, 'sign_in'), csrf: field(first.html, 'csrf'), decision: 'cancel' });
   expect(Object.fromEntries(cancelled.left!.searchParams)).toMatchObject({ error: 'access_denied', state: 'client-state' });
-  expect(await kolab.signInKnown({ provider: 'apple', subject: SUB })).toBeUndefined();
+  expect(await konnect.signInKnown({ provider: 'apple', subject: SUB })).toBeUndefined();
   // That form is spent.
   expect((await first.browser.post('/oauth/username', { sign_in: field(first.html, 'sign_in'), csrf: field(first.html, 'csrf'), decision: 'choose', username: 'zara' })).res.status).toBe(400);
 });
 
 test('konnect\'s app: an Apple person with no team is told an invite link, not their username, reaches them; with a team, its page offers another Apple account, under a policy that names Apple', async () => {
-  const kolab = await openKolab();
-  const { base, tokens } = await serve(kolab);
+  const konnect = await openKonnect();
+  const { base, tokens } = await serve(konnect);
   const loopback = await register(base);
   const first = await withApple(base, tokens, loopback, SUB, { scope: 'konjir choose:kolab' });
   const chosen = await first.browser.post('/oauth/username', { sign_in: field(first.html, 'sign_in'), csrf: field(first.html, 'csrf'), decision: 'choose', username: 'yuki' });
-  expect(titleOf(chosen.html)).toBe('Choose where to sign in · Kolab');
+  expect(titleOf(chosen.html)).toBe('Choose where to sign in · konnect');
   expect(chosen.html).toContain('An account you sign in to with Apple can\'t be invited by name, so to join someone else\'s, ask its owner for an invite link');
   expect(chosen.html).not.toContain('invite your Apple account');
   const closed = await first.browser.post('/oauth/consent', { sign_in: field(chosen.html, 'sign_in'), csrf: field(chosen.html, 'csrf'), decision: 'deny' });
@@ -433,10 +433,10 @@ test('konnect\'s app: an Apple person with no team is told an invite link, not t
   expect(NOTHING_TO_CHOOSE_UNINVITABLE).toMatch(/^nothing to sign in to:/);
 
   // With a team, konnect's own app gets the page about who signed in, whose other-account form leads to Apple.
-  await kolab.makeOwnKolab('yuki', 'yukis', 'Yuki\'s');
+  await konnect.makeOwnTeam('yuki', 'yukis', 'Yuki\'s');
   const app = await register(base, [APP]);
   const p = await withApple(base, tokens, app, SUB, { scope: 'konjir choose:kolab', redirect: APP });
-  expect(titleOf(p.html)).toBe('Continue as @yuki · Kolab');
+  expect(titleOf(p.html)).toBe('Continue as @yuki · konnect');
   expect(p.html).toContain('Use a different Apple account');
   expect(csp(p.res)).toContain(`form-action 'self' https://www.konjir.com ${FAKE};`);
   const other = await p.browser.post('/oauth/consent', { sign_in: field(p.html, 'sign_in'), csrf: field(p.html, 'csrf'), pick: 'other-account' });
@@ -446,19 +446,19 @@ test('konnect\'s app: an Apple person with no team is told an invite link, not t
 });
 
 test('an Apple person invited by a GitHub username they don\'t have is no one\'s: the refusal says an invite link reaches someone who signs in with Apple', async () => {
-  const kolab = await openKolab();
-  const { github } = await serve(kolab);
-  const { actor } = await kolab.signInWith({ provider: 'stub', subject: '88', login: 'owner' });
-  await kolab.makeOwnKolab(actor, 'owners', 'Owner\'s');
-  const session = await kolab.openSession(actor, 'product', { kolab: 'owners', by: 'admin' });
+  const konnect = await openKonnect();
+  const { github } = await serve(konnect);
+  const { actor } = await konnect.signInWith({ provider: 'stub', subject: '88', login: 'owner' });
+  await konnect.makeOwnTeam(actor, 'owners', 'Owner\'s');
+  const session = await konnect.openSession(actor, 'product', { team: 'owners', by: 'admin' });
   expect(github.lookup).toBeDefined();
-  const r = await kolab.inviteAccounts(session, ['yuki'], { provider: 'stub', find: github.lookup! }).then(() => '', (e: Error) => e.message);
-  expect(r).toMatch(/no GitHub account yuki: check the spelling\. Nothing was invited\. Someone who signs in to Kolab with Apple has no GitHub account to invite by: make them an invite link on Kolab's web page instead/);
+  const r = await konnect.inviteAccounts(session, ['yuki'], { provider: 'stub', find: github.lookup! }).then(() => '', (e: Error) => e.message);
+  expect(r).toMatch(/no GitHub account yuki: check the spelling\. Nothing was invited\. Someone who signs in to konnect with Apple has no GitHub account to invite by: make them an invite link on konnect's web page instead/);
 });
 
-test('the username field\'s pattern is one a browser compiles (the v flag) and checks before the form is sent: what Kolab takes, and not a hyphen at either end', async () => {
-  const kolab = await openKolab();
-  const { base, tokens } = await serve(kolab);
+test('the username field\'s pattern is one a browser compiles (the v flag) and checks before the form is sent: what konnect takes, and not a hyphen at either end', async () => {
+  const konnect = await openKonnect();
+  const { base, tokens } = await serve(konnect);
   const first = await withApple(base, tokens, await register(base));
   const pattern = /id="username"[^>]* pattern="([^"]*)"/.exec(first.html)?.[1];
   expect(pattern).toBe('[A-Za-z0-9]([A-Za-z0-9\\-]*[A-Za-z0-9])?');
@@ -466,7 +466,7 @@ test('the username field\'s pattern is one a browser compiles (the v flag) and c
   const browser = new RegExp(`^(?:${pattern})$`, 'v');
   for (const ok of ['ada-l', 'Ada-L', 'a1', 'x'.repeat(39)]) expect([ok, browser.test(ok)]).toStrictEqual([ok, true]);
   for (const no of ['-ada', 'ada-', 'a_b', 'a b', '@ada']) expect([no, browser.test(no)]).toStrictEqual([no, false]);
-  // Every pattern on Kolab's pages compiles so, the consent page's agent label among them.
+  // Every pattern on konnect's pages compiles so, the consent page's agent label among them.
   const consent = await first.browser.post('/oauth/username', { sign_in: field(first.html, 'sign_in'), csrf: field(first.html, 'csrf'), decision: 'choose', username: 'ada-l' });
   const patterns = [...`${first.html}${consent.html}`.matchAll(/ pattern="([^"]*)"/g)].map((m) => m[1]);
   expect(patterns.length).toBeGreaterThanOrEqual(2);
@@ -474,13 +474,13 @@ test('the username field\'s pattern is one a browser compiles (the v flag) and c
 });
 
 test('with GitHub\'s sign-in beside Apple\'s, a username that is a GitHub account\'s is refused on the page, in any case; one GitHub can\'t be asked about is refused, saying to try again; a free one is made; a revocation Apple refuses doesn\'t stop any of it', async () => {
-  const kolab = await openKolab();
+  const konnect = await openKonnect();
   const warned: string[] = [];
-  const { base, tokens, github, calls } = await serve(kolab, { revoke: () => Response.json({ error: 'invalid_client' }, { status: 400 }), warn: (m) => warned.push(m) });
-  // octocat has a GitHub account and has never signed in to Kolab.
+  const { base, tokens, github, calls } = await serve(konnect, { revoke: () => Response.json({ error: 'invalid_client' }, { status: 400 }), warn: (m) => warned.push(m) });
+  // octocat has a GitHub account and has never signed in to konnect.
   github.account({ subject: '583231', login: 'octocat' });
   const first = await withApple(base, tokens, await register(base));
-  expect(titleOf(first.html)).toBe('Choose your username · Kolab');
+  expect(titleOf(first.html)).toBe('Choose your username · konnect');
   // Apple's refresh token was revoked as Apple answered, though Apple refused it.
   expect(calls.filter((c) => c.url === `${FAKE}/auth/revoke`).map((c) => c.form!.get('token_type_hint'))).toStrictEqual(['refresh_token']);
   expect(warned).toStrictEqual(['Apple didn\'t revoke a sign-in\'s refresh_token (invalid_client); the sign-in goes on']);
@@ -495,26 +495,26 @@ test('with GitHub\'s sign-in beside Apple\'s, a username that is a GitHub accoun
   github.down = true;
   const down = await first.browser.post('/oauth/username', { ...form, username: 'zara' });
   expect(down.res.status).toBe(400);
-  expect(down.html).toContain('Kolab couldn&#39;t check with GitHub whether zara is a GitHub username just now: try again in a minute');
-  expect(await kolab.signInKnown({ provider: 'apple', subject: SUB })).toBeUndefined();
+  expect(down.html).toContain('konnect couldn&#39;t check with GitHub whether zara is a GitHub username just now: try again in a minute');
+  expect(await konnect.signInKnown({ provider: 'apple', subject: SUB })).toBeUndefined();
   github.down = false;
   const made = await first.browser.post('/oauth/username', { ...form, username: 'zara' });
-  expect(titleOf(made.html)).toBe('Sign in · Kolab');
-  expect(await kolab.identities('zara')).toStrictEqual([{ provider: 'apple', subject: SUB, login: 'zara' }]);
+  expect(titleOf(made.html)).toBe('Sign in · konnect');
+  expect(await konnect.identities('zara')).toStrictEqual([{ provider: 'apple', subject: SUB, login: 'zara' }]);
   // The real octocat, signing up with GitHub, is octocat.
-  expect(await kolab.signInWith({ provider: 'stub', subject: '583231', login: 'octocat' })).toStrictEqual({ actor: 'octocat', created: true });
+  expect(await konnect.signInWith({ provider: 'stub', subject: '583231', login: 'octocat' })).toStrictEqual({ actor: 'octocat', created: true });
 });
 
 test('a username that was a deleted account\'s is refused on the page as a taken one, so the page never tells it was a deleted account\'s, before GitHub is asked, even while GitHub is down; the same form then makes a free one', async () => {
-  const kolab = await openKolab();
-  const { base, tokens, github } = await serve(kolab);
+  const konnect = await openKonnect();
+  const { base, tokens, github } = await serve(konnect);
   // ghost signed up with GitHub, and deleted their account: the name is retired (migration 0060).
-  await kolab.signInWith({ provider: 'stub', subject: '66', login: 'ghost' });
-  await kolab.createKolab('ghosts', { owner: 'ghost' });
-  await kolab.deleteOwnAccount((await appSignIn(kolab, 'ghost', 'ghosts')).access, 'ghost');
+  await konnect.signInWith({ provider: 'stub', subject: '66', login: 'ghost' });
+  await konnect.createTeam('ghosts', { owner: 'ghost' });
+  await konnect.deleteOwnAccount((await appSignIn(konnect, 'ghost', 'ghosts')).access, 'ghost');
   github.account({ subject: '66', login: 'ghost' });
   const first = await withApple(base, tokens, await register(base));
-  expect(titleOf(first.html)).toBe('Choose your username · Kolab');
+  expect(titleOf(first.html)).toBe('Choose your username · konnect');
   const form = { sign_in: field(first.html, 'sign_in'), csrf: field(first.html, 'csrf'), decision: 'choose' };
   for (const [name, down] of [['ghost', false], ['Ghost', true], ['ghost-x', false]] as const) {
     github.down = down;
@@ -525,15 +525,15 @@ test('a username that was a deleted account\'s is refused on the page as a taken
     expect(field(refused.html, 'username')).toBe(name);
   }
   github.down = false;
-  expect(await kolab.signInKnown({ provider: 'apple', subject: SUB })).toBeUndefined();
+  expect(await konnect.signInKnown({ provider: 'apple', subject: SUB })).toBeUndefined();
   const made = await first.browser.post('/oauth/username', { ...form, username: 'gwen' });
-  expect(titleOf(made.html)).toBe('Sign in · Kolab');
-  expect(await kolab.identities('gwen')).toStrictEqual([{ provider: 'apple', subject: SUB, login: 'gwen' }]);
+  expect(titleOf(made.html)).toBe('Sign in · konnect');
+  expect(await konnect.identities('gwen')).toStrictEqual([{ provider: 'apple', subject: SUB, login: 'gwen' }]);
 });
 
 test('Continue posted twice shows the same person\'s consent page both times, and the sign-in goes on; a person archived while the page is open is stopped with 403, as the callback stops them', async () => {
-  const kolab = await openKolab();
-  const { base, tokens } = await serve(kolab);
+  const konnect = await openKonnect();
+  const { base, tokens } = await serve(konnect);
   const client = await register(base);
   const first = await withApple(base, tokens, client);
   const form = { sign_in: field(first.html, 'sign_in'), csrf: field(first.html, 'csrf'), decision: 'choose' };
@@ -541,11 +541,11 @@ test('Continue posted twice shows the same person\'s consent page both times, an
   const twice = await first.browser.post('/oauth/username', { ...form, username: 'kim' });
   for (const page of [once, twice]) {
     expect(page.res.status).toBe(200);
-    expect(titleOf(page.html)).toBe('Sign in · Kolab');
+    expect(titleOf(page.html)).toBe('Sign in · konnect');
     expect(page.html).toContain('Signed in with Apple as <code>kim</code>.');
   }
-  expect((await kolab.db.query(`select count(*)::int as n from actor where kind = 'person'`)).rows).toStrictEqual([{ n: 1 }]);
-  const done = await first.browser.post('/oauth/consent', { sign_in: field(twice.html, 'sign_in'), csrf: field(twice.html, 'csrf'), decision: 'allow', as: 'self', kolab: '@new', new_kolab_name: 'kims', role: 'product' });
+  expect((await konnect.db.query(`select count(*)::int as n from actor where kind = 'person'`)).rows).toStrictEqual([{ n: 1 }]);
+  const done = await first.browser.post('/oauth/consent', { sign_in: field(twice.html, 'sign_in'), csrf: field(twice.html, 'csrf'), decision: 'allow', as: 'self', team: '@new', new_team_name: 'kims', role: 'product' });
   expect(done.left!.origin + done.left!.pathname).toBe(CB);
 
   // The same Apple account's username page open in two browsers: one makes lou, who is archived; the other's Continue stops.
@@ -553,7 +553,7 @@ test('Continue posted twice shows the same person\'s consent page both times, an
   const a = await withApple(base, tokens, client, sub2);
   const b = await withApple(base, tokens, client, sub2);
   await a.browser.post('/oauth/username', { sign_in: field(a.html, 'sign_in'), csrf: field(a.html, 'csrf'), decision: 'choose', username: 'lou' });
-  await kolab.archive({ actor: 'lou' });
+  await konnect.archive({ actor: 'lou' });
   const stopped = await b.browser.post('/oauth/username', { sign_in: field(b.html, 'sign_in'), csrf: field(b.html, 'csrf'), decision: 'choose', username: 'lou2' });
   expect(stopped.res.status).toBe(403);
   expect(stopped.html).toContain('lou is archived, so it can&#39;t sign in; an admin can unarchive it');
@@ -561,8 +561,8 @@ test('Continue posted twice shows the same person\'s consent page both times, an
 });
 
 test('a cancel at the wrong provider\'s callback doesn\'t end a sign-in sent to Apple: it is refused, and Apple\'s answer still counts', async () => {
-  const kolab = await openKolab();
-  const { base, tokens } = await serve(kolab);
+  const konnect = await openKonnect();
+  const { base, tokens } = await serve(konnect);
   const client = await register(base);
   const browser = new Browser(base);
   const page = await browser.go(authorize(base, client));
@@ -576,7 +576,7 @@ test('a cancel at the wrong provider\'s callback doesn\'t end a sign-in sent to 
   const code = 'code-after-wrong-cancel';
   tokens.set(code, idToken({ nonce: at.searchParams.get('nonce') }));
   const back = await browser.go(`/oauth/callback/apple?code=${code}&state=${encodeURIComponent(state)}`);
-  expect(titleOf(back.html)).toBe('Choose your username · Kolab');
+  expect(titleOf(back.html)).toBe('Choose your username · konnect');
   // Apple's own cancel ends its sign-in, and the app is told.
   const page2 = await browser.go(authorize(base, client));
   const at2 = (await browser.go(hrefs(page2.html)[0])).left!;
@@ -585,8 +585,8 @@ test('a cancel at the wrong provider\'s callback doesn\'t end a sign-in sent to 
 });
 
 test('GitHub is asked about at most 10 names an hour for one Apple sign-in, and its answer for a name is kept, so asking again costs nothing; another sign-in still asks', async () => {
-  const kolab = await openKolab();
-  const { base, tokens, github } = await serve(kolab);
+  const konnect = await openKonnect();
+  const { base, tokens, github } = await serve(konnect);
   const names = Array.from({ length: 11 }, (_, i) => `gh-user${i + 1}`);
   names.forEach((login, i) => github.account({ subject: String(900 + i), login }));
   const asked: string[] = [];
@@ -602,7 +602,7 @@ test('GitHub is asked about at most 10 names an hour for one Apple sign-in, and 
   for (const n of names.slice(1, 10)) expect(await choose(first.browser, form, n)).toContain('That is a GitHub username');
   expect(asked).toHaveLength(10);
   // The 11th new name from this sign-in isn't checked, so it isn't taken: try again later.
-  expect(await choose(first.browser, form, names[10])).toContain(`Kolab couldn&#39;t check with GitHub whether ${names[10]} is a GitHub username just now`);
+  expect(await choose(first.browser, form, names[10])).toContain(`konnect couldn&#39;t check with GitHub whether ${names[10]} is a GitHub username just now`);
   expect(asked).toHaveLength(10);
   // A name already answered still is, from the cache.
   expect(await choose(first.browser, form, names[3])).toContain('That is a GitHub username');

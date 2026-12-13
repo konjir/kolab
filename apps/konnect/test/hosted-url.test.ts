@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@jest/globals';
-import { kolabUrl } from '../src/context.js';
+import { konnectUrl } from '../src/context.js';
 import { HOSTED_URL, LEGACY_HOSTED_URL } from '../src/teams.js';
 
 const machine = (files: Record<string, string[]>) => {
@@ -18,8 +18,8 @@ const machine = (files: Record<string, string[]>) => {
 
 test('konnect talks to konnect.konjir.com, unless every sign-in it keeps is under the old address', () => {
   expect(HOSTED_URL).toBe('https://konnect.konjir.com/mcp');
-  expect(kolabUrl(machine({}))).toBe(HOSTED_URL);
-  expect(kolabUrl(machine({ hub: [LEGACY_HOSTED_URL] }))).toBe(LEGACY_HOSTED_URL);
-  expect(kolabUrl(machine({ hub: [LEGACY_HOSTED_URL], side: [HOSTED_URL] }))).toBe(HOSTED_URL);
-  expect(kolabUrl({ ...machine({ hub: [LEGACY_HOSTED_URL] }), KONNECT_URL: 'http://127.0.0.1:7420/mcp' })).toBe('http://127.0.0.1:7420/mcp');
+  expect(konnectUrl(machine({}))).toBe(HOSTED_URL);
+  expect(konnectUrl(machine({ hub: [LEGACY_HOSTED_URL] }))).toBe(LEGACY_HOSTED_URL);
+  expect(konnectUrl(machine({ hub: [LEGACY_HOSTED_URL], side: [HOSTED_URL] }))).toBe(HOSTED_URL);
+  expect(konnectUrl({ ...machine({ hub: [LEGACY_HOSTED_URL] }), KONNECT_URL: 'http://127.0.0.1:7420/mcp' })).toBe('http://127.0.0.1:7420/mcp');
 });

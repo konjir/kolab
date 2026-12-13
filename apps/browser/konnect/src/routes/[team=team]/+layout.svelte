@@ -7,13 +7,13 @@
   import { page } from '$app/state';
   import { desk } from '#lib/desk.svelte.ts';
   import Home from '#lib/Home.svelte';
-  import { listenTo } from '#lib/kolab.ts';
+  import { listenTo } from '#lib/konnect.ts';
   import { meQuery } from '#lib/queries.svelte.ts';
   import { teamHome, teamHref } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
   import TabBar from '#lib/TabBar.svelte';
-  import { McpHttpError } from '@konjir/kolab-client/mcp';
-  import { onTeamUpdate } from '@konjir/kolab-client/query';
+  import { McpHttpError } from '@konjir/konnect-client/mcp';
+  import { onTeamUpdate } from '@konjir/konnect-client/query';
   import { useQueryClient } from '@tanstack/svelte-query';
 
   let { data, children } = $props();
@@ -21,7 +21,7 @@
   let live = $state(false);
   // One sign-in covers every team the person is in (Lee, 2026-12-12): who they are here, asked in this team.
   const me = meQuery(() => data.team);
-  // A team the person isn't a member of: Kolab refuses it (403), and nothing of it shows.
+  // A team the person isn't a member of: konnect refuses it (403), and nothing of it shows.
   const refused = $derived(me.error instanceof McpHttpError && me.error.status === 403 ? me.error.message : undefined);
   // konnect's start no longer opens a team that refused the person.
   $effect(() => { if (refused && localStorage.getItem('konnect.team') === data.team) localStorage.removeItem('konnect.team'); });

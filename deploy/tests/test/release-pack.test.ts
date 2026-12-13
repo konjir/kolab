@@ -49,7 +49,7 @@ test('only tracked files ship: untracked and ignored .env, .claude, .konjir and 
 });
 
 test('site/ (konjir.com, D81) is no part of a release: not in the zip, and a site-only change is the same release', () => {
-  const r = repo('site', { '.gitattributes': '/site export-ignore\n', 'apps/a.ts': 'x', 'site/index.html': '<p>one</p>', 'site/assets/site.0123456789.css': 'p{}', 'site/src/kolab/main.html': '<main></main>', 'site/src/www/og.jpg': 'jpg', 'deploy/site/site.js': '1' });
+  const r = repo('site', { '.gitattributes': '/site export-ignore\n', 'apps/a.ts': 'x', 'site/index.html': '<p>one</p>', 'site/assets/site.0123456789.css': 'p{}', 'site/src/team/main.html': '<main></main>', 'site/src/www/og.jpg': 'jpg', 'deploy/site/site.js': '1' });
   const out = join(dir, 'site.zip');
   const p = pack(r, out);
   expect([p.status, p.stderr]).toStrictEqual([0, '']);
@@ -62,10 +62,10 @@ test('site/ (konjir.com, D81) is no part of a release: not in the zip, and a sit
   expect(release).not.toBe(git(r, 'rev-parse', 'HEAD^{tree}'));
 
   // Editing, adding or removing site files alone: the same release, so Terraform's release
-  // object and install association don't change and Kolab isn't reinstalled.
+  // object and install association don't change and konnect isn't reinstalled.
   writeFileSync(join(r, 'site/index.html'), '<p>two</p>');
   writeFileSync(join(r, 'site/new.txt'), 'x');
-  writeFileSync(join(r, 'site/src/kolab/main.html'), '<main><p>two</p></main>'); // the page's source (D92)
+  writeFileSync(join(r, 'site/src/team/main.html'), '<main><p>two</p></main>'); // the page's source (D92)
   git(r, 'add', '-A');
   git(r, 'commit', '-qm', 'site only');
   expect(JSON.parse(pack(r, out).stdout).release).toBe(release);
@@ -116,7 +116,7 @@ test('a release installs and builds the server\'s workspaces and konnect\'s web 
   expect([ws.status, ws.stderr]).toStrictEqual([0, '']);
   const list = ws.stdout.trim().split('\n');
   expect(list).toEqual(expect.arrayContaining(['@konjir/server', '@konjir/browser-konnect', '@konjir/engine', '@konjir/db']));
-  for (const never of ['@konjir/kolab', '@konjir/konnect', '@konjir/browser-kolab', '@konjir/browser-www']) expect(list).not.toContain(never);
+  for (const never of ['@konjir/konnect', '@konjir/browser-www']) expect(list).not.toContain(never);
   expect([...list].sort()).toStrictEqual(list);
   // install.sh takes them so, and no install script runs in either install.
   const install = readFileSync(resolve(import.meta.dirname, '../../../deploy/release/install.sh'), 'utf8');

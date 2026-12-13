@@ -2,7 +2,7 @@
 // move: when a cron line is due in its zone, across both changes of the clocks; `every`, counted
 // from the agent's start or the last run; the heartbeat, only once the agent has been idle that
 // long; one due while the agent works, which waits; one missed while nothing ran, which is not made
-// up; and, against a Kolab started here, the person's commands, the agent's tools, a schedule that
+// up; and, against a server started here, the person's commands, the agent's tools, a schedule that
 // fires in `konnect mcp` and in `konnect wake`, and a hosting machine that starts a remembered
 // agent once when its schedule comes due.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -184,7 +184,7 @@ test('the timer: a schedule fires once at its time and is given again until the 
   expect(timer.when('hourly')! - clock.now()).toBe(59 * MIN);
   expect(iso(timer.when('morning-ci'))).toBe('2026-12-14T09:00:00.000Z');
 
-  // A new start counts from then: a konnect that wasn't running missed its times, and makes none up.
+  // A new start counts from then: a server that wasn't running missed its times, and makes none up.
   clock.go(26 * 60 * MIN);
   startCounting(file, clock.now());
   const later = new ScheduleTimer(file, clock.now);
@@ -337,7 +337,7 @@ test('a schedule added or given another time while the agent runs counts from wh
   expect(iso(tomorrow.when('half'))).toBe('2026-12-11T08:03:00.000Z');
 });
 
-// ---- against a Kolab started here ----------------------------------------------------------------
+// ---- against a server started here ----------------------------------------------------------------
 
 const connectTo = async (o: McpOptions) => {
   const [a, b] = InMemoryTransport.createLinkedPair();

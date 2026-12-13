@@ -2,7 +2,7 @@ import { Inject, Injectable, type NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import type { Logger } from '@konjir/log';
 import { SERVER_OPTIONS, type ServerOptions } from './tokens.js';
-import { clientInfoOf } from './wording.js';
+import { clientInfoOf } from './client-info.js';
 
 /** The most of a name or a version a line keeps: the client chooses them. */
 const MAX_LENGTH = 100;
@@ -44,8 +44,8 @@ export function mcpClients(logger: Logger) {
 }
 
 /**
- * mcpClients on /mcp, writing to the server's `clientLog` (ServerOptions): `kolab serve`, which
- * runs the deployed Kolab, gives Kolab's own logger. A server started without one (the tests',
+ * mcpClients on /mcp, writing to the server's `clientLog` (ServerOptions): `konnect-server`, which
+ * runs the deployed konnect, gives konnect's own logger. A server started without one (the tests',
  * in-process, whose stdout is often a CLI's under test) logs no such line.
  */
 @Injectable()

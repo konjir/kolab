@@ -1,19 +1,19 @@
 /**
- * Types and constants shared by Kolab's engine, server, CLI and web interface.
+ * Types and constants shared by konnect's engine, server, CLI and web interface.
  */
 
 // Each value list is a constant, and its type derives from it, so the server's
 // input schemas and the database constraints use the same list.
 
 /**
- * A kolab's short name: lowercase letters, digits and '-', starting with a letter or digit, at
- * most KOLAB_NAME_MAX characters. Unique across all of Konjir (TEN4).
+ * A team's short name: lowercase letters, digits and '-', starting with a letter or digit, at
+ * most TEAM_NAME_MAX characters. Unique across all of Konjir (TEN4).
  */
-export const KOLAB_NAME = /^[a-z0-9][a-z0-9-]*$/;
-export const KOLAB_NAME_MAX = 100;
+export const TEAM_NAME = /^[a-z0-9][a-z0-9-]*$/;
+export const TEAM_NAME_MAX = 100;
 
-export function isKolabName(s: string): boolean {
-  return KOLAB_NAME.test(s) && s.length <= KOLAB_NAME_MAX;
+export function isTeamName(s: string): boolean {
+  return TEAM_NAME.test(s) && s.length <= TEAM_NAME_MAX;
 }
 
 export const ROLES = ['product', 'engineer'] as const;
@@ -23,38 +23,38 @@ export const ACTOR_KINDS = ['person', 'agent'] as const;
 export type ActorKind = typeof ACTOR_KINDS[number];
 /** `owner` is the account that owns an agent: a user (a person, by the same id) or an organization. */
 export interface Actor { id: string; name: string; kind: ActorKind; owner: string | null; archived?: boolean }
-/** An account owns kolabs and agents (TEN2). A person is a user, by the same id. */
+/** An account owns teams and agents (TEN2). A person is a user, by the same id. */
 export const ACCOUNT_KINDS = ['user', 'organization'] as const;
 export type AccountKind = typeof ACCOUNT_KINDS[number];
-/** A member of an organization, or one of its owners, who administer all of its kolabs (TEN10). */
+/** A member of an organization, or one of its owners, who administer all of its teams (TEN10). */
 export const ORG_ROLES = ['member', 'owner'] as const;
 export type OrgRole = typeof ORG_ROLES[number];
-/** The levels of access to a kolab, lowest first (TEN7). A Write grant names its layers (TEN8). */
+/** The levels of access to a team, lowest first (TEN7). A Write grant names its layers (TEN8). */
 export const ACCESS_LEVELS = ['read', 'triage', 'write', 'maintain', 'admin'] as const;
 export type AccessLevel = typeof ACCESS_LEVELS[number];
-/** The levels an invite may grant (W3.4): every level but Admin, which a kolab's owners give. */
+/** The levels an invite may grant (W3.4): every level but Admin, which a team's owners give. */
 export const INVITE_LEVELS = ['read', 'triage', 'write', 'maintain'] as const;
 export type InviteLevel = typeof INVITE_LEVELS[number];
-/** Who can read a kolab without a grant: everyone, nobody, or the owning organization's members (TEN6). */
+/** Who can read a team without a grant: everyone, nobody, or the owning organization's members (TEN6). */
 export const VISIBILITIES = ['public', 'private', 'internal'] as const;
 export type Visibility = typeof VISIBILITIES[number];
 /**
- * An actor's access to a kolab: its level (null for none) and the layers it may write. An
+ * An actor's access to a team: its level (null for none) and the layers it may write. An
  * agent's is its own grant, cut down to its owner's (D30).
  */
 export interface Access { level: AccessLevel | null; layers: Layer[] }
 /**
  * One of a person's own open sessions (D103: one on each machine they sign in through), as they
  * see it: its id (whoami's `session`), whether it is the one asking (`current`), how it signed in
- * (`web`: Kolab's web page; `app`: an app or harness, such as the kolab CLI, through its OAuth
- * client; `token`: a token an admin opened), where (Kolab's own words; for an app, `app "<name>"`,
+ * (`web`: konnect's web page; `app`: an app or harness, such as the konnect CLI, through its OAuth
+ * client; `token`: a token an admin opened), where (konnect's own words; for an app, `app "<name>"`,
  * quoting the name the app gave itself), the app's name as it registered it (`app`, null but for
- * an app: its own claim, never checked), its kolab and role, when it opened, when it was last used
+ * an app: its own claim, never checked), its team and role, when it opened, when it was last used
  * (when it last renewed its sign-in, else when it opened), and for a token, when it expires.
  */
 export interface OwnSession {
   session: string; current: boolean; via: 'web' | 'app' | 'token'; where: string; app: string | null;
-  kolab: string; role: Role; started_at: string; last_used: string; expires_at: string | null;
+  team: string; role: Role; started_at: string; last_used: string; expires_at: string | null;
 }
 /**
  * The level an invitation by account grants (migration 0053): Read, the lowest a member holds. A
@@ -63,24 +63,24 @@ export interface OwnSession {
  */
 export const INVITATION_LEVEL = 'read' as const satisfies InviteLevel;
 /**
- * An invitation by account (migration 0053), as the kolab's owner sees it: the account it names (the
+ * An invitation by account (migration 0053), as the team's owner sees it: the account it names (the
  * username as typed, and the identity provider's), what it grants, who made it and what became of it.
  */
 export interface InvitationView {
-  id: string; kolab: string; account: string; provider: string; level: InviteLevel;
+  id: string; team: string; account: string; provider: string; level: InviteLevel;
   invited_by: string; created_at: string;
   state: 'open' | 'accepted' | 'declined' | 'withdrawn';
   settled_by: string | null; settled_at: string | null;
 }
-/** An invitation waiting for the person signing in, as their sign-in page lists it: the kolab, who owns it, who invites them, and what it grants. */
+/** An invitation waiting for the person signing in, as their sign-in page lists it: the team, who owns it, who invites them, and what it grants. */
 export interface PendingInvitation {
-  id: string; kolab: string; title: string; owner: string; invited_by: string;
+  id: string; team: string; title: string; owner: string; invited_by: string;
   /** The inviter's login at the identity provider the invitation names (GitHub's), so the person can tell who it is from; null if they have none there. */
   invited_by_login: string | null;
   level: InviteLevel; created_at: string;
 }
 /**
- * One of a person's teams, as konjir_list_my_teams lists it (konnect's app): a kolab they are a
+ * One of a person's teams, as konjir_list_my_teams lists it (konnect's app): a team they are a
  * member of, by their own access; the role a session of theirs works in there (the session's own,
  * which a switch keeps); whether they own it; whether the session works there now; and their own
  * inbox there, counted as their answers there count it: `unread`, their unread direct messages and
@@ -88,7 +88,7 @@ export interface PendingInvitation {
  * channel, each at most UNREAD_COUNT_CEILING, with unread_more and mentions_more true past it.
  */
 export interface MyTeam {
-  kolab: string; role: Role; owner: boolean; current: boolean;
+  team: string; role: Role; owner: boolean; current: boolean;
   unread: number; unread_more: boolean; mentions: number; mentions_more: boolean;
   /**
    * What this team adds to the app's badge, as a push counts it: the person's unread direct
@@ -97,17 +97,17 @@ export interface MyTeam {
    */
   badge: number;
 }
-/** An invitation waiting for the person, as konjir_list_my_teams lists it: accepted or declined on Kolab's sign-in page. */
-export interface MyInvitation { kolab: string; invited_by: string; invited_at: string }
+/** An invitation waiting for the person, as konjir_list_my_teams lists it: accepted or declined on konnect's sign-in page. */
+export interface MyInvitation { team: string; invited_by: string; invited_at: string }
 /** What konjir_list_my_teams returns. */
 export interface MyTeams { teams: MyTeam[]; invitations: MyInvitation[] }
 /** What a person's switch of their sign-in to another of their teams returns (konjir_switch_team): where it works now. */
-export interface TeamSwitched { kolab: string; role: Role }
+export interface TeamSwitched { team: string; role: Role }
 /**
  * konnect's addresses (apps/browser/konnect/src/lib/routes.ts) start with a team's name, `/<team>/…`.
  * These are the first parts of the addresses that never reach a team's: the app's screens that
- * belong to no team, and what a browser is served as files at konnect.konjir.com. A kolab of one of
- * these names couldn't be opened by its address, so no new kolab may take one.
+ * belong to no team, and what a browser is served as files at konnect.konjir.com. A team of one of
+ * these names couldn't be opened by its address, so no new team may take one.
  */
 export const KONNECT_ROOT_ADDRESSES = ['sign-in', 'server', 'oauth', 'about', 'delete-account', 'dev', 'assets', 'index'] as const;
 /**
@@ -120,33 +120,33 @@ export const DELETED_ACCOUNT = 'a deleted account';
 export const isDeletedActor = (actor: string) => actor.startsWith('deleted-');
 /**
  * What keeps a person from deleting their account (konjir_delete_my_account), always live (an
- * archived kolab never does): a kolab of theirs, or of an organization they alone own, that anyone
+ * archived team never does): a team of theirs, or of an organization they alone own, that anyone
  * else is a member of (`members`: archive it, or remove them), that holds documents (`documents`:
  * archive it), or that has a repository registered to it (`repository`: archive it); or an
  * organization they alone own that has other members (`organization`) or owns live agents
  * (`agents`), which a Konjir admin deals with. `why` says it in a sentence, with what to do.
  */
 export interface AccountDeletionBlocker {
-  name: string; kind: 'kolab' | 'organization';
+  name: string; kind: 'team' | 'organization';
   reason: 'members' | 'organization' | 'agents';
   why: string;
 }
 /**
- * What deleting one's account did (konjir_delete_my_account): the account deleted, the kolabs left
+ * What deleting one's account did (konjir_delete_my_account): the account deleted, the teams left
  * and erased (those they alone were in), how many of their agents went, sign-ins revoked, sessions
  * ended and push devices forgotten.
  */
 export interface AccountDeleted { deleted: string; left: string[]; erased: string[]; agents: number; revoked: number; ended: number; devices: number }
-/** What an invite's link shows whoever holds it, before they accept: the kolab, the access, and who invites them. */
+/** What an invite's link shows whoever holds it, before they accept: the team, the access, and who invites them. */
 export interface InvitePreview {
-  kolab: string; title: string; owner: string; level: InviteLevel; layers: Layer[];
+  team: string; title: string; owner: string; level: InviteLevel; layers: Layer[];
   invited_by: string; expires_at: string;
 }
 /**
- * Where some of an actor's access to a kolab comes from (W3.6): owning it, being an owner of the
- * organization that owns it, that organization's base permission, an internal kolab's members'
+ * Where some of an actor's access to a team comes from (W3.6): owning it, being an owner of the
+ * organization that owns it, that organization's base permission, an internal team's members'
  * Read, a direct grant (to a person, an outside collaborator among them, or an agent), or a
- * team's grant. Only a direct grant is changed in the kolab's People page; the rest are kept
+ * team's grant. Only a direct grant is changed in the team's People page; the rest are kept
  * where the organization, its teams and its members are.
  */
 export const ACCESS_SOURCES = ['owner', 'org_owner', 'base', 'internal', 'grant', 'team'] as const;
@@ -157,8 +157,8 @@ export interface AccessSource {
   team?: string; org?: string;
 }
 /**
- * Someone who holds access to a kolab, or holds a grant there that gives nothing now (W3.6), as
- * the kolab's Admins see them: what they hold (kj_access), and where it comes from. An agent's
+ * Someone who holds access to a team, or holds a grant there that gives nothing now (W3.6), as
+ * the team's Admins see them: what they hold (kj_access), and where it comes from. An agent's
  * access is its own grant cut down to what its owner lends it (`cap`, D30, D56); `capped` says the
  * cut takes something away.
  */
@@ -168,32 +168,32 @@ export interface AccessHolder {
   access: Access; sources: AccessSource[];
   /** Their direct grant, the one access the People page changes or removes; null without one. */
   grant: Access | null;
-  /** A person granted access to an organization's kolab who isn't a member of it (TEN10). */
+  /** A person granted access to an organization's team who isn't a member of it (TEN10). */
   outside: boolean;
   /** An agent's: what its owner lends it there, at most (kj_agent_cap). */
   cap?: Access; capped?: boolean;
 }
-/** A team's grant on a kolab (TEN9), with how many people it reaches, its sub-teams' members included. */
+/** A team's grant on a team (TEN9), with how many people it reaches, its sub-teams' members included. */
 export interface AccessTeamGrant { team: string; level: AccessLevel; layers: Layer[]; members: number }
-/** Who holds access to a kolab (W3.6): its people and agents, and its teams' grants. */
-export interface KolabAccessView {
-  kolab: { id: string; owner: string; owner_kind: AccountKind; visibility: Visibility; base_permission: AccessLevel | null };
+/** Who holds access to a team (W3.6): its people and agents, and its teams' grants. */
+export interface TeamAccessView {
+  team: { id: string; owner: string; owner_kind: AccountKind; visibility: Visibility; base_permission: AccessLevel | null };
   holders: AccessHolder[]; teams: AccessTeamGrant[];
   /** Read a page at a time (W2.21): the cursor to the next page of holders, or null on the last. Teams come whole, on every page. */
   next?: string | null;
 }
-/** `archived` is given only by a listing that includes archived kolabs (D52). */
-export interface KolabRow { id: string; owner: string; title: string; visibility: Visibility; base_permission: AccessLevel | null; archived?: boolean }
+/** `archived` is given only by a listing that includes archived teams (D52). */
+export interface TeamRow { id: string; owner: string; title: string; visibility: Visibility; base_permission: AccessLevel | null; archived?: boolean }
 /**
- * What an admin can archive (D52): a kolab, an organization or an actor (a person or an agent).
+ * What an admin can archive (D52): a team, an organization or an actor (a person or an agent).
  * An archived one is hidden from listings and can't be used; its data is kept and its name stays
- * reserved. Archiving an account archives its kolabs and its agents with it.
+ * reserved. Archiving an account archives its teams and its agents with it.
  */
-export const ARCHIVABLE = ['kolab', 'organization', 'actor'] as const;
+export const ARCHIVABLE = ['team', 'organization', 'actor'] as const;
 export type Archivable = typeof ARCHIVABLE[number];
 export type ArchiveTarget = { [K in Archivable]: { [P in K]: string } }[Archivable];
 /**
- * Who made a write (W2.20, D70), as Kolab records it: an actor's id; `kolab`, for Kolab's own
+ * Who made a write (W2.20, D70), as konnect records it: an actor's id; `team`, for konnect's own
  * work; or ADMIN_DOER, for the break-glass admin token. Admins are people who sign in (W2.22,
  * D69): an admin verb run from an admin's own sign-in records that person's id, and ADMIN_DOER
  * stays only on what the break-glass token does.
@@ -202,13 +202,13 @@ export type Doer = string;
 /** The break-glass admin token, as a write records it (W2.20, W2.22). No actor may take the name (migration 0024). */
 export const ADMIN_DOER = 'admin';
 /**
- * The changes Kolab records in its audit log because they leave no row of their own (W2.20): a
+ * The changes konnect records in its audit log because they leave no row of their own (W2.20): a
  * grant made, replaced or removed, a person added to or removed from an organization or a team,
  * and an outbox job retried; and, since admins are people (W2.22, D69), a person made or no longer
- * a Konjir admin, and each admin verb the break-glass token runs; a kolab's lease length for work
+ * a Konjir admin, and each admin verb the break-glass token runs; a team's lease length for work
  * set (PLN15, W5.1b); a repository registered or archived by a person (KON7, D98, W5.2a); a
- * kolab's autonomy policy changed by one of its Admins (POL2, W6.2); a ruling recorded with a
- * date before the day it was recorded (W6.3); a host ended by its owner (0055); a kolab
+ * team's autonomy policy changed by one of its Admins (POL2, W6.2); a ruling recorded with a
+ * date before the day it was recorded (W6.3); a host ended by its owner (0055); a team
  * erased by its owner (0056); and a person's own account deleted by them (0060).
  */
 export const AUDIT_ACTIONS = [
@@ -218,8 +218,8 @@ export const AUDIT_ACTIONS = [
   'work_lease.set', 'repository.registered', 'repository.archived', 'policy.set', 'ruling.backdated',
   // A host ended by its owner (migration 0055): its row and requests go, and this says so.
   'host.ended',
-  // A kolab erased by its owner (migration 0056): this row, and its grants' grant.removed rows, still name it.
-  'kolab.erased',
+  // A team erased by its owner (migration 0056): this row, and its grants' grant.removed rows, still name it.
+  'team.erased',
   // A person's push device unregistered by them (migration 0058): its row goes, and this says so.
   'push_device.unregistered',
   // A person deleted their own account (migration 0060): the event, never the person's data.
@@ -228,11 +228,11 @@ export const AUDIT_ACTIONS = [
   'web_push.unregistered',
 ] as const;
 export type AuditAction = typeof AUDIT_ACTIONS[number];
-/** One row of the audit log: what was done, in which kolab if any, to whom, by whom and when. */
-export interface AuditEvent { id: number; action: AuditAction; kolab: string | null; subject: string; detail: Record<string, unknown> | null; by: Doer; at: string }
+/** One row of the audit log: what was done, in which team if any, to whom, by whom and when. */
+export interface AuditEvent { id: number; action: AuditAction; team: string | null; subject: string; detail: Record<string, unknown> | null; by: Doer; at: string }
 /**
  * Who wrote a version: the actor, the account that owns it when it's an agent, and the role it
- * was acting in. Kolab's own rebases are written by the actor `kolab`, of kind `system`.
+ * was acting in. konnect's own rebases are written by the actor `team`, of kind `system`.
  */
 export interface Author { actor: string; kind: ActorKind | 'system'; owner: string | null; role: string }
 export const LAYERS = ['functional', 'technical'] as const;
@@ -246,11 +246,11 @@ export type OutboxState = typeof OUTBOX_STATES[number];
 export const LAYER_OF_ROLE: Record<Role, Layer> = { product: 'functional', engineer: 'technical' };
 
 /**
- * Something an agent should look at, in one kolab: a layer's work queue there (open questions,
+ * Something an agent should look at, in one team: a layer's work queue there (open questions,
  * notes and marks it owns) or an actor's answers there (replies to what they raised). Each names
- * its kolab, so only that kolab's subscribers are told (D50, TEN12).
+ * its team, so only that team's subscribers are told (D50, TEN12).
  */
-export type InboxEvent = { inbox: 'layer'; kolab: string; layer: Layer } | { inbox: 'actor'; kolab: string; actor: string };
+export type InboxEvent = { inbox: 'layer'; team: string; layer: Layer } | { inbox: 'actor'; team: string; actor: string };
 
 /**
  * A session ended, so its token is revoked: every listen stream it holds closes (D41).
@@ -259,14 +259,14 @@ export type InboxEvent = { inbox: 'layer'; kolab: string; layer: Layer } | { inb
  */
 export type SessionEndedEvent = { session: 'ended'; id: string };
 
-/** What Kolab tells its listeners. Plain JSON, so it can be carried between processes as it is. */
-export type KolabEvent = InboxEvent | SessionEndedEvent;
+/** What konnect tells its listeners. Plain JSON, so it can be carried between processes as it is. */
+export type KonnectEvent = InboxEvent | SessionEndedEvent;
 
-export const isInboxEvent = (e: KolabEvent): e is InboxEvent => 'inbox' in e;
-export const isSessionEnded = (e: KolabEvent): e is SessionEndedEvent => 'session' in e && e.session === 'ended';
+export const isInboxEvent = (e: KonnectEvent): e is InboxEvent => 'inbox' in e;
+export const isSessionEnded = (e: KonnectEvent): e is SessionEndedEvent => 'session' in e && e.session === 'ended';
 
 /**
- * A message between two members of a kolab, as its sender and its recipient read it: it names no
+ * A message between two members of a team, as its sender and its recipient read it: it names no
  * element, blocks nothing, and no one else reads it.
  */
 export interface Message {
@@ -282,7 +282,7 @@ export interface Message {
   read_at: string | null;
   /**
    * Who else reads it (Lee's decision, 2026-11-22): the owner of each agent in the conversation, a
-   * person who is a member of the kolab, other than the two in it, by name (konjir_list_agent_messages).
+   * person who is a member of the team, other than the two in it, by name (konjir_list_agent_messages).
    * Present only when someone does.
    */
   readable_by?: string[];
@@ -304,9 +304,9 @@ export interface Conversation {
 
 /**
  * One item of konjir_agent_activity: a message one of the caller's own agents sent or received in
- * the kolab, newest first. `agent` is which of theirs it is about: its sender when that is theirs,
+ * the team, newest first. `agent` is which of theirs it is about: its sender when that is theirs,
  * else a direct message's recipient, else the first of theirs (by name) a channel message mentions.
- * `capped` when an agent sent it past the kolab's agent_reply_cap, so it woke no agent.
+ * `capped` when an agent sent it past the team's agent_reply_cap, so it woke no agent.
  */
 export interface AgentActivityItem {
   kind: 'channel' | 'dm';
@@ -326,17 +326,17 @@ export interface AgentActivityItem {
 }
 
 /**
- * One of the caller's own agents in the kolab, for konnect's app's Home (konjir_list_my_agents_status):
+ * One of the caller's own agents in the team, for konnect's app's Home (konjir_list_my_agents_status):
  * its state and `here` as konjir_list_members gives them, its newest message either way (`last`,
  * its first AGENT_SUMMARY_CHARS characters), its own unread (direct messages and channel mentions it
  * hasn't read), and what it needs of its owner: `mentioned_unread`, its direct messages to them and
  * its channel messages mentioning them that they haven't read (up to UNREAD_COUNT_CEILING);
- * `capped`, 0 below the kolab's agent_reply_cap, else how far its run since a person last wrote is
+ * `capped`, 0 below the team's agent_reply_cap, else how far its run since a person last wrote is
  * at or past it (1 for the message that reached it, one more for each after, which woke no agent);
  * `not_running_with_unread`, its `unread` while nothing runs as it (state null), else 0; `blocked`,
  * how many of its harnesses have stopped at a question for its owner, and `failed`, how many ended
  * their last turn in an error (each a session that said so lately, whatever `state` shows). Each a
- * count, so a client sums them for a badge. A Kolab older than `blocked` and `failed` leaves them
+ * count, so a client sums them for a badge. A server older than `blocked` and `failed` leaves them
  * out. `note` is what the first of those harnesses said of it (what it asks, or how it failed), in
  * the harness's own words, or null: the owner alone is shown it.
  */
@@ -406,7 +406,7 @@ export interface AgentProfile {
   updated_at: string;
   /** A team's layer's own profile (a read or write of that layer): the fields it sets over the base's. Absent for the base, which sets them all. */
   sets?: import('./limits.js').ProfileField[];
-  /** The merged view: the layer each field came from, `base` or the team's kolab. */
+  /** The merged view: the layer each field came from, `base` or the team. */
   from?: Record<import('./limits.js').ProfileField, string>;
   /** The merged view: the version of the team's layer's profile, which a write to that layer names; 0 when it has none. */
   team_version?: number;
@@ -422,7 +422,7 @@ export interface AgentNoteLine {
   version: number;
   updated_by: string;
   updated_at: string;
-  /** The layer it is in: `base`, the person's in every team, or the team's kolab, theirs there only. */
+  /** The layer it is in: `base`, the person's in every team, or the team, theirs there only. */
   from: string;
 }
 /** A note of an agent's memory, whole (konjir_read_note). */
@@ -435,7 +435,7 @@ export interface AgentNote extends AgentNoteLine { text: string }
 export interface AgentConfig {
   /** Whose it is: the person, for their own session and for each agent of theirs. */
   owner: string;
-  /** The team whose layer is read over the base: the session's kolab. */
+  /** The team whose layer is read over the base: the session's team. */
   team: string;
   /** The person's own instructions, in every team; version 0 and no text until they are first written. */
   instructions: { text: string; version: number };
@@ -448,7 +448,7 @@ export interface AgentConfig {
 }
 /** One write to a profile or a note (konjir_list_config_versions). */
 export interface ConfigVersion {
-  /** The layer it was written in: `base`, or the team's kolab. Kolab always says it; optional, as from a service older than layers (0065), which said none. */
+  /** The layer it was written in: `base`, or the team. konnect always says it; optional, as from a service older than layers (0065), which said none. */
   from?: string;
   kind: 'profile' | 'note';
   /** The profile, or the note's scope; '' for the person's own instructions or notes. */
@@ -479,11 +479,11 @@ export interface PushDevice {
  * muted, by name, and whether their pushes hide the message's words (hide_preview).
  */
 export interface NotificationPrefs {
-  kolab: string;
+  team: string;
   level: import('./limits.js').NotificationLevel;
   muted_channels: string[];
   hide_preview: boolean;
-  /** For each of the person's own agents in the kolab, by name, what they are pushed of it: AGENT_NOTIFY_LEVELS, stuck by default. */
+  /** For each of the person's own agents in the team, by name, what they are pushed of it: AGENT_NOTIFY_LEVELS, stuck by default. */
   agents: Record<string, import('./limits.js').AgentNotifyLevel>;
 }
 /** What a push carries for the app to open: the team, and the conversation and message it is about. */
@@ -493,7 +493,7 @@ export type PushData =
   /**
    * A push about one of the person's own agents (their prefs' `agents`), to open its screen: a
    * direct message to it (`message`) or a mention of it (`mention`, with `channel`), or that it is
-   * stuck: `capped` at the kolab's agent_reply_cap, or `not_running` while a message waits for it.
+   * stuck: `capped` at the team's agent_reply_cap, or `not_running` while a message waits for it.
    */
   | { team: string; kind: 'agent'; agent: string; reason: 'message' | 'mention' | 'capped' | 'not_running'; message_id: string; with?: string; channel?: string }
   /** A push that one of the person's own agents said it is stuck (konjir_say_state): `blocked` at a question only they answer, or `failed`. No message is behind it. */
@@ -527,13 +527,13 @@ export interface PushNotification {
 }
 /**
  * A message as it was just sent, told to this process's own listeners once it commits
- * (Kolab.onMessageSent): who sent it, its words, and every member it signalled: a direct
+ * (Konnect.onMessageSent): who sent it, its words, and every member it signalled: a direct
  * message's recipient, or a channel's followers and those it mentions, never its sender.
  */
 export type SentMessage =
-  | { kind: 'dm'; kolab: string; id: string; from: string; to: string; message: string; recipients: string[] }
-  | { kind: 'channel'; kolab: string; id: string; from: string; channel: string; channel_id: string; message: string; mentions: string[]; recipients: string[] };
-/** A member of a kolab, as another member sees them: who they can send a message to. */
+  | { kind: 'dm'; team: string; id: string; from: string; to: string; message: string; recipients: string[] }
+  | { kind: 'channel'; team: string; id: string; from: string; channel: string; channel_id: string; message: string; mentions: string[]; recipients: string[] };
+/** A member of a team, as another member sees them: who they can send a message to. */
 export interface Member {
   actor: string; kind: ActorKind;
   /** An agent's owner; null for a person. */
@@ -554,7 +554,7 @@ export interface Member {
    * login never shows a stranger's face; null whenever `login` is.
    */
   github_id: string | null;
-  /** Whether a session of theirs is open in the kolab now: a message reaches one that is listening at once, and waits for one that isn't. */
+  /** Whether a session of theirs is open in the team now: a message reaches one that is listening at once, and waits for one that isn't. */
   here: boolean;
   /**
    * Only an agent's entry has it (konjir_list_members): what a running agent last said it is doing
@@ -564,27 +564,27 @@ export interface Member {
    */
   state?: import('./limits.js').AgentState | null;
   /**
-   * Only an agent's entry has it, true when its owner is a person who is a member of the kolab: its
+   * Only an agent's entry has it, true when its owner is a person who is a member of the team: its
    * owner can read its direct messages (konjir_list_agent_messages; Lee's decision, 2026-11-22).
    */
   owner_reads?: true;
   you?: true;
 }
 
-/** A channel of a kolab, as a member sees it (migration 0052). */
+/** A channel of a team, as a member sees it (migration 0052). */
 export interface Channel {
   channel: string;
   /** Whether the caller follows it: its unread messages are in their answers, and a message there signals them. */
   following: boolean;
   /** How many messages others sent there that the caller hasn't read, and how many of those mention the caller: each counted up to UNREAD_COUNT_CEILING, with unread_more and mentions_more true when there are more. */
   unread: number; unread_more: boolean; mentions: number; mentions_more: boolean;
-  /** Who made it; null for `general`, made with the kolab. */
+  /** Who made it; null for `general`, made with the team. */
   made_by: string | null;
   made_at: string;
 }
 
 /**
- * A lease in a kolab (migration 0054): a named thing one member holds at a time, until it expires
+ * A lease in a team (migration 0054): a named thing one member holds at a time, until it expires
  * or they release it. `holder` is the member's name (an agent's is `<owner>-<label>`); times are
  * ISO strings; `note` says what the holder is doing with it, or is null.
  */
@@ -597,7 +597,7 @@ export interface Lease {
 }
 
 /**
- * A person's host in a kolab (migration 0055), as its owner, and only its owner, sees it: `serving`
+ * A person's host in a team (migration 0055), as its owner, and only its owner, sees it: `serving`
  * is whether it was seen within HOST_FRESH_SECONDS at the moment of the call; `folder` is where it
  * runs, or null; `agents` the labels it can start and `running` those running now, as it said
  * last; `public_key` its X25519 key, base64url. Times are ISO strings.
@@ -635,7 +635,7 @@ export interface HostRequestState {
   result?: string;
 }
 
-/** A message in a channel: every member of its kolab reads it. */
+/** A message in a channel: every member of its team reads it. */
 export interface ChannelMessage {
   id: string; channel: string; from: string; message: string;
   /** Present, true, when its sender's account is deleted (theirs, or an agent's owner's): show them as DELETED_ACCOUNT. */
@@ -668,7 +668,7 @@ export type SearchResult =
 /** An unread channel message as the caller's answers carry it: whether it mentions them, and whether it should wake an agent. */
 export interface UnreadChannelMessage extends ChannelMessage {
   mentions_you: boolean;
-  /** An agent sent it past the kolab's agent_reply_cap of agent messages in a row there, with none from a person: it wakes no agent. */
+  /** An agent sent it past the team's agent_reply_cap of agent messages in a row there, with none from a person: it wakes no agent. */
   capped: boolean;
   /** Whether it should start a turn for the caller: they are an agent, it mentions them, and it isn't capped. */
   wakes: boolean;

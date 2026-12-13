@@ -1,4 +1,4 @@
-// deploy/recovery-verify.cjs (W2.24) on a read-only copy: its smoke check proves a Kolab from this
+// deploy/recovery-verify.cjs (W2.24) on a read-only copy: its smoke check proves a server from this
 // release starts, authenticates and reads the copy without a single write, and that the break-glass
 // token stays audited there (W2.22): its verb is refused because its audit row can't be written.
 // The verifier speaks to Postgres over a URL, as it does to RDS, so this runs on Postgres only.
@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { openDb } from '@konjir/db';
-import { openKolab, persistentStore } from '@konjir/engine/testing';
+import { openKonnect, persistentStore } from '@konjir/engine/testing';
 
 const root = resolve(import.meta.dirname, '../../..');
 const onPostgres = !!process.env.KONJIR_TEST_DATABASE_URL;
@@ -16,7 +16,7 @@ const onPostgres = !!process.env.KONJIR_TEST_DATABASE_URL;
 /** The same server under another name: the verifier refuses a "restored" host that is production's own. */
 const otherName = (host: string) => (host === 'localhost' ? '127.0.0.1' : host === '127.0.0.1' ? 'localhost' : `${host}.`);
 
-/** Runs the verifier on the database at `url`, as the drill does on Kolab's instance, and resolves with what it printed. */
+/** Runs the verifier on the database at `url`, as the drill does on konnect's instance, and resolves with what it printed. */
 function verify(url: string): Promise<{ code: number | null; output: string }> {
   const dir = mkdtempSync(join(tmpdir(), 'konjir-verify-'));
   writeFileSync(join(dir, 'prod-url'), url);
@@ -43,18 +43,18 @@ const counts = async (url: string) => {
 };
 
 /**
- * A copy with some of everything, after `damage` (SQL run on it as Kolab's login, if any), made
+ * A copy with some of everything, after `damage` (SQL run on it as konnect's login, if any), made
  * read-only as a database, as well as by the verifier's own read-only sessions.
  */
 async function readOnlyCopy(damage?: string) {
   const { databaseUrl } = await persistentStore();
-  const kolab = await openKolab({ databaseUrl });
-  await kolab.addActor('ann');
-  await kolab.addActor('ann-cli', { owner: 'ann' });
-  await kolab.createKolab('anns', { owner: 'ann' });
-  await kolab.grant('anns', 'ann-cli', 'read');
-  await kolab.openSession('ann-cli', 'product', { kolab: 'anns' });
-  await kolab.close();
+  const konnect = await openKonnect({ databaseUrl });
+  await konnect.addActor('ann');
+  await konnect.addActor('ann-cli', { owner: 'ann' });
+  await konnect.createTeam('anns', { owner: 'ann' });
+  await konnect.grant('anns', 'ann-cli', 'read');
+  await konnect.openSession('ann-cli', 'product', { team: 'anns' });
+  await konnect.close();
   const db = openDb({ databaseUrl });
   const name = new URL(databaseUrl!).pathname.slice(1);
   try {
@@ -68,7 +68,7 @@ async function readOnlyCopy(damage?: string) {
 
 const resultOf = (lines: string[]) => JSON.parse(lines.find((l) => l.startsWith('RESULT '))!.slice('RESULT '.length)) as { ok: boolean; smokeActors?: number };
 
-(onPostgres ? test : test.skip)('a copy whose sessions Kolab can\'t look up fails the authentication step: a 500, not a 401', async () => {
+(onPostgres ? test : test.skip)('a copy whose sessions konnect can\'t look up fails the authentication step: a 500, not a 401', async () => {
   const run = await verify(await readOnlyCopy('alter table session rename column token_key to token_key_gone'));
   const lines = run.output.split('\n');
   expect(lines).toContainEqual(expect.stringMatching(/^FAIL smoke: a token that is no session's got status 500, not 401, so its lookup in the copy's sessions failed/));

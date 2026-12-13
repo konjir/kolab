@@ -17,7 +17,7 @@ test('the image builds the server\'s workspaces, and konnect\'s app with its lib
   const ws = spawnSync(process.execPath, [resolve(ROOT, 'deploy/release/workspaces.mjs'), '@konjir/server', '@konjir/browser-konnect'], { cwd: ROOT, encoding: 'utf8' });
   expect([ws.status, ws.stderr]).toStrictEqual([0, '']);
   const list = ws.stdout.trim().split('\n');
-  expect(list).toEqual(expect.arrayContaining(['@konjir/server', '@konjir/engine', '@konjir/browser-konnect', '@konjir/browser-ui', '@konjir/kolab-client']));
+  expect(list).toEqual(expect.arrayContaining(['@konjir/server', '@konjir/engine', '@konjir/browser-konnect', '@konjir/browser-ui', '@konjir/konnect-client']));
   expect(list).not.toContain('@konjir/browser-www');
   expect(list).not.toContain('@konjir/konnect');
   const dockerfile = readFileSync(resolve(IMAGE, 'Dockerfile'), 'utf8');

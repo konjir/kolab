@@ -6,10 +6,10 @@
   import { afterNavigate } from '$app/navigation';
   import { updated } from '$app/state';
   import { Horizon, theme } from '@konjir/browser-ui';
-  import { PERSIST } from '@konjir/kolab-client/query';
+  import { PERSIST } from '@konjir/konnect-client/query';
   import { QueryClientProvider, createQuery } from '@tanstack/svelte-query';
   import { PersistQueryClientProvider } from '@tanstack/svelte-query-persist-client';
-  import { keys } from '@konjir/kolab-client/query';
+  import { keys } from '@konjir/konnect-client/query';
   import { navigated } from '#lib/back.ts';
   import { badgeFollower, badgeOf } from '#lib/badge.ts';
   import { followTappedPushes, reloadToNewest } from '#lib/pwa.ts';
@@ -44,7 +44,7 @@
     </p>
   {/if}
   {#if session.ended}
-    <p class="ended" role="alert" data-testid="ended">Your session with Kolab has ended. <a href="/sign-in">Sign in again</a></p>
+    <p class="ended" role="alert" data-testid="ended">Your session with konnect has ended. <a href="/sign-in">Sign in again</a></p>
   {/if}
 
   {#snippet screens()}<main>{@render children()}</main>{/snippet}

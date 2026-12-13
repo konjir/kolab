@@ -1,17 +1,17 @@
 /**
- * The /mcp client over fetch (mcp.ts), against a fetch standing in for Kolab: each request as
- * Kolab's transport takes a 2026-07-28 client's, answers as JSON or as server-sent events, errors
+ * The /mcp client over fetch (mcp.ts), against a fetch standing in for konnect: each request as
+ * konnect's transport takes a 2026-07-28 client's, answers as JSON or as server-sent events, errors
  * of both kinds, and the live stream's acknowledgement, updates and ends. live.test.ts runs the
- * same against a real Kolab.
+ * same against a real konnect.
  */
 import { describe, expect, test } from 'vitest';
-import { kolab, KolabRefused } from '../src/api.ts';
+import { konnectApi, KonnectRefused } from '../src/api.ts';
 import { McpError, McpHttpError, PROTOCOL, events, mcpClient } from '../src/mcp.ts';
 
 type Sent = { url: string; headers: Record<string, string>; body: { jsonrpc: string; id: string | number; method: string; params: Record<string, unknown> } };
 
 /** A fetch that records each request and answers it with `answer`'s Response. */
-function kolabStub(answer: (s: Sent, init: RequestInit) => Response | Promise<Response>) {
+function konnectStub(answer: (s: Sent, init: RequestInit) => Response | Promise<Response>) {
   const sent: Sent[] = [];
   const send = async (i: RequestInfo | URL, init?: RequestInit) => {
     const s: Sent = { url: String(i), headers: Object.fromEntries(new Headers(init?.headers).entries()), body: JSON.parse(String(init?.body)) };
@@ -37,9 +37,9 @@ function liveStream() {
 
 describe('requests', () => {
   test('a tool call carries the protocol in its _meta and headers, and its result is read from JSON', async () => {
-    const k = kolabStub((s) => Response.json({ jsonrpc: '2.0', id: s.body.id, result: { structuredContent: { actor: 'ann', kolab: 'hub', role: 'owner', subscribe: [] } } }));
+    const k = konnectStub((s) => Response.json({ jsonrpc: '2.0', id: s.body.id, result: { structuredContent: { actor: 'ann', team: 'hub', role: 'owner', subscribe: [] } } }));
     const c = mcpClient('https://kolab.konjir.com/mcp', { name: 'konnect-pwa', fetch: k.send, headers: () => ({ 'x-extra': '1' }) });
-    expect((await kolab(c).whoami()).actor).toBe('ann');
+    expect((await konnectApi(c).whoami()).actor).toBe('ann');
     expect(k.sent).toStrictEqual([{
       url: 'https://kolab.konjir.com/mcp',
       headers: {
@@ -55,21 +55,21 @@ describe('requests', () => {
     }]);
   });
 
-  test('an answer as server-sent events is read up to the response for this request; a refusal throws KolabRefused', async () => {
-    const k = kolabStub((s) => sse(
+  test('an answer as server-sent events is read up to the response for this request; a refusal throws KonnectRefused', async () => {
+    const k = konnectStub((s) => sse(
       { jsonrpc: '2.0', method: 'notifications/message', params: { level: 'info', data: 'x' } },
       { jsonrpc: '2.0', id: s.body.id, result: { isError: true, content: [{ type: 'text', text: 'no channel named nope' }] } },
     ));
-    await expect(kolab(mcpClient('https://k/mcp', { fetch: k.send })).channelMessages('nope')).rejects.toThrow(new KolabRefused('no channel named nope'));
+    await expect(konnectApi(mcpClient('https://k/mcp', { fetch: k.send })).channelMessages('nope')).rejects.toThrow(new KonnectRefused('no channel named nope'));
   });
 
-  test('a JSON-RPC error throws McpError; an HTTP error throws McpHttpError with what Kolab said', async () => {
-    const rpc = kolabStub((s) => Response.json({ jsonrpc: '2.0', id: s.body.id, error: { code: -32602, message: 'unknown tool' } }));
+  test('a JSON-RPC error throws McpError; an HTTP error throws McpHttpError with what konnect said', async () => {
+    const rpc = konnectStub((s) => Response.json({ jsonrpc: '2.0', id: s.body.id, error: { code: -32602, message: 'unknown tool' } }));
     await expect(mcpClient('https://k/mcp', { fetch: rpc.send }).callTool({ name: 'nope' })).rejects.toThrow(new McpError(-32602, 'unknown tool'));
-    const http = kolabStub(() => Response.json({ error: 'forbidden', message: 'you aren\'t a member of a kolab ops' }, { status: 403 }));
+    const http = konnectStub(() => Response.json({ error: 'forbidden', message: 'you aren\'t a member of a team ops' }, { status: 403 }));
     const e = await mcpClient('https://k/mcp', { fetch: http.send }).request('tools/list').catch((x: unknown) => x);
     expect(e).toBeInstanceOf(McpHttpError);
-    expect([(e as McpHttpError).status, (e as McpHttpError).message]).toStrictEqual([403, 'Kolab answered tools/list with 403: you aren\'t a member of a kolab ops']);
+    expect([(e as McpHttpError).status, (e as McpHttpError).message]).toStrictEqual([403, 'konnect answered tools/list with 403: you aren\'t a member of a team ops']);
   });
 
   test('server-sent events split anywhere, with CRLFs, several data lines and comments, come out whole', async () => {
@@ -83,9 +83,9 @@ describe('requests', () => {
 });
 
 describe('the live stream', () => {
-  test('opens on Kolab\'s acknowledgement, hears each update, and ends gracefully on the listen request\'s result', async () => {
+  test('opens on konnect\'s acknowledgement, hears each update, and ends gracefully on the listen request\'s result', async () => {
     const live = liveStream();
-    const k = kolabStub(() => live.response);
+    const k = konnectStub(() => live.response);
     const c = mcpClient('https://k/mcp', { fetch: k.send });
     const heard: string[] = [];
     const opening = c.listen(['konjir://answers/hub/ann'], (uri) => heard.push(uri));
@@ -105,7 +105,7 @@ describe('the live stream', () => {
   test('a stream that ends is lost (remote); one closed here aborts its request (local)', async () => {
     const ack = { jsonrpc: '2.0', method: 'notifications/subscriptions/acknowledged', params: { _meta: { 'io.modelcontextprotocol/subscriptionId': 'listen:1' } } };
     const lost = liveStream();
-    const sub = mcpClient('https://k/mcp', { fetch: kolabStub(() => lost.response).send }).listen([], () => undefined);
+    const sub = mcpClient('https://k/mcp', { fetch: konnectStub(() => lost.response).send }).listen([], () => undefined);
     lost.say(ack);
     const s = await sub;
     lost.end();
@@ -113,7 +113,7 @@ describe('the live stream', () => {
 
     const kept = liveStream();
     let signal: AbortSignal | undefined;
-    const c = mcpClient('https://k/mcp', { fetch: kolabStub((_s, init) => { signal = init.signal ?? undefined; return kept.response; }).send });
+    const c = mcpClient('https://k/mcp', { fetch: konnectStub((_s, init) => { signal = init.signal ?? undefined; return kept.response; }).send });
     const opening = c.listen([], () => undefined);
     kept.say(ack);
     const s2 = await opening;
@@ -122,10 +122,10 @@ describe('the live stream', () => {
   });
 
   test('refused before it opens: an HTTP error, or no acknowledgement in time', async () => {
-    const c = mcpClient('https://k/mcp', { fetch: kolabStub(() => new Response(null, { status: 401 })).send });
+    const c = mcpClient('https://k/mcp', { fetch: konnectStub(() => new Response(null, { status: 401 })).send });
     await expect(c.listen([], () => undefined)).rejects.toThrow(/401/);
     const silent = liveStream();
-    const c2 = mcpClient('https://k/mcp', { fetch: kolabStub(() => silent.response).send });
+    const c2 = mcpClient('https://k/mcp', { fetch: konnectStub(() => silent.response).send });
     await expect(c2.listen([], () => undefined, { ackTimeoutMs: 50 })).rejects.toThrow(/in time/);
   });
 });

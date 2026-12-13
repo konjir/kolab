@@ -1,10 +1,10 @@
 /**
  * The Activity tab, from what waits for the person (the answers resource), as konnect's Expo app
- * had it (src/kolab/unread.ts): mentions of you in channels, replies to you (a message answering
+ * had it (src/team/unread.ts): mentions of you in channels, replies to you (a message answering
  * one of `mine`, the ids of messages you sent), and channel messages past an agent's reply cap,
  * which woke no one; newest first. A direct message unread is in DMs, with its badge.
  */
-import type { AnswerChannelItem, AnswerMessage, Answers } from '@konjir/kolab-client';
+import type { AnswerChannelItem, AnswerMessage, Answers } from '@konjir/konnect-client';
 import { isGone } from './names.ts';
 
 export type ActivityItem =

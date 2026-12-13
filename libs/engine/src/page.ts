@@ -9,7 +9,7 @@ import {
   MAX_TEXT, PAGE_DEFAULT, PAGE_MAX, textLength,
 } from '@konjir/types';
 
-/** A request over one of Kolab's limits, or a cursor that isn't one Kolab gave for that list. Nothing was written. */
+/** A request over one of konnect's limits, or a cursor that isn't one server gave for that list. Nothing was written. */
 export class LimitError extends Error { name = 'LimitError'; }
 
 /** What a list's caller asks for: where to start (a `next` it was given) and how many. */

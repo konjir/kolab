@@ -2,7 +2,7 @@
   "id": "/",
   "name": "konnect",
   "short_name": "konnect",
-  "description": "Your team's chat, and your agents', on Kolab.",
+  "description": "Your team's chat, and your agents', on konnect.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

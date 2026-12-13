@@ -5,7 +5,7 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@jest/globals';
 import { APP_WEB_DEV_ORIGIN, APP_WEB_DEV_REDIRECT_URI, APP_WEB_ORIGIN, APP_WEB_REDIRECT_URI } from '@konjir/engine';
-import { appSignIn, closeAtEnd, openKolab } from '@konjir/engine/testing';
+import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { StubIdentity, startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
@@ -48,18 +48,18 @@ const cors = (a: Answer) => Object.fromEntries(Object.entries(a.headers).filter(
 const freePort = () => new Promise<number>((resolve) => { const t = createServer().listen(0, '127.0.0.1', () => { const p = (t.address() as AddressInfo).port; t.close(() => resolve(p)); }); });
 
 async function team(appDevSchemes: boolean) {
-  const kolab = await openKolab({ appDevSchemes });
-  await kolab.signInWith({ provider: 'stub', subject: '11', login: 'ann' });
-  await kolab.createKolab('hub', { owner: 'ann', ...by });
-  return kolab;
+  const konnect = await openKonnect({ appDevSchemes });
+  await konnect.signInWith({ provider: 'stub', subject: '11', login: 'ann' });
+  await konnect.createTeam('hub', { owner: 'ann', ...by });
+  return konnect;
 }
 
 test('the browser\'s sign-in is the app\'s own: it lists and makes teams, as a phone\'s does, and a client that mixes its redirect with another\'s doesn\'t', async () => {
-  const kolab = await team(false);
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity: new StubIdentity() });
+  const konnect = await team(false);
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null, identity: new StubIdentity() });
   closeAtEnd(server);
-  const { access } = await appSignIn(kolab, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
-  expect((await kolab.myTeams(access)).teams.map((t) => t.kolab)).toStrictEqual(['hub']);
+  const { access } = await appSignIn(konnect, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
+  expect((await konnect.myTeams(access)).teams.map((t) => t.team)).toStrictEqual(['hub']);
 
   // Registration over HTTP takes it, and any page may ask (the OAuth endpoints use no cookie).
   const base = new URL(server.url).origin;
@@ -67,13 +67,13 @@ test('the browser\'s sign-in is the app\'s own: it lists and makes teams, as a p
   expect([reg.status, reg.headers.get('access-control-allow-origin'), reg.headers.get('access-control-allow-credentials')]).toStrictEqual([201, '*', null]);
 
   // A client that registers the app's redirect beside another's isn't the app: its sign-in is refused.
-  const mixed = (await kolab.registerClient({ name: 'konnect', redirectUris: [APP_WEB_REDIRECT_URI, 'https://app.example/cb'] })).id;
-  await expect(appSignIn(kolab, 'ann', 'hub', { client: mixed, redirectUri: APP_WEB_REDIRECT_URI })).rejects.toThrow(/receives its answer elsewhere/);
+  const mixed = (await konnect.registerClient({ name: 'konnect', redirectUris: [APP_WEB_REDIRECT_URI, 'https://app.example/cb'] })).id;
+  await expect(appSignIn(konnect, 'ann', 'hub', { client: mixed, redirectUri: APP_WEB_REDIRECT_URI })).rejects.toThrow(/receives its answer elsewhere/);
 });
 
 test('no other origin is let in: /api refuses one, and nothing answers it with CORS', async () => {
-  const kolab = await team(true);
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity: new StubIdentity() });
+  const konnect = await team(true);
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null, identity: new StubIdentity() });
   closeAtEnd(server);
   const port = Number(new URL(server.url).port);
   for (const origin of [APP_WEB_ORIGIN, APP_WEB_DEV_ORIGIN]) {

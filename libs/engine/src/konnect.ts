@@ -14,16 +14,16 @@ import {
   MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_HOUR, MAX_QUESTIONS_PER_AGENT_HOUR,
   MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
   MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion,
-  AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_KOLAB_TITLE, MAX_NAME,
+  AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_TEAM_TITLE, MAX_NAME,
   MAX_MESSAGE_TEXT, isInboxEvent, LAYERS, LAYER_OF_ROLE, ORG_ROLES, ROLES, textLength, VISIBILITIES, type OutboxKind, type OutboxState, type Access, type AccessHolder, type AccessLevel,
-  type AccessSource, type KolabAccessView, type InviteLevel, type InvitePreview, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind,
-  type Archivable, type ArchiveTarget, type KolabRow, type OrgRole, type Visibility, type KolabEvent, type Layer, type AuditAction, type AuditEvent, type Doer, type Member, type Message,
+  type AccessSource, type TeamAccessView, type InviteLevel, type InvitePreview, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind,
+  type Archivable, type ArchiveTarget, type TeamRow, type OrgRole, type Visibility, type KonnectEvent, type Layer, type AuditAction, type AuditEvent, type Doer, type Member, type Message,
   type Conversation, type AgentActivityItem, type AgentStatus, AGENT_SUMMARY_CHARS, AGENT_NOTIFY_LEVELS, DEFAULT_AGENT_NOTIFY, MAX_AGENT_STATE_NOTE, AGENT_STUCK_PUSH_EVERY_S, type AgentNotifyLevel,
   type Channel, type PushDevice, type NotificationPrefs, type PushNotification, type PushData, type SentMessage, type NotificationLevel, type PushPlatform, PUSH_PLATFORMS, NOTIFICATION_LEVELS,
   DEFAULT_NOTIFICATION_LEVEL, EXPO_PUSH_TOKEN, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel, type Role,
 } from '@konjir/types';
 import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
-import { KONNECT_ROOT_ADDRESSES, isKolabName } from '@konjir/types';
+import { KONNECT_ROOT_ADDRESSES, isTeamName } from '@konjir/types';
 
 // ---------------------------------------------------------------------------
 // Row types used only inside the engine (shared types are in @konjir/types)
@@ -42,11 +42,11 @@ export class ActorError extends Error { name = 'ActorError'; }
 export class ArchivedSignInError extends ActorError {}
 
 /**
- * Access refused: a session whose actor can't do this in its kolab, an agent granted more than
- * its owner holds, or something named in another kolab than the session's.
+ * Access refused: a session whose actor can't do this in its team, an agent granted more than
+ * its owner holds, or something named in another team than the session's.
  */
 export class AccessError extends Error { name = 'AccessError'; }
-/** About accounts, kolabs, teams and grants: one that doesn't exist or already does, or an invalid name. */
+/** About accounts, teams, teams and grants: one that doesn't exist or already does, or an invalid name. */
 export class TenancyError extends Error { name = 'TenancyError'; }
 
 /**
@@ -59,7 +59,7 @@ export class OAuthGrantError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
-/** A client registered with Kolab's authorization server (RFC 7591): public, with no secret. */
+/** A client registered with konnect's authorization server (RFC 7591): public, with no secret. */
 export interface OAuthClient { id: string; name: string; redirectUris: string[] }
 
 /** An authorization waiting for its person to sign in, or to consent. */
@@ -68,23 +68,23 @@ export interface PendingAuthorization {
   /** The person, once the identity provider has said who signed in. */
   person: string | null;
   /**
-   * The provider has said who signed in, an account new to Kolab with no username of its own
+   * The provider has said who signed in, an account new to konnect with no username of its own
    * (Sign in with Apple), and the sign-in waits for the person to choose one (chooseUsername).
    */
   choosingUsername: boolean;
   /** The key of the invite the web interface's sign-in carries (W3.4), if any; never a registered client's. */
   inviteKey: string | null;
-  /** Which of several sign-ins this is, as the client said (`kolab connect`'s "agent N of M"): display only, never part of the scope. */
+  /** Which of several sign-ins this is, as the client said (`konjir connect`'s "agent N of M"): display only, never part of the scope. */
   step: { n: number; of: number } | null;
 }
 
 /**
- * What a person consents to: who the client acts as, in which kolab (or a new one of theirs, or the
+ * What a person consents to: who the client acts as, in which team (or a new one of theirs, or the
  * one the sign-in's invite names, W3.4), in which role.
  */
 export interface ConsentChoice {
   as: { kind: 'self' } | { kind: 'agent'; agent: string } | { kind: 'new-agent'; label: string };
-  kolab: string | { name: string; title: string } | { invite: true };
+  team: string | { name: string; title: string } | { invite: true };
   role: Role;
 }
 
@@ -92,7 +92,7 @@ export interface ConsentChoice {
 export interface OAuthTokens {
   accessToken: string; refreshToken: string; expiresIn: number; scope: string;
   /** The session's id, its key. */
-  session: string; actor: string; kolab: string; role: Role;
+  session: string; actor: string; team: string; role: Role;
 }
 
 /** An identity provider's name, as the identity table holds it. */
@@ -105,24 +105,24 @@ const PKCE_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const PKCE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
 /**
- * The agent, kolab and role a sign-in's scope names together, if it names all three
- * (`agent:<id> kolab:<name> role:<role>`, as `kolab connect` writes it): such a sign-in is locked
+ * The agent, team and role a sign-in's scope names together, if it names all three
+ * (`agent:<id> kolab:<name> role:<role>`, as `konjir connect` writes it): such a sign-in is locked
  * to them (D97). Its consent page offers nothing else, and a consent for it
- * grants that agent, in that kolab and role, or nothing. A scope that names fewer only preselects
+ * grants that agent, in that team and role, or nothing. A scope that names fewer only preselects
  * (D59). Never the web interface's own sign-in, which is for people.
  */
-export function scopeLock(scope: string | null | undefined, agentOf: (named: string) => string = (a) => a): { agent: string; kolab: string; role: Role } | undefined {
+export function scopeLock(scope: string | null | undefined, agentOf: (named: string) => string = (a) => a): { agent: string; team: string; role: Role } | undefined {
   const words = (scope ?? '').split(/\s+/);
   const word = (prefix: string) => words.find((w) => w.startsWith(prefix))?.slice(prefix.length);
   const agent = word('agent:');
-  const kolab = word('kolab:');
+  const team = word('kolab:');
   const role = word('role:') as Role | undefined;
-  return agent && kolab && role && ROLES.includes(role) ? { agent: agentOf(agent), kolab, role } : undefined;
+  return agent && team && role && ROLES.includes(role) ? { agent: agentOf(agent), team, role } : undefined;
 }
 
 /**
  * The agent a sign-in's scope means by `agent:<named>` (API26): the person's agent of that name, or
- * else their agent `<person>-<named>`, so `kolab login --agent <label>` takes a label as kolab
+ * else their agent `<person>-<named>`, so `konjir login --agent <label>` takes a label as team
  * connect does. A name that is neither stays as it is, and so names no agent of theirs.
  */
 export function namedAgent(named: string, person: string, agents: readonly string[]): string {
@@ -146,21 +146,21 @@ export const LIVE_AGENTS_SHOWN = 20;
 export interface SetupAgent { label: string; role: Role }
 
 /**
- * A setup's scope, as `kolab connect` asks for it (Lee's instruction of 2026-11-01):
+ * A setup's scope, as `konjir connect` asks for it (Lee's instruction of 2026-11-01):
  * `konjir kolab:<name> setup:<label>:<role> …`, one `setup:` word per agent. It names labels,
  * never agent ids: the CLI doesn't know who will sign in. Such a sign-in is a setup: one page,
- * locked to what it names, that makes the kolab if it is new and each agent that is, grants each
- * agent in the kolab, and lets the client have each agent's own sign-in issued (useSetup).
- * Undefined for a scope with no `setup:` word; `error` for one that names its kolab or agents badly,
+ * locked to what it names, that makes the team if it is new and each agent that is, grants each
+ * agent in the team, and lets the client have each agent's own sign-in issued (useSetup).
+ * Undefined for a scope with no `setup:` word; `error` for one that names its team or agents badly,
  * or mixes a setup with a single sign-in's words.
  */
-export function setupScope(scope: string | null | undefined): { kolab: string; agents: SetupAgent[] } | { error: string } | undefined {
+export function setupScope(scope: string | null | undefined): { team: string; agents: SetupAgent[] } | { error: string } | undefined {
   const words = (scope ?? '').split(/\s+/).filter(Boolean);
   const setups = words.filter((w) => w.startsWith('setup:'));
   if (!setups.length) return undefined;
   if (words.some((w) => /^(agent|role|as):/.test(w))) return { error: 'it mixes a setup with a single sign-in\'s agent, role or person' };
-  const kolabs = words.filter((w) => w.startsWith('kolab:')).map((w) => w.slice('kolab:'.length));
-  if (kolabs.length !== 1 || !isKolabName(kolabs[0])) return { error: 'it names no valid kolab, or more than one' };
+  const teams = words.filter((w) => w.startsWith('kolab:')).map((w) => w.slice('kolab:'.length));
+  if (teams.length !== 1 || !isTeamName(teams[0])) return { error: 'it names no valid team, or more than one' };
   if (setups.length > SETUP_MAX_AGENTS) return { error: `it names ${setups.length} agents, and a setup names at most ${SETUP_MAX_AGENTS}` };
   const agents: SetupAgent[] = [];
   for (const w of setups) {
@@ -169,44 +169,47 @@ export function setupScope(scope: string | null | undefined): { kolab: string; a
     if (agents.some((a) => a.label === label)) return { error: `it names the agent ${label} twice` };
     agents.push({ label, role: role as Role });
   }
-  return { kolab: kolabs[0], agents };
+  return { team: teams[0], agents };
 }
 
 /** The role a person's own sign-in through a choose or team scope works in: fixed, since what such a client does needs no layer's Write. */
 export const PERSON_SIGN_IN_ROLE: Role = 'product';
 
 /**
- * A person's own sign-in whose scope leaves the kolab to the sign-in page (Lee's instruction of
+ * A person's own sign-in whose scope leaves the team to the sign-in page (Lee's instruction of
  * 2026-11-16, konnect), one of two words:
- * - `konjir choose:kolab`: no kolab named. The page lists the invitations waiting for the account
- *   that signed in, to accept or decline, and the kolabs the person is a member of; the person
+ * - `konjir choose:kolab`: no team named. The page lists the invitations waiting for the account
+ *   that signed in, to accept or decline, and the teams the person is a member of; the person
  *   picks one, and the sign-in works there.
- * - `konjir team:<name>`: one kolab named, made or switched to. Free, the page offers to make it,
+ * - `konjir team:<name>`: one team named, made or switched to. Free, the page offers to make it,
  *   private and theirs, with no agent; theirs already, it signs them in there; anyone else's, it
  *   refuses, suggesting a free name, and never joins it. With `intent:join` beside it, it only signs
- *   in: a free name is refused as no such kolab, and nothing is made; with `intent:create`, it only
+ *   in: a free name is refused as no such team, and nothing is made; with `intent:create`, it only
  *   makes: a taken name is refused with a free one suggested, even one the person is a member of.
  *   An intent only ever narrows what the sign-in may do (TeamIntent).
  * Either way the sign-in is the person's own, never an agent's, in PERSON_SIGN_IN_ROLE, and only for
  * an app on the person's own device (onPersonsDevice: every redirect URI loopback, or every one
  * konnect's own app's). Undefined for a scope with neither word; `error` for one that names its
- * kolab badly or mixes them with another sign-in's words.
+ * team badly or mixes them with another sign-in's words.
  */
+/** The scope word of a sign-in that leaves its team to the page: choose:team, or choose:kolab, its older name, which published konnect sends. */
+export const CHOOSE_SCOPES: readonly string[] = ['choose:team', 'choose:kolab'];
+
 export function personScope(scope: string | null | undefined): { choose: true } | { team: string; intent?: TeamIntent } | { error: string } | undefined {
   const words = (scope ?? '').split(/\s+/).filter(Boolean);
   const choose = words.filter((w) => w.startsWith('choose:'));
   const teams = words.filter((w) => w.startsWith('team:'));
   const intents = words.filter((w) => w.startsWith('intent:'));
   if (!choose.length && !teams.length) return undefined;
-  if (words.some((w) => /^(agent|role|as|kolab|setup):/.test(w))) return { error: 'it mixes a sign-in that leaves the kolab to the page with another sign-in\'s agent, role, kolab or setup' };
+  if (words.some((w) => /^(agent|role|as|kolab|setup):/.test(w))) return { error: 'it mixes a sign-in that leaves the team to the page with another sign-in\'s agent, role, team or setup' };
   if (choose.length + teams.length !== 1) return { error: 'it names more than one choose: or team: word' };
   if (intents.length > 1) return { error: 'it names more than one intent: word' };
   if (choose.length) {
     if (intents.length) return { error: 'an intent: word goes only with team:<name>' };
-    return choose[0] === 'choose:kolab' ? { choose: true } : { error: `${choose[0].slice(0, 60)} isn't choose:kolab` };
+    return CHOOSE_SCOPES.includes(choose[0]) ? { choose: true } : { error: `${choose[0].slice(0, 60)} isn't choose:team (or choose:kolab, its older name)` };
   }
   const name = teams[0].slice('team:'.length);
-  if (!isKolabName(name) || name.length > 40) return { error: `"${name.slice(0, 60)}" isn't a kolab's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit` };
+  if (!isTeamName(name) || name.length > 40) return { error: `"${name.slice(0, 60)}" isn't a team's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit` };
   if (!intents.length) return { team: name };
   const intent = intents[0].slice('intent:'.length);
   if (!TEAM_INTENTS.includes(intent as TeamIntent)) return { error: `${intents[0].slice(0, 60)} isn't intent:join or intent:create` };
@@ -215,7 +218,7 @@ export function personScope(scope: string | null | undefined): { choose: true } 
 
 /**
  * What a `team:<name>` sign-in asks for beside its name (personScope's `intent:` word): `join`, only
- * sign in to a kolab the person is a member of, never make one; `create`, only make a new one, never
+ * sign in to a team the person is a member of, never make one; `create`, only make a new one, never
  * sign in to one that exists. Without one, either, as the name decides. Each only narrows what the
  * sign-in may do, so a client that forges one gains nothing.
  */
@@ -224,18 +227,18 @@ export const TEAM_INTENTS: readonly TeamIntent[] = ['join', 'create'];
 
 /**
  * What a `team:<name>` sign-in (personScope) would do for its person, for its page and for the
- * consent that carries it out: `make` the kolab (free, and within makeOwnKolab's limits), sign in to
+ * consent that carries it out: `make` the team (free, and within makeOwnTeam's limits), sign in to
  * it as a `member`, or why it can't be allowed (`refused`), with a free name to try (`suggest`) when
  * the name is someone else's. `refusedForApp` is the refusal as the app is told it.
  */
 export type TeamPlan =
-  | { kolab: string; kind: 'make' }
-  | { kolab: string; kind: 'member'; title: string; access: Access }
-  | { kolab: string; kind: 'refused'; refused: string; refusedForApp: string; suggest?: string };
+  | { team: string; kind: 'make' }
+  | { team: string; kind: 'member'; title: string; access: Access }
+  | { team: string; kind: 'refused'; refused: string; refusedForApp: string; suggest?: string };
 
 /**
  * A username a person chooses at their first sign-in with an identity provider that gives none
- * (Sign in with Apple; Kolab.chooseUsername): lowercase letters, digits and single hyphens, not at
+ * (Sign in with Apple; Konnect.chooseUsername): lowercase letters, digits and single hyphens, not at
  * either end, 2 to 39 characters.
  */
 export const CHOSEN_USERNAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,38}$/;
@@ -243,10 +246,10 @@ export const CHOSEN_USERNAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,38}$/;
 /** A GitHub username, as GitHub allows one: letters, digits and single hyphens, not at either end, at most 39. */
 export const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 
-/** How an identity provider's account is looked up by username: undefined when there is none. Injected, so Kolab itself never calls the provider. */
+/** How an identity provider's account is looked up by username: undefined when there is none. Injected, so konnect itself never calls the provider. */
 export type AccountLookup = (login: string) => Promise<{ subject: string; login: string; person: boolean } | undefined>;
 
-/** Whether a redirect URI is on the person's own machine: http on 127.0.0.1 or [::1], any port, as kolab's own are. */
+/** Whether a redirect URI is on the person's own machine: http on 127.0.0.1 or [::1], any port, as team's own are. */
 export function loopbackRedirect(uri: string): boolean {
   try {
     const u = new URL(uri);
@@ -273,8 +276,8 @@ export const APP_PREVIEW_REDIRECT_URI = 'https://www.konjir.com/konnect/app/prev
 
 /**
  * Where konnect's app runs in a browser (docs/plans/konnect-web.md): the same app, served as static
- * files from an origin of its own, which calls this Kolab's /mcp from the page. The one browser
- * origin but Kolab's own that /mcp answers (appWebOrigins).
+ * files from an origin of its own, which calls this server's /mcp from the page. The one browser
+ * origin but konnect's own that /mcp answers (appWebOrigins).
  */
 export const APP_WEB_ORIGIN = 'https://konnect.konjir.com';
 
@@ -284,13 +287,13 @@ export const APP_WEB_ORIGIN = 'https://konnect.konjir.com';
  */
 export const APP_WEB_REDIRECT_URI = `${APP_WEB_ORIGIN}/oauth`;
 
-/** The app's https redirect URIs, production's and preview's on a phone and the browser's, each the app's on every Kolab (appRedirect). */
+/** The app's https redirect URIs, production's and preview's on a phone and the browser's, each the app's on every server (appRedirect). */
 export const APP_HTTPS_REDIRECT_URIS: readonly string[] = [APP_REDIRECT_URI, APP_PREVIEW_REDIRECT_URI, APP_WEB_REDIRECT_URI];
 
 /**
  * Where a development build of konnect's app runs in a browser, on this machine: Expo's web
  * server's own port. Allowed only where the development schemes are (KONJIR_APP_DEV_SCHEMES=on:
- * local-kolab and tests, never production), since any program on the machine may listen there.
+ * local-konnect and tests, never production), since any program on the machine may listen there.
  */
 export const APP_WEB_DEV_ORIGIN = 'http://localhost:8081';
 
@@ -307,7 +310,7 @@ export function appWebOrigins(devSchemes: boolean): string[] {
 
 /**
  * The private-use URI schemes of konnect's development and preview builds (RFC 8252 §7.1), allowed
- * only on a Kolab configured to (KONJIR_APP_DEV_SCHEMES=on: local-kolab and tests, never
+ * only on a server configured to (KONJIR_APP_DEV_SCHEMES=on: local-konnect and tests, never
  * production), since any app may claim a scheme. Named one by one: no other app's scheme is ever a
  * redirect URI, and no scheme is allowed for its shape. The production build's own scheme,
  * `com.konjir.konnect`, is no redirect URI at all: production signs in through APP_REDIRECT_URI.
@@ -325,7 +328,7 @@ export const APP_DEV_REDIRECT_URIS: readonly string[] = APP_DEV_SCHEMES.map((s) 
 /**
  * Whether a redirect URI is konnect's own app's, on the person's own phone or computer: exactly
  * one of APP_HTTPS_REDIRECT_URIS (production's and preview's on a phone, and the browser's), or,
- * with `devSchemes` (the Kolab's appRedirects.devSchemes), exactly one of APP_DEV_REDIRECT_URIS or
+ * with `devSchemes` (the server's appRedirects.devSchemes), exactly one of APP_DEV_REDIRECT_URIS or
  * APP_WEB_DEV_REDIRECT_URI.
  */
 export function appRedirect(uri: string, devSchemes: boolean): boolean {
@@ -335,7 +338,7 @@ export function appRedirect(uri: string, devSchemes: boolean): boolean {
 /**
  * The push services a web push subscription's endpoint may be at (0067): Chrome's and Chromium's
  * (FCM), Firefox's (Mozilla's autopush), Safari's (Apple's) and Edge's (Windows Notification
- * Service). Kolab posts to the endpoint it is given, so it takes none but theirs: never an address
+ * Service). konnect posts to the endpoint it is given, so it takes none but theirs: never an address
  * on its own network.
  */
 export const WEB_PUSH_HOSTS: readonly RegExp[] = [
@@ -374,51 +377,51 @@ export function onPersonsDevice(redirectUris: readonly string[], devSchemes: boo
 }
 
 /**
- * What a setup will do, for its page and for the consent that carries it out: the kolab (made now,
+ * What a setup will do, for its page and for the consent that carries it out: the team (made now,
  * or the person's existing one with what they hold there), and each agent (made now, or the
  * person's existing one, and whether it is signed in elsewhere now, which the setup ends, ENF4).
  * `refused` says plainly why it can't be allowed; then nothing is made, and the page offers only Deny.
  */
 export interface SetupPlan {
   person: string;
-  kolab: { id: string; title: string; made: boolean; owner: string; access?: Access };
+  team: { id: string; title: string; made: boolean; owner: string; access?: Access };
   agents: { label: string; agent: string; role: Role; made: boolean; signedIn: boolean }[];
   refused?: string;
   /**
    * The refusal as the app is told it, in the denial's `error_description`, which goes to its
-   * redirect URI: without the list of the person's kolabs, which only their own page shows.
+   * redirect URI: without the list of the person's teams, which only their own page shows.
    */
   refusedForApp?: string;
-  /** Worth saying before Allow: a new kolab's name that is the title of a kolab the person has, as if the two were swapped. */
+  /** Worth saying before Allow: a new team's name that is the title of a team the person has, as if the two were swapped. */
   notes?: string[];
 }
 
 /**
- * What a setup page showed, as the consent posted from it names it: the kolab, new or existing and
+ * What a setup page showed, as the consent posted from it names it: the team, new or existing and
  * whose, and each agent, new or existing. Allow is refused if the setup it would carry out now
  * differs (setupDigest of the plan computed again), so the person allows what they saw.
  */
 export function setupDigest(plan: SetupPlan): string {
-  const shown = { kolab: [plan.kolab.id, plan.kolab.made, plan.kolab.owner], agents: plan.agents.map((a) => [a.agent, a.role, a.made]) };
+  const shown = { team: [plan.team.id, plan.team.made, plan.team.owner], agents: plan.agents.map((a) => [a.agent, a.role, a.made]) };
   return createHash('sha256').update(JSON.stringify(shown)).digest('base64url');
 }
 
 /** What useSetup hands the client: who set up what, and each agent's own sign-in, issued to the client, unless it asked for none. */
 export interface SetupResult {
   person: string;
-  kolab: { id: string; made: boolean };
+  team: { id: string; made: boolean };
   agents: { label: string; agent: string; role: Role; made: boolean; tokens?: { accessToken: string; refreshToken: string; expiresIn: number; scope: string } }[];
 }
 
-/** The scope a grant carries: Konjir's, with the kolab and role its session works in. */
-export const grantedScope = (kolab: string, role: Role) => `konjir kolab:${kolab} role:${role}`;
+/** The scope a grant carries: Konjir's, with the team and role its session works in. */
+export const grantedScope = (team: string, role: Role) => `konjir kolab:${team} role:${role}`;
 
-/** Words no one signs up as, beside Kolab's own actor and anything starting `konjir` (D55). */
+/** Words no one signs up as, beside konnect's own actor and anything starting `konjir` (D55). */
 const RESERVED_PERSON_NAMES = new Set(['kolab', 'admin', 'administrator', 'root', 'system', 'superuser', 'support', 'security', 'staff', 'owner', 'agent', 'anonymous', 'nobody', 'null', 'undefined']);
 
 /**
- * Names a person may not sign up as (D55): Kolab's own actor, the words an admin or Kolab itself
- * would be taken for, anything starting `konjir`, as for kolab names (D15, D54), and anything
+ * Names a person may not sign up as (D55): konnect's own actor, the words an admin or konnect itself
+ * would be taken for, anything starting `konjir`, as for team names (D15, D54), and anything
  * starting `deleted-`, as a deleted account's id does (migration 0060).
  */
 export const isReservedPersonName = (name: string) => RESERVED_PERSON_NAMES.has(name.toLowerCase()) || name.toLowerCase().startsWith('konjir')
@@ -457,7 +460,7 @@ export function validRedirectHost(host: string): boolean {
 }
 
 /**
- * Whether Kolab may send codes to `uri` (OAuth 2.1 §2.3.1, RFC 8252): an https URL, or http on a
+ * Whether konnect may send codes to `uri` (OAuth 2.1 §2.3.1, RFC 8252): an https URL, or http on a
  * loopback address, on a host validRedirectHost allows, or, with `devSchemes`, exactly one of
  * konnect's development builds' (APP_DEV_REDIRECT_URIS). Never a fragment or credentials (written
  * as `#`, `user@` or `user:pass@`, even empty), and no other scheme: no other app's own scheme, and
@@ -516,22 +519,22 @@ export class AccountDeletionBlocked extends TenancyError {
 
 /**
  * What a blocker of an account's deletion (deleteOwnAccount) says, in a sentence, with what to do
- * about it, only ever something that works: archiving a kolab (konjir_archive_kolab, which its
- * owner can do with members in it; an archived kolab never blocks), or removing its members
+ * about it, only ever something that works: archiving a team (konjir_archive_team, which its
+ * owner can do with members in it; an archived team never blocks), or removing its members
  * (konjir_remove_member); and, for an organization, which only an admin changes, asking one.
- * `org` names the organization they alone own that a kolab is of; `count`, how many.
+ * `org` names the organization they alone own that a team is of; `count`, how many.
  */
-export function blockerWhy(b: { kind: 'kolab' | 'organization'; name: string; reason: AccountDeletionBlocker['reason']; count?: number; org?: string }): string {
+export function blockerWhy(b: { kind: 'team' | 'organization'; name: string; reason: AccountDeletionBlocker['reason']; count?: number; org?: string }): string {
   const n = b.count ?? 0;
-  const kolab = b.org ? `kolab ${b.name}, of organization ${b.org}, which you alone own,` : `kolab ${b.name} is yours and`;
+  const team = b.org ? `team ${b.name}, of organization ${b.org}, which you alone own,` : `team ${b.name} is yours and`;
   switch (b.reason) {
-    case 'members': return `${kolab} has ${n} other member${n === 1 ? '' : 's'}: archive it (konjir_archive_kolab), which you can do with them in it, or remove them (konjir_remove_member)`;
+    case 'members': return `${team} has ${n} other member${n === 1 ? '' : 's'}: archive it (konjir_archive_team), which you can do with them in it, or remove them (konjir_remove_member)`;
     case 'organization': return `you are the only owner of organization ${b.name}, which has ${n} other member${n === 1 ? '' : 's'}: ask a Konjir admin to make one of them an owner, or to remove them`;
     case 'agents': return `organization ${b.name}, which you alone own, owns ${n} live agent${n === 1 ? '' : 's'}: ask a Konjir admin to archive ${n === 1 ? 'it' : 'them'}`;
   }
 }
 /**
- * A name another kolab, account or actor holds. The message is the same whether that one is live
+ * A name another team, account or actor holds. The message is the same whether that one is live
  * or archived, so whoever asked learns only that the name is taken; `archived` names the archived
  * holder, for the admin token's verbs to say so (D52).
  */
@@ -544,7 +547,7 @@ export class NameTakenError extends TenancyError {
 
 /**
  * A name no one may have (migration 0060): a deleted account's old name, one that starts with it
- * and a `-`, or any `deleted-*`. Kolab refuses it before an insert (requireFreeName), and the
+ * and a `-`, or any `deleted-*`. konnect refuses it before an insert (requireFreeName), and the
  * database at one (kj_name_free, constraint retired_name, retiredNameViolation), with this.
  */
 export class RetiredNameError extends NameTakenError {
@@ -574,15 +577,15 @@ const ACCESS_LOCK = 0x4b4a0006;
  */
 const DELETED_FOR_GOOD = (person: string) => `${person} deleted their account, which is for good: it can't be unarchived or signed in to again, and its name is never given to anyone`;
 /**
- * What erasing a kolab removes besides its grants, oauth codes and sessions (eraseOwnKolab,
- * migration 0056), each by kolab_id, in this order: each before what it refers to. A host's
+ * What erasing a team removes besides its grants, oauth codes and sessions (eraseOwnTeam,
+ * migration 0056), each by team_id, in this order: each before what it refers to. A host's
  * requests go with it (on delete cascade). Its members' layers of instructions, profiles and
  * memory for it go too (0065), with their history.
  */
-export const ERASED_WITH_KOLAB = [
-  'kolab_host', 'kolab_lease', 'kolab_invitation',
+export const ERASED_WITH_TEAM = [
+  'team_host', 'team_lease', 'team_invitation',
   'channel_mention', 'channel_read', 'channel_follow', 'channel_message', 'channel',
-  'message_run', 'message_receipt', 'message', 'kolab_chat_agent', 'kolab_chat',
+  'message_run', 'message_receipt', 'message', 'team_chat_agent', 'team_chat',
   'outbox', 'notification_pref', 'agent_question',
   'agent_note_version', 'agent_note', 'agent_profile_version', 'agent_profile',
 ] as const;
@@ -599,11 +602,11 @@ export const ERASED_WITH_KOLAB = [
 export const ACTOR_ID_COLUMNS: readonly { table: string; column: string; key?: string; where?: string }[] = [
   { table: 'account', column: 'created_by' }, { table: 'actor', column: 'created_by' },
   { table: 'archive_event', column: 'target_id', where: `target_kind = 'actor'` }, { table: 'archive_event', column: 'done_by' },
-  // An audit row's subject is an actor for some actions (kj_audit_subject_is_actor); otherwise a kolab, a repository, a verb...
+  // An audit row's subject is an actor for some actions (kj_audit_subject_is_actor); otherwise a team, a repository, a verb...
   { table: 'audit_event', column: 'subject', where: 'kj_audit_subject_is_actor(action)' },
   { table: 'audit_event', column: 'done_by' }, { table: 'audit_event', column: 'detail', key: 'owner' },
   { table: 'identity', column: 'linked_by' },
-  { table: 'kolab', column: 'created_by' },
+  { table: 'team', column: 'created_by' },
   { table: 'konjir_admin', column: 'granted_by' }, { table: 'oauth_grant', column: 'revoked_by' },
   { table: 'session', column: 'opened_by' }, { table: 'session', column: 'ended_by' }, { table: 'org_team', column: 'created_by' },
 ];
@@ -615,18 +618,21 @@ const deletedId = () => `deleted-${randomBytes(6).toString('hex')}`;
 const GITHUB_PROVIDER = 'github';
 /** An actor id: letters, digits, '.', '_', '-' and '@', starting with a letter or digit (actor_id_check). */
 const ACTOR_ID = /^[A-Za-z0-9][A-Za-z0-9._@-]*$/;
-/** The author of Kolab's own work, in the role 'system'. Never an actor. */
-export const SYSTEM_ACTOR = 'kolab';
+/** The author of konnect's own work, in the role 'system'. Never an actor. */
+export const SYSTEM_ACTOR = 'system';
+/** What konnect's own work was recorded as before migration 0070, still reserved: no actor or account takes it. */
+const FORMER_SYSTEM_ACTOR = 'kolab';
 /**
- * Whether `id`, in any case, is a name Kolab records as who made a write without its being an
- * actor's: the admin token's (ADMIN_DOER) or Kolab's own (SYSTEM_ACTOR). No actor or account may
- * take one (W2.20; migration 0024's actor_not_doer and account_not_doer).
+ * Whether `id`, in any case, is a name konnect records as who made a write without its being an
+ * actor's: the admin token's (ADMIN_DOER) or konnect's own (SYSTEM_ACTOR, and the name it had
+ * before migration 0070). No actor or account may take one (W2.20; migrations 0024 and 0070's
+ * actor_not_doer and account_not_doer).
  */
-export const isDoerName = (id: string) => id.toLowerCase() === ADMIN_DOER || id.toLowerCase() === SYSTEM_ACTOR;
+export const isDoerName = (id: string) => [ADMIN_DOER, SYSTEM_ACTOR, FORMER_SYSTEM_ACTOR].includes(id.toLowerCase());
 /**
  * Who made a write, as its caller names it (W2.20, D70). Every write that a caller asks for names
  * who asked: there is no default, so a caller that forgets is refused here, and never recorded as
- * the admin or as Kolab. An empty or blank name is no one.
+ * the admin or as konnect. An empty or blank name is no one.
  */
 export function doer(by: Doer | undefined): Doer {
   if (typeof by !== 'string' || !by.trim()) throw new Error('a write must name who made it (W2.20): pass `by`');
@@ -637,20 +643,20 @@ const enderOf = (opts: { by: Doer } | { signingOut: true } | undefined): string 
   opts && 'signingOut' in opts && opts.signingOut === true ? null : doer((opts as { by?: Doer } | undefined)?.by);
 /**
  * konnect's addresses that belong to no team (KONNECT_ROOT_ADDRESSES): a team's address there
- * starts with its name, `/<team>/…`, so a kolab of one of these names couldn't be reached by its
+ * starts with its name, `/<team>/…`, so a team of one of these names couldn't be reached by its
  * address. A name of one of a team's own screens (`new`, `note`) is free: the app tells a team of
  * that name from an old address by the person's teams.
  */
 const KONNECT_ADDRESSES: ReadonlySet<string> = new Set(KONNECT_ROOT_ADDRESSES);
 
 /**
- * Kolab names no new kolab may take: Konjir's own kolabs' (D15, D54), `kolab` and anything starting
+ * konnect names no new team may take: Konjir's own teams' (D15, D54), `kolab` and anything starting
  * `konjir`; and konnect's addresses' (docs/plans/konnect-links-search-layers.md, part 1).
  */
-export const isReservedKolabName = (name: string) => name === 'kolab' || name.startsWith('konjir') || KONNECT_ADDRESSES.has(name);
+export const isReservedTeamName = (name: string) => name === 'kolab' || name.startsWith('konjir') || KONNECT_ADDRESSES.has(name);
 
-/** Why a reserved kolab name is reserved, as a refusal says it. */
-const reservedFor = (name: string) => (KONNECT_ADDRESSES.has(name) ? `is reserved: konnect has an address of that name` : `is reserved for Konjir's own kolabs`);
+/** Why a reserved team name is reserved, as a refusal says it. */
+const reservedFor = (name: string) => (KONNECT_ADDRESSES.has(name) ? `is reserved: konnect has an address of that name` : `is reserved for Konjir's own teams`);
 
 /**
  * A session's key: the sha256 of its bearer token, base64url. It is the session's id in the
@@ -666,38 +672,38 @@ export const SESSION_KEY = /^[A-Za-z0-9_-]{43}$/;
 type Q = Pick<Db, 'query' | 'exec'>;
 
 /** Tells every listener in every process about `e`, once the transaction it's called in commits. */
-type Signal = (e: KolabEvent) => Promise<void>;
+type Signal = (e: KonnectEvent) => Promise<void>;
 
 /**
- * The Postgres channel that carries engine events between Kolab processes (API5). NOTIFY is
- * per database, so only the processes serving one kolab hear each other.
+ * The Postgres channel that carries engine events between konnect processes (API5). NOTIFY is
+ * per database, so only the processes serving one team hear each other.
  */
 export const EVENT_CHANNEL = 'konjir_events';
 
 /**
- * What goes over EVENT_CHANNEL: the event, and the Kolab that sent it, which has already told
+ * What goes over EVENT_CHANNEL: the event, and the server that sent it, which has already told
  * its own listeners. `resync` stands in for an event too long for NOTIFY: re-read everything.
  * `work` says a job in the outbox is free for any process's worker to take (REV3, W1.8).
  */
-type Notice = { from: string; event: KolabEvent } | { from: string; resync: true } | { from: string; work: true };
+type Notice = { from: string; event: KonnectEvent } | { from: string; resync: true } | { from: string; work: true };
 
 /**
- * An inbox event as it goes over EVENT_CHANNEL (D50): its kolab rides on the notice, beside an
+ * An inbox event as it goes over EVENT_CHANNEL (D50): its team rides on the notice, beside an
  * `event` in the shape a release before D50 reads, which ignores a field it doesn't know on a
  * notice (W1.8) but would drop an event with one. So during a rolling deploy an older process
  * still hears a newer one's changes, and signals them as it always has.
  */
-type WireNotice = { from: string; kolab?: string; event: Record<string, unknown> } | { from: string; resync: true } | { from: string; work: true };
+type WireNotice = { from: string; team?: string; event: Record<string, unknown> } | { from: string; resync: true } | { from: string; work: true };
 
 /** A Notice as it is written to EVENT_CHANNEL. */
 function wireOf(n: Notice): WireNotice {
   if (!('event' in n) || !isInboxEvent(n.event)) return n;
-  const { kolab, ...event } = n.event;
-  return { from: n.from, kolab, event };
+  const { team, ...event } = n.event;
+  return { from: n.from, team, event };
 }
 
 /**
- * What a Kolab's listener goes through after `listen` (API5): its connection is lost; it is back
+ * What a server's listener goes through after `listen` (API5): its connection is lost; it is back
  * and every subscriber has been told to re-read (`restored`); or it is back but telling them
  * failed, and is retried in `retryInMs` (`error` is fit to log).
  */
@@ -706,7 +712,7 @@ export type ListenerState =
   | { state: 'restored' }
   | { state: 'resync_failed'; retryInMs: number; error: string };
 
-// An error's message, fit to log or return, with Kolab's tokens masked (P11, D68).
+// An error's message, fit to log or return, with konnect's tokens masked (P11, D68).
 export { maskTokens };
 
 /**
@@ -756,8 +762,8 @@ const OPEN_SESSION = `s.ended_at is null and (g.id is null and (s.expires_at is 
  * The machine a session is on (D103, migration 0040), which a new sign-in is compared against: it
  * ends only its actor's open session on the same machine. Every agent's session is on AGENT_MACHINE,
  * so an agent holds one, whatever it signs in through. A person's is `client:<id>` for a sign-in
- * through an OAuth client (each kolab install and harness entry registers and keeps its own),
- * `web:<key>` for Kolab's web page in one browser (webMachine), and TOKEN_MACHINE for a hand-issued
+ * through an OAuth client (each team install and harness entry registers and keeps its own),
+ * `web:<key>` for konnect's web page in one browser (webMachine), and TOKEN_MACHINE for a hand-issued
  * one: an admin opens a person one at a time, as before.
  */
 export const AGENT_MACHINE = 'agent';
@@ -765,10 +771,10 @@ export const AGENT_MACHINE = 'agent';
 /** The machine of every session an admin opens for a person (admin_open_session): one open at a time (D103). */
 export const TOKEN_MACHINE = 'token';
 
-/** The machine of a person's sign-in to Kolab's web page in the browser that keeps `secret` in its cookie (D103). */
+/** The machine of a person's sign-in to konnect's web page in the browser that keeps `secret` in its cookie (D103). */
 export const webMachine = (secret: string) => `web:${sessionKey(secret)}`;
 
-/** A browser's secret, as Kolab's web page keeps it in its cookie (webMachine): 32 random bytes, base64url. */
+/** A browser's secret, as konnect's web page keeps it in its cookie (webMachine): 32 random bytes, base64url. */
 export const BROWSER_SECRET = /^[A-Za-z0-9_-]{43}$/;
 
 const WEB_MACHINE = /^web:[A-Za-z0-9_-]{43}$/;
@@ -776,13 +782,13 @@ const WEB_MACHINE = /^web:[A-Za-z0-9_-]{43}$/;
 /**
  * How a session through an app is shown (listOwnSessions' `where`): `app "<its name>"`, the name it
  * registered itself with, on one line and at most 60 characters, so whatever an app calls itself
- * reads as its own claim and never as Kolab's web page or another machine; `an unnamed app` if none.
+ * reads as its own claim and never as konnect's web page or another machine; `an unnamed app` if none.
  */
 function appClaim(name: string | null): string {
   const n = name === null ? null : placeOf(name);
   if (!n) return 'an unnamed app';
   const short = [...n].length > 60 ? `${[...n].slice(0, 59).join('')}…` : n;
-  // Its own quotes and backslashes escaped, so a name can't close the quote and speak as Kolab.
+  // Its own quotes and backslashes escaped, so a name can't close the quote and speak as konnect.
   return `app "${short.replace(/[\\"]/g, '\\$&')}"`;
 }
 
@@ -801,15 +807,15 @@ const hasKeys = (x: Record<string, unknown>, ...keys: string[]) =>
   Object.keys(x).length === keys.length && keys.every((k) => k in x);
 
 /**
- * Whether `x` is exactly a KolabEvent Kolab could have sent: its fields and no others. Each
+ * Whether `x` is exactly a KonnectEvent konnect could have sent: its fields and no others. Each
  * new kind of event adds its check here.
  */
-export function isKolabEvent(x: unknown): x is KolabEvent {
+export function isKonnectEvent(x: unknown): x is KonnectEvent {
   if (!isObject(x)) return false;
-  // An inbox event names its kolab (D50): a kolab's name, never an id or a token.
-  if ('inbox' in x && !(typeof x.kolab === 'string' && isKolabName(x.kolab))) return false;
-  if (x.inbox === 'layer') return hasKeys(x, 'inbox', 'kolab', 'layer') && LAYERS.includes(x.layer as Layer);
-  if (x.inbox === 'actor') return hasKeys(x, 'inbox', 'kolab', 'actor') && typeof x.actor === 'string' && ACTOR_ID.test(x.actor);
+  // An inbox event names its team (D50): a team's name, never an id or a token.
+  if ('inbox' in x && !(typeof x.team === 'string' && isTeamName(x.team))) return false;
+  if (x.inbox === 'layer') return hasKeys(x, 'inbox', 'team', 'layer') && LAYERS.includes(x.layer as Layer);
+  if (x.inbox === 'actor') return hasKeys(x, 'inbox', 'team', 'actor') && typeof x.actor === 'string' && ACTOR_ID.test(x.actor);
   // A session's sessionKey: a sha256, base64url, never the token itself.
   if (x.session === 'ended') return hasKeys(x, 'session', 'id') && typeof x.id === 'string' && SESSION_KEY.test(x.id);
   return false;
@@ -821,23 +827,23 @@ export function isKolabEvent(x: unknown): x is KolabEvent {
  * which this release ignores, or anything else, which it drops. Fields a later release adds to a
  * notice it knows are ignored too; a notice carrying an `event` must carry a valid one.
  *
- * An inbox event's kolab is the notice's `kolab` (WireNotice). One without it comes from a
- * release before D50, during a rolling deploy, and can't say which kolab changed: it is heard as
+ * An inbox event's team is the notice's `team` (WireNotice). One without it comes from a
+ * release before D50, during a rolling deploy, and can't say which team changed: it is heard as
  * a resync, which tells every subscriber to re-read, rather than as that layer's change in every
- * kolab or in none.
+ * team or in none.
  */
 function noticeOf(x: unknown): Notice | 'later' | undefined {
   if (!isObject(x) || typeof x.from !== 'string') return undefined;
   if ('event' in x) {
     const e = x.event;
     if (isObject(e) && 'inbox' in e) {
-      if ('kolab' in e) return undefined;   // the kolab rides on the notice, never in the event
-      // A valid event but for its kolab, which a release before D50 doesn't send.
-      if (!('kolab' in x)) return isKolabEvent({ ...e, kolab: 'k' }) ? { from: x.from, resync: true } : undefined;
-      const event = { ...e, kolab: x.kolab };
-      return isKolabEvent(event) ? { from: x.from, event } : undefined;
+      if ('team' in e) return undefined;   // the team rides on the notice, never in the event
+      // A valid event but for its team, which a release before D50 doesn't send.
+      if (!('team' in x)) return isKonnectEvent({ ...e, team: 'k' }) ? { from: x.from, resync: true } : undefined;
+      const event = { ...e, team: x.team };
+      return isKonnectEvent(event) ? { from: x.from, event } : undefined;
     }
-    return isKolabEvent(e) ? { from: x.from, event: e } : undefined;
+    return isKonnectEvent(e) ? { from: x.from, event: e } : undefined;
   }
   if (x.resync === true) return { from: x.from, resync: true };
   if (x.work === true) return { from: x.from, work: true };
@@ -845,12 +851,12 @@ function noticeOf(x: unknown): Notice | 'later' | undefined {
 }
 
 // ---------------------------------------------------------------------------
-// Kolab
+// konnect
 // ---------------------------------------------------------------------------
 
 /** A job in the outbox (REV3, W1.8): work a committed change still owes, until it is done. */
 interface OutboxJob {
-  id: string; kind: OutboxKind; kolab_id: string; claim: string;
+  id: string; kind: OutboxKind; team_id: string; claim: string;
   payload: Partial<PushPayload> | null; attempts: number;
 }
 
@@ -895,14 +901,14 @@ export interface WebPushSubscription { endpoint: string; created_at: string; las
 
 /**
  * What became of one push: sent, or refused, `unregistered` when the device's token is no longer
- * good (Expo's DeviceNotRegistered), so Kolab forgets it.
+ * good (Expo's DeviceNotRegistered), so konnect forgets it.
  */
 export type PushTicket = { ok: true } | { ok: false; unregistered: boolean; error: string };
 
 /**
  * Sends a batch of at most PUSH_BATCH pushes, returning a ticket for each, in order. It throws when
  * it is worth trying again later (the service unreachable, or failing on its side): the job is
- * retried through the outbox, with backoff. The server gives Kolab one (apps/server, push.ts).
+ * retried through the outbox, with backoff. The server gives konnect one (apps/server, push.ts).
  */
 export type PushSend = (messages: PushMessage[]) => Promise<PushTicket[]>;
 
@@ -945,8 +951,8 @@ export const OUTBOX_MAX_ATTEMPTS = 10;
 const CLOSE_WAIT_MS = 10_000;
 
 /**
- * PGlite data directories open in this process, by how many Kolabs hold each. A PGlite directory is
- * one process's, so when the first Kolab opens one, any claim on its outbox is a stopped process's.
+ * PGlite data directories open in this process, by how many servers hold each. A PGlite directory is
+ * one process's, so when the first konnect opens one, any claim on its outbox is a stopped process's.
  */
 const openDataDirs = new Map<string, number>();
 
@@ -956,31 +962,31 @@ export interface OutboxJobView {
   claimed_by: string | null; run_after: string; last_error: string | null; created_at: string;
 }
 
-export class Kolab {
-  /** Protected, not private, only so that @konjir/engine/testing's TestKolab may extend it: Kolab.open makes one. */
+export class Konnect {
+  /** Protected, not private, only so that @konjir/engine/testing's TestKonnect may extend it: Konnect.open makes one. */
   protected constructor(readonly db: Db,
     private readonly leaseMs: number, private readonly closeWaitMs: number, private readonly dataDir?: string) {}
 
-  private listeners = new Set<(e: KolabEvent) => void>();
+  private listeners = new Set<(e: KonnectEvent) => void>();
   private sentListeners = new Set<(m: SentMessage) => void>();
   /**
    * Push notifications to konnect's phone app (0058): `send` reaches Expo's push service, and is
    * null while push is off (the server sets it only when it has an access token); with `preview`
    * false, a push carries no words of its message. `agentRunning` says whether an agent said lately
-   * that it runs in a kolab (the server's AgentStates), for a push that one is stuck; an agent also
+   * that it runs in a team (the server's AgentStates), for a push that one is stuck; an agent also
    * runs while a listen stream of its session is open on this process.
    */
-  readonly push: { send: PushSend | null; preview: boolean; listening: (() => string[]) | null; agentRunning: ((kolab: string, agent: string) => boolean) | null; localEndpoints: boolean } = { send: null, preview: true, listening: null, agentRunning: null, localEndpoints: false };
+  readonly push: { send: PushSend | null; preview: boolean; listening: (() => string[]) | null; agentRunning: ((team: string, agent: string) => boolean) | null; localEndpoints: boolean } = { send: null, preview: true, listening: null, agentRunning: null, localEndpoints: false };
   /**
    * Which redirect URIs are konnect's own app's (appRedirect): always APP_HTTPS_REDIRECT_URIS, and, with
    * `devSchemes`, its development builds' private-use schemes and their browser redirect on this
-   * machine (APP_WEB_DEV_REDIRECT_URI), for local-kolab and tests (KONJIR_APP_DEV_SCHEMES=on,
+   * machine (APP_WEB_DEV_REDIRECT_URI), for local-konnect and tests (KONJIR_APP_DEV_SCHEMES=on,
    * startServer). Off unless set.
    */
   readonly appRedirects = { devSchemes: false };
-  /** Whether a redirect URI is konnect's own app's on this Kolab (appRedirect). */
+  /** Whether a redirect URI is konnect's own app's on this server (appRedirect). */
   appRedirect(uri: string): boolean { return appRedirect(uri, this.appRedirects.devSchemes); }
-  /** Names this Kolab in what it notifies, so it can skip its own notifications when it hears them. */
+  /** Names this server in what it notifies, so it can skip its own notifications when it hears them. */
   private readonly origin = randomBytes(9).toString('base64url');
   private listening?: Promise<Listening | undefined>;
   private listenerWatchers = new Set<(s: ListenerState) => void>();
@@ -1003,13 +1009,13 @@ export class Kolab {
      * and write nothing on opening. For a restore's smoke check (W2.24). True by default.
      */
     migrate?: boolean;
-  } = {}): Promise<Kolab> {
+  } = {}): Promise<Konnect> {
     const db = openDb(opts);
     const dataDir = !opts.databaseUrl && opts.dataDir ? resolvePath(opts.dataDir) : undefined;
     try {
       if (opts.migrate === false) await checkMigrations(db);
       else await migrate(db);
-      // A PGlite directory is one process's: when no Kolab in this process holds it, any claim on
+      // A PGlite directory is one process's: when no konnect in this process holds it, any claim on
       // a job is a stopped process's, and is freed now rather than when its lease lapses.
       if (opts.migrate !== false && dataDir && !openDataDirs.get(dataDir)) {
         await db.query(`update outbox set claim = null, claimed_by = null, claimed_until = null where claim is not null`);
@@ -1019,11 +1025,11 @@ export class Kolab {
       throw e;
     }
     if (dataDir) openDataDirs.set(dataDir, (openDataDirs.get(dataDir) ?? 0) + 1);
-    return new Kolab(db, opts.outboxLeaseMs ?? OUTBOX_LEASE_MS, opts.closeWaitMs ?? CLOSE_WAIT_MS, dataDir);
+    return new Konnect(db, opts.outboxLeaseMs ?? OUTBOX_LEASE_MS, opts.closeWaitMs ?? CLOSE_WAIT_MS, dataDir);
   }
 
   /**
-   * Stops this Kolab's worker, waits up to closeWaitMs for the outbox work this process is
+   * Stops this server's worker, waits up to closeWaitMs for the outbox work this process is
    * running, then frees the jobs it still holds, telling other processes' workers, and closes the
    * database. Work that hadn't finished stops part way, and is run again in full by whichever
    * process takes its job: every job's work is idempotent.
@@ -1060,17 +1066,17 @@ export class Kolab {
 
   /**
    * Be told when an inbox gains or loses work, or a session ends, here or, once `listen` has
-   * been called, in any other Kolab process on the same Postgres database. Every engine event
+   * been called, in any other konnect process on the same Postgres database. Every engine event
    * arrives, whatever its kind, and only once its change has committed. Returns an unsubscribe
    * function.
    */
-  onEvent(fn: (e: KolabEvent) => void): () => void {
+  onEvent(fn: (e: KonnectEvent) => void): () => void {
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
   }
 
   /**
-   * Be told of each direct or channel message sent through this Kolab, once it has committed: who
+   * Be told of each direct or channel message sent through this server, once it has committed: who
    * sent it, its words, and every member it signalled. Only this process's own sends, never another
    * process's: an inbox event (onEvent) names no message, and is heard in every process, so it can't
    * say which message to push, nor push it once. Returns an unsubscribe function.
@@ -1087,12 +1093,12 @@ export class Kolab {
   }
 
   /**
-   * Hear the events of other Kolab processes on this database (API5), over Postgres
+   * Hear the events of other konnect processes on this database (API5), over Postgres
    * LISTEN/NOTIFY on one connection of this process's own. Idempotent. On PGlite there are no
    * other processes, and it does nothing.
    *
    * When the connection is lost, the listener re-establishes it. Whatever was committed
-   * meanwhile wasn't heard, so once the LISTEN is back this Kolab resyncs: its own listeners
+   * meanwhile wasn't heard, so once the LISTEN is back this server resyncs: its own listeners
    * are told to re-read everything a subscriber could hold.
    */
   async listen(): Promise<void> {
@@ -1111,7 +1117,7 @@ export class Kolab {
   }
 
   /**
-   * Whether this Kolab hears other processes now: its LISTEN is in place. Undefined when there's
+   * Whether this server hears other processes now: its LISTEN is in place. Undefined when there's
    * no listener to ask: on PGlite, or before `listen` has succeeded.
    */
   async listenerConnected(): Promise<boolean | undefined> {
@@ -1120,7 +1126,7 @@ export class Kolab {
   }
 
   /**
-   * Be told what this Kolab's listener goes through after `listen`: lost, restored once every
+   * Be told what this server's listener goes through after `listen`: lost, restored once every
    * subscriber has been told to re-read, or a resync that failed and will be retried. Returns an
    * unsubscribe function.
    */
@@ -1137,7 +1143,7 @@ export class Kolab {
 
   /**
    * After the listener reconnects: resync until it succeeds, backing off from 1 s to 30 s, unless
-   * the listener is lost again first (its next reconnect resyncs) or this Kolab closes. Only a
+   * the listener is lost again first (its next reconnect resyncs) or this server closes. Only a
    * resync that signalled everything reports `restored`.
    */
   private async resyncAfterReconnect() {
@@ -1160,11 +1166,11 @@ export class Kolab {
   }
 
   private dropCount = 0;
-  /** How many notifications on the channel this Kolab has dropped: not JSON, or not a Kolab event. */
+  /** How many notifications on the channel this server has dropped: not JSON, or not a server event. */
   get droppedNotifications() { return this.dropCount; }
 
-  /** The listening connection's application_name, unique to this Kolab. */
-  private get listenerName() { return `kolab-listen-${this.origin}`; }
+  /** The listening connection's application_name, unique to this server. */
+  private get listenerName() { return `team-listen-${this.origin}`; }
 
   /**
    * A notification from the channel. Anyone who can connect to the database can NOTIFY on it,
@@ -1174,7 +1180,7 @@ export class Kolab {
   private heard(p: unknown) {
     const n = noticeOf(p);
     if (n === 'later') return;   // a kind of notice from a later release
-    if (!n) return this.dropped('isn\'t a Kolab event');
+    if (!n) return this.dropped('isn\'t a server event');
     if (n.from === this.origin) return; // told our own listeners when it committed
     if ('work' in n) return this.wake();
     if ('resync' in n) this.resyncSoon();
@@ -1205,26 +1211,26 @@ export class Kolab {
   }
 
   /**
-   * Tells this Kolab's listeners that everything a subscriber could hold may have changed: for
+   * Tells this server's listeners that everything a subscriber could hold may have changed: for
    * a change too big to name, or after missing changes while the listener reconnected. That is,
-   * in each kolab with an open session, every layer's inbox and the answers of each actor with an
+   * in each team with an open session, every layer's inbox and the answers of each actor with an
    * open session there, since only an open session can subscribe to them, and only to its own
-   * kolab's (an ended one's streams are closed before the next signal). The admin token, which may
-   * listen to any kolab's, isn't covered: a kolab with no open session gets no resync, so an admin
-   * stream on it hears what changed meanwhile only at that kolab's next change. One query, before
+   * team's (an ended one's streams are closed before the next signal). The admin token, which may
+   * listen to any team's, isn't covered: a team with no open session gets no resync, so an admin
+   * stream on it hears what changed meanwhile only at that team's next change. One query, before
    * anything is signalled, so a failure signals nothing and the whole resync can be retried.
    * Each subscriber re-reads; an inbox that didn't change reads the same.
    */
   private async resync() {
-    const r = await this.db.query<{ kolab: string; actor: string }>(
-      `select distinct kolab_id as kolab, actor_id as actor from session where ended_at is null order by kolab_id, actor_id`);
-    for (const kolab of new Set(r.rows.map((x) => x.kolab))) {
-      for (const layer of LAYERS) this.dispatch({ inbox: 'layer', kolab, layer });
+    const r = await this.db.query<{ team: string; actor: string }>(
+      `select distinct team_id as team, actor_id as actor from session where ended_at is null order by team_id, actor_id`);
+    for (const team of new Set(r.rows.map((x) => x.team))) {
+      for (const layer of LAYERS) this.dispatch({ inbox: 'layer', team, layer });
     }
-    for (const { kolab, actor } of r.rows) this.dispatch({ inbox: 'actor', kolab, actor });
+    for (const { team, actor } of r.rows) this.dispatch({ inbox: 'actor', team, actor });
   }
 
-  private dispatch(e: KolabEvent) {
+  private dispatch(e: KonnectEvent) {
     for (const fn of this.listeners) {
       try { fn(e); } catch { /* a listener's failure never fails a write */ }
     }
@@ -1241,20 +1247,20 @@ export class Kolab {
    * lock (shared, or exclusive for a change of access); then, for messages and
    * channels (migration 0052), a channel's row (for no key update, so its messages are numbered one
    * at a time; reads and follows, whose foreign keys take key share, don't wait on it), an agent's
-   * kolab_chat_agent row (its run), and last the kolab's kolab_chat row (a person's send bumps its
+   * team_chat_agent row (its run), and last the team's team_chat row (a person's send bumps its
    * person_seq; making a channel locks it to count channels), and after all of them a member's own
    * channel_read row (a send moves its sender's position; a read locks the reader's, for update, so
    * one member's reads of a channel run one at a time). None takes an earlier one after a later. On PGlite, one connection, a transaction has the database to itself
    * anyway, and everything inside it must go through `tx`.
    */
   private async inTransaction<T>(fn: (tx: Db, signal: Signal) => Promise<T>, opts: { access?: boolean } = {}): Promise<T> {
-    let events = new Map<string, KolabEvent>();
+    let events = new Map<string, KonnectEvent>();
     const result = await this.db.transaction(async (tx) => {
       // With `access`, a shared hold on the access lock first: a change of access (which holds the
       // access lock alone, exclusively) can't land between a check of access and what it allows.
       if (opts.access) await tx.query(`select pg_advisory_xact_lock_shared($1)`, [ACCESS_LOCK]);
       // Each attempt starts empty, so a transaction ever run again would notify again.
-      const sent = events = new Map<string, KolabEvent>();
+      const sent = events = new Map<string, KonnectEvent>();
       return fn(tx, async (event) => {
         const key = JSON.stringify(event);
         if (sent.has(key)) return; // Postgres folds a repeated notification in one transaction too
@@ -1267,7 +1273,7 @@ export class Kolab {
     return result;
   }
 
-  /** A session's work, as kj_agent in that session: row-level security bounds it as well as Kolab. */
+  /** A session's work, as kj_agent in that session: row-level security bounds it as well as konnect. */
   private asAgent<T>(sessionId: string, fn: (tx: Q, signal: Signal) => Promise<T>): Promise<T> {
     return this.inTransaction(async (tx, signal) => {
       await tx.exec('set local role kj_agent');
@@ -1288,7 +1294,7 @@ export class Kolab {
     });
   }
 
-  /** Kolab's own work, as kj_system. */
+  /** konnect's own work, as kj_system. */
   private asSystem<T>(fn: (tx: Db, signal: Signal) => Promise<T>, opts: { access?: boolean } = {}): Promise<T> {
     return this.inTransaction(async (tx, signal) => {
       await tx.exec('set local role kj_system');
@@ -1388,22 +1394,22 @@ export class Kolab {
    * waits for an admin to retry it (retryOutboxJob).
    */
   private async fail(job: { token: string; kind: OutboxKind; id: string }, error: unknown) {
-    // A job claimed just before its kolab was archived fails on the archive (kolab_writable). That
-    // is no attempt: it is released as it was, and waits, unclaimed, until the kolab is unarchived.
+    // A job claimed just before its team was archived fails on the archive (team_writable). That
+    // is no attempt: it is released as it was, and waits, unclaimed, until the team is unarchived.
     const paused = await this.db.query(
       `update outbox o set claim = null, claimed_by = null, claimed_until = null, attempts = greatest(o.attempts - 1, 0)
-        where o.claim = $1 and ${archivedKolabSql('o.kolab_id')} returning o.id`, [job.token]);
+        where o.claim = $1 and ${archivedTeamSql('o.team_id')} returning o.id`, [job.token]);
     if (paused.rows.length) {
-      log.info(`${jobName(job)} waits: its kolab was archived while it ran`, { job: job.kind, id: job.id });
+      log.info(`${jobName(job)} waits: its team was archived while it ran`, { job: job.kind, id: job.id });
       return;
     }
     if (job.kind === 'push') return this.failPush(job, error);
     const r = await this.inTransaction(async (tx) => {
-      const freed = await tx.query<{ id: string; kolab_id: string; state: OutboxState; attempts: number }>(
+      const freed = await tx.query<{ id: string; team_id: string; state: OutboxState; attempts: number }>(
         `update outbox set claim = null, claimed_by = null, claimed_until = null, last_error = $2,
                 state = case when attempts >= $4 then 'dead' else 'pending' end,
                 run_after = clock_timestamp() + least(power(2, greatest(attempts - 1, 0)), $3) * interval '1 second'
-          where claim = $1 returning id, kolab_id, state, attempts`,
+          where claim = $1 returning id, team_id, state, attempts`,
         [job.token, maskTokens(error).slice(0, 2000), OUTBOX_MAX_BACKOFF_S, OUTBOX_MAX_ATTEMPTS]);
       if (freed.rows[0]?.state === 'pending') await this.notifyWork(tx);
       return freed.rows[0];
@@ -1413,9 +1419,9 @@ export class Kolab {
       // counts these, and its alarm emails the operator (P11, D68; README: Logs and alarms).
       log.error(`outbox job ${job.kind} ${job.id} is dead after ${r.attempts} failed attempts. `
         + 'No worker runs it until an admin retries it (konjir_admin_outbox retry=<id>).',
-      { event: 'outbox_job_dead', id: r.id, job: job.kind, kolab: r.kolab_id, attempts: r.attempts, error });
+      { event: 'outbox_job_dead', id: r.id, job: job.kind, team: r.team_id, attempts: r.attempts, error });
     } else if (r && !this.closed) {
-      log.warn(`outbox job ${job.kind} ${job.id} failed (attempt ${r.attempts}); it will be tried again`, { job: job.kind, id: job.id, kolab: r.kolab_id, attempts: r.attempts, error });
+      log.warn(`outbox job ${job.kind} ${job.id} failed (attempt ${r.attempts}); it will be tried again`, { job: job.kind, id: job.id, team: r.team_id, attempts: r.attempts, error });
     }
   }
 
@@ -1423,25 +1429,25 @@ export class Kolab {
    * A push job whose send failed (fail): tried again after a backoff of its own, doubling from 1 s
    * to PUSH_MAX_BACKOFF_S, PUSH_MAX_ATTEMPTS times, then dropped, with one warn line (event
    * push_job_dropped): a push is worth nothing hours late, and the outbox's dead jobs, and their
-   * alarm (outbox_job_dead), are for work Kolab owes its kolabs.
+   * alarm (outbox_job_dead), are for work konnect owes its teams.
    */
   private async failPush(job: { token: string; kind: OutboxKind; id: string }, error: unknown) {
     const r = await this.inTransaction(async (tx) => {
-      const gone = (await tx.query<{ id: string; kolab_id: string; attempts: number }>(
-        `delete from outbox where claim = $1 and attempts >= $2 returning id, kolab_id, attempts`, [job.token, PUSH_MAX_ATTEMPTS])).rows[0];
+      const gone = (await tx.query<{ id: string; team_id: string; attempts: number }>(
+        `delete from outbox where claim = $1 and attempts >= $2 returning id, team_id, attempts`, [job.token, PUSH_MAX_ATTEMPTS])).rows[0];
       if (gone) return { ...gone, dropped: true };
-      const freed = (await tx.query<{ id: string; kolab_id: string; attempts: number }>(
+      const freed = (await tx.query<{ id: string; team_id: string; attempts: number }>(
         `update outbox set claim = null, claimed_by = null, claimed_until = null, last_error = $2,
                 run_after = clock_timestamp() + least(power(2, greatest(attempts - 1, 0)), $3) * interval '1 second'
-          where claim = $1 returning id, kolab_id, attempts`, [job.token, maskTokens(error).slice(0, 2000), PUSH_MAX_BACKOFF_S])).rows[0];
+          where claim = $1 returning id, team_id, attempts`, [job.token, maskTokens(error).slice(0, 2000), PUSH_MAX_BACKOFF_S])).rows[0];
       if (freed) await this.notifyWork(tx);
       return freed && { ...freed, dropped: false };
     });
     if (!r) return;
     if (r.dropped) {
-      log.warn(`push job ${r.id} dropped after ${r.attempts} failed attempts: ${maskTokens(error)}`, { event: 'push_job_dropped', id: r.id, kolab: r.kolab_id, attempts: r.attempts, error });
+      log.warn(`push job ${r.id} dropped after ${r.attempts} failed attempts: ${maskTokens(error)}`, { event: 'push_job_dropped', id: r.id, team: r.team_id, attempts: r.attempts, error });
     } else if (!this.closed) {
-      log.warn(`push job ${r.id} failed (attempt ${r.attempts}); it will be tried again`, { event: 'push_job_failed', id: r.id, kolab: r.kolab_id, attempts: r.attempts, error });
+      log.warn(`push job ${r.id} failed (attempt ${r.attempts}); it will be tried again`, { event: 'push_job_failed', id: r.id, team: r.team_id, attempts: r.attempts, error });
     }
   }
 
@@ -1464,12 +1470,12 @@ export class Kolab {
   private worker?: { pollMs: number; timer?: ReturnType<typeof setTimeout>; running?: Promise<void>; again: boolean };
 
   /**
-   * Starts this Kolab's outbox worker (REV3, W1.8): it runs every job that is due at once, as a
+   * Starts this server's outbox worker (REV3, W1.8): it runs every job that is due at once, as a
    * server boots, then whenever another process says a job is free (over EVENT_CHANNEL, once
    * `listen` has been called), when a failed job's backoff or a stopped process's claim runs out,
    * and at least every `pollMs`. Jobs are taken one at a time, oldest first, each by one process
    * (`for update skip locked`).
-   * Idempotent; closing the Kolab stops it.
+   * Idempotent; closing the server stops it.
    */
   startWorker(opts: { pollMs?: number } = {}) {
     if (this.worker || this.closed || this.stopping) return;
@@ -1510,7 +1516,7 @@ export class Kolab {
       const r = (await this.db.query<{ ms: number | string | null; push_ms: number | string | null }>(
         `select extract(epoch from min(greatest(run_after, coalesce(claimed_until, run_after))) filter (where kind <> 'push') - clock_timestamp()) * 1000 as ms,
                 extract(epoch from min(greatest(run_after, coalesce(claimed_until, run_after))) filter (where kind = 'push') - clock_timestamp()) * 1000 as push_ms
-           from outbox o where state = 'pending' and not ${archivedKolabSql('o.kolab_id')}`)).rows[0];
+           from outbox o where state = 'pending' and not ${archivedTeamSql('o.team_id')}`)).rows[0];
       const next = r?.ms;
       if (next !== null && next !== undefined) ms = Math.min(ms, Math.max(20, Math.ceil(Number(next)) + 5));
       pushMs = r?.push_ms === null || r?.push_ms === undefined ? undefined : Math.max(20, Math.ceil(Number(r.push_ms)) + 5);
@@ -1537,10 +1543,10 @@ export class Kolab {
     return (await this.db.query<OutboxJob>(
       `update outbox o set claim = $${n + 1}, claimed_by = $${n + 2}, claimed_until = ${this.leaseUntil}, attempts = o.attempts + 1
         where o.id = (${which}) and o.state = 'pending' and o.run_after <= clock_timestamp()
-          and not ${archivedKolabSql('o.kolab_id')}   -- an archived kolab's jobs wait until it is unarchived (D52)
+          and not ${archivedTeamSql('o.team_id')}   -- an archived team's jobs wait until it is unarchived (D52)
           and (o.claimed_until is null or o.claimed_until < clock_timestamp())
           and (o.claim is null or not (o.claim = any($${n + 3}::text[])))
-       returning o.id, o.kind, o.kolab_id, o.claim, o.payload, o.attempts`, [...params, ulid(), this.origin, this.ownTokens()])).rows[0];
+       returning o.id, o.kind, o.team_id, o.claim, o.payload, o.attempts`, [...params, ulid(), this.origin, this.ownTokens()])).rows[0];
   }
 
   /**
@@ -1558,7 +1564,7 @@ export class Kolab {
           where j.state = 'pending' and j.run_after <= clock_timestamp() and j.kind <> 'push'
             and (j.claimed_until is null or j.claimed_until < clock_timestamp())
             and (j.claim is null or not (j.claim = any($3::text[])))
-            and not ${archivedKolabSql('j.kolab_id')}
+            and not ${archivedTeamSql('j.team_id')}
           order by j.id limit 1 for update of j skip locked`, []);
       if (!job) break;
       if ((await this.runJob(job)) === 'done') done++;
@@ -1570,7 +1576,7 @@ export class Kolab {
           where j.kind = 'push' and j.state = 'pending' and j.run_after <= clock_timestamp()
             and (j.claimed_until is null or j.claimed_until < clock_timestamp())
             and (j.claim is null or not (j.claim = any($3::text[])))
-            and not ${archivedKolabSql('j.kolab_id')}
+            and not ${archivedTeamSql('j.team_id')}
           order by j.id limit 1 for update of j skip locked`, []);
       if (!job) break;
       if ((await this.runJob(job)) === 'done') done++;
@@ -1608,28 +1614,28 @@ export class Kolab {
   }
 
   /** The outbox's jobs, oldest first, or only those in `state`: for an admin (konjir_admin_outbox). */
-  async outboxJobs(opts: { state?: OutboxState; kolab?: string } = {}): Promise<OutboxJobView[]> {
+  async outboxJobs(opts: { state?: OutboxState; team?: string } = {}): Promise<OutboxJobView[]> {
     return (await this.outboxPage(opts, { limit: null }, true)).items;
   }
 
   /** One page of the outbox's jobs, by id (W2.21). */
-  async outboxPage(opts: { state?: OutboxState; kolab?: string }, page: PageOpts = {}, all = false) {
+  async outboxPage(opts: { state?: OutboxState; team?: string }, page: PageOpts = {}, all = false) {
     const size = all ? Number.MAX_SAFE_INTEGER : pageSize(page.limit);
     const list = scoped('outbox', opts);
     const [after] = (keyOf(list, page.cursor, ['text']) ?? [null]) as [string | null];
-    if (opts.kolab !== undefined) await this.requireKolab(opts.kolab);
-    const rows = (await this.db.query<{ id: string; kind: OutboxKind; state: OutboxState; kolab_id: string;
+    if (opts.team !== undefined) await this.requireTeam(opts.team);
+    const rows = (await this.db.query<{ id: string; kind: OutboxKind; state: OutboxState; team_id: string;
       attempts: number; claimed_by: string | null; run_after: Date | string; last_error: string | null; created_at: Date | string;
       message: string | null; said: string | null }>(
-      `select o.id, o.kind, o.state, o.kolab_id, o.attempts, o.claimed_by, o.run_after, o.last_error, o.created_at,
+      `select o.id, o.kind, o.state, o.team_id, o.attempts, o.claimed_by, o.run_after, o.last_error, o.created_at,
               o.payload->>'message' as message, coalesce(o.payload->'said'->>'agent', o.payload->'question'->>'agent') as said
          from outbox o
-        where ($1::text is null or o.state = $1) and ($2::text is null or o.kolab_id = $2) and ($3::text is null or o.id > $3)
-        order by o.id limit $4`, [opts.state ?? null, opts.kolab ?? null, after, all ? null : size + 1])).rows;
+        where ($1::text is null or o.state = $1) and ($2::text is null or o.team_id = $2) and ($3::text is null or o.id > $3)
+        order by o.id limit $4`, [opts.state ?? null, opts.team ?? null, after, all ? null : size + 1])).rows;
     const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
     return { next, items: shown.map((r): OutboxJobView => ({
-      // A push job's subject is its kolab and the message it is about, never what it says (0058).
-      id: r.id, kind: r.kind, state: r.state, subject: r.message === null && r.said !== null ? `${r.kolab_id} agent ${r.said}` : `${r.kolab_id} message ${r.message}`,
+      // A push job's subject is its team and the message it is about, never what it says (0058).
+      id: r.id, kind: r.kind, state: r.state, subject: r.message === null && r.said !== null ? `${r.team_id} agent ${r.said}` : `${r.team_id} message ${r.message}`,
       attempts: r.attempts, claimed_by: r.claimed_by, run_after: new Date(r.run_after).toISOString(), last_error: r.last_error,
       created_at: new Date(r.created_at).toISOString(),
     })) };
@@ -1637,20 +1643,20 @@ export class Kolab {
 
   /**
    * The audit log (W2.20), newest first: the changes that leave no row of their own to say who made
-   * them (grants, memberships, outbox retries), with who made each. With `kolab`, that kolab's;
+   * them (grants, memberships, outbox retries), with who made each. With `team`, that team's;
    * with `subject`, those done to that grantee, person or job; with `before`, those older than the
    * event of that id, to page back past the newest `limit` (at most 500). For an admin
-   * (konjir_admin_audit): Kolab's own login reads it, and no session can (migration 0024).
+   * (konjir_admin_audit): konnect's own login reads it, and no session can (migration 0024).
    */
-  async auditLog(opts: { kolab?: string; subject?: string; limit?: number; before?: number } = {}): Promise<AuditEvent[]> {
+  async auditLog(opts: { team?: string; subject?: string; limit?: number; before?: number } = {}): Promise<AuditEvent[]> {
     const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 100)), 500);
     if (opts.before !== undefined && !(Number.isSafeInteger(opts.before) && opts.before > 0)) throw new Error('before is the id of an audit event, a positive whole number');
-    const rows = (await this.db.query<{ id: string | number; action: AuditAction; kolab_id: string | null; subject: string; detail: Record<string, unknown> | null; done_by: string; done_at: Date | string }>(
-      `select id, action, kolab_id, subject, detail, done_by, done_at from audit_event
-        where ($1::text is null or kolab_id = $1) and ($2::text is null or subject = $2) and ($4::bigint is null or id < $4)
+    const rows = (await this.db.query<{ id: string | number; action: AuditAction; team_id: string | null; subject: string; detail: Record<string, unknown> | null; done_by: string; done_at: Date | string }>(
+      `select id, action, team_id, subject, detail, done_by, done_at from audit_event
+        where ($1::text is null or team_id = $1) and ($2::text is null or subject = $2) and ($4::bigint is null or id < $4)
         order by id desc limit $3`,
-      [opts.kolab ?? null, opts.subject ?? null, limit, opts.before ?? null])).rows;
-    return rows.map((r) => ({ id: Number(r.id), action: r.action, kolab: r.kolab_id, subject: r.subject, detail: r.detail, by: r.done_by, at: new Date(r.done_at).toISOString() }));
+      [opts.team ?? null, opts.subject ?? null, limit, opts.before ?? null])).rows;
+    return rows.map((r) => ({ id: Number(r.id), action: r.action, team: r.team_id, subject: r.subject, detail: r.detail, by: r.done_by, at: new Date(r.done_at).toISOString() }));
   }
 
   /**
@@ -1661,17 +1667,17 @@ export class Kolab {
   async retryOutboxJob(id: string, opts: { by: Doer }): Promise<boolean> {
     const by = doer(opts?.by);
     const r = await this.inTransaction(async (tx) => {
-      const freed = await tx.query<{ kind: string; kolab_id: string }>(
+      const freed = await tx.query<{ kind: string; team_id: string }>(
         `update outbox set state = 'pending', attempts = 0, run_after = clock_timestamp()
-          where id = $1 and (claimed_until is null or claimed_until < clock_timestamp()) returning kind, kolab_id`, [id]);
+          where id = $1 and (claimed_until is null or claimed_until < clock_timestamp()) returning kind, team_id`, [id]);
       if (freed.rows.length) {
-        await audit(tx, by, 'outbox.retried', { kolab: freed.rows[0].kolab_id, subject: id, detail: { kind: freed.rows[0].kind } });
+        await audit(tx, by, 'outbox.retried', { team: freed.rows[0].team_id, subject: id, detail: { kind: freed.rows[0].kind } });
         await this.notifyWork(tx);
       }
       return freed.rows[0];
     });
     if (!r) return false;
-    log.info(`outbox job ${r.kind} ${id} retried by ${by}`, { event: 'outbox_job_retried', id, job: r.kind, kolab: r.kolab_id, by });
+    log.info(`outbox job ${r.kind} ${id} retried by ${by}`, { event: 'outbox_job_retried', id, job: r.kind, team: r.team_id, by });
     this.wake();
     return true;
   }
@@ -1757,8 +1763,8 @@ export class Kolab {
     if (!ACTOR_ID.test(id)) throw new ActorError(`"${id}" isn't a valid actor id: use letters, digits, '.', '_', '-' and '@', starting with a letter or digit`);
     checkText('an actor\'s id', id, MAX_NAME);
     checkText('an actor\'s name', name, MAX_NAME);
-    if (id.toLowerCase() === SYSTEM_ACTOR) throw new ActorError(`"${SYSTEM_ACTOR}" is reserved for Kolab's own work`);
-    if (id.toLowerCase() === ADMIN_DOER) throw new ActorError(`"${ADMIN_DOER}" is reserved: it names the admin token in what Kolab records`);
+    if (id.toLowerCase() === SYSTEM_ACTOR || id.toLowerCase() === FORMER_SYSTEM_ACTOR) throw new ActorError(`"${id.toLowerCase()}" is reserved for konnect's own work`);
+    if (id.toLowerCase() === ADMIN_DOER) throw new ActorError(`"${ADMIN_DOER}" is reserved: it names the admin token in what konnect records`);
     await this.requireFreeName(id, 'ActorError');
     const ownerAccount = owner === undefined ? undefined : await this.findAccount(owner);
     if (owner !== undefined && !ownerAccount) {
@@ -1830,7 +1836,7 @@ export class Kolab {
   }
 
   /**
-   * Opens a session for an actor in one kolab, with one active role, and returns its bearer
+   * Opens a session for an actor in one team, with one active role, and returns its bearer
    * token: random, not a sortable ULID. This is the only time the token is shown. The database
    * stores only its sessionKey, as the session's id (P1), and every other method takes the token
    * and hashes it. An agent holds at most one open session (ENF4), so a person's agents each hold
@@ -1838,12 +1844,12 @@ export class Kolab {
    * sessions are one machine of theirs (TOKEN_MACHINE, D103): one open at a time, refused while one
    * is, as before; it ends none of their sign-ins elsewhere, and none of those ends it.
    *
-   * The actor must be able to reach the kolab. Without `kolab`, it is the one kolab the actor
+   * The actor must be able to reach the team. Without `team`, it is the one team the actor
    * can reach. An agent's access is checked against its owner's as the session opens, and on
    * every write after: it is its own grant, never more than its owner's (D30). `by` is who opened
    * it (W2.20).
    */
-  async openSession(actorId: string, role: Role, opts: { kolab?: string; by: Doer; until?: Date | string }): Promise<string> {
+  async openSession(actorId: string, role: Role, opts: { team?: string; by: Doer; until?: Date | string }): Promise<string> {
     const by = doer(opts?.by);
     const actor = await this.findActor(actorId);
     if (!actor) throw new ActorError(`no actor ${actorId}; add it first`);
@@ -1852,17 +1858,17 @@ export class Kolab {
         ? `${actorId}'s owner ${actor.owner} is archived, so ${actorId} opens no session; unarchive ${actor.owner} first`
         : `${actorId} is archived, so it opens no session; unarchive it first`);
     }
-    let kolab = opts.kolab;
-    if (kolab === undefined) {
+    let team = opts.team;
+    if (team === undefined) {
       const reach = await this.reachable(actorId);
       if (reach.length !== 1) {
         throw new AccessError(reach.length
-          ? `${actorId} can reach the kolabs ${reach.join(', ')}; name the one to open the session in`
-          : `${actorId} has no access to any kolab; grant it access to one first`);
+          ? `${actorId} can reach the teams ${reach.join(', ')}; name the one to open the session in`
+          : `${actorId} has no access to any team; grant it access to one first`);
       }
-      kolab = reach[0];
+      team = reach[0];
     }
-    await this.requireLiveKolab(kolab, 'opens no session');
+    await this.requireLiveTeam(team, 'opens no session');
     const id = newSessionToken();
     try {
       await this.inTransaction(async (tx, signal) => {
@@ -1872,13 +1878,13 @@ export class Kolab {
           where actor_id = $1 and ended_at is null and grant_id is null and expires_at <= now()`, [actorId, by]);
         // A job's session (JOB3) ends with its job, at the latest when the job's four hours are up.
         await insertSession(tx, id, {
-          actor: actorId, role, kolab: kolab!, machine: actor.kind === 'agent' ? AGENT_MACHINE : TOKEN_MACHINE,
+          actor: actorId, role, team: team!, machine: actor.kind === 'agent' ? AGENT_MACHINE : TOKEN_MACHINE,
           ...(opts.until === undefined ? { ttlS: this.sessions.handIssuedTtlS } : { until: opts.until }), by,
         });
         // Checked as it opens, and again on every use (session), so a grant revoked meanwhile still binds it.
-        const access = await accessIn(tx, actorId, kolab);
+        const access = await accessIn(tx, actorId, team);
         if (!access.level) {
-          throw new AccessError(`${actorId} has no access to kolab ${kolab}`
+          throw new AccessError(`${actorId} has no access to team ${team}`
             + (actor.kind === 'agent' ? `: an agent's access is its own grant there, never more than its owner ${actor.owner}'s` : ''));
         }
       });
@@ -1940,16 +1946,16 @@ export class Kolab {
   }
 
   /**
-   * The agents of `kolab` with an open session there among the sessions with these ids, in one
+   * The agents of `team` with an open session there among the sessions with these ids, in one
    * query: for konjir_list_members, the agents listening for messages on this server (their
    * sessions' ids being those of its listen streams). Only an agent's own session counts, never its
-   * owner's, and only a session of `kolab`, so no other kolab's shows.
+   * owner's, and only a session of `team`, so no other team's shows.
    */
-  async agentsListeningIn(kolab: string, ids: string[]): Promise<Set<string>> {
+  async agentsListeningIn(team: string, ids: string[]): Promise<Set<string>> {
     if (!ids.length) return new Set();
     const r = await this.db.query<{ actor_id: string }>(
       `select distinct s.actor_id from session s join actor a on a.id = s.actor_id left join oauth_grant g on g.id = s.grant_id
-        where s.id = any($1) and s.kolab_id = $2 and a.kind = 'agent' and ${OPEN_SESSION}`, [ids, kolab]);
+        where s.id = any($1) and s.team_id = $2 and a.kind = 'agent' and ${OPEN_SESSION}`, [ids, team]);
     return new Set(r.rows.map((x) => x.actor_id));
   }
 
@@ -1971,8 +1977,8 @@ export class Kolab {
    * undefined. `admin` says whether the session runs the admin verbs (W2.22, D69, D111): only a
    * Konjir admin's own session, signed in with the identity provider, and only while they are
    * one, which this reads on every request. An agent's session, and a hand-issued one, never does. `job`: the session is a live job's
-   * agent's, opened by Kolab for it (JOB3), whose lease still runs and whose runner's session is still
-   * open: a Kolab that turns hand-issued tokens off still takes it, and only then.
+   * agent's, opened by konnect for it (JOB3), whose lease still runs and whose runner's session is still
+   * open: a server that turns hand-issued tokens off still takes it, and only then.
    */
   async liveSession(token: string): Promise<{ id: string; expiresAt: Date | null; granted: boolean; job: boolean; actor: string; admin: boolean } | undefined> {
     const r = await this.db.query<{ id: string; expires_at: Date | null; granted: boolean; grant_id: string | null; job: boolean; actor: string; admin: boolean }>(
@@ -2005,14 +2011,14 @@ export class Kolab {
   }
 
   /**
-   * The kolab and actor of the open session whose token is `token`, or undefined if it isn't
+   * The team and actor of the open session whose token is `token`, or undefined if it isn't
    * open: what a listen stream may subscribe to (D50). One query, with no access check: a
-   * session's kolab and actor never change, and one that has lost its access is ended, which
+   * session's team and actor never change, and one that has lost its access is ended, which
    * closes its streams (D41).
    */
-  async sessionScope(token: string): Promise<{ kolab: string; actor: string } | undefined> {
-    const r = await this.db.query<{ kolab: string; actor: string }>(
-      `select s.kolab_id as kolab, s.actor_id as actor from session s where ${LIVE_SESSION}`, [sessionKey(token)]);
+  async sessionScope(token: string): Promise<{ team: string; actor: string } | undefined> {
+    const r = await this.db.query<{ team: string; actor: string }>(
+      `select s.team_id as team, s.actor_id as actor from session s where ${LIVE_SESSION}`, [sessionKey(token)]);
     return r.rows[0];
   }
 
@@ -2024,26 +2030,26 @@ export class Kolab {
 
   private async session(token: string): Promise<Session> {
     const r = await this.db.query<Omit<Session, 'access'> & { grant_id: string | null }>(
-      `select s.id, s.actor_id, s.active_role, s.kolab_id as kolab, a.kind, a.owner_id as owner, s.grant_id
+      `select s.id, s.actor_id, s.active_role, s.team_id as team, a.kind, a.owner_id as owner, s.grant_id
          from session s join actor a on a.id = s.actor_id
         where ${LIVE_SESSION}`, [sessionKey(token)]);
     if (!r.rows[0]) throw new RoleError('no open session for that token');
     const { grant_id: grantId, ...row } = r.rows[0];
     if (grantId) await this.accessUsed(grantId, token);
-    const s = { ...row, access: await accessIn(this.db, row.actor_id, row.kolab) };
+    const s = { ...row, access: await accessIn(this.db, row.actor_id, row.team) };
     // Access is computed on each use, so a session narrows the moment its access (or, for an
-    // agent, its owner's) does. One that can no longer reach its kolab at all is ended here, if
+    // agent, its owner's) does. One that can no longer reach its team at all is ended here, if
     // no change of access ended it already, and its streams are told (D41).
     if (!s.access.level) {
       await this.endUnreachable([s.actor_id]);
-      throw new AccessError(`${s.actor_id} can no longer reach kolab ${s.kolab}; its session has ended`);
+      throw new AccessError(`${s.actor_id} can no longer reach team ${s.team}; its session has ended`);
     }
     return s;
   }
 
-  /** The kolab a session works in, which its actor can still reach (TEN12). */
-  async sessionKolab(sessionId: string): Promise<string> {
-    return (await this.session(sessionId)).kolab;
+  /** The team a session works in, which its actor can still reach (TEN12). */
+  async sessionTeam(sessionId: string): Promise<string> {
+    return (await this.session(sessionId)).team;
   }
 
   /**
@@ -2058,7 +2064,7 @@ export class Kolab {
   readonly oauth = { accessTtlS: 900, refreshTtlS: 30 * 86_400, codeTtlS: 60, requestTtlS: 1200, refreshRetryS: 120, agentsPerPerson: 1000 };
   /**
    * How long a hand-issued session lasts (openSession, W2.22): 30 days by default
-   * (KONJIR_HAND_ISSUED_TOKEN_DAYS for `kolab serve`). Once it expires, its token is refused like
+   * (KONJIR_HAND_ISSUED_TOKEN_DAYS for `konnect-server`). Once it expires, its token is refused like
    * an ended session's.
    */
   readonly sessions = { handIssuedTtlS: 30 * 86_400 };
@@ -2080,9 +2086,9 @@ export class Kolab {
 
   /**
    * The first admin (KONJIR_INITIAL_ADMIN, docs/plans/konnect-pwa-self-hosting.md, part 5): a GitHub
-   * login (`stub` beside it, for a local Kolab's tests) that is made a Konjir admin when it signs in
-   * while Kolab has no admin at all, archived ones included, so a new Kolab needs neither the admin
-   * token nor a CLI call to start. Once Kolab has an admin it does nothing, so a login that later
+   * login (`stub` beside it, for a local server's tests) that is made a Konjir admin when it signs in
+   * while konnect has no admin at all, archived ones included, so a new konnect needs neither the admin
+   * token nor a CLI call to start. Once konnect has an admin it does nothing, so a login that later
    * changes hands on GitHub gains nothing. Unset by default; startServer sets it.
    */
   readonly initialAdmin: { login?: string } = {};
@@ -2094,7 +2100,7 @@ export class Kolab {
       // Under the access lock, as makeAdmin is, so two first sign-ins at once make one admin.
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
       if ((await tx.query(`select 1 from konjir_admin limit 1`)).rows.length) return false;
-      // Recorded as Kolab's own work (SYSTEM_ACTOR): no one ran a verb, the setting did.
+      // Recorded as konnect's own work (SYSTEM_ACTOR): no one ran a verb, the setting did.
       await tx.query(`insert into konjir_admin(actor_id, granted_by) values ($1, $2)`, [actor, SYSTEM_ACTOR]);
       await audit(tx, SYSTEM_ACTOR, 'admin.granted', { subject: actor, detail: { initial_admin: true } });
       return true;
@@ -2154,7 +2160,7 @@ export class Kolab {
 
   /**
    * The person an identity provider's account is, when it is linked to one already: their actor id,
-   * noted as seen now; undefined for an account new to Kolab. For a provider that gives no username
+   * noted as seen now; undefined for an account new to konnect. For a provider that gives no username
    * (Sign in with Apple), whose new account's person chooses one first (awaitUsername,
    * chooseUsername). Never matched by name. A person who is archived doesn't sign in.
    */
@@ -2168,7 +2174,7 @@ export class Kolab {
 
   /**
    * The identity provider's answer reached the browser that asked (its binding and state, as
-   * identifyAuthorization takes them) and names an account new to Kolab with no username of its
+   * identifyAuthorization takes them) and names an account new to konnect with no username of its
    * own (Sign in with Apple; signInKnown found no one): the sign-in keeps the provider's id for it
    * and waits for the person to choose a username (chooseUsername). It names no one meanwhile, so
    * nothing can be consented to. Returns the username form's token (stored as its key). Refused as
@@ -2194,12 +2200,12 @@ export class Kolab {
    * (`<person>-<label>`, D30), and free: no live or archived account or actor holds it, in any
    * case (D52). ActorError says which.
    *
-   * With `github`, the account lookup of GitHub's sign-in on this Kolab, nor is it a GitHub
+   * With `github`, the account lookup of GitHub's sign-in on this server, nor is it a GitHub
    * account's username, a person's or an organization's (GitHub's own lookup ignores case), so that
    * `@name` keeps meaning that GitHub account: its owner, signing up with GitHub later, is `name`,
    * never `name_2` beside someone else who took it first. A lookup that can't be made (GitHub down,
    * or its rate limit spent) refuses the name too, saying to try again: never a name that may be
-   * theirs. The lookup is network I/O, so it comes last, after every check Kolab makes itself, and
+   * theirs. The lookup is network I/O, so it comes last, after every check konnect makes itself, and
    * outside any transaction.
    */
   private async checkUsername(input: unknown, github?: AccountLookup): Promise<string> {
@@ -2228,8 +2234,8 @@ export class Kolab {
       try {
         account = await github(name);
       } catch {
-        // Fail closed: a name Kolab couldn't check may be someone's on GitHub.
-        throw new ActorError(`Kolab couldn't check with GitHub whether ${name} is a GitHub username just now: try again in a minute`);
+        // Fail closed: a name konnect couldn't check may be someone's on GitHub.
+        throw new ActorError(`konnect couldn't check with GitHub whether ${name} is a GitHub username just now: try again in a minute`);
       }
       if (account?.person) throw new ActorError('That is a GitHub username: to use it, sign in with GitHub.');
       if (account) throw new ActorError(`${name} is a GitHub organization's name: choose another username`);
@@ -2241,7 +2247,7 @@ export class Kolab {
    * The person signing in for the first time with an identity provider that gives no username
    * chooses one (awaitUsername), from the page's form, with its token (`csrf`) and the browser's
    * binding: a new person, and their user account, named exactly that (checkUsername, with
-   * `opts.github` when GitHub's sign-in is on this Kolab), with their identity linked and its login
+   * `opts.github` when GitHub's sign-in is on this server), with their identity linked and its login
    * the name, all in one transaction, as signInWith signs up; the sign-in then names them, as
    * identifyAuthorization does. The form's token stays the sign-in's, for its consent form too, so
    * the same form posted again (Continue pressed twice, or Back and Continue) names the person the
@@ -2355,8 +2361,8 @@ export class Kolab {
     for (const u of uris) {
       if (validRedirectUri(u, this.appRedirects.devSchemes)) continue;
       const shown = u.slice(0, 200);
-      if (trailingDotHost(u)) throw new OAuthGrantError('invalid_redirect_uri', `${shown} isn't a redirect URI Kolab sends codes to: its host ends in a dot, which Kolab doesn't allow (the consent page couldn't name it), so write the host without the trailing dot`);
-      throw new OAuthGrantError('invalid_redirect_uri', `${shown} isn't a redirect URI Kolab sends codes to: use https, or http on a loopback address, with no fragment or credentials${this.appRedirects.devSchemes ? `; the only app schemes are konnect's own development builds', ${APP_DEV_REDIRECT_URIS.join(', ')}` : ''}`);
+      if (trailingDotHost(u)) throw new OAuthGrantError('invalid_redirect_uri', `${shown} isn't a redirect URI konnect sends codes to: its host ends in a dot, which konnect doesn't allow (the consent page couldn't name it), so write the host without the trailing dot`);
+      throw new OAuthGrantError('invalid_redirect_uri', `${shown} isn't a redirect URI konnect sends codes to: use https, or http on a loopback address, with no fragment or credentials${this.appRedirects.devSchemes ? `; the only app schemes are konnect's own development builds', ${APP_DEV_REDIRECT_URIS.join(', ')}` : ''}`);
     }
     const name = (c.name ?? '').trim().slice(0, 200) || 'An MCP client';
     const id = `kjcl_${randomBytes(18).toString('base64url')}`;
@@ -2395,7 +2401,7 @@ export class Kolab {
    */
   async beginAuthorization(r: { provider: string; clientId: string; redirectUri: string; clientState?: string; codeChallenge: string; scope?: string; resource?: string; invite?: string; step?: { n: number; of: number } | null }): Promise<{ binding: string; state: string }> {
     if (!PKCE_CHALLENGE.test(r.codeChallenge)) throw new OAuthGrantError('invalid_request', 'code_challenge must be an S256 challenge: 43 base64url characters');
-    // Invite links went with Kolab's web interface: an invite given here is not kept.
+    // Invite links went with konnect's web interface: an invite given here is not kept.
     const inviteKey = null;
     // Display only: kept when it is one, checked again here, never otherwise.
     const step = r.step ? signInStep(String(r.step.n), String(r.step.of)) : null;
@@ -2470,7 +2476,7 @@ export class Kolab {
   }
 
   /**
-   * What the consent page offers a person: the kolabs they can reach, with their access there, and
+   * What the consent page offers a person: the teams they can reach, with their access there, and
    * their own agents (D30), each live; and, for a sign-in that carries one (`inviteKey`), the invite,
    * while it is still good (W3.4). `signedIn` names the agents that hold an open session now, which
    * choosing them ends (ENF4: one each). `lastAgent` is the agent `clientId` was last granted for
@@ -2480,14 +2486,14 @@ export class Kolab {
    * end a session elsewhere.
    */
   async consentOptions(person: string, opts: { inviteKey?: string | null; clientId?: string } = {}): Promise<{
-    kolabs: { id: string; title: string; access: Access }[]; agents: string[]; signedIn: string[]; lastAgent?: string; invite?: InvitePreview;
+    teams: { id: string; title: string; access: Access }[]; agents: string[]; signedIn: string[]; lastAgent?: string; invite?: InvitePreview;
   }> {
-    const kolabs = [];
+    const teams = [];
     for (const id of await this.reachable(person)) {
-      const k = await this.requireKolab(id);
-      if (!k.archived) kolabs.push({ id, title: k.title, access: await accessIn(this.db, person, id) });
+      const k = await this.requireTeam(id);
+      if (!k.archived) teams.push({ id, title: k.title, access: await accessIn(this.db, person, id) });
     }
-    // Invite links went with Kolab's web interface: a sign-in that still carries one is offered no invite.
+    // Invite links went with konnect's web interface: a sign-in that still carries one is offered no invite.
     const invite: InvitePreview | undefined = undefined;
     const agents = (await this.listActors({ owner: person })).map((a) => a.id);
     // Open as liveSessions counts it: not ended, and its grant, if any, neither revoked nor lapsed.
@@ -2500,7 +2506,7 @@ export class Kolab {
       [opts.clientId, person])).rows[0] : undefined;
     const elsewhere = (a: string) => open.some((o) => o.actor_id === a && o.client_id !== opts.clientId);
     return {
-      kolabs, agents, signedIn: agents.filter((a) => open.some((o) => o.actor_id === a)),
+      teams, agents, signedIn: agents.filter((a) => open.some((o) => o.actor_id === a)),
       ...(last && !last.revoked && agents.includes(last.actor_id) && !elsewhere(last.actor_id) ? { lastAgent: last.actor_id } : {}),
       ...(invite ? { invite } : {}),
     };
@@ -2508,9 +2514,9 @@ export class Kolab {
 
   /**
    * The person consents (POST /oauth/consent, with the form's `csrf` token): the client may act as
-   * them, or as an agent of theirs, in one kolab and role. A new kolab of their own (D54, with
-   * makeOwnKolab's limits) or a new agent of theirs (addOwnAgent) may be made on the way. An agent
-   * reaches the kolab by its own grant, never more than its owner holds there (D30): if it has
+   * them, or as an agent of theirs, in one team and role. A new team of their own (D54, with
+   * makeOwnTeam's limits) or a new agent of theirs (addOwnAgent) may be made on the way. An agent
+   * reaches the team by its own grant, never more than its owner holds there (D30): if it has
    * none, it is granted what its owner holds, at most Write. With `selfOnly` (the web interface,
    * which is for people), only the person themselves. Returns the authorization code, one use, and
    * where to send it; the authorization is used up.
@@ -2538,36 +2544,36 @@ export class Kolab {
     if (await this.archivedActor(person)) throw new ActorError(`${person} is archived, so it can't sign in`);
     if (!ROLES.includes(choice.role)) throw new RoleError(`a role is one of ${ROLES.join(', ')}`);
     if (opts.selfOnly && choice.as.kind !== 'self') throw new AccessError('the web interface is for people: sign in as yourself');
-    // A sign-in that leaves its kolab to its own page (personScope) is allowed there alone (consentPerson), never here.
+    // A sign-in that leaves its team to its own page (personScope) is allowed there alone (consentPerson), never here.
     if (!opts.selfOnly && personScope(req.scope)) throw new AccessError('this sign-in is allowed on its own page only: choose there, or deny it');
-    // A sign-in whose scope names its agent, kolab and role is locked to them (D97):
+    // A sign-in whose scope names its agent, team and role is locked to them (D97):
     // nothing posted for it grants anyone else, anywhere else, whatever the form says.
     const named = opts.selfOnly ? undefined : scopeLock(req.scope);
     const lock = named && { ...named, agent: namedAgent(named.agent, person, (await this.listActors({ owner: person })).map((a) => a.id)) };
-    if (lock && (choice.as.kind !== 'agent' || choice.as.agent !== lock.agent || choice.kolab !== lock.kolab || choice.role !== lock.role)) {
-      throw new AccessError(`this sign-in is for ${lock.agent} only, in kolab ${lock.kolab} as ${lock.role}: allow that, or deny it`);
+    if (lock && (choice.as.kind !== 'agent' || choice.as.agent !== lock.agent || choice.team !== lock.team || choice.role !== lock.role)) {
+      throw new AccessError(`this sign-in is for ${lock.agent} only, in team ${lock.team} as ${lock.role}: allow that, or deny it`);
     }
     const code = `kjc_${randomBytes(24).toString('base64url')}`;
     // One use: whichever submission deletes the request issues the code, in the transaction `tx`.
-    const issue = async (tx: Q, actor: string, kolab: string) => {
+    const issue = async (tx: Q, actor: string, team: string) => {
       const used = await tx.query(`delete from oauth_request where id = $1 and csrf_key = $2 returning id`, [sessionKey(binding), sessionKey(csrf)]);
       if (!used.rows.length) throw new OAuthGrantError('access_denied', 'this sign-in was already used; start again');
       await tx.query(
-        `insert into oauth_code(key, client_id, redirect_uri, code_challenge, person_id, actor_id, kolab, role, scope, resource, expires_at)
+        `insert into oauth_code(key, client_id, redirect_uri, code_challenge, person_id, actor_id, team, role, scope, resource, expires_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() + $11 * interval '1 second')`,
-        [sessionKey(code), req.client_id, req.redirect_uri, req.code_challenge, person, actor, kolab, choice.role, grantedScope(kolab, choice.role), req.resource, this.oauth.codeTtlS]);
+        [sessionKey(code), req.client_id, req.redirect_uri, req.code_challenge, person, actor, team, choice.role, grantedScope(team, choice.role), req.resource, this.oauth.codeTtlS]);
     };
     const issued = { code, redirectUri: req.redirect_uri, clientState: req.client_state };
-    let kolab: string;
-    if (typeof choice.kolab === 'string') kolab = choice.kolab;
-    else if ('invite' in choice.kolab) {
-      // Invite links went with Kolab's web interface: none is accepted.
-      throw new AccessError('this sign-in carries no invite: choose a kolab');
+    let team: string;
+    if (typeof choice.team === 'string') team = choice.team;
+    else if ('invite' in choice.team) {
+      // Invite links went with konnect's web interface: none is accepted.
+      throw new AccessError('this sign-in carries no invite: choose a team');
     } else {
-      await this.makeOwnKolab(person, choice.kolab.name, choice.kolab.title);
-      kolab = choice.kolab.name;
+      await this.makeOwnTeam(person, choice.team.name, choice.team.title);
+      team = choice.team.name;
     }
-    if (!(await accessIn(this.db, person, kolab)).level) throw new AccessError(`no kolab ${kolab} you can reach`);
+    if (!(await accessIn(this.db, person, team)).level) throw new AccessError(`no team ${team} you can reach`);
     let actor = person;
     if (choice.as.kind === 'agent') {
       const a = await this.findActor(choice.as.agent);
@@ -2576,9 +2582,9 @@ export class Kolab {
     } else if (choice.as.kind === 'new-agent') {
       actor = await this.addOwnAgent(person, choice.as.label);
     }
-    if (actor !== person) await this.grantOwnAgent(person, actor, kolab);
-    if (!(await accessIn(this.db, actor, kolab)).level) throw new AccessError(`${actor} has no access to kolab ${kolab}`);
-    await this.db.transaction((tx) => issue(tx, actor, kolab));
+    if (actor !== person) await this.grantOwnAgent(person, actor, team);
+    if (!(await accessIn(this.db, actor, team)).level) throw new AccessError(`${actor} has no access to team ${team}`);
+    await this.db.transaction((tx) => issue(tx, actor, team));
     return issued;
   }
 
@@ -2590,69 +2596,68 @@ export class Kolab {
   readonly setups = { burst: 3, windowMs: 10 * 60_000, tokenTtlS: 300 };
 
   /**
-   * What to tell `person` who asked for the kolab `asked` by name (a setup's or a sign-in's
-   * `--kolab`) when it isn't one they reach: the kolabs they do reach, their own list (nothing of
+   * What to tell `person` who asked for the team `asked` by name (a setup's or a sign-in's
+   * `--team`) when it isn't one they reach: the teams they do reach, their own list (nothing of
    * anyone else's), as ` Yours: …`, and, as ` Did you mean …?`, any of them whose title is the name
-   * asked for, the mistake of a name and title swapped when the kolab was made. Each starts with a
+   * asked for, the mistake of a name and title swapped when the team was made. Each starts with a
    * space, or is empty.
    */
-  async kolabHint(person: string, asked: string): Promise<{ asTitle: { id: string; title: string }[]; yours: string; meant: string }> {
+  async teamHint(person: string, asked: string): Promise<{ asTitle: { id: string; title: string }[]; yours: string; meant: string }> {
     const theirs: { id: string; title: string }[] = [];
     for (const id of await this.reachable(person)) {
-      const r = (await this.db.query<{ title: string; archived: boolean }>(`select title, kj_kolab_archived(id) as archived from kolab where id = $1`, [id])).rows[0];
+      const r = (await this.db.query<{ title: string; archived: boolean }>(`select title, kj_team_archived(id) as archived from team where id = $1`, [id])).rows[0];
       if (r && !r.archived) theirs.push({ id, title: r.title });
     }
     const asTitle = theirs.filter((t) => t.id !== asked && t.title.trim().toLowerCase() === asked);
     const shown = (t: { id: string; title: string }) => (t.title && t.title !== t.id ? `${t.id} (titled "${t.title}")` : t.id);
     const yours = theirs.length
       ? ` Yours: ${theirs.slice(0, 12).map(shown).join(', ')}${theirs.length > 12 ? `, and ${theirs.length - 12} more` : ''}.`
-      : ' You reach no kolab yet.';
-    const meant = asTitle.length ? ` Did you mean ${asTitle.map((t) => t.id).join(' or ')}? Its title is ${asked}; its name is what --kolab takes.` : '';
+      : ' You reach no team yet.';
+    const meant = asTitle.length ? ` Did you mean ${asTitle.map((t) => t.id).join(' or ')}? Its title is ${asked}; its name is what --team takes.` : '';
     return { asTitle, yours, meant };
   }
 
   /**
    * What a setup (setupScope) would do for `person`, checked as the consent that carries it out
-   * checks it, so its page shows exactly that, or why it can't be allowed (`refused`): a kolab of
+   * checks it, so its page shows exactly that, or why it can't be allowed (`refused`): a team of
    * that name that the person can't reach (names are unique across Konjir, TEN4, so it is taken),
-   * one they read only because it is public (which lends their agents nothing, D56), a new kolab's
-   * name that isn't allowed or past makeOwnKolab's limits, an agent name that isn't free to them or
+   * one they read only because it is public (which lends their agents nothing, D56), a new team's
+   * name that isn't allowed or past makeOwnTeam's limits, an agent name that isn't free to them or
    * is an archived agent of theirs, more live agents than `oauth.agentsPerPerson`, or more setups
    * that make agents than `setups.burst` in its window. It makes nothing.
    */
-  async setupPlan(person: string, setup: { kolab: string; agents: SetupAgent[] }): Promise<SetupPlan> {
-    // Its refusals and notes name `konjir connect`, which published konnect reads in them: Kolab's
-    // pages and answers word them for the kolab CLI alone (apps/server/src/wording.ts). So do the
+  async setupPlan(person: string, setup: { team: string; agents: SetupAgent[] }): Promise<SetupPlan> {
+    // Its refusals and notes name `konjir connect`, which published konnect reads in them. So do the
     // setup's other errors here, consentSetup's and useSetup's.
-    const plan: SetupPlan ={ person, kolab: { id: setup.kolab, title: setup.kolab, made: false, owner: person }, agents: [] };
+    const plan: SetupPlan ={ person, team: { id: setup.team, title: setup.team, made: false, owner: person }, agents: [] };
     const refuse = (why: string, forApp?: string): SetupPlan => ({ ...plan, refused: why, ...(forApp ? { refusedForApp: forApp } : {}) });
     const p = await this.findActor(person);
     if (!p || p.kind !== 'person') return refuse(`${person} isn't a person here: only a person sets up agents`);
     if (await this.archivedActor(person)) return refuse(`${person} is archived, so it sets nothing up`);
-    const { asTitle, yours, meant } = await this.kolabHint(person, setup.kolab);
-    const k = (await this.db.query<{ title: string; owner_id: string }>(`select title, owner_id from kolab where id = $1`, [setup.kolab])).rows[0];
+    const { asTitle, yours, meant } = await this.teamHint(person, setup.team);
+    const k = (await this.db.query<{ title: string; owner_id: string }>(`select title, owner_id from team where id = $1`, [setup.team])).rows[0];
     if (k) {
-      // Access first, so an archived kolab reads as any other the person can't reach (D52).
-      const access = await accessIn(this.db, person, setup.kolab);
-      const unreachable = `a kolab named ${setup.kolab} already exists, and you can't reach it: kolab names are unique across Konjir. Choose another name, or ask its owners to invite you.`;
+      // Access first, so an archived team reads as any other the person can't reach (D52).
+      const access = await accessIn(this.db, person, setup.team);
+      const unreachable = `a team named ${setup.team} already exists, and you can't reach it: team names are unique across Konjir. Choose another name, or ask its owners to invite you.`;
       if (!access.level) {
         return refuse(`${unreachable}${meant}${yours}`,
-          `${unreachable} Kolab's page in your browser lists the kolabs you do reach${meant ? ', and one whose title is that name' : ''}: run konjir connect again with one of their names`);
+          `${unreachable} konnect's page in your browser lists the teams you do reach${meant ? ', and one whose title is that name' : ''}: run konjir connect again with one of their names`);
       }
-      if (!(await ownerAccess(this.db, person, setup.kolab)).level) {
-        return refuse(`you read kolab ${setup.kolab} only because it is public, which gives your agents nothing there (D56): ask its owners for a grant, or choose another kolab`);
+      if (!(await ownerAccess(this.db, person, setup.team)).level) {
+        return refuse(`you read team ${setup.team} only because it is public, which gives your agents nothing there (D56): ask its owners for a grant, or choose another team`);
       }
-      plan.kolab = { id: setup.kolab, title: k.title, made: false, owner: k.owner_id, access };
+      plan.team = { id: setup.team, title: k.title, made: false, owner: k.owner_id, access };
     } else {
-      if (setup.kolab.length > 40) return refuse(`"${setup.kolab}" can't be a new kolab's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
-      if (isReservedKolabName(setup.kolab)) return refuse(`the kolab name ${setup.kolab} ${reservedFor(setup.kolab)}: choose another`);
+      if (setup.team.length > 40) return refuse(`"${setup.team}" can't be a new team's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
+      if (isReservedTeamName(setup.team)) return refuse(`the team name ${setup.team} ${reservedFor(setup.team)}: choose another`);
       const c = (await this.db.query<{ owned: number; recent: number }>(
         `select count(*)::int as owned, count(*) filter (where created_at > now() - $2 * interval '1 millisecond')::int as recent
-           from kolab where owner_id = $1`, [person, this.ownKolabs.windowMs])).rows[0];
-      if (c.owned >= this.ownKolabs.max) return refuse(`you own ${c.owned} kolabs, the most a person may own here (${this.ownKolabs.max}), so a new kolab ${setup.kolab} can't be made: choose one you have`);
-      if (c.recent >= this.ownKolabs.burst) return refuse(`you made ${c.recent} kolabs in the last ${Math.round(this.ownKolabs.windowMs / 60_000)} minutes; wait a while before making another`);
-      plan.kolab = { id: setup.kolab, title: setup.kolab, made: true, owner: person };
-      if (asTitle.length) plan.notes = [`You have no kolab named ${setup.kolab}, so allowing this makes a new one.${meant} If you did, choose Deny and run konjir connect again with --kolab ${asTitle[0].id}.`];
+           from team where owner_id = $1`, [person, this.ownTeams.windowMs])).rows[0];
+      if (c.owned >= this.ownTeams.max) return refuse(`you own ${c.owned} teams, the most a person may own here (${this.ownTeams.max}), so a new team ${setup.team} can't be made: choose one you have`);
+      if (c.recent >= this.ownTeams.burst) return refuse(`you made ${c.recent} teams in the last ${Math.round(this.ownTeams.windowMs / 60_000)} minutes; wait a while before making another`);
+      plan.team = { id: setup.team, title: setup.team, made: true, owner: person };
+      if (asTitle.length) plan.notes = [`You have no team named ${setup.team}, so allowing this makes a new one.${meant} If you did, choose Deny and run konjir connect again with --team ${asTitle[0].id}.`];
     }
     const ids = setup.agents.map((a) => `${person}-${a.label}`);
     const open = new Set((await this.db.query<{ actor_id: string }>(
@@ -2693,13 +2698,13 @@ export class Kolab {
 
   /**
    * The person allows a setup (POST /oauth/consent, with the form's `csrf` token): its sign-in's
-   * scope names the kolab and agents (setupScope), and nothing posted changes them. Only for a
-   * registered client on the person's own machine (every redirect URI loopback, as kolab's are),
+   * scope names the team and agents (setupScope), and nothing posted changes them. Only for a
+   * registered client on the person's own machine (every redirect URI loopback, as team's are),
    * so no hosted app can have agents made and signed in for it. Checked again as setupPlan checks
-   * it, then: the kolab is made if it is new (makeOwnKolab, with its limits, D54), each agent made
+   * it, then: the team is made if it is new (makeOwnTeam, with its limits, D54), each agent made
    * if it is new (addOwnAgent, counted once for the setup, not against its 3 in 10 minutes, the cap
-   * holding) or reused, and each granted in the kolab what the person holds there, at most Write
-   * (grantOwnAgent, D30). The kolab, the agents and the grants are each made in a transaction of
+   * holding) or reused, and each granted in the team what the person holds there, at most Write
+   * (grantOwnAgent, D30). The team, the agents and the grants are each made in a transaction of
    * their own, as those methods make them, not one transaction: every step is checked first, and a
    * setup run again reuses whatever an interrupted one made. Then, in one transaction, the
    * authorization is used up and the setup's code issued (oauth_setup), one use, as any code is.
@@ -2749,14 +2754,14 @@ export class Kolab {
         if (recent >= this.setups.burst) throw new AccessError(`you ran ${recent} setups that made agents in the last ${Math.round(this.setups.windowMs / 60_000)} minutes; wait a while before making more`);
       }
       await tx.query(
-        `insert into oauth_setup(id, client_id, redirect_uri, code_challenge, resource, person_id, kolab, kolab_made, agents, made_agents, code_expires_at)
+        `insert into oauth_setup(id, client_id, redirect_uri, code_challenge, resource, person_id, team, team_made, agents, made_agents, code_expires_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, now())`,
-        [key, req.client_id, req.redirect_uri, req.code_challenge, req.resource, person, setup.kolab, plan.kolab.made,
+        [key, req.client_id, req.redirect_uri, req.code_challenge, req.resource, person, setup.team, plan.team.made,
           JSON.stringify(plan.agents.map((a) => ({ label: a.label, agent: a.agent, role: a.role, made: a.made }))), making]);
     });
     let made = false;
     try {
-      if (plan.kolab.made) { await this.makeOwnKolab(person, setup.kolab, setup.kolab); made = true; }
+      if (plan.team.made) { await this.makeOwnTeam(person, setup.team, setup.team); made = true; }
       for (const a of plan.agents) {
         if (a.made) {
           try {
@@ -2768,8 +2773,8 @@ export class Kolab {
             if (!again || again.kind !== 'agent' || again.owner !== person) throw e;
           }
         }
-        await this.grantOwnAgent(person, a.agent, setup.kolab);
-        if (!(await accessIn(this.db, a.agent, setup.kolab)).level) throw new AccessError(`${a.agent} has no access to kolab ${setup.kolab}`);
+        await this.grantOwnAgent(person, a.agent, setup.team);
+        if (!(await accessIn(this.db, a.agent, setup.team)).level) throw new AccessError(`${a.agent} has no access to team ${setup.team}`);
       }
       await this.db.transaction(async (tx) => {
         const used = await tx.query(`delete from oauth_request where id = $1 and csrf_key = $2 returning id`, [sessionKey(binding), sessionKey(csrf)]);
@@ -2797,8 +2802,8 @@ export class Kolab {
     const token = newSessionToken();
     let replayed = false;
     const out = await this.db.transaction(async (tx) => {
-      const s = (await tx.query<{ client_id: string; redirect_uri: string; code_challenge: string; resource: string | null; expired: boolean; code_used_at: Date | null; kolab: string; agents: { label: string; role: Role }[] }>(
-        `select client_id, redirect_uri, code_challenge, resource, code_expires_at <= now() as expired, code_used_at, kolab, agents from oauth_setup where id = $1 for update`, [key])).rows[0];
+      const s = (await tx.query<{ client_id: string; redirect_uri: string; code_challenge: string; resource: string | null; expired: boolean; code_used_at: Date | null; team: string; agents: { label: string; role: Role }[] }>(
+        `select client_id, redirect_uri, code_challenge, resource, code_expires_at <= now() as expired, code_used_at, team, agents from oauth_setup where id = $1 for update`, [key])).rows[0];
       if (!s || s.client_id !== p.clientId) return undefined;
       if (s.code_used_at) { replayed = true; return undefined; }
       if (s.expired || s.redirect_uri !== p.redirectUri || !PKCE_VERIFIER.test(p.codeVerifier)
@@ -2806,7 +2811,7 @@ export class Kolab {
       if (p.resource !== undefined && s.resource !== null && p.resource !== s.resource) return undefined;
       await tx.query(`update oauth_setup set code_used_at = now(), exchanged_by = person_id, token_key = $2, token_expires_at = now() + $3 * interval '1 second' where id = $1`,
         [key, sessionKey(token), this.setups.tokenTtlS]);
-      return { accessToken: token, expiresIn: this.setups.tokenTtlS, scope: `konjir kolab:${s.kolab} ${s.agents.map((a) => `setup:${a.label}:${a.role}`).join(' ')}` };
+      return { accessToken: token, expiresIn: this.setups.tokenTtlS, scope: `konjir kolab:${s.team} ${s.agents.map((a) => `setup:${a.label}:${a.role}`).join(' ')}` };
     });
     if (replayed) await this.revokeSetup(key, true);
     if (!out) throw new OAuthGrantError('invalid_grant', 'that authorization code is unknown, expired, already used, or was issued to another client, redirect URI or PKCE verifier');
@@ -2816,10 +2821,10 @@ export class Kolab {
   /**
    * The setup token's one use (POST /oauth/setup): by the client it was issued to, once, while it
    * lasts. With `mint`, each agent the person allowed on the setup's page, and only those, is
-   * issued its own grant and refresh token, to that same client, in the setup's kolab and the
+   * issued its own grant and refresh token, to that same client, in the setup's team and the
    * agent's role, exactly as exchangeCode issues an agent's sign-in (its session replaces any it
    * holds, ENF4): each agent is checked again to be a live agent of the setup's person, reaching the
-   * kolab. All of them or none, in one transaction under the access lock. Without `mint`, it only
+   * team. All of them or none, in one transaction under the access lock. Without `mint`, it only
    * says what was set up (OpenCode's entries, which sign in by themselves). Either way the setup
    * token is used up. Nothing here takes an ordinary session, nor names an agent the page didn't.
    */
@@ -2828,13 +2833,13 @@ export class Kolab {
     const refused = () => new OAuthGrantError('invalid_grant', 'that setup token is unknown, expired, revoked or already used, or was issued to another client; run konjir connect again');
     const out = await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
-      const s = (await tx.query<{ id: string; client_id: string; person_id: string; kolab: string; kolab_made: boolean; resource: string | null; agents: { label: string; agent: string; role: Role; made: boolean }[]; live: boolean }>(
-        `select id, client_id, person_id, kolab, kolab_made, resource, agents,
+      const s = (await tx.query<{ id: string; client_id: string; person_id: string; team: string; team_made: boolean; resource: string | null; agents: { label: string; agent: string; role: Role; made: boolean }[]; live: boolean }>(
+        `select id, client_id, person_id, team, team_made, resource, agents,
                 (token_expires_at > now() and used_at is null and revoked_at is null) as live
            from oauth_setup where token_key = $1 for update`, [key])).rows[0];
       if (!s || s.client_id !== clientId || !s.live) return undefined;
       await tx.query(`update oauth_setup set used_at = now() where id = $1`, [s.id]);
-      const result: SetupResult = { person: s.person_id, kolab: { id: s.kolab, made: s.kolab_made }, agents: [] };
+      const result: SetupResult = { person: s.person_id, team: { id: s.team, made: s.team_made }, agents: [] };
       // Through `tx` alone: on PGlite the transaction holds the one connection.
       if ((await tx.query<{ archived: boolean }>(`select kj_actor_archived($1) as archived`, [s.person_id])).rows[0].archived) throw new AccessError(`${s.person_id} is archived, so no agent of theirs signs in`);
       const grants: string[] = [];
@@ -2843,7 +2848,7 @@ export class Kolab {
         const actor = (await tx.query<{ kind: string; owner_id: string | null; archived: boolean }>(`select kind, owner_id, kj_actor_archived(id) as archived from actor where id = $1`, [a.agent])).rows[0];
         if (!actor || actor.kind !== 'agent' || actor.owner_id !== s.person_id || actor.archived) throw new AccessError(`${a.agent} is no longer a live agent of ${s.person_id}'s`);
         const grantId = randomBytes(24).toString('base64url');
-        const t = await this.openGrant(tx, signal, { grantId, clientId: s.client_id, actor: a.agent, person: s.person_id, kolab: s.kolab, role: a.role, scope: grantedScope(s.kolab, a.role), resource: s.resource });
+        const t = await this.openGrant(tx, signal, { grantId, clientId: s.client_id, actor: a.agent, person: s.person_id, team: s.team, role: a.role, scope: grantedScope(s.team, a.role), resource: s.resource });
         grants.push(grantId);
         result.agents.push({ label: a.label, agent: a.agent, role: a.role, made: a.made, tokens: { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresIn: this.oauth.accessTtlS, scope: t.scope } });
       }
@@ -2861,7 +2866,7 @@ export class Kolab {
    * (`machine`, by default the client's, `client:<id>`), and no other of theirs. The grant, its
    * session and its first refresh token are made; its access is checked as any session's is.
    */
-  private async openGrant(tx: Db, signal: Signal, g: { grantId: string; clientId: string; actor: string; person: string; kolab: string; role: Role; scope: string; resource: string | null; machine?: string; place?: string | null; replacing?: string[] }) {
+  private async openGrant(tx: Db, signal: Signal, g: { grantId: string; clientId: string; actor: string; person: string; team: string; role: Role; scope: string; resource: string | null; machine?: string; place?: string | null; replacing?: string[] }) {
     const access = newSessionToken();
     const refresh = `kjr_${randomBytes(32).toString('base64url')}`;
     const agent = g.actor !== g.person;
@@ -2881,8 +2886,8 @@ export class Kolab {
     await tx.query(`insert into oauth_grant(id, client_id, actor_id, person_id, scope, resource, expires_at)
                     values ($1, $2, $3, $4, $5, $6, now() + $7 * interval '1 second')`,
       [g.grantId, g.clientId, g.actor, g.person, g.scope, g.resource, this.oauth.refreshTtlS]);
-    const session = await insertSession(tx, access, { actor: g.actor, role: g.role, kolab: g.kolab, machine, place: agent ? null : g.place ?? null, grant: g.grantId, ttlS: this.oauth.accessTtlS, by: g.person });
-    if (!(await accessIn(tx, g.actor, g.kolab)).level) throw new OAuthGrantError('access_denied', `${g.actor} can no longer reach kolab ${g.kolab}`);
+    const session = await insertSession(tx, access, { actor: g.actor, role: g.role, team: g.team, machine, place: agent ? null : g.place ?? null, grant: g.grantId, ttlS: this.oauth.accessTtlS, by: g.person });
+    if (!(await accessIn(tx, g.actor, g.team)).level) throw new OAuthGrantError('access_denied', `${g.actor} can no longer reach team ${g.team}`);
     await tx.query(`insert into oauth_refresh_token(key, grant_id, expires_at) values ($1, $2, now() + $3 * interval '1 second')`,
       [sessionKey(refresh), g.grantId, this.oauth.refreshTtlS]);
     return { accessToken: access, refreshToken: refresh, scope: g.scope, session };
@@ -2917,7 +2922,7 @@ export class Kolab {
   }
 
   /**
-   * The bindings a browser holds, oldest sign-in first: those Kolab has no record of, then the
+   * The bindings a browser holds, oldest sign-in first: those konnect has no record of, then the
    * rest by when they started. For making room for a new sign-in in a browser at its cap.
    */
   async signInsByAge(bindings: string[]): Promise<string[]> {
@@ -2925,7 +2930,7 @@ export class Kolab {
     const keys = new Map(bindings.map((b) => [sessionKey(b), b]));
     const found = (await this.db.query<{ id: string }>(
       `select id from oauth_request where id = any($1::text[]) order by created_at, id`, [[...keys.keys()]])).rows.map((r) => keys.get(r.id)!);
-    // Those Kolab has no record of (expired and gone, or never its own) are the oldest of all.
+    // Those konnect has no record of (expired and gone, or never its own) are the oldest of all.
     return [...bindings.filter((b) => !found.includes(b)), ...found];
   }
 
@@ -2945,11 +2950,11 @@ export class Kolab {
    * Exchanges an authorization code (POST /oauth/token, RFC 6749 §4.1.3) for an access token and a
    * refresh token: once, by the client it was issued to, at the same redirect URI, with the PKCE
    * verifier of its challenge (S256). A code used a second time revokes the grant it opened. The
-   * grant's session opens in the consented kolab and role, under the access lock, with access
+   * grant's session opens in the consented team and role, under the access lock, with access
    * checked as any session's is. It replaces the session it signs in again (D103), whose streams
    * are told (D41): an agent's one open session (ENF4: the newest sign-in wins), or the person's
    * open session on the same machine, and no other of theirs. The machine is the client's, unless
-   * `machine` names it: Kolab's web page names the browser (webMachine), and `place` what the
+   * `machine` names it: konnect's web page names the browser (webMachine), and `place` what the
    * person is shown of it. `replacing`: the tokens the browser presented (its session cookie's
    * access token and its refresh token); a person's sign-in also ends the open session either
    * reaches, if it is that person's own, and never anyone else's.
@@ -2961,8 +2966,8 @@ export class Kolab {
     let replayed: string | null = null;
     const out = await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
-      const c = (await tx.query<{ client_id: string; redirect_uri: string; code_challenge: string; person_id: string; actor_id: string; kolab: string; role: Role; scope: string; resource: string | null; expired: boolean; used_at: Date | null; grant_id: string | null }>(
-        `select client_id, redirect_uri, code_challenge, person_id, actor_id, kolab, role, scope, resource, expires_at <= now() as expired, used_at, grant_id
+      const c = (await tx.query<{ client_id: string; redirect_uri: string; code_challenge: string; person_id: string; actor_id: string; team: string; role: Role; scope: string; resource: string | null; expired: boolean; used_at: Date | null; grant_id: string | null }>(
+        `select client_id, redirect_uri, code_challenge, person_id, actor_id, team, role, scope, resource, expires_at <= now() as expired, used_at, grant_id
            from oauth_code where key = $1 for update`, [key])).rows[0];
       if (!c || c.client_id !== p.clientId) return undefined;
       if (c.used_at) { replayed = c.grant_id; return undefined; }
@@ -2972,11 +2977,11 @@ export class Kolab {
       // The session this sign-in replaces ends (D103: an agent's one, or the person's on this machine), and its streams close (D41).
       // The person signing in ends it, and opens the new one (W2.20). The grant goes in first, then the code names it.
       const t = await this.openGrant(tx, signal, {
-        grantId, clientId: c.client_id, actor: c.actor_id, person: c.person_id, kolab: c.kolab, role: c.role, scope: c.scope, resource: c.resource,
+        grantId, clientId: c.client_id, actor: c.actor_id, person: c.person_id, team: c.team, role: c.role, scope: c.scope, resource: c.resource,
         ...(p.machine !== undefined ? { machine: p.machine } : {}), place: p.place === undefined ? null : placeOf(p.place), replacing: p.replacing,
       });
       await tx.query(`update oauth_code set used_at = now(), grant_id = $2 where key = $1`, [key, grantId]);
-      return { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresIn: this.oauth.accessTtlS, scope: c.scope, session: t.session, actor: c.actor_id, kolab: c.kolab, role: c.role };
+      return { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresIn: this.oauth.accessTtlS, scope: c.scope, session: t.session, actor: c.actor_id, team: c.team, role: c.role };
     }).catch((e) => {
       if (/is archived/.test(String(e))) throw new OAuthGrantError('access_denied', String((e as Error).message ?? e));
       throw e;
@@ -2988,8 +2993,8 @@ export class Kolab {
 
   /**
    * Refreshes a grant (RFC 6749 §6): a new access token for its session, and a new refresh token
-   * in place of the one used (rotation). The session keeps its id, kolab and role; its access is
-   * checked again, and one that can no longer reach its kolab ends: konnect's app's sign-in then
+   * in place of the one used (rotation). The session keeps its id, team and role; its access is
+   * checked again, and one that can no longer reach its team ends: konnect's app's sign-in then
    * moves to another of the person's teams and is renewed there (moveAppGrantsIn), or is revoked
    * when none is left. It takes the access lock first, as revokeGrant and switchTeam do.
    *
@@ -3025,11 +3030,11 @@ export class Kolab {
         return same;
       }
       if (t.dead) return undefined;
-      const open = () => tx.query<{ id: string; actor_id: string; kolab_id: string; active_role: Role }>(
-        `select id, actor_id, kolab_id, active_role from session where grant_id = $1 and ended_at is null and team_of is null for update`, [t.grant_id]);
+      const open = () => tx.query<{ id: string; actor_id: string; team_id: string; active_role: Role }>(
+        `select id, actor_id, team_id, active_role from session where grant_id = $1 and ended_at is null and team_of is null for update`, [t.grant_id]);
       let s = (await open()).rows[0];
       if (!s) return undefined;
-      if (!(await accessIn(tx, s.actor_id, s.kolab_id)).level) {
+      if (!(await accessIn(tx, s.actor_id, s.team_id)).level) {
         await tx.query(`update session set ended_at = now(), ended_by = $2 where id = $1`, [s.id, SYSTEM_ACTOR]);
         await signal({ session: 'ended', id: s.id });
         // konnect's app's sign-in moves to another of the person's teams (moveAppGrantsIn), and this refresh renews it there.
@@ -3047,10 +3052,10 @@ export class Kolab {
       // A refresh is when the session was last used (D103): every 15 minutes while it works, and never on each call.
       await tx.query(`update session set token_key = $2, expires_at = now() + $3 * interval '1 second', last_used_at = now() where id = $1`,
         [s.id, sessionKey(access), this.oauth.accessTtlS]);
-      return { accessToken: access, refreshToken: refresh, expiresIn: this.oauth.accessTtlS, scope: grantedScope(s.kolab_id, s.active_role), session: s.id, actor: s.actor_id, kolab: s.kolab_id, role: s.active_role };
+      return { accessToken: access, refreshToken: refresh, expiresIn: this.oauth.accessTtlS, scope: grantedScope(s.team_id, s.active_role), session: s.id, actor: s.actor_id, team: s.team_id, role: s.active_role };
     });
     if (replayed) await this.revokeGrant(replayed, SYSTEM_ACTOR);
-    if (out === 'unreachable') throw new OAuthGrantError('invalid_grant', 'this grant\'s actor can no longer reach its kolab; sign in again');
+    if (out === 'unreachable') throw new OAuthGrantError('invalid_grant', 'this grant\'s actor can no longer reach its team; sign in again');
     if (!out) throw new OAuthGrantError('invalid_grant', 'that refresh token is unknown, expired, revoked, already used, or was issued to another client; sign in again');
     return out;
   }
@@ -3070,14 +3075,14 @@ export class Kolab {
     const n = (await tx.query<{ used: boolean }>(
       `select n.used_at is not null as used from oauth_refresh_token n where n.key = $1 and n.grant_id = $2`, [sessionKey(was.refresh), grantId])).rows[0];
     if (n?.used) return 'replayed' as const;
-    const r = (await tx.query<{ id: string; actor_id: string; kolab_id: string; active_role: Role; left_s: number }>(
-      `select s.id, s.actor_id, s.kolab_id, s.active_role, greatest(1, floor(extract(epoch from s.expires_at - now())))::int as left_s
+    const r = (await tx.query<{ id: string; actor_id: string; team_id: string; active_role: Role; left_s: number }>(
+      `select s.id, s.actor_id, s.team_id, s.active_role, greatest(1, floor(extract(epoch from s.expires_at - now())))::int as left_s
          from oauth_refresh_token n join oauth_grant g on g.id = n.grant_id join session s on s.grant_id = g.id and s.ended_at is null
         where n.key = $1 and n.grant_id = $2 and n.used_at is null and n.expires_at > now()
           and g.revoked_at is null and g.expires_at > now() and s.token_key = $3 and s.expires_at > now()`,
       [sessionKey(was.refresh), grantId, sessionKey(was.access)])).rows[0];
     if (!r) return undefined;
-    return { accessToken: was.access, refreshToken: was.refresh, expiresIn: r.left_s, scope: grantedScope(r.kolab_id, r.active_role), session: r.id, actor: r.actor_id, kolab: r.kolab_id, role: r.active_role };
+    return { accessToken: was.access, refreshToken: was.refresh, expiresIn: r.left_s, scope: grantedScope(r.team_id, r.active_role), session: r.id, actor: r.actor_id, team: r.team_id, role: r.active_role };
   }
 
   /**
@@ -3107,7 +3112,7 @@ export class Kolab {
 
   /**
    * Revokes a grant: no refresh renews it, and its session ends, telling its streams (D41). `by`
-   * is who revoked it: its person, or Kolab, on a replayed code or refresh token (W2.20).
+   * is who revoked it: its person, or konnect, on a replayed code or refresh token (W2.20).
    */
   private async revokeGrant(grantId: string, by: Doer): Promise<void> {
     await this.inTransaction(async (tx, signal) => {
@@ -3134,7 +3139,7 @@ export class Kolab {
     const id = `${person}-${label}`;
     if (await this.archivedActor(person)) throw new ActorError(`${person} is archived, so it can't own a new agent`);
     // A person or organization already called that (who signed up first, D55) keeps the name; the
-    // agent takes another label. Kolab shows every actor's kind and owner, so that person never
+    // agent takes another label. konnect shows every actor's kind and owner, so that person never
     // reads as this one's agent.
     const holder = (await this.db.query<{ kind: string }>(
       `select coalesce(a.kind, o.kind) as kind from (select $1::text as id) n
@@ -3181,7 +3186,7 @@ export class Kolab {
    * access lock). An agent of theirs already called that is reused, never made twice; one that is
    * archived is refused, and so, with one message whoever holds or reserves it, is any name not free
    * to them, another account's namespace included (addOwnAgent). Only a person: an
-   * agent's session never makes agents. It grants nothing: the agent reaches a kolab when its
+   * agent's session never makes agents. It grants nothing: the agent reaches a team when its
    * person consents to it there, with what they hold, at most Write (grantOwnAgent, D30, D56).
    */
   async createOwnAgent(session: string, label: string): Promise<{ agent: string; created: boolean; owner: string }> {
@@ -3233,10 +3238,10 @@ export class Kolab {
   }
 
   /**
-   * A person's agents (D106), by name, each with when it was made, when it last used Kolab, whether
+   * A person's agents (D106), by name, each with when it was made, when it last used konnect, whether
    * a session of its is open, whether it is archived (by itself, or through its owner, D52), and how
    * konjir_archive_agent names it (`label=<label>` for `<person>-<label>`, else `agent=<name>`); the
-   * archived ones only with `archived`. When it last used Kolab is derived from what Kolab already
+   * archived ones only with `archived`. When it last used konnect is derived from what konnect already
    * records, with no column of its own: the latest of a session of its opening, a grant of its
    * being issued or renewed (every 15 minutes, the access token's life, while it works: refreshGrant
    * sets the grant's expiry to then plus `oauth.refreshTtlS`), and a job of its ending; null if none
@@ -3271,7 +3276,7 @@ export class Kolab {
    * pm (signed in now). Archive …`.
    */
   private async liveAgentsShown(person: string, archive: string, q: Q = this.db): Promise<string> {
-    // Part of errors, so `konjir archive_agent`: Kolab words it for the kolab CLI alone (apps/server/src/wording.ts).
+    // Part of errors, so `konjir archive_agent`, as published konnect reads it.
     const live = (await this.ownAgentRows(q, person, false))
       .sort((a, b) => Number(a.open) - Number(b.open) || (a.lastUsed ?? '').localeCompare(b.lastUsed ?? '') || a.made.localeCompare(b.made) || a.agent.localeCompare(b.agent));
     if (!live.length) return `You have no live agent of your own. ${archive} (konjir archive_agent label=<label>)`;
@@ -3286,8 +3291,8 @@ export class Kolab {
   /**
    * A person's own session lists their agents (D106, W5.6): each one's name and label (null when its
    * name doesn't start `<person>-`), how konjir_archive_agent names it (`archive_with`), when it was
-   * made, when it last used Kolab (ownAgentRows), the kolabs where it has access now through a grant
-   * of its own, with that access (its grant, cut down to its owner's, D30; a kolab where that gives
+   * made, when it last used konnect (ownAgentRows), the teams where it has access now through a grant
+   * of its own, with that access (its grant, cut down to its owner's, D30; a team where that gives
    * nothing now, archived or its owner's access gone, is left out), whether a session of its is
    * open, and whether it is archived; archived ones only with `archived`. With how many of the
    * person's places for live agents are used (`live`), of `limit` (`oauth.agentsPerPerson`). Only a
@@ -3298,19 +3303,19 @@ export class Kolab {
     if (me.kind !== 'person') throw new AccessError(`${me.actor} is an agent: only a person lists their agents. Sign in as yourself to list them`);
     const rows = await this.ownAgentRows(this.db, me.actor, !!opts.archived);
     // Each grant's access in one query, kj_access per row, since a person may have a thousand agents.
-    const grants = rows.length ? (await this.db.query<{ agent_id: string; kolab_id: string; rank: number; functional: boolean; technical: boolean }>(
-      `select g.agent_id, g.kolab_id, a.rank, a.functional, a.technical
-         from kolab_grant g cross join lateral kj_access(g.agent_id, g.kolab_id) a
-        where g.agent_id = any($1) order by g.kolab_id`, [rows.map((r) => r.agent)])).rows : [];
-    const byAgent = new Map<string, { kolab: string; access: Access }[]>();
+    const grants = rows.length ? (await this.db.query<{ agent_id: string; team_id: string; rank: number; functional: boolean; technical: boolean }>(
+      `select g.agent_id, g.team_id, a.rank, a.functional, a.technical
+         from team_grant g cross join lateral kj_access(g.agent_id, g.team_id) a
+        where g.agent_id = any($1) order by g.team_id`, [rows.map((r) => r.agent)])).rows : [];
+    const byAgent = new Map<string, { team: string; access: Access }[]>();
     for (const g of grants) {
       const access = toAccess(g);
       if (!access.level) continue;
       const list = byAgent.get(g.agent_id) ?? [];
-      list.push({ kolab: g.kolab_id, access });
+      list.push({ team: g.team_id, access });
       byAgent.set(g.agent_id, list);
     }
-    const agents = rows.map((r) => ({ agent: r.agent, label: r.label, archive_with: r.archiveWith, made: r.made, last_used: r.lastUsed, kolabs: byAgent.get(r.agent) ?? [], session_open: r.open, archived: r.archived }));
+    const agents = rows.map((r) => ({ agent: r.agent, label: r.label, archive_with: r.archiveWith, made: r.made, last_used: r.lastUsed, teams: byAgent.get(r.agent) ?? [], session_open: r.open, archived: r.archived }));
     const live = (await this.db.query<{ n: number }>(`select count(*)::int as n from actor where owner_id = $1 and not kj_actor_archived(id)`, [me.actor])).rows[0].n;
     return { agents, live, limit: this.oauth.agentsPerPerson };
   }
@@ -3318,9 +3323,9 @@ export class Kolab {
   /**
    * A person's own open sessions (D103: one on each machine they signed in through), most recently
    * used first, at most MAX_OWN_SESSIONS: each by its id (whoami's `session`), which is the caller's
-   * own (`current`), how it signed in (`via`: Kolab's web page, an app or harness through its OAuth
+   * own (`current`), how it signed in (`via`: konnect's web page, an app or harness through its OAuth
    * client, or a token an admin opened), where (`where`: the client's name, or the browser), its
-   * kolab and role, when it opened, and when it was last used: when it last renewed its sign-in,
+   * team and role, when it opened, and when it was last used: when it last renewed its sign-in,
    * which a signed-in session does every 15 minutes while it works, else when it opened. A
    * hand-issued one says when it expires. An agent's session and the admin token are refused: an
    * agent's sessions are its own (konjir_list_agents), and a job's agent's end with the job.
@@ -3328,9 +3333,9 @@ export class Kolab {
   async listOwnSessions(session: string): Promise<{ sessions: OwnSession[] }> {
     const me = await this.sessionInfo(session);
     if (me.kind !== 'person') throw new AccessError(`${me.actor} is an agent: only a person lists their sessions. Sign in as yourself to list yours`);
-    const rows = (await this.db.query<{ id: string; kolab_id: string; active_role: Role; started_at: Date | string; last_used: Date | string; machine_key: string;
+    const rows = (await this.db.query<{ id: string; team_id: string; active_role: Role; started_at: Date | string; last_used: Date | string; machine_key: string;
       place: string | null; grant_id: string | null; expires_at: Date | string | null; client_id: string | null; client_name: string | null }>(
-      `select s.id, s.kolab_id, s.active_role, s.started_at, coalesce(s.last_used_at, s.started_at) as last_used, s.machine_key, s.place,
+      `select s.id, s.team_id, s.active_role, s.started_at, coalesce(s.last_used_at, s.started_at) as last_used, s.machine_key, s.place,
               s.grant_id, s.expires_at, g.client_id, c.name as client_name
          from session s left join oauth_grant g on g.id = s.grant_id left join oauth_client c on c.id = g.client_id
         where s.actor_id = $1 and ${OPEN_SESSION} and s.team_of is null
@@ -3340,10 +3345,10 @@ export class Kolab {
         const via: OwnSession['via'] = r.grant_id === null ? 'token' : r.client_id === 'konjir-web' ? 'web' : 'app';
         return {
           session: r.id, current: r.id === me.session, via,
-          // An app's name is its own claim, from its registration: quoted, and never read as Kolab's own words.
-          where: via === 'token' ? 'a token an admin opened' : via === 'web' ? `Kolab's web page${r.place ? `, ${r.place}` : ''}` : appClaim(r.client_name),
+          // An app's name is its own claim, from its registration: quoted, and never read as konnect's own words.
+          where: via === 'token' ? 'a token an admin opened' : via === 'web' ? `konnect's web page${r.place ? `, ${r.place}` : ''}` : appClaim(r.client_name),
           app: via === 'app' ? r.client_name : null,
-          kolab: r.kolab_id, role: r.active_role, started_at: iso(r.started_at)!, last_used: iso(r.last_used)!,
+          team: r.team_id, role: r.active_role, started_at: iso(r.started_at)!, last_used: iso(r.last_used)!,
           expires_at: r.grant_id === null ? iso(r.expires_at) : null,
         };
       }),
@@ -3376,64 +3381,64 @@ export class Kolab {
   }
 
   /**
-   * Gives a person's own agent access to a kolab where it has none (D30, D56): what its owner
-   * holds there, at most Write, on the layers its owner writes, in any kolab the person reaches
+   * Gives a person's own agent access to a team where it has none (D30, D56): what its owner
+   * holds there, at most Write, on the layers its owner writes, in any team the person reaches
    * by owning it, a grant, a team or their organization, an organization's included. The grant
    * stands, but never above its owner: an agent's access is its grant cut down, on every use, to
    * what its owner holds then (D30), so it follows the person's access down, and ends with it. A
-   * kolab the person reads only because it is public gives their agents nothing, and no grant is
-   * stored there. A grant an admin or the kolab's owners gave the agent stands as it is.
+   * team the person reads only because it is public gives their agents nothing, and no grant is
+   * stored there. A grant an admin or the team's owners gave the agent stands as it is.
    */
-  private async grantOwnAgent(person: string, agent: string, kolab: string) {
-    if (!(await accessIn(this.db, person, kolab)).level) throw new AccessError(`no kolab ${kolab} you can reach`);
+  private async grantOwnAgent(person: string, agent: string, team: string) {
+    if (!(await accessIn(this.db, person, team)).level) throw new AccessError(`no team ${team} you can reach`);
     // What the person lends an agent: their access without what public visibility alone gives (kj_agent_cap, D56).
-    const mine = await ownerAccess(this.db, person, kolab);
+    const mine = await ownerAccess(this.db, person, team);
     if (!mine.level) {
-      throw new AccessError(`you read kolab ${kolab} only because it is public, which gives your agents nothing there (D56): work there as yourself, or ask its owners for a grant`);
+      throw new AccessError(`you read team ${team} only because it is public, which gives your agents nothing there (D56): work there as yourself, or ask its owners for a grant`);
     }
     const writes = ACCESS_LEVELS.indexOf(mine.level) >= ACCESS_LEVELS.indexOf('write');
     const lend: Access = writes && mine.layers.length ? { level: 'write', layers: mine.layers } : { level: writes ? 'read' : mine.level, layers: [] };
     // A grant the agent holds stands unless this lends more: one an Admin lowered on the People page
-    // is raised again, within these rules (W3.6); one above them, from Konjir's admin or the kolab's
+    // is raised again, within these rules (W3.6); one above them, from Konjir's admin or the team's
     // owners, is never lowered here.
     const g = (await this.db.query<{ level: AccessLevel; functional: boolean; technical: boolean }>(
-      `select level, functional, technical from kolab_grant where kolab_id = $1 and agent_id = $2`, [kolab, agent])).rows[0];
+      `select level, functional, technical from team_grant where team_id = $1 and agent_id = $2`, [team, agent])).rows[0];
     if (g && !raises({ level: g.level, layers: LAYERS.filter((l) => (l === 'functional' ? g.functional : g.technical)) }, lend)) return;
-    await this.grant(kolab, agent, lend.level!, { ...(lend.level === 'write' ? { layers: lend.layers } : {}), by: person });
+    await this.grant(team, agent, lend.level!, { ...(lend.level === 'write' ? { layers: lend.layers } : {}), by: person });
   }
 
-  // ---- invitations: a kolab's owner brings people in by their accounts (migration 0053) ----
+  // ---- invitations: a team's owner brings people in by their accounts (migration 0053) ----
 
   /**
-   * An invitation's limits: one call names at most `perCall` accounts, a kolab holds at most
-   * `openPerKolab` open ones, and a person makes at most `perPersonPerHour`, counted in the database.
+   * An invitation's limits: one call names at most `perCall` accounts, a team holds at most
+   * `openPerTeam` open ones, and a person makes at most `perPersonPerHour`, counted in the database.
    */
-  readonly invitations = { perCall: 10, openPerKolab: 50, perPersonPerHour: 30 };
+  readonly invitations = { perCall: 10, openPerTeam: 50, perPersonPerHour: 30 };
 
-  /** The session of a person who owns its kolab (ownsKolab): who invites by account, lists and withdraws invitations, and removes members. */
-  private async requireKolabOwner(sessionId: string, what: string) {
+  /** The session of a person who owns its team (ownsTeam): who invites by account, lists and withdraws invitations, and removes members. */
+  private async requireTeamOwner(sessionId: string, what: string) {
     const s = await this.session(sessionId);
-    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person ${what}, and only the kolab's owner`);
-    if (!(await ownsKolab(this.db, s.actor_id, s.kolab))) throw new AccessError(`only the owner of kolab ${s.kolab} ${what} there`);
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person ${what}, and only the team's owner`);
+    if (!(await ownsTeam(this.db, s.actor_id, s.team))) throw new AccessError(`only the owner of kolab ${s.team} ${what} there`);
     return s;
   }
 
   /**
-   * The owner of the session's kolab invites people by their accounts at an identity provider, by
+   * The owner of the session's team invites people by their accounts at an identity provider, by
    * username (GitHub's, as typed, an `@` before it allowed). Each name is looked up first, through
-   * `lookup.find` (injected: Kolab itself never calls the provider), for the account's permanent id,
+   * `lookup.find` (injected: konnect itself never calls the provider), for the account's permanent id,
    * which the invitation keeps, with the name as typed for display: only a person whose identity is
-   * that account can accept it (on Kolab's sign-in page, consentPerson). A name with no account, or
+   * that account can accept it (on konnect's sign-in page, consentPerson). A name with no account, or
    * an organization's, refuses the whole call, by name, before anything is written. An account that
-   * is a member already (its person reaches the kolab by their own access, not only because it is
+   * is a member already (its person reaches the team by their own access, not only because it is
    * public) is named in `already_members`; one with an open invitation, in `already_invited`, the
-   * same invitation, unless its maker no longer owns the kolab, when it is withdrawn and a fresh one
-   * made; one that declined an invitation to this kolab in the last 30 days, in `declined_recently`,
-   * and isn't asked again. Each grants INVITATION_LEVEL once. Only the kolab's owner, a person, invites;
+   * same invitation, unless its maker no longer owns the team, when it is withdrawn and a fresh one
+   * made; one that declined an invitation to this team in the last 30 days, in `declined_recently`,
+   * and isn't asked again. Each grants INVITATION_LEVEL once. Only the team's owner, a person, invites;
    * the checks, the limits and the inserts run under the access lock.
    */
   async inviteAccounts(sessionId: string, accounts: string[], lookup: { provider: string; find: AccountLookup }): Promise<{
-    kolab: string; invited: InvitationView[]; already_invited: InvitationView[]; already_members: string[]; declined_recently: string[];
+    team: string; invited: InvitationView[]; already_invited: InvitationView[]; already_members: string[]; declined_recently: string[];
   }> {
     if (!Array.isArray(accounts) || !accounts.length) throw new LimitError('name at least one GitHub account to invite');
     if (accounts.length > this.invitations.perCall) throw new LimitError(`name at most ${this.invitations.perCall} accounts at once`);
@@ -3444,8 +3449,8 @@ export class Kolab {
       if (!GITHUB_LOGIN.test(name)) throw new TenancyError(`${JSON.stringify(String(a).slice(0, 60))} isn't a GitHub username: letters, digits and single hyphens, at most 39 characters. Nothing was invited`);
       if (!names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name);
     }
-    const s = await this.requireKolabOwner(sessionId, 'invites people');
-    await this.requireLiveKolab(s.kolab, 'takes no invitations');
+    const s = await this.requireTeamOwner(sessionId, 'invites people');
+    await this.requireLiveTeam(s.team, 'takes no invitations');
     // Every name looked up before anything is written, so a mistyped one invites no one.
     const found: { login: string; subject: string }[] = [];
     const missing: string[] = [];
@@ -3457,8 +3462,8 @@ export class Kolab {
       else if (!IDP_SUBJECT.test(r.subject)) throw new Error(`the identity provider gave no usable id for ${name}`);
       else found.push({ login: name, subject: r.subject });
     }
-    // Someone who signs in to Kolab with Apple has no GitHub account to find: an invite link reaches them (W3.4).
-    if (missing.length) throw new TenancyError(`no GitHub account ${missing.join(', ')}: check the spelling. Nothing was invited. Someone who signs in to Kolab with Apple has no GitHub account to invite by: make them an invite link on Kolab's web page instead`);
+    // Someone who signs in to konnect with Apple has no GitHub account to find: an invite link reaches them (W3.4).
+    if (missing.length) throw new TenancyError(`no GitHub account ${missing.join(', ')}: check the spelling. Nothing was invited. Someone who signs in to konnect with Apple has no GitHub account to invite by: make them an invite link on konnect's web page instead`);
     if (orgs.length) throw new TenancyError(`${orgs.join(', ')} ${orgs.length === 1 ? 'isn\'t a person\'s account' : 'aren\'t people\'s accounts'} on GitHub (an organization's or a bot's): invite people by their own names. Nothing was invited`);
     const invited: string[] = [];
     const already: string[] = [];
@@ -3467,295 +3472,295 @@ export class Kolab {
     await this.db.transaction(async (tx) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
       // Again, under the lock: the owner may have changed meanwhile.
-      if (!(await ownsKolab(tx, s.actor_id, s.kolab))) throw new AccessError(`only the owner of kolab ${s.kolab} invites people there`);
-      // Only good invitations count toward the kolab's cap: one whose maker no longer owns it waits for no one.
+      if (!(await ownsTeam(tx, s.actor_id, s.team))) throw new AccessError(`only the owner of kolab ${s.team} invites people there`);
+      // Only good invitations count toward the team's cap: one whose maker no longer owns it waits for no one.
       const c = (await tx.query<{ open: number; recent: number }>(
-        `select (select count(*)::int from kolab_invitation i where i.kolab_id = $1 and ${liveInvitation('i.')}) as open,
-                (select count(*)::int from kolab_invitation where invited_by = $2 and created_at > now() - interval '1 hour') as recent`,
-        [s.kolab, s.actor_id])).rows[0];
+        `select (select count(*)::int from team_invitation i where i.team_id = $1 and ${liveInvitation('i.')}) as open,
+                (select count(*)::int from team_invitation where invited_by = $2 and created_at > now() - interval '1 hour') as recent`,
+        [s.team, s.actor_id])).rows[0];
       for (const f of found) {
         const holder = (await tx.query<{ actor_id: string }>(`select actor_id from identity where provider = $1 and subject = $2`, [lookup.provider, f.subject])).rows[0]?.actor_id;
-        if (holder && (holder === s.actor_id || (await ownerAccess(tx, holder, s.kolab)).level)) { members.push(f.login); continue; }
-        // Declined lately: the kolab doesn't ask that account again for a while, so a decline sticks.
-        if ((await tx.query(`select 1 from kolab_invitation where kolab_id = $1 and provider = $2 and subject = $3 and declined_at > now() - ${DECLINED_FOR}`,
-          [s.kolab, lookup.provider, f.subject])).rows.length) { if (!declined.includes(f.login)) declined.push(f.login); continue; }
+        if (holder && (holder === s.actor_id || (await ownerAccess(tx, holder, s.team)).level)) { members.push(f.login); continue; }
+        // Declined lately: the team doesn't ask that account again for a while, so a decline sticks.
+        if ((await tx.query(`select 1 from team_invitation where team_id = $1 and provider = $2 and subject = $3 and declined_at > now() - ${DECLINED_FOR}`,
+          [s.team, lookup.provider, f.subject])).rows.length) { if (!declined.includes(f.login)) declined.push(f.login); continue; }
         const open = (await tx.query<{ id: string; good: boolean }>(
-          `select i.id, ${inviterOwns('i.')} as good from kolab_invitation i where i.kolab_id = $1 and i.provider = $2 and i.subject = $3 and ${openInvitation('i.')}`,
-          [s.kolab, lookup.provider, f.subject])).rows[0];
+          `select i.id, ${inviterOwns('i.')} as good from team_invitation i where i.team_id = $1 and i.provider = $2 and i.subject = $3 and ${openInvitation('i.')}`,
+          [s.team, lookup.provider, f.subject])).rows[0];
         if (open?.good) { if (!already.includes(open.id) && !invited.includes(open.id)) already.push(open.id); continue; }
         // One its maker can no longer stand behind is withdrawn, by this owner, and a fresh one made in its place.
-        if (open) await tx.query(`update kolab_invitation set withdrawn_at = now(), withdrawn_by = $2 where id = $1`, [open.id, s.actor_id]);
-        if (c.open + invited.length >= this.invitations.openPerKolab) throw new TenancyError(`kolab ${s.kolab} has ${c.open + invited.length} open invitations, the most it may hold (${this.invitations.openPerKolab}); withdraw some first. Nothing was invited`);
+        if (open) await tx.query(`update team_invitation set withdrawn_at = now(), withdrawn_by = $2 where id = $1`, [open.id, s.actor_id]);
+        if (c.open + invited.length >= this.invitations.openPerTeam) throw new TenancyError(`team ${s.team} has ${c.open + invited.length} open invitations, the most it may hold (${this.invitations.openPerTeam}); withdraw some first. Nothing was invited`);
         if (c.recent + invited.length >= this.invitations.perPersonPerHour) throw new TenancyError(`you made ${c.recent + invited.length} invitations in the last hour; wait a while before making more. Nothing was invited`);
         const id = `ivt_${randomBytes(12).toString('base64url')}`;
         await tx.query(
-          `insert into kolab_invitation(id, kolab_id, provider, subject, login, level, invited_by) values ($1, $2, $3, $4, $5, $6, $7)`,
-          [id, s.kolab, lookup.provider, f.subject, f.login, INVITATION_LEVEL, s.actor_id]);
+          `insert into team_invitation(id, team_id, provider, subject, login, level, invited_by) values ($1, $2, $3, $4, $5, $6, $7)`,
+          [id, s.team, lookup.provider, f.subject, f.login, INVITATION_LEVEL, s.actor_id]);
         invited.push(id);
       }
     });
-    const views = invited.length || already.length ? await this.invitationRows(s.kolab, { ids: [...invited, ...already] }) : [];
+    const views = invited.length || already.length ? await this.invitationRows(s.team, { ids: [...invited, ...already] }) : [];
     const pick = (ids: string[]) => ids.map((id) => views.find((v) => v.id === id)!).map(({ key: _, ...v }) => v);
-    return { kolab: s.kolab, invited: pick(invited), already_invited: pick(already), already_members: members, declined_recently: declined };
+    return { team: s.team, invited: pick(invited), already_invited: pick(already), already_members: members, declined_recently: declined };
   }
 
-  /** One page of the open invitations of the session's kolab, newest first, for its owner (inviteAccounts). */
-  async invitationsPage(sessionId: string, page: PageOpts = {}): Promise<{ kolab: string; items: InvitationView[]; next: string | null }> {
-    const s = await this.requireKolabOwner(sessionId, 'lists its invitations');
+  /** One page of the open invitations of the session's team, newest first, for its owner (inviteAccounts). */
+  async invitationsPage(sessionId: string, page: PageOpts = {}): Promise<{ team: string; items: InvitationView[]; next: string | null }> {
+    const s = await this.requireTeamOwner(sessionId, 'lists its invitations');
     const size = pageSize(page.limit);
-    const list = scoped('invitations', { kolab: s.kolab });
+    const list = scoped('invitations', { team: s.team });
     const after = keyOf(list, page.cursor, ['ts', 'text']) as [string, string] | undefined;
-    const rows = await this.invitationRows(s.kolab, { open: true, after, limit: size + 1 });
+    const rows = await this.invitationRows(s.team, { open: true, after, limit: size + 1 });
     const { rows: items, next } = pageOf(rows, size, list, (r) => [r.key, r.id]);
-    return { kolab: s.kolab, items: items.map(({ key: _, ...r }) => r), next };
+    return { team: s.team, items: items.map(({ key: _, ...r }) => r), next };
   }
 
-  /** The owner of the session's kolab withdraws an open invitation of it, by its id: no one can accept it any more. */
+  /** The owner of the session's team withdraws an open invitation of it, by its id: no one can accept it any more. */
   async withdrawInvitation(sessionId: string, id: string): Promise<InvitationView> {
-    const s = await this.requireKolabOwner(sessionId, 'withdraws its invitations');
-    await this.requireLiveKolab(s.kolab, 'changes no invitations');
+    const s = await this.requireTeamOwner(sessionId, 'withdraws its invitations');
+    await this.requireLiveTeam(s.team, 'changes no invitations');
     const r = await this.db.query(
-      `update kolab_invitation set withdrawn_at = now(), withdrawn_by = $3 where id = $1 and kolab_id = $2 and ${openInvitation()} returning id`,
-      [typeof id === 'string' ? id : '', s.kolab, s.actor_id]);
-    if (!r.rows.length) throw new TenancyError(`no open invitation ${String(id).slice(0, 60)} in kolab ${s.kolab}: konjir_list_invitations lists them`);
-    const { key: _, ...v } = (await this.invitationRows(s.kolab, { ids: [id] }))[0];
+      `update team_invitation set withdrawn_at = now(), withdrawn_by = $3 where id = $1 and team_id = $2 and ${openInvitation()} returning id`,
+      [typeof id === 'string' ? id : '', s.team, s.actor_id]);
+    if (!r.rows.length) throw new TenancyError(`no open invitation ${String(id).slice(0, 60)} in team ${s.team}: konjir_list_invitations lists them`);
+    const { key: _, ...v } = (await this.invitationRows(s.team, { ids: [id] }))[0];
     return v;
   }
 
   /**
    * The invitations waiting for `person`: those naming an account their identity is, still open,
-   * in a live kolab whose owner still made them (whoever invited must still own it). Oldest first.
+   * in a live team whose owner still made them (whoever invited must still own it). Oldest first.
    */
   async invitationsFor(person: string): Promise<PendingInvitation[]> {
-    return (await this.db.query<{ id: string; kolab_id: string; title: string; owner_id: string; invited_by: string; invited_by_login: string | null; level: InviteLevel; created_at: Date }>(
-      `select i.id, i.kolab_id, k.title, k.owner_id, i.invited_by, i.level, i.created_at,
+    return (await this.db.query<{ id: string; team_id: string; title: string; owner_id: string; invited_by: string; invited_by_login: string | null; level: InviteLevel; created_at: Date }>(
+      `select i.id, i.team_id, k.title, k.owner_id, i.invited_by, i.level, i.created_at,
               (select w.login from identity w where w.actor_id = i.invited_by and w.provider = i.provider) as invited_by_login
-         from kolab_invitation i join identity d on d.provider = i.provider and d.subject = i.subject join kolab k on k.id = i.kolab_id
-        where d.actor_id = $1 and ${openInvitation('i.')} and not kj_kolab_archived(i.kolab_id)
+         from team_invitation i join identity d on d.provider = i.provider and d.subject = i.subject join team k on k.id = i.team_id
+        where d.actor_id = $1 and ${openInvitation('i.')} and not kj_team_archived(i.team_id)
           and ${INVITER_OWNS}
         order by i.created_at, i.id`, [person])).rows
-      .map((r) => ({ id: r.id, kolab: r.kolab_id, title: r.title, owner: r.owner_id, invited_by: r.invited_by, invited_by_login: r.invited_by_login, level: r.level, created_at: new Date(r.created_at).toISOString() }));
+      .map((r) => ({ id: r.id, team: r.team_id, title: r.title, owner: r.owner_id, invited_by: r.invited_by, invited_by_login: r.invited_by_login, level: r.level, created_at: new Date(r.created_at).toISOString() }));
   }
 
   /** `person` declines an invitation waiting for them (invitationsFor), on their sign-in page: no one can accept it any more. */
-  async declineInvitation(person: string, id: string): Promise<{ kolab: string }> {
-    const r = (await this.db.query<{ kolab_id: string }>(
-      `update kolab_invitation i set declined_at = now(), declined_by = $2 from identity d
+  async declineInvitation(person: string, id: string): Promise<{ team: string }> {
+    const r = (await this.db.query<{ team_id: string }>(
+      `update team_invitation i set declined_at = now(), declined_by = $2 from identity d
         where i.id = $1 and d.actor_id = $2 and d.provider = i.provider and d.subject = i.subject
-          and ${openInvitation('i.')} and not kj_kolab_archived(i.kolab_id)
-        returning i.kolab_id`, [typeof id === 'string' ? id : '', person])).rows[0];
+          and ${openInvitation('i.')} and not kj_team_archived(i.team_id)
+        returning i.team_id`, [typeof id === 'string' ? id : '', person])).rows[0];
     if (!r) throw new TenancyError(INVITATION_GONE);
-    return { kolab: r.kolab_id };
+    return { team: r.team_id };
   }
 
   /**
    * `person` accepts an invitation waiting for them, as acceptInvite accepts an invite: under the
    * access lock, their own grant there raised to cover its level (never lowered), audited, and the
    * invitation settled; `then` runs in the same transaction (the consent's code). Refused, saying
-   * nothing of why, if it isn't theirs, isn't open, its kolab is archived, or whoever made it no
-   * longer owns the kolab. Returns its kolab.
+   * nothing of why, if it isn't theirs, isn't open, its team is archived, or whoever made it no
+   * longer owns the team. Returns its team.
    */
-  private async acceptInvitation(id: string, person: string, then: (tx: Q, kolab: string) => Promise<void>): Promise<string> {
+  private async acceptInvitation(id: string, person: string, then: (tx: Q, team: string) => Promise<void>): Promise<string> {
     const p = await this.findActor(person);
     if (!p || p.kind !== 'person') throw new AccessError(`${person} isn't a person: only a person accepts an invitation; an agent gets its access from its owner`);
     if (await this.archivedActor(person)) throw new ActorError(`${person} is archived, so it accepts no invitation`);
-    let kolab: string | undefined;
+    let team: string | undefined;
     await this.changeAccess({ users: [person] }, person, async (tx) => {
-      const inv = (await tx.query<{ id: string; kolab_id: string; level: InviteLevel; invited_by: string }>(
-        `select i.id, i.kolab_id, i.level, i.invited_by from kolab_invitation i join identity d on d.provider = i.provider and d.subject = i.subject
+      const inv = (await tx.query<{ id: string; team_id: string; level: InviteLevel; invited_by: string }>(
+        `select i.id, i.team_id, i.level, i.invited_by from team_invitation i join identity d on d.provider = i.provider and d.subject = i.subject
           where i.id = $1 and d.actor_id = $2 and ${openInvitation('i.')}
-            and not kj_kolab_archived(i.kolab_id) and ${INVITER_OWNS}
+            and not kj_team_archived(i.team_id) and ${INVITER_OWNS}
           for update of i`, [typeof id === 'string' ? id : '', person])).rows[0];
       if (!inv) throw new TenancyError(INVITATION_GONE);
       const want: Access = { level: inv.level, layers: layersOf(inv.level) };
       const g = (await tx.query<{ level: AccessLevel; functional: boolean; technical: boolean }>(
-        `select level, functional, technical from kolab_grant where kolab_id = $1 and user_id = $2`, [inv.kolab_id, person])).rows[0];
+        `select level, functional, technical from team_grant where team_id = $1 and user_id = $2`, [inv.team_id, person])).rows[0];
       const merged = g ? mergeAccess({ level: g.level, layers: LAYERS.filter((l) => (l === 'functional' ? g.functional : g.technical)) }, want) : { level: inv.level, layers: want.layers };
-      const joining = !(await ownerAccess(tx, person, inv.kolab_id)).level;
-      await tx.query(`insert into kolab_grant(kolab_id, user_id, level, functional, technical) values ($1, $2, $3, $4, $5)
-                      on conflict (kolab_id, user_id) where user_id is not null
+      const joining = !(await ownerAccess(tx, person, inv.team_id)).level;
+      await tx.query(`insert into team_grant(team_id, user_id, level, functional, technical) values ($1, $2, $3, $4, $5)
+                      on conflict (team_id, user_id) where user_id is not null
                       do update set level = excluded.level, functional = excluded.functional, technical = excluded.technical`,
-        [inv.kolab_id, person, merged.level, merged.layers.includes('functional'), merged.layers.includes('technical')]);
-      await audit(tx, person, 'grant.set', { kolab: inv.kolab_id, subject: person, detail: { level: merged.level, layers: merged.layers, invitation: inv.id } });
+        [inv.team_id, person, merged.level, merged.layers.includes('functional'), merged.layers.includes('technical')]);
+      await audit(tx, person, 'grant.set', { team: inv.team_id, subject: person, detail: { level: merged.level, layers: merged.layers, invitation: inv.id } });
       // A new member's unread starts now (startFollowedPositionsIn).
-      if (joining) await startFollowedPositionsIn(tx, inv.kolab_id, person);
-      await tx.query(`update kolab_invitation set accepted_at = now(), accepted_by = $2 where id = $1`, [inv.id, person]);
-      kolab = inv.kolab_id;
-      await then(tx, inv.kolab_id);
+      if (joining) await startFollowedPositionsIn(tx, inv.team_id, person);
+      await tx.query(`update team_invitation set accepted_at = now(), accepted_by = $2 where id = $1`, [inv.id, person]);
+      team = inv.team_id;
+      await then(tx, inv.team_id);
     });
-    return kolab!;
+    return team!;
   }
 
-  private async invitationRows(kolab: string, opts: { ids?: string[]; open?: boolean; after?: [string, string]; limit?: number }): Promise<(InvitationView & { key: string })[]> {
-    const rows = (await this.db.query<{ id: string; kolab_id: string; login: string; provider: string; level: InviteLevel; invited_by: string; created_at: Date; at_key: string;
+  private async invitationRows(team: string, opts: { ids?: string[]; open?: boolean; after?: [string, string]; limit?: number }): Promise<(InvitationView & { key: string })[]> {
+    const rows = (await this.db.query<{ id: string; team_id: string; login: string; provider: string; level: InviteLevel; invited_by: string; created_at: Date; at_key: string;
       accepted_by: string | null; accepted_at: Date | null; declined_by: string | null; declined_at: Date | null; withdrawn_by: string | null; withdrawn_at: Date | null }>(
-      `select id, kolab_id, login, provider, level, invited_by, created_at, created_at::text as at_key,
+      `select id, team_id, login, provider, level, invited_by, created_at, created_at::text as at_key,
               accepted_by, accepted_at, declined_by, declined_at, withdrawn_by, withdrawn_at
-         from kolab_invitation i where i.kolab_id = $1 and ($2::text[] is null or i.id = any($2::text[])) and (not $3 or (${liveInvitation('i.')}))
+         from team_invitation i where i.team_id = $1 and ($2::text[] is null or i.id = any($2::text[])) and (not $3 or (${liveInvitation('i.')}))
           and ($4::text is null or (i.created_at, i.id) < ($4::timestamptz, $5::text))
         order by i.created_at desc, i.id desc limit $6`,
-      [kolab, opts.ids ?? null, !!opts.open, opts.after?.[0] ?? null, opts.after?.[1] ?? null, opts.limit ?? 100])).rows;
+      [team, opts.ids ?? null, !!opts.open, opts.after?.[0] ?? null, opts.after?.[1] ?? null, opts.limit ?? 100])).rows;
     return rows.map((r) => {
       const [state, by, at] = r.accepted_at ? ['accepted' as const, r.accepted_by, r.accepted_at] : r.declined_at ? ['declined' as const, r.declined_by, r.declined_at]
         : r.withdrawn_at ? ['withdrawn' as const, r.withdrawn_by, r.withdrawn_at] : ['open' as const, null, null];
       return {
-        key: r.at_key, id: r.id, kolab: r.kolab_id, account: r.login, provider: r.provider, level: r.level, invited_by: r.invited_by,
+        key: r.at_key, id: r.id, team: r.team_id, account: r.login, provider: r.provider, level: r.level, invited_by: r.invited_by,
         created_at: new Date(r.created_at).toISOString(), state, settled_by: by, settled_at: at === null ? null : new Date(at).toISOString(),
       };
     });
   }
 
   /**
-   * In `tx`, removes `person`'s direct grant on `kolab` and their agents' grants there, each
+   * In `tx`, removes `person`'s direct grant on `team` and their agents' grants there, each
    * audited as by `by`: a member removed, or leaving, takes their agents with them. Their leases,
    * hosts and sessions there go too. Returns the agents whose grants went, and how many sessions
    * ended.
    */
-  private async dropMemberGrants(tx: Q, signal: Signal, kolab: string, person: string, by: Doer): Promise<{ agents: string[]; ended: number }> {
+  private async dropMemberGrants(tx: Q, signal: Signal, team: string, person: string, by: Doer): Promise<{ agents: string[]; ended: number }> {
     const agents = (await tx.query<{ agent_id: string }>(
-      `delete from kolab_grant where kolab_id = $1 and agent_id in (select id from actor where owner_id = $2 and kind = 'agent') returning agent_id`,
-      [kolab, person])).rows.map((r) => r.agent_id).sort();
-    for (const a of agents) await audit(tx, by, 'grant.removed', { kolab, subject: a, detail: { owner: person } });
-    const own = await tx.query(`delete from kolab_grant where kolab_id = $1 and user_id = $2 returning user_id`, [kolab, person]);
-    if (own.rows.length) await audit(tx, by, 'grant.removed', { kolab, subject: person });
+      `delete from team_grant where team_id = $1 and agent_id in (select id from actor where owner_id = $2 and kind = 'agent') returning agent_id`,
+      [team, person])).rows.map((r) => r.agent_id).sort();
+    for (const a of agents) await audit(tx, by, 'grant.removed', { team, subject: a, detail: { owner: person } });
+    const own = await tx.query(`delete from team_grant where team_id = $1 and user_id = $2 returning user_id`, [team, person]);
+    if (own.rows.length) await audit(tx, by, 'grant.removed', { team, subject: person });
     // Their leases there go, and their agents' (migration 0054): what they held is free now.
-    await tx.query(`delete from kolab_lease where kolab_id = $1 and (holder = $2 or holder in (select id from actor where owner_id = $2 and kind = 'agent'))`, [kolab, person]);
-    // Their hosts there go, with every request to them (migration 0055): no one reaches their machines through this kolab now.
-    await tx.query(`delete from kolab_host_request where kolab_id = $1 and owner = $2`, [kolab, person]);
-    await tx.query(`delete from kolab_host where kolab_id = $1 and owner = $2`, [kolab, person]);
-    // The questions their agents wait on there (migration 0063): nobody answers them through this kolab now.
-    await tx.query(`delete from outbox o where o.kind = 'push' and o.kolab_id = $1 and exists (select 1 from agent_question q where q.kolab_id = $1 and q.owner = $2 and q.agent = o.payload->'question'->>'agent')`, [kolab, person]);
-    await tx.query(`delete from agent_question where kolab_id = $1 and owner = $2`, [kolab, person]);
-    // Every session of theirs and their agents' in the kolab ends now, even one a public kolab's Read
+    await tx.query(`delete from team_lease where team_id = $1 and (holder = $2 or holder in (select id from actor where owner_id = $2 and kind = 'agent'))`, [team, person]);
+    // Their hosts there go, with every request to them (migration 0055): no one reaches their machines through this team now.
+    await tx.query(`delete from team_host_request where team_id = $1 and owner = $2`, [team, person]);
+    await tx.query(`delete from team_host where team_id = $1 and owner = $2`, [team, person]);
+    // The questions their agents wait on there (migration 0063): nobody answers them through this team now.
+    await tx.query(`delete from outbox o where o.kind = 'push' and o.team_id = $1 and exists (select 1 from agent_question q where q.team_id = $1 and q.owner = $2 and q.agent = o.payload->'question'->>'agent')`, [team, person]);
+    await tx.query(`delete from agent_question where team_id = $1 and owner = $2`, [team, person]);
+    // Every session of theirs and their agents' in the team ends now, even one a public team's Read
     // would keep open (endUnreachableIn ends only those left with nothing): they are no longer
-    // members, and a fresh sign-in reads a public kolab as anyone may.
+    // members, and a fresh sign-in reads a public team as anyone may.
     const ended = (await tx.query<{ id: string }>(
       `update session s set ended_at = now(), ended_by = $3
-        where s.kolab_id = $1 and s.ended_at is null
+        where s.team_id = $1 and s.ended_at is null
           and (s.actor_id = $2 or s.actor_id in (select id from actor where owner_id = $2 and kind = 'agent'))
-       returning s.id`, [kolab, person, by])).rows;
+       returning s.id`, [team, person, by])).rows;
     for (const { id } of ended) await signal({ session: 'ended', id });
-    // konnect's app's sign-in in this kolab moves to another of the person's teams, or is revoked with none left.
+    // konnect's app's sign-in in this team moves to another of the person's teams, or is revoked with none left.
     await this.moveAppGrantsIn(tx, ended.map((r) => r.id), by);
     return { agents, ended: ended.length };
   }
 
   /**
-   * The owner of the session's kolab removes a member, a person: their direct grant there, and
+   * The owner of the session's team removes a member, a person: their direct grant there, and
    * their agents' grants there with it, as removeGrant removes one grant, with its checks (under the
-   * access lock: the caller's session still open, the kolab live, Admin there, the person holding a
+   * access lock: the caller's session still open, the team live, Admin there, the person holding a
    * direct grant, someone still holding Admin after). Their sessions there, and their agents', end,
    * their streams told (D41). Access they hold by other routes (a team, the base permission) stays.
    * Never the owner themselves; an agent goes with its owner.
    */
-  async removeKolabMember(sessionId: string, member: string): Promise<{ kolab: string; removed: string; agents: string[]; ended: number }> {
-    const s = await this.requireKolabOwner(sessionId, 'removes members');
-    if (member === s.actor_id) throw new TenancyError(`you own kolab ${s.kolab}, so you stay its member`);
+  async removeTeamMember(sessionId: string, member: string): Promise<{ team: string; removed: string; agents: string[]; ended: number }> {
+    const s = await this.requireTeamOwner(sessionId, 'removes members');
+    if (member === s.actor_id) throw new TenancyError(`you own kolab ${s.team}, so you stay its member`);
     let dropped = { agents: [] as string[], ended: 0 };
     const r = await this.changeOwnGrant(sessionId, member, async (tx, s2, grantee, _current, signal) => {
       if (grantee.column !== 'user_id') throw new TenancyError(`${member} is an agent: remove its owner, and their agents go with them`);
-      if (!(await ownsKolab(tx, s2.actor_id, s2.kolab))) throw new AccessError(`only the owner of kolab ${s2.kolab} removes members there`);
-      dropped = await this.dropMemberGrants(tx, signal, s2.kolab, member, s2.actor_id);
+      if (!(await ownsTeam(tx, s2.actor_id, s2.team))) throw new AccessError(`only the owner of kolab ${s2.team} removes members there`);
+      dropped = await this.dropMemberGrants(tx, signal, s2.team, member, s2.actor_id);
     }).catch((e: unknown) => {
       // Refused, nothing changes: not their grant, nor their agents'. Said plainly, since their agents keep working through what the person still holds.
       if (e instanceof TenancyError && /holds no direct grant/.test(e.message)) {
-        throw new TenancyError(`${member} isn't a member of kolab ${s.kolab} by a grant of their own, so nothing was removed: access from its organization, a team or the base permission is changed where those are kept, and their agents keep only what that lends them`);
+        throw new TenancyError(`${member} isn't a member of team ${s.team} by a grant of their own, so nothing was removed: access from its organization, an org team or the base permission is changed where those are kept, and their agents keep only what that lends them`);
       }
       throw e;
     });
-    return { kolab: s.kolab, removed: member, agents: dropped.agents, ended: r.ended + dropped.ended };
+    return { team: s.team, removed: member, agents: dropped.agents, ended: r.ended + dropped.ended };
   }
 
   /**
-   * A person leaves the session's kolab: their direct grant there goes, and their agents' grants
+   * A person leaves the session's team: their direct grant there goes, and their agents' grants
    * there with it, under the access lock; their sessions there, this one among them, and their
    * agents', end, their streams told (D41). Not its owner, who can't leave what they own; and not
-   * when it would leave the kolab with nobody holding Admin. Access by other routes (a team, the
+   * when it would leave the team with nobody holding Admin. Access by other routes (a team, the
    * base permission) is kept where those are, and stays.
    */
-  async leaveKolab(sessionId: string): Promise<{ left: string; agents: string[]; ended: number }> {
+  async leaveTeam(sessionId: string): Promise<{ left: string; agents: string[]; ended: number }> {
     const s = await this.session(sessionId);
-    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: a person leaves a kolab, and their agents leave with them`);
-    if (await ownsKolab(this.db, s.actor_id, s.kolab)) throw new TenancyError(`you own kolab ${s.kolab}, so you can't leave it`);
-    await this.requireLiveKolab(s.kolab, 'changes no access');
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: a person leaves a team, and their agents leave with them`);
+    if (await ownsTeam(this.db, s.actor_id, s.team)) throw new TenancyError(`you own kolab ${s.team}, so you can't leave it`);
+    await this.requireLiveTeam(s.team, 'changes no access');
     let dropped = { agents: [] as string[], ended: 0 };
     const r = await this.changeAccess({ users: [s.actor_id] }, s.actor_id, async (tx, signal) => {
       if (!(await tx.query(`select 1 from session s where s.id = $2 and ${LIVE_SESSION}`, [sessionKey(sessionId), s.id])).rows.length) {
         throw new RoleError('no open session for that token');
       }
-      if (await ownsKolab(tx, s.actor_id, s.kolab)) throw new TenancyError(`you own kolab ${s.kolab}, so you can't leave it`);
-      if (!(await tx.query(`select 1 from kolab_grant where kolab_id = $1 and user_id = $2`, [s.kolab, s.actor_id])).rows.length) {
-        throw new TenancyError(`you hold no grant in kolab ${s.kolab} to give up: access from its organization, its base permission or a team is changed where those are kept`);
+      if (await ownsTeam(tx, s.actor_id, s.team)) throw new TenancyError(`you own kolab ${s.team}, so you can't leave it`);
+      if (!(await tx.query(`select 1 from team_grant where team_id = $1 and user_id = $2`, [s.team, s.actor_id])).rows.length) {
+        throw new TenancyError(`you hold no grant in team ${s.team} to give up: access from its organization, its base permission or an org team is changed where those are kept`);
       }
-      dropped = await this.dropMemberGrants(tx, signal, s.kolab, s.actor_id, s.actor_id);
-      if (!(await holderRows(tx, s.kolab)).some((h) => h.kind === 'person' && h.rank === 5)) {
-        throw new AccessError(`that would leave kolab ${s.kolab} with nobody holding Admin: give someone else Admin first`);
+      dropped = await this.dropMemberGrants(tx, signal, s.team, s.actor_id, s.actor_id);
+      if (!(await holderRows(tx, s.team)).some((h) => h.kind === 'person' && h.rank === 5)) {
+        throw new AccessError(`that would leave team ${s.team} with nobody holding Admin: give someone else Admin first`);
       }
     });
-    return { left: s.kolab, agents: dropped.agents, ended: r.ended + dropped.ended };
+    return { left: s.team, agents: dropped.agents, ended: r.ended + dropped.ended };
   }
 
   /**
-   * The session's person, when they own the session's kolab and name it as `named`: a kolab is
+   * The session's person, when they own the session's team and name it as `named`: a team is
    * archived or erased only by naming it, never by where its owner happens to stand.
    */
-  private async ownKolabSession(sessionId: string, named: unknown, what: 'archive' | 'erase') {
+  private async ownTeamSession(sessionId: string, named: unknown, what: 'archive' | 'erase') {
     const s = await this.session(sessionId);
-    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a kolab's owner can ${what} it, from their own session`);
-    if (typeof named !== 'string' || named !== s.kolab) throw new TenancyError(`name the kolab to ${what}: this session is in kolab ${s.kolab}, and it can ${what} only that one`);
-    if (!(await ownsKolab(this.db, s.actor_id, s.kolab))) throw new AccessError(`only the owner of kolab ${s.kolab} can ${what} it`);
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a team's owner can ${what} it, from their own session`);
+    if (typeof named !== 'string' || named !== s.team) throw new TenancyError(`name the team to ${what}: this session is in team ${s.team}, and it can ${what} only that one`);
+    if (!(await ownsTeam(this.db, s.actor_id, s.team))) throw new AccessError(`only the owner of kolab ${s.team} can ${what} it`);
     return s;
   }
 
   /**
-   * The owner archives their own kolab (konjir_archive_kolab), named, from a person's session there:
+   * The owner archives their own team (konjir_archive_team), named, from a person's session there:
    * as an admin's archive does (D52), its sessions end, this one too, and its data is kept; an
    * admin can unarchive it.
    */
-  async archiveOwnKolab(sessionId: string, named: string): Promise<{ archived: string; ended: number }> {
-    const s = await this.ownKolabSession(sessionId, named, 'archive');
-    const r = await this.setArchived({ kolab: s.kolab }, true, s.actor_id);
-    return { archived: s.kolab, ended: r.ended };
+  async archiveOwnTeam(sessionId: string, named: string): Promise<{ archived: string; ended: number }> {
+    const s = await this.ownTeamSession(sessionId, named, 'archive');
+    const r = await this.setArchived({ team: s.team }, true, s.actor_id);
+    return { archived: s.team, ended: r.ended };
   }
 
   /**
-   * The owner erases their own kolab (konjir_erase_kolab), named, from a person's session there,
+   * The owner erases their own team (konjir_erase_team), named, from a person's session there,
    * (migration 0056): its messages and channels, its members' grants,
    * invitations, leases and hosts, and its sessions go, for good, and its name is free again. In one
-   * transaction, under the access lock and the kolab's row: every session there ends, their
+   * transaction, under the access lock and the team's row: every session there ends, their
    * streams told (D41); every sign-in scoped to it is revoked; each grant's removal and the erase
-   * itself are audited. A kolab holding anything else (its foreign keys say so) is refused, and
+   * itself are audited. A team holding anything else (its foreign keys say so) is refused, and
    * nothing changes.
    */
-  async eraseOwnKolab(sessionId: string, named: string): Promise<{ erased: string; ended: number; revoked: number; messages: number }> {
-    const s = await this.ownKolabSession(sessionId, named, 'erase');
-    const k = s.kolab;
+  async eraseOwnTeam(sessionId: string, named: string): Promise<{ erased: string; ended: number; revoked: number; messages: number }> {
+    const s = await this.ownTeamSession(sessionId, named, 'erase');
+    const k = s.team;
     const by = s.actor_id;
     return this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
-      return { erased: k, ...await this.eraseKolabIn(tx, signal, k, by, async () => {
+      return { erased: k, ...await this.eraseTeamIn(tx, signal, k, by, async () => {
         if (!(await tx.query(`select 1 from session s where s.id = $2 and ${LIVE_SESSION}`, [sessionKey(sessionId), s.id])).rows.length) {
           throw new RoleError('no open session for that token');
         }
-        if (!(await ownsKolab(tx, by, k))) throw new AccessError(`only the owner of kolab ${k} can erase it`);
+        if (!(await ownsTeam(tx, by, k))) throw new AccessError(`only the owner of kolab ${k} can erase it`);
       }) };
     }).catch((e: unknown) => {
-      // Something the erase doesn't remove still refers to the kolab.
-      if ((e as { code?: string })?.code === '23503') throw new TenancyError(`kolab ${k} can't be erased: something still refers to it. Archive it instead (konjir_archive_kolab)`);
+      // Something the erase doesn't remove still refers to the team.
+      if ((e as { code?: string })?.code === '23503') throw new TenancyError(`team ${k} can't be erased: something still refers to it. Archive it instead (konjir_archive_team)`);
       throw e;
     });
   }
 
   /**
-   * In `tx`, under the access lock, erases kolab `k` for `by` (eraseOwnKolab, and deleteOwnAccount
-   * for a kolab its person alone is in): its row locked first, then `check`, then everything in it
+   * In `tx`, under the access lock, erases team `k` for `by` (eraseOwnTeam, and deleteOwnAccount
+   * for a team its person alone is in): its row locked first, then `check`, then everything in it
    * goes. Refused, with nothing changed, if it is archived; anything that still refers to it and
    * erasing doesn't remove fails the transaction on a foreign key (23503).
    */
-  private async eraseKolabIn(tx: Q, signal: Signal, k: string, by: string, check: () => Promise<void> = async () => undefined): Promise<{ ended: number; revoked: number; messages: number }> {
-    // Its row first: a write into the kolab that comes after waits on it, then finds it gone.
-    if (!(await tx.query(`select 1 from kolab where id = $1 and archived_at is null for update`, [k])).rows.length) {
-      throw new TenancyError(`kolab ${k} is archived, so it can't be erased here`);
+  private async eraseTeamIn(tx: Q, signal: Signal, k: string, by: string, check: () => Promise<void> = async () => undefined): Promise<{ ended: number; revoked: number; messages: number }> {
+    // Its row first: a write into the team that comes after waits on it, then finds it gone.
+    if (!(await tx.query(`select 1 from team where id = $1 and archived_at is null for update`, [k])).rows.length) {
+      throw new TenancyError(`team ${k} is archived, so it can't be erased here`);
     }
     await check();
     await tx.query(`select set_config('kj.erasing', $1, true)`, [k]);
@@ -3764,51 +3769,51 @@ export class Kolab {
     const here = (await tx.query<{ id: string; redirect_uris: string[] | null }>(
       `select s.id, c.redirect_uris from session s join actor a on a.id = s.actor_id and a.kind = 'person'
          join oauth_grant g on g.id = s.grant_id and g.revoked_at is null and g.expires_at > now() join oauth_client c on c.id = g.client_id
-        where s.kolab_id = $1 and s.ended_at is null`, [k])).rows.filter((r) => appClient(r.redirect_uris, this.appRedirects.devSchemes)).map((r) => r.id);
+        where s.team_id = $1 and s.ended_at is null`, [k])).rows.filter((r) => appClient(r.redirect_uris, this.appRedirects.devSchemes)).map((r) => r.id);
     if (here.length) {
       await tx.query(`update session set ended_at = now(), ended_by = $2 where id = any($1::text[])`, [here, by]);
       for (const id of here) await signal({ session: 'ended', id });
       await this.moveAppGrantsIn(tx, here, by, k);
     }
     // The sign-ins whose sessions are here, and those that began here (a grant's scope names the
-    // kolab it began in) with no live session elsewhere now: a session switched to another kolab
+    // team it began in) with no live session elsewhere now: a session switched to another team
     // keeps its grant, and its person stays signed in there.
     const revoked = (await tx.query(
       `update oauth_grant g set revoked_at = now(), revoked_by = $3
         where g.revoked_at is null
-          and (g.id in (select s.grant_id from session s where s.kolab_id = $1 and s.ended_at is null and s.grant_id is not null and s.team_of is null)
+          and (g.id in (select s.grant_id from session s where s.team_id = $1 and s.ended_at is null and s.grant_id is not null and s.team_of is null)
                or (position($2 in ' ' || g.scope || ' ') > 0
-                   and not exists (select 1 from session s where s.grant_id = g.id and s.kolab_id <> $1 and s.ended_at is null and s.team_of is null)))
+                   and not exists (select 1 from session s where s.grant_id = g.id and s.team_id <> $1 and s.ended_at is null and s.team_of is null)))
         returning g.id`, [k, ` kolab:${k} `, by])).rows.length;
-    // Setups for it not yet exchanged or used can't be, now: a later kolab of its name owes them nothing.
-    await tx.query(`update oauth_setup set revoked_at = now() where kolab = $1 and revoked_at is null`, [k]);
+    // Setups for it not yet exchanged or used can't be, now: a later team of its name owes them nothing.
+    await tx.query(`update oauth_setup set revoked_at = now() where team = $1 and revoked_at is null`, [k]);
     const ended = await tx.query<{ id: string }>(
-      `update session set ended_at = now(), ended_by = $2 where kolab_id = $1 and ended_at is null returning id`, [k, by]);
+      `update session set ended_at = now(), ended_by = $2 where team_id = $1 and ended_at is null returning id`, [k, by]);
     for (const { id } of ended.rows) await signal({ session: 'ended', id });
-    const grants = await tx.query<{ subject: string }>(`select coalesce(user_id, agent_id, org_team_id) as subject from kolab_grant where kolab_id = $1`, [k]);
-    for (const g of grants.rows) await audit(tx, by, 'grant.removed', { kolab: k, subject: g.subject, detail: { erased: true } });
-    await tx.query(`delete from kolab_grant where kolab_id = $1`, [k]);
+    const grants = await tx.query<{ subject: string }>(`select coalesce(user_id, agent_id, org_team_id) as subject from team_grant where team_id = $1`, [k]);
+    for (const g of grants.rows) await audit(tx, by, 'grant.removed', { team: k, subject: g.subject, detail: { erased: true } });
+    await tx.query(`delete from team_grant where team_id = $1`, [k]);
     const messages = Number((await tx.query<{ n: string }>(
-      `select (select count(*) from message where kolab_id = $1) + (select count(*) from channel_message where kolab_id = $1) as n`, [k])).rows[0].n);
-    for (const t of ERASED_WITH_KOLAB) await tx.query(`delete from ${t} where kolab_id = $1`, [k]);
-    await tx.query(`delete from oauth_code where kolab = $1`, [k]);
-    await tx.query(`delete from session where kolab_id = $1`, [k]);
-    await audit(tx, by, 'kolab.erased', { kolab: k, subject: k, detail: { messages, sessions: ended.rows.length, grants: grants.rows.length } });
-    await tx.query(`delete from kolab where id = $1`, [k]);
-    log.info(`kolab ${k} erased by ${by}`, { event: 'erased', target: 'kolab', name: k, actor: by, kolab: k });
+      `select (select count(*) from message where team_id = $1) + (select count(*) from channel_message where team_id = $1) as n`, [k])).rows[0].n);
+    for (const t of ERASED_WITH_TEAM) await tx.query(`delete from ${t} where team_id = $1`, [k]);
+    await tx.query(`delete from oauth_code where team = $1`, [k]);
+    await tx.query(`delete from session where team_id = $1`, [k]);
+    await audit(tx, by, 'team.erased', { team: k, subject: k, detail: { messages, sessions: ended.rows.length, grants: grants.rows.length } });
+    await tx.query(`delete from team where id = $1`, [k]);
+    log.info(`team ${k} erased by ${by}`, { event: 'erased', target: 'team', name: k, actor: by, team: k });
     return { ended: ended.rows.length, revoked, messages };
   }
 
   /**
-   * A person removes one agent of their own from the session's kolab (konjir_remove_agent), named
+   * A person removes one agent of their own from the session's team (konjir_remove_agent), named
    * by its label, its whole name, or `<owner>/<label>`: its grant there goes, as it goes with its
    * owner when they are removed or leave (dropMemberGrants), under the access lock and audited; its
-   * sign-ins to that kolab are revoked, so a refresh token renews nothing there; and its sessions
+   * sign-ins to that team are revoked, so a refresh token renews nothing there; and its sessions
    * there end, their streams told (D41). The agent itself stays, with its grants elsewhere, and a
    * setup naming its label again grants it afresh. Only a person's own session, and only their own
    * agent: anyone else's, or a name that is no agent of theirs, is refused alike.
    */
-  async removeOwnAgent(sessionId: string, named: string): Promise<{ kolab: string; removed: string; label: string | null; revoked: number; ended: number }> {
+  async removeOwnAgent(sessionId: string, named: string): Promise<{ team: string; removed: string; label: string | null; revoked: number; ended: number }> {
     const s = await this.session(sessionId);
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person removes their agents, from their own session`);
     const given = typeof named === 'string' ? named.trim().replace(/^@/, '') : '';
@@ -3818,34 +3823,34 @@ export class Kolab {
     const agent = slash >= 0 ? (given.slice(0, slash) === s.actor_id ? `${s.actor_id}-${given.slice(slash + 1)}` : '') : namedAgent(given, s.actor_id, own);
     // One refusal for someone else's agent and for no agent at all: nothing is said of others' agents.
     if (!given || !own.includes(agent)) throw new AccessError(`you have no agent ${given || '(none named)'}: name one of yours by its label, as konjir_list_agents lists them`);
-    await this.requireLiveKolab(s.kolab, 'changes no access');
+    await this.requireLiveTeam(s.team, 'changes no access');
     let revoked = 0;
     let ended = 0;
     const r = await this.changeAccess({ users: [agent] }, s.actor_id, async (tx, signal) => {
       if (!(await tx.query(`select 1 from session s where s.id = $2 and ${LIVE_SESSION}`, [sessionKey(sessionId), s.id])).rows.length) {
         throw new RoleError('no open session for that token');
       }
-      const gone = await tx.query(`delete from kolab_grant where kolab_id = $1 and agent_id = $2 returning agent_id`, [s.kolab, agent]);
-      if (!gone.rows.length) throw new TenancyError(`${agent} holds no grant in kolab ${s.kolab}, so nothing was removed`);
-      await audit(tx, s.actor_id, 'grant.removed', { kolab: s.kolab, subject: agent, detail: { owner: s.actor_id } });
+      const gone = await tx.query(`delete from team_grant where team_id = $1 and agent_id = $2 returning agent_id`, [s.team, agent]);
+      if (!gone.rows.length) throw new TenancyError(`${agent} holds no grant in team ${s.team}, so nothing was removed`);
+      await audit(tx, s.actor_id, 'grant.removed', { team: s.team, subject: agent, detail: { owner: s.actor_id } });
       // Its leases there go (migration 0054): what it held is free now.
-      await tx.query(`delete from kolab_lease where kolab_id = $1 and holder = $2`, [s.kolab, agent]);
-      await tx.query(`delete from agent_question where kolab_id = $1 and agent = $2`, [s.kolab, agent]);
-      await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and payload->'question'->>'agent' = $2`, [s.kolab, agent]);
-      // Its sign-ins to this kolab (a grant's scope names its kolab, grantedScope), revoked.
+      await tx.query(`delete from team_lease where team_id = $1 and holder = $2`, [s.team, agent]);
+      await tx.query(`delete from agent_question where team_id = $1 and agent = $2`, [s.team, agent]);
+      await tx.query(`delete from outbox where kind = 'push' and team_id = $1 and payload->'question'->>'agent' = $2`, [s.team, agent]);
+      // Its sign-ins to this team (a grant's scope names its team, grantedScope), revoked.
       revoked = (await tx.query(
         `update oauth_grant set revoked_at = now(), revoked_by = $3
           where actor_id = $1 and revoked_at is null and position($2 in ' ' || scope || ' ') > 0 returning id`,
-        [agent, ` kolab:${s.kolab} `, s.actor_id])).rows.length;
-      // Every session of its there ends now, even one a public kolab's Read would keep open.
+        [agent, ` kolab:${s.team} `, s.actor_id])).rows.length;
+      // Every session of its there ends now, even one a public team's Read would keep open.
       const out = (await tx.query<{ id: string }>(
-        `update session set ended_at = now(), ended_by = $3 where kolab_id = $1 and actor_id = $2 and ended_at is null returning id`,
-        [s.kolab, agent, s.actor_id])).rows;
+        `update session set ended_at = now(), ended_by = $3 where team_id = $1 and actor_id = $2 and ended_at is null returning id`,
+        [s.team, agent, s.actor_id])).rows;
       for (const { id } of out) await signal({ session: 'ended', id });
       ended = out.length;
     });
     const label = agent.startsWith(`${s.actor_id}-`) ? agent.slice(s.actor_id.length + 1) : null;
-    return { kolab: s.kolab, removed: agent, label, revoked, ended: r.ended + ended };
+    return { team: s.team, removed: agent, label, revoked, ended: r.ended + ended };
   }
 
   /**
@@ -3853,22 +3858,22 @@ export class Kolab {
    * "remove me, keep my words"), from their sign-in through konnect's own app (appSession), naming
    * themselves, as the app has them type it. Refused to a Konjir admin, whom another admin must
    * revoke first, and, with each named (AccountDeletionBlocked, blockerWhy), while anything would be
-   * left behind that someone else is in, or that nobody could administer: a live kolab of theirs
+   * left behind that someone else is in, or that nobody could administer: a live team of theirs
    * that anyone else is a member of (archive it, or remove them); and a live organization
-   * they alone own that has other members, or owns live agents, or one of whose live kolabs is so.
-   * Archived kolabs never block. Otherwise, in one transaction under the access lock:
+   * they alone own that has other members, or owns live agents, or one of whose live teams is so.
+   * Archived teams never block. Otherwise, in one transaction under the access lock:
    *
    * - every sign-in of theirs and their agents' is revoked, with its refresh tokens, codes, pending
    *   sign-ins and setups, and every session of theirs and their agents' ends, their streams told
    *   (D41); an app registration (OAuth client) only they used goes;
-   * - each kolab only they (and their agents) are in, theirs or an organization's they alone own,
-   *   is erased, as eraseOwnKolab erases it;
-   * - they and their agents leave every other kolab, live or archived, organization and team
+   * - each team only they (and their agents) are in, theirs or an organization's they alone own,
+   *   is erased, as eraseOwnTeam erases it;
+   * - they and their agents leave every other team, live or archived, organization and org team
    *   (dropMemberGrants, each grant's removal audited), and their leases and hosts go; each
    *   organization they alone owned is archived, for good;
    * - their instructions, agent profiles and memory go, with every version kept of them (0062);
    * - their push devices, notification prefs, rate counts and invitations to them go, in archived
-   *   kolabs too, and what their sessions said of where they were;
+   *   teams too, and what their sessions said of where they were;
    * - their identity (the GitHub account) is deleted, and their profile with it;
    * - their id, and each agent's, is re-keyed (migration 0060): it becomes `deleted-<random>` (an
    *   agent's `deleted-<random>-<n>`) on every row that names it, and the old one is retired, so
@@ -3910,18 +3915,18 @@ export class Kolab {
         `select id from actor where id = $1 or (owner_id = $1 and kind = 'agent') order by id for update`, [me])).rows.map((x) => x.id).filter((a) => a !== me);
       const mine = [me, ...agents];
 
-      // What must be dealt with first (blockerWhy), and the kolabs only they are in, to erase.
+      // What must be dealt with first (blockerWhy), and the teams only they are in, to erase.
       const blockers: AccountDeletionBlocker[] = [];
       const erase: string[] = [];
-      // Who else holds kolab `k`, or is granted in it: anyone but them and their agents, or a team.
+      // Who else holds team `k`, or is granted in it: anyone but them and their agents, or a team.
       const othersIn = async (k: string) => (await holderRows(tx, k)).filter((h) => !mine.includes(h.id)).length
-        + Number((await tx.query<{ n: string }>(`select count(*) as n from kolab_grant where kolab_id = $1 and org_team_id is not null`, [k])).rows[0].n);
+        + Number((await tx.query<{ n: string }>(`select count(*) as n from team_grant where team_id = $1 and org_team_id is not null`, [k])).rows[0].n);
       const weigh = async (k: string, org?: string) => {
         const others = await othersIn(k);
-        if (others) blockers.push({ name: k, kind: 'kolab', reason: 'members', why: blockerWhy({ kind: 'kolab', name: k, reason: 'members', count: others, org }) });
+        if (others) blockers.push({ name: k, kind: 'team', reason: 'members', why: blockerWhy({ kind: 'team', name: k, reason: 'members', count: others, org }) });
         else erase.push(k);
       };
-      for (const { id: k } of (await tx.query<{ id: string }>(`select id from kolab where owner_id = $1 and archived_at is null order by id`, [me])).rows) await weigh(k);
+      for (const { id: k } of (await tx.query<{ id: string }>(`select id from team where owner_id = $1 and archived_at is null order by id`, [me])).rows) await weigh(k);
       // Each live organization they alone own: nobody else could administer it, nor anything of it.
       const orgs = (await tx.query<{ org_id: string; members: number; agents: number }>(
         `select m.org_id,
@@ -3934,15 +3939,15 @@ export class Kolab {
       for (const { org_id: o, members, agents: owned } of orgs) {
         if (members) blockers.push({ name: o, kind: 'organization', reason: 'organization', why: blockerWhy({ kind: 'organization', name: o, reason: 'organization', count: members }) });
         if (owned) blockers.push({ name: o, kind: 'organization', reason: 'agents', why: blockerWhy({ kind: 'organization', name: o, reason: 'agents', count: owned }) });
-        // Its kolabs, unless its members already block it: what to do with them is for them too.
-        if (!members) for (const { id: k } of (await tx.query<{ id: string }>(`select id from kolab where owner_id = $1 and archived_at is null order by id`, [o])).rows) await weigh(k, o);
+        // Its teams, unless its members already block it: what to do with them is for them too.
+        if (!members) for (const { id: k } of (await tx.query<{ id: string }>(`select id from team where owner_id = $1 and archived_at is null order by id`, [o])).rows) await weigh(k, o);
       }
       if (blockers.length) throw new AccountDeletionBlocked(blockers);
       // The questions their agents wait on (0063) go now, while each one's team still takes a change:
       // an organization archived below archives its teams, and nothing is deleted from those.
-      await tx.query(`delete from agent_question where owner = $1 and not kj_kolab_archived(kolab_id)`, [me]);
+      await tx.query(`delete from agent_question where owner = $1 and not kj_team_archived(team_id)`, [me]);
 
-      // Every sign-in revoked first, so no app's sign-in moves to another team as kolabs go below.
+      // Every sign-in revoked first, so no app's sign-in moves to another team as teams go below.
       const grants = (await tx.query<{ id: string }>(
         `update oauth_grant set revoked_at = now(), revoked_by = $2
           where revoked_at is null and (person_id = $1 or actor_id = any($3::text[])) returning id`, [me, me, mine])).rows.map((x) => x.id);
@@ -3953,27 +3958,27 @@ export class Kolab {
         `update session set ended_at = now(), ended_by = $2 where actor_id = any($1::text[]) and ended_at is null returning id`, [mine, me])).rows.map((x) => x.id).sort();
       for (const id of ended) await signal({ session: 'ended', id });
 
-      // The kolabs only they are in go, as their owner erases one.
-      for (const k of erase) await this.eraseKolabIn(tx, signal, k, me);
-      // Every other kolab: they leave it, and their agents with them; an archived one's grants go
+      // The teams only they are in go, as their owner erases one.
+      for (const k of erase) await this.eraseTeamIn(tx, signal, k, me);
+      // Every other team: they leave it, and their agents with them; an archived one's grants go
       // too (0014 lets them), while its leases and hosts are kept with the rest of it.
-      const left = (await tx.query<{ kolab_id: string; archived: boolean }>(
-        `select distinct g.kolab_id, kj_kolab_archived(g.kolab_id) as archived from kolab_grant g
-          where g.user_id = $1 or g.agent_id = any($2::text[]) order by g.kolab_id`, [me, agents])).rows;
-      for (const { kolab_id: k, archived } of left) {
+      const left = (await tx.query<{ team_id: string; archived: boolean }>(
+        `select distinct g.team_id, kj_team_archived(g.team_id) as archived from team_grant g
+          where g.user_id = $1 or g.agent_id = any($2::text[]) order by g.team_id`, [me, agents])).rows;
+      for (const { team_id: k, archived } of left) {
         if (!archived) {
           await this.dropMemberGrants(tx, signal, k, me, me);
           continue;
         }
         for (const g of (await tx.query<{ subject: string }>(
-          `delete from kolab_grant where kolab_id = $1 and (user_id = $2 or agent_id = any($3::text[])) returning coalesce(user_id, agent_id) as subject`, [k, me, agents])).rows) {
-          await audit(tx, me, 'grant.removed', { kolab: k, subject: g.subject, detail: { deleted: true } });
+          `delete from team_grant where team_id = $1 and (user_id = $2 or agent_id = any($3::text[])) returning coalesce(user_id, agent_id) as subject`, [k, me, agents])).rows) {
+          await audit(tx, me, 'grant.removed', { team: k, subject: g.subject, detail: { deleted: true } });
         }
       }
-      // Leases and hosts of theirs in any live kolab where no grant was theirs.
-      await tx.query(`delete from kolab_lease where holder = any($1::text[]) and not kj_kolab_archived(kolab_id)`, [mine]);
-      await tx.query(`delete from kolab_host_request where owner = $1 and not kj_kolab_archived(kolab_id)`, [me]);
-      await tx.query(`delete from kolab_host where owner = $1 and not kj_kolab_archived(kolab_id)`, [me]);
+      // Leases and hosts of theirs in any live team where no grant was theirs.
+      await tx.query(`delete from team_lease where holder = any($1::text[]) and not kj_team_archived(team_id)`, [mine]);
+      await tx.query(`delete from team_host_request where owner = $1 and not kj_team_archived(team_id)`, [me]);
+      await tx.query(`delete from team_host where owner = $1 and not kj_team_archived(team_id)`, [me]);
       // Organizations and their teams.
       for (const { org_id: o } of (await tx.query<{ org_id: string }>(`select org_id from org_member where user_id = $1 order by org_id`, [me])).rows) {
         const teams = (await tx.query<{ org_team_id: string }>(
@@ -4009,25 +4014,25 @@ export class Kolab {
             and not exists (select 1 from oauth_setup x where x.client_id = c.id and x.person_id <> $1)
             and not exists (select 1 from oauth_request q where q.client_id = c.id and q.actor_id is distinct from $1)`, [me]);
 
-      // As any change of access ends: links and forks marked, other sessions that lost their kolab
+      // As any change of access ends: links and forks marked, other sessions that lost their team
       // ended, and work they held released (changeAccess).
       const more = await endUnreachableIn(tx, signal, me);
       await this.moveAppGrantsIn(tx, more, me);
 
       // The re-key (migration 0060). Each deferred check of a change of access reads the old ids,
       // so they run now; then the old ids are retired, and kj.rekey lets the rows that are never
-      // edited, and archived kolabs' rows, change by the re-key alone.
+      // edited, and archived teams' rows, change by the re-key alone.
       const rekey: Record<string, string> = Object.fromEntries([[me, gone], ...agents.map((a, i) => [a, `${gone}-${i + 1}`])]);
       await tx.query(`set constraints all immediate`);
       await tx.query(`insert into retired_name(digest) select kj_name_digest(n) from unnest($1::text[]) n on conflict do nothing`, [mine]);
       await tx.query(`select set_config('kj.rekey', $1, true)`, [JSON.stringify(rekey)]);
-      // What archived kolabs keep of them, and what names their identity, goes first.
+      // What archived teams keep of them, and what names their identity, goes first.
       await tx.query(`delete from notification_pref where actor_id = $1`, [me]);
-      await tx.query(`delete from kolab_invitation i using identity d where d.actor_id = $1 and i.provider = d.provider and i.subject = d.subject`, [me]);
+      await tx.query(`delete from team_invitation i using identity d where d.actor_id = $1 and i.provider = d.provider and i.subject = d.subject`, [me]);
       await tx.query(`delete from identity where actor_id = $1`, [me]);
       await tx.query(`update session set place = null, machine_key = case when machine_key = 'agent' then machine_key end where actor_id = any($1::text[])`, [mine]);
       // The person's account, whose foreign keys carry the new id to their agents' owner and their
-      // kolabs' owner, and their actor, whose carry it to every row that names them (the actor's
+      // teams' owner, and their actor, whose carry it to every row that names them (the actor's
       // own key to the account is checked once both are done); then each agent's; then the columns
       // that name an actor with no foreign key.
       await tx.query(`set constraints actor_person_is_user deferred`);
@@ -4049,7 +4054,7 @@ export class Kolab {
       await tx.query(`update account set name = id, archived_at = now(), deleted_at = now() where id = $1`, [gone]);
       await tx.query(`insert into archive_event(target_kind, target_id, archived, done_by) values ('actor', $1, true, $1)`, [gone]);
       const out: AccountDeleted = {
-        deleted: me, left: left.map((x) => x.kolab_id).filter((k) => !erase.includes(k)), erased: erase, agents: agents.length,
+        deleted: me, left: left.map((x) => x.team_id).filter((k) => !erase.includes(k)), erased: erase, agents: agents.length,
         revoked: grants.length, ended: ended.length + more.length, devices,
       };
       await audit(tx, gone, 'account.deleted', {
@@ -4073,92 +4078,92 @@ export class Kolab {
     return r.out;
   }
 
-  // ---- a person's own sign-in that leaves the kolab to the page (personScope) ----
+  // ---- a person's own sign-in that leaves the team to the page (personScope) ----
 
-  /** What a `choose:kolab` sign-in's page offers `person`: the invitations waiting for them, and the kolabs they are a member of. */
-  async chooseOptions(person: string): Promise<{ invitations: PendingInvitation[]; kolabs: { id: string; title: string; access: Access }[] }> {
-    const kolabs = [];
+  /** What a `choose:kolab` sign-in's page offers `person`: the invitations waiting for them, and the teams they are a member of. */
+  async chooseOptions(person: string): Promise<{ invitations: PendingInvitation[]; teams: { id: string; title: string; access: Access }[] }> {
+    const teams = [];
     for (const id of await this.reachable(person)) {
-      const k = await this.requireKolab(id);
+      const k = await this.requireTeam(id);
       if (k.archived || !(await ownerAccess(this.db, person, id)).level) continue;
-      kolabs.push({ id, title: k.title, access: await accessIn(this.db, person, id) });
+      teams.push({ id, title: k.title, access: await accessIn(this.db, person, id) });
     }
-    return { invitations: await this.invitationsFor(person), kolabs };
+    return { invitations: await this.invitationsFor(person), teams };
   }
 
   /**
    * What a `team:<name>` sign-in would do for `person` (TeamPlan), checked as consentPerson checks
-   * it: sign in to a kolab of that name they are a member of (by their own access, not only because
-   * it is public); make it, when no kolab has the name and makeOwnKolab's name rules and limits
+   * it: sign in to a team of that name they are a member of (by their own access, not only because
+   * it is public); make it, when no team has the name and makeOwnTeam's name rules and limits
    * allow; or refuse, when it is someone else's, suggesting a free name and saying so of an
    * invitation to it that waits for them. It makes nothing.
    */
   async teamPlan(person: string, name: string, intent?: TeamIntent): Promise<TeamPlan> {
-    const refuse = (why: string, suggest?: string): TeamPlan => ({ kolab: name, kind: 'refused', refused: why, refusedForApp: why, ...(suggest ? { suggest } : {}) });
+    const refuse = (why: string, suggest?: string): TeamPlan => ({ team: name, kind: 'refused', refused: why, refusedForApp: why, ...(suggest ? { suggest } : {}) });
     const p = await this.findActor(person);
     if (!p || p.kind !== 'person') return refuse(`${person} isn't a person here: only a person signs in this way`);
     if (await this.archivedActor(person)) return refuse(`${person} is archived, so it signs in nowhere`);
-    if (!isKolabName(name) || name.length > 40) return refuse(`"${name.slice(0, 60)}" can't be a kolab's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
-    const k = (await this.db.query<{ title: string }>(`select title from kolab where id = $1`, [name])).rows[0];
+    if (!isTeamName(name) || name.length > 40) return refuse(`"${name.slice(0, 60)}" can't be a team's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
+    const k = (await this.db.query<{ title: string }>(`select title from team where id = $1`, [name])).rows[0];
     if (k) {
-      // Access first, so an archived kolab reads as any other the person can't reach (D52).
+      // Access first, so an archived team reads as any other the person can't reach (D52).
       const access = await accessIn(this.db, person, name);
       const member = !!access.level && !!(await ownerAccess(this.db, person, name)).level;
       if (intent === 'create') {
-        // Only a new kolab: an existing one, theirs or not, is refused, with a free name to make instead.
-        const suggest = await this.freeKolabName(name, person);
-        return refuse(`the kolab name ${name} is taken${member ? ', by a kolab you are a member of: join it instead of creating it' : ''}. This sign-in only creates a new kolab, and names are unique across Konjir.`
+        // Only a new team: an existing one, theirs or not, is refused, with a free name to make instead.
+        const suggest = await this.freeTeamName(name, person);
+        return refuse(`the team name ${name} is taken${member ? ', by a team you are a member of: join it instead of creating it' : ''}. This sign-in only creates a new team, and names are unique across Konjir.`
           + (suggest ? ` The name ${suggest} is free.` : ' Choose another name.'), suggest);
       }
-      if (member) return { kolab: name, kind: 'member', title: k.title, access };
-      const waiting = (await this.invitationsFor(person)).some((i) => i.kolab === name);
+      if (member) return { team: name, kind: 'member', title: k.title, access };
+      const waiting = (await this.invitationsFor(person)).some((i) => i.team === name);
       if (intent === 'join') {
-        // Joining names no free kolab to make instead: it never creates.
-        return refuse(`you aren't a member of kolab ${name}, so this sign-in can't join it: only its owner can invite you.`
-          + (waiting ? ` An invitation to ${name} waits for you: sign in without naming a kolab to accept it.` : ' Ask its owner to invite your account, then sign in again.'));
+        // Joining names no free team to make instead: it never creates.
+        return refuse(`you aren't a member of team ${name}, so this sign-in can't join it: only its owner can invite you.`
+          + (waiting ? ` An invitation to ${name} waits for you: sign in without naming a team to accept it.` : ' Ask its owner to invite your account, then sign in again.'));
       }
-      const suggest = await this.freeKolabName(name, person);
-      return refuse(`the kolab name ${name} is taken, by a kolab you aren't a member of: names are unique across Konjir, and this sign-in never joins anyone else's kolab.`
-        + (waiting ? ` An invitation to ${name} waits for you: sign in without naming a kolab to accept it.` : '')
+      const suggest = await this.freeTeamName(name, person);
+      return refuse(`the team name ${name} is taken, by a team you aren't a member of: names are unique across Konjir, and this sign-in never joins anyone else's team.`
+        + (waiting ? ` An invitation to ${name} waits for you: sign in without naming a team to accept it.` : '')
         + (suggest ? ` The name ${suggest} is free.` : ' Choose another name.'), suggest);
     }
-    // Joining never makes one: a free name is no kolab to join.
-    if (intent === 'join') return refuse(`no kolab named ${name} exists, so there is nothing to join and nothing was made. Check the name with whoever asked you to join.`);
-    if (isReservedKolabName(name)) return refuse(`the kolab name ${name} ${reservedFor(name)}: choose another`);
+    // Joining never makes one: a free name is no team to join.
+    if (intent === 'join') return refuse(`no team named ${name} exists, so there is nothing to join and nothing was made. Check the name with whoever asked you to join.`);
+    if (isReservedTeamName(name)) return refuse(`the team name ${name} ${reservedFor(name)}: choose another`);
     const c = (await this.db.query<{ owned: number; recent: number }>(
       `select count(*)::int as owned, count(*) filter (where created_at > now() - $2 * interval '1 millisecond')::int as recent
-         from kolab where owner_id = $1`, [person, this.ownKolabs.windowMs])).rows[0];
-    if (c.owned >= this.ownKolabs.max) return refuse(`you own ${c.owned} kolabs, the most a person may own here (${this.ownKolabs.max}), so a new kolab ${name} can't be made: choose one you have`);
-    if (c.recent >= this.ownKolabs.burst) return refuse(`you made ${c.recent} kolabs in the last ${Math.round(this.ownKolabs.windowMs / 60_000)} minutes; wait a while before making another`);
-    return { kolab: name, kind: 'make' };
+         from team where owner_id = $1`, [person, this.ownTeams.windowMs])).rows[0];
+    if (c.owned >= this.ownTeams.max) return refuse(`you own ${c.owned} teams, the most a person may own here (${this.ownTeams.max}), so a new team ${name} can't be made: choose one you have`);
+    if (c.recent >= this.ownTeams.burst) return refuse(`you made ${c.recent} teams in the last ${Math.round(this.ownTeams.windowMs / 60_000)} minutes; wait a while before making another`);
+    return { team: name, kind: 'make' };
   }
 
-  /** A kolab name like `name` that is free now, for a refusal to suggest: `<name>-<person>`, then `<name>-2` to `<name>-9`; or none. */
-  private async freeKolabName(name: string, person: string): Promise<string | undefined> {
+  /** A team name like `name` that is free now, for a refusal to suggest: `<name>-<person>`, then `<name>-2` to `<name>-9`; or none. */
+  private async freeTeamName(name: string, person: string): Promise<string | undefined> {
     const mine = person.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
     const candidates = [...(mine ? [`${name}-${mine}`] : []), ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${name}-${n}`)]
-      .filter((c) => isKolabName(c) && c.length <= 40 && !isReservedKolabName(c));
+      .filter((c) => isTeamName(c) && c.length <= 40 && !isReservedTeamName(c));
     if (!candidates.length) return undefined;
-    const taken = new Set((await this.db.query<{ id: string }>(`select id from kolab where id = any($1::text[])`, [candidates])).rows.map((r) => r.id));
+    const taken = new Set((await this.db.query<{ id: string }>(`select id from team where id = any($1::text[])`, [candidates])).rows.map((r) => r.id));
     return candidates.find((c) => !taken.has(c));
   }
 
   /**
-   * The person allows a sign-in that leaves its kolab to the page (personScope; POST /oauth/consent,
+   * The person allows a sign-in that leaves its team to the page (personScope; POST /oauth/consent,
    * with the form's `csrf` token), for themselves, never an agent, in PERSON_SIGN_IN_ROLE. Only for a
    * registered client on the person's own device (onPersonsDevice: every redirect URI loopback, or
    * every one konnect's own app's). The scope decides what the form may choose, and nothing posted
    * widens it:
-   * - `choose:kolab`: `{ kolab }`, one they are a member of (by their own access, not only because
+   * - `choose:kolab`: `{ team }`, one they are a member of (by their own access, not only because
    *   it is public), or `{ accept }`, an invitation waiting for them, accepted (acceptInvitation) in
    *   the transaction that issues the code.
-   * - `team:<name>`: `{ team, shown }`, that kolab and what its page showed (TeamPlan's kind):
-   *   made, private and theirs, with no agent (makeOwnKolab), or signed in to as a member. One that
+   * - `team:<name>`: `{ team, shown }`, that team and what its page showed (TeamPlan's kind):
+   *   made, private and theirs, with no agent (makeOwnTeam), or signed in to as a member. One that
    *   changed since the page was shown, or that is someone else's, is refused.
-   * Returns the authorization code, one use, where to send it, and the kolab it signs in to; the
+   * Returns the authorization code, one use, where to send it, and the team it signs in to; the
    * authorization is used up.
    */
-  async consentPerson(binding: string, csrf: string, choice: { kolab: string } | { accept: string } | { team: string; shown: string }): Promise<{ code: string; redirectUri: string; clientState: string | null; kolab: string; made: boolean }> {
+  async consentPerson(binding: string, csrf: string, choice: { team: string } | { accept: string } | { team: string; shown: string }): Promise<{ code: string; redirectUri: string; clientState: string | null; team: string; made: boolean }> {
     const req = (await this.db.query<{ client_id: string; redirect_uri: string; client_state: string | null; code_challenge: string; scope: string | null; resource: string | null; actor_id: string | null }>(
       `update oauth_request set claimed_at = now()
         where id = $1 and csrf_key = $2 and expires_at > now() and actor_id is not null and claimed_at is null
@@ -4175,13 +4180,13 @@ export class Kolab {
 
   private async personClaimed(binding: string, csrf: string,
     req: { client_id: string; redirect_uri: string; client_state: string | null; code_challenge: string; scope: string | null; resource: string | null; actor_id: string },
-    choice: { kolab: string } | { accept: string } | { team: string; shown: string }) {
+    choice: { team: string } | { accept: string } | { team: string; shown: string }) {
     const scope = personScope(req.scope);
-    if (!scope) throw new AccessError('this sign-in doesn\'t leave its kolab to the page');
+    if (!scope) throw new AccessError('this sign-in doesn\'t leave its team to the page');
     if ('error' in scope) throw new AccessError(`this sign-in can't be allowed: ${scope.error}`);
     const client = await this.oauthClient(req.client_id);
     if (!client || !onPersonsDevice(client.redirectUris, this.appRedirects.devSchemes)) {
-      throw new AccessError('a sign-in that leaves its kolab to the page is only for an app on your own computer or phone, and this one receives its answer elsewhere');
+      throw new AccessError('a sign-in that leaves its team to the page is only for an app on your own computer or phone, and this one receives its answer elsewhere');
     }
     const person = req.actor_id;
     const p = await this.findActor(person);
@@ -4190,30 +4195,30 @@ export class Kolab {
     const code = `kjc_${randomBytes(24).toString('base64url')}`;
     const role = PERSON_SIGN_IN_ROLE;
     // One use: whichever submission deletes the request issues the code, in the transaction `tx`.
-    const issue = async (tx: Q, kolab: string) => {
+    const issue = async (tx: Q, team: string) => {
       const used = await tx.query(`delete from oauth_request where id = $1 and csrf_key = $2 returning id`, [sessionKey(binding), sessionKey(csrf)]);
       if (!used.rows.length) throw new OAuthGrantError('access_denied', 'this sign-in was already used; start again');
       await tx.query(
-        `insert into oauth_code(key, client_id, redirect_uri, code_challenge, person_id, actor_id, kolab, role, scope, resource, expires_at)
+        `insert into oauth_code(key, client_id, redirect_uri, code_challenge, person_id, actor_id, team, role, scope, resource, expires_at)
          values ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9, now() + $10 * interval '1 second')`,
-        [sessionKey(code), req.client_id, req.redirect_uri, req.code_challenge, person, kolab, role, grantedScope(kolab, role), req.resource, this.oauth.codeTtlS]);
+        [sessionKey(code), req.client_id, req.redirect_uri, req.code_challenge, person, team, role, grantedScope(team, role), req.resource, this.oauth.codeTtlS]);
     };
-    const issued = (kolab: string, made: boolean) => ({ code, redirectUri: req.redirect_uri, clientState: req.client_state, kolab, made });
+    const issued = (team: string, made: boolean) => ({ code, redirectUri: req.redirect_uri, clientState: req.client_state, team, made });
     if ('choose' in scope) {
       if ('accept' in choice) return issued(await this.acceptInvitation(choice.accept, person, issue), false);
-      if (!('kolab' in choice) || typeof choice.kolab !== 'string') throw new AccessError('choose one of your kolabs, or an invitation, on the page');
-      const kolab = choice.kolab;
-      if (!(await accessIn(this.db, person, kolab)).level || !(await ownerAccess(this.db, person, kolab)).level) throw new AccessError(`you aren't a member of a kolab ${kolab}: choose one of yours, or an invitation`);
-      await this.db.transaction((tx) => issue(tx, kolab));
-      return issued(kolab, false);
+      if (!('team' in choice) || 'shown' in choice || typeof choice.team !== 'string') throw new AccessError('choose one of your teams, or an invitation, on the page');
+      const team = choice.team;
+      if (!(await accessIn(this.db, person, team)).level || !(await ownerAccess(this.db, person, team)).level) throw new AccessError(`you aren't a member of a team ${team}: choose one of yours, or an invitation`);
+      await this.db.transaction((tx) => issue(tx, team));
+      return issued(team, false);
     }
-    if (!('team' in choice) || choice.team !== scope.team) throw new AccessError(`this sign-in is for kolab ${scope.team} only: allow that, or deny it`);
+    if (!('shown' in choice) || choice.team !== scope.team) throw new AccessError(`this sign-in is for team ${scope.team} only: allow that, or deny it`);
     const plan = await this.teamPlan(person, scope.team, scope.intent);
     if (plan.kind === 'refused') throw new AccessError(plan.refused);
     // Allow carries out what the page showed, or nothing.
-    if (choice.shown !== plan.kind) throw new AccessError(`kolab ${scope.team} changed since this page was shown: deny it, and start again`);
-    if (plan.kind === 'make') await this.makeOwnKolab(person, scope.team, scope.team);
-    if (!(await accessIn(this.db, person, scope.team)).level) throw new AccessError(`no kolab ${scope.team} you can reach`);
+    if (choice.shown !== plan.kind) throw new AccessError(`team ${scope.team} changed since this page was shown: deny it, and start again`);
+    if (plan.kind === 'make') await this.makeOwnTeam(person, scope.team, scope.team);
+    if (!(await accessIn(this.db, person, scope.team)).level) throw new AccessError(`no team ${scope.team} you can reach`);
     await this.db.transaction((tx) => issue(tx, scope.team));
     return issued(scope.team, plan.kind === 'make');
   }
@@ -4222,30 +4227,30 @@ export class Kolab {
 
   /**
    * Where a `choose:kolab` sign-in from konnect's own app (appRedirect) opens its session when the
-   * person presses Continue on its page, which is about who signed in and names no team: the kolab of
+   * person presses Continue on its page, which is about who signed in and names no team: the team of
    * theirs they used last (their newest session there, on any machine), or else the first by name.
    * The app shows and changes the team itself (konjir_list_my_teams, konjir_switch_team), and takes
-   * invitations and new teams there too. Undefined when they are a member of no kolab, since a
+   * invitations and new teams there too. Undefined when they are a member of no team, since a
    * session must be in one: then the page offers to make a team or accept an invitation, as the
-   * chooser does. The kolabs are chooseOptions', the chooser's own.
+   * chooser does. The teams are chooseOptions', the chooser's own.
    */
-  async appSignInKolab(person: string): Promise<string | undefined> {
-    const ids = (await this.chooseOptions(person)).kolabs.map((k) => k.id).sort();
+  async appSignInTeam(person: string): Promise<string | undefined> {
+    const ids = (await this.chooseOptions(person)).teams.map((k) => k.id).sort();
     if (!ids.length) return undefined;
-    const last = (await this.db.query<{ kolab_id: string }>(
-      `select kolab_id from session where actor_id = $1 and kolab_id = any($2::text[])
-        order by coalesce(last_used_at, started_at) desc, id limit 1`, [person, ids])).rows[0]?.kolab_id;
+    const last = (await this.db.query<{ team_id: string }>(
+      `select team_id from session where actor_id = $1 and team_id = any($2::text[])
+        order by coalesce(last_used_at, started_at) desc, id limit 1`, [person, ids])).rows[0]?.team_id;
     return last ?? ids[0];
   }
 
   /**
-   * konjir_list_my_teams, for a person's own session: every kolab they are a member of, by their
+   * konjir_list_my_teams, for a person's own session: every team they are a member of, by their
    * own access (chooseOptions', the sign-in page's list), by name, each with the role the session
-   * works in (which konjir_switch_team keeps), whether they own it (ownsKolab, as konjir_invite asks
+   * works in (which konjir_switch_team keeps), whether they own it (ownsTeam, as konjir_invite asks
    * it), whether the session works there now, and their own inbox there (inboxCounts); and the
    * invitations waiting for them, oldest first. Every count is of the person's own unread, by their
-   * own id, in a kolab they are a member of, so it tells nothing of any other kolab, nor of anyone
-   * else's inbox. Refused to an agent, and to any sign-in but konnect's app's and Kolab's own web
+   * own id, in a team they are a member of, so it tells nothing of any other team, nor of anyone
+   * else's inbox. Refused to an agent, and to any sign-in but konnect's app's and konnect's own web
    * sign-in's (appSession), which konnect in a browser shares.
    */
   async myTeams(sessionId: string): Promise<MyTeams> {
@@ -4253,20 +4258,20 @@ export class Kolab {
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person lists their teams, from their own session`);
     // Every team's unread is the app's alone to see, as the switch is, and konnect's in a browser, whose one web sign-in covers every team (migration 0068).
     await this.appSession(this.db, sessionId, { does: 'lists their teams', doing: 'listing your teams', instead: 'sign in with konnect\'s app' }, false, { web: true });
-    const { invitations, kolabs } = await this.chooseOptions(s.actor_id);
+    const { invitations, teams: options } = await this.chooseOptions(s.actor_id);
     const teams: MyTeam[] = [];
-    for (const k of kolabs) {
+    for (const k of options) {
       teams.push({
-        kolab: k.id, role: s.active_role, owner: await ownsKolab(this.db, s.actor_id, k.id), current: k.id === s.kolab,
-        ...(await this.inboxCounts({ ...s, kolab: k.id, access: k.access })),
+        team: k.id, role: s.active_role, owner: await ownsTeam(this.db, s.actor_id, k.id), current: k.id === s.team,
+        ...(await this.inboxCounts({ ...s, team: k.id, access: k.access })),
         badge: await this.unreadIn(k.id, s.actor_id),
       });
     }
-    return { teams, invitations: invitations.map((i) => ({ kolab: i.kolab, invited_by: i.invited_by, invited_at: i.created_at })) };
+    return { teams, invitations: invitations.map((i) => ({ team: i.team, invited_by: i.invited_by, invited_at: i.created_at })) };
   }
 
   /**
-   * A person's own unread in the kolab `s` names, counted as their answers there count it: `unread`,
+   * A person's own unread in the team `s` names, counted as their answers there count it: `unread`,
    * their unread direct messages (unreadMessages' rows) and the unread in each channel they follow,
    * and `mentions`, the unread that mention them in any channel (channelCounts, as `counted` gives
    * each channel's to unreadChannels). Each at most UNREAD_COUNT_CEILING, with `_more` true past it
@@ -4274,9 +4279,9 @@ export class Kolab {
    */
   private async inboxCounts(s: Session): Promise<Pick<MyTeam, 'unread' | 'unread_more' | 'mentions' | 'mentions_more'>> {
     const dms = (await this.db.query<{ n: number }>(
-      `select count(*)::int as n from (select 1 from message m where m.kolab_id = $1 and m.sent_to = $2
+      `select count(*)::int as n from (select 1 from message m where m.team_id = $1 and m.sent_to = $2
           and not exists (select 1 from message_receipt r where r.message_id = m.id) limit $3) z`,
-      [s.kolab, s.actor_id, UNREAD_COUNT_CEILING + 1])).rows[0].n;
+      [s.team, s.actor_id, UNREAD_COUNT_CEILING + 1])).rows[0].n;
     let unread = dms;
     let unreadMore = false;
     let mentions = 0;
@@ -4295,11 +4300,11 @@ export class Kolab {
 
   /**
    * konjir_switch_team: moves the session's sign-in, a person's grant through konnect's own app, to
-   * another kolab they are a member of (by their own access, as the sign-in page lists them), in the
+   * another team they are a member of (by their own access, as the sign-in page lists them), in the
    * role the session works in, as the web's switch keeps it (switchSession). In one transaction
    * under the access lock, so all of it happens or none does: the session ends, and its streams are
-   * told once that commits (D41); the grant's scope names the new kolab (grantedScope), so what
-   * Kolab does to a kolab's sign-ins (removing a member, erasing it) reaches it there and not where
+   * told once that commits (D41); the grant's scope names the new team (grantedScope), so what
+   * konnect does to a team's sign-ins (removing a member, erasing it) reaches it there and not where
    * it began; and a new session opens on the grant, on the same machine, its access checked as any
    * session's is, with an access token no one is given. A token never travels in a tool's result:
    * the app takes its next one from /oauth/token with the refresh token it holds, which renews the
@@ -4307,85 +4312,85 @@ export class Kolab {
    * dead from the moment this commits. Refused to an agent, to a session that is no grant's
    * (hand-issued) or whose grant is revoked or lapsed, to any client's grant but konnect's app's
    * (every redirect URI konnect's app's, appClient, as S1 lets sign in on choose:kolab), and for a
-   * kolab the person isn't a member of, which reads the same whether it exists or not. To the kolab
+   * team the person isn't a member of, which reads the same whether it exists or not. To the team
    * it works in already, it changes nothing.
    */
-  async switchTeam(sessionId: string, kolab: string): Promise<TeamSwitched> {
-    const nowhere = () => new AccessError(`you aren't a member of a kolab ${typeof kolab === 'string' ? kolab.slice(0, 60) : ''}: konjir_list_my_teams lists yours`);
-    if (typeof kolab !== 'string' || !isKolabName(kolab)) throw nowhere();
+  async switchTeam(sessionId: string, team: string): Promise<TeamSwitched> {
+    const nowhere = () => new AccessError(`you aren't a member of a team ${typeof team === 'string' ? team.slice(0, 60) : ''}: konjir_list_my_teams lists yours`);
+    if (typeof team !== 'string' || !isTeamName(team)) throw nowhere();
     return this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
       const old = await this.appSession(tx, sessionId, { does: 'switches teams', doing: 'switching teams', instead: 'sign this app in to the other team instead' }, true);
-      // Access first, by the person's own, so an archived kolab and someone else's read as one that doesn't exist (D52).
-      if (!(await accessIn(tx, old.actor_id, kolab)).level || !(await ownerAccess(tx, old.actor_id, kolab)).level) throw nowhere();
-      if (kolab === old.kolab_id) return { kolab, role: old.active_role };
+      // Access first, by the person's own, so an archived team and someone else's read as one that doesn't exist (D52).
+      if (!(await accessIn(tx, old.actor_id, team)).level || !(await ownerAccess(tx, old.actor_id, team)).level) throw nowhere();
+      if (team === old.team_id) return { team, role: old.active_role };
       await tx.query(`update session set ended_at = now(), ended_by = $2 where id = $1`, [old.id, old.actor_id]);
-      await tx.query(`update oauth_grant set scope = $2 where id = $1`, [old.grant_id, grantedScope(kolab, old.active_role)]);
+      await tx.query(`update oauth_grant set scope = $2 where id = $1`, [old.grant_id, grantedScope(team, old.active_role)]);
       // Its access token is never shown: refreshGrant gives the app the one it uses.
       await insertSession(tx, newSessionToken(), {
-        actor: old.actor_id, role: old.active_role, kolab, machine: old.machine_key, place: old.place, grant: old.grant_id, ttlS: this.oauth.accessTtlS, by: old.actor_id,
+        actor: old.actor_id, role: old.active_role, team, machine: old.machine_key, place: old.place, grant: old.grant_id, ttlS: this.oauth.accessTtlS, by: old.actor_id,
       });
       await signal({ session: 'ended', id: old.id });
-      return { kolab, role: old.active_role };
+      return { team, role: old.active_role };
     });
   }
 
   /**
-   * The token to work in kolab `kolab` with, for a person's web session (`token`, the access token
-   * of a sign-in to Kolab's web pages or to konnect in a browser, Kolab's own client konjir-web,
-   * which Kolab keeps in its cookie): one sign-in covers every kolab the person is a member of, the
-   * kolab named on each request (migration 0068; Lee, 2026-12-12). In the kolab the web session
-   * works in, its own token. In another, a team session's: a session of its own in that kolab, on the
+   * The token to work in team `team` with, for a person's web session (`token`, the access token
+   * of a sign-in to konnect in a browser, konnect's own client konjir-web,
+   * which konnect keeps in its cookie): one sign-in covers every team the person is a member of, the
+   * team named on each request (migration 0068; Lee, 2026-12-12). In the team the web session
+   * works in, its own token. In another, a team session's: a session of its own in that team, on the
    * same grant, machine and role, made the first time (under the access lock, the person's own
    * access there checked as konjir_switch_team checks it) and renewed in place each time the web
    * session's access token has rotated, expiring with it. Its token is derived from the web
    * session's and its own id (teamToken), so nothing keeps it and nobody is given it; whoever holds the web
-   * session's token reaches no more by it than by naming the kolab. On every call its access is
+   * session's token reaches no more by it than by naming the team. On every call its access is
    * checked as any session's is, and it ends when its web session ends, or when the person can no
-   * longer reach that kolab, as any session there does. Refused, alike whether the kolab exists or
+   * longer reach that team, as any session there does. Refused, alike whether the team exists or
    * not, for one the person isn't a member of; and for any session but a person's live web session
    * (an agent's, a hand-issued token, another client's sign-in, a team session itself).
    */
-  async teamSession(token: string, kolab: string): Promise<string> {
-    const nowhere = () => new AccessError(`you aren't a member of a kolab ${typeof kolab === 'string' ? kolab.slice(0, 60) : ''}`);
-    if (typeof kolab !== 'string' || !isKolabName(kolab)) throw nowhere();
+  async teamSession(token: string, team: string): Promise<string> {
+    const nowhere = () => new AccessError(`you aren't a member of a team ${typeof team === 'string' ? team.slice(0, 60) : ''}`);
+    if (typeof team !== 'string' || !isTeamName(team)) throw nowhere();
     const web = await this.webSession(this.db, token);
-    if (web.kolab_id === kolab) return token;
+    if (web.team_id === team) return token;
     const open = (q: Q, webId: string, lock = false) => q.query<{ id: string; token_key: string; live: boolean }>(
-      `select id, token_key, expires_at > now() as live from session where team_of = $1 and kolab_id = $2 and ended_at is null${lock ? ' for update' : ''}`, [webId, kolab]);
+      `select id, token_key, expires_at > now() as live from session where team_of = $1 and team_id = $2 and ended_at is null${lock ? ' for update' : ''}`, [webId, team]);
     // Made already, and renewed since the web session's token last rotated: as it is.
     const had = (await open(this.db, web.id)).rows[0];
-    if (had?.live && had.token_key === sessionKey(teamToken(token, kolab, had.id))) return teamToken(token, kolab, had.id);
+    if (had?.live && had.token_key === sessionKey(teamToken(token, team, had.id))) return teamToken(token, team, had.id);
     return this.inTransaction(async (tx) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
       const w = await this.webSession(tx, token, true);
-      // Access by the person's own, as a switch checks it, so an archived kolab and someone else's read as one that doesn't exist (D52).
-      if (!(await accessIn(tx, w.actor_id, kolab)).level || !(await ownerAccess(tx, w.actor_id, kolab)).level) throw nowhere();
+      // Access by the person's own, as a switch checks it, so an archived team and someone else's read as one that doesn't exist (D52).
+      if (!(await accessIn(tx, w.actor_id, team)).level || !(await ownerAccess(tx, w.actor_id, team)).level) throw nowhere();
       const t = (await open(tx, w.id, true)).rows[0];
       if (t) {
-        await tx.query(`update session set token_key = $2, expires_at = $3 where id = $1`, [t.id, sessionKey(teamToken(token, kolab, t.id)), w.expires_at]);
-        return teamToken(token, kolab, t.id);
+        await tx.query(`update session set token_key = $2, expires_at = $3 where id = $1`, [t.id, sessionKey(teamToken(token, team, t.id)), w.expires_at]);
+        return teamToken(token, team, t.id);
       }
       const id = randomBytes(32).toString('base64url');
       await tx.query(
-        `insert into session(id, actor_id, active_role, kolab_id, grant_id, token_key, expires_at, opened_by, machine_key, place, team_of)
+        `insert into session(id, actor_id, active_role, team_id, grant_id, token_key, expires_at, opened_by, machine_key, place, team_of)
          values ($1, $2, $3, $4, $5, $6, $7, $2, $8, $9, $10)`,
-        [id, w.actor_id, w.active_role, kolab, w.grant_id, sessionKey(teamToken(token, kolab, id)), w.expires_at, w.machine_key, w.place, w.id]);
-      return teamToken(token, kolab, id);
+        [id, w.actor_id, w.active_role, team, w.grant_id, sessionKey(teamToken(token, team, id)), w.expires_at, w.machine_key, w.place, w.id]);
+      return teamToken(token, team, id);
     });
   }
 
   /** In `q`, the person's live web session `token` reaches (teamSession), its row locked with `lock`; refused otherwise. */
   private async webSession(q: Q, token: string, lock = false) {
-    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; kolab_id: string; active_role: Role; grant_id: string | null; machine_key: string; place: string | null; expires_at: Date; client_id: string | null; grant_live: boolean | null; team_of: string | null }>(
-      `select s.id, s.actor_id, a.kind, s.kolab_id, s.active_role, s.grant_id, s.machine_key, s.place, s.expires_at, g.client_id, s.team_of,
+    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; active_role: Role; grant_id: string | null; machine_key: string; place: string | null; expires_at: Date; client_id: string | null; grant_live: boolean | null; team_of: string | null }>(
+      `select s.id, s.actor_id, a.kind, s.team_id, s.active_role, s.grant_id, s.machine_key, s.place, s.expires_at, g.client_id, s.team_of,
               (g.revoked_at is null and g.expires_at > now()) as grant_live
          from session s join actor a on a.id = s.actor_id left join oauth_grant g on g.id = s.grant_id
         where ${LIVE_SESSION}${lock ? ' for update of s' : ''}`, [sessionKey(token)])).rows[0];
     if (!s) throw new RoleError('no open session for that token');
-    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: an agent works in the kolab its session is in`);
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: an agent works in the team its session is in`);
     if (s.team_of !== null || s.client_id !== 'konjir-web' || !s.grant_live) {
-      throw new AccessError('naming a kolab on a request is for a person\'s sign-in to Kolab\'s web pages or konnect in a browser: this session works in its own kolab');
+      throw new AccessError('naming a team on a request is for a person\'s sign-in to konnect in a browser: this session works in its own team');
     }
     return s as typeof s & { grant_id: string };
   }
@@ -4398,8 +4403,8 @@ export class Kolab {
    * hand-issued one, one whose grant was revoked or lapsed, and any other client's sign-in.
    */
   private async appSession(q: Q, sessionId: string, say: { does: string; doing: string; instead: string }, lock = false, opts: { web?: boolean } = {}) {
-    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; kolab_id: string; active_role: Role; grant_id: string | null; machine_key: string; place: string | null; client_id: string | null; redirect_uris: string[] | null; grant_live: boolean | null }>(
-      `select s.id, s.actor_id, a.kind, s.kolab_id, s.active_role, s.grant_id, s.machine_key, s.place, g.client_id, c.redirect_uris,
+    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; active_role: Role; grant_id: string | null; machine_key: string; place: string | null; client_id: string | null; redirect_uris: string[] | null; grant_live: boolean | null }>(
+      `select s.id, s.actor_id, a.kind, s.team_id, s.active_role, s.grant_id, s.machine_key, s.place, g.client_id, c.redirect_uris,
               (g.revoked_at is null and g.expires_at > now()) as grant_live
          from session s join actor a on a.id = s.actor_id
          left join oauth_grant g on g.id = s.grant_id left join oauth_client c on c.id = g.client_id
@@ -4407,61 +4412,61 @@ export class Kolab {
     if (!s) throw new RoleError('no open session for that token');
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person ${say.does}, from their own sign-in`);
     if (!s.grant_id || !s.grant_live) throw new AccessError(`this session is no sign-in through an app: ${say.doing} is for konnect's own app; ${say.instead}`);
-    // With `web`, Kolab's own web sign-in too (its client konjir-web): the session cookie konnect in a browser shares with Kolab's pages (prototype item 8).
+    // With `web`, konnect's own web sign-in too (its client konjir-web): the session cookie konnect in a browser shares with konnect's pages (prototype item 8).
     if (!(opts.web && s.client_id === 'konjir-web') && !appClient(s.redirect_uris, this.appRedirects.devSchemes)) throw new AccessError(`${say.doing} is for konnect's own app only: ${say.instead}`);
     return s as typeof s & { grant_id: string };
   }
 
-  /** The invitation waiting for `person` to kolab `kolab` (invitationsFor), or refused, saying nothing of a kolab they aren't invited to. */
-  private async invitationTo(person: string, kolab: unknown): Promise<PendingInvitation> {
-    const inv = typeof kolab === 'string' ? (await this.invitationsFor(person)).find((i) => i.kolab === kolab) : undefined;
-    if (!inv) throw new TenancyError(`no invitation to a kolab ${typeof kolab === 'string' ? kolab.slice(0, 60) : ''} waits for you: konjir_list_my_teams lists those that do`);
+  /** The invitation waiting for `person` to team `team` (invitationsFor), or refused, saying nothing of a team they aren't invited to. */
+  private async invitationTo(person: string, team: unknown): Promise<PendingInvitation> {
+    const inv = typeof team === 'string' ? (await this.invitationsFor(person)).find((i) => i.team === team) : undefined;
+    if (!inv) throw new TenancyError(`no invitation to a team ${typeof team === 'string' ? team.slice(0, 60) : ''} waits for you: konjir_list_my_teams lists those that do`);
     return inv;
   }
 
   /**
    * konjir_accept_invitation, from konnect's app's sign-in (appSession): the invitation waiting for
-   * the person to `kolab` is accepted exactly as Accept on the sign-in page accepts it
+   * the person to `team` is accepted exactly as Accept on the sign-in page accepts it
    * (acceptInvitation: under the access lock, their own grant raised to cover it, audited `grant.set`
    * with the invitation's id, their unread started there, the invitation settled), but no sign-in
-   * moves: the session stays where it is, and konjir_switch_team moves it. Returns the kolab, and the
+   * moves: the session stays where it is, and konjir_switch_team moves it. Returns the team, and the
    * role the session would work in there.
    */
-  async acceptTeamInvitation(sessionId: string, kolab: string): Promise<TeamSwitched> {
-    const s = await this.appSession(this.db, sessionId, { does: 'accepts an invitation', doing: 'accepting an invitation here', instead: 'accept it on Kolab\'s sign-in page instead'  }, false, { web: true });
-    const inv = await this.invitationTo(s.actor_id, kolab);
+  async acceptTeamInvitation(sessionId: string, team: string): Promise<TeamSwitched> {
+    const s = await this.appSession(this.db, sessionId, { does: 'accepts an invitation', doing: 'accepting an invitation here', instead: 'accept it on konnect\'s sign-in page instead'  }, false, { web: true });
+    const inv = await this.invitationTo(s.actor_id, team);
     const joined = await this.acceptInvitation(inv.id, s.actor_id, async () => undefined);
-    return { kolab: joined, role: s.active_role };
+    return { team: joined, role: s.active_role };
   }
 
   /** konjir_decline_invitation, from konnect's app's sign-in (appSession): declined as Decline on the sign-in page declines it (declineInvitation). */
-  async declineTeamInvitation(sessionId: string, kolab: string): Promise<{ declined: true }> {
-    const s = await this.appSession(this.db, sessionId, { does: 'declines an invitation', doing: 'declining an invitation here', instead: 'decline it on Kolab\'s sign-in page instead'  }, false, { web: true });
-    const inv = await this.invitationTo(s.actor_id, kolab);
+  async declineTeamInvitation(sessionId: string, team: string): Promise<{ declined: true }> {
+    const s = await this.appSession(this.db, sessionId, { does: 'declines an invitation', doing: 'declining an invitation here', instead: 'decline it on konnect\'s sign-in page instead'  }, false, { web: true });
+    const inv = await this.invitationTo(s.actor_id, team);
     await this.declineInvitation(s.actor_id, inv.id);
     return { declined: true };
   }
 
   /**
-   * konjir_make_team, from konnect's app's sign-in (appSession): a new kolab named `name`, private
+   * konjir_make_team, from konnect's app's sign-in (appSession): a new team named `name`, private
    * and the person's, with no agent, exactly as a `team:<name> intent:create` sign-in makes one: the
-   * same plan (teamPlan: a name a kolab may have, not reserved, not taken, even by a kolab of theirs,
+   * same plan (teamPlan: a name a team may have, not reserved, not taken, even by a team of theirs,
    * within the cap and the rate, with a free name suggested when it is taken) and the same making
-   * (makeOwnKolab, which checks the cap and the rate again under the access lock). The session stays
-   * where it is. Returns the kolab, and the role the session would work in there.
+   * (makeOwnTeam, which checks the cap and the rate again under the access lock). The session stays
+   * where it is. Returns the team, and the role the session would work in there.
    */
   async makeTeam(sessionId: string, name: string): Promise<TeamSwitched> {
     const s = await this.appSession(this.db, sessionId, { does: 'makes a team', doing: 'making a team here', instead: 'make it with a team:<name> sign-in instead' });
     if (typeof name !== 'string') throw new TenancyError('name the team to make');
     const plan = await this.teamPlan(s.actor_id, name, 'create');
     if (plan.kind === 'refused') throw new TenancyError(plan.refused);
-    await this.makeOwnKolab(s.actor_id, name, name);
-    return { kolab: name, role: s.active_role };
+    await this.makeOwnTeam(s.actor_id, name, name);
+    return { team: name, role: s.active_role };
   }
 
   /**
    * In `tx`, under the access lock, konnect's app's sign-ins whose sessions just ended because their
-   * person can no longer work in that kolab (removed, left, unreachable, erased, archived): each that
+   * person can no longer work in that team (removed, left, unreachable, erased, archived): each that
    * is still live and has no other open session moves to another of the person's teams, as a switch
    * moves it (switchTeam): the grant's scope names that team, and a new session opens on it there,
    * in the same role, on the same machine, with an access token no one is given, so the app's next
@@ -4473,8 +4478,8 @@ export class Kolab {
    */
   private async moveAppGrantsIn(tx: Q, ended: string[], by: Doer, leaving?: string): Promise<void> {
     if (!ended.length) return;
-    const rows = (await tx.query<{ actor_id: string; kolab_id: string; active_role: Role; grant_id: string; machine_key: string; place: string | null; redirect_uris: string[] | null }>(
-      `select distinct on (s.grant_id) s.actor_id, s.kolab_id, s.active_role, s.grant_id, s.machine_key, s.place, c.redirect_uris
+    const rows = (await tx.query<{ actor_id: string; team_id: string; active_role: Role; grant_id: string; machine_key: string; place: string | null; redirect_uris: string[] | null }>(
+      `select distinct on (s.grant_id) s.actor_id, s.team_id, s.active_role, s.grant_id, s.machine_key, s.place, c.redirect_uris
          from session s join actor a on a.id = s.actor_id and a.kind = 'person'
          join oauth_grant g on g.id = s.grant_id and g.revoked_at is null and g.expires_at > now()
          join oauth_client c on c.id = g.client_id
@@ -4482,42 +4487,42 @@ export class Kolab {
         order by s.grant_id, s.ended_at desc`, [ended])).rows;
     for (const r of rows) {
       if (!appClient(r.redirect_uris, this.appRedirects.devSchemes)) continue;
-      const to = await appTeamIn(tx, r.actor_id, [r.kolab_id, ...(leaving ? [leaving] : [])]);
+      const to = await appTeamIn(tx, r.actor_id, [r.team_id, ...(leaving ? [leaving] : [])]);
       if (!to) {
         await tx.query(`update oauth_grant set revoked_at = now(), revoked_by = $2 where id = $1 and revoked_at is null`, [r.grant_id, by]);
         continue;
       }
       await tx.query(`update oauth_grant set scope = $2 where id = $1`, [r.grant_id, grantedScope(to, r.active_role)]);
       await insertSession(tx, newSessionToken(), {
-        actor: r.actor_id, role: r.active_role, kolab: to, machine: r.machine_key, place: r.place, grant: r.grant_id, ttlS: this.oauth.accessTtlS, by,
+        actor: r.actor_id, role: r.active_role, team: to, machine: r.machine_key, place: r.place, grant: r.grant_id, ttlS: this.oauth.accessTtlS, by,
       });
     }
   }
 
-  // ---- who holds access: a kolab's admins see it and change direct grants (W3.6, API8) ----
+  // ---- who holds access: a team's admins see it and change direct grants (W3.6, API8) ----
 
   /**
-   * Who holds access to the session's kolab, for a person with Admin there (W3.6): each person and
-   * agent, with what they hold now (kj_access) and every source of it (owning the kolab, owning
-   * its organization, the base permission, an internal kolab's members' Read, a direct grant, a
+   * Who holds access to the session's team, for a person with Admin there (W3.6): each person and
+   * agent, with what they hold now (kj_access) and every source of it (owning the team, owning
+   * its organization, the base permission, an internal team's members' Read, a direct grant, a
    * team's grant), and each agent's cap, what its owner lends it (D30, D56). Someone whose direct
    * grant gives nothing now (an agent whose owner lost access) is listed too, so it can be removed;
-   * such an agent's owner, who holds nothing here, isn't named. A public kolab's readers are
+   * such an agent's owner, who holds nothing here, isn't named. A public team's readers are
    * everyone, and are not listed. Teams' grants are listed apart. One read-only snapshot.
    */
-  async listAccess(sessionId: string, page?: PageOpts): Promise<KolabAccessView> {
+  async listAccess(sessionId: string, page?: PageOpts): Promise<TeamAccessView> {
     const s = await this.requireAccessAdmin(sessionId);
     // A page of the holders (W2.21): highest access first, then people, then by id.
     const size = page ? pageSize(page.limit) : undefined;
-    const list = scoped('access', { kolab: s.kolab });
+    const list = scoped('access', { team: s.team });
     const after = page ? keyOf(list, page.cursor, ['int', 'int', 'text']) as [number, number, string] | undefined : undefined;
     if (after && (after[0] > 5 || after[1] > 1)) throw new LimitError('invalid cursor: that isn\'t one this list gave. Pass the next it returned, unchanged, with the same filters, or leave cursor out to start again');
     let next: string | null = null;
     return this.db.transaction(async (tx) => {
       await tx.exec('set transaction isolation level repeatable read, read only');
       const k = (await tx.query<{ owner_id: string; owner_kind: 'user' | 'organization'; visibility: Visibility; base_permission: AccessLevel | null }>(
-        `select k.owner_id, o.kind as owner_kind, k.visibility, k.base_permission from kolab k join account o on o.id = k.owner_id where k.id = $1`, [s.kolab])).rows[0];
-      let holders = await holderRows(tx, s.kolab, size === undefined ? undefined : { after: after && [after[0], after[1] === 1, after[2]], limit: size });
+        `select k.owner_id, o.kind as owner_kind, k.visibility, k.base_permission from team k join account o on o.id = k.owner_id where k.id = $1`, [s.team])).rows[0];
+      let holders = await holderRows(tx, s.team, size === undefined ? undefined : { after: after && [after[0], after[1] === 1, after[2]], limit: size });
       if (size !== undefined) {
         const p = pageOf(holders, size, list, (h) => [h.rank, h.kind === 'person' ? 0 : 1, h.id]);
         holders = p.rows;
@@ -4527,9 +4532,9 @@ export class Kolab {
       const members = new Map((await tx.query<{ user_id: string; role: OrgRole }>(
         `select user_id, role from org_member where org_id = $1`, [org])).rows.map((m) => [m.user_id, m.role]));
       const grants = (await tx.query<{ user_id: string | null; agent_id: string | null; org_team_id: string | null; level: AccessLevel; functional: boolean; technical: boolean }>(
-        `select user_id, agent_id, org_team_id, level, functional, technical from kolab_grant where kolab_id = $1`, [s.kolab])).rows;
+        `select user_id, agent_id, org_team_id, level, functional, technical from team_grant where team_id = $1`, [s.team])).rows;
       const layersOfRow = (g: { functional: boolean; technical: boolean }) => LAYERS.filter((l) => (l === 'functional' ? g.functional : g.technical));
-      // Each team granted access here, of the organization that owns the kolab (kj_person_access
+      // Each org team granted access here, of the organization that owns the team (kj_person_access
       // counts no other), with everyone it reaches: its members and those of every team under it.
       const teamGrants = grants.filter((g) => g.org_team_id);
       const reach = new Map<string, Set<string>>();
@@ -4544,7 +4549,7 @@ export class Kolab {
       const owners = [...new Set(holders.filter((h) => h.kind === 'agent').map((h) => h.owner_id!))];
       const caps = new Map((await tx.query<{ owner: string; rank: number; functional: boolean; technical: boolean }>(
         `select o.owner, c.rank, c.functional, c.technical from unnest($1::text[]) o(owner) cross join lateral kj_agent_cap(o.owner, $2) c`,
-        [owners, s.kolab])).rows.map((r) => [r.owner, toAccess(r)]));
+        [owners, s.team])).rows.map((r) => [r.owner, toAccess(r)]));
       const own = new Map(grants.filter((g) => !g.org_team_id).map((g) => [(g.user_id ?? g.agent_id)!, g]));
       const out: AccessHolder[] = [];
       for (const h of holders) {
@@ -4567,7 +4572,7 @@ export class Kolab {
         if (h.kind === 'agent') {
           holder.cap = caps.get(h.owner_id!) ?? { level: null, layers: [] };
           holder.capped = !!grant && (rankOf(access.level) < rankOf(grant.level) || grant.layers.some((l) => !access.layers.includes(l)));
-          // An owner who holds nothing here is no one this kolab's admins should learn of.
+          // An owner who holds nothing here is no one this team's admins should learn of.
           if (!holder.cap.level) holder.owner = null;
         }
         out.push(holder);
@@ -4575,7 +4580,7 @@ export class Kolab {
       // Highest access first, then people before agents, then by name (a page is in that order already).
       if (size === undefined) out.sort((a, b) => rankOf(b.access.level) - rankOf(a.access.level) || (a.kind === b.kind ? 0 : a.kind === 'person' ? -1 : 1) || a.actor.localeCompare(b.actor));
       return {
-        kolab: { id: s.kolab, owner: k.owner_id, owner_kind: k.owner_kind, visibility: k.visibility, base_permission: k.base_permission },
+        team: { id: s.team, owner: k.owner_id, owner_kind: k.owner_kind, visibility: k.visibility, base_permission: k.base_permission },
         holders: out,
         ...(size !== undefined ? { next } : {}),
         teams: teamGrants.map((t) => ({ team: t.org_team_id!, level: t.level, layers: layersOfRow(t), members: reach.get(t.org_team_id!)!.size }))
@@ -4585,20 +4590,20 @@ export class Kolab {
   }
 
   /**
-   * Changes a person's or agent's direct grant on the session's kolab (W3.6), for a person with
+   * Changes a person's or agent's direct grant on the session's team (W3.6), for a person with
    * Admin there: to `level`, and at Write, `layers` (both by default, TEN8). Only an existing
-   * direct grant: access from owning the kolab, its organization, the base permission or a team
+   * direct grant: access from owning the team, its organization, the base permission or an org team
    * is changed where those are kept, and new people come in by invite (ENF7). Admin is given, and a
-   * granted Admin lowered, only by the kolab's owners: its owner, or an owner of the organization
+   * granted Admin lowered, only by the team's owners: its owner, or an owner of the organization
    * that owns it; anyone may lower their own. An agent's grant is only ever lowered here: raising
    * one is its owner's, through their own agents' rules (grantOwnAgent: at most Write, never above
    * the owner, D30, D56). An archived actor's grant isn't changed (D52), only removed.
    *
    * It runs as every change of access does (changeAccess): under the access lock, exclusively, with
-   * the caller's session and Admin, the kolab being live, and the last-Admin rule checked in that
-   * transaction; then, in it, links and forks across kolabs held by the grantee or their agents are
+   * the caller's session and Admin, the team being live, and the last-Admin rule checked in that
+   * transaction; then, in it, links and forks across teams held by the grantee or their agents are
    * marked access_lost where Read went (D53), and sessions, agents' included, that can no longer
-   * reach the kolab end, their streams told (D41). Returns how many sessions ended.
+   * reach the team end, their streams told (D41). Returns how many sessions ended.
    */
   async changeGrant(sessionId: string, actor: string, level: AccessLevel, opts: { layers?: Layer[] } = {}): Promise<{ ended: number }> {
     if (!ACCESS_LEVELS.includes(level)) throw new TenancyError(`a level is one of ${ACCESS_LEVELS.join(', ')}`);
@@ -4611,18 +4616,18 @@ export class Kolab {
       if (grantee.column === 'agent_id' && raises(current, want)) {
         throw new AccessError(`an agent's grant is only lowered or removed here: raising ${actor}'s is for its owner, who lends their own agents up to their access, at most Write (D56)`);
       }
-      if (level === 'admin' && rankOf(current.level) < rankOf('admin') && !(await ownsKolab(tx, s.actor_id, s.kolab))) {
-        throw new AccessError(`Admin in kolab ${s.kolab} is given by its owners; you hold Admin there, but don't own it: grant up to Maintain`);
+      if (level === 'admin' && rankOf(current.level) < rankOf('admin') && !(await ownsTeam(tx, s.actor_id, s.team))) {
+        throw new AccessError(`Admin in team ${s.team} is given by its owners; you hold Admin there, but don't own it: grant up to Maintain`);
       }
-      await tx.query(`update kolab_grant set level = $3, functional = $4, technical = $5 where kolab_id = $1 and ${grantee.column} = $2`,
-        [s.kolab, grantee.id, level, layers.includes('functional'), layers.includes('technical')]);
-      await audit(tx, s.actor_id, 'grant.set', { kolab: s.kolab, subject: grantee.id, detail: { level, layers } });
+      await tx.query(`update team_grant set level = $3, functional = $4, technical = $5 where team_id = $1 and ${grantee.column} = $2`,
+        [s.team, grantee.id, level, layers.includes('functional'), layers.includes('technical')]);
+      await audit(tx, s.actor_id, 'grant.set', { team: s.team, subject: grantee.id, detail: { level, layers } });
     });
   }
 
   /**
-   * Removes a person's or agent's direct grant on the session's kolab (W3.6), for a person with
-   * Admin there, as changeGrant runs; a granted Admin's only by the kolab's owners, or by
+   * Removes a person's or agent's direct grant on the session's team (W3.6), for a person with
+   * Admin there, as changeGrant runs; a granted Admin's only by the team's owners, or by
    * themselves. Removing a person's grant caps their agents with it: an agent's access is cut, on
    * every use, to what its owner holds (D30, D56), so an agent that borrowed it loses it, and its
    * sessions end if nothing is left. Access the person holds by other routes (a team, the base
@@ -4630,67 +4635,67 @@ export class Kolab {
    */
   async removeGrant(sessionId: string, actor: string): Promise<{ ended: number }> {
     return this.changeOwnGrant(sessionId, actor, async (tx, s, grantee) => {
-      await tx.query(`delete from kolab_grant where kolab_id = $1 and ${grantee.column} = $2`, [s.kolab, grantee.id]);
-      await audit(tx, s.actor_id, 'grant.removed', { kolab: s.kolab, subject: grantee.id });
+      await tx.query(`delete from team_grant where team_id = $1 and ${grantee.column} = $2`, [s.team, grantee.id]);
+      await audit(tx, s.actor_id, 'grant.removed', { team: s.team, subject: grantee.id });
     });
   }
 
-  /** A person with Admin in the session's kolab: who may see and change who holds access there (W3.6). */
+  /** A person with Admin in the session's team: who may see and change who holds access there (W3.6). */
   private async requireAccessAdmin(sessionId: string) {
     const s = await this.session(sessionId);
-    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person manages who holds access to a kolab`);
-    if (s.access.level !== 'admin') throw new AccessError(`who holds access to kolab ${s.kolab} is for those with Admin there; you hold ${describeAccess(s.access)}`);
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person manages who holds access to a team`);
+    if (s.access.level !== 'admin') throw new AccessError(`who holds access to team ${s.team} is for those with Admin there; you hold ${describeAccess(s.access)}`);
     return s;
   }
 
   /**
-   * Changes `actor`'s direct grant on the session's kolab with `write`, under the access lock, with
-   * every check in the same transaction: the caller's session is still open, the kolab is live
+   * Changes `actor`'s direct grant on the session's team with `write`, under the access lock, with
+   * every check in the same transaction: the caller's session is still open, the team is live
    * (D52), the caller still holds Admin there, `actor` is a person or agent with a direct grant
    * there (one refusal whether or not `actor` exists anywhere, so no Admin learns who has signed
-   * up), a granted Admin is lowered or removed only by the kolab's owners or themselves, and
+   * up), a granted Admin is lowered or removed only by the team's owners or themselves, and
    * afterwards some person still holds Admin there. The last-Admin rule is this path's: other
-   * changes of access (an organization's owners, archiving, teams) don't check it.
+   * changes of access (an organization's owners, archiving, org teams) don't check it.
    */
   private async changeOwnGrant(sessionId: string, actor: string,
     write: (tx: Db, s: Session, grantee: { column: 'user_id' | 'agent_id'; id: string; owner?: string }, current: Access, signal: Signal) => Promise<unknown>): Promise<{ ended: number }> {
     const s = await this.requireAccessAdmin(sessionId);
     if (typeof actor !== 'string' || actor.includes('/')) {
-      throw new TenancyError(`a team's access is its grant to the team, kept with the organization's teams, not changed here`);
+      throw new TenancyError(`an org team's access is its grant to the team, kept with the organization's org teams, not changed here`);
     }
-    const none = () => new TenancyError(`${actor} holds no direct grant in kolab ${s.kolab}; access from owning it, its organization, the base permission or a team is changed where those are kept`);
-    await this.requireLiveKolab(s.kolab, 'changes no access');
+    const none = () => new TenancyError(`${actor} holds no direct grant in team ${s.team}; access from owning it, its organization, the base permission or an org team is changed where those are kept`);
+    await this.requireLiveTeam(s.team, 'changes no access');
     return this.changeAccess({ users: [actor] }, s.actor_id, async (tx, signal) => {
       // Again, now, under the lock: a sign-out, an archive or another admin's change may have come first.
       if (!(await tx.query(`select 1 from session s where s.id = $2 and ${LIVE_SESSION}`, [sessionKey(sessionId), s.id])).rows.length) {
         throw new RoleError('no open session for that token');
       }
-      if ((await tx.query<{ archived: boolean }>(`select kj_kolab_archived($1) as archived`, [s.kolab])).rows[0].archived) {
-        throw new TenancyError(`kolab ${s.kolab} is archived, so it changes no access`);
+      if ((await tx.query<{ archived: boolean }>(`select kj_team_archived($1) as archived`, [s.team])).rows[0].archived) {
+        throw new TenancyError(`team ${s.team} is archived, so it changes no access`);
       }
-      const mine = await accessIn(tx, s.actor_id, s.kolab);
-      if (mine.level !== 'admin') throw new AccessError(`changing who holds access to kolab ${s.kolab} needs Admin there; you hold ${describeAccess(mine)}`);
+      const mine = await accessIn(tx, s.actor_id, s.team);
+      if (mine.level !== 'admin') throw new AccessError(`changing who holds access to team ${s.team} needs Admin there; you hold ${describeAccess(mine)}`);
       // Who `actor` is, looked up here, under the lock, for an unknown actor as for a known one.
       const a = (await tx.query<{ kind: ActorKind; owner_id: string | null }>(`select kind, owner_id from actor where id = $1`, [actor])).rows[0];
       if (!a) throw none();
       const grantee = a.kind === 'person' ? { column: 'user_id' as const, id: actor } : { column: 'agent_id' as const, id: actor, owner: a.owner_id! };
       const g = (await tx.query<{ level: AccessLevel; functional: boolean; technical: boolean }>(
-        `select level, functional, technical from kolab_grant where kolab_id = $1 and ${grantee.column} = $2`, [s.kolab, actor])).rows[0];
+        `select level, functional, technical from team_grant where team_id = $1 and ${grantee.column} = $2`, [s.team, actor])).rows[0];
       if (!g) throw none();
       const current: Access = { level: g.level, layers: LAYERS.filter((l) => (l === 'functional' ? g.functional : g.technical)) };
-      if (g.level === 'admin' && actor !== s.actor_id && !(await ownsKolab(tx, s.actor_id, s.kolab))) {
+      if (g.level === 'admin' && actor !== s.actor_id && !(await ownsTeam(tx, s.actor_id, s.team))) {
         throw new AccessError(a.kind === 'agent'
-          ? `${actor}, an agent, holds Admin in kolab ${s.kolab} by a grant from Konjir's admin or the kolab's owners: only the kolab's owners lower or remove it here`
-          : `${actor} holds Admin in kolab ${s.kolab} by a grant its owners gave: only they lower or remove it`);
+          ? `${actor}, an agent, holds Admin in team ${s.team} by a grant from Konjir's admin or the team's owners: only the team's owners lower or remove it here`
+          : `${actor} holds Admin in team ${s.team} by a grant its owners gave: only they lower or remove it`);
       }
       await write(tx, s, grantee, current, signal);
-      if (!(await holderRows(tx, s.kolab)).some((h) => h.kind === 'person' && h.rank === 5)) {
-        throw new AccessError(`that would leave kolab ${s.kolab} with nobody holding Admin: give someone else Admin first`);
+      if (!(await holderRows(tx, s.team)).some((h) => h.kind === 'person' && h.rank === 5)) {
+        throw new AccessError(`that would leave team ${s.team} with nobody holding Admin: give someone else Admin first`);
       }
     });
   }
 
-  // ---- accounts, kolabs, teams and grants (TEN1–TEN11) -----------------------
+  // ---- accounts, teams, teams and grants (TEN1–TEN11) -----------------------
 
   private async findAccount(id: string) {
     return (await this.db.query<{ id: string; kind: 'user' | 'organization'; archived: boolean }>(
@@ -4721,13 +4726,13 @@ export class Kolab {
     throw new NameTakenError(account ? `account ${id} already exists` : `actor ${id} already exists`, archived, errorName);
   }
 
-  /** Registers an organization: an account that owns kolabs and agents, with members and teams. `by` is who (W2.20). */
+  /** Registers an organization: an account that owns teams and agents, with members and org teams. `by` is who (W2.20). */
   async addOrganization(id: string, opts: { name?: string; by: Doer }) {
     const by = doer(opts?.by);
     if (!ACTOR_ID.test(id)) throw new TenancyError(`"${id}" isn't a valid account id: use letters, digits, '.', '_', '-' and '@', starting with a letter or digit`);
     checkText('an account\'s id', id, MAX_NAME);
     checkText('an account\'s name', opts.name, MAX_NAME);
-    if (isDoerName(id)) throw new TenancyError(`"${id.toLowerCase()}" is reserved: it names ${id.toLowerCase() === ADMIN_DOER ? 'the admin token' : 'Kolab\'s own work'} in what Kolab records`);
+    if (isDoerName(id)) throw new TenancyError(`"${id.toLowerCase()}" is reserved: it names ${id.toLowerCase() === ADMIN_DOER ? 'the admin token' : 'konnect\'s own work'} in what konnect records`);
     await this.requireFreeName(id);
     try {
       await this.db.query(`insert into account(id, kind, name, created_by) values ($1, 'organization', $2, $3)`, [id, opts.name ?? id, by]);
@@ -4752,24 +4757,24 @@ export class Kolab {
     return a;
   }
 
-  private async requireKolab(name: string): Promise<KolabRow & { archived: boolean }> {
-    const k = (await this.db.query<KolabRow & { archived: boolean }>(
-      `select id, owner_id as owner, title, visibility, base_permission, kj_kolab_archived(id) as archived from kolab where id = $1`, [name])).rows[0];
-    if (!k) throw new TenancyError(`no kolab ${name}`);
+  private async requireTeam(name: string): Promise<TeamRow & { archived: boolean }> {
+    const k = (await this.db.query<TeamRow & { archived: boolean }>(
+      `select id, owner_id as owner, title, visibility, base_permission, kj_team_archived(id) as archived from team where id = $1`, [name])).rows[0];
+    if (!k) throw new TenancyError(`no team ${name}`);
     return k;
   }
 
   /**
-   * A kolab that isn't archived, for something that would use or change it: `what` says what an
-   * archived one doesn't do (D52). Says whether the kolab or its owner is the one archived.
+   * A team that isn't archived, for something that would use or change it: `what` says what an
+   * archived one doesn't do (D52). Says whether the team or its owner is the one archived.
    */
-  private async requireLiveKolab(name: string, what: string): Promise<KolabRow & { archived: boolean }> {
-    const k = await this.requireKolab(name);
+  private async requireLiveTeam(name: string, what: string): Promise<TeamRow & { archived: boolean }> {
+    const k = await this.requireTeam(name);
     if (k.archived) {
-      const own = (await this.db.query(`select 1 from kolab where id = $1 and archived_at is not null`, [name])).rows.length > 0;
+      const own = (await this.db.query(`select 1 from team where id = $1 and archived_at is not null`, [name])).rows.length > 0;
       throw new TenancyError(own
-        ? `kolab ${name} is archived, so it ${what}; its data is kept, and an admin can unarchive it`
-        : `kolab ${name} is archived with its owner ${k.owner}, so it ${what}; unarchive ${k.owner} to restore it`);
+        ? `team ${name} is archived, so it ${what}; its data is kept, and an admin can unarchive it`
+        : `team ${name} is archived with its owner ${k.owner}, so it ${what}; unarchive ${k.owner} to restore it`);
     }
     return k;
   }
@@ -4777,18 +4782,18 @@ export class Kolab {
   // ---- archiving (D52) -------------------------------------------------------
 
   /**
-   * Archives a kolab, an organization or an actor (D52). An archived one is left out of listings
+   * Archives a team, an organization or an actor (D52). An archived one is left out of listings
    * and can't be used, its data is kept for audit, and its name stays reserved: nothing is
-   * deleted. Archiving an organization archives its kolabs and its agents with it, and every
-   * grant and membership stops counting in those kolabs. Archiving a person archives their agents;
-   * the kolabs they own stay live for the others who work there (D52). Each archive and unarchive
+   * deleted. Archiving an organization archives its teams and its agents with it, and every
+   * grant and membership stops counting in those teams. Archiving a person archives their agents;
+   * the teams they own stay live for the others who work there (D52). Each archive and unarchive
    * is logged, with `by` and its time, in archive_event, which is only ever added to. In the same
-   * transaction, every open session that can no longer reach its kolab ends, and its streams are
-   * told (D41): the kolab's sessions, the actor's, and a person's or organization's agents'. The
-   * database refuses every write to an archived kolab's data, and every session for it or for an
+   * transaction, every open session that can no longer reach its team ends, and its streams are
+   * told (D41): the team's sessions, the actor's, and a person's or organization's agents'. The
+   * database refuses every write to an archived team's data, and every session for it or for an
    * archived actor, whatever role writes (0014).
    */
-  async archive(target: ArchiveTarget, opts: { by: Doer; breakGlass?: boolean }): Promise<{ archived: ArchiveTarget; kolabs: string[]; agents: string[]; ended: number }> {
+  async archive(target: ArchiveTarget, opts: { by: Doer; breakGlass?: boolean }): Promise<{ archived: ArchiveTarget; teams: string[]; agents: string[]; ended: number }> {
     // With the break-glass token disabled, the last live Konjir admin isn't archived either (W2.22).
     return this.setArchived(target, true, doer(opts?.by), opts?.breakGlass === false);
   }
@@ -4796,17 +4801,17 @@ export class Kolab {
   /**
    * Unarchives what `archive` archived, restoring it as it was: its grants and memberships count
    * again, and what it owns that wasn't archived on its own comes back with it. Sessions that
-   * ended stay ended; open new ones. A kolab or an agent archived with its owner comes back with
+   * ended stay ended; open new ones. A team or an agent archived with its owner comes back with
    * the owner, so unarchiving it alone is refused, naming the owner.
    */
-  async unarchive(target: ArchiveTarget, opts: { by: Doer }): Promise<{ unarchived: ArchiveTarget; kolabs: string[]; agents: string[] }> {
+  async unarchive(target: ArchiveTarget, opts: { by: Doer }): Promise<{ unarchived: ArchiveTarget; teams: string[]; agents: string[] }> {
     const r = await this.setArchived(target, false, doer(opts?.by));
-    // Outbox jobs of the kolabs it restores waited, unclaimed (claimJob): they are due again.
+    // Outbox jobs of the teams it restores waited, unclaimed (claimJob): they are due again.
     this.wake();
-    return { unarchived: r.archived, kolabs: r.kolabs, agents: r.agents };
+    return { unarchived: r.archived, teams: r.teams, agents: r.agents };
   }
 
-  private async setArchived(target: ArchiveTarget, archive: boolean, by: string, keepAnAdmin = false): Promise<{ archived: ArchiveTarget; kolabs: string[]; agents: string[]; ended: number }> {
+  private async setArchived(target: ArchiveTarget, archive: boolean, by: string, keepAnAdmin = false): Promise<{ archived: ArchiveTarget; teams: string[]; agents: string[]; ended: number }> {
     const [kind, name] = Object.entries(target)[0] as [Archivable, string];
     const already = (what: string) => new TenancyError(archive ? `${what} is already archived` : `${what} isn't archived`);
     const stamp = archive ? 'now()' : 'null';
@@ -4818,34 +4823,34 @@ export class Kolab {
       const orgArchived = async (id: string) => (await tx.query(
         `select 1 from account where id = $1 and kind = 'organization' and archived_at is not null`, [id])).rows.length > 0;
       // The questions agents wait on (0063) go first, while their team still takes a change
-      // (kolab_writable): a team's own, those in the teams an account owns, a person's agents' and
+      // (team_writable): a team's own, those in the teams an account owns, a person's agents' and
       // an agent's, so none is ever left in an archived team, where nothing could delete it.
       if (archive) {
         await tx.query(
           `delete from agent_question q
-            where not kj_kolab_archived(q.kolab_id) and case $1::text
-              when 'kolab' then q.kolab_id = $2
-              when 'organization' then q.kolab_id in (select id from kolab where owner_id = $2)
-              else q.agent = $2 or q.owner = $2 or q.kolab_id in (select id from kolab where owner_id = $2) end`, [kind, name]);
+            where not kj_team_archived(q.team_id) and case $1::text
+              when 'team' then q.team_id = $2
+              when 'organization' then q.team_id in (select id from team where owner_id = $2)
+              else q.agent = $2 or q.owner = $2 or q.team_id in (select id from team where owner_id = $2) end`, [kind, name]);
       }
       let changed: { rows: unknown[] };
-      let owner: string | undefined;   // an account whose agents (and, for an organization, kolabs) go or come back with it
+      let owner: string | undefined;   // an account whose agents (and, for an organization, teams) go or come back with it
       let org = false;
-      if (kind === 'kolab') {
-        const k = (await tx.query<{ owner: string }>(`select owner_id as owner from kolab where id = $1`, [name])).rows[0];
-        if (!k) throw new TenancyError(`no kolab ${name}`);
-        // A deleted account's kolab (migration 0060) has no one to own it again: it stays archived.
+      if (kind === 'team') {
+        const k = (await tx.query<{ owner: string }>(`select owner_id as owner from team where id = $1`, [name])).rows[0];
+        if (!k) throw new TenancyError(`no team ${name}`);
+        // A deleted account's team (migration 0060) has no one to own it again: it stays archived.
         if (!archive && (await tx.query(`select 1 from account where id = $1 and deleted_at is not null`, [k.owner])).rows.length) {
-          throw new TenancyError(`kolab ${name} belonged to ${k.owner}, who deleted their account: it stays archived, as no one can own it again`);
+          throw new TenancyError(`team ${name} belonged to ${k.owner}, who deleted their account: it stays archived, as no one can own it again`);
         }
-        changed = await tx.query(`update kolab set archived_at = ${stamp} where id = $1 and ${which} returning id`, [name]);
-        if (!changed.rows.length) throw already(`kolab ${name}`);
+        changed = await tx.query(`update team set archived_at = ${stamp} where id = $1 and ${which} returning id`, [name]);
+        if (!changed.rows.length) throw already(`team ${name}`);
         // An archived team runs no push job: one that an agent said it is stuck would wait there with the agent's line (agentSaidStuck).
-        if (archive) await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and payload ? 'said'`, [name]);
+        if (archive) await tx.query(`delete from outbox where kind = 'push' and team_id = $1 and payload ? 'said'`, [name]);
         // Nor does anyone answer a question there (0063; the questions themselves went above, before it was archived).
-        if (archive) await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and payload ? 'question'`, [name]);
+        if (archive) await tx.query(`delete from outbox where kind = 'push' and team_id = $1 and payload ? 'question'`, [name]);
         // Rolled back with the transaction: it comes back with its owner.
-        if (!archive && await orgArchived(k.owner)) throw new TenancyError(`the owner of kolab ${name}, ${k.owner}, is archived too; unarchive ${k.owner}, then kolab ${name}`);
+        if (!archive && await orgArchived(k.owner)) throw new TenancyError(`the owner of team ${name}, ${k.owner}, is archived too; unarchive ${k.owner}, then team ${name}`);
       } else if (kind === 'organization') {
         const a = (await tx.query<{ kind: string }>(`select kind from account where id = $1`, [name])).rows[0];
         if (!a) throw new TenancyError(`no account ${name}`);
@@ -4883,9 +4888,9 @@ export class Kolab {
         if (!changed.rows.length) throw already(name);
         if (archive && keepAnAdmin && a.kind === 'person') await requireAnAdmin(tx, `${name} is the last live Konjir admin`);
       }
-      // What goes, or comes back, with an account: its agents, and an organization's kolabs, not archived on their own.
-      const kolabs = !org ? [] : (await tx.query<{ id: string }>(
-        `select id from kolab where owner_id = $1 and archived_at is null order by id`, [owner])).rows.map((x) => x.id);
+      // What goes, or comes back, with an account: its agents, and an organization's teams, not archived on their own.
+      const teams = !org ? [] : (await tx.query<{ id: string }>(
+        `select id from team where owner_id = $1 and archived_at is null order by id`, [owner])).rows.map((x) => x.id);
       const agents = owner === undefined ? [] : (await tx.query<{ id: string }>(
         `select id from actor where owner_id = $1 and archived_at is null order by id`, [owner])).rows.map((x) => x.id);
       if (archive && agents.length) await tx.query(`delete from outbox where kind = 'push' and payload->'said'->>'agent' = any($1::text[])`, [agents]);
@@ -4895,25 +4900,25 @@ export class Kolab {
       const endedIds = await endUnreachableIn(tx, signal, by);
       await this.moveAppGrantsIn(tx, endedIds, by);
       const ended = endedIds.length;
-      return { kolabs, agents, ended };
+      return { teams, agents, ended };
     });
     log.info(`${kind} ${name} ${archive ? 'archived' : 'unarchived'} by ${by}`
-      + (r.kolabs.length ? `, with kolabs ${r.kolabs.join(', ')}` : '') + (r.agents.length ? `, with agents ${r.agents.join(', ')}` : '')
+      + (r.teams.length ? `, with teams ${r.teams.join(', ')}` : '') + (r.agents.length ? `, with agents ${r.agents.join(', ')}` : '')
       + (r.ended ? `; ${r.ended} session${r.ended === 1 ? '' : 's'} ended` : ''),
-    { event: archive ? 'archived' : 'unarchived', target: kind, name, actor: by, ...(kind === 'kolab' ? { kolab: name } : {}) });
+    { event: archive ? 'archived' : 'unarchived', target: kind, name, actor: by, ...(kind === 'team' ? { team: name } : {}) });
     return { archived: target, ...r };
   }
 
   /**
-   * How many kolabs a person may own (`max`), and how many they may make in a window (`burst` per
-   * `windowMs`, counted in the database) when they make one themselves (createOwnKolab, D54).
-   * The admin's createKolab has no such limits.
+   * How many teams a person may own (`max`), and how many they may make in a window (`burst` per
+   * `windowMs`, counted in the database) when they make one themselves (createOwnTeam, D54).
+   * The admin's createTeam has no such limits.
    */
-  readonly ownKolabs = { max: 10, burst: 3, windowMs: 10 * 60_000 };
+  readonly ownTeams = { max: 10, burst: 3, windowMs: 10 * 60_000 };
 
   /**
    * How many messages a person and their agents may send, together, in a window of `windowMs`,
-   * across every kolab (W2.21, D71): counted in the database, as ownKolabs' rate is, so every
+   * across every team (W2.21, D71): counted in the database, as ownTeams' rate is, so every
    * process sees the same count (MAX_MESSAGES_PER_HOUR). An agent's count against its owner's
    * budget, so making more agents doesn't raise it. An organization's agents share the
    * organization's budget, whose limit is `orgMessages` (MAX_ORG_MESSAGES_PER_HOUR).
@@ -4945,7 +4950,7 @@ export class Kolab {
     } catch (e) {
       // Waited past lock_timeout behind others in the same budget: refused, nothing held.
       if ((e as { code?: string }).code === '55P03') {
-        throw new LimitError(`${actor}'s messages are arriving faster than Kolab can count them, so this one wasn't written. Try again in a few seconds, one at a time`);
+        throw new LimitError(`${actor}'s messages are arriving faster than konnect can count them, so this one wasn't written. Try again in a few seconds, one at a time`);
       }
       throw e;
     }
@@ -4983,37 +4988,37 @@ export class Kolab {
   }
 
   /**
-   * A person makes a private kolab of their own (D54; TEN2, TEN3), from a session that holds at
-   * least Write in its kolab, so a reader invited to look can't. Its name follows the kolab
+   * A person makes a private team of their own (D54; TEN2, TEN3), from a session that holds at
+   * least Write in its team, so a reader invited to look can't. Its name follows the team
    * grammar, at most 40 characters, is unique across Konjir (TEN4) and is none of the reserved
-   * names (`kolab`, and anything starting `konjir`, such as D15's konjir-site and konjir-brand).
-   * Its title is at most 100 characters. A person owns at most `ownKolabs.max` kolabs and makes at
-   * most `ownKolabs.burst` in a window. The count and the insert run under the access lock, so two
+   * names (`team`, and anything starting `konjir`, such as D15's konjir-site and konjir-brand).
+   * Its title is at most 100 characters. A person owns at most `ownTeams.max` teams and makes at
+   * most `ownTeams.burst` in a window. The count and the insert run under the access lock, so two
    * calls at once can't both pass the cap.
    */
-  async createOwnKolab(sessionId: string, name: string, opts: { title: string }): Promise<void> {
+  async createOwnTeam(sessionId: string, name: string, opts: { title: string }): Promise<void> {
     const s = await this.session(sessionId);
-    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person makes a kolab of their own`);
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person makes a team of their own`);
     if (!s.access.level || ACCESS_LEVELS.indexOf(s.access.level) < ACCESS_LEVELS.indexOf('write')) {
-      throw new AccessError(`making a kolab needs Write where you work; you hold ${describeAccess(s.access)} in ${s.kolab}`);
+      throw new AccessError(`making a team needs Write where you work; you hold ${describeAccess(s.access)} in ${s.team}`);
     }
-    await this.makeOwnKolab(s.actor_id, name, opts.title);
+    await this.makeOwnTeam(s.actor_id, name, opts.title);
   }
 
   /**
-   * A private kolab owned by `person`, with createOwnKolab's limits but the session's: the name
+   * A private team owned by `person`, with createOwnTeam's limits but the session's: the name
    * grammar and reserved names, the title, the cap per person and the rate. A person signing in
-   * makes one this way (D54, D55): someone new has no kolab to hold Write in yet.
+   * makes one this way (D54, D55): someone new has no team to hold Write in yet.
    */
-  async makeOwnKolab(person: string, name: string, titleGiven: string): Promise<void> {
+  async makeOwnTeam(person: string, name: string, titleGiven: string): Promise<void> {
     const p = await this.actor(person);
-    if (p.kind !== 'person') throw new AccessError(`${person} is an agent: only a person makes a kolab of their own`);
-    if (await this.archivedActor(person)) throw new AccessError(`${person} is archived, so it owns no new kolab`);
+    if (p.kind !== 'person') throw new AccessError(`${person} is an agent: only a person makes a team of their own`);
+    if (await this.archivedActor(person)) throw new AccessError(`${person} is archived, so it owns no new team`);
     const s = { actor_id: person };
-    if (!isKolabName(name) || name.length > 40) throw new TenancyError(`"${name}" isn't a valid kolab name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
-    if (isReservedKolabName(name)) throw new TenancyError(`the kolab name ${name} ${reservedFor(name)}; choose another`);
+    if (!isTeamName(name) || name.length > 40) throw new TenancyError(`"${name}" isn't a valid team name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
+    if (isReservedTeamName(name)) throw new TenancyError(`the team name ${name} ${reservedFor(name)}; choose another`);
     const title = titleGiven.trim();
-    if (!title || textLength(title) > MAX_KOLAB_TITLE) throw new TenancyError(`a kolab's title is 1 to ${MAX_KOLAB_TITLE} characters`);
+    if (!title || textLength(title) > MAX_TEAM_TITLE) throw new TenancyError(`a team's title is 1 to ${MAX_TEAM_TITLE} characters`);
     try {
       // The cap, the rate and the insert run under the access lock, counted in the database, so
       // calls at once, in this process or any other, can't pass either.
@@ -5021,30 +5026,30 @@ export class Kolab {
         await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
         const c = (await tx.query<{ owned: number; recent: number }>(
           `select count(*)::int as owned, count(*) filter (where created_at > now() - $2 * interval '1 millisecond')::int as recent
-             from kolab where owner_id = $1`, [s.actor_id, this.ownKolabs.windowMs])).rows[0];
-        if (c.recent >= this.ownKolabs.burst) {
-          throw new TenancyError(`you made ${c.recent} kolabs in the last ${Math.round(this.ownKolabs.windowMs / 60_000)} minutes; wait a while before making another`);
+             from team where owner_id = $1`, [s.actor_id, this.ownTeams.windowMs])).rows[0];
+        if (c.recent >= this.ownTeams.burst) {
+          throw new TenancyError(`you made ${c.recent} teams in the last ${Math.round(this.ownTeams.windowMs / 60_000)} minutes; wait a while before making another`);
         }
         const owned = c.owned;
-        if (owned >= this.ownKolabs.max) throw new TenancyError(`you own ${owned} kolabs, the most a person may own here (${this.ownKolabs.max})`);
-        if ((await tx.query(`select 1 from kolab where id = $1`, [name])).rows.length) throw new TenancyError(`the kolab name ${name} is taken: kolab names are unique across all of Konjir`);
-        await tx.query(`insert into kolab(id, owner_id, title, visibility, created_by) values ($1, $2, $3, 'private', $2)`, [name, s.actor_id, title]);
+        if (owned >= this.ownTeams.max) throw new TenancyError(`you own ${owned} teams, the most a person may own here (${this.ownTeams.max})`);
+        if ((await tx.query(`select 1 from team where id = $1`, [name])).rows.length) throw new TenancyError(`the team name ${name} is taken: team names are unique across all of Konjir`);
+        await tx.query(`insert into team(id, owner_id, title, visibility, created_by) values ($1, $2, $3, 'private', $2)`, [name, s.actor_id, title]);
       });
     } catch (e) {
-      if (String(e).includes('kolab_pkey')) throw new TenancyError(`the kolab name ${name} is taken: kolab names are unique across all of Konjir`);
+      if (String(e).includes('team_pkey')) throw new TenancyError(`the team name ${name} is taken: team names are unique across all of Konjir`);
       throw e;
     }
   }
 
   /**
-   * Moves a session's actor to another kolab or role (the web interface's kolab picker and role
+   * Moves a session's actor to another team or role (the web interface's team picker and role
    * switch): in one transaction under the access lock, the session ends, a new one opens and its
    * access is checked, so either both happen or neither does, and the old session's end is
    * signalled only once that commits (D41). Returns the new session's token.
    */
-  async switchSession(sessionId: string, to: { kolab: string; role: Role }): Promise<string> {
+  async switchSession(sessionId: string, to: { team: string; role: Role }): Promise<string> {
     if (!ROLES.includes(to.role)) throw new RoleError(`a role is one of ${ROLES.join(', ')}`);
-    await this.requireKolab(to.kolab);
+    await this.requireTeam(to.team);
     const token = newSessionToken();
     await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
@@ -5052,12 +5057,12 @@ export class Kolab {
         `update session s set ended_at = now(), ended_by = s.actor_id where ${LIVE_SESSION}
          returning s.id, s.actor_id, s.grant_id, s.expires_at, s.machine_key, s.place`, [sessionKey(sessionId)])).rows[0];
       if (!old) throw new RoleError('this session has ended');
-      // Access first, so an archived kolab is refused as any other it can't reach, saying nothing of the archive (D52).
-      if (!(await accessIn(tx, old.actor_id, to.kolab)).level) throw new AccessError(`no kolab ${to.kolab} you can reach`);
+      // Access first, so an archived team is refused as any other it can't reach, saying nothing of the archive (D52).
+      if (!(await accessIn(tx, old.actor_id, to.team)).level) throw new AccessError(`no team ${to.team} you can reach`);
       // A grant's session moves with its grant (D55): the new one carries it, with a fresh access token, so the refresh token keeps working.
       // A hand-issued one keeps its expiry (W2.22): switching never lengthens it. Either stays on its machine (D103).
       await insertSession(tx, token, {
-        actor: old.actor_id, role: to.role, kolab: to.kolab, machine: old.machine_key, place: old.place, grant: old.grant_id, by: old.actor_id,
+        actor: old.actor_id, role: to.role, team: to.team, machine: old.machine_key, place: old.place, grant: old.grant_id, by: old.actor_id,
         ...(old.grant_id ? { ttlS: this.oauth.accessTtlS } : old.expires_at !== null ? { until: old.expires_at } : { ttlS: this.sessions.handIssuedTtlS }),
       });
       await signal({ session: 'ended', id: old.id });
@@ -5066,66 +5071,66 @@ export class Kolab {
   }
 
   /**
-   * Creates a kolab owned by an account. Its name is unique across all of Konjir (TEN4), so
-   * one taken by any other account, or by an archived kolab, is refused (NameTakenError). `by` is
+   * Creates a team owned by an account. Its name is unique across all of Konjir (TEN4), so
+   * one taken by any other account, or by an archived team, is refused (NameTakenError). `by` is
    * who made it (W2.20).
    */
-  async createKolab(name: string, opts: { owner: string; title?: string; visibility?: Visibility; base?: AccessLevel; by: Doer }) {
+  async createTeam(name: string, opts: { owner: string; title?: string; visibility?: Visibility; base?: AccessLevel; by: Doer }) {
     const by = doer(opts?.by);
-    if (!isKolabName(name) || name.length > 40) throw new TenancyError(`"${name}" isn't a valid kolab name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
-    if (opts.title !== undefined && textLength(opts.title) > MAX_KOLAB_TITLE) throw new TenancyError(`a kolab's title is at most ${MAX_KOLAB_TITLE} characters`);
+    if (!isTeamName(name) || name.length > 40) throw new TenancyError(`"${name}" isn't a valid team name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
+    if (opts.title !== undefined && textLength(opts.title) > MAX_TEAM_TITLE) throw new TenancyError(`a team's title is at most ${MAX_TEAM_TITLE} characters`);
     if (opts.visibility !== undefined && !VISIBILITIES.includes(opts.visibility)) throw new TenancyError(`visibility is one of ${VISIBILITIES.join(', ')}`);
     if (opts.base !== undefined && !ACCESS_LEVELS.includes(opts.base)) throw new TenancyError(`a base permission is one of ${ACCESS_LEVELS.join(', ')}`);
-    const owner = await this.requireLiveAccount(opts.owner, undefined, 'owns no new kolab');
-    if (opts.base !== undefined && owner.kind !== 'organization') throw new TenancyError('only an organization\'s kolab has a base permission');
-    const taken = (archived?: boolean) => new NameTakenError(`the kolab name ${name} is taken: kolab names are unique across all of Konjir`,
-      archived ? { kind: 'kolab', id: name } : undefined);
-    const existing = (await this.db.query<{ archived: boolean }>(`select kj_kolab_archived(id) as archived from kolab where id = $1`, [name])).rows[0];
+    const owner = await this.requireLiveAccount(opts.owner, undefined, 'owns no new team');
+    if (opts.base !== undefined && owner.kind !== 'organization') throw new TenancyError('only an organization\'s team has a base permission');
+    const taken = (archived?: boolean) => new NameTakenError(`the team name ${name} is taken: team names are unique across all of Konjir`,
+      archived ? { kind: 'team', id: name } : undefined);
+    const existing = (await this.db.query<{ archived: boolean }>(`select kj_team_archived(id) as archived from team where id = $1`, [name])).rows[0];
     if (existing) throw taken(existing.archived);
     try {
-      await this.db.query(`insert into kolab(id, owner_id, title, visibility, base_permission, created_by) values ($1, $2, $3, $4, $5, $6)`,
+      await this.db.query(`insert into team(id, owner_id, title, visibility, base_permission, created_by) values ($1, $2, $3, $4, $5, $6)`,
         [name, opts.owner, opts.title ?? name, opts.visibility ?? 'private', opts.base ?? null, by]);
     } catch (e) {
-      if (String(e).includes('kolab_pkey')) throw taken();   // made by another call since the check
+      if (String(e).includes('team_pkey')) throw taken();   // made by another call since the check
       throw e;
     }
   }
 
-  /** One kolab, by its name, unless it is archived (D52). Kolab's own read: the caller checks who may see it. */
-  async kolabRow(id: string): Promise<KolabRow | undefined> {
-    return (await this.db.query<KolabRow>(
-      `select id, owner_id as owner, title, visibility, base_permission from kolab where id = $1 and not kj_kolab_archived(id)`, [id])).rows[0];
+  /** One team, by its name, unless it is archived (D52). konnect's own read: the caller checks who may see it. */
+  async teamRow(id: string): Promise<TeamRow | undefined> {
+    return (await this.db.query<TeamRow>(
+      `select id, owner_id as owner, title, visibility, base_permission from team where id = $1 and not kj_team_archived(id)`, [id])).rows[0];
   }
 
   /**
-   * Every kolab, or with `owner` that account's. Archived kolabs, and those of an archived account,
-   * are left out (D52); with `archived`, they are listed too, and every kolab says whether it is
+   * Every team, or with `owner` that account's. Archived teams, and those of an archived account,
+   * are left out (D52); with `archived`, they are listed too, and every team says whether it is
    * archived.
    */
-  async listKolabs(opts: { owner?: string; archived?: boolean; ids?: string[] } = {}): Promise<KolabRow[]> {
-    return this.kolabRows(opts);
+  async listTeams(opts: { owner?: string; archived?: boolean; ids?: string[] } = {}): Promise<TeamRow[]> {
+    return this.teamRows(opts);
   }
 
-  /** One page of listKolabs, by name (W2.21). */
-  async kolabsPage(opts: { owner?: string; archived?: boolean }, page: PageOpts = {}) {
+  /** One page of listTeams, by name (W2.21). */
+  async teamsPage(opts: { owner?: string; archived?: boolean }, page: PageOpts = {}) {
     const size = pageSize(page.limit);
-    const list = scoped('kolabs', opts);
+    const list = scoped('teams', opts);
     const [after] = (keyOf(list, page.cursor, ['text']) ?? [null]) as [string | null];
-    const { rows, next } = pageOf(await this.kolabRows(opts, after, size + 1), size, list, (r) => [r.id]);
+    const { rows, next } = pageOf(await this.teamRows(opts, after, size + 1), size, list, (r) => [r.id]);
     return { items: rows, next };
   }
 
-  private async kolabRows(opts: { owner?: string; archived?: boolean; ids?: string[] }, after: string | null = null, limit: number | null = null): Promise<KolabRow[]> {
-    const rows = (await this.db.query<KolabRow & { archived: boolean }>(
-      `select id, owner_id as owner, title, visibility, base_permission, kj_kolab_archived(id) as archived from kolab
-        where ($1::text is null or owner_id = $1) and ($2 or not kj_kolab_archived(id)) and ($3::text is null or id > $3)
+  private async teamRows(opts: { owner?: string; archived?: boolean; ids?: string[] }, after: string | null = null, limit: number | null = null): Promise<TeamRow[]> {
+    const rows = (await this.db.query<TeamRow & { archived: boolean }>(
+      `select id, owner_id as owner, title, visibility, base_permission, kj_team_archived(id) as archived from team
+        where ($1::text is null or owner_id = $1) and ($2 or not kj_team_archived(id)) and ($3::text is null or id > $3)
           and ($5::text[] is null or id = any($5::text[]))
         order by id limit $4`, [opts.owner ?? null, !!opts.archived, after, limit, opts.ids ?? null])).rows;
     return opts.archived ? rows : rows.map(({ archived: _, ...k }) => k);
   }
 
   /**
-   * Adds a user to an organization, or changes their role in it. Owners administer every kolab it
+   * Adds a user to an organization, or changes their role in it. Owners administer every team it
    * owns. The audit log records `by` (W2.20).
    */
   async addMember(org: string, user: string, role: OrgRole = 'member', opts: { by: Doer }) {
@@ -5141,7 +5146,7 @@ export class Kolab {
     });
   }
 
-  /** Removes a user from an organization and its teams. Their sessions narrow, or end if nothing is left. The audit log records `by` (W2.20). */
+  /** Removes a user from an organization and its org teams. Their sessions narrow, or end if nothing is left. The audit log records `by` (W2.20). */
   async removeMember(org: string, user: string, opts: { by: Doer }) {
     const by = doer(opts?.by);
     await this.requireAccount(org, 'organization');
@@ -5153,12 +5158,12 @@ export class Kolab {
     });
   }
 
-  /** Creates a team in an organization, under `parent` (a team of the same organization) if given. Returns its id, `<org>/<name>`. `by` is who (W2.20). */
+  /** Creates an org team in an organization, under `parent` (an org team of the same organization) if given. Returns its id, `<org>/<name>`. `by` is who (W2.20). */
   async addOrgTeam(org: string, name: string, opts: { parent?: string; by: Doer }): Promise<string> {
     const by = doer(opts?.by);
     if (!TEAM_NAME.test(name)) throw new TenancyError(`"${name}" isn't a valid team name: use lowercase letters, digits and '-', starting with a letter or digit`);
     checkText('a team\'s name', name, MAX_NAME);
-    await this.requireLiveAccount(org, 'organization', 'gets no new team');
+    await this.requireLiveAccount(org, 'organization', 'gets no new org team');
     const id = `${org}/${name}`;
     const parent = opts.parent === undefined ? null : opts.parent.includes('/') ? opts.parent : `${org}/${opts.parent}`;
     if (parent && !(await this.db.query(`select 1 from org_team where id = $1 and org_id = $2`, [parent, org])).rows.length) {
@@ -5169,12 +5174,12 @@ export class Kolab {
     return id;
   }
 
-  /** Adds a member of the team's organization to the team. The audit log records `by` (W2.20). */
+  /** Adds a member of the org team's organization to the org team. The audit log records `by` (W2.20). */
   async addOrgTeamMember(team: string, user: string, opts: { by: Doer }) {
     const by = doer(opts?.by);
     const t = (await this.db.query<{ org_id: string }>(`select org_id from org_team where id = $1`, [team])).rows[0];
-    if (!t) throw new TenancyError(`no team ${team}`);
-    await this.requireLiveAccount(t.org_id, 'organization', 'adds no team members');
+    if (!t) throw new TenancyError(`no org team ${team}`);
+    await this.requireLiveAccount(t.org_id, 'organization', 'adds no org team members');
     await this.requireLiveAccount(user, 'user', 'joins no team');
     if (!(await this.db.query(`select 1 from org_member where org_id = $1 and user_id = $2`, [t.org_id, user])).rows.length) {
       throw new TenancyError(`${user} isn't a member of ${t.org_id}; add them to it first`);
@@ -5188,7 +5193,7 @@ export class Kolab {
   /** Removes a user from a team. Their sessions narrow, or end if nothing is left. The audit log records `by` (W2.20). */
   async removeOrgTeamMember(team: string, user: string, opts: { by: Doer }) {
     const by = doer(opts?.by);
-    if (!(await this.db.query(`select 1 from org_team where id = $1`, [team])).rows.length) throw new TenancyError(`no team ${team}`);
+    if (!(await this.db.query(`select 1 from org_team where id = $1`, [team])).rows.length) throw new TenancyError(`no org team ${team}`);
     return this.changeAccess({ users: [user] }, by, async (tx) => {
       const r = await tx.query(`delete from org_team_member where org_team_id = $1 and user_id = $2 returning org_team_id`, [team, user]);
       if (r.rows.length) await audit(tx, by, 'team_member.removed', { subject: user, detail: { team } });
@@ -5196,17 +5201,17 @@ export class Kolab {
   }
 
   /**
-   * Grants access to a kolab, replacing any grant the grantee had there: to a person, a team
-   * (`<org>/<team>`, of the organization that owns the kolab) or an agent (TEN9). A Write grant
+   * Grants access to a team, replacing any grant the grantee had there: to a person, a team
+   * (`<org>/<team>`, of the organization that owns the team) or an agent (TEN9). A Write grant
    * covers `layers`, both by default (TEN8). An agent may never be granted more than its owner
    * holds there (D30): a higher level, or a layer its owner can't write, is refused. A grant
    * that lowers access narrows the grantee's sessions (and its agents'), and ends any that can
-   * no longer reach the kolab. The audit log records `by` (W2.20).
+   * no longer reach the team. The audit log records `by` (W2.20).
    */
-  async grant(kolab: string, to: string, level: AccessLevel, opts: { layers?: Layer[]; by: Doer }) {
+  async grant(team: string, to: string, level: AccessLevel, opts: { layers?: Layer[]; by: Doer }) {
     const by = doer(opts?.by);
     if (!ACCESS_LEVELS.includes(level)) throw new TenancyError(`a level is one of ${ACCESS_LEVELS.join(', ')}`);
-    const k = await this.requireLiveKolab(kolab, 'grants no access');
+    const k = await this.requireLiveTeam(team, 'grants no access');
     let layers: Layer[];
     if (level === 'write') {
       layers = [...new Set(opts.layers ?? LAYERS)];
@@ -5221,35 +5226,35 @@ export class Kolab {
     if (grantee.column !== 'org_team_id' && await this.archivedActor(to)) throw new TenancyError(`${to} is archived, so it is granted nothing; unarchive it first`);
     return this.changeAccess(granted(grantee), by, async (tx) => {
       // Against what its owner holds now, in this transaction.
-      if (grantee.column === 'agent_id') await requireWithinCap(tx, grantee, kolab, { level, layers });
-      const joining = grantee.column === 'user_id' && !(await ownerAccess(tx, grantee.id, kolab)).level;
+      if (grantee.column === 'agent_id') await requireWithinCap(tx, grantee, team, { level, layers });
+      const joining = grantee.column === 'user_id' && !(await ownerAccess(tx, grantee.id, team)).level;
       // Made or replaced in place, so the audit row it needs is grant.set (kj_access_audited).
-      await tx.query(`insert into kolab_grant(kolab_id, ${grantee.column}, level, functional, technical) values ($1, $2, $3, $4, $5)
-                      on conflict (kolab_id, ${grantee.column}) where ${grantee.column} is not null
+      await tx.query(`insert into team_grant(team_id, ${grantee.column}, level, functional, technical) values ($1, $2, $3, $4, $5)
+                      on conflict (team_id, ${grantee.column}) where ${grantee.column} is not null
                       do update set level = excluded.level, functional = excluded.functional, technical = excluded.technical`,
-        [kolab, grantee.id, level, layers.includes('functional'), layers.includes('technical')]);
-      await audit(tx, by, 'grant.set', { kolab, subject: grantee.id, detail: { level, layers } });
-      // A person new to the kolab: their unread starts now (startFollowedPositionsIn).
-      if (joining) await startFollowedPositionsIn(tx, kolab, grantee.id);
+        [team, grantee.id, level, layers.includes('functional'), layers.includes('technical')]);
+      await audit(tx, by, 'grant.set', { team, subject: grantee.id, detail: { level, layers } });
+      // A person new to the team: their unread starts now (startFollowedPositionsIn).
+      if (joining) await startFollowedPositionsIn(tx, team, grantee.id);
     });
   }
 
-  /** Removes a grantee's grant on a kolab. Sessions narrow, and any that can no longer reach it end. The audit log records `by` (W2.20). */
-  async revoke(kolab: string, to: string, opts: { by: Doer }) {
+  /** Removes a grantee's grant on a team. Sessions narrow, and any that can no longer reach it end. The audit log records `by` (W2.20). */
+  async revoke(team: string, to: string, opts: { by: Doer }) {
     const by = doer(opts?.by);
-    const grantee = await this.grantee(to, await this.requireKolab(kolab));
+    const grantee = await this.grantee(to, await this.requireTeam(team));
     return this.changeAccess(granted(grantee), by, async (tx) => {
-      const r = await tx.query(`delete from kolab_grant where kolab_id = $1 and ${grantee.column} = $2 returning kolab_id`, [kolab, grantee.id]);
-      if (r.rows.length) await audit(tx, by, 'grant.removed', { kolab, subject: grantee.id });
+      const r = await tx.query(`delete from team_grant where team_id = $1 and ${grantee.column} = $2 returning team_id`, [team, grantee.id]);
+      if (r.rows.length) await audit(tx, by, 'grant.removed', { team, subject: grantee.id });
     });
   }
 
   /** Who a grant names: a team if it has a '/', else an actor: a person (by their user account) or an agent. */
-  private async grantee(to: string, k: KolabRow): Promise<{ column: 'user_id' | 'org_team_id' | 'agent_id'; id: string; owner?: string }> {
+  private async grantee(to: string, k: TeamRow): Promise<{ column: 'user_id' | 'org_team_id' | 'agent_id'; id: string; owner?: string }> {
     if (to.includes('/')) {
       const t = (await this.db.query<{ org_id: string }>(`select org_id from org_team where id = $1`, [to])).rows[0];
       if (!t) throw new TenancyError(`no team ${to}`);
-      if (t.org_id !== k.owner) throw new TenancyError(`team ${to} belongs to ${t.org_id}; only the owning organization's teams are granted access to kolab ${k.id}`);
+      if (t.org_id !== k.owner) throw new TenancyError(`team ${to} belongs to ${t.org_id}; only the owning organization's teams are granted access to team ${k.id}`);
       return { column: 'org_team_id', id: to };
     }
     const a = await this.findActor(to);
@@ -5260,22 +5265,22 @@ export class Kolab {
     return a.kind === 'person' ? { column: 'user_id', id: to } : { column: 'agent_id', id: to, owner: a.owner! };
   }
 
-  /** An actor's access to a kolab: for an agent, its own grant cut down to its owner's (D30). */
-  async access(actorId: string, kolab: string): Promise<Access> {
-    return accessIn(this.db, actorId, kolab);
+  /** An actor's access to a team: for an agent, its own grant cut down to its owner's (D30). */
+  async access(actorId: string, team: string): Promise<Access> {
+    return accessIn(this.db, actorId, team);
   }
 
   /**
-   * The kolabs an actor holds access to through ownership, membership or a grant: not those it
+   * The teams an actor holds access to through ownership, membership or a grant: not those it
    * could only read because they are public or internal. Only these are candidates, so it costs
-   * one kj_access per kolab the actor is tied to, not per kolab in Konjir.
+   * one kj_access per team the actor is tied to, not per team in Konjir.
    */
   async reachable(actorId: string): Promise<string[]> {
     return reachableIn(this.db, actorId);
   }
 
   /**
-   * Changes who holds what, then ends every open session that can no longer reach its kolab,
+   * Changes who holds what, then ends every open session that can no longer reach its team,
    * in the same transaction, and tells listeners so their streams close (D41). Sessions that
    * can still reach it narrow by themselves: access is computed on each use. Returns how many
    * sessions ended. `by` made the change: `fn` records it in the audit log, and the sessions it
@@ -5294,14 +5299,14 @@ export class Kolab {
   }
 
   /**
-   * Ends every open session that can no longer reach its kolab, and tells listeners (D41); and
-   * marks the links and forks across kolabs held by `actors`, found with no access, after a change
-   * made outside Kolab's verbs (LNK8).
+   * Ends every open session that can no longer reach its team, and tells listeners (D41); and
+   * marks the links and forks across teams held by `actors`, found with no access, after a change
+   * made outside konnect's verbs (LNK8).
    */
   private async endUnreachable(actors: string[]): Promise<number> {
     const r = await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
-      // Kolab finds it, after a change made elsewhere: Kolab ends the sessions (W2.20).
+      // konnect finds it, after a change made elsewhere: konnect ends the sessions (W2.20).
       const endedIds = await endUnreachableIn(tx, signal, SYSTEM_ACTOR);
       await this.moveAppGrantsIn(tx, endedIds, SYSTEM_ACTOR);
       const ended = endedIds.length;
@@ -5313,46 +5318,46 @@ export class Kolab {
   // ---- members and messages --------------------------------------------------
 
   /**
-   * In `q`, the members of `kolab` a message may go between: everyone who holds access there now
-   * (holderRows), people and agents alike. Someone who only reads a public kolab holds nothing in
+   * In `q`, the members of `team` a message may go between: everyone who holds access there now
+   * (holderRows), people and agents alike. Someone who only reads a public team holds nothing in
    * it, and is no member.
    */
-  private async membersIn(q: Q, kolab: string) {
-    return (await holderRows(q, kolab)).filter((h) => h.rank > 0);
+  private async membersIn(q: Q, team: string) {
+    return (await holderRows(q, team)).filter((h) => h.rank > 0);
   }
 
   /**
-   * The members of the session's kolab, for a member (konjir_list_members): who a message can go
+   * The members of the session's team, for a member (konjir_list_members): who a message can go
    * to, by name, each with its kind, an agent's owner when the owner is a member too, and whether a
-   * session of theirs is open in the kolab now, and `login`, the GitHub username behind them, so an
+   * session of theirs is open in the team now, and `login`, the GitHub username behind them, so an
    * app can show their avatar: a person's own, as their GitHub identity has it (the login they last
    * signed in with, which their actor id was made from, D55), an agent's its owner's; null for one
    * with no GitHub identity (an organization's agent, or a person an admin made and never linked).
    * An agent whose owner is a person who is a member here says `owner_reads`: its owner reads its
-   * direct messages (agentMessagesPage). Not what each holds: that is for the kolab's Admins
+   * direct messages (agentMessagesPage). Not what each holds: that is for the team's Admins
    * (listAccess). A page at a time, by name (W2.21).
    */
-  async membersPage(sessionId: string, page: PageOpts = {}): Promise<{ kolab: string; items: Member[]; next: string | null }> {
+  async membersPage(sessionId: string, page: PageOpts = {}): Promise<{ team: string; items: Member[]; next: string | null }> {
     const s = await this.session(sessionId);
     const size = pageSize(page.limit);
-    const list = scoped('members', { kolab: s.kolab });
+    const list = scoped('members', { team: s.team });
     const [after] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
-    const members = await this.membersIn(this.db, s.kolab);
+    const members = await this.membersIn(this.db, s.team);
     if (!members.some((h) => h.id === s.actor_id)) throw new AccessError(notAMember(s));
     const here = new Set((await this.db.query<{ actor_id: string }>(
       `select distinct s.actor_id from session s left join oauth_grant g on g.id = s.grant_id
-        where s.kolab_id = $1 and ${OPEN_SESSION}`, [s.kolab])).rows.map((r) => r.actor_id));
+        where s.team_id = $1 and ${OPEN_SESSION}`, [s.team])).rows.map((r) => r.actor_id));
     const names = new Set(members.map((h) => h.id));
     const sorted = members.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).filter((h) => after === undefined || h.id > after);
     const { rows, next } = pageOf(sorted.slice(0, size + 1), size, list, (h) => [h.id]);
     // The person behind each shown: an agent's owner only when the owner is a member here, as `owner`
-    // names them, so no login says who owns an agent whose owner this kolab doesn't show.
+    // names them, so no login says who owns an agent whose owner this team doesn't show.
     const behind = (h: { id: string; kind: ActorKind; owner_id: string | null }) => (h.kind === 'agent' ? (h.owner_id !== null && names.has(h.owner_id) ? h.owner_id : null) : h.id);
     const logins = new Map((await this.db.query<{ actor_id: string; login: string; subject: string }>(
       `select actor_id, login, subject from identity where provider = $1 and actor_id = any($2::text[])`,
       [GITHUB_PROVIDER, [...new Set(rows.map(behind).filter((x): x is string => x !== null))]])).rows.map((r) => [r.actor_id, r]));
     return {
-      kolab: s.kolab, next,
+      team: s.team, next,
       items: rows.map((h) => ({
         actor: h.id, kind: h.kind, owner: h.owner_id !== null && names.has(h.owner_id) ? h.owner_id : null,
         ...(h.kind === 'agent' ? { label: agentLabel(h) } : {}),
@@ -5367,50 +5372,50 @@ export class Kolab {
   }
 
   /**
-   * Sends a message from the session's actor to another member of its kolab, a person or an agent
+   * Sends a message from the session's actor to another member of its team, a person or an agent
    * (konjir_send_message). It names no element and no layer, blocks no work, and no job takes it:
    * only the two of them read it. It reaches its recipient through their answers, which a listening
    * session hears at once, and waits there unread for one that isn't. `replyTo` names the message it
-   * answers, one between the same two members in this kolab. Both must be members when it is sent,
+   * answers, one between the same two members in this team. Both must be members when it is sent,
    * checked under the access lock; one from the sender's owner's budget of messages is held for it
-   * and marked used as it commits (W2.21). An archived kolab takes none.
+   * and marked used as it commits (W2.21). An archived team takes none.
    */
   async sendMessage(sessionId: string, to: string, body: string, opts: { replyTo?: string; nonce?: string } = {}): Promise<Message> {
     if (typeof body !== 'string' || !body.trim()) throw new LimitError('a message needs some words: give message');
     checkText('the message', body, MAX_MESSAGE_TEXT);
     const nonce = nonceOf(opts.nonce);
     const s = await this.session(sessionId);
-    if (to === s.actor_id) throw new LimitError(`${to} is you: a message goes to another member of kolab ${s.kolab}`);
+    if (to === s.actor_id) throw new LimitError(`${to} is you: a message goes to another member of team ${s.team}`);
     // A send repeated with its nonce: the message it sent, with nothing sent or spent again.
     const repeat = async (q: Q) => {
       if (nonce === null) return undefined;
       const m = (await q.query<MessageRow>(`select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id
-        where m.kolab_id = $1 and m.sent_by = $2 and m.nonce = $3`, [s.kolab, s.actor_id, nonce])).rows[0];
+        where m.team_id = $1 and m.sent_by = $2 and m.nonce = $3`, [s.team, s.actor_id, nonce])).rows[0];
       if (!m) return undefined;
-      if (m.sent_to !== to || m.body !== body || m.reply_to !== (opts.replyTo ?? null)) throw new LimitError(`nonce ${nonce} names another message you sent in kolab ${s.kolab}: give a new nonce for a new message`);
+      if (m.sent_to !== to || m.body !== body || m.reply_to !== (opts.replyTo ?? null)) throw new LimitError(`nonce ${nonce} names another message you sent in team ${s.team}: give a new nonce for a new message`);
       // As the first send said it: who else reads it.
-      return { ...messageOf(m), ...readableBy(await this.readersAmong(q, s.kolab, [m.sent_by, m.sent_to]), m.sent_by, m.sent_to) };
+      return { ...messageOf(m), ...readableBy(await this.readersAmong(q, s.team, [m.sent_by, m.sent_to]), m.sent_by, m.sent_to) };
     };
     const before = await repeat(this.db);
     if (before) return before;
     let queued = false;
     let id = '';
     const sent = await this.rated(s.actor_id, 'message', (hold) => this.inTransaction(async (tx, signal) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so it takes no new messages`);
-      const members = await this.membersIn(tx, s.kolab);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so it takes no new messages`);
+      const members = await this.membersIn(tx, s.team);
       if (!members.some((h) => h.id === s.actor_id)) throw new AccessError(notAMember(s));
       // One refusal for anyone who isn't a member, whether or not Konjir knows the name.
       const recipient = members.find((h) => h.id === to);
-      if (!recipient) throw new AccessError(`${to} is not a member of kolab ${s.kolab}, so no message can go to them: konjir_list_members lists who is`);
+      if (!recipient) throw new AccessError(`${to} is not a member of kolab ${s.team}, so no message can go to them: konjir_list_members lists who is`);
       if (opts.replyTo !== undefined) {
         const r = (await tx.query<{ sent_by: string; sent_to: string }>(
-          `select sent_by, sent_to from message where id = $1 and kolab_id = $2`, [opts.replyTo, s.kolab])).rows[0];
+          `select sent_by, sent_to from message where id = $1 and team_id = $2`, [opts.replyTo, s.team])).rows[0];
         const between = r && ((r.sent_by === s.actor_id && r.sent_to === to) || (r.sent_by === to && r.sent_to === s.actor_id));
-        if (!between) throw new LimitError(`reply_to names no message between you and ${to} in kolab ${s.kolab}: give the id of one, or leave it out`);
+        if (!between) throw new LimitError(`reply_to names no message between you and ${to} in team ${s.team}: give the id of one, or leave it out`);
       }
       // The conversation's lock: its messages are numbered one at a time, in the order they commit,
       // so marking read up to one (konjir_mark_messages_read) never passes one that commits later.
-      await tx.query(`select pg_advisory_xact_lock(${CONVERSATION_LOCK}, hashtext($1))`, [conversationKey(s.kolab, s.actor_id, to)]);
+      await tx.query(`select pg_advisory_xact_lock(${CONVERSATION_LOCK}, hashtext($1))`, [conversationKey(s.team, s.actor_id, to)]);
       const again = await repeat(tx);
       if (again) throw new Repeated(again);
       await tx.exec('set local role kj_system');
@@ -5418,23 +5423,23 @@ export class Kolab {
       // to an agent counts in its own run, and one to a person counts nothing.
       const run = await this.countRun(tx, s, recipient.kind === 'agent');
       const last = (await tx.query<{ id: string }>(
-        `select greatest((select max(id) from message where kolab_id = $1 and sent_by = $2 and sent_to = $3),
-                         (select max(id) from message where kolab_id = $1 and sent_by = $3 and sent_to = $2)) as id`, [s.kolab, s.actor_id, to])).rows[0];
+        `select greatest((select max(id) from message where team_id = $1 and sent_by = $2 and sent_to = $3),
+                         (select max(id) from message where team_id = $1 and sent_by = $3 and sent_to = $2)) as id`, [s.team, s.actor_id, to])).rows[0];
       const fresh = ulid();
       id = last?.id && fresh <= last.id ? ulid(decodeTime(last.id) + 1) : fresh;
       await this.useRate(tx, hold);
       const sent = (await tx.query<{ sent_at: Date | string }>(
-        `insert into message(id, kolab_id, sent_by, sent_to, body, reply_to, nonce) values ($1,$2,$3,$4,$5,$6,$7) returning sent_at`,
-        [id, s.kolab, s.actor_id, to, body, opts.replyTo ?? null, nonce])).rows[0];
-      if (run) await tx.query(`insert into message_run(message_id, kolab_id, agent_run) values ($1, $2, $3)`, [id, s.kolab, run]);
-      await signal({ inbox: 'actor', kolab: s.kolab, actor: to });
+        `insert into message(id, team_id, sent_by, sent_to, body, reply_to, nonce) values ($1,$2,$3,$4,$5,$6,$7) returning sent_at`,
+        [id, s.team, s.actor_id, to, body, opts.replyTo ?? null, nonce])).rows[0];
+      if (run) await tx.query(`insert into message_run(message_id, team_id, agent_run) values ($1, $2, $3)`, [id, s.team, run]);
+      await signal({ inbox: 'actor', team: s.team, actor: to });
       // The owner of an agent at either end reads it (agentMessagesPage): their answers are signalled
       // too, unchanged, so an open listen stream of theirs hears that their agents' traffic moved.
       const readers = readersOf(members);
       const owners = [...new Set([readers.get(s.actor_id), readers.get(to)])].filter((o): o is string => !!o);
-      for (const owner of owners) if (owner !== to) await signal({ inbox: 'actor', kolab: s.kolab, actor: owner });
+      for (const owner of owners) if (owner !== to) await signal({ inbox: 'actor', team: s.team, actor: owner });
       // Their owners may be pushed of it too (agentPushes), so the job is queued for them as well.
-      queued = await this.enqueuePush(tx, { kind: 'dm', kolab: s.kolab, id, recipients: [to, ...owners] });
+      queued = await this.enqueuePush(tx, { kind: 'dm', team: s.team, id, recipients: [to, ...owners] });
       return { id, from: s.actor_id, to, message: body, reply_to: opts.replyTo ?? null, sent_at: iso(sent.sent_at)!, read_at: null, ...readableBy(readers, s.actor_id, to) };
     }, { access: true })).catch(async (e: unknown) => {
       if (e instanceof Repeated) return e.message as Message;
@@ -5449,12 +5454,12 @@ export class Kolab {
     if (sent.id !== id) return sent;
     if (queued) this.wake();
     // Committed: this process's listeners hear it.
-    this.tellSent({ kind: 'dm', kolab: s.kolab, id, from: s.actor_id, to, message: body, recipients: [to] });
+    this.tellSent({ kind: 'dm', team: s.team, id, from: s.actor_id, to, message: body, recipients: [to] });
     return sent;
   }
 
   /**
-   * The unread messages to the session's actor in its kolab, oldest first, at most MESSAGES_AT_ONCE,
+   * The unread messages to the session's actor in its team, oldest first, at most MESSAGES_AT_ONCE,
    * with how many are unread in all: what its answers carry. Reading them here marks nothing.
    */
   async unreadMessages(sessionId: string): Promise<{ unread: number; items: (Message & { capped?: true })[] }> {
@@ -5462,40 +5467,40 @@ export class Kolab {
     const rows = (await this.db.query<MessageRow & { agent_run: number }>(
       `select ${MESSAGE_COLUMNS}, coalesce(mr.agent_run, 0) as agent_run from message m left join message_receipt r on r.message_id = m.id
          left join message_run mr on mr.message_id = m.id
-        where m.kolab_id = $1 and m.sent_to = $2 and r.message_id is null order by m.id limit $3`, [s.kolab, s.actor_id, MESSAGES_AT_ONCE])).rows;
+        where m.team_id = $1 and m.sent_to = $2 and r.message_id is null order by m.id limit $3`, [s.team, s.actor_id, MESSAGES_AT_ONCE])).rows;
     // Past the loop cap, an agent's message to an agent wakes it no more: still delivered, and unread (migration 0052).
-    const cap = s.kind === 'agent' && rows.some((m) => m.agent_run > 0) ? await this.agentReplyCapIn(this.db, s.kolab) : Infinity;
+    const cap = s.kind === 'agent' && rows.some((m) => m.agent_run > 0) ? await this.agentReplyCapIn(this.db, s.team) : Infinity;
     const unread = rows.length < MESSAGES_AT_ONCE ? rows.length : (await this.db.query<{ n: number }>(
-      `select count(*)::int as n from message m where m.kolab_id = $1 and m.sent_to = $2
-          and not exists (select 1 from message_receipt r where r.message_id = m.id)`, [s.kolab, s.actor_id])).rows[0].n;
-    const readers = await this.readersAmong(this.db, s.kolab, rows.flatMap((m) => [m.sent_by, m.sent_to]));
+      `select count(*)::int as n from message m where m.team_id = $1 and m.sent_to = $2
+          and not exists (select 1 from message_receipt r where r.message_id = m.id)`, [s.team, s.actor_id])).rows[0].n;
+    const readers = await this.readersAmong(this.db, s.team, rows.flatMap((m) => [m.sent_by, m.sent_to]));
     return { unread, items: rows.map((m) => ({ ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to), ...(m.agent_run > cap ? { capped: true as const } : {}) })) };
   }
 
   /**
-   * How many of the session's actor's unread messages in its kolab may wake it: all of them, but
-   * for an agent those an agent sent it past the kolab's agent_reply_cap (capped). The answers carry
+   * How many of the session's actor's unread messages in its team may wake it: all of them, but
+   * for an agent those an agent sent it past the team's agent_reply_cap (capped). The answers carry
    * it as messages.waking, so a client wakes when it rises, whether or not the new one is among the
    * items shown. Counted up to UNREAD_COUNT_CEILING, well above the MESSAGES_AT_ONCE shown; past it,
    * waking_more is true, and a client goes by the rise in unread instead, so the ceiling hides no rise.
    */
   async wakingMessages(sessionId: string): Promise<{ waking: number; waking_more?: true }> {
     const s = await this.session(sessionId);
-    const cap = s.kind === 'agent' ? await this.agentReplyCapIn(this.db, s.kolab) : MAX_AGENT_REPLY_CAP + 1;
+    const cap = s.kind === 'agent' ? await this.agentReplyCapIn(this.db, s.team) : MAX_AGENT_REPLY_CAP + 1;
     // The unread ones, found as unreadMessages finds them, counted up to UNREAD_COUNT_CEILING + 1.
     const n = (await this.db.query<{ n: number }>(
       `select count(*)::int as n from (select 1 from message m left join message_receipt r on r.message_id = m.id
          left join message_run mr on mr.message_id = m.id
-        where m.kolab_id = $1 and m.sent_to = $2 and r.message_id is null and coalesce(mr.agent_run, 0) <= $3 limit $4) z`,
-      [s.kolab, s.actor_id, cap, UNREAD_COUNT_CEILING + 1])).rows[0].n;
+        where m.team_id = $1 and m.sent_to = $2 and r.message_id is null and coalesce(mr.agent_run, 0) <= $3 limit $4) z`,
+      [s.team, s.actor_id, cap, UNREAD_COUNT_CEILING + 1])).rows[0].n;
     return n > UNREAD_COUNT_CEILING ? { waking: UNREAD_COUNT_CEILING, waking_more: true } : { waking: n };
   }
 
   /**
-   * Reads the session's actor's unread messages in its kolab, oldest first, at most `limit`
+   * Reads the session's actor's unread messages in its team, oldest first, at most `limit`
    * (MESSAGES_AT_ONCE by default and at most), and marks each read, as its recipient
    * (konjir_read_messages). With `from`, only those that member sent, and `more` counts only
-   * theirs: the rest stay unread. `more` is how many stay unread. In an archived kolab, which changes no
+   * theirs: the rest stay unread. `more` is how many stay unread. In an archived team, which changes no
    * more, they are returned and stay unread.
    */
   async readMessages(sessionId: string, opts: { limit?: number | null; from?: string | null } = {}): Promise<{ messages: Message[]; more: number }> {
@@ -5504,30 +5509,30 @@ export class Kolab {
     // With `from`, only that member's: by name, or an agent as <owner>/<label>.
     const from = opts.from === undefined || opts.from === null ? null : memberName(opts.from);
     return this.inTransaction(async (tx, signal) => {
-      const archived = (await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length > 0;
+      const archived = (await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length > 0;
       await tx.exec('set local role kj_system');
-      const unread = `m.kolab_id = $1 and m.sent_to = $2 and ($3::text is null or m.sent_by = $3) and not exists (select 1 from message_receipt r where r.message_id = m.id)`;
+      const unread = `m.team_id = $1 and m.sent_to = $2 and ($3::text is null or m.sent_by = $3) and not exists (select 1 from message_receipt r where r.message_id = m.id)`;
       const ids = archived
-        ? (await tx.query<{ id: string }>(`select m.id from message m where ${unread} order by m.id limit $4`, [s.kolab, s.actor_id, from, size])).rows.map((r) => r.id)
+        ? (await tx.query<{ id: string }>(`select m.id from message m where ${unread} order by m.id limit $4`, [s.team, s.actor_id, from, size])).rows.map((r) => r.id)
         : (await tx.query<{ message_id: string }>(
-          `insert into message_receipt(message_id, kolab_id, actor_id)
-           select m.id, m.kolab_id, m.sent_to from message m where ${unread} order by m.id limit $4
-           on conflict (message_id) do nothing returning message_id`, [s.kolab, s.actor_id, from, size])).rows.map((r) => r.message_id);
+          `insert into message_receipt(message_id, team_id, actor_id)
+           select m.id, m.team_id, m.sent_to from message m where ${unread} order by m.id limit $4
+           on conflict (message_id) do nothing returning message_id`, [s.team, s.actor_id, from, size])).rows.map((r) => r.message_id);
       const rows = (await tx.query<MessageRow>(
         `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id
           where m.id = any($1::text[]) order by m.id`, [ids])).rows;
-      const left = (await tx.query<{ n: number }>(`select count(*)::int as n from message m where ${unread}`, [s.kolab, s.actor_id, from])).rows[0].n;
+      const left = (await tx.query<{ n: number }>(`select count(*)::int as n from message m where ${unread}`, [s.team, s.actor_id, from])).rows[0].n;
       // The actor's other sessions hear that their answers hold fewer unread.
-      if (ids.length && !archived) await signal({ inbox: 'actor', kolab: s.kolab, actor: s.actor_id });
+      if (ids.length && !archived) await signal({ inbox: 'actor', team: s.team, actor: s.actor_id });
       return { rows, more: archived ? Math.max(0, left - ids.length) : left };
     }).then(async ({ rows, more }) => {
-      const readers = await this.readersAmong(this.db, s.kolab, rows.flatMap((m) => [m.sent_by, m.sent_to]));
+      const readers = await this.readersAmong(this.db, s.team, rows.flatMap((m) => [m.sent_by, m.sent_to]));
       return { messages: rows.map((m) => ({ ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to) })), more };
     });
   }
 
   /**
-   * One page of the session's actor's direct conversations in its kolab (konjir_list_conversations):
+   * One page of the session's actor's direct conversations in its team (konjir_list_conversations):
    * one row per member it has exchanged a message with, either way, a member now or not, with the
    * newest message between them, how many of theirs it hasn't read among their newest UNREAD_SCAN
    * (up to UNREAD_COUNT_CEILING; unread_more past it, or when the oldest of those is unread too) and
@@ -5539,37 +5544,37 @@ export class Kolab {
    */
   async conversationsPage(sessionId: string, page: PageOpts = {}): Promise<{ items: Conversation[]; next: string | null }> {
     const s = await this.session(sessionId);
-    return this.conversationsOf(s.kolab, s.actor_id, page, scoped('conversations', { kolab: s.kolab, actor: s.actor_id }));
+    return this.conversationsOf(s.team, s.actor_id, page, scoped('conversations', { team: s.team, actor: s.actor_id }));
   }
 
   /**
-   * One page of `actor`'s direct conversations in `kolab`, paged under `list` (conversationsPage, and
+   * One page of `actor`'s direct conversations in `team`, paged under `list` (conversationsPage, and
    * an owner's agentConversationsPage): `unread` is `actor`'s own. Each says who else reads it
    * (readable_by: an agent's owner).
    */
-  private async conversationsOf(kolab: string, actor: string, page: PageOpts, list: string): Promise<{ items: Conversation[]; next: string | null }> {
-    const s = { kolab, actor_id: actor };
+  private async conversationsOf(team: string, actor: string, page: PageOpts, list: string): Promise<{ items: Conversation[]; next: string | null }> {
+    const s = { team, actor_id: actor };
     const size = pageSize(page.limit);
     const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
     const rows = (await this.db.query<MessageRow & { other: string; unread: number; scanned: number; edge_unread: boolean | null }>(
       `with recursive senders(other) as (
-         (select sent_by from message where kolab_id = $1 and sent_to = $2 order by sent_by limit 1)
+         (select sent_by from message where team_id = $1 and sent_to = $2 order by sent_by limit 1)
          union all
-         select (select m.sent_by from message m where m.kolab_id = $1 and m.sent_to = $2 and m.sent_by > t.other order by m.sent_by limit 1)
+         select (select m.sent_by from message m where m.team_id = $1 and m.sent_to = $2 and m.sent_by > t.other order by m.sent_by limit 1)
            from senders t where t.other is not null
        ), recipients(other) as (
-         (select sent_to from message where kolab_id = $1 and sent_by = $2 order by sent_to limit 1)
+         (select sent_to from message where team_id = $1 and sent_by = $2 order by sent_to limit 1)
          union all
-         select (select m.sent_to from message m where m.kolab_id = $1 and m.sent_by = $2 and m.sent_to > t.other order by m.sent_to limit 1)
+         select (select m.sent_to from message m where m.team_id = $1 and m.sent_by = $2 and m.sent_to > t.other order by m.sent_to limit 1)
            from recipients t where t.other is not null
        ), partners as (
          select other from senders where other is not null union select other from recipients where other is not null
        ), newest as (
          select p.other, l.id from partners p cross join lateral (
            select z.id from (
-             (select id from message where kolab_id = $1 and sent_to = $2 and sent_by = p.other order by id desc limit 1)
+             (select id from message where team_id = $1 and sent_to = $2 and sent_by = p.other order by id desc limit 1)
              union all
-             (select id from message where kolab_id = $1 and sent_by = $2 and sent_to = p.other order by id desc limit 1)
+             (select id from message where team_id = $1 and sent_by = $2 and sent_to = p.other order by id desc limit 1)
            ) z order by z.id desc limit 1) l
          where $3::text is null or l.id < $3
          order by l.id desc limit $4
@@ -5582,11 +5587,11 @@ export class Kolab {
            select (count(*) filter (where w.unread))::int as unread, count(*)::int as scanned,
                   (array_agg(w.unread order by w.id))[1] as edge_unread
              from (select u.id, not exists (select 1 from message_receipt ur where ur.message_id = u.id) as unread
-                     from message u where u.kolab_id = $1 and u.sent_to = $2 and u.sent_by = n.other order by u.id desc limit $5) w) c
+                     from message u where u.team_id = $1 and u.sent_to = $2 and u.sent_by = n.other order by u.id desc limit $5) w) c
         order by m.id desc`,
-      [s.kolab, s.actor_id, before ?? null, size + 1, UNREAD_SCAN])).rows;
+      [s.team, s.actor_id, before ?? null, size + 1, UNREAD_SCAN])).rows;
     const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
-    const readers = await this.readersAmong(this.db, kolab, shown.flatMap((r) => [r.sent_by, r.sent_to]));
+    const readers = await this.readersAmong(this.db, team, shown.flatMap((r) => [r.sent_by, r.sent_to]));
     return {
       next,
       items: shown.map((r) => ({
@@ -5601,12 +5606,12 @@ export class Kolab {
 
   /**
    * Marks read every message `with` (by name, or an agent as `<owner>/<label>`) sent the session's
-   * actor in its kolab, up to and including the message `upTo` (konjir_mark_messages_read): "read
+   * actor in its team, up to and including the message `upTo` (konjir_mark_messages_read): "read
    * up to here", as a client scrolls a conversation. `upTo` must be a message between the two of
    * them there, either way, so a client may name the newest message it shows, its own included;
    * any other id is refused. Only messages to the caller get receipts, and one already read keeps
    * its own. `marked` is how many were marked now. The caller's other sessions are signalled when
-   * any were. An archived kolab changes no more, and is refused.
+   * any were. An archived team changes no more, and is refused.
    */
   async markMessagesRead(sessionId: string, given: string, upTo: string): Promise<{ with: string; up_to: string; marked: number }> {
     if (typeof given !== 'string' || !given.trim()) throw new LimitError('name the member whose messages to mark read: with=<member>');
@@ -5614,27 +5619,27 @@ export class Kolab {
     const s = await this.session(sessionId);
     const other = memberName(given);
     return this.inTransaction(async (tx, signal) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
       await tx.exec('set local role kj_system');
-      // One refusal whether the id is unknown, another kolab's, or between other members.
+      // One refusal whether the id is unknown, another team's, or between other members.
       const between = (await tx.query(
-        `select 1 from message where id = $1 and kolab_id = $2 and ((sent_by = $3 and sent_to = $4) or (sent_by = $4 and sent_to = $3))`,
-        [upTo, s.kolab, s.actor_id, other])).rows.length > 0;
-      if (!between) throw new LimitError(`up_to names no message between you and ${other} in kolab ${s.kolab}: give the id of one, as konjir_list_messages with=${given.trim()} lists them`);
+        `select 1 from message where id = $1 and team_id = $2 and ((sent_by = $3 and sent_to = $4) or (sent_by = $4 and sent_to = $3))`,
+        [upTo, s.team, s.actor_id, other])).rows.length > 0;
+      if (!between) throw new LimitError(`up_to names no message between you and ${other} in team ${s.team}: give the id of one, as konjir_list_messages with=${given.trim()} lists them`);
       const marked = (await tx.query(
-        `insert into message_receipt(message_id, kolab_id, actor_id)
-         select m.id, m.kolab_id, m.sent_to from message m
-          where m.kolab_id = $1 and m.sent_to = $2 and m.sent_by = $3 and m.id <= $4
+        `insert into message_receipt(message_id, team_id, actor_id)
+         select m.id, m.team_id, m.sent_to from message m
+          where m.team_id = $1 and m.sent_to = $2 and m.sent_by = $3 and m.id <= $4
             and not exists (select 1 from message_receipt r where r.message_id = m.id)
-         on conflict (message_id) do nothing returning message_id`, [s.kolab, s.actor_id, other, upTo])).rows.length;
+         on conflict (message_id) do nothing returning message_id`, [s.team, s.actor_id, other, upTo])).rows.length;
       // The actor's other sessions hear that their answers hold fewer unread.
-      if (marked) await signal({ inbox: 'actor', kolab: s.kolab, actor: s.actor_id });
+      if (marked) await signal({ inbox: 'actor', team: s.team, actor: s.actor_id });
       return { with: other, up_to: upTo, marked };
     });
   }
 
   /**
-   * One page of the session's actor's messages in its kolab, newest first (konjir_list_messages):
+   * One page of the session's actor's messages in its team, newest first (konjir_list_messages):
    * the ones sent to it, or with `sent` the ones it sent; with `with`, only those exchanged with
    * that member, both ways (by name, or an agent as `<owner>/<label>`): a direct conversation's
    * history. The query names the caller as one end, so no third member or admin reads it here; an
@@ -5646,12 +5651,12 @@ export class Kolab {
     const s = await this.session(sessionId);
     // `with` by name, or an agent as <owner>/<label>, as konjir_read_messages takes `from`.
     const filter = { ...given, with: typeof given.with === 'string' ? memberName(given.with) : undefined };
-    return this.messagesOf(s.kolab, s.actor_id, filter, page, scoped('messages', { kolab: s.kolab, actor: s.actor_id, sent: filter.sent || undefined, with: filter.with }));
+    return this.messagesOf(s.team, s.actor_id, filter, page, scoped('messages', { team: s.team, actor: s.actor_id, sent: filter.sent || undefined, with: filter.with }));
   }
 
-  /** One page of `actor`'s messages in `kolab`, newest first, paged under `list` (messagesPage, and an owner's agentMessagesPage). */
-  private async messagesOf(kolab: string, actor: string, filter: { sent?: boolean; with?: string }, page: AroundOpts, list: string): Promise<{ items: Message[]; next: string | null; newer?: string | null }> {
-    const s = { kolab, actor_id: actor };
+  /** One page of `actor`'s messages in `team`, newest first, paged under `list` (messagesPage, and an owner's agentMessagesPage). */
+  private async messagesOf(team: string, actor: string, filter: { sent?: boolean; with?: string }, page: AroundOpts, list: string): Promise<{ items: Message[]; next: string | null; newer?: string | null }> {
+    const s = { team, actor_id: actor };
     const size = pageSize(page.limit);
     if (page.around !== undefined && page.around !== null && filter.with === undefined) throw new LimitError('around opens one conversation at a message: give with=<member> too');
     const whose = filter.with !== undefined
@@ -5659,12 +5664,12 @@ export class Kolab {
       : `(case when $4::boolean then m.sent_by else m.sent_to end) = $2 and $3::text is null`;
     const read: ReadToward<MessageRow> = async (toward, id, n) => (await this.db.query<MessageRow>(
       `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id
-        where m.kolab_id = $1 and ${whose} and ($5::text is null or m.id ${toward} $5)
+        where m.team_id = $1 and ${whose} and ($5::text is null or m.id ${toward} $5)
         order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $6`,
-      [s.kolab, s.actor_id, filter.with ?? null, filter.with !== undefined ? filter.sent ?? null : !!filter.sent, id, n])).rows;
+      [s.team, s.actor_id, filter.with ?? null, filter.with !== undefined ? filter.sent ?? null : !!filter.sent, id, n])).rows;
     const { rows: shown, ...cursors } = await pageBothWays(read, list, page, size,
-      () => new LimitError(`around names no message between ${actor} and ${filter.with} in kolab ${kolab}: give the id of one, as this list gives them`));
-    const readers = await this.readersAmong(this.db, kolab, shown.flatMap((m) => [m.sent_by, m.sent_to]));
+      () => new LimitError(`around names no message between ${actor} and ${filter.with} in team ${team}: give the id of one, as this list gives them`));
+    const readers = await this.readersAmong(this.db, team, shown.flatMap((m) => [m.sent_by, m.sent_to]));
     return { items: shown.map((m) => ({ ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to) })), ...cursors };
   }
 
@@ -5672,19 +5677,19 @@ export class Kolab {
 
   /**
    * In `q`, who reads the direct messages of each agent among `ids` beside the two in a
-   * conversation (readableBy): while the agent is a member of `kolab`, its owner, a person who is a
+   * conversation (readableBy): while the agent is a member of `team`, its owner, a person who is a
    * member too (holderRows), by agent.
    * An organization's agent, whose owner is no member, has none. Read for the messages a list shows
    * alone, so a page of people's messages reads one row.
    */
-  private async readersAmong(q: Q, kolab: string, ids: string[]): Promise<Map<string, string>> {
+  private async readersAmong(q: Q, team: string, ids: string[]): Promise<Map<string, string>> {
     if (!ids.length) return new Map();
     const agents = (await q.query<{ id: string; owner_id: string }>(
       `select id, owner_id from actor where id = any($1::text[]) and kind = 'agent' and owner_id is not null`, [[...new Set(ids)]])).rows;
-    // Each agent and its owner, a member of the kolab now, as readersOf reads them of membersIn.
+    // Each agent and its owner, a member of the team now, as readersOf reads them of membersIn.
     const member = new Map<string, boolean>();
     const isMember = async (id: string) => {
-      if (!member.has(id)) member.set(id, (await holderRows(q, kolab, undefined, id)).some((h) => h.rank > 0));
+      if (!member.has(id)) member.set(id, (await holderRows(q, team, undefined, id)).some((h) => h.rank > 0));
       return member.get(id)!;
     };
     const out = new Map<string, string>();
@@ -5694,7 +5699,7 @@ export class Kolab {
 
   /**
    * The session's person and their own agent `given` names, `<owner>/<label>` or one of their labels
-   * (or its name), a member of the session's kolab, as they are too: for reading its messages
+   * (or its name), a member of the session's team, as they are too: for reading its messages
    * (agentConversationsPage, agentMessagesPage, agentActivity). A person's session only, any of
    * theirs there; an agent is refused. An organization's agent is refused (reading those is later),
    * and so is any agent not theirs, or not a member here, with one refusal.
@@ -5707,64 +5712,64 @@ export class Kolab {
     if (h?.kind === 'agent' && h.owner_id !== null && h.owner_id !== s.actor_id && (await this.findAccount(h.owner_id))?.kind === 'organization') {
       throw new AccessError(`${n} is an organization's agent: reading an organization's agents' messages isn't open yet`);
     }
-    if (!h || !mine.includes(h.id)) throw new AccessError(`${n} names no agent of yours in kolab ${s.kolab}: only an agent's owner reads its messages, and only where both are members (konjir_list_members)`);
+    if (!h || !mine.includes(h.id)) throw new AccessError(`${n} names no agent of yours in team ${s.team}: only an agent's owner reads its messages, and only where both are members (konjir_list_members)`);
     return { s, members, agent: h.id };
   }
 
-  /** The session's person, the kolab's members, and the person's own agents among them, by name. A person's session only. */
+  /** The session's person, the team's members, and the person's own agents among them, by name. A person's session only. */
   private async ownAgents(sessionId: string) {
     const s = await this.session(sessionId);
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person reads their own agents' messages, from their own session`);
-    const members = await this.membersIn(this.db, s.kolab);
+    const members = await this.membersIn(this.db, s.team);
     if (!members.some((h) => h.id === s.actor_id)) throw new AccessError(notAMember(s));
     return { s, members, mine: ownAgentsAmong(members, s.actor_id) };
   }
 
   /**
-   * One page of the direct conversations of the caller's own agent `agent` in the session's kolab
+   * One page of the direct conversations of the caller's own agent `agent` in the session's team
    * (konjir_list_agent_conversations), as conversationsPage gives the agent's own: `unread` is what
    * the agent hasn't read. It reads only: no receipt, read position, wake or budget moves.
    */
   async agentConversationsPage(sessionId: string, agent: string, page: PageOpts = {}): Promise<{ agent: string; items: Conversation[]; next: string | null }> {
     const { s, agent: a } = await this.ownAgent(sessionId, agent);
-    return { agent: a, ...await this.conversationsOf(s.kolab, a, page, scoped('agent-conversations', { kolab: s.kolab, actor: s.actor_id, agent: a })) };
+    return { agent: a, ...await this.conversationsOf(s.team, a, page, scoped('agent-conversations', { team: s.team, actor: s.actor_id, agent: a })) };
   }
 
   /**
    * One page of the direct messages between the caller's own agent `agent` and the member `with`
-   * (by name, or an agent as `<owner>/<label>`) in the session's kolab, both ways, newest first, as
+   * (by name, or an agent as `<owner>/<label>`) in the session's team, both ways, newest first, as
    * messagesPage gives the agent its own (konjir_list_agent_messages), `around` too. It reads only.
    */
   async agentMessagesPage(sessionId: string, agent: string, given: string, page: AroundOpts = {}): Promise<{ agent: string; with: string; items: Message[]; next: string | null; newer?: string | null }> {
     if (typeof given !== 'string' || !given.trim()) throw new LimitError('name the member the agent talks with: with=<member>');
     const { s, agent: a } = await this.ownAgent(sessionId, agent);
     const other = memberName(given);
-    return { agent: a, with: other, ...await this.messagesOf(s.kolab, a, { with: other }, page, scoped('agent-messages', { kolab: s.kolab, actor: s.actor_id, agent: a, with: other })) };
+    return { agent: a, with: other, ...await this.messagesOf(s.team, a, { with: other }, page, scoped('agent-messages', { team: s.team, actor: s.actor_id, agent: a, with: other })) };
   }
 
   /**
    * In this.db, the newest messages, before `before`, that any of `agents` sent or received in
-   * `kolab`: direct messages to or from one, and channel messages one sent or that mention one; at
+   * `team`: direct messages to or from one, and channel messages one sent or that mention one; at
    * most `limit`, newest first, each once (agentActivity, myAgentsStatus).
    */
-  private async agentActivityRows(kolab: string, agents: string[], before: string | null, limit: number, cap: number): Promise<AgentActivityItem[]> {
+  private async agentActivityRows(team: string, agents: string[], before: string | null, limit: number, cap: number): Promise<AgentActivityItem[]> {
     if (!agents.length) return [];
     // Each side an ordered, limited range of an index (message_by, message_to; channel_message_by,
     // channel_mention_in), then the newest `limit` of their union.
     const dms = (await this.db.query<Omit<MessageRow, 'read_at'> & { run: number }>(
       `select m.id, m.sent_by, m.sent_to, m.body, m.reply_to, m.sent_at, coalesce(mr.agent_run, 0) as run
-         from ((select id from message where kolab_id = $1 and sent_by = any($2::text[]) and ($3::text is null or id < $3) order by id desc limit $4)
+         from ((select id from message where team_id = $1 and sent_by = any($2::text[]) and ($3::text is null or id < $3) order by id desc limit $4)
                union
-               (select id from message where kolab_id = $1 and sent_to = any($2::text[]) and ($3::text is null or id < $3) order by id desc limit $4)) z
+               (select id from message where team_id = $1 and sent_to = any($2::text[]) and ($3::text is null or id < $3) order by id desc limit $4)) z
          join message m on m.id = z.id left join message_run mr on mr.message_id = m.id
-        order by m.id desc limit $4`, [kolab, agents, before, limit])).rows;
+        order by m.id desc limit $4`, [team, agents, before, limit])).rows;
     const chans = (await this.db.query<ChannelMessageRow>(
       `select ${CHANNEL_MESSAGE_COLUMNS}
-         from ((select id from channel_message where kolab_id = $1 and sent_by = any($2::text[]) and ($3::text is null or id < $3) order by id desc limit $4)
+         from ((select id from channel_message where team_id = $1 and sent_by = any($2::text[]) and ($3::text is null or id < $3) order by id desc limit $4)
                union
-               (select message_id as id from channel_mention where kolab_id = $1 and actor_id = any($2::text[]) and ($3::text is null or message_id < $3) order by message_id desc limit $4)) z
+               (select message_id as id from channel_mention where team_id = $1 and actor_id = any($2::text[]) and ($3::text is null or message_id < $3) order by message_id desc limit $4)) z
          join channel_message m on m.id = z.id join channel c on c.id = m.channel_id
-        order by m.id desc limit $4`, [kolab, agents, before, limit])).rows;
+        order by m.id desc limit $4`, [team, agents, before, limit])).rows;
     const ours = new Set(agents);
     const items: AgentActivityItem[] = [
       ...dms.map((m): AgentActivityItem => ({
@@ -5783,7 +5788,7 @@ export class Kolab {
   }
 
   /**
-   * One timeline, newest first, of what the caller's own agents in the session's kolab (or only
+   * One timeline, newest first, of what the caller's own agents in the session's team (or only
    * `agent`, named as ownAgent takes it) sent and received there (konjir_agent_activity): their
    * direct messages either way, and channel messages they sent or that mention them, each once
    * (AgentActivityItem), paged by id. A person's session only. It reads only.
@@ -5792,43 +5797,43 @@ export class Kolab {
     const agents = opts.agent === undefined || opts.agent === null ? (await this.ownAgents(sessionId)).mine : [(await this.ownAgent(sessionId, opts.agent)).agent];
     const s = await this.session(sessionId);
     const size = pageSize(page.limit);
-    const list = scoped('agent-activity', { kolab: s.kolab, actor: s.actor_id, agent: opts.agent ? agents[0] : undefined });
+    const list = scoped('agent-activity', { team: s.team, actor: s.actor_id, agent: opts.agent ? agents[0] : undefined });
     const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
-    const rows = await this.agentActivityRows(s.kolab, agents, before ?? null, size + 1, await this.agentReplyCapIn(this.db, s.kolab));
+    const rows = await this.agentActivityRows(s.team, agents, before ?? null, size + 1, await this.agentReplyCapIn(this.db, s.team));
     const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
     return { items: shown, next };
   }
 
   /**
-   * For each of the caller's own agents in the session's kolab, by name, what konnect's app's Home
+   * For each of the caller's own agents in the session's team, by name, what konnect's app's Home
    * shows of it (konjir_list_my_agents_status, AgentStatus): `here`, its newest message either way,
    * its own unread, and what it needs of its owner. `state` is the server's to fill in, from what the
    * agent says (null here), and with it `not_running_with_unread`. A person's session only. It reads only.
    */
-  async myAgentsStatus(sessionId: string): Promise<{ kolab: string; agents: AgentStatus[] }> {
+  async myAgentsStatus(sessionId: string): Promise<{ team: string; agents: AgentStatus[] }> {
     const { s, members, mine } = await this.ownAgents(sessionId);
-    const cap = await this.agentReplyCapIn(this.db, s.kolab);
+    const cap = await this.agentReplyCapIn(this.db, s.team);
     const here = new Set((await this.db.query<{ actor_id: string }>(
       `select distinct s.actor_id from session s left join oauth_grant g on g.id = s.grant_id
-        where s.kolab_id = $1 and s.actor_id = any($2::text[]) and ${OPEN_SESSION}`, [s.kolab, mine])).rows.map((r) => r.actor_id));
+        where s.team_id = $1 and s.actor_id = any($2::text[]) and ${OPEN_SESSION}`, [s.team, mine])).rows.map((r) => r.actor_id));
     const agents: AgentStatus[] = [];
     for (const a of mine) {
-      const [last] = await this.agentActivityRows(s.kolab, [a], null, 1, cap);
+      const [last] = await this.agentActivityRows(s.team, [a], null, 1, cap);
       const toYou = (await this.db.query<{ dms: number; mentions: number }>(
-        `select (select count(*)::int from (select 1 from message m where m.kolab_id = $1 and m.sent_by = $2 and m.sent_to = $3
+        `select (select count(*)::int from (select 1 from message m where m.team_id = $1 and m.sent_by = $2 and m.sent_to = $3
                    and not exists (select 1 from message_receipt r where r.message_id = m.id) limit $4) z) as dms,
                 (select count(*)::int from (select 1 from channel_message m join channel_mention x on x.message_id = m.id and x.actor_id = $3
                    left join channel_read r on r.channel_id = m.channel_id and r.actor_id = $3
-                  where m.kolab_id = $1 and m.sent_by = $2 and m.id > coalesce(r.read_to, '') limit $4) z) as mentions`,
-        [s.kolab, a, s.actor_id, UNREAD_COUNT_CEILING])).rows[0];
+                  where m.team_id = $1 and m.sent_by = $2 and m.id > coalesce(r.read_to, '') limit $4) z) as mentions`,
+        [s.team, a, s.actor_id, UNREAD_COUNT_CEILING])).rows[0];
       const dms = (await this.db.query<{ n: number }>(
-        `select count(*)::int as n from (select 1 from message m where m.kolab_id = $1 and m.sent_to = $2
-            and not exists (select 1 from message_receipt r where r.message_id = m.id) limit $3) z`, [s.kolab, a, UNREAD_COUNT_CEILING])).rows[0].n;
-      const counts = await this.channelCounts(this.db, { kolab: s.kolab, actor_id: a, kind: 'agent' } as Session);
+        `select count(*)::int as n from (select 1 from message m where m.team_id = $1 and m.sent_to = $2
+            and not exists (select 1 from message_receipt r where r.message_id = m.id) limit $3) z`, [s.team, a, UNREAD_COUNT_CEILING])).rows[0].n;
+      const counts = await this.channelCounts(this.db, { team: s.team, actor_id: a, kind: 'agent' } as Session);
       const mentions = counts.reduce((n, c) => n + counted(c).mentions, 0);
       // Its channels: those it follows, and those it was ever mentioned in, each with its own unread there.
       const mentionedIn = new Set((await this.db.query<{ channel_id: string }>(
-        `select distinct x.channel_id from channel_mention x where x.kolab_id = $1 and x.actor_id = $2`, [s.kolab, a])).rows.map((r) => r.channel_id));
+        `select distinct x.channel_id from channel_mention x where x.team_id = $1 and x.actor_id = $2`, [s.team, a])).rows.map((r) => r.channel_id));
       const channels = counts.filter((c) => c.following || mentionedIn.has(c.id)).map((c) => ({ channel: c.name, unread: counted(c).unread }));
       const h = members.find((x) => x.id === a)!;
       agents.push({
@@ -5838,62 +5843,62 @@ export class Kolab {
         channels,
         needs_you: {
           mentioned_unread: Math.min(toYou.dms + toYou.mentions, UNREAD_COUNT_CEILING),
-          // Its run since the last person's message anywhere in the kolab has reached the cap (countRun).
-          capped: await this.agentPastCap(s.kolab, a, cap),
+          // Its run since the last person's message anywhere in the team has reached the cap (countRun).
+          capped: await this.agentPastCap(s.team, a, cap),
           not_running_with_unread: 0,
         },
       });
     }
-    return { kolab: s.kolab, agents };
+    return { team: s.team, agents };
   }
 
-  // ---- channels in a kolab (migration 0052) -----------------------------------
+  // ---- channels in a team (migration 0052) -----------------------------------
 
-  /** In `q`, the kolab's members, refusing a session whose actor is none (a reader of a public kolab holds nothing). */
+  /** In `q`, the team's members, refusing a session whose actor is none (a reader of a public team holds nothing). */
   private async channelMembers(q: Q, s: Session) {
-    const members = await this.membersIn(q, s.kolab);
+    const members = await this.membersIn(q, s.team);
     if (!members.some((h) => h.id === s.actor_id)) throw new AccessError(notInChannels(s));
     return members;
   }
 
-  /** In `q`, the channel of `kolab` named `name` (with or without its `#`), or refused. */
-  private async channelIn(q: Q, kolab: string, name: string): Promise<{ id: string; name: string }> {
+  /** In `q`, the channel of `team` named `name` (with or without its `#`), or refused. */
+  private async channelIn(q: Q, team: string, name: string): Promise<{ id: string; name: string }> {
     const n = channelName(name);
-    const c = (await q.query<{ id: string; name: string }>(`select id, name from channel where kolab_id = $1 and name = $2`, [kolab, n])).rows[0];
-    if (!c) throw new LimitError(`kolab ${kolab} has no channel #${n}: konjir_list_channels lists its channels, and konjir_make_channel makes one`);
+    const c = (await q.query<{ id: string; name: string }>(`select id, name from channel where team_id = $1 and name = $2`, [team, n])).rows[0];
+    if (!c) throw new LimitError(`team ${team} has no channel #${n}: konjir_list_channels lists its channels, and konjir_make_channel makes one`);
     return c;
   }
 
-  /** In `q`, how many agent-sent messages in a row a kolab carries before they wake no agent (kolab_chat). */
-  private async agentReplyCapIn(q: Q, kolab: string): Promise<number> {
-    return (await q.query<{ cap: number }>(`select agent_reply_cap as cap from kolab_chat where kolab_id = $1`, [kolab])).rows[0]?.cap ?? DEFAULT_AGENT_REPLY_CAP;
+  /** In `q`, how many agent-sent messages in a row a team carries before they wake no agent (team_chat). */
+  private async agentReplyCapIn(q: Q, team: string): Promise<number> {
+    return (await q.query<{ cap: number }>(`select agent_reply_cap as cap from team_chat where team_id = $1`, [team])).rows[0]?.cap ?? DEFAULT_AGENT_REPLY_CAP;
   }
 
   /**
-   * In `tx`, the loop cap's count for a message the session's actor sends in its kolab (migration
-   * 0052), returning the run to record with it. A person's message, anywhere in the kolab, bumps its
+   * In `tx`, the loop cap's count for a message the session's actor sends in its team (migration
+   * 0052), returning the run to record with it. A person's message, anywhere in the team, bumps its
    * person_seq, which starts every agent's run there again, and records 0. An agent's message that
    * could wake an agent (`canWake`: a channel message, or a direct message to an agent) counts one
-   * more in that agent's own run since the last person's message, under its kolab_chat_agent row's
+   * more in that agent's own run since the last person's message, under its team_chat_agent row's
    * lock; one to a person counts nothing and records 0. A row found missing is made, never assumed.
    */
   private async countRun(tx: Q, s: Session, canWake: boolean): Promise<number> {
-    await tx.query(`insert into kolab_chat(kolab_id) values ($1) on conflict (kolab_id) do nothing`, [s.kolab]);
+    await tx.query(`insert into team_chat(team_id) values ($1) on conflict (team_id) do nothing`, [s.team]);
     if (s.kind !== 'agent') {
-      await tx.query(`update kolab_chat set person_seq = person_seq + 1 where kolab_id = $1`, [s.kolab]);
+      await tx.query(`update team_chat set person_seq = person_seq + 1 where team_id = $1`, [s.team]);
       return 0;
     }
     if (!canWake) return 0;
-    const seq = (await tx.query<{ seq: string }>(`select person_seq::text as seq from kolab_chat where kolab_id = $1`, [s.kolab])).rows[0].seq;
+    const seq = (await tx.query<{ seq: string }>(`select person_seq::text as seq from team_chat where team_id = $1`, [s.team])).rows[0].seq;
     await tx.query(
-      `insert into kolab_chat_agent(kolab_id, actor_id, run, person_seq) values ($1, $2, 0, $3::bigint) on conflict (kolab_id, actor_id) do nothing`,
-      [s.kolab, s.actor_id, seq]);
+      `insert into team_chat_agent(team_id, actor_id, run, person_seq) values ($1, $2, 0, $3::bigint) on conflict (team_id, actor_id) do nothing`,
+      [s.team, s.actor_id, seq]);
     const was = (await tx.query<{ run: number; seq: string }>(
-      `select run, person_seq::text as seq from kolab_chat_agent where kolab_id = $1 and actor_id = $2 for no key update`, [s.kolab, s.actor_id])).rows[0];
+      `select run, person_seq::text as seq from team_chat_agent where team_id = $1 and actor_id = $2 for no key update`, [s.team, s.actor_id])).rows[0];
     // person_seq was read before the row was locked: a send of this agent's own that read a newer one
     // and committed meanwhile is never undone, so the run and the seq only ever move forward.
     const run = BigInt(was.seq) >= BigInt(seq) ? was.run + 1 : 1;
-    await tx.query(`update kolab_chat_agent set run = $3, person_seq = greatest(person_seq, $4::bigint) where kolab_id = $1 and actor_id = $2`, [s.kolab, s.actor_id, run, seq]);
+    await tx.query(`update team_chat_agent set run = $3, person_seq = greatest(person_seq, $4::bigint) where team_id = $1 and actor_id = $2`, [s.team, s.actor_id, run, seq]);
     return run;
   }
 
@@ -5901,40 +5906,40 @@ export class Kolab {
    * An agent's read position starts the first time it is seen in a channel, followed or not, by its
    * answers or reading it (it has no use for the history as unread, but has for a mention): just
    * before its oldest mention there, or at the channel's newest message if none mentions it
-   * (AGENT_START). Written here, in the channels of its kolab it has no position in, or only
+   * (AGENT_START). Written here, in the channels of its team it has no position in, or only
    * `channel`. A person's starts when they follow a channel (followChannel), or, for those they
    * follow on joining, when they become a member (startFollowedPositionsIn); a person with none
    * (one who joined before positions started so) reads the whole history. Nothing is written in an
-   * archived kolab, nor when it is archived meanwhile: the read goes on.
+   * archived team, nor when it is archived meanwhile: the read goes on.
    */
   private async startAgentPositions(s: Session, channel?: string) {
     if (s.kind !== 'agent') return;
     const missing = (await this.db.query(
-      `select 1 from channel c where c.kolab_id = $1 and ($3::text is null or c.id = $3)
+      `select 1 from channel c where c.team_id = $1 and ($3::text is null or c.id = $3)
           and not exists (select 1 from channel_read r where r.channel_id = c.id and r.actor_id = $2) limit 1`,
-      [s.kolab, s.actor_id, channel ?? null])).rows.length > 0;
+      [s.team, s.actor_id, channel ?? null])).rows.length > 0;
     if (!missing) return;
     try {
       await this.inTransaction(async (tx) => {
-        if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) return;
+        if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) return;
         await tx.exec('set local role kj_system');
         await tx.query(
-          `insert into channel_read(channel_id, kolab_id, actor_id, read_to)
-           select c.id, c.kolab_id, $2, ${AGENT_START('c.id', '$2')}
+          `insert into channel_read(channel_id, team_id, actor_id, read_to)
+           select c.id, c.team_id, $2, ${AGENT_START('c.id', '$2')}
              from channel c
-            where c.kolab_id = $1 and ($3::text is null or c.id = $3)
-           on conflict (channel_id, actor_id) do nothing`, [s.kolab, s.actor_id, channel ?? null]);
+            where c.team_id = $1 and ($3::text is null or c.id = $3)
+           on conflict (channel_id, actor_id) do nothing`, [s.team, s.actor_id, channel ?? null]);
       });
     } catch (e) {
-      // Archived between the check and the write, which the database refuses (kj_kolab_writable):
+      // Archived between the check and the write, which the database refuses (kj_team_writable):
       // the position waits, and the read goes on. Anything else is raised.
-      if (isArchivedRefusal(e, s.kolab)) return;
+      if (isArchivedRefusal(e, s.team)) return;
       throw e;
     }
   }
 
   /**
-   * In `q`, each channel of `kolab` (or those after `after`, by name, up to `limit`) with `actor`'s
+   * In `q`, each channel of `team` (or those after `after`, by name, up to `limit`) with `actor`'s
    * follow state and read position (`pos`: for an agent never seen in the channel,
    * where it would start, AGENT_START, so this writes nothing), and its unread and unread mentions.
    * Each count is a range of one index from the position on ((channel_id, id), and the mention
@@ -5943,34 +5948,34 @@ export class Kolab {
    */
   private async channelCounts(q: Q, s: Session, page: { after?: string; limit?: number } = {}) {
     return (await q.query<ChannelCountRow>(CHANNEL_COUNTS_SQL,
-      [s.kolab, s.actor_id, GENERAL_CHANNEL, UNREAD_COUNT_CEILING + 1, page.after ?? null, page.limit ?? MAX_CHANNELS, s.kind === 'agent', UNREAD_SCAN])).rows;
+      [s.team, s.actor_id, GENERAL_CHANNEL, UNREAD_COUNT_CEILING + 1, page.after ?? null, page.limit ?? MAX_CHANNELS, s.kind === 'agent', UNREAD_SCAN])).rows;
   }
 
   /**
-   * The channels of the session's kolab, for a member (konjir_list_channels): each with whether the
+   * The channels of the session's team, for a member (konjir_list_channels): each with whether the
    * caller follows it, how many messages others sent there that the caller hasn't read, how many of
-   * those mention them (each counted up to UNREAD_COUNT_CEILING), and who made it. With the kolab's
+   * those mention them (each counted up to UNREAD_COUNT_CEILING), and who made it. With the team's
    * agent_reply_cap. A page at a time, by name. It writes nothing: for an agent never seen following
    * a channel it follows, it counts from where its position would start.
    */
-  async channelsPage(sessionId: string, page: PageOpts = {}): Promise<{ kolab: string; agent_reply_cap: number; items: Channel[]; next: string | null }> {
+  async channelsPage(sessionId: string, page: PageOpts = {}): Promise<{ team: string; agent_reply_cap: number; items: Channel[]; next: string | null }> {
     const s = await this.session(sessionId);
     const size = pageSize(page.limit);
-    const list = scoped('channels', { kolab: s.kolab });
+    const list = scoped('channels', { team: s.team });
     const [after] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
     await this.channelMembers(this.db, s);
     const rows = await this.channelCounts(this.db, s, { after, limit: size + 1 });
     const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.name]);
     return {
-      kolab: s.kolab, agent_reply_cap: await this.agentReplyCapIn(this.db, s.kolab), next,
+      team: s.team, agent_reply_cap: await this.agentReplyCapIn(this.db, s.team), next,
       items: shown.map((r) => ({ channel: r.name, following: r.following, ...counted(r), made_by: r.made_by, made_at: iso(r.made_at)! })),
     };
   }
 
   /**
-   * A member makes a channel in the session's kolab (konjir_make_channel), open to every member,
-   * and follows it. Its name is CHANNEL_NAME's, unique in the kolab; a `#` before it is dropped. A
-   * kolab holds at most MAX_CHANNELS, counted under its kolab_chat row's lock. It is counted in the
+   * A member makes a channel in the session's team (konjir_make_channel), open to every member,
+   * and follows it. Its name is CHANNEL_NAME's, unique in the team; a `#` before it is dropped. A
+   * team holds at most MAX_CHANNELS, counted under its team_chat row's lock. It is counted in the
    * maker's budget of messages, so a loop can't make channels without end.
    */
   async makeChannel(sessionId: string, name: string): Promise<Channel> {
@@ -5978,26 +5983,26 @@ export class Kolab {
     const s = await this.session(sessionId);
     const id = ulid();
     return this.rated(s.actor_id, 'message', (hold) => this.inTransaction(async (tx) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so it takes no new channels`);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so it takes no new channels`);
       await this.channelMembers(tx, s);
       await tx.exec('set local role kj_system');
-      await tx.query(`select 1 from kolab_chat where kolab_id = $1 for no key update`, [s.kolab]);
-      const held = (await tx.query<{ n: number }>(`select count(*)::int as n from channel where kolab_id = $1`, [s.kolab])).rows[0].n;
-      if (held >= MAX_CHANNELS) throw new LimitError(`kolab ${s.kolab} has ${held} channels, the most a kolab holds (${MAX_CHANNELS}): talk in one of them (konjir_list_channels)`);
+      await tx.query(`select 1 from team_chat where team_id = $1 for no key update`, [s.team]);
+      const held = (await tx.query<{ n: number }>(`select count(*)::int as n from channel where team_id = $1`, [s.team])).rows[0].n;
+      if (held >= MAX_CHANNELS) throw new LimitError(`team ${s.team} has ${held} channels, the most a team holds (${MAX_CHANNELS}): talk in one of them (konjir_list_channels)`);
       const made = (await tx.query<{ made_at: Date | string }>(
-        `insert into channel(id, kolab_id, name, made_by) values ($1, $2, $3, $4) on conflict (kolab_id, name) do nothing returning made_at`,
-        [id, s.kolab, n, s.actor_id])).rows[0];
-      if (!made) throw new LimitError(`kolab ${s.kolab} already has a channel #${n}: follow it with konjir_follow_channel, or give another name`);
+        `insert into channel(id, team_id, name, made_by) values ($1, $2, $3, $4) on conflict (team_id, name) do nothing returning made_at`,
+        [id, s.team, n, s.actor_id])).rows[0];
+      if (!made) throw new LimitError(`team ${s.team} already has a channel #${n}: follow it with konjir_follow_channel, or give another name`);
       await this.useRate(tx, hold);
-      await tx.query(`insert into channel_follow(channel_id, kolab_id, actor_id, following) values ($1, $2, $3, true)`, [id, s.kolab, s.actor_id]);
+      await tx.query(`insert into channel_follow(channel_id, team_id, actor_id, following) values ($1, $2, $3, true)`, [id, s.team, s.actor_id]);
       // An empty channel: nothing in it is unread, to a person or an agent.
-      await tx.query(`insert into channel_read(channel_id, kolab_id, actor_id, read_to) values ($1, $2, $3, null)`, [id, s.kolab, s.actor_id]);
+      await tx.query(`insert into channel_read(channel_id, team_id, actor_id, read_to) values ($1, $2, $3, null)`, [id, s.team, s.actor_id]);
       return { channel: n, following: true, unread: 0, unread_more: false, mentions: 0, mentions_more: false, made_by: s.actor_id, made_at: iso(made.made_at)! };
     }, { access: true }));
   }
 
   /**
-   * Follows a channel of the session's kolab, or with `following` false unfollows it
+   * Follows a channel of the session's team, or with `following` false unfollows it
    * (konjir_follow_channel, konjir_unfollow_channel): a followed channel's unread messages are in
    * the member's answers, and a message there signals them. Without a choice, a member follows
    * `general` and no other. A channel unfollowed still shows an unread message that mentions them.
@@ -6008,34 +6013,34 @@ export class Kolab {
   async followChannel(sessionId: string, name: string, following: boolean): Promise<{ channel: string; following: boolean }> {
     const s = await this.session(sessionId);
     return this.inTransaction(async (tx, signal) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
       await this.channelMembers(tx, s);
-      const c = await this.channelIn(tx, s.kolab, name);
+      const c = await this.channelIn(tx, s.team, name);
       await tx.exec('set local role kj_system');
       await tx.query(
-        `insert into channel_follow(channel_id, kolab_id, actor_id, following) values ($1, $2, $3, $4)
+        `insert into channel_follow(channel_id, team_id, actor_id, following) values ($1, $2, $3, $4)
          on conflict (channel_id, actor_id) do update set following = excluded.following, changed_at = clock_timestamp()`,
-        [c.id, s.kolab, s.actor_id, following]);
+        [c.id, s.team, s.actor_id, following]);
       if (following) {
         await tx.query(
-          `insert into channel_read(channel_id, kolab_id, actor_id, read_to)
+          `insert into channel_read(channel_id, team_id, actor_id, read_to)
            values ($1, $2, $3, ${AGENT_START('$1::text', '$3')})
-           on conflict (channel_id, actor_id) do nothing`, [c.id, s.kolab, s.actor_id]);
+           on conflict (channel_id, actor_id) do nothing`, [c.id, s.team, s.actor_id]);
       }
       // The actor's sessions hear that their answers carry another set of channels.
-      await signal({ inbox: 'actor', kolab: s.kolab, actor: s.actor_id });
+      await signal({ inbox: 'actor', team: s.team, actor: s.actor_id });
       return { channel: c.name, following };
     }, { access: true });
   }
 
   /**
-   * Sends a message to a channel of the session's kolab (konjir_send_channel_message): every member
+   * Sends a message to a channel of the session's team (konjir_send_channel_message): every member
    * reads it. `mentions` names members it is for, each by name or, for an agent, as
    * `<owner>/<label>`, resolved and checked now: one who isn't a member is refused, as a message's
    * recipient is. `replyTo` names a message of the same channel. It signals the answers of every
    * member who follows the channel or is mentioned, but the sender (who is never mentioned). It is
    * counted for the loop cap (countRun), and numbered under the channel's row lock. One
-   * from the sender's owner's budget of messages is held for it, as for a message. An archived kolab
+   * from the sender's owner's budget of messages is held for it, as for a message. An archived team
    * takes none.
    */
   async sendChannelMessage(sessionId: string, channel: string, body: string, opts: { replyTo?: string; mentions?: string[]; nonce?: string } = {}): Promise<ChannelMessage> {
@@ -6050,34 +6055,34 @@ export class Kolab {
     const repeat = async (q: Q) => {
       if (nonce === null) return undefined;
       const m = (await q.query<ChannelMessageRow>(`select ${CHANNEL_MESSAGE_COLUMNS} from channel_message m join channel c on c.id = m.channel_id
-        where m.kolab_id = $1 and m.sent_by = $2 and m.nonce = $3`, [s.kolab, s.actor_id, nonce])).rows[0];
+        where m.team_id = $1 and m.sent_by = $2 and m.nonce = $3`, [s.team, s.actor_id, nonce])).rows[0];
       if (!m) return undefined;
-      if (m.channel !== channelName(channel) || m.body !== body || m.reply_to !== (opts.replyTo ?? null)) throw new LimitError(`nonce ${nonce} names another message you sent in kolab ${s.kolab}: give a new nonce for a new message`);
+      if (m.channel !== channelName(channel) || m.body !== body || m.reply_to !== (opts.replyTo ?? null)) throw new LimitError(`nonce ${nonce} names another message you sent in team ${s.team}: give a new nonce for a new message`);
       return channelMessageOf(m);
     };
     const before = await repeat(this.db);
     if (before) return before;
     let queued = false;
     const done = await this.rated(s.actor_id, 'message', (hold) => this.inTransaction(async (tx, signal) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so it takes no new messages`);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so it takes no new messages`);
       const members = await this.channelMembers(tx, s);
-      const c = await this.channelIn(tx, s.kolab, channel);
+      const c = await this.channelIn(tx, s.team, channel);
       const mentions = [...new Set(asked.map((m) => {
         const id = memberName(m);
         const h = members.find((x) => x.id === id);
         // One refusal for anyone who isn't a member, whether or not Konjir knows the name; and an
         // agent named as <owner>/<label> must be that owner's.
         if (!h || (m.includes('/') && (h.kind !== 'agent' || `${h.owner_id}/${agentLabel(h)}` !== m.trim().replace(/^@/, '')))) {
-          throw new AccessError(`${m} is not a member of kolab ${s.kolab}, so a message can't mention them: konjir_list_members lists who is`);
+          throw new AccessError(`${m} is not a member of kolab ${s.team}, so a message can't mention them: konjir_list_members lists who is`);
         }
         return id;
       }))].filter((id) => id !== s.actor_id).sort();
-      // The channel's row, as Kolab's own login, before any role: its messages are numbered one at a time.
+      // The channel's row, as konnect's own login, before any role: its messages are numbered one at a time.
       await tx.query(`select 1 from channel where id = $1 for no key update`, [c.id]);
       const again = await repeat(tx);
       if (again) throw new Repeated(again);
       if (opts.replyTo !== undefined && !(await tx.query(`select 1 from channel_message where id = $1 and channel_id = $2`, [opts.replyTo, c.id])).rows.length) {
-        throw new LimitError(`reply_to names no message of #${c.name} in kolab ${s.kolab}: give the id of one, or leave it out`);
+        throw new LimitError(`reply_to names no message of #${c.name} in team ${s.team}: give the id of one, or leave it out`);
       }
       await tx.exec('set local role kj_system');
       const run = await this.countRun(tx, s, true);
@@ -6087,26 +6092,26 @@ export class Kolab {
       const id = last && fresh <= last.id ? ulid(decodeTime(last.id) + 1) : fresh;
       await this.useRate(tx, hold);
       const sent = (await tx.query<{ sent_at: Date | string }>(
-        `insert into channel_message(id, kolab_id, channel_id, sent_by, body, reply_to, agent_run, nonce) values ($1, $2, $3, $4, $5, $6, $7, $8) returning sent_at`,
-        [id, s.kolab, c.id, s.actor_id, body, opts.replyTo ?? null, run, nonce])).rows[0];
+        `insert into channel_message(id, team_id, channel_id, sent_by, body, reply_to, agent_run, nonce) values ($1, $2, $3, $4, $5, $6, $7, $8) returning sent_at`,
+        [id, s.team, c.id, s.actor_id, body, opts.replyTo ?? null, run, nonce])).rows[0];
       if (mentions.length) {
-        await tx.query(`insert into channel_mention(message_id, channel_id, kolab_id, actor_id) select $1, $2, $3, unnest($4::text[])`, [id, c.id, s.kolab, mentions]);
+        await tx.query(`insert into channel_mention(message_id, channel_id, team_id, actor_id) select $1, $2, $3, unnest($4::text[])`, [id, c.id, s.team, mentions]);
       }
       // With nothing of others' unread there, the sender's position moves to its own message, so its
       // own never pile up after it.
       await tx.query(
-        `insert into channel_read(channel_id, kolab_id, actor_id, read_to)
+        `insert into channel_read(channel_id, team_id, actor_id, read_to)
          select $1, $4, $2, $3 where not exists (select 1 from channel_message m where m.channel_id = $1 and m.sent_by <> $2 and m.id < $3
            and m.id > coalesce((select r.read_to from channel_read r where r.channel_id = $1 and r.actor_id = $2), ''))
          on conflict (channel_id, actor_id) do update set read_to = greatest(channel_read.read_to, excluded.read_to), read_at = clock_timestamp()`,
-        [c.id, s.actor_id, id, s.kolab]);
+        [c.id, s.actor_id, id, s.team]);
       const choices = new Map((await tx.query<{ actor_id: string; following: boolean }>(
         `select actor_id, following from channel_follow where channel_id = $1`, [c.id])).rows.map((r) => [r.actor_id, r.following]));
       const signalled: string[] = [];
       for (const h of members) {
         if (h.id === s.actor_id) continue;
         if ((choices.get(h.id) ?? c.name === GENERAL_CHANNEL) || mentions.includes(h.id)) {
-          await signal({ inbox: 'actor', kolab: s.kolab, actor: h.id });
+          await signal({ inbox: 'actor', team: s.team, actor: h.id });
           signalled.push(h.id);
         }
       }
@@ -6114,8 +6119,8 @@ export class Kolab {
       // activity (agentActivity): their answers are signalled too, unchanged, when nothing else did.
       const readers = readersOf(members);
       const owners = [...new Set([s.actor_id, ...mentions].map((x) => readers.get(x)))].filter((o): o is string => !!o && o !== s.actor_id);
-      for (const owner of owners) if (!signalled.includes(owner)) await signal({ inbox: 'actor', kolab: s.kolab, actor: owner });
-      queued = await this.enqueuePush(tx, { kind: 'channel', kolab: s.kolab, id, recipients: [...new Set([...signalled, ...owners])] });
+      for (const owner of owners) if (!signalled.includes(owner)) await signal({ inbox: 'actor', team: s.team, actor: owner });
+      queued = await this.enqueuePush(tx, { kind: 'channel', team: s.team, id, recipients: [...new Set([...signalled, ...owners])] });
       return {
         sent: { id, channel: c.name, from: s.actor_id, message: body, reply_to: opts.replyTo ?? null, mentions, sent_at: iso(sent.sent_at)! },
         channelId: c.id, recipients: signalled,
@@ -6133,17 +6138,17 @@ export class Kolab {
     const { sent, channelId, recipients } = done;
     if (queued) this.wake();
     // Committed: this process's listeners hear it.
-    this.tellSent({ kind: 'channel', kolab: s.kolab, id: sent.id, from: s.actor_id, channel: sent.channel, channel_id: channelId, message: body, mentions: sent.mentions, recipients });
+    this.tellSent({ kind: 'channel', team: s.team, id: sent.id, from: s.actor_id, channel: sent.channel, channel_id: channelId, message: body, mentions: sent.mentions, recipients });
     return sent;
   }
 
   /**
-   * The session's actor's unread channel messages in its kolab, for its answers, per channel: in
+   * The session's actor's unread channel messages in its team, for its answers, per channel: in
    * each channel it follows, how many messages others sent there after its read position, and in
    * any channel, how many of those mention it (each counted up to UNREAD_COUNT_CEILING); as items,
    * the oldest MESSAGES_AT_ONCE unread in a channel it follows, with the newest MESSAGES_AT_ONCE
    * unread that mention it anywhere, so a new mention is always among them. Each item says whether
-   * it mentions the caller, whether it is `capped` (an agent sent it past the kolab's
+   * it mentions the caller, whether it is `capped` (an agent sent it past the team's
    * agent_reply_cap of agent messages in a row, with none from a person), and whether it `wakes`
    * the caller: an agent, mentioned, by a message not capped. Channels with nothing unread are
    * left out. It marks nothing read; an agent seen following a channel for the first time has its
@@ -6151,13 +6156,13 @@ export class Kolab {
    */
   async unreadChannels(sessionId: string): Promise<UnreadChannel[]> {
     const s = await this.session(sessionId);
-    if (!(await this.membersIn(this.db, s.kolab)).some((h) => h.id === s.actor_id)) return [];
+    if (!(await this.membersIn(this.db, s.team)).some((h) => h.id === s.actor_id)) return [];
     await this.startAgentPositions(s);
     // One snapshot for the counts and the messages: read apart, a message sent between the two is
     // listed and not counted, and the caller is told of a mention beside a count that leaves it out.
     return this.db.transaction(async (tx) => {
       await tx.exec('set transaction isolation level repeatable read, read only');
-      const cap = await this.agentReplyCapIn(tx, s.kolab);
+      const cap = await this.agentReplyCapIn(tx, s.team);
       const out: UnreadChannel[] = [];
       for (const c of await this.channelCounts(tx, s)) {
         if (!(c.following && c.unread) && !c.mentions) continue;
@@ -6187,30 +6192,30 @@ export class Kolab {
   }
 
   /**
-   * Reads the session's actor's unread messages in one channel of its kolab, oldest first, at most
+   * Reads the session's actor's unread messages in one channel of its team, oldest first, at most
    * `limit` (MESSAGES_AT_ONCE by default and at most), and moves its read position past them
    * (konjir_read_channel). Only its own position moves: every member has their own. A person's
-   * starts when they follow the channel, or join the kolab for those they follow then; one who has
+   * starts when they follow the channel, or join the team for those they follow then; one who has
    * none (a channel they never followed) reads it from its first message. An agent's starts where
    * it was first seen in the channel. Its own messages are never unread. `more` is how many stay
    * unread among the next UNREAD_SCAN messages, at most UNREAD_COUNT_CEILING: while it isn't 0, call
-   * again. In an archived kolab, which changes no more, the position stays.
+   * again. In an archived team, which changes no more, the position stays.
    */
   async readChannel(sessionId: string, name: string, opts: { limit?: number | null } = {}): Promise<{ channel: string; messages: ChannelMessage[]; more: number }> {
     const s = await this.session(sessionId);
     const size = Math.min(pageSize(opts.limit ?? MESSAGES_AT_ONCE), MESSAGES_AT_ONCE);
     await this.channelMembers(this.db, s);
-    await this.startAgentPositions(s, (await this.channelIn(this.db, s.kolab, name)).id);
+    await this.startAgentPositions(s, (await this.channelIn(this.db, s.team, name)).id);
     return this.inTransaction(async (tx, signal) => {
-      const archived = (await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length > 0;
+      const archived = (await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length > 0;
       await this.channelMembers(tx, s);
-      const c = await this.channelIn(tx, s.kolab, name);
+      const c = await this.channelIn(tx, s.team, name);
       await tx.exec('set local role kj_system');
       // The reader's position, locked: a second read of the same member's at once waits for this one,
       // then reads from where it left off, so two never return the same message. A position written
       // here as null is none, as before (nothing read). A send by anyone else never waits on it.
       if (!archived) {
-        await tx.query(`insert into channel_read(channel_id, kolab_id, actor_id, read_to) values ($1, $2, $3, null) on conflict (channel_id, actor_id) do nothing`, [c.id, s.kolab, s.actor_id]);
+        await tx.query(`insert into channel_read(channel_id, team_id, actor_id, read_to) values ($1, $2, $3, null) on conflict (channel_id, actor_id) do nothing`, [c.id, s.team, s.actor_id]);
       }
       const at = (await tx.query<{ read_to: string | null }>(
         `select read_to from channel_read where channel_id = $1 and actor_id = $2${archived ? '' : ' for update'}`, [c.id, s.actor_id])).rows[0]?.read_to ?? null;
@@ -6226,51 +6231,51 @@ export class Kolab {
       const to = rows.length ? rows[rows.length - 1].id : theirs.length === 0 && ahead.length ? ahead[ahead.length - 1].id : null;
       if (to && !archived) {
         await tx.query(
-          `insert into channel_read(channel_id, kolab_id, actor_id, read_to) values ($1, $2, $3, $4)
+          `insert into channel_read(channel_id, team_id, actor_id, read_to) values ($1, $2, $3, $4)
            on conflict (channel_id, actor_id) do update set read_to = greatest(channel_read.read_to, excluded.read_to), read_at = clock_timestamp()`,
-          [c.id, s.kolab, s.actor_id, to]);
+          [c.id, s.team, s.actor_id, to]);
         // The actor's other sessions hear that their answers hold fewer unread.
-        await signal({ inbox: 'actor', kolab: s.kolab, actor: s.actor_id });
+        await signal({ inbox: 'actor', team: s.team, actor: s.actor_id });
       }
       return { channel: c.name, messages: rows.map(channelMessageOf), more: Math.min(theirs.length - rows.length, UNREAD_COUNT_CEILING) };
     });
   }
 
   /**
-   * Moves the session's actor's read position in one channel of its kolab forward to the message
+   * Moves the session's actor's read position in one channel of its team forward to the message
    * `upTo` (konjir_mark_channel_read): "read up to here", as a client scrolls. Never back: a
    * position at or past it stays where it is (`moved` false). `upTo` must be a message of that
    * channel; any other id is refused. It reads no message, and needs the caller to be a member, as
    * reading a channel does. The caller's other sessions are signalled when it moved. An archived
-   * kolab changes no more, and is refused.
+   * team changes no more, and is refused.
    */
   async markChannelRead(sessionId: string, name: string, upTo: string): Promise<{ channel: string; read_to: string; moved: boolean }> {
     if (typeof upTo !== 'string' || !upTo) throw new LimitError('up_to is the id of a message of the channel');
     const s = await this.session(sessionId);
     return this.inTransaction(async (tx, signal) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
       await this.channelMembers(tx, s);
-      const c = await this.channelIn(tx, s.kolab, name);
+      const c = await this.channelIn(tx, s.team, name);
       if (!(await tx.query(`select 1 from channel_message where id = $1 and channel_id = $2`, [upTo, c.id])).rows.length) {
-        throw new LimitError(`up_to names no message of #${c.name} in kolab ${s.kolab}: give the id of one, as konjir_list_channel_messages lists them`);
+        throw new LimitError(`up_to names no message of #${c.name} in team ${s.team}: give the id of one, as konjir_list_channel_messages lists them`);
       }
       await tx.exec('set local role kj_system');
       // Forward only, under the row's lock: of two marks at once, the later id wins, whichever commits last.
       const moved = (await tx.query(
-        `insert into channel_read(channel_id, kolab_id, actor_id, read_to) values ($1, $2, $3, $4)
+        `insert into channel_read(channel_id, team_id, actor_id, read_to) values ($1, $2, $3, $4)
          on conflict (channel_id, actor_id) do update set read_to = excluded.read_to, read_at = clock_timestamp()
            where channel_read.read_to is null or channel_read.read_to < excluded.read_to
-         returning read_to`, [c.id, s.kolab, s.actor_id, upTo])).rows.length > 0;
+         returning read_to`, [c.id, s.team, s.actor_id, upTo])).rows.length > 0;
       const at = moved ? upTo : (await tx.query<{ read_to: string }>(
         `select read_to from channel_read where channel_id = $1 and actor_id = $2`, [c.id, s.actor_id])).rows[0].read_to;
       // The actor's other sessions hear that their answers hold fewer unread.
-      if (moved) await signal({ inbox: 'actor', kolab: s.kolab, actor: s.actor_id });
+      if (moved) await signal({ inbox: 'actor', team: s.team, actor: s.actor_id });
       return { channel: c.name, read_to: at, moved };
     });
   }
 
   /**
-   * One page of a channel's messages in the session's kolab, newest first, read or not, marking
+   * One page of a channel's messages in the session's team, newest first, read or not, marking
    * nothing (konjir_list_channel_messages). `around` (a message's id) opens the channel at that
    * message, as pageBothWays pages it: then `newer` pages toward the newer ones too.
    */
@@ -6278,20 +6283,20 @@ export class Kolab {
     const s = await this.session(sessionId);
     const size = pageSize(page.limit);
     await this.channelMembers(this.db, s);
-    const c = await this.channelIn(this.db, s.kolab, name);
-    const list = scoped('channel_messages', { kolab: s.kolab, channel: c.name });
+    const c = await this.channelIn(this.db, s.team, name);
+    const list = scoped('channel_messages', { team: s.team, channel: c.name });
     const read: ReadToward<ChannelMessageRow> = async (toward, id, n) => (await this.db.query<ChannelMessageRow>(
       `select ${CHANNEL_MESSAGE_COLUMNS} from channel_message m join channel c on c.id = m.channel_id
         where m.channel_id = $1 and ($2::text is null or m.id ${toward} $2) order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $3`, [c.id, id, n])).rows;
     const { rows: shown, ...cursors } = await pageBothWays(read, list, page, size,
-      () => new LimitError(`around names no message of #${c.name} in kolab ${s.kolab}: give the id of one, as konjir_list_channel_messages lists them`));
+      () => new LimitError(`around names no message of #${c.name} in team ${s.team}: give the id of one, as konjir_list_channel_messages lists them`));
     return { channel: c.name, items: shown.map(channelMessageOf), ...cursors };
   }
 
   // ---- searching messages (migration 0064) -------------------------------------
 
   /**
-   * One page of the messages the session's actor can read in its kolab whose words match `query`,
+   * One page of the messages the session's actor can read in its team whose words match `query`,
    * newest first (konjir_search_messages): every channel's, which every member reads; its own direct
    * messages; and, for a person, the direct messages of their own agents here, which they read as
    * their owner (ownAgentsAmong, as agentMessagesPage reads them). Nothing else: no other pair's
@@ -6320,7 +6325,7 @@ export class Kolab {
     if (where?.includes('\u0000')) throw new LimitError('in holds a NUL character, which no channel or member is named with: give #<channel> or @<member>');
     let channel: { id: string; name: string } | null = null;
     let other: string | null = null;
-    if (where?.startsWith('#')) channel = await this.channelIn(this.db, s.kolab, where);
+    if (where?.startsWith('#')) channel = await this.channelIn(this.db, s.team, where);
     else if (where?.startsWith('@')) {
       other = memberName(where);
       if (other === s.actor_id) throw new LimitError(`${where} is you: in=@<member> searches your conversation with another member`);
@@ -6339,12 +6344,12 @@ export class Kolab {
         : `${JSON.stringify(query)} only leaves words out: give a word to find too`);
     }
     this.takeSearch(s);
-    const list = scoped('search', { kolab: s.kolab, actor: s.actor_id, query, in: channel ? `#${channel.name}` : other ? `@${other}` : undefined });
+    const list = scoped('search', { team: s.team, actor: s.actor_id, query, in: channel ? `#${channel.name}` : other ? `@${other}` : undefined });
     const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
     // Each side's matches from its words' index (0064), or newest first when they are many; then the newest of both (searchSql).
     const actors = [s.actor_id, ...mine];
     const found = (await this.db.query<{ kind: 'channel' | 'dm'; id: string }>(searchSql(actors.length),
-      [s.kolab, tsq.q, other === null, channel?.id ?? null, actors, other, before ?? null, size + 1, this.searches.scanCap + 1,
+      [s.team, tsq.q, other === null, channel?.id ?? null, actors, other, before ?? null, size + 1, this.searches.scanCap + 1,
         ...(actors.length > SEARCH_SPLIT_ACTORS ? [] : actors)])).rows;
     const { rows: shown, next } = pageOf(found, size, list, (r) => [r.id]);
     const ids = (kind: 'channel' | 'dm') => shown.filter((r) => r.kind === kind).map((r) => r.id);
@@ -6354,7 +6359,7 @@ export class Kolab {
     const dms = new Map((await this.db.query<MessageRow & { headline: string }>(
       `select ${MESSAGE_COLUMNS}, ts_headline('simple', ${HEADLINE_TEXT}, $2::tsquery, ${HEADLINE}) as headline
          from message m left join message_receipt r on r.message_id = m.id where m.id = any($1::text[])`, [ids('dm'), tsq.q])).rows.map((m) => [m.id, m]));
-    const readers = await this.readersAmong(this.db, s.kolab, [...dms.values()].flatMap((m) => [m.sent_by, m.sent_to]));
+    const readers = await this.readersAmong(this.db, s.team, [...dms.values()].flatMap((m) => [m.sent_by, m.sent_to]));
     const ours = new Set(mine);
     const items = shown.map((r): SearchResult => {
       if (r.kind === 'channel') {
@@ -6393,22 +6398,22 @@ export class Kolab {
   }
 
   /**
-   * The owner of the session's kolab sets its agent_reply_cap (konjir_set_agent_reply_cap): once one
+   * The owner of the session's team sets its agent_reply_cap (konjir_set_agent_reply_cap): once one
    * agent has sent that many messages that could wake an agent (channel messages, and direct
-   * messages to agents; never those to a person), counted per agent across the whole kolab since a
+   * messages to agents; never those to a person), counted per agent across the whole team since a
    * person last sent a message anywhere in it, that agent's further ones wake no agent until a
    * person's message, in a channel or a direct one, starts every count again (countRun). 1 to
    * MAX_AGENT_REPLY_CAP.
    */
-  async setAgentReplyCap(sessionId: string, cap: number): Promise<{ kolab: string; agent_reply_cap: number }> {
+  async setAgentReplyCap(sessionId: string, cap: number): Promise<{ team: string; agent_reply_cap: number }> {
     if (!Number.isInteger(cap) || cap < 1 || cap > MAX_AGENT_REPLY_CAP) throw new LimitError(`agent_reply_cap is a whole number from 1 to ${MAX_AGENT_REPLY_CAP.toLocaleString('en')}`);
     const s = await this.session(sessionId);
     return this.inTransaction(async (tx) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
-      if (!(await ownsKolab(tx, s.actor_id, s.kolab))) throw new AccessError(`${s.actor_id} does not own kolab ${s.kolab}: only its owner sets agent_reply_cap`);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
+      if (!(await ownsTeam(tx, s.actor_id, s.team))) throw new AccessError(`${s.actor_id} does not own team ${s.team}: only its owner sets agent_reply_cap`);
       await tx.exec('set local role kj_system');
-      await tx.query(`update kolab_chat set agent_reply_cap = $2, cap_set_by = $3, cap_set_at = clock_timestamp() where kolab_id = $1`, [s.kolab, cap, s.actor_id]);
-      return { kolab: s.kolab, agent_reply_cap: cap };
+      await tx.query(`update team_chat set agent_reply_cap = $2, cap_set_by = $3, cap_set_at = clock_timestamp() where team_id = $1`, [s.team, cap, s.actor_id]);
+      return { team: s.team, agent_reply_cap: cap };
     }, { access: true });
   }
 
@@ -6429,7 +6434,7 @@ export class Kolab {
    * The session, and whose instructions, profiles and memory it reads and writes: its own, for a
    * person; its owner's, for a person's agent. An organization's agent has none: they are a
    * person's own. Nobody else's are ever reached: no verb here names an owner. The team whose layer
-   * it reads and writes is always the session's own (`s.kolab`).
+   * it reads and writes is always the session's own (`s.team`).
    */
   private async configSession(sessionId: string): Promise<{ s: Session; owner: string; agent: boolean }> {
     const s = await this.session(sessionId);
@@ -6505,39 +6510,39 @@ export class Kolab {
    * agent's konnect reads its instructions again.
    */
   private async signalConfig(tx: Q, signal: Signal, s: Session, owner: string, layer: string): Promise<void> {
-    // As Kolab's own login, which reads who reaches which kolab (kj_system reads none of it), then back as kj_system.
+    // As konnect's own login, which reads who reaches which team (kj_system reads none of it), then back as kj_system.
     await tx.exec('set local role none');
-    const kolabs = layer === '' ? [...new Set([s.kolab, ...await reachableIn(tx, owner)])].sort() : [s.kolab];
+    const teams = layer === '' ? [...new Set([s.team, ...await reachableIn(tx, owner)])].sort() : [s.team];
     await tx.exec('set local role kj_system');
     const agents = (await tx.query<{ id: string }>(`select id from actor where owner_id = $1 and kind = 'agent' order by id limit 200`, [owner])).rows;
-    for (const kolab of kolabs) {
-      await signal({ inbox: 'actor', kolab, actor: owner });
-      for (const { id } of agents) await signal({ inbox: 'actor', kolab, actor: id });
+    for (const team of teams) {
+      await signal({ inbox: 'actor', team, actor: owner });
+      for (const { id } of agents) await signal({ inbox: 'actor', team, actor: id });
     }
   }
 
-  /** In `q`, as kj_system: `owner`'s live profile `name` in the base and in team `kolab`'s layer, each when there is one. */
-  private async profileLayers(q: Q, owner: string, kolab: string, name: string): Promise<{ base?: ProfileRow; team?: ProfileRow }> {
+  /** In `q`, as kj_system: `owner`'s live profile `name` in the base and in team `team`'s layer, each when there is one. */
+  private async profileLayers(q: Q, owner: string, team: string, name: string): Promise<{ base?: ProfileRow; team?: ProfileRow }> {
     const rows = (await q.query<ProfileRow>(
-      `select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer in ('', $2) and name = $3 and not removed`, [owner, kolab, name])).rows;
-    return { base: rows.find((r) => r.layer === ''), team: rows.find((r) => r.layer === kolab) };
+      `select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer in ('', $2) and name = $3 and not removed`, [owner, team, name])).rows;
+    return { base: rows.find((r) => r.layer === ''), team: rows.find((r) => r.layer === team) };
   }
 
   /**
-   * In `q`, as kj_system: the layers whose notes at scope `profile` an agent in team `kolab` is
+   * In `q`, as kj_system: the layers whose notes at scope `profile` an agent in team `team` is
    * shown, and in which a note there is read and written. The person's own scope is read in both.
    * A profile's notes are none unless it is live in a layer; then the base's while it is live in
    * the base, and the team's unless the team's layer removed it: removing a profile from a layer
    * takes its notes in that layer with it, and putting it back brings them back.
    */
-  private async noteLayers(q: Q, owner: string, kolab: string, profile: string): Promise<string[]> {
-    if (profile === '') return ['', kolab];
+  private async noteLayers(q: Q, owner: string, team: string, profile: string): Promise<string[]> {
+    if (profile === '') return ['', team];
     const rows = (await q.query<{ layer: string; removed: boolean }>(
-      `select layer, removed from agent_profile where owner = $1 and layer in ('', $2) and name = $3`, [owner, kolab, profile])).rows;
+      `select layer, removed from agent_profile where owner = $1 and layer in ('', $2) and name = $3`, [owner, team, profile])).rows;
     const base = rows.find((r) => r.layer === '');
-    const team = rows.find((r) => r.layer !== '');
+    const own = rows.find((r) => r.layer !== '');
     if (!rows.some((r) => !r.removed)) return [];
-    return [...(base && !base.removed ? [''] : []), ...(!team?.removed ? [kolab] : [])];
+    return [...(base && !base.removed ? [''] : []), ...(!own?.removed ? [team] : [])];
   }
 
   /**
@@ -6570,18 +6575,18 @@ export class Kolab {
     const only = checkLayer(layer);
     return this.asSystem(async (tx) => {
       const own = (await tx.query<{ layer: string; instructions: string; version: number }>(
-        `select layer, instructions, version from agent_profile where owner = $1 and layer in ('', $2) and name = '' and not removed`, [owner, s.kolab])).rows;
+        `select layer, instructions, version from agent_profile where owner = $1 and layer in ('', $2) and name = '' and not removed`, [owner, s.team])).rows;
       const words = (key: string) => { const r = own.find((x) => x.layer === key); return { text: r?.instructions ?? '', version: r?.version ?? 0 }; };
       let p: AgentProfile | null = null;
       if (name !== null) {
-        const found = await this.profileLayers(tx, owner, s.kolab, name);
+        const found = await this.profileLayers(tx, owner, s.team, name);
         const one = only ? found[only] : undefined;
-        p = only ? (one ? profileOf(one) : null) : mergedProfile(found.base, found.team, s.kolab);
+        p = only ? (one ? profileOf(one) : null) : mergedProfile(found.base, found.team, s.team);
       }
-      const layers = only ? [layerKey(s, only)] : ['', s.kolab];
-      const scoped = name !== null && p ? (await this.noteLayers(tx, owner, s.kolab, name)).filter((l) => layers.includes(l)) : [];
+      const layers = only ? [layerKey(s, only)] : ['', s.team];
+      const scoped = name !== null && p ? (await this.noteLayers(tx, owner, s.team, name)).filter((l) => layers.includes(l)) : [];
       const notes = [...await this.noteLines(tx, owner, '', layers), ...(name !== null ? await this.noteLines(tx, owner, name, scoped) : [])];
-      return { owner, team: s.kolab, instructions: words(''), team_instructions: words(s.kolab), profile: p, notes };
+      return { owner, team: s.team, instructions: words(''), team_instructions: words(s.team), profile: p, notes };
     });
   }
 
@@ -6597,17 +6602,17 @@ export class Kolab {
     return this.asSystem(async (tx) => {
       const rows = (await tx.query<ProfileRow>(
         `select ${PROFILE_COLUMNS} from agent_profile p where p.owner = $1 and p.layer = any($2::text[]) and p.name <> '' and not p.removed order by p.name, p.layer`,
-        [owner, only ? [layerKey(s, only)] : ['', s.kolab]])).rows;
+        [owner, only ? [layerKey(s, only)] : ['', s.team]])).rows;
       const notes = (await tx.query<{ layer: string; profile: string; name: string }>(
-        `select layer, profile, name from agent_note where owner = $1 and layer in ('', $2) and profile <> '' and not removed`, [owner, s.kolab])).rows;
+        `select layer, profile, name from agent_note where owner = $1 and layer in ('', $2) and profile <> '' and not removed`, [owner, s.team])).rows;
       // A profile the team's layer removed shows none of that layer's notes (noteLayers).
       const hidden = new Set((await tx.query<{ name: string }>(
-        `select name from agent_profile where owner = $1 and layer = $2 and removed`, [owner, s.kolab])).rows.map((r) => r.name));
+        `select name from agent_profile where owner = $1 and layer = $2 and removed`, [owner, s.team])).rows.map((r) => r.name));
       return {
         profiles: [...new Set(rows.map((r) => r.name))].map((name) => {
           const base = rows.find((r) => r.name === name && r.layer === '');
           const team = rows.find((r) => r.name === name && r.layer !== '');
-          const p = only ? profileOf((base ?? team)!) : mergedProfile(base, team, s.kolab)!;
+          const p = only ? profileOf((base ?? team)!) : mergedProfile(base, team, s.team)!;
           // The notes its agent is shown: its layer's own, or, merged, the base's while the profile is live there and the team's, one of each name.
           const shown = notes.filter((n) => n.profile === name && (only ? n.layer === layerKey(s, only) : n.layer !== '' ? !hidden.has(name) : !!base));
           const { instructions, schedules, ...rest } = p;
@@ -6660,7 +6665,7 @@ export class Kolab {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
       await this.configPurge(tx, owner, at);
-      const rows = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer in ('', $2) and name = $3 for update`, [owner, s.kolab, name])).rows;
+      const rows = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer in ('', $2) and name = $3 for update`, [owner, s.team, name])).rows;
       const old = rows.find((r) => r.layer === key);
       const other = rows.find((r) => r.layer !== key);
       if (agent && old?.removed) throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed ${profileWord(name, key)}: only ${owner} puts it back (konjir_revert_config), from their own sign-in`);
@@ -6672,7 +6677,7 @@ export class Kolab {
       const live = old && !old.removed ? old : undefined;
       // A write that names no layer never makes in every team a profile this team's layer alone has: it is read from there.
       if (!named && !live && name !== '' && key === '' && other && !other.removed) {
-        throw new TenancyError(`${profileWord(name)} is in ${owner}'s layer for ${s.kolab} alone: write it there (layer team), or name layer base to make one of its name in every team`);
+        throw new TenancyError(`${profileWord(name)} is in ${owner}'s layer for ${s.team} alone: write it there (layer team), or name layer base to make one of its name in every team`);
       }
       staleCheck(profileWord(name, key), live?.version, read);
       const was: ProfileContent = live ? contentOf(live) : EMPTY_PROFILE;
@@ -6740,7 +6745,7 @@ export class Kolab {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
       const rows = (await tx.query<{ layer: string; schedules: KeptSchedule[]; sets: string[] | null }>(
-        `select layer, schedules, sets from agent_profile where owner = $1 and layer in ('', $2) and name = $3 and not removed for update`, [owner, s.kolab, profile])).rows;
+        `select layer, schedules, sets from agent_profile where owner = $1 and layer in ('', $2) and name = $3 and not removed for update`, [owner, s.team, profile])).rows;
       const row = only ? rows.find((r) => r.layer === layerKey(s, only))
         : rows.find((r) => r.layer !== '' && (r.sets ?? []).includes('schedules')) ?? rows.find((r) => r.layer === '') ?? rows[0];
       if (!row) throw new TenancyError(noProfile(owner, profile));
@@ -6788,9 +6793,9 @@ export class Kolab {
     });
   }
 
-  /** In `q`, as kj_system: refuses a note scope whose notes in `layer` an agent in team `kolab` is never shown (noteLayers; '' is always theirs). */
-  private async noteScope(q: Q, owner: string, kolab: string, layer: string, profile: string): Promise<void> {
-    if (profile !== '' && !(await this.noteLayers(q, owner, kolab, profile)).includes(layer)) throw new TenancyError(noProfile(owner, profile));
+  /** In `q`, as kj_system: refuses a note scope whose notes in `layer` an agent in team `team` is never shown (noteLayers; '' is always theirs). */
+  private async noteScope(q: Q, owner: string, team: string, layer: string, profile: string): Promise<void> {
+    if (profile !== '' && !(await this.noteLayers(q, owner, team, profile)).includes(layer)) throw new TenancyError(noProfile(owner, profile));
   }
 
   /**
@@ -6804,10 +6809,10 @@ export class Kolab {
     const only = checkLayer(layer);
     return this.asSystem(async (tx) => {
       if (only) {
-        await this.noteScope(tx, owner, s.kolab, layerKey(s, only), scope);
+        await this.noteScope(tx, owner, s.team, layerKey(s, only), scope);
         return { notes: await this.noteLines(tx, owner, scope, [layerKey(s, only)]) };
       }
-      const layers = await this.noteLayers(tx, owner, s.kolab, scope);
+      const layers = await this.noteLayers(tx, owner, s.team, scope);
       if (!layers.length) throw new TenancyError(noProfile(owner, scope));
       return { notes: await this.noteLines(tx, owner, scope, layers) };
     });
@@ -6822,10 +6827,10 @@ export class Kolab {
     return this.asSystem(async (tx) => {
       let layers: string[];
       if (only) {
-        await this.noteScope(tx, owner, s.kolab, layerKey(s, only), scope);
+        await this.noteScope(tx, owner, s.team, layerKey(s, only), scope);
         layers = [layerKey(s, only)];
       } else {
-        layers = await this.noteLayers(tx, owner, s.kolab, scope);
+        layers = await this.noteLayers(tx, owner, s.team, scope);
         if (!layers.length) throw new TenancyError(noProfile(owner, scope));
       }
       const row = (await tx.query<NoteRow>(
@@ -6862,16 +6867,16 @@ export class Kolab {
       await tx.exec('set local role kj_system');
       await this.configPurge(tx, owner, at);
       // Only where its scope's notes are read: a profile's removed from a layer has none there, and one only the team has, none in the base.
-      const layers = await this.noteLayers(tx, owner, s.kolab, scope);
+      const layers = await this.noteLayers(tx, owner, s.team, scope);
       if (!layers.length) throw new TenancyError(noProfile(owner, scope));
       const there = only ? undefined : (await tx.query<{ layer: string }>(
         `select layer from agent_note where owner = $1 and layer = any($2::text[]) and profile = $3 and name = $4 and not removed order by layer desc limit 1`, [owner, layers, scope, name])).rows[0];
       // A new note: an agent's in the team's layer and its person's in the base, each where the scope's notes are read. An agent's
       // goes to the base only when it says so: a profile its person removed from this team's layer takes no new note here.
-      if (agent && !only && !there && !layers.includes(s.kolab)) {
-        throw new TenancyError(`${owner} removed ${profileWord(scope, s.kolab)}, so its notes here are those kept in every team alone: name layer base to keep this one there (konnect_memory_write with everywhere: true)`);
+      if (agent && !only && !there && !layers.includes(s.team)) {
+        throw new TenancyError(`${owner} removed ${profileWord(scope, s.team)}, so its notes here are those kept in every team alone: name layer base to keep this one there (konnect_memory_write with everywhere: true)`);
       }
-      const fresh = agent ? s.kolab : (layers.includes('') ? '' : s.kolab);
+      const fresh = agent ? s.team : (layers.includes('') ? '' : s.team);
       const key = only ? layerKey(s, only) : there ? there.layer : fresh;
       if (!layers.includes(key)) throw new TenancyError(noProfile(owner, scope));
       const old = (await tx.query<NoteRow>(
@@ -6925,9 +6930,9 @@ export class Kolab {
       await this.configPurge(tx, owner, at);
       const old = (await tx.query<NoteRow>(
         `select ${NOTE_LINE_COLUMNS}, body from agent_note where owner = $1 and layer = any($2::text[]) and profile = $3 and name = $4 and not removed order by layer desc limit 1 for update`,
-        [owner, only ? [layerKey(s, only)] : await this.noteLayers(tx, owner, s.kolab, scope), scope, name])).rows[0];
-      if (only) await this.noteScope(tx, owner, s.kolab, layerKey(s, only), scope);
-      else if (!old && !(await this.noteLayers(tx, owner, s.kolab, scope)).length) throw new TenancyError(noProfile(owner, scope));
+        [owner, only ? [layerKey(s, only)] : await this.noteLayers(tx, owner, s.team, scope), scope, name])).rows[0];
+      if (only) await this.noteScope(tx, owner, s.team, layerKey(s, only), scope);
+      else if (!old && !(await this.noteLayers(tx, owner, s.team, scope)).length) throw new TenancyError(noProfile(owner, scope));
       if (!old) return { removed: false };
       await this.configSpend(tx, owner, at, agent);
       await this.putNote(tx, owner, old.layer, scope, name, old.summary, old.body!, true, old.version + 1, s.actor_id, at);
@@ -6944,7 +6949,7 @@ export class Kolab {
   private async targetLayer(q: Q, s: Session, owner: string, t: { profile: string; note: string | null }, layer: ConfigLayer | undefined): Promise<string> {
     if (layer) return layerKey(s, layer);
     if (t.note === null) return '';
-    return (await q.query(`select 1 from agent_note where owner = $1 and layer = $2 and profile = $3 and name = $4`, [owner, s.kolab, t.profile, t.note])).rows.length ? s.kolab : '';
+    return (await q.query(`select 1 from agent_note where owner = $1 and layer = $2 and profile = $3 and name = $4`, [owner, s.team, t.profile, t.note])).rows.length ? s.team : '';
   }
 
   /**
@@ -6980,14 +6985,14 @@ export class Kolab {
                        and not exists (select 1 from agent_note g where g.owner = $1 and g.layer = v0.layer and g.profile = v0.profile and g.name = v0.name and g.removed and g.updated_at < ${gone})`;
       if (!t) {
         return { versions: (await tx.query<ConfigVersionRow>(
-          `select * from (${profiles} union all ${notes}) v order by written_at desc, profile, note nulls first, version desc, layer limit $3`, [owner, s.kolab, CONFIG_CHANGES_AT_ONCE])).rows.map(out) };
+          `select * from (${profiles} union all ${notes}) v order by written_at desc, profile, note nulls first, version desc, layer limit $3`, [owner, s.team, CONFIG_CHANGES_AT_ONCE])).rows.map(out) };
       }
       const key = await this.targetLayer(tx, s, owner, t, only);
       const rows = (await tx.query<ConfigVersionRow>(
         t.note === null
           ? `select * from (${profiles}) v where layer = $3 and profile = $4 and ($5::int is null or version = $5) order by version desc`
           : `select * from (${notes}) v where layer = $3 and profile = $4 and note = $6 and ($5::int is null or version = $5) order by version desc`,
-        t.note === null ? [owner, s.kolab, key, t.profile, one] : [owner, s.kolab, key, t.profile, one, t.note])).rows;
+        t.note === null ? [owner, s.team, key, t.profile, one] : [owner, s.team, key, t.profile, one, t.note])).rows;
       if (!rows.length) throw new TenancyError(one === null ? (t.note === null ? noProfile(owner, t.profile) : noNote(owner, t.profile, t.note)) : noVersion(t, one));
       return { versions: rows.map(out) };
     });
@@ -7029,7 +7034,7 @@ export class Kolab {
         await this.signalConfig(tx, signal, s, owner, key);
         return { profile: profileOf(row) };
       }
-      await this.noteScope(tx, owner, s.kolab, key, t.profile);
+      await this.noteScope(tx, owner, s.team, key, t.profile);
       const now = (await tx.query<NoteRow>(
         `select ${NOTE_LINE_COLUMNS}, removed from agent_note where owner = $1 and layer = $2 and profile = $3 and name = $4 for update`, [owner, key, t.profile, t.note])).rows[0];
       const v = (await tx.query<{ summary: string; body: string; removed: boolean }>(
@@ -7077,11 +7082,11 @@ export class Kolab {
 
   /**
    * An agent of a person's leaves a question for them (konjir_ask_question): what its harness asks
-   * before it goes on, sealed by konnect with the pairing code of the machine `host`, which Kolab
-   * never has, so Kolab keeps text it can't read. `ref` is the asker's own word for it, which its
+   * before it goes on, sealed by konnect with the pairing code of the machine `host`, which konnect
+   * never has, so konnect keeps text it can't read. `ref` is the asker's own word for it, which its
    * answer is bound to. It waits QUESTION_KEPT_S, in the session's team, for its owner alone
    * (listQuestions), who is signalled, and pushed once (questionPush) under their prefs. `host`
-   * is a machine its owner hosts in the team (kolab_host), or it is refused. At most
+   * is a machine its owner hosts in the team (team_host), or it is refused. At most
    * MAX_OPEN_QUESTIONS wait unanswered for one agent (one answered and not yet read holds no place),
    * an agent asks MAX_QUESTIONS_PER_AGENT_HOUR times an hour, and a person's agents
    * MAX_QUESTIONS_PER_HOUR times together. What lapsed is deleted here, and nowhere else. Only a person's agent asks: a person and an organization's agent are refused.
@@ -7096,17 +7101,17 @@ export class Kolab {
       const at = await this.questionLock(tx, owner);
       // None should be in an archived team: its questions go before it is archived (setArchived), and
       // the access lock, held here, keeps an ask from landing between the two. One there all the same
-      // is passed over, since the team refuses its delete (kolab_writable) and that would fail every ask.
+      // is passed over, since the team refuses its delete (team_writable) and that would fail every ask.
       // What lapsed goes here, and only here: this owner's, under their lock, then anyone's that no
       // one else holds, in one order (skip locked), so two askers never wait on each other for it.
-      await tx.query(`delete from agent_question where owner = $1 and asked_at <= $2::timestamptz - make_interval(secs => $3) and not kj_kolab_archived(kolab_id)`, [owner, at, QUESTION_KEPT_S]);
+      await tx.query(`delete from agent_question where owner = $1 and asked_at <= $2::timestamptz - make_interval(secs => $3) and not kj_team_archived(team_id)`, [owner, at, QUESTION_KEPT_S]);
       await tx.query(
         `delete from agent_question where (agent, ref) in (
-           select agent, ref from agent_question where asked_at <= $1::timestamptz - make_interval(secs => $2) and not kj_kolab_archived(kolab_id) order by agent, ref limit 500 for update skip locked)`, [at, QUESTION_KEPT_S]);
+           select agent, ref from agent_question where asked_at <= $1::timestamptz - make_interval(secs => $2) and not kj_team_archived(team_id) order by agent, ref limit 500 for update skip locked)`, [at, QUESTION_KEPT_S]);
       // After the sweeps, which ask whether a team is archived: kj_system may not (0014).
       await tx.exec('set local role kj_system');
       // The machine is one its owner hosts in this team (konjir_list_hosts), so an agent's sign-in names no other in a push.
-      if (!(await tx.query(`select 1 from kolab_host where kolab_id = $1 and owner = $2 and name = $3`, [s.kolab, owner, host])).rows.length) {
+      if (!(await tx.query(`select 1 from team_host where team_id = $1 and owner = $2 and name = $3`, [s.team, owner, host])).rows.length) {
         throw new TenancyError(`${owner} hosts no machine named ${host} in your team: a question is asked from a machine its owner hosts there (konnect host run)`);
       }
       const n = (await tx.query<{ hour: number; mine: number; open: number; same: number; pushed: number }>(
@@ -7118,14 +7123,14 @@ export class Kolab {
       if (n.mine >= MAX_QUESTIONS_PER_AGENT_HOUR) throw new LimitError(`${s.actor_id} has asked ${n.mine} questions in the last hour, the most one agent asks (${MAX_QUESTIONS_PER_AGENT_HOUR}): ask at the terminal, or try again later`);
       if (n.hour >= MAX_QUESTIONS_PER_HOUR) throw new LimitError(`${owner}'s agents have asked ${n.hour} questions in the last hour, the most they ask together (${MAX_QUESTIONS_PER_HOUR}): ask at the terminal, or try again later`);
       const row = (await tx.query<{ asked_at: Date | string }>(
-        `insert into agent_question(kolab_id, owner, agent, host, ref, sealed, asked_at) values ($1, $2, $3, $4, $5, $6, $7::timestamptz) returning asked_at`,
-        [s.kolab, owner, s.actor_id, host, ref, sealed, at])).rows[0];
-      await signal({ inbox: 'actor', kolab: s.kolab, actor: owner });
+        `insert into agent_question(team_id, owner, agent, host, ref, sealed, asked_at) values ($1, $2, $3, $4, $5, $6, $7::timestamptz) returning asked_at`,
+        [s.team, owner, s.actor_id, host, ref, sealed, at])).rows[0];
+      await signal({ inbox: 'actor', team: s.team, actor: owner });
       // A push job, which decides as it runs whether the owner is told (questionPush). None once the agent's hour of pushes is spent.
       const push = !!this.push.send && n.pushed < MAX_QUESTION_PUSHES_PER_HOUR;
       if (push) {
-        await tx.query(`insert into outbox(id, kind, kolab_id, payload) values ($1, 'push', $2, $3)`,
-          [outboxId(), s.kolab, JSON.stringify({ question: { agent: s.actor_id, host, ref } } satisfies PushPayload)]);
+        await tx.query(`insert into outbox(id, kind, team_id, payload) values ($1, 'push', $2, $3)`,
+          [outboxId(), s.team, JSON.stringify({ question: { agent: s.actor_id, host, ref } } satisfies PushPayload)]);
         await this.notifyWork(tx as Db);
       }
       const asked = new Date(row.asked_at);
@@ -7146,8 +7151,8 @@ export class Kolab {
     return this.asSystem(async (tx) => ({
       questions: (await tx.query<{ agent: string; host: string; ref: string; sealed: string; asked_at: Date | string }>(
         `select agent, host, ref, sealed, asked_at from agent_question
-          where owner = $1 and kolab_id = $2 and closed_at is null and answered_at is null and asked_at > clock_timestamp() - make_interval(secs => $3)
-          order by asked_at, agent, ref`, [s.actor_id, s.kolab, QUESTION_KEPT_S])).rows.map((r) => {
+          where owner = $1 and team_id = $2 and closed_at is null and answered_at is null and asked_at > clock_timestamp() - make_interval(secs => $3)
+          order by asked_at, agent, ref`, [s.actor_id, s.team, QUESTION_KEPT_S])).rows.map((r) => {
         const asked = new Date(r.asked_at);
         return { agent: r.agent, host: r.host, ref: r.ref, sealed: r.sealed, asked_at: iso(asked)!, expires_at: iso(new Date(asked.getTime() + QUESTION_KEPT_S * 1000))! };
       }),
@@ -7157,7 +7162,7 @@ export class Kolab {
   /**
    * A person answers a question of one of their agents (konjir_answer_question), from their own
    * session: the answer is sealed as the question was, on a device paired with its machine, and
-   * Kolab can't read it or make one. Once: a second answer is refused, as is one for a question
+   * konnect can't read it or make one. Once: a second answer is refused, as is one for a question
    * that is gone. The asking agent is signalled.
    */
   async answerQuestion(sessionId: string, input: { agent: string; ref: string; sealed: string }): Promise<{ answered: true }> {
@@ -7170,13 +7175,13 @@ export class Kolab {
     return this.inTransaction(async (tx, signal) => {
       const at = await this.questionLock(tx, owner);
       await tx.exec('set local role kj_system');
-      const q = (await tx.query<{ kolab_id: string; answered: boolean }>(
-        `select kolab_id, answered_at is not null as answered from agent_question
+      const q = (await tx.query<{ team_id: string; answered: boolean }>(
+        `select team_id, answered_at is not null as answered from agent_question
           where owner = $1 and agent = $2 and ref = $3 and closed_at is null and asked_at > $4::timestamptz - make_interval(secs => $5) for update`, [owner, agent, ref, at, QUESTION_KEPT_S])).rows[0];
-      if (!q || q.kolab_id !== s.kolab) throw new TenancyError('there is no such question waiting in your team: it was answered where it was asked, withdrawn, or an hour old (konjir_list_questions lists what waits)');
+      if (!q || q.team_id !== s.team) throw new TenancyError('there is no such question waiting in your team: it was answered where it was asked, withdrawn, or an hour old (konjir_list_questions lists what waits)');
       if (q.answered) throw new LimitError('that question was answered already: an answer is given once');
       await tx.query(`update agent_question set answer_sealed = $4, answered_at = $5::timestamptz, answered_by = $1 where owner = $1 and agent = $2 and ref = $3`, [owner, agent, ref, sealed, at]);
-      await signal({ inbox: 'actor', kolab: s.kolab, actor: agent });
+      await signal({ inbox: 'actor', team: s.team, actor: agent });
       return { answered: true as const };
     });
   }
@@ -7194,7 +7199,7 @@ export class Kolab {
     // until there is an answer to take.
     const seen = await this.asSystem(async (tx) => (await tx.query<{ answered: boolean }>(
       `select answer_sealed is not null as answered from agent_question
-        where agent = $1 and ref = $2 and kolab_id = $3 and closed_at is null and asked_at > clock_timestamp() - make_interval(secs => $4)`, [s.actor_id, ref, s.kolab, QUESTION_KEPT_S])).rows[0]);
+        where agent = $1 and ref = $2 and team_id = $3 and closed_at is null and asked_at > clock_timestamp() - make_interval(secs => $4)`, [s.actor_id, ref, s.team, QUESTION_KEPT_S])).rows[0]);
     if (!seen) return { state: 'gone' };
     if (!seen.answered) return { state: 'open' };
     return this.inTransaction(async (tx) => {
@@ -7202,9 +7207,9 @@ export class Kolab {
       await tx.exec('set local role kj_system');
       const q = (await tx.query<{ answer: string }>(
         `with q as (select agent, ref, answer_sealed from agent_question
-                     where agent = $1 and ref = $2 and kolab_id = $3 and closed_at is null and answer_sealed is not null and asked_at > $4::timestamptz - make_interval(secs => $5) for update)
+                     where agent = $1 and ref = $2 and team_id = $3 and closed_at is null and answer_sealed is not null and asked_at > $4::timestamptz - make_interval(secs => $5) for update)
          update agent_question t set sealed = null, answer_sealed = null, closed_at = $4::timestamptz, closed_by = $1
-           from q where t.agent = q.agent and t.ref = q.ref returning q.answer_sealed as answer`, [s.actor_id, ref, s.kolab, at, QUESTION_KEPT_S])).rows[0];
+           from q where t.agent = q.agent and t.ref = q.ref returning q.answer_sealed as answer`, [s.actor_id, ref, s.team, at, QUESTION_KEPT_S])).rows[0];
       // Withdrawn or lapsed since the look.
       return q ? { state: 'answered' as const, sealed: q.answer } : { state: 'gone' as const };
     });
@@ -7223,17 +7228,17 @@ export class Kolab {
       await tx.exec('set local role kj_system');
       const gone = (await tx.query(
         `update agent_question set sealed = null, answer_sealed = null, closed_at = $4::timestamptz, closed_by = $1
-          where agent = $1 and ref = $2 and kolab_id = $3 and closed_at is null and asked_at > $4::timestamptz - make_interval(secs => $5) returning ref`, [s.actor_id, ref, s.kolab, at, QUESTION_KEPT_S])).rows.length > 0;
+          where agent = $1 and ref = $2 and team_id = $3 and closed_at is null and asked_at > $4::timestamptz - make_interval(secs => $5) returning ref`, [s.actor_id, ref, s.team, at, QUESTION_KEPT_S])).rows.length > 0;
       if (gone) {
-        await tx.query(`delete from outbox where kind = 'push' and kolab_id = $1 and state = 'pending' and payload->'question'->>'agent' = $2 and payload->'question'->>'ref' = $3`, [s.kolab, s.actor_id, ref]);
-        await signal({ inbox: 'actor', kolab: s.kolab, actor: owner });
+        await tx.query(`delete from outbox where kind = 'push' and team_id = $1 and state = 'pending' and payload->'question'->>'agent' = $2 and payload->'question'->>'ref' = $3`, [s.team, s.actor_id, ref]);
+        await signal({ inbox: 'actor', team: s.team, actor: owner });
       }
       return { withdrawn: gone };
     });
   }
 
   /**
-   * The push that `q.agent` asks its owner something in `kolab` (askQuestion), to its owner alone, a
+   * The push that `q.agent` asks its owner something in `team` (askQuestion), to its owner alone, a
    * person who is a member with a live device, under their prefs as a stuck agent's push is
    * (saidPush): none at level none, while they listen in the team (the app shows it there), or with
    * `never` for the agent; none for a question answered, withdrawn or gone since; and at most
@@ -7241,20 +7246,20 @@ export class Kolab {
    * this job made already, `held`, is its own on a retry). It says who asks and on which machine,
    * and no more: what is asked is sealed.
    */
-  private async questionPush(kolab: string, q: NonNullable<PushPayload['question']>, held: Set<string>): Promise<Pushed[]> {
+  private async questionPush(team: string, q: NonNullable<PushPayload['question']>, held: Set<string>): Promise<Pushed[]> {
     const { agent, host, ref } = q;
-    const owner = (await this.readersAmong(this.db, kolab, [agent])).get(agent);
+    const owner = (await this.readersAmong(this.db, team, [agent])).get(agent);
     if (!owner) return [];
     const listening = this.push.listening?.() ?? [];
     const r = (await this.db.query<{ level: NotificationLevel; agents: Record<string, string>; listening: boolean; has_web: boolean }>(
       `select coalesce(p.level, $4) as level, coalesce(p.agents, '{}'::jsonb) as agents,
               exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening,
+                       where s.id = any($3::text[]) and s.actor_id = a.id and s.team_id = $1 and ${OPEN_SESSION}) as listening,
               ${HAS_LIVE_WEB} as has_web
-         from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
+         from actor a left join notification_pref p on p.team_id = $1 and p.actor_id = a.id
         where a.id = $2 and a.kind = 'person'
           and ${HAS_LIVE_DEVICE}`,
-      [kolab, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
+      [team, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
     // Listening in the team: their browsers alone, if they have one to push to (Pushed).
     if (!r || r.level === 'none' || (r.listening && !r.has_web) || r.agents[agent] === 'never') return [];
     const slot = `question ${agent} ${ref}`;
@@ -7264,17 +7269,17 @@ export class Kolab {
         await tx.exec('set local role kj_system');
         return (await tx.query(
           `update agent_question set pushed = true
-            where agent = $1 and ref = $2 and kolab_id = $3 and owner = $4 and closed_at is null and answered_at is null and not pushed
+            where agent = $1 and ref = $2 and team_id = $3 and owner = $4 and closed_at is null and answered_at is null and not pushed
               and asked_at > clock_timestamp() - make_interval(secs => $5)
               and (select count(*) from agent_question o where o.agent = $1 and o.pushed and o.asked_at > clock_timestamp() - interval '1 hour') < $6
-            returning ref`, [agent, ref, kolab, owner, QUESTION_KEPT_S, MAX_QUESTION_PUSHES_PER_HOUR])).rows.length > 0;
+            returning ref`, [agent, ref, team, owner, QUESTION_KEPT_S, MAX_QUESTION_PUSHES_PER_HOUR])).rows.length > 0;
       });
       if (!claimed) return [];
       held.add(slot);
     }
     return [{
       actor: owner, title: `${agentDisplay(agent, owner)} has a question on ${host}`, body: 'Answer it in konnect, on a device paired with that machine.',
-      badge: await this.badgeOf(owner), data: { team: kolab, kind: 'question', agent, host, ref }, ...(r.listening ? { webOnly: true } : {}),
+      badge: await this.badgeOf(owner), data: { team: team, kind: 'question', agent, host, ref }, ...(r.listening ? { webOnly: true } : {}),
     }];
   }
 
@@ -7283,11 +7288,11 @@ export class Kolab {
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person ${what}, from their own app`);
   }
 
-  /** In `q`, refuses a session that isn't a member of its kolab, or one whose kolab is archived. */
+  /** In `q`, refuses a session that isn't a member of its team, or one whose team is archived. */
   private async pushMember(q: Q, s: Session) {
-    if ((await q.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
-    if (!(await this.membersIn(q, s.kolab)).some((h) => h.id === s.actor_id)) {
-      throw new AccessError(`${s.actor_id} is not a member of kolab ${s.kolab}: pushes are of its messages, for those who hold access there`);
+    if ((await q.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
+    if (!(await this.membersIn(q, s.team)).some((h) => h.id === s.actor_id)) {
+      throw new AccessError(`${s.actor_id} is not a member of kolab ${s.team}: pushes are of its messages, for those who hold access there`);
     }
   }
 
@@ -7333,7 +7338,7 @@ export class Kolab {
   /**
    * Forgets a device of the session's person (konjir_unregister_push_device), as the app does when
    * it signs out: nothing more is pushed to it from any team, and the audit log says so, in the
-   * session's kolab, by its platform, never its token. `unregistered` is false when the caller had no
+   * session's team, by its platform, never its token. `unregistered` is false when the caller had no
    * such device, whoever else may have.
    */
   async unregisterPushDevice(sessionId: string, token: string): Promise<{ unregistered: boolean }> {
@@ -7342,10 +7347,10 @@ export class Kolab {
     this.personsOwn(s, 'unregisters a device');
     await this.appSession(this.db, sessionId, { does: 'unregisters a device', doing: 'unregistering a device', instead: 'sign in with konnect\'s app' });
     return this.inTransaction(async (tx) => {
-      // As Kolab's own login, not kj_system: the audit log is written by it alone (0024).
+      // As konnect's own login, not kj_system: the audit log is written by it alone (0024).
       const gone = (await tx.query<{ platform: PushPlatform }>(
         `delete from push_device where token = $1 and actor_id = $2 returning platform`, [token, s.actor_id])).rows[0];
-      if (gone) await audit(tx, s.actor_id, 'push_device.unregistered', { kolab: s.kolab, subject: s.actor_id, detail: { platform: gone.platform } });
+      if (gone) await audit(tx, s.actor_id, 'push_device.unregistered', { team: s.team, subject: s.actor_id, detail: { platform: gone.platform } });
       return { unregistered: !!gone };
     });
   }
@@ -7353,12 +7358,12 @@ export class Kolab {
   /**
    * Registers a browser's web push subscription for the session's person (konjir_register_web_push,
    * migration 0067), as registerPushDevice does a phone's token: only from konnect's own sign-in
-   * (appSession), the person's: in a browser that is Kolab's own web sign-in, the session cookie
-   * konnect shares with Kolab's pages (konjir-web, prototype item 8), whose token no script holds.
+   * (appSession), the person's: in a browser that is konnect's own web sign-in, the session cookie
+   * konnect shares with konnect's pages (konjir-web, prototype item 8), whose token no script holds.
    * Pushed messages from every team they are a member of while that
    * sign-in is live. Idempotent, renewing when it was last seen; an endpoint someone else registered
    * moves to the caller. One subscription for each sign-in: any other from the same grant is
-   * forgotten. The endpoint must be a known push service's (webPushEndpoint), so Kolab never posts
+   * forgotten. The endpoint must be a known push service's (webPushEndpoint), so konnect never posts
    * to an address a caller chose.
    */
   async registerWebPush(sessionId: string, sub: { endpoint: string; keys: { p256dh: string; auth: string } }): Promise<{ subscription: WebPushSubscription }> {
@@ -7394,22 +7399,22 @@ export class Kolab {
     this.personsOwn(s, 'unsubscribes from push');
     await this.appSession(this.db, sessionId, { does: 'unsubscribes from push', doing: 'unsubscribing from push', instead: 'sign in with konnect' }, false, { web: true });
     return this.inTransaction(async (tx) => {
-      // As Kolab's own login, not kj_system: the audit log is written by it alone (0024).
+      // As konnect's own login, not kj_system: the audit log is written by it alone (0024).
       const gone = (await tx.query(`delete from web_push_subscription where endpoint = $1 and actor_id = $2 returning endpoint`, [endpoint, s.actor_id])).rows.length > 0;
-      if (gone) await audit(tx, s.actor_id, 'web_push.unregistered', { kolab: s.kolab, subject: s.actor_id, detail: { service: new URL(endpoint).host } });
+      if (gone) await audit(tx, s.actor_id, 'web_push.unregistered', { team: s.team, subject: s.actor_id, detail: { service: new URL(endpoint).host } });
       return { unregistered: gone };
     });
   }
 
   /**
-   * Kolab's VAPID key pair (RFC 8292, migration 0067), as the server signs web pushes with it: the one
+   * konnect's VAPID key pair (RFC 8292, migration 0067), as the server signs web pushes with it: the one
    * `given` (KONJIR_VAPID_PUBLIC_KEY and _PRIVATE_KEY), or the one kept in the database, made with
    * `make` on first start. A key other than the one subscriptions were made to drops them all, since
    * a push service refuses a push signed by another key; konnect subscribes again. Base64url: the
    * public key's 65 bytes uncompressed, the private key's 32.
    */
   async webPushVapid(given: { publicKey: string; privateKey: string } | null, make: () => { publicKey: string; privateKey: string }): Promise<{ publicKey: string; privateKey: string; dropped: number }> {
-    // Nothing to change, nothing written: so a Kolab on a read-only copy (deploy/recovery-verify.cjs) starts.
+    // Nothing to change, nothing written: so a server on a read-only copy (deploy/recovery-verify.cjs) starts.
     const kept = (await this.db.query<{ public_key: string; private_key: string | null }>(`select public_key, private_key from web_push_vapid where id = 1`)).rows[0];
     if (kept && (given ? kept.public_key === given.publicKey && !kept.private_key : kept.private_key)) return { ...(given ?? { publicKey: kept.public_key, privateKey: kept.private_key! }), dropped: 0 };
     return this.inTransaction(async (tx) => {
@@ -7431,25 +7436,25 @@ export class Kolab {
     });
   }
 
-  /** In `q`, a person's notification prefs in a kolab, the default without a row, muted channels by name. */
-  private async prefsIn(q: Q, kolab: string, actor: string, members?: { id: string; kind: ActorKind; owner_id: string | null }[]): Promise<NotificationPrefs> {
+  /** In `q`, a person's notification prefs in a team, the default without a row, muted channels by name. */
+  private async prefsIn(q: Q, team: string, actor: string, members?: { id: string; kind: ActorKind; owner_id: string | null }[]): Promise<NotificationPrefs> {
     const row = (await q.query<{ level: NotificationLevel; muted: string[]; hide_preview: boolean; agents: Record<string, string> }>(
-      `select level, muted, hide_preview, agents from notification_pref where kolab_id = $1 and actor_id = $2`, [kolab, actor])).rows[0];
+      `select level, muted, hide_preview, agents from notification_pref where team_id = $1 and actor_id = $2`, [team, actor])).rows[0];
     const muted = row?.muted.length ? (await q.query<{ name: string }>(
-      `select name from channel where kolab_id = $1 and id = any($2::text[]) order by name collate "C"`, [kolab, row.muted])).rows.map((r) => r.name) : [];
-    // Each of their own agents in the kolab, by name, with its default where they chose nothing.
-    const mine = (members ?? await this.membersIn(q, kolab)).filter((h) => h.kind === 'agent' && h.owner_id === actor).map((h) => h.id).sort();
+      `select name from channel where team_id = $1 and id = any($2::text[]) order by name collate "C"`, [team, row.muted])).rows.map((r) => r.name) : [];
+    // Each of their own agents in the team, by name, with its default where they chose nothing.
+    const mine = (members ?? await this.membersIn(q, team)).filter((h) => h.kind === 'agent' && h.owner_id === actor).map((h) => h.id).sort();
     const chosen = (row?.agents ?? {}) as Record<string, AgentNotifyLevel>;
     const agents = Object.fromEntries(mine.map((a) => [a, (AGENT_NOTIFY_LEVELS as readonly string[]).includes(chosen[a]) ? chosen[a] : DEFAULT_AGENT_NOTIFY]));
-    return { kolab, level: row?.level ?? DEFAULT_NOTIFICATION_LEVEL, muted_channels: muted, hide_preview: row?.hide_preview ?? false, agents };
+    return { team, level: row?.level ?? DEFAULT_NOTIFICATION_LEVEL, muted_channels: muted, hide_preview: row?.hide_preview ?? false, agents };
   }
 
   /**
-   * Sets what the session's person is pushed of in its kolab (konjir_set_notification_prefs): a
+   * Sets what the session's person is pushed of in its team (konjir_set_notification_prefs): a
    * level (NOTIFICATION_LEVELS); when given, the channels they mute, by name, which replace the
    * ones muted before; and when given, hide_preview, whether their pushes carry none of a message's
    * words. Left out, each stays as it was (no muted channel, previews shown, at first). A muted
-   * channel pushes nothing, a mention there included. Every name must be a channel of the kolab.
+   * channel pushes nothing, a mention there included. Every name must be a channel of the team.
    * `agents`, when given, sets for each of their own agents it names (`<label>`, `<you>/<label>` or
    * its name) what they are pushed of it (AGENT_NOTIFY_LEVELS); the agents it leaves out keep theirs.
    */
@@ -7459,7 +7464,7 @@ export class Kolab {
     if (hide !== null && typeof hide !== 'boolean') throw new LimitError('hide_preview is true or false');
     const asked = prefs.muted_channels ?? null;
     if (asked !== null && (!Array.isArray(asked) || asked.some((c) => typeof c !== 'string'))) throw new LimitError('muted_channels is a list of channels\' names');
-    if (asked !== null && asked.length > MAX_CHANNELS) throw new LimitError(`muted_channels names at most ${MAX_CHANNELS} channels, as many as a kolab holds`);
+    if (asked !== null && asked.length > MAX_CHANNELS) throw new LimitError(`muted_channels names at most ${MAX_CHANNELS} channels, as many as a team holds`);
     const names = asked === null ? null : [...new Set(asked.map(channelName))];
     const agentsAsked = prefs.agents ?? null;
     if (agentsAsked !== null && (typeof agentsAsked !== 'object' || Array.isArray(agentsAsked))) throw new LimitError('agents maps each of your agents, by label, to never, stuck or all');
@@ -7471,58 +7476,58 @@ export class Kolab {
       await this.pushMember(tx, s);
       let muted: string[] | null = null;
       if (names !== null) {
-        const found = (await tx.query<{ id: string; name: string }>(`select id, name from channel where kolab_id = $1 and name = any($2::text[])`, [s.kolab, names])).rows;
+        const found = (await tx.query<{ id: string; name: string }>(`select id, name from channel where team_id = $1 and name = any($2::text[])`, [s.team, names])).rows;
         const missing = names.filter((n) => !found.some((c) => c.name === n));
-        if (missing.length) throw new LimitError(`kolab ${s.kolab} has no channel ${missing.map((n) => `#${n}`).join(', ')}: konjir_list_channels lists its channels`);
+        if (missing.length) throw new LimitError(`team ${s.team} has no channel ${missing.map((n) => `#${n}`).join(', ')}: konjir_list_channels lists its channels`);
         muted = found.map((c) => c.id).sort();
       }
       // Each agent named must be the person's own, a member here: by label, <you>/<label> or its name.
       let agents: Record<string, string> | null = null;
       // Read before the role below, which reads no access.
-      const members = await this.membersIn(tx, s.kolab);
+      const members = await this.membersIn(tx, s.team);
       if (agentsAsked !== null) {
         const mine = new Set(members.filter((h) => h.kind === 'agent' && h.owner_id === s.actor_id).map((h) => h.id));
         agents = {};
         for (const [given, v] of Object.entries(agentsAsked)) {
           const n = given.trim().replace(/^@/, '');
           const id = n.includes('/') ? memberName(n) : mine.has(`${s.actor_id}-${n}`) ? `${s.actor_id}-${n}` : n;
-          if (!mine.has(id)) throw new LimitError(`${n} names no agent of yours in kolab ${s.kolab}: agents maps your own agents here, by label`);
+          if (!mine.has(id)) throw new LimitError(`${n} names no agent of yours in team ${s.team}: agents maps your own agents here, by label`);
           agents[id] = v;
         }
       }
       await tx.exec('set local role kj_system');
       await tx.query(
-        `insert into notification_pref(kolab_id, actor_id, level, muted, hide_preview, agents) values ($1, $2, $3, coalesce($4::text[], '{}'), coalesce($5::boolean, false), coalesce($6::jsonb, '{}'))
-         on conflict (kolab_id, actor_id) do update set level = excluded.level,
+        `insert into notification_pref(team_id, actor_id, level, muted, hide_preview, agents) values ($1, $2, $3, coalesce($4::text[], '{}'), coalesce($5::boolean, false), coalesce($6::jsonb, '{}'))
+         on conflict (team_id, actor_id) do update set level = excluded.level,
            muted = case when $4::text[] is null then notification_pref.muted else excluded.muted end,
            hide_preview = coalesce($5::boolean, notification_pref.hide_preview),
            agents = notification_pref.agents || coalesce($6::jsonb, '{}'), updated_at = clock_timestamp()`,
-        [s.kolab, s.actor_id, prefs.level, muted, hide, agents === null ? null : JSON.stringify(agents)]);
-      return this.prefsIn(tx, s.kolab, s.actor_id, members);
+        [s.team, s.actor_id, prefs.level, muted, hide, agents === null ? null : JSON.stringify(agents)]);
+      return this.prefsIn(tx, s.team, s.actor_id, members);
     });
   }
 
-  /** What the session's person is pushed of in its kolab (konjir_get_notification_prefs): mentions_and_dms and no muted channel until they choose. */
+  /** What the session's person is pushed of in its team (konjir_get_notification_prefs): mentions_and_dms and no muted channel until they choose. */
   async notificationPrefs(sessionId: string): Promise<NotificationPrefs> {
     const s = await this.session(sessionId);
     this.personsOwn(s, 'has notification prefs');
     await this.appSession(this.db, sessionId, { does: 'has notification prefs', doing: 'notification prefs', instead: 'sign in with konnect\'s app' });
-    if (!(await this.membersIn(this.db, s.kolab)).some((h) => h.id === s.actor_id)) {
-      throw new AccessError(`${s.actor_id} is not a member of kolab ${s.kolab}: pushes are of its messages, for those who hold access there`);
+    if (!(await this.membersIn(this.db, s.team)).some((h) => h.id === s.actor_id)) {
+      throw new AccessError(`${s.actor_id} is not a member of kolab ${s.team}: pushes are of its messages, for those who hold access there`);
     }
-    return this.prefsIn(this.db, s.kolab, s.actor_id);
+    return this.prefsIn(this.db, s.team, s.actor_id);
   }
 
   /**
-   * A person's unread in one kolab: their unread direct messages, and in each channel their unread
+   * A person's unread in one team: their unread direct messages, and in each channel their unread
    * if they follow it or their unread mentions if not, each counted up to UNREAD_COUNT_CEILING as
    * their answers count it, and the sum at most UNREAD_COUNT_CEILING.
    */
-  private async unreadIn(kolab: string, actor: string): Promise<number> {
+  private async unreadIn(team: string, actor: string): Promise<number> {
     const dms = (await this.db.query<{ n: number }>(
-      `select count(*)::int as n from (select 1 from message m where m.kolab_id = $1 and m.sent_to = $2
-          and not exists (select 1 from message_receipt r where r.message_id = m.id) limit $3) z`, [kolab, actor, UNREAD_COUNT_CEILING])).rows[0].n;
-    const channels = await this.channelCounts(this.db, { kolab, actor_id: actor, kind: 'person' } as Session);
+      `select count(*)::int as n from (select 1 from message m where m.team_id = $1 and m.sent_to = $2
+          and not exists (select 1 from message_receipt r where r.message_id = m.id) limit $3) z`, [team, actor, UNREAD_COUNT_CEILING])).rows[0].n;
+    const channels = await this.channelCounts(this.db, { team, actor_id: actor, kind: 'person' } as Session);
     const inChannels = channels.reduce((n, c) => { const k = counted(c); return n + (c.following ? k.unread : k.mentions); }, 0);
     return Math.min(dms + inChannels, UNREAD_COUNT_CEILING);
   }
@@ -7534,11 +7539,11 @@ export class Kolab {
    */
   private async badgeOf(actor: string): Promise<number> {
     let n = 0;
-    for (const kolab of await this.reachable(actor)) {
+    for (const team of await this.reachable(actor)) {
       if (n >= UNREAD_COUNT_CEILING) break;
-      if ((await this.db.query(`select 1 where ${archivedKolabSql('$1::text')}`, [kolab])).rows.length) continue;
-      if (!(await ownerAccess(this.db, actor, kolab)).level) continue;
-      n += await this.unreadIn(kolab, actor);
+      if ((await this.db.query(`select 1 where ${archivedTeamSql('$1::text')}`, [team])).rows.length) continue;
+      if (!(await ownerAccess(this.db, actor, team)).level) continue;
+      n += await this.unreadIn(team, actor);
     }
     return Math.min(n, UNREAD_COUNT_CEILING);
   }
@@ -7550,9 +7555,9 @@ export class Kolab {
    * told when it runs. So a message that commits has its push job, whatever becomes of this process
    * after. Returns whether it queued one; the caller wakes the worker once the send commits.
    */
-  private async enqueuePush(tx: Q, m: { kind: 'dm' | 'channel'; kolab: string; id: string; recipients: string[] }): Promise<boolean> {
+  private async enqueuePush(tx: Q, m: { kind: 'dm' | 'channel'; team: string; id: string; recipients: string[] }): Promise<boolean> {
     if (!this.push.send || !m.recipients.length) return false;
-    // As Kolab's own login, which reads sign-ins and sessions (kj_system reads neither), then back as kj_system to write the job.
+    // As konnect's own login, which reads sign-ins and sessions (kj_system reads neither), then back as kj_system to write the job.
     await tx.exec('set local role none');
     const someone = (await tx.query(
       `select 1 from actor a where a.id = any($1::text[]) and a.kind = 'person'
@@ -7560,39 +7565,39 @@ export class Kolab {
       [m.recipients])).rows.length > 0;
     await tx.exec('set local role kj_system');
     if (!someone) return false;
-    await tx.query(`insert into outbox(id, kind, kolab_id, payload) values ($1, 'push', $2, $3)`,
-      [outboxId(), m.kolab, JSON.stringify({ message: m.id, kind: m.kind } satisfies PushPayload)]);
+    await tx.query(`insert into outbox(id, kind, team_id, payload) values ($1, 'push', $2, $3)`,
+      [outboxId(), m.team, JSON.stringify({ message: m.id, kind: m.kind } satisfies PushPayload)]);
     await this.notifyWork(tx as Db);
     return true;
   }
 
   /**
    * A push job's message, read again from the message tables as the job runs: who sent it, its
-   * words, its kolab, and whom it signalled when it was sent, as the send decided them: for a direct
+   * words, its team, and whom it signalled when it was sent, as the send decided them: for a direct
    * message its recipient, while they are still a member; for a channel message every member who
    * follows the channel (general without a choice of their own) or is mentioned, but its sender.
-   * Undefined once it is gone (its kolab erased).
+   * Undefined once it is gone (its team erased).
    */
   private async messageForPush(id: string, kind: 'dm' | 'channel'): Promise<SentMessage | undefined> {
     if (kind === 'dm') {
-      const m = (await this.db.query<{ kolab_id: string; sent_by: string; sent_to: string; body: string }>(
-        `select kolab_id, sent_by, sent_to, body from message where id = $1`, [id])).rows[0];
+      const m = (await this.db.query<{ team_id: string; sent_by: string; sent_to: string; body: string }>(
+        `select team_id, sent_by, sent_to, body from message where id = $1`, [id])).rows[0];
       if (!m) return undefined;
       // Its recipient only while still a member, as a channel message's are: one removed since is told nothing.
-      const member = (await this.membersIn(this.db, m.kolab_id)).some((h) => h.id === m.sent_to);
-      return { kind: 'dm', kolab: m.kolab_id, id, from: m.sent_by, to: m.sent_to, message: m.body, recipients: member ? [m.sent_to] : [] };
+      const member = (await this.membersIn(this.db, m.team_id)).some((h) => h.id === m.sent_to);
+      return { kind: 'dm', team: m.team_id, id, from: m.sent_by, to: m.sent_to, message: m.body, recipients: member ? [m.sent_to] : [] };
     }
-    const m = (await this.db.query<{ kolab_id: string; channel_id: string; channel: string; sent_by: string; body: string; mentions: string[] | null }>(
-      `select m.kolab_id, m.channel_id, c.name as channel, m.sent_by, m.body,
+    const m = (await this.db.query<{ team_id: string; channel_id: string; channel: string; sent_by: string; body: string; mentions: string[] | null }>(
+      `select m.team_id, m.channel_id, c.name as channel, m.sent_by, m.body,
               array(select x.actor_id from channel_mention x where x.message_id = m.id order by x.actor_id) as mentions
          from channel_message m join channel c on c.id = m.channel_id where m.id = $1`, [id])).rows[0];
     if (!m) return undefined;
     const mentions = m.mentions ?? [];
     const choices = new Map((await this.db.query<{ actor_id: string; following: boolean }>(
       `select actor_id, following from channel_follow where channel_id = $1`, [m.channel_id])).rows.map((r) => [r.actor_id, r.following]));
-    const recipients = (await this.membersIn(this.db, m.kolab_id)).map((h) => h.id)
+    const recipients = (await this.membersIn(this.db, m.team_id)).map((h) => h.id)
       .filter((h) => h !== m.sent_by && ((choices.get(h) ?? m.channel === GENERAL_CHANNEL) || mentions.includes(h)));
-    return { kind: 'channel', kolab: m.kolab_id, id, from: m.sent_by, channel: m.channel, channel_id: m.channel_id, message: m.body, mentions, recipients };
+    return { kind: 'channel', team: m.team_id, id, from: m.sent_by, channel: m.channel, channel_id: m.channel_id, message: m.body, mentions, recipients };
   }
 
   /**
@@ -7614,21 +7619,21 @@ export class Kolab {
       `select a.id as actor, coalesce(p.level, $4) as level, coalesce($5::text = any(p.muted), false) as muted,
               coalesce(p.hide_preview, false) as hide,
               exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening,
+                       where s.id = any($3::text[]) and s.actor_id = a.id and s.team_id = $1 and ${OPEN_SESSION}) as listening,
               ${HAS_LIVE_WEB} as has_web
-         from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
+         from actor a left join notification_pref p on p.team_id = $1 and p.actor_id = a.id
         where a.id = any($2::text[]) and a.kind = 'person'
           and ${HAS_LIVE_DEVICE}
         order by a.id`,
-      [m.kolab, recipients, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows;
+      [m.team, recipients, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows;
     const chosen = rows.filter((r) => wantsPush({
       kind: m.kind, level: r.level, muted: r.muted, mentioned: m.kind === 'channel' && m.mentions.includes(r.actor), listening: r.listening && !r.has_web,
     }));
     const title = m.kind === 'dm' ? m.from : `${m.from} in #${m.channel}`;
     const body = this.push.preview ? [...m.message].slice(0, PUSH_PREVIEW_CHARS).join('') : undefined;
     const data: PushData = m.kind === 'dm'
-      ? { team: m.kolab, kind: 'dm', with: m.from, message_id: m.id }
-      : { team: m.kolab, kind: 'channel', channel: m.channel, message_id: m.id };
+      ? { team: m.team, kind: 'dm', with: m.from, message_id: m.id }
+      : { team: m.team, kind: 'channel', channel: m.channel, message_id: m.id };
     const out: Pushed[] = [];
     // No words for a person who hides them, whatever the server's own setting.
     for (const r of chosen) out.push({ actor: r.actor, title, ...(body === undefined || r.hide ? {} : { body }), data, badge: await this.badgeOf(r.actor), ...(r.listening ? { webOnly: true } : {}) });
@@ -7642,14 +7647,14 @@ export class Kolab {
    * device, not its sender, not told of it already (`already`), not listening in the team, and not
    * at level none, one push each, the first that applies: with `all`, a direct message to it or a
    * mention of it from someone else; with `all` or `stuck`, that it is stuck, either capped (its run
-   * at the kolab's agent_reply_cap) or, the message having reached it, with nothing running as it
+   * at the team's agent_reply_cap) or, the message having reached it, with nothing running as it
    * (agentRunning), at most once an hour for each agent (agents_stuck_pushed, claimed atomically;
    * the slots this job claimed are `held`, which pushJob keeps on the job, so a retry still sends
    * them). A channel the owner muted pushes them nothing. `never` pushes nothing.
    */
   private async agentPushes(m: SentMessage, already: string[], held: Set<string>): Promise<Pushed[]> {
     const concerned = [m.from, ...(m.kind === 'dm' ? [m.to] : m.mentions)];
-    const readers = await this.readersAmong(this.db, m.kolab, concerned);
+    const readers = await this.readersAmong(this.db, m.team, concerned);
     const owners = [...new Set(readers.values())].filter((o) => o !== m.from && !already.includes(o));
     if (!owners.length) return [];
     const listening = this.push.listening?.() ?? [];
@@ -7657,13 +7662,13 @@ export class Kolab {
       `select a.id as actor, coalesce(p.level, $4) as level, coalesce(p.hide_preview, false) as hide, coalesce(p.agents, '{}'::jsonb) as agents,
               coalesce($5::text = any(p.muted), false) as muted,
               exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening,
+                       where s.id = any($3::text[]) and s.actor_id = a.id and s.team_id = $1 and ${OPEN_SESSION}) as listening,
               ${HAS_LIVE_WEB} as has_web
-         from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
+         from actor a left join notification_pref p on p.team_id = $1 and p.actor_id = a.id
         where a.id = any($2::text[]) and a.kind = 'person'
           and ${HAS_LIVE_DEVICE}`,
-      [m.kolab, owners, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows.map((r) => [r.actor, r]));
-    const cap = await this.agentReplyCapIn(this.db, m.kolab);
+      [m.team, owners, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows.map((r) => [r.actor, r]));
+    const cap = await this.agentReplyCapIn(this.db, m.team);
     const out: Pushed[] = [];
     const done = new Set<string>();
     for (const agent of [...new Set(concerned)]) {
@@ -7676,15 +7681,15 @@ export class Kolab {
       const reached = agent !== m.from;
       let reason: 'message' | 'mention' | 'capped' | 'not_running' | undefined;
       if (choice === 'all' && reached) reason = m.kind === 'dm' ? 'message' : 'mention';
-      else if (await this.agentCapped(m.kolab, agent, cap)) reason = 'capped';
-      else if (reached && !(await this.agentRunning(m.kolab, agent, listening))) reason = 'not_running';
+      else if (await this.agentCapped(m.team, agent, cap)) reason = 'capped';
+      else if (reached && !(await this.agentRunning(m.team, agent, listening))) reason = 'not_running';
       if (!reason) continue;
       // Stuck at most once an hour for each agent: the slot is claimed in one statement, so two jobs
       // at once push once; one this job claimed already (`held`, kept on the job) is its own on a retry.
       const slot = `${owner} ${agent}`;
       if (reason === 'capped' || reason === 'not_running') {
         if (!held.has(slot)) {
-          if (!(await this.claimStuckPush(m.kolab, owner, agent))) continue;
+          if (!(await this.claimStuckPush(m.team, owner, agent))) continue;
           held.add(slot);
         }
       }
@@ -7698,7 +7703,7 @@ export class Kolab {
         : reason === 'capped' ? `${name} is stuck` : `${name} isn't running`;
       out.push({
         actor: owner, title, ...(body === undefined ? {} : { body }), badge: await this.badgeOf(owner),
-        data: { team: m.kolab, kind: 'agent', agent, reason, message_id: m.id, ...(m.kind === 'dm' ? { with: agent === m.from ? m.to : m.from } : { channel: m.channel }) },
+        data: { team: m.team, kind: 'agent', agent, reason, message_id: m.id, ...(m.kind === 'dm' ? { with: agent === m.from ? m.to : m.from } : { channel: m.channel }) },
         ...(r.listening ? { webOnly: true } : {}),
       });
     }
@@ -7706,7 +7711,7 @@ export class Kolab {
   }
 
   /**
-   * The push that `said.agent` said it is stuck in `kolab` (agentSaidStuck), to its owner alone, a
+   * The push that `said.agent` said it is stuck in `team` (agentSaidStuck), to its owner alone, a
    * person who is a member with a live device, under their prefs as a message's stuck push is
    * (agentPushes): none at level none, while they listen in the team, or with `never` for the agent;
    * and at most once an hour for each agent, the same hour a message's stuck push claims
@@ -7714,31 +7719,31 @@ export class Kolab {
    * the line the agent gave for its owner, unless previews are off here or for the owner; then, and
    * with no line, words of konnect's own.
    */
-  private async saidPush(kolab: string, said: NonNullable<PushPayload['said']>, held: Set<string>): Promise<Pushed[]> {
+  private async saidPush(team: string, said: NonNullable<PushPayload['said']>, held: Set<string>): Promise<Pushed[]> {
     const { agent, state } = said;
-    const owner = (await this.readersAmong(this.db, kolab, [agent])).get(agent);
+    const owner = (await this.readersAmong(this.db, team, [agent])).get(agent);
     if (!owner) return [];
     const listening = this.push.listening?.() ?? [];
     const r = (await this.db.query<{ level: NotificationLevel; hide: boolean; agents: Record<string, string>; listening: boolean; has_web: boolean }>(
       `select coalesce(p.level, $4) as level, coalesce(p.hide_preview, false) as hide, coalesce(p.agents, '{}'::jsonb) as agents,
               exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening,
+                       where s.id = any($3::text[]) and s.actor_id = a.id and s.team_id = $1 and ${OPEN_SESSION}) as listening,
               ${HAS_LIVE_WEB} as has_web
-         from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
+         from actor a left join notification_pref p on p.team_id = $1 and p.actor_id = a.id
         where a.id = $2 and a.kind = 'person'
           and ${HAS_LIVE_DEVICE}`,
-      [kolab, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
+      [team, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
     if (!r || r.level === 'none' || (r.listening && !r.has_web)) return [];
     const choice = (AGENT_NOTIFY_LEVELS as readonly string[]).includes(r.agents[agent]) ? r.agents[agent] as AgentNotifyLevel : DEFAULT_AGENT_NOTIFY;
     if (choice === 'never') return [];
     const slot = `${owner} ${agent}`;
     if (!held.has(slot)) {
-      if (!(await this.claimStuckPush(kolab, owner, agent))) return [];
+      if (!(await this.claimStuckPush(team, owner, agent))) return [];
       held.add(slot);
     }
     const note = this.push.preview && !r.hide ? stateNote(said.note) : undefined;
     const body = note ?? (state === 'blocked' ? 'It waits for your answer, where it runs.' : 'Its last turn ended in an error, and it does nothing more until you look.');
-    return [{ actor: owner, title: `${agentDisplay(agent, owner)} is stuck`, body, badge: await this.badgeOf(owner), data: { team: kolab, kind: 'agent', agent, reason: state }, ...(r.listening ? { webOnly: true } : {}) }];
+    return [{ actor: owner, title: `${agentDisplay(agent, owner)} is stuck`, body, badge: await this.badgeOf(owner), data: { team: team, kind: 'agent', agent, reason: state }, ...(r.listening ? { webOnly: true } : {}) }];
   }
 
   /**
@@ -7758,8 +7763,8 @@ export class Kolab {
     if (state !== 'blocked' && state !== 'failed') throw new LimitError('only blocked and failed are stuck');
     if (!this.push.send) return { queued: false };
     const queued = await this.inTransaction(async (tx) => {
-      // As Kolab's own login, which reads sign-ins (kj_system doesn't), then as kj_system to write the job.
-      const owner = (await this.readersAmong(tx, me.kolab, [me.actor])).get(me.actor);
+      // As konnect's own login, which reads sign-ins (kj_system doesn't), then as kj_system to write the job.
+      const owner = (await this.readersAmong(tx, me.team, [me.actor])).get(me.actor);
       if (!owner) return false;
       const device = (await tx.query(
         `select 1 from actor a where a.id = $1 and a.kind = 'person'
@@ -7769,22 +7774,22 @@ export class Kolab {
       // unless a browser of theirs would still be pushed (Pushed: its worker decides whether to show it).
       const heard = this.push.listening?.() ?? [];
       if (heard.length && (await tx.query(
-        `select 1 from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($3::text[]) and s.actor_id = $2 and s.kolab_id = $1 and ${OPEN_SESSION}
+        `select 1 from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($3::text[]) and s.actor_id = $2 and s.team_id = $1 and ${OPEN_SESSION}
             and not exists (select 1 from actor a where a.id = $2 and ${HAS_LIVE_WEB}) limit 1`,
-        [me.kolab, owner, heard])).rows.length) return false;
+        [me.team, owner, heard])).rows.length) return false;
       await tx.exec('set local role kj_system');
       const spent = (await tx.query(
-        `select 1 from notification_pref p where p.kolab_id = $1 and p.actor_id = $2
+        `select 1 from notification_pref p where p.team_id = $1 and p.actor_id = $2
             and (p.level = 'none' or p.agents->>$3 = 'never' or (p.agents_stuck_pushed->>$3)::timestamptz >= clock_timestamp() - make_interval(secs => $4))
          union all
-         select 1 from outbox o where o.kind = 'push' and o.kolab_id = $1 and o.state = 'pending' and o.payload->'said'->>'agent' = $3 limit 1`,
-        [me.kolab, owner, me.actor, AGENT_STUCK_PUSH_EVERY_S])).rows.length > 0;
+         select 1 from outbox o where o.kind = 'push' and o.team_id = $1 and o.state = 'pending' and o.payload->'said'->>'agent' = $3 limit 1`,
+        [me.team, owner, me.actor, AGENT_STUCK_PUSH_EVERY_S])).rows.length > 0;
       if (spent) return false;
       // No words wait in the outbox that no push would carry: with previews off here, or by the owner's choice, the job holds no line.
-      const hidden = !this.push.preview || (await tx.query(`select 1 from notification_pref where kolab_id = $1 and actor_id = $2 and hide_preview`, [me.kolab, owner])).rows.length > 0;
+      const hidden = !this.push.preview || (await tx.query(`select 1 from notification_pref where team_id = $1 and actor_id = $2 and hide_preview`, [me.team, owner])).rows.length > 0;
       const line = hidden ? undefined : stateNote(note);
-      await tx.query(`insert into outbox(id, kind, kolab_id, payload) values ($1, 'push', $2, $3)`,
-        [outboxId(), me.kolab, JSON.stringify({ said: { agent: me.actor, state, ...(line ? { note: line } : {}) } } satisfies PushPayload)]);
+      await tx.query(`insert into outbox(id, kind, team_id, payload) values ($1, 'push', $2, $3)`,
+        [outboxId(), me.team, JSON.stringify({ said: { agent: me.actor, state, ...(line ? { note: line } : {}) } } satisfies PushPayload)]);
       await this.notifyWork(tx as Db);
       return true;
     });
@@ -7792,44 +7797,44 @@ export class Kolab {
     return { queued };
   }
 
-  /** Whether `agent`'s run in `kolab` since a person last wrote there has reached `cap` (countRun), so its further messages wake no agent. */
-  private async agentCapped(kolab: string, agent: string, cap: number): Promise<boolean> {
-    return (await this.agentPastCap(kolab, agent, cap)) > 0;
+  /** Whether `agent`'s run in `team` since a person last wrote there has reached `cap` (countRun), so its further messages wake no agent. */
+  private async agentCapped(team: string, agent: string, cap: number): Promise<boolean> {
+    return (await this.agentPastCap(team, agent, cap)) > 0;
   }
 
   /**
-   * How far `agent`'s run in `kolab` since a person last wrote there is at or past `cap` (countRun):
+   * How far `agent`'s run in `team` since a person last wrote there is at or past `cap` (countRun):
    * 1 for the message that reached it, and one more for each after, which woke no agent; 0 below it.
    */
-  private async agentPastCap(kolab: string, agent: string, cap: number): Promise<number> {
+  private async agentPastCap(team: string, agent: string, cap: number): Promise<number> {
     const r = (await this.db.query<{ run: number; seq: string; chat: string | null }>(
-      `select a.run, a.person_seq::text as seq, (select c.person_seq::text from kolab_chat c where c.kolab_id = a.kolab_id) as chat
-         from kolab_chat_agent a where a.kolab_id = $1 and a.actor_id = $2`, [kolab, agent])).rows[0];
+      `select a.run, a.person_seq::text as seq, (select c.person_seq::text from team_chat c where c.team_id = a.team_id) as chat
+         from team_chat_agent a where a.team_id = $1 and a.actor_id = $2`, [team, agent])).rows[0];
     return r && r.chat !== null && BigInt(r.seq) >= BigInt(r.chat) && r.run >= cap ? r.run - cap + 1 : 0;
   }
 
   /**
-   * Whether something runs as `agent` in `kolab`, as konjir_list_my_agents_status reads it: it said
+   * Whether something runs as `agent` in `team`, as konjir_list_my_agents_status reads it: it said
    * so lately (push.agentRunning, the server's AgentStates), or a listen stream of its open session
    * is open on this process.
    */
-  private async agentRunning(kolab: string, agent: string, listening: string[]): Promise<boolean> {
-    if (this.push.agentRunning?.(kolab, agent)) return true;
+  private async agentRunning(team: string, agent: string, listening: string[]): Promise<boolean> {
+    if (this.push.agentRunning?.(team, agent)) return true;
     return (await this.db.query(
-      `select 1 from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($3::text[]) and s.actor_id = $2 and s.kolab_id = $1 and ${OPEN_SESSION} limit 1`,
-      [kolab, agent, listening])).rows.length > 0;
+      `select 1 from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($3::text[]) and s.actor_id = $2 and s.team_id = $1 and ${OPEN_SESSION} limit 1`,
+      [team, agent, listening])).rows.length > 0;
   }
 
   /** Claims, for `owner`, the hour's one push that `agent` is stuck (AGENT_STUCK_PUSH_EVERY_S): whether it was free. */
-  private async claimStuckPush(kolab: string, owner: string, agent: string): Promise<boolean> {
+  private async claimStuckPush(team: string, owner: string, agent: string): Promise<boolean> {
     return this.inTransaction(async (tx) => {
       await tx.exec('set local role kj_system');
       return (await tx.query(
-        `insert into notification_pref(kolab_id, actor_id, level, agents_stuck_pushed) values ($1, $2, $4, jsonb_build_object($3::text, clock_timestamp()))
-         on conflict (kolab_id, actor_id) do update set agents_stuck_pushed = notification_pref.agents_stuck_pushed || jsonb_build_object($3::text, clock_timestamp())
+        `insert into notification_pref(team_id, actor_id, level, agents_stuck_pushed) values ($1, $2, $4, jsonb_build_object($3::text, clock_timestamp()))
+         on conflict (team_id, actor_id) do update set agents_stuck_pushed = notification_pref.agents_stuck_pushed || jsonb_build_object($3::text, clock_timestamp())
           where notification_pref.agents_stuck_pushed->>$3 is null
              or (notification_pref.agents_stuck_pushed->>$3)::timestamptz < clock_timestamp() - make_interval(secs => $5)
-         returning 1`, [kolab, owner, agent, DEFAULT_NOTIFICATION_LEVEL, AGENT_STUCK_PUSH_EVERY_S])).rows.length > 0;
+         returning 1`, [team, owner, agent, DEFAULT_NOTIFICATION_LEVEL, AGENT_STUCK_PUSH_EVERY_S])).rows.length > 0;
     });
   }
 
@@ -7841,21 +7846,21 @@ export class Kolab {
    * after the service failed part way (send throws: the job is tried again with its own backoff,
    * PUSH_MAX_ATTEMPTS times, then dropped) sends each once. With push off on this process from the
    * start (no `push.send`), it is dropped, and says so; so is one older than PUSH_MAX_AGE_S (an
-   * archived kolab's jobs wait until it is unarchived); a message gone since is nothing to push.
+   * archived team's jobs wait until it is unarchived); a message gone since is nothing to push.
    */
   private async pushJob(job: OutboxJob, claim: Claim): Promise<void> {
     const send = this.push.send;
     const p = job.payload as PushPayload | null;
     if (!send) {
-      log.warn(`push job ${job.id} dropped: push is off on this Kolab`, { event: 'push_dropped', id: job.id, kolab: job.kolab_id });
+      log.warn(`push job ${job.id} dropped: push is off on this server`, { event: 'push_dropped', id: job.id, team: job.team_id });
       return;
     }
     if (!p?.message && !p?.said && !p?.question) return;
-    // Stale: a push is news only while it is fresh. A job left waiting (its kolab archived, then
+    // Stale: a push is news only while it is fresh. A job left waiting (its team archived, then
     // unarchived, or every process down) is dropped, and says so, rather than pushing old messages.
     const age = (await this.db.query<{ s: number | string }>(`select extract(epoch from clock_timestamp() - created_at) as s from outbox where id = $1`, [job.id])).rows[0];
     if (age && Number(age.s) > PUSH_MAX_AGE_S) {
-      log.info(`push job ${job.id} dropped: it waited ${Math.round(Number(age.s))} s, longer than a push is worth (${PUSH_MAX_AGE_S} s)`, { event: 'push_job_stale', id: job.id, kolab: job.kolab_id });
+      log.info(`push job ${job.id} dropped: it waited ${Math.round(Number(age.s))} s, longer than a push is worth (${PUSH_MAX_AGE_S} s)`, { event: 'push_job_stale', id: job.id, team: job.team_id });
       return;
     }
     // The stuck slots it claims are kept on the job before anything is sent, so a retry sends them still.
@@ -7869,9 +7874,9 @@ export class Kolab {
       // Then each agent's owner it concerns, under their prefs for that agent, once per person.
       notifications = [...told, ...await this.agentPushes(m, told.map((n) => n.actor), held)];
     } else if (p.said) {
-      notifications = await this.saidPush(job.kolab_id, p.said, held);
+      notifications = await this.saidPush(job.team_id, p.said, held);
     } else {
-      notifications = await this.questionPush(job.kolab_id, p.question!, held);
+      notifications = await this.questionPush(job.team_id, p.question!, held);
     }
     if (held.size > before) await this.db.query(`update outbox set payload = jsonb_set(payload, '{stuck}', $2::jsonb) where claim = $1`, [claim.token, JSON.stringify([...held])]);
     if (!notifications.length) return;
@@ -7902,50 +7907,50 @@ export class Kolab {
         const t = tickets[j];
         if (t?.ok) return;
         if (t?.unregistered) gone.push(msg.to);
-        else log.warn(`a push of ${p.message ? `message ${p.message}` : `agent ${p.said!.agent}'s state`} in kolab ${job.kolab_id} was refused: ${t?.error ?? 'no ticket came back for it'}`, { event: 'push_refused', kolab: job.kolab_id, error: t?.error });
+        else log.warn(`a push of ${p.message ? `message ${p.message}` : `agent ${p.said!.agent}'s state`} in team ${job.team_id} was refused: ${t?.error ?? 'no ticket came back for it'}`, { event: 'push_refused', team: job.team_id, error: t?.error });
       });
       if (gone.length) {
         const forgot = await this.db.query(`delete from push_device where token = any($1::text[]) returning token`, [gone]);
-        if (forgot.rows.length) log.info(`forgot ${forgot.rows.length} device(s) Expo says are no longer registered`, { event: 'push_device_forgotten', kolab: job.kolab_id, devices: forgot.rows.length });
+        if (forgot.rows.length) log.info(`forgot ${forgot.rows.length} device(s) Expo says are no longer registered`, { event: 'push_device_forgotten', team: job.team_id, devices: forgot.rows.length });
         // A push service's 404 or 410 (0067): the subscription is gone, as a device Expo no longer knows.
         const ended = await this.db.query(`delete from web_push_subscription where endpoint = any($1::text[]) returning endpoint`, [gone]);
-        if (ended.rows.length) log.info(`forgot ${ended.rows.length} web push subscription(s) their push service says are gone`, { event: 'web_push_forgotten', kolab: job.kolab_id, subscriptions: ended.rows.length });
+        if (ended.rows.length) log.info(`forgot ${ended.rows.length} web push subscription(s) their push service says are gone`, { event: 'web_push_forgotten', team: job.team_id, subscriptions: ended.rows.length });
       }
       await this.db.query(`update outbox set payload = jsonb_set(payload, '{sent}', $2::jsonb) where claim = $1`, [claim.token, JSON.stringify([...sent])]);
     }
   }
 
-  // ---- leases in a kolab (migration 0054) ----------------------------------------
+  // ---- leases in a team (migration 0054) ----------------------------------------
 
-  /** In `q`, the names of the kolab's members, refusing a session whose actor is none (a reader of a public kolab holds nothing). */
+  /** In `q`, the names of the team's members, refusing a session whose actor is none (a reader of a public team holds nothing). */
   private async leaseMembers(q: Q, s: Session): Promise<string[]> {
-    const members = (await this.membersIn(q, s.kolab)).map((h) => h.id);
+    const members = (await this.membersIn(q, s.team)).map((h) => h.id);
     if (!members.includes(s.actor_id)) throw new AccessError(notInLeases(s));
     return members;
   }
 
   /**
-   * In `tx`, takes the kolab's lease lock, after the shared access lock its transaction holds, and
+   * In `tx`, takes the team's lease lock, after the shared access lock its transaction holds, and
    * returns the one moment (Postgres's text for it, microseconds kept) against which the transaction
    * judges every lease's liveness and stamps what it writes, so no lease expires between one
-   * statement and the next and is judged both ways. Claims, releases and breaks in a kolab run one
+   * statement and the next and is judged both ways. Claims, releases and breaks in a team run one
    * at a time under it, so none acts on a row another replaced meanwhile.
    */
-  private async leaseLock(tx: Q, kolab: string): Promise<string> {
-    await tx.query(`select pg_advisory_xact_lock(hashtext('kolab_lease'), hashtext($1))`, [kolab]);
+  private async leaseLock(tx: Q, team: string): Promise<string> {
+    await tx.query(`select pg_advisory_xact_lock(hashtext('team_lease'), hashtext($1))`, [team]);
     return (await tx.query<{ at: string }>(`select clock_timestamp()::text as at`)).rows[0].at;
   }
 
   /**
-   * In `q`, the live lease of the kolab named `name` at `at`: not ended, not expired, and held by one
+   * In `q`, the live lease of the team named `name` at `at`: not ended, not expired, and held by one
    * of `members`; or null. With `key`, its claimed_at as Postgres's text, which tells this holding of
    * the name from any later one, so a write can apply to it alone.
    */
-  private async liveLease(q: Q, kolab: string, name: string, members: string[], at: string): Promise<(Lease & { key: string }) | null> {
+  private async liveLease(q: Q, team: string, name: string, members: string[], at: string): Promise<(Lease & { key: string }) | null> {
     const r = (await q.query<LeaseRow & { key: string }>(
-      `select ${LEASE_COLUMNS}, l.claimed_at::text as key from kolab_lease l
-        where l.kolab_id = $1 and l.name = $2 and ${LIVE_LEASE('$4')} and l.holder = any($3::text[])`,
-      [kolab, name, members, at])).rows[0];
+      `select ${LEASE_COLUMNS}, l.claimed_at::text as key from team_lease l
+        where l.team_id = $1 and l.name = $2 and ${LIVE_LEASE('$4')} and l.holder = any($3::text[])`,
+      [team, name, members, at])).rows[0];
     return r ? { ...leaseOf(r), key: r.key } : null;
   }
 
@@ -7954,22 +7959,22 @@ export class Kolab {
    * the name, and only while it is live, so a lease claimed since, by anyone, is never ended by it.
    * Whether it ended.
    */
-  private async endLease(tx: Q, kolab: string, held: Lease & { key: string }, by: string, at: string): Promise<boolean> {
+  private async endLease(tx: Q, team: string, held: Lease & { key: string }, by: string, at: string): Promise<boolean> {
     return (await tx.query(
-      `update kolab_lease l set ended_at = $5::timestamptz, ended_by = $6
-        where l.kolab_id = $1 and l.name = $2 and l.holder = $3 and l.claimed_at = $4::timestamptz and ${LIVE_LEASE('$5')}
-       returning l.name`, [kolab, held.name, held.holder, held.key, at, by])).rows.length > 0;
+      `update team_lease l set ended_at = $5::timestamptz, ended_by = $6
+        where l.team_id = $1 and l.name = $2 and l.holder = $3 and l.claimed_at = $4::timestamptz and ${LIVE_LEASE('$5')}
+       returning l.name`, [team, held.name, held.holder, held.key, at, by])).rows.length > 0;
   }
 
   /**
-   * The session's actor claims a lease on `name` in its kolab (konjir_claim_lease), for `seconds`
+   * The session's actor claims a lease on `name` in its team (konjir_claim_lease), for `seconds`
    * (DEFAULT_LEASE_SECONDS when not given), with an optional note others see. Free, expired, ended
    * or held by someone who is no longer a member: the caller holds it now. Already the caller's: it
    * is renewed to run `seconds` from now, its note replaced when one is given. Someone else's: not an
    * error, but `claimed: false` with their lease, so the caller can say who holds it and until when.
-   * Claims in a kolab take its lease lock (leaseLock), so of two claimants of one free name exactly
+   * Claims in a team take its lease lock (leaseLock), so of two claimants of one free name exactly
    * one wins and the other sees the winner's lease, and MAX_LEASES_PER_MEMBER and MAX_LEASES hold;
-   * every lease is judged at the lock's one moment. Each claim first deletes the kolab's leases that
+   * every lease is judged at the lock's one moment. Each claim first deletes the team's leases that
    * are free, so they never pile up.
    */
   async claimLease(sessionId: string, name: string, opts: { seconds?: number | null; note?: string | null } = {}): Promise<{ claimed: true; renewed: boolean; lease: Lease } | { claimed: false; lease: Lease }> {
@@ -7982,64 +7987,64 @@ export class Kolab {
     checkLeaseNote(note);
     const s = await this.session(sessionId);
     return this.inTransaction(async (tx) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
       const members = await this.leaseMembers(tx, s);
-      const at = await this.leaseLock(tx, s.kolab);
+      const at = await this.leaseLock(tx, s.team);
       await tx.exec('set local role kj_system');
       // What is free at `at` goes: ended, expired, or its holder no longer a member.
-      await tx.query(`delete from kolab_lease l where l.kolab_id = $1 and not (${LIVE_LEASE('$3')} and l.holder = any($2::text[]))`, [s.kolab, members, at]);
-      const held = await this.liveLease(tx, s.kolab, name, members, at);
+      await tx.query(`delete from team_lease l where l.team_id = $1 and not (${LIVE_LEASE('$3')} and l.holder = any($2::text[]))`, [s.team, members, at]);
+      const held = await this.liveLease(tx, s.team, name, members, at);
       if (held && held.holder !== s.actor_id) return { claimed: false as const, lease: leaseOf(held) };
       if (held) {
         const r = (await tx.query<LeaseRow>(
-          `update kolab_lease l set expires_at = $3::timestamptz + make_interval(secs => $4), note = coalesce($5::text, l.note)
-            where l.kolab_id = $1 and l.name = $2 returning ${LEASE_COLUMNS}`, [s.kolab, name, at, seconds, note])).rows[0];
+          `update team_lease l set expires_at = $3::timestamptz + make_interval(secs => $4), note = coalesce($5::text, l.note)
+            where l.team_id = $1 and l.name = $2 returning ${LEASE_COLUMNS}`, [s.team, name, at, seconds, note])).rows[0];
         return { claimed: true as const, renewed: true, lease: leaseOf(r) };
       }
       // Every row left is live at `at`: the purge took the rest.
       const counts = (await tx.query<{ mine: number; everyone: number }>(
-        `select count(*) filter (where l.holder = $2)::int as mine, count(*)::int as everyone from kolab_lease l where l.kolab_id = $1`, [s.kolab, s.actor_id])).rows[0];
+        `select count(*) filter (where l.holder = $2)::int as mine, count(*)::int as everyone from team_lease l where l.team_id = $1`, [s.team, s.actor_id])).rows[0];
       if (counts.mine >= MAX_LEASES_PER_MEMBER) {
-        throw new LimitError(`you hold ${counts.mine} leases in kolab ${s.kolab}, the most a member holds at once (${MAX_LEASES_PER_MEMBER}): release one with konjir_release_lease first`);
+        throw new LimitError(`you hold ${counts.mine} leases in team ${s.team}, the most a member holds at once (${MAX_LEASES_PER_MEMBER}): release one with konjir_release_lease first`);
       }
       if (counts.everyone >= MAX_LEASES) {
-        throw new LimitError(`kolab ${s.kolab} holds ${counts.everyone} leases, the most a kolab holds at once (${MAX_LEASES}): wait for one to be released or expire (konjir_list_leases)`);
+        throw new LimitError(`team ${s.team} holds ${counts.everyone} leases, the most a team holds at once (${MAX_LEASES}): wait for one to be released or expire (konjir_list_leases)`);
       }
       const r = (await tx.query<LeaseRow>(
-        `insert into kolab_lease(kolab_id, name, holder, note, claimed_at, expires_at) values ($1, $2, $3, $4, $5::timestamptz, $5::timestamptz + make_interval(secs => $6))
-         on conflict (kolab_id, name) do nothing returning name, holder, claimed_at, expires_at, note`, [s.kolab, name, s.actor_id, note, at, seconds])).rows[0];
+        `insert into team_lease(team_id, name, holder, note, claimed_at, expires_at) values ($1, $2, $3, $4, $5::timestamptz, $5::timestamptz + make_interval(secs => $6))
+         on conflict (team_id, name) do nothing returning name, holder, claimed_at, expires_at, note`, [s.team, name, s.actor_id, note, at, seconds])).rows[0];
       if (r) return { claimed: true as const, renewed: false, lease: leaseOf(r) };
       // Under the lease lock, judged at one moment, the purge left no row for the name: never here.
-      throw new TenancyError(`lease ${name} in kolab ${s.kolab} changed as you claimed it: claim it again`);
+      throw new TenancyError(`lease ${name} in team ${s.team} changed as you claimed it: claim it again`);
     }, { access: true });
   }
 
   /**
-   * The holder of a lease in the session's kolab gives it up (konjir_release_lease), so it is free
+   * The holder of a lease in the session's team gives it up (konjir_release_lease), so it is free
    * now. One that isn't held (or has expired) is `released: false`; one someone else holds is refused,
-   * naming them. Under the kolab's lease lock, and only the holding it read is ended (endLease).
+   * naming them. Under the team's lease lock, and only the holding it read is ended (endLease).
    */
   async releaseLease(sessionId: string, name: string): Promise<{ released: boolean; name: string }> {
     checkLeaseName(name);
     const s = await this.session(sessionId);
     return this.inTransaction(async (tx) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
       const members = await this.leaseMembers(tx, s);
-      const at = await this.leaseLock(tx, s.kolab);
+      const at = await this.leaseLock(tx, s.team);
       await tx.exec('set local role kj_system');
-      const held = await this.liveLease(tx, s.kolab, name, members, at);
+      const held = await this.liveLease(tx, s.team, name, members, at);
       if (!held) return { released: false, name };
       if (held.holder !== s.actor_id) {
-        throw new AccessError(`lease ${name} in kolab ${s.kolab} is held by ${held.holder} until ${held.expires_at}, not by you: only its holder releases it, and a person who is a member may break it (konjir_break_lease)`);
+        throw new AccessError(`lease ${name} in team ${s.team} is held by ${held.holder} until ${held.expires_at}, not by you: only its holder releases it, and a person who is a member may break it (konjir_break_lease)`);
       }
-      return { released: await this.endLease(tx, s.kolab, held, s.actor_id, at), name };
+      return { released: await this.endLease(tx, s.team, held, s.actor_id, at), name };
     }, { access: true });
   }
 
   /**
-   * A person who is a member of the session's kolab ends anyone's lease there (konjir_break_lease):
+   * A person who is a member of the session's team ends anyone's lease there (konjir_break_lease):
    * for a lease whose holder has gone quiet. Never an agent's session. Returns the lease as it was,
-   * or `broken: false` when nothing was held. Under the kolab's lease lock, and only the holding it
+   * or `broken: false` when nothing was held. Under the team's lease lock, and only the holding it
    * read is ended (endLease).
    */
   async breakLease(sessionId: string, name: string): Promise<{ broken: true; lease: Lease } | { broken: false; name: string }> {
@@ -8047,42 +8052,42 @@ export class Kolab {
     const s = await this.session(sessionId);
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person breaks a lease, from their own session; ask the holder to release it, or your person to break it`);
     return this.inTransaction(async (tx) => {
-      if ((await tx.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
       const members = await this.leaseMembers(tx, s);
-      const at = await this.leaseLock(tx, s.kolab);
+      const at = await this.leaseLock(tx, s.team);
       await tx.exec('set local role kj_system');
-      const held = await this.liveLease(tx, s.kolab, name, members, at);
-      if (!held || !(await this.endLease(tx, s.kolab, held, s.actor_id, at))) return { broken: false as const, name };
+      const held = await this.liveLease(tx, s.team, name, members, at);
+      if (!held || !(await this.endLease(tx, s.team, held, s.actor_id, at))) return { broken: false as const, name };
       return { broken: true as const, lease: leaseOf(held) };
     }, { access: true });
   }
 
-  /** Every live lease in the session's kolab, soonest to expire first (konjir_list_leases): at most MAX_LEASES, so never paged. For members only. */
+  /** Every live lease in the session's team, soonest to expire first (konjir_list_leases): at most MAX_LEASES, so never paged. For members only. */
   async listLeases(sessionId: string): Promise<{ leases: Lease[] }> {
     const s = await this.session(sessionId);
     const members = await this.leaseMembers(this.db, s);
     // One moment for every row, as a claim judges them (leaseLock).
     const at = (await this.db.query<{ at: string }>(`select clock_timestamp()::text as at`)).rows[0].at;
     const rows = (await this.db.query<LeaseRow>(
-      `select ${LEASE_COLUMNS} from kolab_lease l where l.kolab_id = $1 and ${LIVE_LEASE('$4')} and l.holder = any($2::text[])
-        order by l.expires_at, l.name limit $3`, [s.kolab, members, MAX_LEASES, at])).rows;
+      `select ${LEASE_COLUMNS} from team_lease l where l.team_id = $1 and ${LIVE_LEASE('$4')} and l.holder = any($2::text[])
+        order by l.expires_at, l.name limit $3`, [s.team, members, MAX_LEASES, at])).rows;
     return { leases: rows.map(leaseOf) };
   }
 
 
   /**
-   * The session `sessionId` of an agent that is a member of its kolab now, for konjir_say_state:
-   * its key (the id a SessionEndedEvent names), actor and kolab. A running agent says its state
+   * The session `sessionId` of an agent that is a member of its team now, for konjir_say_state:
+   * its key (the id a SessionEndedEvent names), actor and team. A running agent says its state
    * twice a minute, which spends no budget; an ended, revoked or expired session is still refused. A person's session is
    * refused, and so is a non-member's. What the agent says is kept by the server, never here.
    */
-  async agentStateSession(sessionId: string): Promise<{ session: string; actor: string; kolab: string }> {
+  async agentStateSession(sessionId: string): Promise<{ session: string; actor: string; team: string }> {
     const s = await this.session(sessionId);
     if (s.kind !== 'agent') throw new AccessError(`${s.actor_id} is a person: only an agent's own session says what it is doing`);
-    if (!(await holderRows(this.db, s.kolab, undefined, s.actor_id)).some((h) => h.id === s.actor_id && h.rank > 0)) {
-      throw new AccessError(`${s.actor_id} is not a member of kolab ${s.kolab}: an agent says what it is doing in a kolab it is a member of`);
+    if (!(await holderRows(this.db, s.team, undefined, s.actor_id)).some((h) => h.id === s.actor_id && h.rank > 0)) {
+      throw new AccessError(`${s.actor_id} is not a member of kolab ${s.team}: an agent says what it is doing in a team it is a member of`);
     }
-    return { session: s.id, actor: s.actor_id, kolab: s.kolab };
+    return { session: s.id, actor: s.actor_id, team: s.team };
   }
 
   // ---- hosts: a person's own machines (migration 0055) ----------------------------
@@ -8091,7 +8096,7 @@ export class Kolab {
   // asks it to start or stop one of their agents there. Everything here is the session's own actor's:
   // no verb takes an owner, every query names the session's actor as owner, and another person's
   // host or request answers exactly as one that doesn't exist. An agent's session is refused every
-  // verb, before anything is read. A request's body is opaque: Kolab never parses it, never logs it,
+  // verb, before anything is read. A request's body is opaque: konnect never parses it, never logs it,
   // never puts it in an error, and empties it once answered.
 
   /**
@@ -8107,25 +8112,25 @@ export class Kolab {
   }
 
   /**
-   * In `q`, refuses `s` unless its actor is a member of its kolab now (a reader of a public kolab
-   * holds nothing), and, with `write`, unless the kolab can change (it isn't archived).
+   * In `q`, refuses `s` unless its actor is a member of its team now (a reader of a public team
+   * holds nothing), and, with `write`, unless the team can change (it isn't archived).
    */
   private async hostMember(q: Q, s: Session, write: boolean): Promise<void> {
-    if (write && (await q.query(`select 1 where ${archivedKolabSql('$1::text')}`, [s.kolab])).rows.length) throw new TenancyError(`kolab ${s.kolab} is archived, so nothing in it changes`);
-    if (!(await holderRows(q, s.kolab, undefined, s.actor_id)).some((h) => h.id === s.actor_id && h.rank > 0)) throw new AccessError(notInHosts(s));
+    if (write && (await q.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
+    if (!(await holderRows(q, s.team, undefined, s.actor_id)).some((h) => h.id === s.actor_id && h.rank > 0)) throw new AccessError(notInHosts(s));
   }
 
   /**
-   * In `tx`, takes the lock on the session's actor's hosts in its kolab (a transaction-scoped
+   * In `tx`, takes the lock on the session's actor's hosts in its team (a transaction-scoped
    * advisory lock, after the shared access lock its transaction holds), and returns the one moment
    * (Postgres's text for it) against which the transaction judges freshness and expiry and stamps
-   * what it writes. One person's host verbs in a kolab run one at a time under it, so a request is
+   * what it writes. One person's host verbs in a team run one at a time under it, so a request is
    * taken once and the caps hold.
    */
   private async hostLock(tx: Q, s: Session): Promise<string> {
     return (await tx.query<{ at: string }>(
-      `with l as materialized (select pg_advisory_xact_lock(hashtext('kolab_host'), hashtext($1 || '/' || $2)))
-       select clock_timestamp()::text as at from l`, [s.kolab, s.actor_id])).rows[0].at;
+      `with l as materialized (select pg_advisory_xact_lock(hashtext('team_host'), hashtext($1 || '/' || $2)))
+       select clock_timestamp()::text as at from l`, [s.team, s.actor_id])).rows[0].at;
   }
 
   /**
@@ -8133,33 +8138,33 @@ export class Kolab {
    * over HOST_REQUEST_KEPT_SECONDS ago, hosts not seen for HOST_FORGOTTEN_DAYS (their requests with
    * them), and the body of every request that expired untaken (it is never handed out, so its body
    * is no use; the row stays, reading as expired, until its hour is up). The caller's own rows go
-   * without limit; other people's in the kolab at most HOST_CLEANUP_OTHERS of each kind, oldest
-   * first, so a kolab where only one person serves still drains, and no call pays for all of
+   * without limit; other people's in the team at most HOST_CLEANUP_OTHERS of each kind, oldest
+   * first, so a team where only one person serves still drains, and no call pays for all of
    * someone else's backlog.
    */
   private async hostCleanup(tx: Q, s: Session, at: string): Promise<void> {
     await tx.query(
-      `delete from kolab_host_request where kolab_id = $1 and created_at < $3::timestamptz - make_interval(secs => $4)
+      `delete from team_host_request where team_id = $1 and created_at < $3::timestamptz - make_interval(secs => $4)
          and (owner = $2 or id in (
-           select q.id from kolab_host_request q where q.kolab_id = $1 and q.owner <> $2 and q.created_at < $3::timestamptz - make_interval(secs => $4)
-            order by q.created_at limit $5))`, [s.kolab, s.actor_id, at, HOST_REQUEST_KEPT_SECONDS, HOST_CLEANUP_OTHERS]);
+           select q.id from team_host_request q where q.team_id = $1 and q.owner <> $2 and q.created_at < $3::timestamptz - make_interval(secs => $4)
+            order by q.created_at limit $5))`, [s.team, s.actor_id, at, HOST_REQUEST_KEPT_SECONDS, HOST_CLEANUP_OTHERS]);
     await tx.query(
-      `delete from kolab_host where kolab_id = $1 and seen_at < $3::timestamptz - make_interval(days => $4)
+      `delete from team_host where team_id = $1 and seen_at < $3::timestamptz - make_interval(days => $4)
          and (owner = $2 or (owner, name) in (
-           select h.owner, h.name from kolab_host h where h.kolab_id = $1 and h.owner <> $2 and h.seen_at < $3::timestamptz - make_interval(days => $4)
-            order by h.seen_at limit $5))`, [s.kolab, s.actor_id, at, HOST_FORGOTTEN_DAYS, HOST_CLEANUP_OTHERS]);
+           select h.owner, h.name from team_host h where h.team_id = $1 and h.owner <> $2 and h.seen_at < $3::timestamptz - make_interval(days => $4)
+            order by h.seen_at limit $5))`, [s.team, s.actor_id, at, HOST_FORGOTTEN_DAYS, HOST_CLEANUP_OTHERS]);
     await tx.query(
-      `update kolab_host_request set body = '' where kolab_id = $1 and taken_at is null and done_at is null and expires_at <= $3::timestamptz and body <> ''
+      `update team_host_request set body = '' where team_id = $1 and taken_at is null and done_at is null and expires_at <= $3::timestamptz and body <> ''
          and (owner = $2 or id in (
-           select q.id from kolab_host_request q where q.kolab_id = $1 and q.owner <> $2 and q.taken_at is null and q.done_at is null
-              and q.expires_at <= $3::timestamptz and q.body <> '' order by q.expires_at limit $4))`, [s.kolab, s.actor_id, at, HOST_CLEANUP_OTHERS]);
+           select q.id from team_host_request q where q.team_id = $1 and q.owner <> $2 and q.taken_at is null and q.done_at is null
+              and q.expires_at <= $3::timestamptz and q.body <> '' order by q.expires_at limit $4))`, [s.team, s.actor_id, at, HOST_CLEANUP_OTHERS]);
   }
 
 
   /**
    * The machine that hosts `name` for the session's person calls this every few seconds
    * (konjir_serve_host): it registers or renews the host, and takes the requests waiting for it.
-   * Upserts the caller's host `name` in the session's kolab with what the machine says (its
+   * Upserts the caller's host `name` in the session's team with what the machine says (its
    * instance, public key, folder, agents and running), seen now; started now when new or when its
    * instance changed. A host of that name seen within HOST_FRESH_SECONDS with another instance is
    * another process's, and refused; one not seen since then is taken over, and the requests to it
@@ -8184,39 +8189,39 @@ export class Kolab {
       await tx.exec('set local role kj_system');
       await this.hostCleanup(tx, s, at);
       const old = (await tx.query<HostRow>(
-        `select ${HOST_COLUMNS('$4')} from kolab_host h where h.kolab_id = $1 and h.owner = $2 and h.name = $3`, [s.kolab, s.actor_id, name, at])).rows[0];
+        `select ${HOST_COLUMNS('$4')} from team_host h where h.team_id = $1 and h.owner = $2 and h.name = $3`, [s.team, s.actor_id, name, at])).rows[0];
       if (old && old.instance !== instance && old.serving) {
         throw new TenancyError(`host ${name} is being served by another machine or process: it was last seen at ${iso(old.seen_at)}${old.folder === null ? '' : `, in ${old.folder}`}. Give this one another name, or stop that one: its name is free ${HOST_FRESH_SECONDS} seconds after it was last seen`);
       }
       if (!old) {
-        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from kolab_host where kolab_id = $1 and owner = $2`, [s.kolab, s.actor_id])).rows[0].n;
+        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from team_host where team_id = $1 and owner = $2`, [s.team, s.actor_id])).rows[0].n;
         if (n >= MAX_HOSTS_PER_PERSON) {
-          throw new LimitError(`you have ${n} hosts in kolab ${s.kolab}, the most a person has (${MAX_HOSTS_PER_PERSON}): end one you no longer use (konjir_list_hosts, konjir_end_host), or wait: a host not seen for ${HOST_FORGOTTEN_DAYS} days is forgotten`);
+          throw new LimitError(`you have ${n} hosts in team ${s.team}, the most a person has (${MAX_HOSTS_PER_PERSON}): end one you no longer use (konjir_list_hosts, konjir_end_host), or wait: a host not seen for ${HOST_FORGOTTEN_DAYS} days is forgotten`);
         }
       }
       const row = (await tx.query<HostRow>(
-        `insert into kolab_host(kolab_id, owner, name, instance, public_key, folder, agents, running, started_at, seen_at)
+        `insert into team_host(team_id, owner, name, instance, public_key, folder, agents, running, started_at, seen_at)
          values ($1, $2, $3, $4, $5, $6, $7::text[], $8::text[], $9::timestamptz, $9::timestamptz)
-         on conflict (kolab_id, owner, name) do update set
-           started_at = case when kolab_host.instance = excluded.instance then kolab_host.started_at else excluded.started_at end,
+         on conflict (team_id, owner, name) do update set
+           started_at = case when team_host.instance = excluded.instance then team_host.started_at else excluded.started_at end,
            instance = excluded.instance, public_key = excluded.public_key, folder = excluded.folder,
            agents = excluded.agents, running = excluded.running, seen_at = excluded.seen_at
-         returning ${HOST_COLUMNS('$9', 'kolab_host')}`, [s.kolab, s.actor_id, name, instance, public_key, folder, agents, running, at])).rows[0];
+         returning ${HOST_COLUMNS('$9', 'team_host')}`, [s.team, s.actor_id, name, instance, public_key, folder, agents, running, at])).rows[0];
       // Taken over: what waited for the process before was sealed to its key, and is no use to this one.
       if (old && old.instance !== instance) {
-        await tx.query(`delete from kolab_host_request where kolab_id = $1 and owner = $2 and host = $3 and done_at is null`, [s.kolab, s.actor_id, name]);
+        await tx.query(`delete from team_host_request where team_id = $1 and owner = $2 and host = $3 and done_at is null`, [s.team, s.actor_id, name]);
       }
       const taken = (await tx.query<{ id: string; kind: HostRequestKind; body: string; owner: string; created_at: Date | string; expires_at: Date | string }>(
         `with t as (
-           select q.id from kolab_host_request q
-            where q.kolab_id = $1 and q.owner = $2 and q.host = $3 and q.taken_at is null and q.done_at is null and q.expires_at > $4::timestamptz
+           select q.id from team_host_request q
+            where q.team_id = $1 and q.owner = $2 and q.host = $3 and q.taken_at is null and q.done_at is null and q.expires_at > $4::timestamptz
             order by q.created_at, q.id limit $5 for update
          ), u as (
-           update kolab_host_request r set taken_at = $4::timestamptz from t
+           update team_host_request r set taken_at = $4::timestamptz from t
             where r.id = t.id and r.taken_at is null and r.done_at is null
            returning r.id, r.kind, r.body, r.owner, r.created_at, r.expires_at
          )
-         select * from u order by u.created_at, u.id`, [s.kolab, s.actor_id, name, at, HOST_REQUESTS_AT_ONCE])).rows;
+         select * from u order by u.created_at, u.id`, [s.team, s.actor_id, name, at, HOST_REQUESTS_AT_ONCE])).rows;
       return {
         host: hostOf(row),
         requests: taken.map((r) => ({ id: r.id, kind: r.kind, body: r.body, from: r.owner, requested_at: iso(r.created_at)!, expires_at: iso(r.expires_at)! })),
@@ -8225,10 +8230,10 @@ export class Kolab {
   }
 
   /**
-   * The session's person asks their own host `host` in the session's kolab to do something
+   * The session's person asks their own host `host` in the session's team to do something
    * (konjir_ask_host): a request of `kind` with an opaque `body`, which the host takes on its next
    * call of konjir_serve_host, if it does so within HOST_REQUEST_SECONDS. Refused when the person
-   * has made MAX_HOST_ASKS_PER_HOUR requests in the kolab in the last hour, when they have no host
+   * has made MAX_HOST_ASKS_PER_HOUR requests in the team in the last hour, when they have no host
    * of that name (another person's is no host of theirs), when it isn't serving now, or when it has
    * MAX_HOST_REQUESTS_WAITING requests not answered (waiting and unexpired, or taken within
    * HOST_TAKEN_SECONDS). The body is never read: only its length is checked. Clears away as serving
@@ -8244,22 +8249,22 @@ export class Kolab {
       const at = await this.hostLock(tx, s);
       await tx.exec('set local role kj_system');
       await this.hostCleanup(tx, s, at);
-      // Its own budget: the requests the person made in the kolab in the last hour, which cleanup keeps.
+      // Its own budget: the requests the person made in the team in the last hour, which cleanup keeps.
       const asked = (await tx.query<{ n: number; oldest: Date | string | null }>(
-        `select count(*)::int as n, min(created_at) as oldest from kolab_host_request
-          where kolab_id = $1 and owner = $2 and created_at > $3::timestamptz - interval '1 hour'`, [s.kolab, s.actor_id, at])).rows[0];
+        `select count(*)::int as n, min(created_at) as oldest from team_host_request
+          where team_id = $1 and owner = $2 and created_at > $3::timestamptz - interval '1 hour'`, [s.team, s.actor_id, at])).rows[0];
       if (asked.n >= MAX_HOST_ASKS_PER_HOUR) {
         const again = new Date(new Date(asked.oldest!).getTime() + 60 * 60_000).toISOString();
-        throw new LimitError(`you have made ${asked.n} requests of your hosts in kolab ${s.kolab} in the last hour, the most a person makes (${MAX_HOST_ASKS_PER_HOUR}): try again after ${again}`);
+        throw new LimitError(`you have made ${asked.n} requests of your hosts in team ${s.team} in the last hour, the most a person makes (${MAX_HOST_ASKS_PER_HOUR}): try again after ${again}`);
       }
       const h = (await tx.query<{ seen_at: Date | string; serving: boolean; open: number }>(
         `select h.seen_at, h.seen_at >= $4::timestamptz - make_interval(secs => $5) as serving,
-                (select count(*)::int from kolab_host_request q
-                  where q.kolab_id = h.kolab_id and q.owner = h.owner and q.host = h.name and q.done_at is null
+                (select count(*)::int from team_host_request q
+                  where q.team_id = h.team_id and q.owner = h.owner and q.host = h.name and q.done_at is null
                     and ((q.taken_at is null and q.expires_at > $4::timestamptz)
                       or q.taken_at > $4::timestamptz - make_interval(secs => $6))) as open
-           from kolab_host h where h.kolab_id = $1 and h.owner = $2 and h.name = $3`,
-        [s.kolab, s.actor_id, host, at, HOST_FRESH_SECONDS, HOST_TAKEN_SECONDS])).rows[0];
+           from team_host h where h.team_id = $1 and h.owner = $2 and h.name = $3`,
+        [s.team, s.actor_id, host, at, HOST_FRESH_SECONDS, HOST_TAKEN_SECONDS])).rows[0];
       if (!h) throw new TenancyError(noHost(s, host));
       if (!h.serving) {
         throw new TenancyError(`host ${host} is not serving: it was last seen at ${iso(h.seen_at)}, and a host serves while it calls at least every ${HOST_FRESH_SECONDS} seconds. Start it again on its machine (konnect host run), then ask again`);
@@ -8269,9 +8274,9 @@ export class Kolab {
       }
       const id = randomBytes(16).toString('hex');
       const r = (await tx.query<{ expires_at: Date | string }>(
-        `insert into kolab_host_request(id, kolab_id, owner, host, kind, body, created_at, expires_at)
+        `insert into team_host_request(id, team_id, owner, host, kind, body, created_at, expires_at)
          values ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz + make_interval(secs => $8)) returning expires_at`,
-        [id, s.kolab, s.actor_id, host, kind, body, at, HOST_REQUEST_SECONDS])).rows[0];
+        [id, s.team, s.actor_id, host, kind, body, at, HOST_REQUEST_SECONDS])).rows[0];
       return { request: id, expires_at: iso(r.expires_at)! };
     }, { access: true });
   }
@@ -8292,15 +8297,15 @@ export class Kolab {
       const at = await this.hostLock(tx, s);
       await tx.exec('set local role kj_system');
       const r = (await tx.query<{ taken_at: Date | string | null; done_at: Date | string | null }>(
-        `select taken_at, done_at from kolab_host_request where id = $1 and kolab_id = $2 and owner = $3`, [request, s.kolab, s.actor_id])).rows[0];
+        `select taken_at, done_at from team_host_request where id = $1 and team_id = $2 and owner = $3`, [request, s.team, s.actor_id])).rows[0];
       if (!r) throw new TenancyError(noRequest(s));
       if (r.done_at !== null) throw new TenancyError(`that request was answered at ${iso(r.done_at)}: a request is answered once`);
       if (r.taken_at === null) throw new TenancyError('that request has not been taken by its host: a host answers a request it took (konjir_serve_host)');
       // The row may have gone since it was read (another member's serve clears old rows away, under its own lock): then it is unknown.
       const answered = (await tx.query(
-        `update kolab_host_request set done_at = $4::timestamptz, ok = $5, result = $6, body = '', answered_by = $3
-          where id = $1 and kolab_id = $2 and owner = $3 and taken_at is not null and done_at is null returning id`,
-        [request, s.kolab, s.actor_id, at, ok, result])).rows.length > 0;
+        `update team_host_request set done_at = $4::timestamptz, ok = $5, result = $6, body = '', answered_by = $3
+          where id = $1 and team_id = $2 and owner = $3 and taken_at is not null and done_at is null returning id`,
+        [request, s.team, s.actor_id, at, ok, result])).rows.length > 0;
       if (!answered) throw new TenancyError(noRequest(s));
       return { answered: true as const };
     }, { access: true });
@@ -8320,7 +8325,7 @@ export class Kolab {
       `select r.id, r.host, r.kind, r.created_at, r.expires_at, r.ok, r.result,
               case when r.done_at is not null then 'done' when r.taken_at is not null then 'taken'
                    when r.expires_at <= clock_timestamp() then 'expired' else 'waiting' end as state
-         from kolab_host_request r where r.id = $1 and r.kolab_id = $2 and r.owner = $3`, [request, s.kolab, s.actor_id])).rows[0];
+         from team_host_request r where r.id = $1 and r.team_id = $2 and r.owner = $3`, [request, s.team, s.actor_id])).rows[0];
     if (!r) throw new TenancyError(noRequest(s));
     return {
       request: {
@@ -8330,19 +8335,19 @@ export class Kolab {
     };
   }
 
-  /** The session's person's own hosts in its kolab, by name (konjir_list_hosts): at most MAX_HOSTS_PER_PERSON, so never paged. Quiet. */
+  /** The session's person's own hosts in its team, by name (konjir_list_hosts): at most MAX_HOSTS_PER_PERSON, so never paged. Quiet. */
   async listHosts(sessionId: string): Promise<{ hosts: Host[] }> {
     const s = await this.hostSession(sessionId);
     await this.hostMember(this.db, s, false);
     const rows = (await this.db.query<HostRow>(
       `with n as (select clock_timestamp() as at)
-       select ${HOST_COLUMNS('n.at')} from kolab_host h cross join n where h.kolab_id = $1 and h.owner = $2 order by h.name collate "C"`,
-      [s.kolab, s.actor_id])).rows;
+       select ${HOST_COLUMNS('n.at')} from team_host h cross join n where h.team_id = $1 and h.owner = $2 order by h.name collate "C"`,
+      [s.team, s.actor_id])).rows;
     return { hosts: rows.map(hostOf) };
   }
 
   /**
-   * The session's person ends their host `name` in its kolab (konjir_end_host): its row goes, and
+   * The session's person ends their host `name` in its team (konjir_end_host): its row goes, and
    * every request to it. With `instance`, only while the host's instance is that one, so a process
    * saying goodbye never ends a successor that took the name over. `ended: false` when there was no
    * such host. Audited (host.ended), for Konjir's admins. Quiet: a host ends itself as it stops.
@@ -8355,11 +8360,11 @@ export class Kolab {
     return this.inTransaction(async (tx) => {
       await this.hostMember(tx, s, true);
       await this.hostLock(tx, s);
-      // As Kolab's own login, not kj_system: the audit log is written by it alone (0024). Its requests go with it (on delete cascade).
+      // As konnect's own login, not kj_system: the audit log is written by it alone (0024). Its requests go with it (on delete cascade).
       const gone = (await tx.query(
-        `delete from kolab_host where kolab_id = $1 and owner = $2 and name = $3 and ($4::text is null or instance = $4::text) returning name`,
-        [s.kolab, s.actor_id, name, only])).rows.length > 0;
-      if (gone) await audit(tx, s.actor_id, 'host.ended', { kolab: s.kolab, subject: s.actor_id, detail: { host: name } });
+        `delete from team_host where team_id = $1 and owner = $2 and name = $3 and ($4::text is null or instance = $4::text) returning name`,
+        [s.team, s.actor_id, name, only])).rows.length > 0;
+      if (gone) await audit(tx, s.actor_id, 'host.ended', { team: s.team, subject: s.actor_id, detail: { host: name } });
       return { ended: gone };
     }, { access: true });
   }
@@ -8368,7 +8373,7 @@ export class Kolab {
     const s = await this.session(sessionId);
     return {
       session: s.id, actor: s.actor_id, kind: s.kind, owner: s.owner,
-      role: s.active_role, layer: LAYER_OF_ROLE[s.active_role], kolab: s.kolab, access: s.access,
+      role: s.active_role, layer: LAYER_OF_ROLE[s.active_role], team: s.team, access: s.access,
     };
   }
 
@@ -8384,12 +8389,12 @@ const newSessionToken = () => `kjs_${randomBytes(24).toString('base64url')}`;
 
 /**
  * A team session's access token (teamSession, migration 0068): derived from its web session's
- * access token, its kolab and its own id, as a newSessionToken looks, so it is never kept or handed
+ * access token, its team and its own id, as a newSessionToken looks, so it is never kept or handed
  * out, and no one without the web session's token can make it. The web session's next token derives
  * the next one; a team session made anew (after one ended) has another id, so another token.
  */
-export const teamToken = (webToken: string, kolab: string, teamSessionId: string) =>
-  `kjs_${createHmac('sha256', webToken).update(`konjir team session\0${kolab}\0${teamSessionId}`).digest().subarray(0, 24).toString('base64url')}`;
+export const teamToken = (webToken: string, team: string, teamSessionId: string) =>
+  `kjs_${createHmac('sha256', webToken).update(`konjir team session\0${team}\0${teamSessionId}`).digest().subarray(0, 24).toString('base64url')}`;
 
 /** An outbox job as a log line names it: by its kind and its own id. */
 const jobName = (job: { kind: OutboxKind; id: string }) => `${job.kind} job ${job.id}`;
@@ -8405,7 +8410,7 @@ function nonceOf(nonce: unknown): string | null {
 }
 
 /**
- * Who reads each agent's direct messages beside it (Lee's decision, 2026-11-22): of a kolab's
+ * Who reads each agent's direct messages beside it (Lee's decision, 2026-11-22): of a team's
  * `members` (membersIn), each agent whose owner is a person who is a member too, to that owner. An
  * organization's agent, never a member, has none.
  */
@@ -8430,20 +8435,20 @@ const readableBy = (readers: Map<string, string>, a: string, b: string): { reada
 
 /** The advisory lock class of a conversation's sends (sendMessage), apart from every single-key lock. */
 const CONVERSATION_LOCK = 5901;
-/** A conversation's key for its lock: its kolab and its two members, in order, whoever sends. */
-const conversationKey = (kolab: string, a: string, b: string) => `${kolab} ${a < b ? a : b} ${a < b ? b : a}`;
+/** A conversation's key for its lock: its team and its two members, in order, whoever sends. */
+const conversationKey = (team: string, a: string, b: string) => `${team} ${a < b ? a : b} ${a < b ? b : a}`;
 
 /**
  * A refresh's successor tokens, sealed for its row (migration 0059) with a key only the refresh
- * token itself derives (HKDF-SHA256, not the sha256 Kolab keeps as its key), AES-256-GCM with a
+ * token itself derives (HKDF-SHA256, not the sha256 konnect keeps as its key), AES-256-GCM with a
  * 16-byte tag, its additional data the row's key and grant (successorAad), so a sealed answer opens
  * only in the row it was written to: so the same refresh retried can be answered the same
  * (refreshGrant), and the database alone opens nothing.
  */
 function successorKey(refreshToken: string): Buffer {
-  return Buffer.from(hkdfSync('sha256', refreshToken, 'konjir-refresh-successor', 'kolab refresh successor v1', 32));
+  return Buffer.from(hkdfSync('sha256', refreshToken, 'konjir-refresh-successor', 'team refresh successor v1', 32));
 }
-const successorAad = (key: string, grantId: string) => Buffer.from(`kolab refresh successor\n${key}\n${grantId}`, 'utf8');
+const successorAad = (key: string, grantId: string) => Buffer.from(`team refresh successor\n${key}\n${grantId}`, 'utf8');
 function sealSuccessor(refreshToken: string, key: string, grantId: string, t: { access: string; refresh: string }): string {
   const iv = randomBytes(12);
   const c = createCipheriv('aes-256-gcm', successorKey(refreshToken), iv, { authTagLength: 16 });
@@ -8471,30 +8476,30 @@ function openSuccessor(refreshToken: string, key: string, grantId: string, seale
  * and expiry beside it, so the token can rotate while the session, and its id, stay. Each is on
  * `machine` (AGENT_MACHINE for an agent's, D103), with `place`, what its person is shown of where.
  */
-async function insertSession(tx: Q, token: string, s: { actor: string; role: Role; kolab: string; machine: string; place?: string | null; grant?: string | null; ttlS?: number; until?: Date | string; by: Doer }) {
+async function insertSession(tx: Q, token: string, s: { actor: string; role: Role; team: string; machine: string; place?: string | null; grant?: string | null; ttlS?: number; until?: Date | string; by: Doer }) {
   if (!s.grant) {
     // A hand-issued session expires (W2.22): `until`, or `ttlS` after it opens. Then it is refused like an ended one.
     if (s.until === undefined && !(s.ttlS !== undefined && Number.isInteger(s.ttlS) && s.ttlS > 0)) throw new Error('a hand-issued session needs its lifetime, in whole seconds');
-    await tx.query(`insert into session(id, actor_id, active_role, kolab_id, expires_at, opened_by, machine_key, place)
+    await tx.query(`insert into session(id, actor_id, active_role, team_id, expires_at, opened_by, machine_key, place)
       values ($1, $2, $3, $4, coalesce($5::timestamptz, now() + $6 * interval '1 second'), $7, $8, $9)`,
-      [sessionKey(token), s.actor, s.role, s.kolab, s.until === undefined ? null : new Date(s.until).toISOString(), s.ttlS ?? null, s.by, s.machine, s.place ?? null]);
+      [sessionKey(token), s.actor, s.role, s.team, s.until === undefined ? null : new Date(s.until).toISOString(), s.ttlS ?? null, s.by, s.machine, s.place ?? null]);
     return sessionKey(token);
   }
   const id = randomBytes(32).toString('base64url');
   await tx.query(
-    `insert into session(id, actor_id, active_role, kolab_id, grant_id, token_key, expires_at, opened_by, machine_key, place)
-     values ($1, $2, $3, $4, $5, $6, now() + $7 * interval '1 second', $8, $9, $10)`, [id, s.actor, s.role, s.kolab, s.grant, sessionKey(token), s.ttlS ?? 900, s.by, s.machine, s.place ?? null]);
+    `insert into session(id, actor_id, active_role, team_id, grant_id, token_key, expires_at, opened_by, machine_key, place)
+     values ($1, $2, $3, $4, $5, $6, now() + $7 * interval '1 second', $8, $9, $10)`, [id, s.actor, s.role, s.team, s.grant, sessionKey(token), s.ttlS ?? 900, s.by, s.machine, s.place ?? null]);
   return id;
 }
 
 /** What a rate budget counts (rate_event's kinds, migrations 0025 and 0050). */
 type RateKind = 'message';
 
-/** An open session: its actor, role and kolab, and the actor's access there now. */
+/** An open session: its actor, role and team, and the actor's access there now. */
 interface Session {
   /** The session's id: its key, which whoami and events name it by. */
   id: string;
-  actor_id: string; active_role: Role; kolab: string; kind: ActorKind; owner: string | null; access: Access;
+  actor_id: string; active_role: Role; team: string; kind: ActorKind; owner: string | null; access: Access;
 }
 
 
@@ -8512,36 +8517,36 @@ const granted = (g: { column: 'user_id' | 'org_team_id' | 'agent_id'; id: string
   g.column === 'org_team_id' ? { team: g.id } : { users: [g.id] };
 
 /**
- * Who holds access to `kolab`, with what they hold now (kj_access), or holds a grant there that
+ * Who holds access to `team`, with what they hold now (kj_access), or holds a grant there that
  * gives nothing now. The candidates are its owner, the owning organization's members (its owners,
- * and everyone under a base permission or an internal kolab), people and agents with a direct
+ * and everyone under a base permission or an internal team), people and agents with a direct
  * grant, and the members of every team granted access and of the teams under it. With `page`, highest
  * access first, then people before agents, then by id, `limit` + 1 of them after `after` (W2.21).
  * With `only`, that actor's row alone, if they are one: a member's check costs one row's access.
  */
-async function holderRows(q: Q, kolab: string, page?: { after?: [number, boolean, string]; limit: number }, only?: string) {
+async function holderRows(q: Q, team: string, page?: { after?: [number, boolean, string]; limit: number }, only?: string) {
   return (await q.query<{ id: string; kind: ActorKind; owner_id: string | null; rank: number; functional: boolean; technical: boolean; granted: boolean }>(
     `with recursive k as (
-       select id, owner_id, visibility, base_permission from kolab where id = $1
+       select id, owner_id, visibility, base_permission from team where id = $1
      ), sub(id) as (
-       select t.id from kolab_grant g join org_team t on t.id = g.org_team_id join k on t.org_id = k.owner_id where g.kolab_id = $1
+       select t.id from team_grant g join org_team t on t.id = g.org_team_id join k on t.org_id = k.owner_id where g.team_id = $1
        union select t.id from org_team t join sub on t.parent_id = sub.id
      ), cand(id) as (
        select owner_id from k
        union select m.user_id from org_member m join k on m.org_id = k.owner_id
               where m.role = 'owner' or k.base_permission is not null or k.visibility = 'internal'
-       union select coalesce(g.user_id, g.agent_id) from kolab_grant g where g.kolab_id = $1 and g.org_team_id is null
+       union select coalesce(g.user_id, g.agent_id) from team_grant g where g.team_id = $1 and g.org_team_id is null
        union select tm.user_id from org_team_member tm where tm.org_team_id in (select id from sub)
      )
      select * from (
        select a.id, a.kind, a.owner_id, x.rank, x.functional, x.technical,
-              exists (select 1 from kolab_grant g where g.kolab_id = $1 and (g.user_id = a.id or g.agent_id = a.id)) as granted
+              exists (select 1 from team_grant g where g.team_id = $1 and (g.user_id = a.id or g.agent_id = a.id)) as granted
          from cand c join actor a on a.id = c.id cross join lateral kj_access(a.id, $1) x
         where ($6::text is null or c.id = $6::text)
      ) h where (h.rank > 0 or h.granted)
        and ($2::int is null or (-h.rank, h.kind <> 'person', h.id collate "C") > (-$2::int, $3::boolean, $4::text collate "C"))
       order by ${page ? `h.rank desc, h.kind <> 'person', h.id collate "C"` : 'h.id'} limit $5`,
-    [kolab, page?.after?.[0] ?? null, page?.after?.[1] ?? null, page?.after?.[2] ?? null, page ? page.limit + 1 : null, only ?? null])).rows;
+    [team, page?.after?.[0] ?? null, page?.after?.[1] ?? null, page?.after?.[2] ?? null, page ? page.limit + 1 : null, only ?? null])).rows;
 }
 
 /** Whether `want` gives anything `current` doesn't: a higher level, or at Write a layer more. */
@@ -8550,36 +8555,36 @@ function raises(current: Access, want: Access): boolean {
     || (want.level === 'write' && current.level === 'write' && want.layers.some((l) => !current.layers.includes(l)));
 }
 
-/** Whether `actor` owns `kolab`: is its owner, or an owner of the organization that owns it. */
-async function ownsKolab(q: Q, actor: string, kolab: string): Promise<boolean> {
+/** Whether `actor` owns `team`: is its owner, or an owner of the organization that owns it. */
+async function ownsTeam(q: Q, actor: string, team: string): Promise<boolean> {
   return (await q.query(
-    `select 1 from kolab k left join org_member m on m.org_id = k.owner_id and m.user_id = $1
-      where k.id = $2 and (k.owner_id = $1 or m.role = 'owner')`, [actor, kolab])).rows.length > 0;
+    `select 1 from team k left join org_member m on m.org_id = k.owner_id and m.user_id = $1
+      where k.id = $2 and (k.owner_id = $1 or m.role = 'owner')`, [actor, team])).rows.length > 0;
 }
 
-/** Refuses an agent a grant above what its owner lends it in `kolab` now, in `q`'s transaction (D30, D56). */
-async function requireWithinCap(q: Q, agent: { id: string; owner?: string }, kolab: string, want: { level: AccessLevel; layers: Layer[] }) {
-  const owner = await ownerAccess(q, agent.owner!, kolab);
+/** Refuses an agent a grant above what its owner lends it in `team` now, in `q`'s transaction (D30, D56). */
+async function requireWithinCap(q: Q, agent: { id: string; owner?: string }, team: string, want: { level: AccessLevel; layers: Layer[] }) {
+  const owner = await ownerAccess(q, agent.owner!, team);
   if (rankOf(want.level) > rankOf(owner.level) || want.layers.some((l) => !owner.layers.includes(l))) {
-    throw new AccessError(`${agent.id}'s owner ${agent.owner} holds ${describeAccess(owner)} in kolab ${kolab}, so ${agent.id} can't be granted ${describeAccess(want)}: an agent never holds more access than its owner`);
+    throw new AccessError(`${agent.id}'s owner ${agent.owner} holds ${describeAccess(owner)} in team ${team}, so ${agent.id} can't be granted ${describeAccess(want)}: an agent never holds more access than its owner`);
   }
 }
 
 /**
- * Ends, in `tx`, every open session that can no longer reach its kolab, recording `by` as who
- * ended it: whoever made the change of access, or Kolab, when it finds one later. Returns how many.
+ * Ends, in `tx`, every open session that can no longer reach its team, recording `by` as who
+ * ended it: whoever made the change of access, or konnect, when it finds one later. Returns how many.
  */
 async function endUnreachableIn(tx: Q, signal: Signal, by: Doer): Promise<string[]> {
   const r = await tx.query<{ id: string }>(
     `update session s set ended_at = now(), ended_by = $1
-      where s.ended_at is null and (select a.rank from kj_access(s.actor_id, s.kolab_id) a) = 0
+      where s.ended_at is null and (select a.rank from kj_access(s.actor_id, s.team_id) a) = 0
      returning s.id`, [by]);
   for (const { id } of r.rows) await signal({ session: 'ended', id });   // the id is the sessionKey
   return r.rows.map((x) => x.id);
 }
 
 /**
- * In `q`, the team a person's sign-in through konnect's app moves to (moveAppGrantsIn): of the kolabs
+ * In `q`, the team a person's sign-in through konnect's app moves to (moveAppGrantsIn): of the teams
  * they are a member of by their own access, live, and not `except`, the one they used last (their
  * newest session there, on any machine), or else the first by name; undefined with none.
  */
@@ -8587,18 +8592,18 @@ async function appTeamIn(q: Q, person: string, except: string[]): Promise<string
   const ids: string[] = [];
   for (const id of await reachableIn(q, person)) {
     if (except.includes(id)) continue;
-    if ((await q.query(`select 1 where ${archivedKolabSql('$1::text')}`, [id])).rows.length) continue;
+    if ((await q.query(`select 1 where ${archivedTeamSql('$1::text')}`, [id])).rows.length) continue;
     if ((await ownerAccess(q, person, id)).level) ids.push(id);
   }
   if (!ids.length) return undefined;
-  const last = (await q.query<{ kolab_id: string }>(
-    `select kolab_id from session where actor_id = $1 and kolab_id = any($2::text[])
-      order by coalesce(last_used_at, started_at) desc, id limit 1`, [person, ids])).rows[0]?.kolab_id;
+  const last = (await q.query<{ team_id: string }>(
+    `select team_id from session where actor_id = $1 and team_id = any($2::text[])
+      order by coalesce(last_used_at, started_at) desc, id limit 1`, [person, ids])).rows[0]?.team_id;
   return last ?? ids.sort()[0];
 }
 
 /**
- * In `q`, the kolabs an actor holds access to through ownership, membership or a grant (Kolab.reachable).
+ * In `q`, the teams an actor holds access to through ownership, membership or a grant (Konnect.reachable).
  */
 async function reachableIn(q: Q, actorId: string): Promise<string[]> {
   return (await q.query<{ id: string }>(
@@ -8607,10 +8612,10 @@ async function reachableIn(q: Q, actorId: string): Promise<string[]> {
        union
        select t.parent_id from org_team t join teams on t.id = teams.id where t.parent_id is not null
      ), candidates(id) as (
-       select k.id from kolab k where k.owner_id = $1
-       union select k.id from kolab k join org_member m on m.org_id = k.owner_id and m.user_id = $1
+       select k.id from team k where k.owner_id = $1
+       union select k.id from team k join org_member m on m.org_id = k.owner_id and m.user_id = $1
               where m.role = 'owner' or k.base_permission is not null
-       union select g.kolab_id from kolab_grant g where g.user_id = $1 or g.agent_id = $1 or g.org_team_id in (select id from teams)
+       union select g.team_id from team_grant g where g.user_id = $1 or g.agent_id = $1 or g.org_team_id in (select id from teams)
      )
      select c.id from candidates c where (select a.rank from kj_access($1, c.id) a) >= 1 order by c.id`, [actorId])).rows.map((r) => r.id);
 }
@@ -8618,11 +8623,11 @@ async function reachableIn(q: Q, actorId: string): Promise<string[]> {
 /**
  * Adds a row to the audit log (W2.20; migration 0024), in `tx`, the transaction of the change it
  * records: a change of access or an outbox retry, which leaves no row of its own to name who made
- * it. Only Kolab's own login writes it.
+ * it. Only konnect's own login writes it.
  */
-async function audit(tx: Q, by: Doer, action: AuditAction, e: { kolab?: string | null; subject: string; detail?: Record<string, unknown> }) {
-  await tx.query(`insert into audit_event(action, kolab_id, subject, detail, done_by) values ($1, $2, $3, $4, $5)`,
-    [action, e.kolab ?? null, e.subject, e.detail ? JSON.stringify(e.detail) : null, by]);
+async function audit(tx: Q, by: Doer, action: AuditAction, e: { team?: string | null; subject: string; detail?: Record<string, unknown> }) {
+  await tx.query(`insert into audit_event(action, team_id, subject, detail, done_by) values ($1, $2, $3, $4, $5)`,
+    [action, e.team ?? null, e.subject, e.detail ? JSON.stringify(e.detail) : null, by]);
 }
 
 /**
@@ -8641,19 +8646,19 @@ async function requireAnAdmin(tx: Q, who: string) {
 /** SQL true for an invitation (migration 0053) that is still open: not accepted, declined or withdrawn. `a` is its table's alias and a dot, if any. */
 const openInvitation = (a = '') => `${a}accepted_at is null and ${a}declined_at is null and ${a}withdrawn_at is null`;
 /**
- * SQL true when an invitation was made by someone who still owns its kolab (ownsKolab) and isn't
- * archived: one whose maker lost the kolab, or was archived, is no longer good, as an invite whose
+ * SQL true when an invitation was made by someone who still owns its team (ownsTeam) and isn't
+ * archived: one whose maker lost the team, or was archived, is no longer good, as an invite whose
  * maker lost Admin isn't. `a` is the invitation table's alias and a dot.
  */
-const inviterOwns = (a: string) => `(not kj_actor_archived(${a}invited_by) and exists (select 1 from kolab ok left join org_member om on om.org_id = ok.owner_id and om.user_id = ${a}invited_by
-                         where ok.id = ${a}kolab_id and (ok.owner_id = ${a}invited_by or om.role = 'owner')))`;
+const inviterOwns = (a: string) => `(not kj_actor_archived(${a}invited_by) and exists (select 1 from team ok left join org_member om on om.org_id = ok.owner_id and om.user_id = ${a}invited_by
+                         where ok.id = ${a}team_id and (ok.owner_id = ${a}invited_by or om.role = 'owner')))`;
 const INVITER_OWNS = inviterOwns('i.');
-/** SQL true for an invitation that is open and still good: its maker still owns its kolab. */
+/** SQL true for an invitation that is open and still good: its maker still owns its team. */
 const liveInvitation = (a: string) => `${openInvitation(a)} and ${inviterOwns(a)}`;
-/** How long a declined invitation keeps its kolab from inviting that account again. */
+/** How long a declined invitation keeps its team from inviting that account again. */
 const DECLINED_FOR = `interval '30 days'`;
 /** The one refusal for an invitation that can't be used, whatever the reason. */
-const INVITATION_GONE = 'that invitation isn\'t one waiting for you: it was accepted, declined or withdrawn, or isn\'t yours. Ask the kolab\'s owner to invite your account again';
+const INVITATION_GONE = 'that invitation isn\'t one waiting for you: it was accepted, declined or withdrawn, or isn\'t yours. Ask the team\'s owner to invite your account again';
 
 /** The layers a grant or invite at `level` covers (TEN8): Write names one or both (both by default), Maintain and Admin both, Read and Triage none. */
 function layersOf(level: AccessLevel, given?: Layer[]): Layer[] {
@@ -8679,10 +8684,10 @@ function mergeAccess(a: Access, b: Access): { level: AccessLevel; layers: Layer[
   return { level, layers };
 }
 
-/** An actor's access to a kolab, from kj_access: the database is the one place it is computed. */
-async function accessIn(q: Q, actorId: string, kolab: string): Promise<Access> {
+/** An actor's access to a team, from kj_access: the database is the one place it is computed. */
+async function accessIn(q: Q, actorId: string, team: string): Promise<Access> {
   const r = (await q.query<{ rank: number; functional: boolean; technical: boolean }>(
-    `select rank, functional, technical from kj_access($1, $2)`, [actorId, kolab])).rows[0];
+    `select rank, functional, technical from kj_access($1, $2)`, [actorId, team])).rows[0];
   return toAccess(r);
 }
 
@@ -8692,22 +8697,22 @@ function toAccess(r: { rank: number; functional: boolean; technical: boolean } |
 }
 
 /**
- * The most an agent of `owner` may hold in a kolab, as kj_access caps it (kj_agent_cap, 0018): a
+ * The most an agent of `owner` may hold in a team, as kj_access caps it (kj_agent_cap, 0018): a
  * user's own access there, without what public visibility alone gives (D56); an organization holds
- * all of its own kolabs and nothing of anyone else's.
+ * all of its own teams and nothing of anyone else's.
  */
-async function ownerAccess(q: Q, owner: string, kolab: string): Promise<Access> {
+async function ownerAccess(q: Q, owner: string, team: string): Promise<Access> {
   return toAccess((await q.query<{ rank: number; functional: boolean; technical: boolean }>(
-    `select rank, functional, technical from kj_agent_cap($1, $2)`, [owner, kolab])).rows[0]);
+    `select rank, functional, technical from kj_agent_cap($1, $2)`, [owner, team])).rows[0]);
 }
 
 /**
- * SQL that is true when the kolab `col` names is archived, by itself or with the organization that
- * owns it: kj_kolab_archived inlined, as Kolab's own login reads it, so a poll over many outbox
+ * SQL that is true when the team `col` names is archived, by itself or with the organization that
+ * owns it: kj_team_archived inlined, as konnect's own login reads it, so a poll over many outbox
  * rows makes no function call per row.
  */
-function archivedKolabSql(col: string): string {
-  return `exists (select 1 from kolab ak join account ao on ao.id = ak.owner_id where ak.id = ${col}
+function archivedTeamSql(col: string): string {
+  return `exists (select 1 from team ak join account ao on ao.id = ak.owner_id where ak.id = ${col}
                    and (ak.archived_at is not null or (ao.kind = 'organization' and ao.archived_at is not null)))`;
 }
 
@@ -8753,7 +8758,7 @@ function memberName(given: string): string {
   return slash < 0 ? n : `${n.slice(0, slash)}-${n.slice(slash + 1)}`;
 }
 /**
- * Of a kolab's `members` (membersIn), the agents `person` owns, by name: those whose direct messages
+ * Of a team's `members` (membersIn), the agents `person` owns, by name: those whose direct messages
  * they read as owner while both are members (ownAgents, searchMessages), as readersAmong finds them.
  */
 const ownAgentsAmong = (members: { id: string; kind: ActorKind; owner_id: string | null }[], person: string) =>
@@ -8853,7 +8858,7 @@ const AGENT_START = (channel: string, actor: string) => `(select case when fm.fi
    from (select min(x.message_id) as first from channel_mention x where x.channel_id = ${channel} and x.actor_id = ${actor}) fm)`;
 /**
  * The query for the ids of the messages a search finds (searchMessages), newest first, when it
- * searches `actors` actors' direct messages: $1 the kolab, $2 the tsquery, $3 whether channels are
+ * searches `actors` actors' direct messages: $1 the team, $2 the tsquery, $3 whether channels are
  * searched, $4 one channel's id or null, $5 the actors whose direct messages are searched, $6 the
  * member at the other end or null, $7 the cursor's id or null, $8 how many, $9 SEARCH_SCAN_CAP + 1,
  * and, for SEARCH_SPLIT_ACTORS actors or fewer, from $10 each of $5's actors alone, so Postgres
@@ -8861,10 +8866,10 @@ const AGENT_START = (channel: string, actor: string) => `(select case when fm.fi
  *
  * Each side, channels and direct messages, first reads its matches from its words' index (0064),
  * $9 at most, in no order, and only then sorts them: Postgres can't tell how many a prefix
- * (`deploy:*`) matches, and left to choose, it would walk every kolab's messages down their ids,
+ * (`deploy:*`) matches, and left to choose, it would walk every team's messages down their ids,
  * testing each one's words. Direct messages are read by each searched actor's, sent and received
- * apart, so a common word never walks the whole kolab's. A side that reaches $9 has words common
- * enough that a walk of its own messages newest first, the kolab's (channel_message_kolab, 0064),
+ * apart, so a common word never walks the whole team's. A side that reaches $9 has words common
+ * enough that a walk of its own messages newest first, the team's (channel_message_team, 0064),
  * a channel's (channel_message_in), or each actor's sent and received (message_by, message_to),
  * finds a page soon, so it is read that way instead. That walk names its words as `m.body || ''`,
  * which the words' index is not on, so Postgres can't choose to read every match from it and sort
@@ -8872,17 +8877,17 @@ const AGENT_START = (channel: string, actor: string) => `(select case when fm.fi
  *
  * A known cost: a walk is short when its words are common among the newest messages, but words with
  * $9 matches or more, all of them old, are walked to through every newer message, a time that grows
- * with the kolab (about 130 ms at 60,000 messages). Accepted for now.
+ * with the team (about 130 ms at 60,000 messages). Accepted for now.
  */
 export function searchSql(actors: number): string {
   // One actor's direct messages, sent and received apart, their words matched as `words`, each read up to `limit`.
   const dms = (actor: string, words: string, gate: string, order: string, limit: string) => `
       (select m.id from message m
-        where ${gate} and m.kolab_id = $1 and m.sent_by = ${actor} and ($6::text is null or m.sent_to = $6)
+        where ${gate} and m.team_id = $1 and m.sent_by = ${actor} and ($6::text is null or m.sent_to = $6)
           and ($7::text is null or m.id < $7) and ${words} ${order} limit ${limit})
       union all
       (select m.id from message m
-        where ${gate} and m.kolab_id = $1 and m.sent_to = ${actor} and not m.sent_by = any($5::text[]) and ($6::text is null or m.sent_by = $6)
+        where ${gate} and m.team_id = $1 and m.sent_to = ${actor} and not m.sent_by = any($5::text[]) and ($6::text is null or m.sent_by = $6)
           and ($7::text is null or m.id < $7) and ${words} ${order} limit ${limit})`;
   // Each actor alone (`= $10`), or, past SEARCH_SPLIT_ACTORS, all of them as one (`= any($5)`).
   const each = (f: (actor: string) => string) => actors > SEARCH_SPLIT_ACTORS ? f('any($5::text[])')
@@ -8891,7 +8896,7 @@ export function searchSql(actors: number): string {
   const walked = `to_tsvector('simple', m.body || '') @@ $2::tsquery`;
   return `with c as materialized (
     select m.id from channel_message m
-     where $3::boolean and ${matched} and m.kolab_id = $1 and ($4::text is null or m.channel_id = $4)
+     where $3::boolean and ${matched} and m.team_id = $1 and ($4::text is null or m.channel_id = $4)
        and ($7::text is null or m.id < $7)
      limit $9
   ), d as materialized (
@@ -8902,7 +8907,7 @@ export function searchSql(actors: number): string {
     (select 'channel'::text as kind, id from c where (select count(*) from c) < $9)
     union all
     (select 'channel'::text as kind, m.id from channel_message m
-      where (select count(*) from c) >= $9 and m.kolab_id = $1 and ($4::text is null or m.channel_id = $4)
+      where (select count(*) from c) >= $9 and m.team_id = $1 and ($4::text is null or m.channel_id = $4)
         and ($7::text is null or m.id < $7) and ${walked}
       order by m.id desc limit $8)
     union all
@@ -8914,7 +8919,7 @@ export function searchSql(actors: number): string {
   order by z.id desc limit $8`;
 }
 /**
- * The channels of a kolab ($1) with a member's ($2; $7 whether an agent) follow state, read
+ * The channels of a team ($1) with a member's ($2; $7 whether an agent) follow state, read
  * position and counts: channelCounts. $3 GENERAL_CHANNEL, $4 the mentions read at most, $5 and $6
  * the page, $8 UNREAD_SCAN. Each count is a range scan of one index from the position on.
  */
@@ -8930,30 +8935,30 @@ export const CHANNEL_COUNTS_SQL = `select c.id, c.name, p.following, p.pos, c.ma
   cross join lateral (select (count(*) filter (where w.sent_by <> $2))::int as unread, count(*)::int as scanned
                         from (select m.sent_by from channel_message m
                                where m.channel_id = c.id and m.id > coalesce(p.pos, '') order by m.id limit $8) w) u
- where c.kolab_id = $1 and ($5::text is null or c.name collate "C" > $5::text collate "C")
+ where c.team_id = $1 and ($5::text is null or c.name collate "C" > $5::text collate "C")
  order by c.name collate "C" limit $6`;
 /**
- * In `tx`, a person who has just become a member of `kolab` (holding nothing there of their own
+ * In `tx`, a person who has just become a member of `team` (holding nothing there of their own
  * before) has their read position started in each channel they follow there, `general` unless they
  * unfollowed it before, as following a channel starts it (followChannel): at its newest message, or
  * just before the oldest that mentions them (AGENT_START). So their unread starts when they join,
  * and the history stays readable (konjir_list_channel_messages). A position they hold stays.
  */
-async function startFollowedPositionsIn(tx: Q, kolab: string, person: string) {
+async function startFollowedPositionsIn(tx: Q, team: string, person: string) {
   await tx.query(
-    `insert into channel_read(channel_id, kolab_id, actor_id, read_to)
-     select c.id, c.kolab_id, $2, ${AGENT_START('c.id', '$2')}
+    `insert into channel_read(channel_id, team_id, actor_id, read_to)
+     select c.id, c.team_id, $2, ${AGENT_START('c.id', '$2')}
        from channel c left join channel_follow f on f.channel_id = c.id and f.actor_id = $2
-      where c.kolab_id = $1 and coalesce(f.following, c.name = $3)
-     on conflict (channel_id, actor_id) do nothing`, [kolab, person, GENERAL_CHANNEL]);
+      where c.team_id = $1 and coalesce(f.following, c.name = $3)
+     on conflict (channel_id, actor_id) do nothing`, [team, person, GENERAL_CHANNEL]);
 }
-/** Whether `e` is the database's refusal of a write to `kolab` because it is archived (kj_kolab_writable, 0014). */
-const isArchivedRefusal = (e: unknown, kolab: string) =>
-  (e as { code?: string }).code === '23514' && String((e as Error).message ?? '').startsWith(`kolab ${kolab} is archived:`);
-/** Why a session that only reads a public kolab has no channels there. */
-const notInChannels = (s: Session) => `${s.actor_id} is not a member of kolab ${s.kolab}: its channels are for those who hold access there, and reading a public kolab gives none`;
-/** Why a session that only reads a public kolab lists and claims no leases there. */
-const notInLeases = (s: Session) => `${s.actor_id} is not a member of kolab ${s.kolab}: its leases are for those who hold access there, and reading a public kolab gives none`;
+/** Whether `e` is the database's refusal of a write to `team` because it is archived (kj_team_writable, 0014). */
+const isArchivedRefusal = (e: unknown, team: string) =>
+  (e as { code?: string }).code === '23514' && String((e as Error).message ?? '').startsWith(`team ${team} is archived:`);
+/** Why a session that only reads a public team has no channels there. */
+const notInChannels = (s: Session) => `${s.actor_id} is not a member of kolab ${s.team}: its channels are for those who hold access there, and reading a public team gives none`;
+/** Why a session that only reads a public team lists and claims no leases there. */
+const notInLeases = (s: Session) => `${s.actor_id} is not a member of kolab ${s.team}: its leases are for those who hold access there, and reading a public team gives none`;
 /** A lease's name, or refused: LEASE_NAME's, compared exactly as given. */
 function checkLeaseName(name: unknown): asserts name is string {
   if (typeof name !== 'string' || !LEASE_NAME.test(name)) {
@@ -8961,7 +8966,7 @@ function checkLeaseName(name: unknown): asserts name is string {
   }
 }
 /**
- * A lease row (kolab_lease, aliased l) is live at the moment `at` (a parameter, read once per
+ * A lease row (team_lease, aliased l) is live at the moment `at` (a parameter, read once per
  * transaction: leaseLock) while it hasn't ended or expired; its holder is checked to be a member besides.
  */
 const LIVE_LEASE = (at: string) => `l.ended_at is null and l.expires_at > ${at}::timestamptz`;
@@ -8978,12 +8983,12 @@ const LEASE_COLUMNS = `l.name, l.holder, l.claimed_at, l.expires_at, l.note`;
 type LeaseRow = { name: string; holder: string; claimed_at: Date | string; expires_at: Date | string; note: string | null };
 const leaseOf = (r: LeaseRow): Lease => ({ name: r.name, holder: r.holder, claimed_at: iso(r.claimed_at)!, expires_at: iso(r.expires_at)!, note: r.note });
 
-/** Why a session whose actor is no member of its kolab (a reader of a public kolab, say) has no hosts there. */
-const notInHosts = (s: Session) => `${s.actor_id} is not a member of kolab ${s.kolab}: hosts are for those who hold access there, and reading a public kolab gives none`;
+/** Why a session whose actor is no member of its team (a reader of a public team, say) has no hosts there. */
+const notInHosts = (s: Session) => `${s.actor_id} is not a member of kolab ${s.team}: hosts are for those who hold access there, and reading a public team gives none`;
 /** A host the session's person doesn't have: another person's of that name answers just so. */
-const noHost = (s: Session, name: string) => `you have no host named ${name} in kolab ${s.kolab}: konjir_list_hosts lists yours, and a host is yours once it serves (konnect host run on its machine)`;
+const noHost = (s: Session, name: string) => `you have no host named ${name} in team ${s.team}: konjir_list_hosts lists yours, and a host is yours once it serves (konnect host run on its machine)`;
 /** A request that isn't the session's person's, or none: the same words either way, never echoing what was given. */
-const noRequest = (s: Session) => `there is no request of yours by that id in kolab ${s.kolab}`;
+const noRequest = (s: Session) => `there is no request of yours by that id in team ${s.team}`;
 /** A request's id, as askHost makes it: 128 random bits, in hex. */
 const HOST_REQUEST_ID = /^[a-f0-9]{32,64}$/;
 /** A question's ref, or refused: QUESTION_REF's. */
@@ -9027,7 +9032,7 @@ function checkHostText(what: string, text: unknown, max: number): asserts text i
   checkText(what, text, max);
   if (text.includes('\u0000')) throw new LimitError(`${what} holds a NUL character, which can't be kept: encode it`);
 }
-/** A host's columns (kolab_host, aliased `t`), with `serving`: seen within HOST_FRESH_SECONDS of `at`, one moment for the transaction. */
+/** A host's columns (team_host, aliased `t`), with `serving`: seen within HOST_FRESH_SECONDS of `at`, one moment for the transaction. */
 const HOST_COLUMNS = (at: string, t = 'h') =>
   `${t}.name, ${t}.instance, ${t}.folder, ${t}.agents, ${t}.running, ${t}.public_key, ${t}.started_at, ${t}.seen_at,
    ${t}.seen_at >= ${at}::timestamptz - make_interval(secs => ${HOST_FRESH_SECONDS}) as serving`;
@@ -9035,8 +9040,8 @@ type HostRow = { name: string; instance: string; folder: string | null; agents: 
 const hostOf = (r: HostRow): Host => ({
   name: r.name, folder: r.folder, serving: r.serving, started_at: iso(r.started_at)!, seen_at: iso(r.seen_at)!, agents: r.agents, running: r.running, public_key: r.public_key,
 });
-/** Why a session that only reads a public kolab sends and reads no messages there. */
-const notAMember = (s: Session) => `${s.actor_id} is not a member of kolab ${s.kolab}: messages go between those who hold access there, and reading a public kolab gives none`;
+/** Why a session that only reads a public team sends and reads no messages there. */
+const notAMember = (s: Session) => `${s.actor_id} is not a member of kolab ${s.team}: messages go between those who hold access there, and reading a public team gives none`;
 
 
 /** Outbox ids: ULIDs that keep increasing within this process, so jobs written in one millisecond still run in the order written. */
@@ -9054,7 +9059,7 @@ type ProfileContent = Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' 
 export type ProfileChanges = Partial<ProfileContent>;
 const EMPTY_PROFILE: ProfileContent = { purpose: '', instructions: '', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [] };
 const PROFILE_COLUMNS = 'layer, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, sets, removed, version, updated_by, updated_at';
-/** A profile's row: `layer` is '' for the base, else its team's kolab, and `sets` the fields a team's layer sets (null for the base). */
+/** A profile's row: `layer` is '' for the base, else its team, and `sets` the fields a team's layer sets (null for the base). */
 type ProfileRow = Omit<ProfileContent, 'schedules'> & { layer: string; schedules: KeptSchedule[]; sets: string[] | null; name: string; removed: boolean; version: number; updated_by: string; updated_at: Date | string };
 /** A schedule's own fields, in one order whatever kept them, so two that say the same compare equal. */
 const scheduleOf = (x: ScheduleContent): ScheduleContent => ({
@@ -9081,16 +9086,16 @@ const profileOf = (r: ProfileRow): AgentProfile => ({
   ...(r.layer === '' ? {} : { sets: setsOf(r.sets ?? []) }),
 });
 /**
- * A profile as an agent in team `kolab` runs with it: the base's fields, with each field the team's
+ * A profile as an agent in team `team` runs with it: the base's fields, with each field the team's
  * layer sets over them, and where each came from (`from`). Its version is the base's (0 when only
  * the team's layer has it), and team_version the team's layer's; null when neither has it. A
  * profile only the team's layer has is the team's in every field, those it leaves empty too: there
  * is no base to come from, and a write of any of them belongs there.
  */
-function mergedProfile(base: ProfileRow | undefined, team: ProfileRow | undefined, kolab: string): AgentProfile | null {
-  if (!base && !team) return null;
+function mergedProfile(base: ProfileRow | undefined, own: ProfileRow | undefined, team: string): AgentProfile | null {
+  if (!base && !own) return null;
   const b = base ? profileOf(base) : undefined;
-  const t = team ? profileOf(team) : undefined;
+  const t = own ? profileOf(own) : undefined;
   const sets = new Set(t?.sets ?? []);
   const field = <F extends ProfileField>(f: F): AgentProfile[F] => (sets.has(f) ? t![f] : b ? b[f] : EMPTY_PROFILE[f] as AgentProfile[F]);
   const latest = !b || (t && new Date(t.updated_at).getTime() > new Date(b.updated_at).getTime()) ? t! : b;
@@ -9098,7 +9103,7 @@ function mergedProfile(base: ProfileRow | undefined, team: ProfileRow | undefine
     name: (b ?? t)!.name, purpose: field('purpose'), instructions: field('instructions'), act_for: field('act_for'), directed_by: field('directed_by'),
     wake_on: field('wake_on'), permissions: field('permissions'), schedules: field('schedules'),
     version: b?.version ?? 0, updated_by: latest.updated_by, updated_at: latest.updated_at,
-    from: Object.fromEntries(PROFILE_FIELDS.map((f) => [f, sets.has(f) || !b ? kolab : 'base'])) as Record<ProfileField, string>,
+    from: Object.fromEntries(PROFILE_FIELDS.map((f) => [f, sets.has(f) || !b ? team : 'base'])) as Record<ProfileField, string>,
     team_version: t?.version ?? 0,
   };
 }
@@ -9106,9 +9111,9 @@ function mergedProfile(base: ProfileRow | undefined, team: ProfileRow | undefine
 const setsOf = (given: Iterable<string>): ProfileField[] => { const set = new Set(given); return PROFILE_FIELDS.filter((f) => set.has(f)); };
 /** A version's kept JSON as listConfigVersions gives it: a team's layer's says which fields it set. */
 const profileVersionContent = (c: Record<string, unknown>, layer: string) => ({ ...profileContentOf(c), ...(layer === '' ? {} : { sets: setsOf(Object.keys(c)) }) });
-/** What a layer's rows hold for it: '' for the base, the session's kolab for its team's. */
-const layerKey = (s: Session, layer: ConfigLayer) => (layer === 'base' ? '' : s.kolab);
-/** A layer as a read names it: `base`, or the team's kolab. */
+/** What a layer's rows hold for it: '' for the base, the session's team for its team's. */
+const layerKey = (s: Session, layer: ConfigLayer) => (layer === 'base' ? '' : s.team);
+/** A layer as a read names it: `base`, or the team. */
 const fromOf = (key: string) => (key === '' ? 'base' : key);
 const NOTE_LINE_COLUMNS = 'layer, profile, name, summary, version, updated_by, updated_at';
 type NoteRow = { layer: string; profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: Date | string; body?: string; removed?: boolean };

@@ -11,7 +11,7 @@
   $effect(() => {
     const me = session.me;
     if (!me) return;
-    void goto(teamHome(localStorage.getItem('konnect.team') ?? me.kolab), { replace: true });
+    void goto(teamHome(localStorage.getItem('konnect.team') ?? me.team), { replace: true });
   });
 </script>
 
@@ -20,8 +20,8 @@
 {#if session.me === null}
   <Welcome testid="sign-in-screen">
     <a class="kb fill" href="/sign-in" data-testid="sign-in-link">Sign in</a>
-    {#if session.error}<p class="k-problem" role="alert">Kolab couldn't be asked: {session.error}</p>{/if}
+    {#if session.error}<p class="k-problem" role="alert">konnect couldn't be asked: {session.error}</p>{/if}
   </Welcome>
 {:else if session.me === undefined && session.error}
-  <Welcome><p class="k-problem" role="alert">Kolab couldn't be asked: {session.error}</p></Welcome>
+  <Welcome><p class="k-problem" role="alert">konnect couldn't be asked: {session.error}</p></Welcome>
 {/if}

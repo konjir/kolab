@@ -3,7 +3,7 @@
  *
  * The app shell, cached per deployment: Kit's built files (`immutable`, named by hash), `static/`'s
  * files (`assets`), and the fallback page (`/`), which every address of konnect's is. konnect is a
- * single-page app with no data of its own on this origin (it reads Kolab's /mcp, on Kolab's), so:
+ * single-page app with no data of its own on this origin (it reads konnect's /mcp, on konnect's), so:
  * - a built file or asset comes from the cache;
  * - a page (a navigation) from the network, so a new deployment is seen at once, and from the
  *   cached shell when the network is away, so konnect starts offline;
@@ -13,8 +13,8 @@
  * reload when Kit sees the new version (`updated`), and tells the waiting worker to take over
  * (`skip-waiting`); it reloads when it does. A worker installed with no page open takes over at once.
  *
- * Push: shows the notification Kolab pushed, sets the app badge to the unread count, and on a tap
- * opens the conversation at the message, in konnect's window if one is open. Kolab pushes a browser
+ * Push: shows the notification konnect pushed, sets the app badge to the unread count, and on a tap
+ * opens the conversation at the message, in konnect's window if one is open. konnect pushes a browser
  * even while konnect is open in the team (Lee, 2026-12-12), so the worker shows nothing when a
  * konnect window in front, visible and focused, is on the push's very conversation (`seen`).
  */

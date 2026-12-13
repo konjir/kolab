@@ -2,20 +2,20 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyOb
 import { Logger } from '@nestjs/common';
 
 /**
- * Who a person is, according to an identity provider (D55). Kolab signs people up and in with an
+ * Who a person is, according to an identity provider (D55). konnect signs people up and in with an
  * identity provider: GitHub, and Sign in with Apple (Lee, 2026-11-23), behind this interface. A
- * provider only says who signed in. Kolab keeps nothing of theirs but the provider's stable id for
+ * provider only says who signed in. konnect keeps nothing of theirs but the provider's stable id for
  * the person and their login: no provider token is stored, and none is passed on (DEL4); Apple's
  * are revoked as soon as the sign-in has read who signed in (AppleIdentity).
  */
 export interface IdentityProvider {
-  /** Its name in the identity table and in Kolab's callback URL, /oauth/callback/<id>: lowercase. */
+  /** Its name in the identity table and in konnect's callback URL, /oauth/callback/<id>: lowercase. */
   readonly id: string;
   /** What the sign-in button says: "Sign in with <label>". */
   readonly label: string;
   /**
-   * Where to send the browser to sign in. Kolab is the provider's OAuth client: `redirectUri` is
-   * Kolab's callback, `state` binds the answer to this sign-in (CSRF), and `codeChallenge` is the
+   * Where to send the browser to sign in. konnect is the provider's OAuth client: `redirectUri` is
+   * konnect's callback, `state` binds the answer to this sign-in (CSRF), and `codeChallenge` is the
    * S256 PKCE challenge of the verifier `identify` will be given. A provider without PKCE binds its
    * answer to the challenge another way: Apple's id_token carries it back as its `nonce`.
    * `prompt: 'select_account'` asks the provider to let the person choose which of their accounts
@@ -24,17 +24,17 @@ export interface IdentityProvider {
    */
   authorizationUrl(p: { redirectUri: string; state: string; codeChallenge: string; prompt?: 'select_account' }): string;
   /**
-   * The origin `authorizationUrl` sends the browser to, when it is not Kolab's own: a form whose
+   * The origin `authorizationUrl` sends the browser to, when it is not konnect's own: a form whose
    * answer is a redirect there must name it in the page's form-action (CSP3). Undefined for a
-   * provider that answers on Kolab's own origin, as the stub does.
+   * provider that answers on konnect's own origin, as the stub does.
    */
   readonly authorizationOrigin?: string;
   /**
-   * Who signed in, from the code the provider sent to Kolab's callback. `subject` is the
+   * Who signed in, from the code the provider sent to konnect's callback. `subject` is the
    * provider's own id for the person, which never changes hands (GitHub's numeric user id, Apple's
    * `sub`); `login` what they are called there now. A provider that has no usernames (Apple) gives
-   * no `login`: the first time such an account signs in, Kolab's page asks the person to choose
-   * their username (Kolab.chooseUsername). Throws if the code is no good.
+   * no `login`: the first time such an account signs in, konnect's page asks the person to choose
+   * their username (Konnect.chooseUsername). Throws if the code is no good.
    */
   identify(p: { code: string; redirectUri: string; codeVerifier: string }): Promise<{ subject: string; login?: string; name?: string }>;
   /**
@@ -43,7 +43,7 @@ export interface IdentityProvider {
    * person's account (not an organization's). Undefined when no account has that name. Throws when
    * the provider can't be asked. A provider without it takes no invitations by account: Apple's.
    * GitHub's also keeps its usernames for their owners: a username chosen at a first Sign in with
-   * Apple is refused if it names an account here, or if this can't say (Kolab.chooseUsername).
+   * Apple is refused if it names an account here, or if this can't say (Konnect.chooseUsername).
    */
   lookup?(login: string): Promise<{ subject: string; login: string; person: boolean } | undefined>;
 }
@@ -52,15 +52,15 @@ type Fetch = typeof fetch;
 
 /**
  * GitHub, through a GitHub OAuth app (D55). It requests no scope, so the token reads public data
- * only, as long as the app only ever requests no scope; Kolab reads the user's id, login and name.
+ * only, as long as the app only ever requests no scope; konnect reads the user's id, login and name.
  * The client id and secret come from configuration (`KONJIR_GITHUB_CLIENT_ID`,
  * `KONJIR_GITHUB_CLIENT_SECRET`), in production from SSM. The GitHub token a sign-in yields is
  * used once, to read who signed in, then dropped. It is not revoked, so GitHub remembers the
  * authorization and doesn't ask again at the next sign-in.
  *
- * This OAuth app must stay dedicated to signing in to Kolab, with no scope. GitHub gives a request
+ * This OAuth app must stay dedicated to signing in to konnect, with no scope. GitHub gives a request
  * without `scope` the scopes the person already granted the app, so if anything ever used it to
- * request a scope, Kolab's sign-ins would silently mint tokens with that scope.
+ * request a scope, konnect's sign-ins would silently mint tokens with that scope.
  */
 export class GitHubIdentity implements IdentityProvider {
   readonly id = 'github';
@@ -116,7 +116,7 @@ export class GitHubIdentity implements IdentityProvider {
     if (!u.ok || typeof me.id !== 'number' || typeof me.login !== 'string') throw new Error(`GitHub didn't say who signed in (${u.status})`);
     // The token is dropped here, never stored, logged or passed on (DEL4), and never revoked: GitHub
     // keeps an OAuth app's authorization only while the person holds a token of it, so revoking the
-    // only one removes the authorization, and GitHub asks them to authorize Kolab again at every
+    // only one removes the authorization, and GitHub asks them to authorize konnect again at every
     // sign-in. With no scope requested, it reads public data only, as long as the app only ever
     // requests no scope. An OAuth app's tokens don't expire on a timer: GitHub keeps at most 10 per
     // user and app, revoking the oldest past that, and drops one unused for a year.
@@ -152,13 +152,13 @@ export const APPLE_ORIGIN = 'https://appleid.apple.com';
 const APPLE_ID10 = /^[A-Z0-9]{10}$/;
 /** A Services ID, Apple's client id for the web: a reverse-DNS identifier. */
 const SERVICES_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,154}$/;
-/** What Kolab keeps as a person's id at a provider (the identity table's subject check). */
+/** What konnect keeps as a person's id at a provider (the identity table's subject check). */
 const SUBJECT = /^[A-Za-z0-9._@|:-]{1,200}$/;
-/** How long a client secret Kolab signs lasts: one token request needs seconds; Apple allows up to six months. */
+/** How long a client secret konnect signs lasts: one token request needs seconds; Apple allows up to six months. */
 const CLIENT_SECRET_S = 300;
 /** Clock skew allowed when checking an id_token's times. */
 const SKEW_S = 60;
-/** Apple's keys are kept this long, and asked for again sooner only for a key id Kolab hasn't seen, at most once a minute. */
+/** Apple's keys are kept this long, and asked for again sooner only for a key id konnect hasn't seen, at most once a minute. */
 const JWKS_TTL_MS = 60 * 60_000;
 const JWKS_RETRY_MS = 60_000;
 
@@ -181,20 +181,20 @@ export function applePrivateKey(text: string): KeyObject {
 
 /**
  * Sign in with Apple, on the web (Lee, 2026-11-23): Apple's guideline 4.8 asks an app that signs
- * people in with a third party, as konnect's app does with GitHub on Kolab's page, to offer Sign in
- * with Apple beside it. Kolab is the OAuth client of a Services ID (`servicesId`, the client id)
- * of Lee's Apple Developer team (`teamId`), whose return URL is Kolab's callback,
- * https://<host>/oauth/callback/apple. Its client secret is a JWT Kolab signs, ES256, with a Sign in
+ * people in with a third party, as konnect's app does with GitHub on konnect's page, to offer Sign in
+ * with Apple beside it. konnect is the OAuth client of a Services ID (`servicesId`, the client id)
+ * of Lee's Apple Developer team (`teamId`), whose return URL is konnect's callback,
+ * https://<host>/oauth/callback/apple. Its client secret is a JWT konnect signs, ES256, with a Sign in
  * with Apple key of the team's (`keyId`, `privateKey`), afresh for each token request, lasting five
  * minutes. In production these come from SSM (deploy/release/start.sh: KONJIR_APPLE_*).
  *
- * - **No scope.** Kolab asks for neither name nor email, so Apple answers with a GET redirect
- *   (`response_mode=query`) to Kolab's callback, which the binding cookie (SameSite=Lax) follows;
+ * - **No scope.** konnect asks for neither name nor email, so Apple answers with a GET redirect
+ *   (`response_mode=query`) to konnect's callback, which the binding cookie (SameSite=Lax) follows;
  *   asking for either would make Apple POST the answer cross-site (`form_post`), which it wouldn't.
- *   Kolab keeps no email. Apple gives no username either: the person chooses theirs at their first
- *   sign-in (Kolab.chooseUsername), and their avatar is their initials (Member.login is null).
+ *   konnect keeps no email. Apple gives no username either: the person chooses theirs at their first
+ *   sign-in (Konnect.chooseUsername), and their avatar is their initials (Member.login is null).
  * - **Who signed in** is the id_token's `sub`, Apple's stable id for the person within the team,
- *   from the token endpoint. Kolab checks it as a relying party must, though it came straight from
+ *   from the token endpoint. konnect checks it as a relying party must, though it came straight from
  *   Apple over TLS: its RS256 signature by one of Apple's keys (/auth/keys), its issuer, its
  *   audience (the Services ID), its expiry, and its nonce.
  * - **PKCE.** Apple doesn't document PKCE for this flow, so none is sent. In its place the
@@ -202,18 +202,18 @@ export function applePrivateKey(text: string): KeyObject {
  *   derived from the browser's binding and the provider's state (OAuthController), and `identify`
  *   accepts the id_token only if its nonce is the challenge of the verifier it is given. So a code
  *   works only in the sign-in, in the browser, it was issued for, as PKCE would make it, beside the
- *   `state` binding Kolab checks before the code goes anywhere.
+ *   `state` binding konnect checks before the code goes anywhere.
  * - **No lookup**, since Apple has no usernames: an Apple account can't be invited by name. An invite
  *   link (W3.4) reaches one.
  * - **Apple's tokens are revoked at once.** Apple requires an app that offers Sign in with Apple
- *   to revoke the person's Apple tokens (POST /auth/revoke) when their account is deleted. Kolab
+ *   to revoke the person's Apple tokens (POST /auth/revoke) when their account is deleted. konnect
  *   keeps no provider token (DEL4), so it couldn't revoke one later: instead, as soon as the
  *   id_token checks out and says who signed in, `identify` revokes the refresh token Apple gave
  *   (`token_type_hint=refresh_token`), or its access token when it gave none, as the Services ID
- *   with a client secret of its own. So Kolab never holds a live Apple token, before or after an
+ *   with a client secret of its own. So konnect never holds a live Apple token, before or after an
  *   account is deleted, and nothing of Apple's is stored or passed on. Revoking ends the
  *   authorization at Apple, so Apple may ask the person again, at their next sign-in, to use their
- *   Apple Account with Kolab. It is best-effort: a revocation Apple refuses, or that can't reach
+ *   Apple Account with konnect. It is best-effort: a revocation Apple refuses, or that can't reach
  *   Apple, is logged as a warning (`warn`), never with the token, and the sign-in goes on.
  */
 export class AppleIdentity implements IdentityProvider {
@@ -282,7 +282,7 @@ export class AppleIdentity implements IdentityProvider {
     if (!res.ok || typeof t.id_token !== 'string') throw new Error(`Apple didn't accept the sign-in (${typeof t.error === 'string' ? t.error.slice(0, 80) : res.status})`);
     const claims = await this.verifyIdToken(t.id_token, createHash('sha256').update(p.codeVerifier).digest('base64url'));
     // Who signed in is known: Apple's tokens are revoked now, and dropped, never stored, logged or
-    // passed on (DEL4). A code whose id_token didn't check out revokes nothing: Kolab doesn't act
+    // passed on (DEL4). A code whose id_token didn't check out revokes nothing: konnect doesn't act
     // on what it doesn't trust, and Apple's tokens of it expire on their own.
     if (typeof t.refresh_token === 'string' && t.refresh_token) await this.revoke(t.refresh_token, 'refresh_token');
     else if (typeof t.access_token === 'string' && t.access_token) await this.revoke(t.access_token, 'access_token');
@@ -368,9 +368,9 @@ type StubWho = { subject: string; login?: string; name?: string };
 
 /**
  * An identity provider for tests and local development, which signs in whoever the test says,
- * with no browser and no network: `authorizationUrl` sends the browser straight back to Kolab's
+ * with no browser and no network: `authorizationUrl` sends the browser straight back to konnect's
  * callback with a code for the next person queued by `next` (or `as`). Only code can configure
- * it (startServer's `identity`); `kolab serve` never does. By default it is GitHub's stand-in, with
+ * it (startServer's `identity`); `konnect-server` never does. By default it is GitHub's stand-in, with
  * logins and `lookup`; with `usernames: false` it is Apple's, under its own `id` and `label`: it
  * gives no login, so a new account's person chooses a username, and it has no `lookup`.
  */

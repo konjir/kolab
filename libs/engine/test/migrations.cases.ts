@@ -14,8 +14,8 @@ import { test } from './migrations.part.js';
 import {
   BASELINE, MIGRATIONS, checkMigrations, checksum, loadMigrations, migrate, openDb, statements, type Db, type Migration,
 } from '@konjir/db';
-import { Kolab, sessionKey } from '@konjir/engine';
-import { people, persistentStore, rejection, testStore, thrown, type Store, TestKolab, UNDO_0060_SCHEMA } from '@konjir/engine/testing';
+import { Konnect, sessionKey } from '@konjir/engine';
+import { people, persistentStore, rejection, testStore, thrown, type Store, TestKonnect, UNDO_0060_SCHEMA } from '@konjir/engine/testing';
 import {
   ARCHIVABLE, AUDIT_ACTIONS, ACCESS_LEVELS, ACCOUNT_KINDS, ACTOR_KINDS, INVITE_LEVELS, ORG_ROLES, OUTBOX_KINDS, OUTBOX_STATES,
   ACT_FOR, HOST_REQUEST_KINDS, NOTIFICATION_LEVELS, PUSH_PLATFORMS, VISIBILITIES,
@@ -48,13 +48,26 @@ async function schemaAt0069() {
 
 /**
  * What 0070 renamed, as at0068 copies a database at today's schema into one at 0068: each table's
- * old name by its new one, and each column's old name by its table's new name and its own.
+ * old name by its new one, each column's old name by its table's new name and its own (and every
+ * team_id was a kolab_id), and the values whose words it changed, back as they were.
  */
-const RENAMED_0070: Record<string, string> = { org_team: 'team', org_team_member: 'team_member' };
+const RENAMED_0070: Record<string, string> = {
+  org_team: 'team', org_team_member: 'team_member',
+  team: 'kolab', team_chat: 'kolab_chat', team_chat_agent: 'kolab_chat_agent', team_grant: 'kolab_grant', team_host: 'kolab_host',
+  team_host_request: 'kolab_host_request', team_invitation: 'kolab_invitation', team_lease: 'kolab_lease',
+};
 const RENAMED_COLUMNS_0070: Record<string, Record<string, string>> = {
   org_team_member: { org_team_id: 'team_id' },
-  kolab_grant: { org_team_id: 'team_id' },
+  team_grant: { org_team_id: 'team_id', team_id: 'kolab_id' },
+  oauth_code: { team: 'kolab' },
+  oauth_setup: { team: 'kolab', team_made: 'kolab_made' },
 };
+/** A column's value at 0068, as SQL, from today's column `c` of table `t`. */
+const valueAt0068 = (t: string, c: string, now: string) =>
+  t === 'archive_event' && c === 'target_kind' ? `case "${now}" when 'team' then 'kolab' else "${now}" end`
+  : t === 'audit_event' && c === 'action' ? `case "${now}" when 'team.erased' then 'kolab.erased' else "${now}" end`
+  : /_by$/.test(c) ? `case "${now}" when 'system' then 'kolab' else "${now}" end`
+  : `"${now}"`;
 
 /**
  * Makes `into` a database at 0068 holding every row of `from`, a database at today's schema that a
@@ -69,7 +82,7 @@ async function at0068(from: Store, into: Store) {
     // Each table at 0068 by its name today (RENAMED_0070), and each of its columns.
     const today = new Map(Object.entries(RENAMED_0070).map(([now, then]) => [then, now]));
     const nowName = (t: string) => today.get(t) ?? t;
-    const nowColumn = (t: string, c: string) => Object.entries(RENAMED_COLUMNS_0070[nowName(t)] ?? {}).find(([, then]) => then === c)?.[0] ?? c;
+    const nowColumn = (t: string, c: string) => Object.entries(RENAMED_COLUMNS_0070[nowName(t)] ?? {}).find(([, then]) => then === c)?.[0] ?? (c === 'kolab_id' ? 'team_id' : c);
     const have = await names(src);
     const tables = [...await names(dst)].filter((t) => have.has(nowName(t))).sort();
     const refs = (await dst.query<{ t: string; ref: string }>(
@@ -86,11 +99,13 @@ async function at0068(from: Store, into: Store) {
       for (const t of ordered) {
         const cols = (await tx.query<{ c: string }>(
           `select column_name as c from information_schema.columns where table_schema = 'public' and table_name = $1 and is_generated = 'NEVER'`, [t])).rows.map((r) => r.c);
-        const there = new Set((await src.query<{ c: string }>(`select column_name as c from information_schema.columns where table_schema = 'public' and table_name = $1`, [nowName(t)])).rows.map((r) => r.c));
+        const srcCols = (await src.query<{ c: string; type: string }>(`select column_name as c, data_type as type from information_schema.columns where table_schema = 'public' and table_name = $1`, [nowName(t)])).rows;
+        const there = new Set(srcCols.map((r) => r.c));
+        const text = new Set(srcCols.filter((r) => r.type === 'text').map((r) => r.c));
         const copied = cols.filter((c) => there.has(nowColumn(t, c)));
         const list = copied.map((c) => `"${c}"`).join(', ');
         const rows = (await src.query<{ rows: unknown[] }>(
-          `select coalesce(json_agg(x), '[]'::json) as rows from (select ${copied.map((c) => `"${nowColumn(t, c)}" as "${c}"`).join(', ')} from ${nowName(t)}) x`)).rows[0].rows;
+          `select coalesce(json_agg(x), '[]'::json) as rows from (select ${copied.map((c) => `${text.has(nowColumn(t, c)) ? valueAt0068(t, c, nowColumn(t, c)) : `"${nowColumn(t, c)}"`} as "${c}"`).join(', ')} from ${nowName(t)}) x`)).rows[0].rows;
         if (rows.length) await tx.query(`insert into ${t} (${list}) overriding system value select ${list} from json_populate_recordset(null::${t}, $1)`, [JSON.stringify(rows)]);
         for (const c of cols) {
           const seq = (await tx.query<{ s: string | null }>(`select pg_get_serial_sequence($1, $2) as s`, [t, c])).rows[0].s;
@@ -235,12 +250,12 @@ test('a fresh database reaches the current schema through the files, and Kolab w
     expect((await schemaOf(db)).filter((l) => l.startsWith('grant') && l.includes(' kj_migration '))).toStrictEqual([]);
   }, store);
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
-    await people(kolab, 'alice');
-    const product = await kolab.openSession('alice', 'product');
-    await kolab.sendChannelMessage(product, 'general', 'Orders can be cancelled.');
-  } finally { await kolab.close(); }
+    await people(konnect, 'alice');
+    const product = await konnect.openSession('alice', 'product');
+    await konnect.sendChannelMessage(product, 'general', 'Orders can be cancelled.');
+  } finally { await konnect.close(); }
 });
 
 test("the database's value lists are @konjir/types' ACTOR_KINDS, ACCOUNT_KINDS, ORG_ROLES, ACCESS_LEVELS, VISIBILITIES, OUTBOX_KINDS, OUTBOX_STATES, ARCHIVABLE, AUDIT_ACTIONS, INVITE_LEVELS, HOST_REQUEST_KINDS, PUSH_PLATFORMS, NOTIFICATION_LEVELS and ACT_FOR", async () => {
@@ -254,15 +269,15 @@ test("the database's value lists are @konjir/types' ACTOR_KINDS, ACCOUNT_KINDS, 
     expect(await check('actor_kind_check')).toStrictEqual([...ACTOR_KINDS].sort());
     expect(await check('account_kind_check')).toStrictEqual([...ACCOUNT_KINDS].sort());
     expect(await check('org_member_role_check')).toStrictEqual([...ORG_ROLES].sort());
-    expect(await check('kolab_grant_level_check')).toStrictEqual([...ACCESS_LEVELS].sort());
-    expect(await check('kolab_base_permission_check')).toStrictEqual([...ACCESS_LEVELS].sort());
-    expect(await check('kolab_visibility_check')).toStrictEqual([...VISIBILITIES].sort());
+    expect(await check('team_grant_level_check')).toStrictEqual([...ACCESS_LEVELS].sort());
+    expect(await check('team_base_permission_check')).toStrictEqual([...ACCESS_LEVELS].sort());
+    expect(await check('team_visibility_check')).toStrictEqual([...VISIBILITIES].sort());
     expect(await check('outbox_kind_check')).toStrictEqual([...OUTBOX_KINDS].sort());
     expect(await check('outbox_state_check')).toStrictEqual([...OUTBOX_STATES].sort());
     expect(await check('archive_event_kind_check')).toStrictEqual([...ARCHIVABLE].sort());
     expect(await check('audit_event_action_check')).toStrictEqual([...AUDIT_ACTIONS].sort());
-    expect(await check('kolab_invitation_level_check')).toStrictEqual([...INVITE_LEVELS].sort());
-    expect(await check('kolab_host_request_kind_check')).toStrictEqual([...HOST_REQUEST_KINDS].sort());
+    expect(await check('team_invitation_level_check')).toStrictEqual([...INVITE_LEVELS].sort());
+    expect(await check('team_host_request_kind_check')).toStrictEqual([...HOST_REQUEST_KINDS].sort());
     expect(await check('push_device_platform_check')).toStrictEqual([...PUSH_PLATFORMS].sort());
     expect(await check('notification_pref_level_check')).toStrictEqual([...NOTIFICATION_LEVELS].sort());
     expect(await check('agent_profile_act_for_check')).toStrictEqual([...ACT_FOR].sort());
@@ -325,19 +340,19 @@ test('a database at 0001 reaches 0002: its actors become persons, their sessions
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
-    expect(await kolab.sessionInfo('kjs_old')).toStrictEqual({
+    expect(await konnect.sessionInfo('kjs_old')).toStrictEqual({
       session: sessionKey('kjs_old'), actor: 'lee', kind: 'person', owner: null, role: 'product', layer: 'functional',
-      kolab: 'kolab', access: { level: 'write', layers: ['functional', 'technical'] },   // 0006
+      team: 'kolab', access: { level: 'write', layers: ['functional', 'technical'] },   // 0006
     });
-    await kolab.addActor('lee-pm', { owner: 'lee' });
-    await kolab.grant('kolab', 'lee-pm', 'write');
-    const token = await kolab.openSession('lee-pm', 'product');   // beside Lee's own open session
+    await konnect.addActor('lee-pm', { owner: 'lee' });
+    await konnect.grant('kolab', 'lee-pm', 'write');
+    const token = await konnect.openSession('lee-pm', 'product');   // beside Lee's own open session
     // Lee's agent and Lee's own session, from before 0002, both work.
-    await kolab.sendMessage(token, 'lee', 'Orders can be cancelled within an hour.');
-    expect((await kolab.readMessages('kjs_old')).messages.map((m) => m.message)).toStrictEqual(['Orders can be cancelled within an hour.']);
-  } finally { await kolab.close(); }
+    await konnect.sendMessage(token, 'lee', 'Orders can be cancelled within an hour.');
+    expect((await konnect.readMessages('kjs_old')).messages.map((m) => m.message)).toStrictEqual(['Orders can be cancelled within an hour.']);
+  } finally { await konnect.close(); }
 });
 
 test('a database at 0005 reaches 0006: its data becomes the kolab `kolab` of the organization konjir, and everyone keeps working in it', async () => {
@@ -373,14 +388,14 @@ test('a database at 0005 reaches 0006: its data becomes the kolab `kolab` of the
       insert into ruling(id, case_file_id, actor_id, text) values ('r1', 'c1', 'lee', 'It stands.');`);
 
     expect(await migrate(db)).toStrictEqual({ baselined: false, applied: versions.slice(at) });
-    expect((await db.query(`select id, owner_id, title, visibility from kolab`)).rows).toStrictEqual([{ id: 'kolab', owner_id: 'konjir', title: 'Kolab', visibility: 'private' }]);
+    expect((await db.query(`select id, owner_id, title, visibility from team`)).rows).toStrictEqual([{ id: 'kolab', owner_id: 'konjir', title: 'Kolab', visibility: 'private' }]);
     expect((await db.query(`select id, kind from account order by id collate "C"`)).rows).toStrictEqual([
       { id: 'konjir', kind: 'organization' }, { id: 'lee', kind: 'user' }, { id: 'mirror-product', kind: 'user' }, { id: 'pat', kind: 'user' },
     ]);
     expect((await db.query(`select user_id, role from org_member where org_id = 'konjir' order by user_id collate "C"`)).rows).toStrictEqual([
       { user_id: 'lee', role: 'member' }, { user_id: 'mirror-product', role: 'member' }, { user_id: 'pat', role: 'member' },
     ]);
-    expect((await db.query(`select coalesce(user_id, agent_id) as who, level, functional, technical from kolab_grant order by coalesce(user_id, agent_id) collate "C"`)).rows).toStrictEqual([
+    expect((await db.query(`select coalesce(user_id, agent_id) as who, level, functional, technical from team_grant order by coalesce(user_id, agent_id) collate "C"`)).rows).toStrictEqual([
       { who: 'lee', level: 'write', functional: true, technical: true },
       { who: 'lee-pm', level: 'write', functional: true, technical: true },
       { who: 'mirror-product', level: 'write', functional: true, technical: true },
@@ -388,32 +403,32 @@ test('a database at 0005 reaches 0006: its data becomes the kolab `kolab` of the
     ]);
     // Every row is keyed by it (Kolab's own tables, which 0069 drops, as well).
     for (const t of ['session']) {
-      expect(`${t}: ${JSON.stringify((await db.query(`select distinct kolab_id from ${t}`)).rows)}`).toBe(`${t}: [{"kolab_id":"kolab"}]`);
+      expect(`${t}: ${JSON.stringify((await db.query(`select distinct team_id from ${t}`)).rows)}`).toBe(`${t}: [{"team_id":"kolab"}]`);
     }
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
     // Open sessions keep working, in kolab, with the access everyone had before.
-    expect(await kolab.sessionInfo('kjs_pm')).toMatchObject({ actor: 'lee-pm', owner: 'lee', kolab: 'kolab', access: { level: 'write', layers: ['functional', 'technical'] } });
+    expect(await konnect.sessionInfo('kjs_pm')).toMatchObject({ actor: 'lee-pm', owner: 'lee', team: 'kolab', access: { level: 'write', layers: ['functional', 'technical'] } });
     // Everyone is a member, so lee-pm, say, writes to pat.
-    const pat = await kolab.openSession('pat', 'product');
-    await kolab.sendMessage('kjs_pm', 'pat', 'Konjir is one hosted service that every account shares.');
-    expect((await kolab.readMessages(pat)).messages.map((m) => m.from)).toStrictEqual(['lee-pm']);
+    const pat = await konnect.openSession('pat', 'product');
+    await konnect.sendMessage('kjs_pm', 'pat', 'Konjir is one hosted service that every account shares.');
+    expect((await konnect.readMessages(pat)).messages.map((m) => m.from)).toStrictEqual(['lee-pm']);
     // An agent of the organization now, which a person's agent couldn't be before.
-    await kolab.addActor('konjir-bot', { owner: 'konjir' });
-    await kolab.grant('kolab', 'konjir-bot', 'read');
-    expect(await kolab.access('konjir-bot', 'kolab')).toStrictEqual({ level: 'read', layers: [] });
+    await konnect.addActor('konjir-bot', { owner: 'konjir' });
+    await konnect.grant('kolab', 'konjir-bot', 'read');
+    expect(await konnect.access('konjir-bot', 'kolab')).toStrictEqual({ level: 'read', layers: [] });
     // Lee's grant can shrink like anyone's: her agent's open session narrows to it.
-    await kolab.grant('kolab', 'lee', 'write', { layers: ['technical'] });
-    expect((await kolab.sessionInfo('kjs_pm')).access).toStrictEqual({ level: 'write', layers: ['technical'] });
+    await konnect.grant('kolab', 'lee', 'write', { layers: ['technical'] });
+    expect((await konnect.sessionInfo('kjs_pm')).access).toStrictEqual({ level: 'write', layers: ['technical'] });
     const ended: string[] = [];
-    kolab.onEvent((e) => { if ('session' in e) ended.push(e.id); });
+    konnect.onEvent((e) => { if ('session' in e) ended.push(e.id); });
     // With no grant, and no base permission for members, Lee reaches nothing: her session ends, and so does her agent's.
-    expect(await kolab.revoke('kolab', 'lee')).toStrictEqual({ ended: 2 });
+    expect(await konnect.revoke('kolab', 'lee')).toStrictEqual({ ended: 2 });
     expect(ended.sort()).toStrictEqual([sessionKey('kjs_lee'), sessionKey('kjs_pm')].sort());
-  } finally { await kolab.close(); }
+  } finally { await konnect.close(); }
 });
 
 test("0006 refuses a database where an actor named konjir would take the organization's id", async () => {
@@ -456,33 +471,33 @@ test('a database at 0010 reaches 0011: each session is stored by the hash of its
       .toStrictEqual([sessionKey(lee), sessionKey(pm), sessionKey(old)].sort());
     expect((await db.query(`select 1 from session where id like 'kjs_%'`)).rows).toStrictEqual([]);
     // And none can be stored again.
-    expect(await rejection(db.query(`insert into session(id, actor_id, active_role, kolab_id, expires_at) values ('kjs_plain', 'lee', 'product', 'kolab', now() + interval '1 day')`)))
+    expect(await rejection(db.query(`insert into session(id, actor_id, active_role, team_id, expires_at) values ('kjs_plain', 'lee', 'product', 'kolab', now() + interval '1 day')`)))
       .toMatch(/session_id_is_key/);
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
     // Both open tokens still work, the agent's included; whoami names each by its key, never its token.
-    expect(await kolab.sessionOpen(lee)).toBe(true);
-    expect(await kolab.sessionInfo(pm)).toMatchObject({ session: sessionKey(pm), actor: 'lee-pm', owner: 'lee', kolab: 'kolab' });
-    expect(JSON.stringify(await kolab.sessionInfo(pm))).not.toContain(pm);
-    expect(await kolab.sessionOpen(old)).toBe(false);
+    expect(await konnect.sessionOpen(lee)).toBe(true);
+    expect(await konnect.sessionInfo(pm)).toMatchObject({ session: sessionKey(pm), actor: 'lee-pm', owner: 'lee', team: 'kolab' });
+    expect(JSON.stringify(await konnect.sessionInfo(pm))).not.toContain(pm);
+    expect(await konnect.sessionOpen(old)).toBe(false);
     // The hash itself is no token.
-    expect(await kolab.sessionOpen(sessionKey(pm))).toBe(false);
-    expect(await kolab.sessionInfo(lee)).toMatchObject({ session: sessionKey(lee), actor: 'lee', role: 'engineer' });
+    expect(await konnect.sessionOpen(sessionKey(pm))).toBe(false);
+    expect(await konnect.sessionInfo(lee)).toMatchObject({ session: sessionKey(lee), actor: 'lee', role: 'engineer' });
     // Lee's session ends by her actor, since an admin who didn't keep a token can't name it by one.
-    expect(await kolab.endSession({ actor: 'lee' })).toBe(sessionKey(lee));
-    expect(await kolab.sessionOpen(lee)).toBe(false);
+    expect(await konnect.endSession({ actor: 'lee' })).toBe(sessionKey(lee));
+    expect(await konnect.sessionOpen(lee)).toBe(false);
     // The agent writes with its old token.
-    await kolab.sendChannelMessage(pm, 'general', 'Konjir is one hosted service.');
+    await konnect.sendChannelMessage(pm, 'general', 'Konjir is one hosted service.');
     // Ending a migrated session by its token tells listeners by the same key.
     const ended: string[] = [];
-    kolab.onEvent((e) => { if ('session' in e) ended.push(e.id); });
-    expect(await kolab.endSession(pm)).toBe(sessionKey(pm));
+    konnect.onEvent((e) => { if ('session' in e) ended.push(e.id); });
+    expect(await konnect.endSession(pm)).toBe(sessionKey(pm));
     expect(ended).toStrictEqual([sessionKey(pm)]);
-    expect(await kolab.sessionOpen(pm)).toBe(false);
-  } finally { await kolab.close(); }
+    expect(await konnect.sessionOpen(pm)).toBe(false);
+  } finally { await konnect.close(); }
 });
 
 test('a database reaches the archiving migration: nothing is archived, open sessions keep working, and an archive then ends them', async () => {
@@ -498,17 +513,17 @@ test('a database reaches the archiving migration: nothing is archived, open sess
       insert into kolab_grant(kolab_id, user_id, level, functional, technical) values ('kolab', 'lee', 'write', true, true);
       insert into session(id, actor_id, active_role, kolab_id) values ('${sessionKey(lee)}', 'lee', 'product', 'kolab');`);
     expect(await migrate(db)).toStrictEqual({ baselined: false, applied: versions.slice(at) });
-    expect((await db.query(`select 1 from kolab where archived_at is not null union all select 1 from account where archived_at is not null`)).rows).toStrictEqual([]);
+    expect((await db.query(`select 1 from team where archived_at is not null union all select 1 from account where archived_at is not null`)).rows).toStrictEqual([]);
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
-    expect(await kolab.sessionInfo(lee)).toMatchObject({ actor: 'lee', kolab: 'kolab', access: { level: 'write' } });
-    expect((await kolab.listKolabs()).map((k) => k.id)).toStrictEqual(['kolab']);
-    expect(await kolab.archive({ organization: 'konjir' })).toMatchObject({ kolabs: ['kolab'], ended: 1 });
-    expect(await kolab.sessionOpen(lee)).toBe(false);
-  } finally { await kolab.close(); }
+    expect(await konnect.sessionInfo(lee)).toMatchObject({ actor: 'lee', team: 'kolab', access: { level: 'write' } });
+    expect((await konnect.listTeams()).map((k) => k.id)).toStrictEqual(['kolab']);
+    expect(await konnect.archive({ organization: 'konjir' })).toMatchObject({ teams: ['kolab'], ended: 1 });
+    expect(await konnect.sessionOpen(lee)).toBe(false);
+  } finally { await konnect.close(); }
 });
 
 test('a database reaches the write-actors migration: rows made before it keep no actor, nothing is guessed, and every write after names one', async () => {
@@ -534,16 +549,16 @@ test('a database reaches the write-actors migration: rows made before it keep no
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
     // A session opened before it still works, and ending it records who did.
-    expect(await kolab.sessionInfo(lee)).toMatchObject({ actor: 'lee', kolab: 'kolab' });
-    await kolab.endSession(lee);
-    expect((await kolab.db.query(`select opened_by, ended_by from session where id = $1`, [sessionKey(lee)])).rows).toStrictEqual([{ opened_by: null, ended_by: 'lee' }]);
+    expect(await konnect.sessionInfo(lee)).toMatchObject({ actor: 'lee', team: 'kolab' });
+    await konnect.endSession(lee);
+    expect((await konnect.db.query(`select opened_by, ended_by from session where id = $1`, [sessionKey(lee)])).rows).toStrictEqual([{ opened_by: null, ended_by: 'lee' }]);
     // Archiving an old actor or kolab still works: nothing about it is checked again.
-    await kolab.archive({ kolab: 'kolab' });
-    await kolab.unarchive({ kolab: 'kolab' });
-  } finally { await kolab.close(); }
+    await konnect.archive({ team: 'kolab' });
+    await konnect.unarchive({ team: 'kolab' });
+  } finally { await konnect.close(); }
 });
 
 test("0024 refuses a database where an actor or account is named admin or kolab in any case, naming it", async () => {
@@ -594,7 +609,7 @@ test('a fresh database whose first migration fails gets no record at all', async
 test('Kolab refuses a database that a newer release has migrated', async () => {
   await withDb(async (db) => {
     await migrate(db, { migrations: [m1, m2] });
-    expect(await rejection(migrate(db, { migrations: [m1] }))).toMatch(/has migration 0002_m2\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(migrate(db, { migrations: [m1] }))).toMatch(/has migration 0002_m2\.sql, which this release of konnect doesn't know/);
   });
 });
 
@@ -608,25 +623,25 @@ test('checkMigrations passes a database at exactly these migrations, and refuses
     expect((await db.query(`select n from t`)).rows).toStrictEqual([]);
     expect((await recorded(db)).map((r) => r.version)).toStrictEqual([1]);
     await migrate(db, { migrations: [m1, m2] });
-    expect(await rejection(checkMigrations(db, { migrations: [m1] }))).toMatch(/has migration 0002_m2\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(checkMigrations(db, { migrations: [m1] }))).toMatch(/has migration 0002_m2\.sql, which this release of konnect doesn't know/);
     expect(await rejection(checkMigrations(db, { migrations: [m1, m(2, `insert into t values (3)`)] }))).toMatch(/migration 0002_m2\.sql has changed/);
   });
 });
 
 test('Kolab opened without migrating refuses a database that needs a migration, and opens a current one unchanged', async () => {
   const fresh = await persistentStore();
-  expect(await rejection(Kolab.open({ ...fresh, migrate: false }))).toMatch(/no migration record/);
+  expect(await rejection(Konnect.open({ ...fresh, migrate: false }))).toMatch(/no migration record/);
   await withDb(async (db) => {
     expect((await db.query<{ t: string | null }>(`select to_regclass('public.kj_migration')::text as t`)).rows[0].t).toBeNull();
   }, fresh);
 
   const store = await persistentStore();
   await withDb((db) => migrate(db), store);
-  const kolab = await Kolab.open({ ...store, migrate: false });
+  const konnect = await Konnect.open({ ...store, migrate: false });
   try {
-    expect((await recorded(kolab.db)).map((r) => r.version)).toStrictEqual(versions);
+    expect((await recorded(konnect.db)).map((r) => r.version)).toStrictEqual(versions);
   } finally {
-    await kolab.close();
+    await konnect.close();
   }
 });
 
@@ -642,7 +657,7 @@ test('Kolab processes opening one database at once migrate it once', async () =>
   const store = await persistentStore();
   if (store.databaseUrl) {
     // Separate pools, as separate processes would have: the advisory lock makes the others wait.
-    const opened = await Promise.all([1, 2, 3, 4].map(() => TestKolab.open(store)));
+    const opened = await Promise.all([1, 2, 3, 4].map(() => TestKonnect.open(store)));
     try {
       expect((await recorded(opened[0].db)).map((r) => r.version)).toStrictEqual(versions);
       await opened[1].addActor('alice');
@@ -879,26 +894,26 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
   const seeded = await persistentStore();
   const at = MIGRATIONS.findIndex((x) => x.name === 'machine_sessions');
   expect(MIGRATIONS[at].version).toBe(40);
-  let kolab = await TestKolab.open(seeded);
+  let konnect = await TestKonnect.open(seeded);
   const s = { alice: '', bob: '', agent: '', carol: '', client: '' };
   try {
-    await people(kolab, 'alice', { layers: ['functional'] });
-    await people(kolab, ['bob', 'carol'], { layers: ['technical'] });
-    await kolab.addActor('alice-pm', { owner: 'alice' });
-    await kolab.grant('test', 'alice-pm', 'write', { layers: ['functional'] });
+    await people(konnect, 'alice', { layers: ['functional'] });
+    await people(konnect, ['bob', 'carol'], { layers: ['technical'] });
+    await konnect.addActor('alice-pm', { owner: 'alice' });
+    await konnect.grant('test', 'alice-pm', 'write', { layers: ['functional'] });
     // Alice signed in through an app; bob and her agent with tokens an admin opened; carol's ended.
     const { createHash, randomBytes } = await import('node:crypto');
-    s.client = (await kolab.registerClient({ name: 'konjir CLI', redirectUris: ['http://127.0.0.1:9/cb'] })).id;
+    s.client = (await konnect.registerClient({ name: 'konjir CLI', redirectUris: ['http://127.0.0.1:9/cb'] })).id;
     const verifier = randomBytes(32).toString('base64url');
-    const begun = await kolab.beginAuthorization({ provider: 'github', clientId: s.client, redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: createHash('sha256').update(verifier).digest('base64url') });
-    const { csrf } = await kolab.identifyAuthorization(begun.binding, begun.state, 'alice');
-    const { code } = await kolab.consent(begun.binding, csrf, { as: { kind: 'self' }, kolab: 'test', role: 'product' });
-    s.alice = (await kolab.exchangeCode({ code, clientId: s.client, redirectUri: 'http://127.0.0.1:9/cb', codeVerifier: verifier })).accessToken;
-    s.bob = await kolab.openSession('bob', 'engineer');
-    s.agent = await kolab.openSession('alice-pm', 'product');
-    s.carol = await kolab.openSession('carol', 'engineer');
-    await kolab.endSession(s.carol);
-  } finally { await kolab.close(); }
+    const begun = await konnect.beginAuthorization({ provider: 'github', clientId: s.client, redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: createHash('sha256').update(verifier).digest('base64url') });
+    const { csrf } = await konnect.identifyAuthorization(begun.binding, begun.state, 'alice');
+    const { code } = await konnect.consent(begun.binding, csrf, { as: { kind: 'self' }, team: 'test', role: 'product' });
+    s.alice = (await konnect.exchangeCode({ code, clientId: s.client, redirectUri: 'http://127.0.0.1:9/cb', codeVerifier: verifier })).accessToken;
+    s.bob = await konnect.openSession('bob', 'engineer');
+    s.agent = await konnect.openSession('alice-pm', 'product');
+    s.carol = await konnect.openSession('carol', 'engineer');
+    await konnect.endSession(s.carol);
+  } finally { await konnect.close(); }
   await at0068(seeded, store);
 
   await withDb(async (db) => {
@@ -939,19 +954,19 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
       { actor_id: 'bob', machine_key: 'token', place: null, last_used_at: null },
       { actor_id: 'carol', machine_key: null, place: null, last_used_at: null },
     ]);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0040_machine_sessions\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0040_machine_sessions\.sql, which this release of konnect doesn't know/);
   }, store);
   expect(await withDb(async (db) => schemaOf(db), store)).toStrictEqual(await currentSchema());
 
   // Everyone is still signed in; each machine's next sign-in replaces only its own.
-  kolab = await TestKolab.open(store);
+  konnect = await TestKonnect.open(store);
   try {
-    for (const t of [s.alice, s.bob, s.agent]) expect(await kolab.sessionOpen(t)).toBe(true);
-    expect(await rejection(kolab.openSession('alice-pm', 'product'))).toMatch(/already has an open session/);
-    expect(await rejection(kolab.openSession('bob', 'engineer'))).toMatch(/already has an open session/);
-    const more = await kolab.openSession('alice', 'product');   // a token beside her sign-in through the app: another machine
-    for (const t of [s.alice, s.bob, more]) expect(await kolab.sessionOpen(t)).toBe(true);
-  } finally { await kolab.close(); }
+    for (const t of [s.alice, s.bob, s.agent]) expect(await konnect.sessionOpen(t)).toBe(true);
+    expect(await rejection(konnect.openSession('alice-pm', 'product'))).toMatch(/already has an open session/);
+    expect(await rejection(konnect.openSession('bob', 'engineer'))).toMatch(/already has an open session/);
+    const more = await konnect.openSession('alice', 'product');   // a token beside her sign-in through the app: another machine
+    for (const t of [s.alice, s.bob, more]) expect(await konnect.sessionOpen(t)).toBe(true);
+  } finally { await konnect.close(); }
 });
 
 // ---- 0041: a kolab's autonomy policy (W6.2; AUT1–AUT5, AUT7, VER13; POL1–POL4) --------------------
@@ -1012,14 +1027,14 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
   const seeded = await persistentStore();
   const at = MIGRATIONS.findIndex((x) => x.name === 'admins_without_raising');
   expect(MIGRATIONS[at].version).toBe(43);
-  let kolab = await TestKolab.open(seeded);
+  let konnect = await TestKonnect.open(seeded);
   try {
-    await people(kolab, 'lee', { layers: ['functional'] });
-    await kolab.makeAdmin('lee');
-    await kolab.openSession('lee', 'product');
-    await kolab.beginAuthorization({ provider: 'github', clientId: 'konjir-web', redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: 'c'.repeat(43) });
-    await kolab.db.query(`insert into audit_event(action, subject, detail, done_by) values ('admin.elevated', 'lee', '{"session":"s"}', 'lee'), ('admin.lowered', 'lee', '{"session":"s"}', 'lee')`);
-  } finally { await kolab.close(); }
+    await people(konnect, 'lee', { layers: ['functional'] });
+    await konnect.makeAdmin('lee');
+    await konnect.openSession('lee', 'product');
+    await konnect.beginAuthorization({ provider: 'github', clientId: 'konjir-web', redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: 'c'.repeat(43) });
+    await konnect.db.query(`insert into audit_event(action, subject, detail, done_by) values ('admin.elevated', 'lee', '{"session":"s"}', 'lee'), ('admin.lowered', 'lee', '{"session":"s"}', 'lee')`);
+  } finally { await konnect.close(); }
   await at0068(seeded, store);
 
   await withDb(async (db) => {
@@ -1061,15 +1076,15 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
     for (const [table, column] of [['session', 'admin_until'], ['oauth_request', 'raise_id']]) {
       expect((await db.query(`select 1 from information_schema.columns where table_name = $1 and column_name = $2`, [table, column])).rows).toStrictEqual([]);
     }
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0043_admins_without_raising\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0043_admins_without_raising\.sql, which this release of konnect doesn't know/);
   }, store);
   expect(await withDb(async (db) => schemaOf(db), store)).toStrictEqual(await currentSchema());
 
-  kolab = await TestKolab.open(store);
+  konnect = await TestKonnect.open(store);
   try {
-    expect((await kolab.auditLog({ subject: 'lee' })).filter((e) => e.action === 'admin.elevated' || e.action === 'admin.lowered').map((e) => e.action).sort()).toStrictEqual(['admin.elevated', 'admin.lowered']);
-    expect(await kolab.isAdmin('lee')).toBe(true);
-  } finally { await kolab.close(); }
+    expect((await konnect.auditLog({ subject: 'lee' })).filter((e) => e.action === 'admin.elevated' || e.action === 'admin.lowered').map((e) => e.action).sort()).toStrictEqual(['admin.elevated', 'admin.lowered']);
+    expect(await konnect.isAdmin('lee')).toBe(true);
+  } finally { await konnect.close(); }
 });
 
 const UNDO_0044 = `delete from kj_migration where version = 44;`;
@@ -1209,7 +1224,7 @@ test('a database at 0051 with kolabs, one archived, reaches 0052: each has gener
       ['hub', 'new', 'old'].map((kolab_id) => ({ kolab_id, person_seq: 0, agent_reply_cap: 100, cap_set_by: null })));
     // Only general is made by no one.
     expect(await rejection(db.query(`insert into channel(id, kolab_id, name) values ('c', 'hub', 'other')`))).toMatch(/channel_made_by/);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0052_channels\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0052_channels\.sql, which this release of konnect doesn't know/);
   });
 });
 
@@ -1688,41 +1703,99 @@ test('0060 refuses a database where an actor\'s or account\'s id starts with del
   });
 });
 
-test('a database at 0069 reaches 0070: an organization\'s teams are org teams, row for row, and still give access', async () => {
+test('a database at 0069 reaches 0070: a kolab is a team and an organization\'s teams are org teams, row for row; konnect\'s own work is by system; access, archives and the audit log still hold', async () => {
   const at = MIGRATIONS.findIndex((x) => x.name === 'team_rename');
   expect(MIGRATIONS[at].version).toBe(70);
   await withDb(async (db) => {
     await migrate(db, TO_0069);
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo'), ('acme', 'organization', 'Acme', 'ann')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
-    await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('hub', 'acme', 'hub', 'private', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('ann-pm', 'ann-pm', 'agent', 'ann', 'ann')`);
+    await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('hub', 'acme', 'hub', 'private', 'ann'), ('old', 'ann', 'old', 'private', 'ann')`);
     await db.transaction(async (tx) => {
       await tx.exec(`insert into org_member(org_id, user_id, role) values ('acme', 'bo', 'member')`);
       await tx.exec(`insert into team(id, org_id, name, created_by) values ('acme/ops', 'acme', 'ops', 'ann')`);
       await tx.exec(`insert into team_member(team_id, user_id) values ('acme/ops', 'bo')`);
       await tx.exec(`insert into kolab_grant(kolab_id, team_id, level, functional, technical) values ('hub', 'acme/ops', 'write', true, false)`);
+      await tx.exec(`insert into kolab_grant(kolab_id, agent_id, level, functional, technical) values ('old', 'ann-pm', 'write', true, false)`);
       await tx.exec(`insert into audit_event(action, subject, detail, done_by) values ('member.set', 'bo', '{"org":"acme"}', 'ann'), ('team_member.added', 'bo', '{"team":"acme/ops"}', 'ann')`);
-      await tx.exec(`insert into audit_event(action, kolab_id, subject, done_by) values ('grant.set', 'hub', 'acme/ops', 'ann')`);
+      await tx.exec(`insert into audit_event(action, kolab_id, subject, done_by) values ('grant.set', 'hub', 'acme/ops', 'ann'), ('grant.set', 'old', 'ann-pm', 'ann')`);
     });
+    // konnect's own work, as 0069 recorded it: by kolab.
+    await db.transaction(async (tx) => {
+      await tx.exec(`insert into konjir_admin(actor_id, granted_by) values ('ann', 'kolab')`);
+      await tx.exec(`insert into audit_event(action, subject, detail, done_by) values ('admin.granted', 'ann', '{"initial_admin":true}', 'kolab')`);
+    });
+    await db.exec(`insert into audit_event(action, kolab_id, subject, done_by) values ('kolab.erased', 'gone', 'gone', 'ann')`);
+    await db.exec(`insert into message(id, kolab_id, sent_by, sent_to, body) values ('m1', 'hub', 'ann', 'bo', 'hi')`);
+    await db.exec(`update kolab set archived_at = now() where id = 'old'`);
+    await db.exec(`insert into archive_event(target_kind, target_id, archived, done_by) values ('kolab', 'old', true, 'ann')`);
     const access = `select rank, functional, technical from kj_access('bo', 'hub')`;
     const before = (await db.query(access)).rows;
     expect(before).toStrictEqual([{ rank: 3, functional: true, technical: false }]);
     expect(await migrate(db)).toStrictEqual({ baselined: false, applied: versions.slice(at) });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    // Every table, column, index, constraint, trigger and function is named for teams and org teams.
+    expect((await db.query(`select relname from pg_class where relnamespace = 'public'::regnamespace and relname ~ 'kolab'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select table_name, column_name from information_schema.columns where table_schema = 'public' and column_name ~ 'kolab'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select conname from pg_constraint where connamespace = 'public'::regnamespace and conname ~ 'kolab'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select tgname from pg_trigger where not tgisinternal and tgname ~ 'kolab'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select proname from pg_proc where pronamespace = 'public'::regnamespace and (proname ~ 'kolab' or prosrc ~ 'kolab' or array_to_string(proargnames, ' ') ~ 'kolab')`)).rows).toStrictEqual([]);
     expect((await db.query(`select id, org_id, name, created_by from org_team`)).rows).toStrictEqual([{ id: 'acme/ops', org_id: 'acme', name: 'ops', created_by: 'ann' }]);
     expect((await db.query(`select org_team_id, user_id from org_team_member`)).rows).toStrictEqual([{ org_team_id: 'acme/ops', user_id: 'bo' }]);
-    expect((await db.query(`select org_team_id, level from kolab_grant`)).rows).toStrictEqual([{ org_team_id: 'acme/ops', level: 'write' }]);
-    for (const t of ['team_member']) expect((await db.query<{ t: string | null }>(`select to_regclass($1) as t`, [t])).rows[0].t).toBeNull();
-    // The org team still gives its members access, and a change of its members is still audited.
+    expect((await db.query(`select team_id, org_team_id, agent_id, level from team_grant order by team_id`)).rows).toStrictEqual([
+      { team_id: 'hub', org_team_id: 'acme/ops', agent_id: null, level: 'write' }, { team_id: 'old', org_team_id: null, agent_id: 'ann-pm', level: 'write' }]);
+    expect((await db.query(`select id, owner_id from team order by id`)).rows).toStrictEqual([{ id: 'hub', owner_id: 'acme' }, { id: 'old', owner_id: 'ann' }]);
+    expect((await db.query(`select id, team_id from message`)).rows).toStrictEqual([{ id: 'm1', team_id: 'hub' }]);
+    expect((await db.query(`select team_id from team_chat order by team_id`)).rows).toStrictEqual([{ team_id: 'hub' }, { team_id: 'old' }]);
+    for (const t of ['kolab', 'kolab_grant', 'team_member']) expect((await db.query<{ t: string | null }>(`select to_regclass($1) as t`, [t])).rows[0].t).toBeNull();
+    // The words in the rows.
+    expect((await db.query(`select granted_by from konjir_admin`)).rows).toStrictEqual([{ granted_by: 'system' }]);
+    expect((await db.query(`select action, done_by from audit_event where action in ('admin.granted', 'team.erased', 'kolab.erased') order by action`)).rows)
+      .toStrictEqual([{ action: 'admin.granted', done_by: 'system' }, { action: 'team.erased', done_by: 'ann' }]);
+    expect((await db.query(`select target_kind, target_id from archive_event`)).rows).toStrictEqual([{ target_kind: 'team', target_id: 'old' }]);
+    expect(await rejection(db.exec(`insert into archive_event(target_kind, target_id, archived, done_by) values ('kolab', 'hub', true, 'ann')`))).toMatch(/archive_event_kind_check/);
+    expect(await rejection(db.exec(`insert into audit_event(action, subject, done_by) values ('kolab.erased', 'x', 'ann')`))).toMatch(/audit_event_action_check/);
+    // The logs are never edited, still.
+    expect(await rejection(db.exec(`update audit_event set done_by = 'bo' where action = 'admin.granted'`))).toMatch(/audit/);
+    // Neither system nor kolab can be an actor's or an account's name.
+    for (const id of ['system', 'System', 'kolab']) {
+      expect(await rejection(db.exec(`insert into actor(id, name, kind, created_by) values ('${id}', 'x', 'person', 'ann')`))).toMatch(/actor_not_doer|actor_id_check/);
+      expect(await rejection(db.exec(`insert into account(id, kind, name, created_by) values ('${id}', 'user', 'x', 'ann')`))).toMatch(/account_not_doer|account_id_check/);
+    }
+    // The org team still gives its members access, an agent its grant, and a change of either is still audited.
     expect((await db.query(access)).rows).toStrictEqual(before);
     expect(await rejection(db.exec(`insert into org_team_member(org_team_id, user_id) values ('acme/ops', 'ann')`))).toMatch(/org_team_member: a change of access to ann must be recorded in the audit log/);
-    // No function the database keeps names the old tables or columns.
-    expect((await db.query(`select proname from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ '\m(team_member|team_id)\M|\mteam t\M'`)).rows).toStrictEqual([]);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0070_team_rename\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(db.exec(`insert into team_grant(team_id, user_id, level, functional, technical) values ('hub', 'ann', 'read', false, false)`))).toMatch(/team_grant: a change of access to ann must be recorded in the audit log/);
+    // An archived team is kept as it is: nothing opens or changes in it.
+    expect((await db.query(`select kj_team_archived('old') as a, kj_team_archived('hub') as b`)).rows).toStrictEqual([{ a: true, b: false }]);
+    expect((await db.query(`select rank from kj_access('ann-pm', 'old')`)).rows).toStrictEqual([{ rank: 0 }]);
+    expect(await rejection(db.exec(`insert into message(id, team_id, sent_by, sent_to, body) values ('m2', 'old', 'ann', 'bo', 'hi')`))).toMatch(/team old is archived/);
+    // A new team gets its chat and its #general, and a message in it is kept as written.
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('lab', 'ann', 'lab', 'private', 'system')`);
+    expect((await db.query(`select id, team_id, name from channel where team_id = 'lab'`)).rows).toStrictEqual([{ id: 'general:lab', team_id: 'lab', name: 'general' }]);
+    await db.exec(`insert into message(id, team_id, sent_by, sent_to, body) values ('m3', 'lab', 'ann', 'bo', 'hi')`);
+    expect(await rejection(db.exec(`update message set team_id = 'hub' where id = 'm3'`))).toMatch(/never edited/);
+    // Who may run the functions made again is as it was.
+    const acl = async (f: string) => (await db.query<{ acl: string | null }>(`select proacl::text as acl from pg_proc where proname = $1`, [f])).rows[0].acl;
+    expect(await acl('kj_access')).toMatch(/kj_system=X/);
+    expect(await acl('kj_access')).not.toMatch(/(^|[{,])=X/);
+    for (const f of ['kj_person_access', 'kj_agent_cap', 'kj_team_archived']) expect(await acl(f)).not.toMatch(/(^|[{,])=X/);
+    expect(await acl('kj_session_team')).toMatch(/kj_agent=X/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0070_team_rename\.sql, which this release of konnect doesn't know/);
   });
 });
 
-test('a database at 0068 with Kolab\'s rows reaches 0069: Kolab\'s tables, its outbox jobs and its rate events go, and konnect\'s rows stay as they were', async () => {
+test('0070 refuses a database where an actor or account is already called system, and changes nothing', async () => {
+  await withDb(async (db) => {
+    await migrate(db, TO_0069);
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('System', 'user', 'x', 'ann')`);
+    expect(await rejection(migrate(db))).toMatch(/0070_team_rename\.sql failed: .*an actor or account is called system/);
+    expect((await db.query<{ t: string | null }>(`select to_regclass('kolab') as t`)).rows[0].t).toBe('kolab');
+  });
+});
+
+test('a database at 0068 with Kolab\'s rows reaches 0069: Konnect\'s tables, its outbox jobs and its rate events go, and konnect\'s rows stay as they were', async () => {
   const at = MIGRATIONS.findIndex((x) => x.name === 'drop_kolab');
   expect(MIGRATIONS[at].version).toBe(69);
   expect(at).toBe(AT_0068);
@@ -1766,7 +1839,7 @@ test('a database at 0068 with Kolab\'s rows reaches 0069: Kolab\'s tables, its o
     expect(await rejection(db.exec(`insert into rate_event(id, owner_id, kind) values ('r4', 'ann', 'ask')`))).toMatch(/rate_event_kind_check/);
     // No function the database keeps names a table 0069 dropped.
     expect((await db.query(`select proname from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ '\m(node|version|element|edge|work_package|review_request|case_file|ruling|doc|job|repository)\M'`)).rows).toStrictEqual([]);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0069_drop_kolab\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0069_drop_kolab\.sql, which this release of konnect doesn't know/);
   });
 });
 
@@ -1978,7 +2051,7 @@ test('a database at 0062 reaches 0063: a question an agent asks its owner, seale
     expect(await rejection(db.exec(`update agent_question set sealed = null where owner = 'ann'`))).toMatch(/agent_question_closed_is_empty/);
     await db.exec(`update agent_question set sealed = null, closed_at = now(), closed_by = 'ann-claude' where owner = 'ann'`);
     expect(await rejection(db.exec(`update agent_question set owner = 'bo' where owner = 'ann'`))).toMatch(/ann-claude is no agent of bo/);
-    // No session's role reads it: Kolab does, as kj_system.
+    // No session's role reads it: Konnect does, as kj_system.
     expect((await db.query<{ agent: boolean; system: boolean }>(`select has_table_privilege('kj_agent', 'agent_question', 'select') as agent, has_table_privilege('kj_system', 'agent_question', 'select, insert, update, delete') as system`)).rows[0]).toStrictEqual({ agent: false, system: true });
   });
 });
@@ -2024,7 +2097,7 @@ test('a database at 0061 reaches 0062: instructions, profiles and memory, four n
     expect(await rejection(db.exec(`update agent_note set name = 'Bad Name'`))).toMatch(/agent_note_name_check/);
     await db.exec(`delete from agent_note; delete from agent_profile`);
     for (const t of ['agent_profile_version', 'agent_note_version']) expect((await db.query(`select 1 from ${t}`)).rows).toStrictEqual([]);
-    // No session's role reads them: Kolab does, as kj_system.
+    // No session's role reads them: Konnect does, as kj_system.
     for (const t of ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version']) {
       expect((await db.query<{ agent: boolean; system: boolean }>(`select has_table_privilege('kj_agent', '${t}', 'select') as agent, has_table_privilege('kj_system', '${t}', 'select, insert, update, delete') as system`)).rows[0]).toStrictEqual({ agent: false, system: true });
     }

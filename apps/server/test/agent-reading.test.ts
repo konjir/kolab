@@ -2,15 +2,15 @@
 // the agent's state from what it said (konjir_say_state) feeding not_running_with_unread, the
 // disclosure on the DM tools (readable_by, owner_reads), and the per-agent push prefs.
 import { expect, test } from '@jest/globals';
-import type { Kolab } from '@konjir/engine';
-import { closeAtEnd, openKolab } from '@konjir/engine/testing';
+import type { Konnect } from '@konjir/engine';
+import { closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { StubIdentity, startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 
-async function serve(kolab: Kolab) {
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity: new StubIdentity() });
+async function serve(konnect: Konnect) {
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null, identity: new StubIdentity() });
   closeAtEnd(server);
   return server.url;
 }
@@ -29,15 +29,15 @@ async function tool(mcp: string, token: string, name: string, args: Record<strin
 }
 
 test('the owner reads their agent over MCP: its conversations, its messages, the activity and its status, with state from what it said; an agent and another person are refused; the DM tools say who else reads', async () => {
-  const kolab = await openKolab();
-  for (const id of ['ann', 'bo']) await kolab.addActor(id);
-  await kolab.addActor('ann-claude', { owner: 'ann' });
-  await kolab.createKolab('hub', { owner: 'ann' });
-  for (const id of ['bo', 'ann-claude']) await kolab.grant('hub', id, 'write');
-  const ann = await kolab.openSession('ann', 'product', { kolab: 'hub' });
-  const bo = await kolab.openSession('bo', 'engineer', { kolab: 'hub' });
-  const agent = await kolab.openSession('ann-claude', 'engineer', { kolab: 'hub' });
-  const mcp = await serve(kolab);
+  const konnect = await openKonnect();
+  for (const id of ['ann', 'bo']) await konnect.addActor(id);
+  await konnect.addActor('ann-claude', { owner: 'ann' });
+  await konnect.createTeam('hub', { owner: 'ann' });
+  for (const id of ['bo', 'ann-claude']) await konnect.grant('hub', id, 'write');
+  const ann = await konnect.openSession('ann', 'product', { team: 'hub' });
+  const bo = await konnect.openSession('bo', 'engineer', { team: 'hub' });
+  const agent = await konnect.openSession('ann-claude', 'engineer', { team: 'hub' });
+  const mcp = await serve(konnect);
 
   // Bo writes to Ann's agent; the send says Ann reads it, and so does the members list.
   const sent = await tool(mcp, bo, 'konjir_send_message', { to: 'ann-claude', message: 'can you take the importer?' });
@@ -77,5 +77,5 @@ test('the owner reads their agent over MCP: its conversations, its messages, the
     expect([who, name, (await tool(mcp, token, name, args)).error]).toStrictEqual([who, name, expect.stringMatching(/is an agent: only a person reads|names no agent of yours/)]);
   }
   // Bo's own status lists no agent.
-  expect((await tool(mcp, bo, 'konjir_list_my_agents_status')).ok).toStrictEqual({ kolab: 'hub', agents: [] });
+  expect((await tool(mcp, bo, 'konjir_list_my_agents_status')).ok).toStrictEqual({ team: 'hub', kolab: 'hub', agents: [] });
 });

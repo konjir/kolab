@@ -16,7 +16,7 @@ import { browse, fails, machine, teams } from './team.js';
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
-/** Intercepts Kolab's MCP requests whose body matches `when`: `act` answers in their place, or undefined to send them on. */
+/** Intercepts konnect's MCP requests whose body matches `when`: `act` answers in their place, or undefined to send them on. */
 function intercept(when: (body: string) => boolean, act: (n: number) => Promise<Response | undefined> | Response | undefined) {
   let n = 0;
   globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -47,18 +47,18 @@ async function call(c: Client, name: string, args: Record<string, unknown> = {})
 /** Ann signs her agent ann-reviewer in to `team`, into `file`. */
 async function agentSignIn(server: { url: string }, idp: { next: (w: { subject: string; login: string }) => unknown }, who: { subject: string; login: string }, agent: string, team: string, file: string) {
   idp.next(who);
-  await login(server.url, { path: file, scope: `konjir kolab:${team}`, log: () => undefined, open: (u) => { void browse(u, { as: `agent:${agent}`, kolab: `kolab:${team}`, role: 'product' }); } });
+  await login(server.url, { path: file, scope: `konjir kolab:${team}`, log: () => undefined, open: (u) => { void browse(u, { as: `agent:${agent}`, team: `team:${team}`, role: 'product' }); } });
 }
 
 test('1. receiving that fails partway shows what it had already received, then says it stopped: konnect receive and konnect_receive', async () => {
-  const { kolab, server, idp, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, idp, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
   await signIn(bo, boId, 'hub');
-  const annS = await kolab.openSession('ann', 'product', { kolab: 'hub' });
-  for (let i = 1; i <= 25; i++) await kolab.sendChannelMessage(annS, 'general', `note ${i}`);
-  await kolab.sendMessage(annS, 'bo', 'a direct word');
+  const annS = await konnect.openSession('ann', 'product', { team: 'hub' });
+  for (let i = 1; i <= 25; i++) await konnect.sendChannelMessage(annS, 'general', `note ${i}`);
+  await konnect.sendMessage(annS, 'bo', 'a direct word');
   // The second round of #general fails: the direct message and the first 20 of general were received, and are shown.
   intercept(tool('konjir_read_channel'), (n) => (n === 2 ? networkDown() : undefined));
   const err = await fails(bo.run(['receive', '-n', '200']));
@@ -77,7 +77,7 @@ test('1. receiving that fails partway shows what it had already received, then s
   const first = await connectTo({ team: 'hub', url: server.url, file, label: 'reviewer' });
   await call(first.c, 'konnect_receive', { limit: 100 });
   await first.close();
-  for (let i = 1; i <= 25; i++) await kolab.sendChannelMessage(annS, 'general', `later ${i}`);
+  for (let i = 1; i <= 25; i++) await konnect.sendChannelMessage(annS, 'general', `later ${i}`);
   // A session opened with the network as it is now: its second round of #general fails.
   intercept(tool('konjir_read_channel'), (n) => (n === 2 ? networkDown() : undefined));
   const { c, close } = await connectTo({ team: 'hub', url: server.url, file, label: 'reviewer' });
@@ -126,9 +126,9 @@ test('3. a mention never stops a message: without the member list it goes unment
   const warn = (l: string) => warned.push(l);
   const people = (ids: string[]): Member[] => ids.map((actor) => ({ actor, kind: 'person', owner: null, here: false }));
 
-  const r1 = await send(fake({ members: async () => { throw new Error('Kolab is busy'); } }), { kind: 'channel', channel: 'general' }, 'hi @bo', { warn });
+  const r1 = await send(fake({ members: async () => { throw new Error('konnect is busy'); } }), { kind: 'channel', channel: 'general' }, 'hi @bo', { warn });
   expect(r1.kind === 'channel' && r1.sent.mentions).toStrictEqual([]);
-  expect(warned.pop()).toBe('konnect couldn\'t list the team\'s members (Kolab is busy), so this message mentions no one.');
+  expect(warned.pop()).toBe('konnect couldn\'t list the team\'s members (konnect is busy), so this message mentions no one.');
 
   sent.length = 0;
   const r2 = await send(fake({ members: async () => people(['bo', 'sam']), refuseFirst: 'sam' }), { kind: 'channel', channel: 'general' }, 'hi @bo and @sam', { warn });
@@ -152,13 +152,13 @@ test('3. a mention never stops a message: without the member list it goes unment
 });
 
 test('4. a person\'s flood is received 20 at a time, oldest first, every message shown; an agent receives at most limit a call, and is told what more waits', async () => {
-  const { kolab, server, idp, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, idp, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
   await signIn(bo, boId, 'hub');
-  const annS = await kolab.openSession('ann', 'product', { kolab: 'hub' });
-  for (let i = 1; i <= 45; i++) await kolab.sendChannelMessage(annS, 'general', `flood ${i}`);
+  const annS = await konnect.openSession('ann', 'product', { team: 'hub' });
+  for (let i = 1; i <= 45; i++) await konnect.sendChannelMessage(annS, 'general', `flood ${i}`);
   const got = await bo.run(['receive', '#general']);
   expect(got).toMatch(/^\S+ \S+ {2}@ann\n {2}flood 1\n/);
   expect(got).toMatch(/ {2}flood 20\n\(25 more unread: run konnect receive '#general' again\)$/);
@@ -172,9 +172,9 @@ test('4. a person\'s flood is received 20 at a time, oldest first, every message
   const { c, close } = await connectTo({ team: 'hub', url: server.url, file, label: 'reviewer' });
   try {
     await call(c, 'konnect_receive', { limit: 100 });
-    const boS = await kolab.openSession('bo', 'product', { kolab: 'hub' });
-    for (let i = 1; i <= 7; i++) await kolab.sendMessage(boS, 'ann-reviewer', `dm ${i}`);
-    for (let i = 1; i <= 4; i++) await kolab.sendChannelMessage(boS, 'general', `chan ${i}`);
+    const boS = await konnect.openSession('bo', 'product', { team: 'hub' });
+    for (let i = 1; i <= 7; i++) await konnect.sendMessage(boS, 'ann-reviewer', `dm ${i}`);
+    for (let i = 1; i <= 4; i++) await konnect.sendChannelMessage(boS, 'general', `chan ${i}`);
     const r1 = await call(c, 'konnect_receive', { limit: 5 });
     expect(r1.data).toMatchObject({ direct: { more: 2 }, channels: [{ channel: 'general', messages: [], more: 4 }] });
     expect((r1.data.direct as { messages: unknown[] }).messages).toHaveLength(5);
@@ -190,7 +190,7 @@ test('4. a person\'s flood is received 20 at a time, oldest first, every message
 });
 
 test('5. an agent\'s missing or ended login tells its owner what to do, naming no file; a person\'s names no file either', async () => {
-  const { server, idp, signIn, ann: annId, kolab } = await teams();
+  const { server, idp, signIn, ann: annId, konnect } = await teams();
   const ann = machine(server.url, 'ann');
   const file = agentFile('hub', 'reviewer', ann.env);
   const none = await connectTo({ team: 'hub', url: server.url, file, label: 'reviewer' });
@@ -202,9 +202,9 @@ test('5. an agent\'s missing or ended login tells its owner what to do, naming n
     await none.close();
   }
   await agentSignIn(server, idp, annId, 'ann-reviewer', 'hub', file);
-  // Revoked at Kolab: every session of the agent's ends, and its refresh fails.
-  await kolab.db.query(`update oauth_grant set revoked_at = now() where actor_id = 'ann-reviewer'`).catch(async () => kolab.endSessions({ actor: 'ann-reviewer' }));
-  await kolab.endSessions({ actor: 'ann-reviewer' });
+  // Revoked at konnect: every session of the agent's ends, and its refresh fails.
+  await konnect.db.query(`update oauth_grant set revoked_at = now() where actor_id = 'ann-reviewer'`).catch(async () => konnect.endSessions({ actor: 'ann-reviewer' }));
+  await konnect.endSessions({ actor: 'ann-reviewer' });
   const ended = await connectTo({ team: 'hub', url: server.url, file, label: 'reviewer' });
   try {
     const r = await call(ended.c, 'konnect_team_list');
@@ -218,12 +218,12 @@ test('5. an agent\'s missing or ended login tells its owner what to do, naming n
   expect(await fails(ann.run(['team', 'list', '--team', 'side']))).toBe('you aren\'t logged in to team side: run konnect login side');
 });
 
-test('6. konnect mcp opens a session Kolab says is gone again, once; checks who it runs as as it starts; refuses another agent\'s or another team\'s sign-in; and its config folder is checked', async () => {
-  const { kolab, server, idp, signIn, ann: annId, bo: boId } = await teams();
+test('6. konnect mcp opens a session konnect says is gone again, once; checks who it runs as as it starts; refuses another agent\'s or another team\'s sign-in; and its config folder is checked', async () => {
+  const { konnect, server, idp, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const file = agentFile('hub', 'reviewer', ann.env);
   await agentSignIn(server, idp, annId, 'ann-reviewer', 'hub', file);
-  // Its first call finds its session gone, as after Kolab restarted: a new session is opened (konjir_whoami
+  // Its first call finds its session gone, as after konnect restarted: a new session is opened (konjir_whoami
   // again), and the call goes through, once more.
   let whoamis = 0;
   let lists = 0;
@@ -275,12 +275,12 @@ test('6. konnect mcp opens a session Kolab says is gone again, once; checks who 
     }
   };
   await refused(file, 'writer');
-  await kolab.addActor('bo-reviewer', { owner: 'bo' });
-  await kolab.grant('hub', 'bo-reviewer', 'write');
+  await konnect.addActor('bo-reviewer', { owner: 'bo' });
+  await konnect.grant('hub', 'bo-reviewer', 'write');
   const boAgent = join(ann.root, 'bo-reviewer.json');
   await agentSignIn(server, idp, boId, 'bo-reviewer', 'hub', boAgent);
   await refused(boAgent, 'reviewer', 'ann');
-  await kolab.grant('side', 'ann-reviewer', 'write');
+  await konnect.grant('side', 'ann-reviewer', 'write');
   const sideAgent = join(ann.root, 'side-reviewer.json');
   await agentSignIn(server, idp, annId, 'ann-reviewer', 'side', sideAgent);
   await refused(sideAgent, 'reviewer');

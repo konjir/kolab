@@ -1,5 +1,5 @@
 /**
- * A throwaway server for tests (`@konjir/kolab-client/testing`): this checkout's `bin/konnect-server`
+ * A throwaway server for tests (`@konjir/konnect-client/testing`): this checkout's `bin/konnect-server`
  * in a temporary directory, and a team seeded through the server's own verbs over /mcp, with this
  * library's teamClient, as the admin token's holder would from the CLI:
  *
@@ -14,16 +14,16 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { call, kolab } from '../src/api.ts';
+import { call, konnectApi } from '../src/api.ts';
 import { teamClient } from '../src/mcp.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
-export interface LocalKolab { url: string; origin: string; adminToken: string; stop(): Promise<void> }
+export interface LocalKonnect { url: string; origin: string; adminToken: string; stop(): Promise<void> }
 
 /** `bin/konnect-server` on `port` (0: any), with `env` added (KONJIR_STUB_IDENTITY, say), once it listens. */
-export async function startKolab(opts: { port?: number; env?: Record<string, string> } = {}): Promise<LocalKolab> {
-  const data = mkdtempSync(join(tmpdir(), 'kolab-client-'));
+export async function startKonnect(opts: { port?: number; env?: Record<string, string> } = {}): Promise<LocalKonnect> {
+  const data = mkdtempSync(join(tmpdir(), 'konnect-client-'));
   const adminToken = `test-admin-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
   const env = { ...process.env };
   const child: ChildProcess = spawn(join(ROOT, 'bin', 'konnect-server'), ['--port', String(opts.port ?? 0), '--data', data], {
@@ -74,14 +74,14 @@ export async function seedTeam(url: string, adminToken: string, opts: { team?: s
   const people = opts.people ?? ['ann', 'bo', 'cy', 'di'];
   const admin = await teamClient(url, fixedToken(adminToken), { name: 'seed' });
   for (const p of people) await call(admin, 'konjir_admin_add_actor', { id: p, name: p[0]!.toUpperCase() + p.slice(1) });
-  await call(admin, 'konjir_admin_add_kolab', { name: team, owner: people[0] });
-  for (const p of people.slice(1)) await call(admin, 'konjir_admin_grant', { kolab: team, to: p, level: 'write' });
+  await call(admin, 'konjir_admin_add_team', { name: team, owner: people[0] });
+  for (const p of people.slice(1)) await call(admin, 'konjir_admin_grant', { team: team, to: p, level: 'write' });
   const tokens: Record<string, string> = {};
-  for (const p of people) tokens[p] = (await call<{ token: string }>(admin, 'konjir_admin_open_session', { actor: p, role: 'product', kolab: team })).token;
+  for (const p of people) tokens[p] = (await call<{ token: string }>(admin, 'konjir_admin_open_session', { actor: p, role: 'product', team: team })).token;
   await admin.close();
   const clients = await Promise.all(people.slice(1).map((p) => teamClient(url, fixedToken(tokens[p]!), { name: `seed-${p}` })));
-  const senders = clients.map((c) => kolab(c));
-  // Each sender's in order, the senders at once: ids sort as Kolab took them, so `ids` is sorted after.
+  const senders = clients.map((c) => konnectApi(c));
+  // Each sender's in order, the senders at once: ids sort as konnect took them, so `ids` is sorted after.
   const n = opts.messages ?? 0;
   const sent = await Promise.all(senders.map(async (s, j) => {
     const mine: string[] = [];

@@ -1,11 +1,11 @@
-// konnect end to end against a Kolab started here, with a stub in GitHub's place: two people log in
+// konnect end to end against a server started here, with a stub in GitHub's place: two people log in
 // to one team with `konnect login`, each with a config folder of their own, and exchange direct
 // messages through `konnect send` and `konnect receive`; `konnect team list` names the members, an
 // agent as @owner/name under its owner; `konnect status` says what waits and changes nothing;
 // several teams are kept apart, one login each, and the team a command works in is --team, then
 // KONNECT_TEAM, then the one logged in to; `konnect team create` makes a team; konnect keeps no
 // file in the folder it runs in; and the names 0.1.0 used still work, saying the new name once.
-// The "browser" follows Kolab's redirects with its cookies and submits the consent page.
+// The "browser" follows konnect's redirects with its cookies and submits the consent page.
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, test } from '@jest/globals';
@@ -16,7 +16,7 @@ import { wellFormedUrl } from '../src/teams.js';
 import { printable } from '../src/names.js';
 
 test('two people in one team exchange direct messages through konnect send and konnect receive; konnect team list names the members, an agent as @owner/name under its owner', async () => {
-  const { kolab, server, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
 
@@ -52,11 +52,11 @@ test('two people in one team exchange direct messages through konnect send and k
   // An agent is @owner/name, stored as owner-name. Sending to one says when nothing is running as it: an open
   // login alone isn't a harness that would answer.
   expect(await bo.run(['send', '@ann/reviewer', 'please review the importer'])).toBe('Sent to @ann/reviewer. It isn\'t running now, so the message waits for it.');
-  const reviewer = await kolab.openSession('ann-reviewer', 'product', { kolab: 'hub' });
+  const reviewer = await konnect.openSession('ann-reviewer', 'product', { team: 'hub' });
   expect(await bo.run(['send', '@ann/reviewer', 'and the exporter'])).toBe('Sent to @ann/reviewer. It isn\'t running now, so the message waits for it.');
-  expect((await kolab.readMessages(reviewer)).messages).toMatchObject([{ from: 'bo', to: 'ann-reviewer', message: 'please review the importer' }, { message: 'and the exporter' }]);
+  expect((await konnect.readMessages(reviewer)).messages).toMatchObject([{ from: 'bo', to: 'ann-reviewer', message: 'please review the importer' }, { message: 'and the exporter' }]);
   // Its answer reads as from @ann/reviewer.
-  await kolab.sendMessage(reviewer, 'bo', 'on it');
+  await konnect.sendMessage(reviewer, 'bo', 'on it');
   expect(await bo.run(['receive'])).toMatch(/ {2}@ann\/reviewer\n {2}on it$/);
 
   // konnect team list: each person, their agents under them, you marked; what it is doing is said of an agent alone.
@@ -74,7 +74,7 @@ test('two people in one team exchange direct messages through konnect send and k
 
   // konnect receive @name: only theirs, oldest first; the rest stay unread for konnect receive.
   await bo.run(['send', '@ann', 'one more thing']);
-  await kolab.sendMessage(reviewer, 'ann', 'from the reviewer');
+  await konnect.sendMessage(reviewer, 'ann', 'from the reviewer');
   expect(await ann.run(['receive', '@bo'])).toMatch(/^\S+ \S+ {2}@bo\n {2}one more thing$/);
   expect(await ann.run(['receive', '@bo'])).toBe('No unread messages from @bo.');
   expect(await ann.run(['receive'])).toMatch(/^\S+ \S+ {2}@ann\/reviewer\n {2}from the reviewer$/);
@@ -92,7 +92,7 @@ test('two people in one team exchange direct messages through konnect send and k
   expect(await fails(bo.run(['--team', 'hub', 'team', 'list']))).toBe('you aren\'t logged in to team hub: run konnect login hub');
   expect(await exitOf(bo.run(['--team', 'hub', 'team', 'list']))).toBe(3);
   expect(await bo.run(['logout', 'hub'])).toBe('You weren\'t logged in to team hub.');
-  expect((await kolab.db.query(`select 1 from session s join oauth_grant g on g.id = s.grant_id where s.actor_id = 'bo' and s.ended_at is null`)).rows).toStrictEqual([]);
+  expect((await konnect.db.query(`select 1 from session s join oauth_grant g on g.id = s.grant_id where s.actor_id = 'bo' and s.ended_at is null`)).rows).toStrictEqual([]);
 });
 
 test('konnect status: the team, who you are, then direct-message and channel unread counts, or Nothing unread; it changes nothing', async () => {
@@ -162,14 +162,14 @@ test('several teams, one login each: --team chooses, then KONNECT_TEAM, then the
 });
 
 test('konnect team create makes a team whose name is free, with you as its owner; one that is someone else\'s is refused (4), nothing kept', async () => {
-  const { kolab, server, create, bo: boId } = await teams();
+  const { konnect, server, create, bo: boId } = await teams();
   const bo = machine(server.url, 'bo');
   let page = '';
   expect(await create(bo, boId, 'bos-team', (b, h) => { page = h; return pressing('decision=allow')(b); }))
     .toBe('Created team bos-team, with you (@bo) as its owner, and logged in to it.\nInvite people with: konnect team invite <github-user>');
   expect(bo.err.join('\n')).toContain('Opening your browser to create team bos-team with GitHub, with you as its owner. Check what the page says, then Allow.');
   expect(page).toContain('<code>bos-team</code>');
-  expect(await kolab.kolabRow('bos-team')).toMatchObject({ owner: 'bo', visibility: 'private' });
+  expect(await konnect.teamRow('bos-team')).toMatchObject({ owner: 'bo', visibility: 'private' });
   // Already logged in to a team of that name: refused before any browser.
   expect(await fails(bo.run(['team', 'create', 'bos-team'], { open: () => { throw new Error('no browser'); } }))).toBe('you\'re already logged in to a team named bos-team: pick another name');
 
@@ -220,7 +220,7 @@ test('konnect login <team> never creates a team, and konnect team create <name> 
 });
 
 test('the names 0.1.0 used still work, each saying its new name once on stderr; konnect team <name> is not kept', async () => {
-  const { kolab, server, idp, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, idp, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
@@ -266,8 +266,8 @@ test('the names 0.1.0 used still work, each saying its new name once on stderr; 
   expect(added.out).toMatch(/^Your agent @ann\/coder is added to team hub, and logged in on this machine\./);
   // remove: team remove. leave isn't run as it was: leaving can't be undone, so the team is named (2).
   idp.account({ subject: '44', login: 'dee' });
-  await kolab.signInWith({ provider: 'stub', subject: '44', login: 'dee' });
-  await kolab.grant('hub', 'dee', 'write');
+  await konnect.signInWith({ provider: 'stub', subject: '44', login: 'dee' });
+  await konnect.grant('hub', 'dee', 'write');
   expect(await old(ann, ['remove', '@dee'])).toMatchObject({ out: expect.stringMatching(/^Removed @dee from team hub: \d+ sessions? ended\.$/), err: ['(konnect remove is now konnect team remove)'] });
   expect(await fails(bo.run(['leave']))).toBe('konnect leave is now konnect team leave <team>: name the team to leave, such as konnect team leave hub');
   expect(await exitOf(bo.run(['leave']))).toBe(2);
@@ -290,14 +290,14 @@ function failCalls(tool: string) {
 }
 
 test('a login whose identity check fails is revoked and forgotten, never kept unchecked; a kept login that isn\'t the person\'s in the team is refused before any call', async () => {
-  const { kolab, server, signIn, ann: annId } = await teams();
+  const { konnect, server, signIn, ann: annId } = await teams();
   const ann = machine(server.url, 'ann');
   // konjir_whoami fails right after the tokens are saved: nothing stays kept, and the grant is revoked.
   failCalls('konjir_whoami');
   expect(await fails(signIn(ann, annId, 'hub'))).toMatch(/^can't reach the service at /);
   globalThis.fetch = realFetch;
   expect(JSON.parse(readFileSync(join(ann.env.KONNECT_CONFIG_DIR, 'teams', 'hub.json'), 'utf8'))).toStrictEqual({});
-  expect((await kolab.db.query(`select 1 from session where actor_id = 'ann' and grant_id is not null and ended_at is null`)).rows).toStrictEqual([]);
+  expect((await konnect.db.query(`select 1 from session where actor_id = 'ann' and grant_id is not null and ended_at is null`)).rows).toStrictEqual([]);
   expect(readdirSync(ann.cwd)).toStrictEqual([]);
 
   // A file for team side that holds a login to hub: refused when it opens (3), before anything is sent.
@@ -310,15 +310,15 @@ test('a login whose identity check fails is revoked and forgotten, never kept un
 });
 
 test('KONNECT_URL is kept as it reads back: a path of /mcp when it has none, its host lowercased, never with credentials, a query or a fragment', () => {
-  expect(normalUrl('https://kolab.example.com')).toBe('https://kolab.example.com/mcp');
-  expect(normalUrl('https://Kolab.Example.com/mcp')).toBe('https://kolab.example.com/mcp');
+  expect(normalUrl('https://konnect.example.com')).toBe('https://konnect.example.com/mcp');
+  expect(normalUrl('https://Konnect.Example.com/mcp')).toBe('https://konnect.example.com/mcp');
   expect(normalUrl('http://127.0.0.1:7420/mcp')).toBe('http://127.0.0.1:7420/mcp');
-  expect(() => normalUrl('https://u:p@kolab.example.com/mcp')).toThrow(/user name or password/);
-  expect(() => normalUrl('https://kolab.example.com/mcp?x=1')).toThrow(/query or a fragment/);
-  expect(() => normalUrl('https://kolab.example.com/mcp#x')).toThrow(/query or a fragment/);
-  expect(() => normalUrl('ftp://kolab.example.com/mcp')).toThrow(/is ftp/);
+  expect(() => normalUrl('https://u:p@konnect.example.com/mcp')).toThrow(/user name or password/);
+  expect(() => normalUrl('https://konnect.example.com/mcp?x=1')).toThrow(/query or a fragment/);
+  expect(() => normalUrl('https://konnect.example.com/mcp#x')).toThrow(/query or a fragment/);
+  expect(() => normalUrl('ftp://konnect.example.com/mcp')).toThrow(/is ftp/);
   // Whatever konnect keeps, it reads back as it is.
-  for (const u of ['https://kolab.example.com', 'https://Kolab.example.com/mcp', 'http://LOCALHOST:7420']) {
+  for (const u of ['https://konnect.example.com', 'https://Konnect.example.com/mcp', 'http://LOCALHOST:7420']) {
     expect(wellFormedUrl(normalUrl(u))).toBe(true);
     expect(normalUrl(normalUrl(u))).toBe(normalUrl(u));
   }
@@ -347,7 +347,7 @@ test('a message is never read for options: after the recipient, its words are th
   expect(JSON.parse(await ann.run(['receive', '--json'])).direct).toMatchObject([{ message: 'use --json here --team side' }]);
 });
 
-test('text from Kolab or a file reaches the terminal as text: bidirectional and zero-width characters are shown as ?', () => {
+test('text from konnect or a file reaches the terminal as text: bidirectional and zero-width characters are shown as ?', () => {
   expect(printable('ann\u202egnp.exe')).toBe('ann?gnp.exe');
   expect(printable('a\u200bb\u001b[2Jc\nd')).toBe('a?b?[2Jc\nd');
 });

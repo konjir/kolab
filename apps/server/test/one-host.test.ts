@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@jest/globals';
 import { APP_WEB_REDIRECT_URI } from '@konjir/engine';
-import { appSignIn, closeAtEnd, openKolab } from '@konjir/engine/testing';
+import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { StubIdentity, startServer } from '../src/server.js';
 import { legacyHostsFromEnv } from '../src/web/hosts.js';
 
@@ -52,24 +52,24 @@ function build(name: string): { root: string; script: string } {
 const freePort = () => new Promise<number>((resolve) => { const t = createServer().listen(0, '127.0.0.1', () => { const p = (t.address() as AddressInfo).port; t.close(() => resolve(p)); }); });
 
 async function serve(extra: { publicHost?: string; legacyHosts?: string[] } = {}) {
-  const kolab = await openKolab();
-  await kolab.signInWith({ provider: 'stub', subject: '11', login: 'ann' });
-  await kolab.createKolab('hub', { owner: 'ann', by: 'admin' });
-  const konnect = build('konnect');
+  const konnect = await openKonnect();
+  await konnect.signInWith({ provider: 'stub', subject: '11', login: 'ann' });
+  await konnect.createTeam('hub', { owner: 'ann', by: 'admin' });
+  const app = build('konnect');
   const port = await freePort();
-  const server = await startServer({ port, adminToken: 'admin-token', kolab, webRoot: konnect.root, identity: new StubIdentity(), ...extra });
+  const server = await startServer({ port, adminToken: 'admin-token', konnect, webRoot: app.root, identity: new StubIdentity(), ...extra });
   closeAtEnd(server);
-  return { kolab, port, konnect };
+  return { konnect, port, app };
 }
 
 test('one host serves konnect\'s app at its root, and the server\'s own routes beside it', async () => {
-  const { kolab, port, konnect } = await serve();
+  const { konnect, port, app } = await serve();
   const host = `127.0.0.1:${port}`;
   for (const path of ['/', '/hub', '/hub/c/channel/general?message=m42', '/sign-in']) {
     const a = await page(port, host, path);
     expect([path, a.status, a.body.includes('<title>konnect</title>'), a.headers['cache-control']]).toStrictEqual([path, 200, true, 'no-cache']);
     // The page's own start script runs, by its hash; nothing else inline does, and it connects to its own origin alone.
-    expect(a.headers['content-security-policy']).toContain(`script-src 'self' 'sha256-${createHash('sha256').update(konnect.script).digest('base64')}'`);
+    expect(a.headers['content-security-policy']).toContain(`script-src 'self' 'sha256-${createHash('sha256').update(app.script).digest('base64')}'`);
     expect(a.headers['content-security-policy']).toContain("connect-src 'self';");
   }
   const file = await send(port, 'GET', '/_app/immutable/entry/start.js', { host });
@@ -80,7 +80,7 @@ test('one host serves konnect\'s app at its root, and the server\'s own routes b
   expect((await send(port, 'GET', '/healthz', { host })).body).toBe('ok');
   const meta = await send(port, 'GET', '/.well-known/oauth-authorization-server', { host });
   expect([meta.status, JSON.parse(meta.body).issuer]).toStrictEqual([200, `http://${host}`]);
-  const { access } = await appSignIn(kolab, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
+  const { access } = await appSignIn(konnect, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
   const got = await whoami(port, access, host);
   expect([got.status, got.body.includes('ann')]).toStrictEqual([200, true]);
   // No other host's name reaches it.
@@ -92,9 +92,9 @@ test('one host serves konnect\'s app at its root, and the server\'s own routes b
 });
 
 test('/mcp takes the person\'s web session cookie from the server\'s own origin, and from no other', async () => {
-  const { kolab, port } = await serve();
+  const { konnect, port } = await serve();
   const host = `localhost:${port}`;
-  const person = await kolab.openSession('ann', 'product', { kolab: 'hub', by: 'admin' });
+  const person = await konnect.openSession('ann', 'product', { team: 'hub', by: 'admin' });
   const cookie = `konjir_session=${encodeURIComponent(person)}`;
   const call = (headers: Record<string, string>) => send(port, 'POST', '/mcp', {
     host, cookie, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': 'konjir_whoami', ...headers,
@@ -116,7 +116,7 @@ test('/mcp takes the person\'s web session cookie from the server\'s own origin,
 });
 
 test('a legacy host answers what installed clients call, as itself, and sends everything else to the public host', async () => {
-  const { kolab, port } = await serve({ publicHost: 'konnect.konjir.com', legacyHosts: ['kolab.konjir.com'] });
+  const { konnect, port } = await serve({ publicHost: 'konnect.konjir.com', legacyHosts: ['kolab.konjir.com'] });
   const legacy = 'kolab.konjir.com';
   for (const path of ['/', '/hub', '/oauth/authorize?client_id=x&resource=https%3A%2F%2Fkolab.konjir.com%2Fmcp', '/api/session/present', '/oauth/callback/github?code=c']) {
     const a = await page(port, legacy, path);
@@ -131,7 +131,7 @@ test('a legacy host answers what installed clients call, as itself, and sends ev
   const challenge = (h: string) => whoami(port, 'nope', h).then((a) => String(a.headers['www-authenticate']));
   expect(await challenge(legacy)).toContain('resource_metadata="https://kolab.konjir.com/.well-known/oauth-protected-resource/mcp"');
   expect(await challenge('konnect.konjir.com')).toContain('resource_metadata="https://konnect.konjir.com/.well-known/oauth-protected-resource/mcp"');
-  const { access } = await appSignIn(kolab, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
+  const { access } = await appSignIn(konnect, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
   for (const h of [legacy, 'konnect.konjir.com']) {
     const got = await whoami(port, access, h);
     expect([h, got.status, got.body.includes('ann')]).toStrictEqual([h, 200, true]);
@@ -147,7 +147,7 @@ test('KONJIR_LEGACY_HOSTS: host names, comma-separated, only beside a public hos
   for (const bad of ['https://kolab.konjir.com', 'kolab.konjir.com:443', 'kolab', 'kolab.konjir.com/x']) {
     expect(() => legacyHostsFromEnv({ KONJIR_LEGACY_HOSTS: bad })).toThrow('KONJIR_LEGACY_HOSTS names host names');
   }
-  const kolab = await openKolab();
-  await expect(startServer({ adminToken: null, kolab, webRoot: null, legacyHosts: ['kolab.konjir.com'] })).rejects.toThrow('KONJIR_LEGACY_HOSTS is for a server on a public host');
-  await expect(startServer({ adminToken: null, kolab, webRoot: null, publicHost: 'konnect.konjir.com', legacyHosts: ['konnect.konjir.com'] })).rejects.toThrow('names the public host itself');
+  const konnect = await openKonnect();
+  await expect(startServer({ adminToken: null, konnect, webRoot: null, legacyHosts: ['kolab.konjir.com'] })).rejects.toThrow('KONJIR_LEGACY_HOSTS is for a server on a public host');
+  await expect(startServer({ adminToken: null, konnect, webRoot: null, publicHost: 'konnect.konjir.com', legacyHosts: ['konnect.konjir.com'] })).rejects.toThrow('names the public host itself');
 });

@@ -23,7 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { StoredLogin } from '@konjir/login';
-import { KolabBridge } from '@konjir/channel-bridge/bridge';
+import { KonnectBridge } from '@konjir/channel-bridge/bridge';
 import { listenList } from './agents.js';
 import { CLIENT_NAME, Refused, SignInError, type TeamClient } from './client.js';
 import { PROFILE, configFile, lookNow, saidChange, sameBody, type AgentConfig } from './config.js';
@@ -158,7 +158,7 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   const notice = change ? change.notice : await new Promise<string | undefined>((resolve) => {
     let looking: ReturnType<typeof setInterval> | undefined;
     let look: ReturnType<typeof setTimeout> | undefined;
-    const bridge = new KolabBridge({
+    const bridge = new KonnectBridge({
       url: ctx.url, login: new StoredLogin(ctx.url, { path: file, clientName: CLIENT_NAME }), agent: actor,
       catalog: false, channelName: 'konnect',
       describe: {

@@ -1,7 +1,7 @@
 <!--
   Checks of konnect's machinery, for its end-to-end tests and for trying it by hand, out of the
   app's own screens (`/dev`, one of the root's own addresses, KONNECT_ROOT_ADDRESSES): who is signed
-  in, a signed-in call to Kolab's /mcp, the person's teams, and Kit 3's `goto`, which rejects an
+  in, a signed-in call to konnect's /mcp, the person's teams, and Kit 3's `goto`, which rejects an
   address that isn't one of the app's routes.
 -->
 <script lang="ts">
@@ -16,7 +16,7 @@
   let address = $state('');
   let refused = $state('');
 
-  /** A signed-in call to Kolab's /mcp: who this is, and the team's channels. */
+  /** A signed-in call to konnect's /mcp: who this is, and the team's channels. */
   async function call() {
     await session.check();
     if (!session.me) return;
@@ -35,15 +35,15 @@
 <div class="k-screen"><div class="k-screen-body">
   <h1 class="k-title">Checks</h1>
   <p class="k-body">
-    {#if session.me}<span data-testid="who">{session.me.actor} in {session.me.kolab}</span>{:else if session.me === null}<a href="/sign-in?next=%2Fdev" data-testid="sign-in-link">Sign in</a>{:else}Asking Kolab…{/if}
+    {#if session.me}<span data-testid="who">{session.me.actor} in {session.me.team}</span>{:else if session.me === null}<a href="/sign-in?next=%2Fdev" data-testid="sign-in-link">Sign in</a>{:else}Asking konnect…{/if}
   </p>
   {#if teams.data}
     <ul data-testid="teams">
-      {#each teams.data.teams as t (t.kolab)}<li><a href={teamHome(t.kolab)}>{t.kolab}</a> <span data-testid="unread-{t.kolab}">{t.unread}</span></li>{/each}
+      {#each teams.data.teams as t (t.team)}<li><a href={teamHome(t.team)}>{t.team}</a> <span data-testid="unread-{t.team}">{t.unread}</span></li>{/each}
     </ul>
   {/if}
   <p>
-    <button type="button" class="kb line small" onclick={call} data-testid="call">Ask Kolab again</button>
+    <button type="button" class="kb line small" onclick={call} data-testid="call">Ask konnect again</button>
     {#if channels}<span data-testid="channels" data-checked={checked}>{channels.length} channel{channels.length === 1 ? '' : 's'}</span>{/if}
   </p>
   <form onsubmit={(e) => { e.preventDefault(); void tryGoto(); }}>

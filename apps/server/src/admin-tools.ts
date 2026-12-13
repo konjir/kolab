@@ -2,13 +2,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import { McpGuard, McpScopeGuard, McpTool, type McpCanActivate, type McpToolContext } from '@onivoro/server-mcp';
 import * as z from 'zod/v4';
 import { args } from './args.js';
-import { AccessError, Kolab, NameTakenError, SESSION_KEY, TenancyError, sessionKey } from '@konjir/engine';
+import { AccessError, Konnect, NameTakenError, SESSION_KEY, TenancyError, sessionKey } from '@konjir/engine';
 import { ACCESS_LEVELS, ADMIN_DOER, LAYERS, ORG_ROLES, OUTBOX_STATES, ROLES, VISIBILITIES, type ArchiveTarget, type Doer } from '@konjir/types';
 import { PAGED, paging } from './paging.js';
-import { fail as toolError, ok } from './results.js';
+import { OLDER_NAME, fail as toolError, ok } from './results.js';
 
 /**
- * A tool error for the admin token. A name an archived kolab, account or actor holds is refused
+ * A tool error for the admin token. A name an archived team, account or actor holds is refused
  * everywhere in the words a live one is, so no one else learns it exists; the admin token, which
  * can list archived ones anyway, is also told which archived one holds it and how to restore it
  * (D52).
@@ -23,7 +23,7 @@ function fail(e: unknown) {
   }
   return toolError(e);
 }
-import { KOLAB, SERVER_OPTIONS, type ServerOptions } from './tokens.js';
+import { KONNECT, SERVER_OPTIONS, type ServerOptions } from './tokens.js';
 
 /**
  * Who an admin verb records as having made its write (W2.20, D70; W2.22, D69): the Konjir admin
@@ -46,9 +46,9 @@ export function admin(context: McpToolContext | undefined): { by: Doer } {
  */
 @Injectable()
 export class BreakGlassAudit implements McpCanActivate {
-  constructor(@Inject(KOLAB) private readonly kolab: Kolab) {}
+  constructor(@Inject(KONNECT) private readonly konnect: Konnect) {}
   async canActivate(context: McpToolContext): Promise<boolean> {
-    if (context.authInfo?.scopes.includes('break-glass')) await this.kolab.recordBreakGlass(context.toolName);
+    if (context.authInfo?.scopes.includes('break-glass')) await this.konnect.recordBreakGlass(context.toolName);
     return true;
   }
 }
@@ -81,7 +81,7 @@ const listActors = args({
 });
 const openSession = args({
   actor: z.string(), role: z.enum(ROLES),
-  kolab: z.string().optional().describe('The kolab the session works in. Defaults to the one kolab the actor can reach.'),
+  team: z.string().optional().describe('The team the session works in. Defaults to the one team the actor can reach.'),
 });
 const endSession = args({
   token: z.string().optional().describe('The bearer token the session opened with'),
@@ -89,38 +89,38 @@ const endSession = args({
   actor: z.string().optional().describe('The actor whose open sessions to end: an agent\'s one, or every one a person holds, one on each machine'),
 });
 const addOrganization = args({ id: z.string(), name: z.string().optional() });
-const addMember = args({ org: z.string(), user: z.string(), role: z.enum(ORG_ROLES).optional().describe('owner administers every kolab the organization owns. Defaults to member.') });
+const addMember = args({ org: z.string(), user: z.string(), role: z.enum(ORG_ROLES).optional().describe('owner administers every team the organization owns. Defaults to member.') });
 const removeMember = args({ org: z.string(), user: z.string() });
 const removeOrgTeamMember = args({ org_team: z.string().describe('The org team: <org>/<name>'), user: z.string() });
 const addOrgTeam = args({ org: z.string(), name: z.string(), parent: z.string().optional().describe('An org team of the same organization to nest this one under; its members inherit the parent\'s access') });
 const addOrgTeamMember = args({ org_team: z.string().describe('The org team: <org>/<name>'), user: z.string() });
-const addKolab = args({
+const addTeam = args({
   name: z.string().describe('The short name, unique across all of Konjir: lowercase letters, digits and -'),
   owner: z.string().describe('The account that owns it: a person or an organization'),
   title: z.string().optional(),
   visibility: z.enum(VISIBILITIES).optional().describe('Defaults to private'),
-  base: z.enum(ACCESS_LEVELS).optional().describe('An organization\'s kolab: what every member of the organization holds'),
+  base: z.enum(ACCESS_LEVELS).optional().describe('An organization\'s team: what every member of the organization holds'),
 });
-const listKolabs = args({
+const listTeams = args({
   owner: z.string().optional(),
-  archived: z.boolean().optional().describe('Also list archived kolabs, and those of an archived account, each with archived: true or false'),
+  archived: z.boolean().optional().describe('Also list archived teams, and those of an archived account, each with archived: true or false'),
   ...paging,
 });
 const archiveTarget = args({
-  kolab: z.string().optional().describe('A kolab, by its name'),
-  organization: z.string().optional().describe('An organization: its kolabs and its agents go with it'),
-  actor: z.string().optional().describe("A person or an agent: a person's agents go with them; the kolabs a person owns stay live"),
+  team: z.string().optional().describe('A team, by its name'),
+  organization: z.string().optional().describe('An organization: its teams and its agents go with it'),
+  actor: z.string().optional().describe("A person or an agent: a person's agents go with them; the teams a person owns stay live"),
 });
 const grant = args({
-  kolab: z.string(),
-  to: z.string().describe('A person, an agent, or a team as <org>/<team>'),
+  team: z.string(),
+  to: z.string().describe('A person, an agent, or an org team as <org>/<team>'),
   level: z.enum(ACCESS_LEVELS),
   layers: z.array(z.enum(LAYERS)).optional().describe('For write: the layers it covers. Defaults to both.'),
 });
-const revoke = args({ kolab: z.string(), to: z.string() });
-const access = args({ actor: z.string(), kolab: z.string() });
+const revoke = args({ team: z.string(), to: z.string() });
+const access = args({ actor: z.string(), team: z.string() });
 const auditLog = args({
-  kolab: z.string().optional().describe("Only this kolab's changes: its grants and its outbox jobs"),
+  team: z.string().optional().describe("Only this team's changes: its grants and its outbox jobs"),
   subject: z.string().optional().describe('Only changes to this grantee, person or job'),
   limit: z.number().int().min(1).max(500).optional().describe('At most this many, newest first; 100 by default'),
   before: z.number().int().min(1).optional().describe('Only events older than this one: the id of the last event of the previous page, to page back'),
@@ -128,27 +128,27 @@ const auditLog = args({
 const adminPerson = args({ actor: z.string().describe('The person, by their actor id (a GitHub sign-up is named after their login, e.g. icedlee337)') });
 const outbox = args({
   state: z.enum(OUTBOX_STATES).optional().describe('Only jobs in this state: dead ones wait for an admin to retry them'),
-  kolab: z.string().optional().describe('Only jobs of this kolab'),
+  team: z.string().optional().describe('Only jobs of this team'),
   retry: z.string().optional().describe('The id of a dead job, or one waiting out its backoff, to run again now'),
   ...paging,
 });
 
-/** What archive and unarchive name: exactly one of a kolab, an organization or an actor. */
-function oneTarget(a: { kolab?: string; organization?: string; actor?: string }): ArchiveTarget {
-  const given = (['kolab', 'organization', 'actor'] as const).filter((k) => a[k] !== undefined);
-  if (given.length !== 1) throw new Error('name exactly one of kolab, organization or actor');
+/** What archive and unarchive name: exactly one of a team, an organization or an actor. */
+function oneTarget(a: { team?: string; organization?: string; actor?: string }): ArchiveTarget {
+  const given = (['team', 'organization', 'actor'] as const).filter((k) => a[k] !== undefined);
+  if (given.length !== 1) throw new Error('name exactly one of team, organization or actor');
   const k = given[0];
   return { [k]: a[k]! } as ArchiveTarget;
 }
 
-/** Whether this Kolab's break-glass admin token is enabled: without it, the last live Konjir admin stays one (W2.22). */
+/** Whether this server's break-glass admin token is enabled: without it, the last live Konjir admin stays one (W2.22). */
 const breakGlassOn = (options: ServerOptions) => !!options.adminToken;
 
 /** Admin verbs: for a Konjir admin's own session or the break-glass token; the scope guard refuses every other session. */
 @Injectable()
 export class AdminTools {
   constructor(
-    @Inject(KOLAB) private readonly kolab: Kolab,
+    @Inject(KONNECT) private readonly konnect: Konnect,
     @Inject(SERVER_OPTIONS) private readonly options: ServerOptions,
   ) {}
 
@@ -160,28 +160,28 @@ export class AdminTools {
   @AdminOnly()
   async makeAdmin({ actor }: z.infer<typeof adminPerson>, context?: McpToolContext) {
     try {
-      const made = await this.kolab.makeAdmin(actor, admin(context));
+      const made = await this.konnect.makeAdmin(actor, admin(context));
       return ok({ actor, admin: true, ...(made ? {} : { already: true }) });
     } catch (e) { return fail(e); }
   }
 
   @McpTool({
     name: 'konjir_admin_remove_admin',
-    description: "Admin: a person is no longer a Konjir admin; any session of theirs stops running admin verbs at once. Refused for the last live admin while this Kolab's break-glass token is disabled. Recorded in the audit log as admin.revoked, by you.",
+    description: "Admin: a person is no longer a Konjir admin; any session of theirs stops running admin verbs at once. Refused for the last live admin while this server's break-glass token is disabled. Recorded in the audit log as admin.revoked, by you.",
     schema: adminPerson,
   })
   @AdminOnly()
   async removeAdmin({ actor }: z.infer<typeof adminPerson>, context?: McpToolContext) {
     try {
-      if (!(await this.kolab.removeAdmin(actor, { ...admin(context), breakGlass: breakGlassOn(this.options) }))) throw new Error(`${actor} is not a Konjir admin`);
+      if (!(await this.konnect.removeAdmin(actor, { ...admin(context), breakGlass: breakGlassOn(this.options) }))) throw new Error(`${actor} is not a Konjir admin`);
       return ok({ actor, admin: false });
     } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_list_admins', description: "Admin: Konjir's admins, each with who made them one and when, whether they are archived, and whether they can sign in (signs_in: a linked GitHub identity, without which they can never open a session that runs the admin verbs); and whether this Kolab's break-glass token is enabled.", schema: args({}) })
+  @McpTool({ name: 'konjir_admin_list_admins', description: "Admin: Konjir's admins, each with who made them one and when, whether they are archived, and whether they can sign in (signs_in: a linked GitHub identity, without which they can never open a session that runs the admin verbs); and whether this server's break-glass token is enabled.", schema: args({}) })
   @AdminOnly()
   async listAdmins() {
-    try { return ok({ admins: await this.kolab.admins(), break_glass: breakGlassOn(this.options) }); } catch (e) { return fail(e); }
+    try { return ok({ admins: await this.konnect.admins(), break_glass: breakGlassOn(this.options) }); } catch (e) { return fail(e); }
   }
 
   @McpTool({
@@ -192,21 +192,21 @@ export class AdminTools {
   @AdminOnly()
   async addActor({ id, name, owner }: z.infer<typeof addActor>, context?: McpToolContext) {
     try {
-      await this.kolab.addActor(id, { name, owner, ...admin(context) });
+      await this.konnect.addActor(id, { name, owner, ...admin(context) });
       return ok({ actor: id, kind: owner === undefined ? 'person' : 'agent', owner: owner ?? null });
     } catch (e) { return fail(e); }
   }
 
   @McpTool({
     name: 'konjir_admin_link_identity',
-    description: "Admin: link an existing person to their identity at an identity provider (D55), so that signing in with it reaches them instead of signing up someone new. Kolab never matches a person by name. Refused if the identity is linked to someone else, or the person already has one there.",
+    description: "Admin: link an existing person to their identity at an identity provider (D55), so that signing in with it reaches them instead of signing up someone new. konnect never matches a person by name. Refused if the identity is linked to someone else, or the person already has one there.",
     schema: linkIdentity,
   })
   @AdminOnly()
   async linkIdentity({ actor, provider, subject, login }: z.infer<typeof linkIdentity>, context?: McpToolContext) {
     try {
-      await this.kolab.linkIdentity(actor, { provider, subject, login }, admin(context));
-      return ok({ actor, identities: await this.kolab.identities(actor) });
+      await this.konnect.linkIdentity(actor, { provider, subject, login }, admin(context));
+      return ok({ actor, identities: await this.konnect.identities(actor) });
     } catch (e) { return fail(e); }
   }
 
@@ -214,23 +214,23 @@ export class AdminTools {
   @AdminOnly()
   async listActors({ owner, archived, cursor, limit }: z.infer<typeof listActors>) {
     try {
-      const { items, next } = await this.kolab.actorsPage({ owner, archived }, { cursor, limit });
+      const { items, next } = await this.konnect.actorsPage({ owner, archived }, { cursor, limit });
       return ok({ actors: items, next });
     } catch (e) { return fail(e); }
   }
 
   @McpTool({
     name: 'konjir_admin_open_session',
-    description: 'Admin: open a session for an actor in one kolab, with one active role. Returns the bearer token the agent connects with, and when it expires: 30 days after it opens, by default (W2.22); an expired token is refused like an ended one. The actor must have access to the kolab; an agent holds its own grant there, never more than its owner.',
+    description: 'Admin: open a session for an actor in one team, with one active role. Returns the bearer token the agent connects with, and when it expires: 30 days after it opens, by default (W2.22); an expired token is refused like an ended one. The actor must have access to the team; an agent holds its own grant there, never more than its owner.',
     schema: openSession,
   })
   @AdminOnly()
-  async openSession({ actor, role, kolab }: z.infer<typeof openSession>, context?: McpToolContext) {
+  async openSession({ actor, role, team }: z.infer<typeof openSession>, context?: McpToolContext) {
     try {
-      const token = await this.kolab.openSession(actor, role, { kolab, ...admin(context) });
-      // The only time the token is shown: Kolab stores only its hash (P1). It expires (W2.22).
-      const expires = (await this.kolab.liveSession(token))?.expiresAt;
-      return ok({ token, session: sessionKey(token), actor, role, kolab: await this.kolab.sessionKolab(token), expires_at: expires ? expires.toISOString() : null });
+      const token = await this.konnect.openSession(actor, role, { team, ...admin(context) });
+      // The only time the token is shown: konnect stores only its hash (P1). It expires (W2.22).
+      const expires = (await this.konnect.liveSession(token))?.expiresAt;
+      return ok({ token, session: sessionKey(token), actor, role, team: await this.konnect.sessionTeam(token), expires_at: expires ? expires.toISOString() : null });
     } catch (e) { return fail(e); }
   }
 
@@ -250,7 +250,7 @@ export class AdminTools {
       if (session !== undefined && !SESSION_KEY.test(session)) {
         throw new Error(session.startsWith('kjs_') ? 'that is a token, not a session key; pass it as token=' : "that is not a session key, which is 43 base64url characters (whoami's session)");
       }
-      const ended = await this.kolab.endSessions(token ?? (session !== undefined ? { key: session } : { actor: actor! }), admin(context));
+      const ended = await this.konnect.endSessions(token ?? (session !== undefined ? { key: session } : { actor: actor! }), admin(context));
       if (!ended.length) {
         throw new Error(actor !== undefined ? `${actor} has no open session` : 'no open session matched; it has already ended, or never existed');
       }
@@ -260,27 +260,27 @@ export class AdminTools {
 
   @McpTool({
     name: 'konjir_admin_outbox',
-    description: `Admin: the outbox (REV3): the work commits and verdicts still owe, each job with its subject, attempts and last error; kolab=<name> for one kolab\'s. A rebase job (D43) is a variant to rebase onto its parent\'s latest version, queued by the parent version named in after; it rebases whatever the variant has live when it runs. A job that fails ten times is dead, and it, and any later cascade of its node, waits until retry=<id> runs it again. Oldest first.${PAGED}`,
+    description: `Admin: the outbox (REV3): the work commits and verdicts still owe, each job with its subject, attempts and last error; team=<name> for one team\'s. A rebase job (D43) is a variant to rebase onto its parent\'s latest version, queued by the parent version named in after; it rebases whatever the variant has live when it runs. A job that fails ten times is dead, and it, and any later cascade of its node, waits until retry=<id> runs it again. Oldest first.${PAGED}`,
     schema: outbox,
   })
   @AdminOnly()
-  async outbox({ state, kolab, retry, cursor, limit }: z.infer<typeof outbox>, context?: McpToolContext) {
+  async outbox({ state, team, retry, cursor, limit }: z.infer<typeof outbox>, context?: McpToolContext) {
     try {
-      if (retry !== undefined && !(await this.kolab.retryOutboxJob(retry, admin(context)))) throw new TenancyError(`no job ${retry} to retry: it is done, or a live process is running it`);
-      const { items, next } = await this.kolab.outboxPage({ state, kolab }, { cursor, limit });
+      if (retry !== undefined && !(await this.konnect.retryOutboxJob(retry, admin(context)))) throw new TenancyError(`no job ${retry} to retry: it is done, or a live process is running it`);
+      const { items, next } = await this.konnect.outboxPage({ state, team }, { cursor, limit });
       return ok({ ...(retry !== undefined ? { retried: retry } : {}), jobs: items, next });
     } catch (e) { return fail(e); }
   }
 
   @McpTool({
     name: 'konjir_admin_audit',
-    description: "Admin: the audit log (W2.20), newest first, a page at a time (next_before, when given, is the before for the next page): each change that leaves no row of its own to say who made it, with who made it and when. A grant made, changed or removed (grant.set, grant.removed), a person added to or removed from an organization or a team (member.set, member.removed, team_member.added, team_member.removed), an outbox job retried (outbox.retried), a person made or no longer a Konjir admin (admin.granted, admin.revoked), and each admin verb the break-glass token ran (break_glass.used, its subject the verb). Past rows may also say admin.elevated or admin.lowered, which nothing writes now. by is an actor, or admin for the break-glass token. Everything else Kolab writes names who made it on its own row: a node's created_by, a session's opened_by and ended_by, a version's actor and submitted_by, an archive's done_by.",
+    description: "Admin: the audit log (W2.20), newest first, a page at a time (next_before, when given, is the before for the next page): each change that leaves no row of its own to say who made it, with who made it and when. A grant made, changed or removed (grant.set, grant.removed), a person added to or removed from an organization or a team (member.set, member.removed, team_member.added, team_member.removed), an outbox job retried (outbox.retried), a person made or no longer a Konjir admin (admin.granted, admin.revoked), and each admin verb the break-glass token ran (break_glass.used, its subject the verb). Past rows may also say admin.elevated or admin.lowered, which nothing writes now. by is an actor, or admin for the break-glass token. Everything else konnect writes names who made it on its own row: a node's created_by, a session's opened_by and ended_by, a version's actor and submitted_by, an archive's done_by.",
     schema: auditLog,
   })
   @AdminOnly()
-  async audit({ kolab, subject, limit, before }: z.infer<typeof auditLog>) {
+  async audit({ team, subject, limit, before }: z.infer<typeof auditLog>) {
     try {
-      const events = await this.kolab.auditLog({ kolab, subject, limit, before });
+      const events = await this.konnect.auditLog({ team, subject, limit, before });
       // A full page may have more behind it: pass its last id as before.
       return ok({ events, ...(events.length === (limit ?? 100) ? { next_before: events[events.length - 1].id } : {}) });
     } catch (e) { return fail(e); }
@@ -288,116 +288,132 @@ export class AdminTools {
 
 }
 
-/** Admin verbs for accounts, kolabs, teams and grants (W1.3; TEN1–TEN11): for a Konjir admin's own session or the break-glass token. */
+/** Admin verbs for accounts, teams, org teams and grants (W1.3; TEN1–TEN11): for a Konjir admin's own session or the break-glass token. */
 @Injectable()
 export class TenancyTools {
   constructor(
-    @Inject(KOLAB) private readonly kolab: Kolab,
+    @Inject(KONNECT) private readonly konnect: Konnect,
     @Inject(SERVER_OPTIONS) private readonly options: ServerOptions,
   ) {}
 
-  @McpTool({ name: 'konjir_admin_add_organization', description: 'Admin: register an organization, an account that owns kolabs and agents and has members and teams.', schema: addOrganization })
+  @McpTool({ name: 'konjir_admin_add_organization', description: 'Admin: register an organization, an account that owns teams and agents and has members and org teams.', schema: addOrganization })
   @AdminOnly()
   async addOrganization({ id, name }: z.infer<typeof addOrganization>, context?: McpToolContext) {
-    try { await this.kolab.addOrganization(id, { name, ...admin(context) }); return ok({ organization: id }); } catch (e) { return fail(e); }
+    try { await this.konnect.addOrganization(id, { name, ...admin(context) }); return ok({ organization: id }); } catch (e) { return fail(e); }
   }
 
   @McpTool({ name: 'konjir_admin_add_member', description: "Admin: add a person to an organization, or change their role in it (member or owner).", schema: addMember })
   @AdminOnly()
   async addMember({ org, user, role }: z.infer<typeof addMember>, context?: McpToolContext) {
-    try { const { ended } = await this.kolab.addMember(org, user, role, admin(context)); return ok({ org, user, role: role ?? 'member', ended_sessions: ended }); } catch (e) { return fail(e); }
+    try { const { ended } = await this.konnect.addMember(org, user, role, admin(context)); return ok({ org, user, role: role ?? 'member', ended_sessions: ended }); } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_remove_member', description: "Admin: remove a person from an organization and its teams. Their sessions, and their agents', narrow, and any that can no longer reach their kolab end.", schema: removeMember })
+  @McpTool({ name: 'konjir_admin_remove_member', description: "Admin: remove a person from an organization and its org teams. Their sessions, and their agents', narrow, and any that can no longer reach their team end.", schema: removeMember })
   @AdminOnly()
   async removeMember({ org, user }: z.infer<typeof removeMember>, context?: McpToolContext) {
-    try { const { ended } = await this.kolab.removeMember(org, user, admin(context)); return ok({ org, removed: user, ended_sessions: ended }); } catch (e) { return fail(e); }
+    try { const { ended } = await this.konnect.removeMember(org, user, admin(context)); return ok({ org, removed: user, ended_sessions: ended }); } catch (e) { return fail(e); }
   }
 
   @McpTool({ name: 'konjir_admin_add_org_team', description: "Admin: create an org team, a group of an organization's members that a grant can name, optionally under a parent org team. An org team holds nothing itself; it is granted access to the organization's teams.", schema: addOrgTeam })
   @AdminOnly()
   async addOrgTeam({ org, name, parent }: z.infer<typeof addOrgTeam>, context?: McpToolContext) {
-    try { return ok({ org_team: await this.kolab.addOrgTeam(org, name, { parent, ...admin(context) }) }); } catch (e) { return fail(e); }
+    try { return ok({ org_team: await this.konnect.addOrgTeam(org, name, { parent, ...admin(context) }) }); } catch (e) { return fail(e); }
   }
 
   @McpTool({ name: 'konjir_admin_add_org_team_member', description: "Admin: add a member of the org team's organization to the org team.", schema: addOrgTeamMember })
   @AdminOnly()
   async addOrgTeamMember({ org_team, user }: z.infer<typeof addOrgTeamMember>, context?: McpToolContext) {
-    try { await this.kolab.addOrgTeamMember(org_team, user, admin(context)); return ok({ org_team, user }); } catch (e) { return fail(e); }
+    try { await this.konnect.addOrgTeamMember(org_team, user, admin(context)); return ok({ org_team, user }); } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_remove_org_team_member', description: "Admin: remove a person from an org team. Their sessions, and their agents', narrow, and any that can no longer reach their kolab end.", schema: removeOrgTeamMember })
+  @McpTool({ name: 'konjir_admin_remove_org_team_member', description: "Admin: remove a person from an org team. Their sessions, and their agents', narrow, and any that can no longer reach their team end.", schema: removeOrgTeamMember })
   @AdminOnly()
   async removeOrgTeamMember({ org_team, user }: z.infer<typeof removeOrgTeamMember>, context?: McpToolContext) {
-    try { const { ended } = await this.kolab.removeOrgTeamMember(org_team, user, admin(context)); return ok({ org_team, removed: user, ended_sessions: ended }); } catch (e) { return fail(e); }
+    try { const { ended } = await this.konnect.removeOrgTeamMember(org_team, user, admin(context)); return ok({ org_team, removed: user, ended_sessions: ended }); } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_add_kolab', description: 'Admin: create a kolab owned by a person or an organization. Its name is unique across all of Konjir.', schema: addKolab })
+  @McpTool({ name: 'konjir_admin_add_team', description: 'Admin: create a team owned by a person or an organization. Its name is unique across all of Konjir.', schema: addTeam })
   @AdminOnly()
-  async addKolab({ name, owner, title, visibility, base }: z.infer<typeof addKolab>, context?: McpToolContext) {
+  async addTeam({ name, owner, title, visibility, base }: z.infer<typeof addTeam>, context?: McpToolContext) {
     try {
-      await this.kolab.createKolab(name, { owner, title, visibility, base, ...admin(context) });
-      return ok({ kolab: name, owner, visibility: visibility ?? 'private', base: base ?? null });
+      await this.konnect.createTeam(name, { owner, title, visibility, base, ...admin(context) });
+      return ok({ team: name, owner, visibility: visibility ?? 'private', base: base ?? null });
     } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_list_kolabs', description: `Admin: list kolabs, or with owner=<account> that account's. Archived kolabs are left out unless archived=true. By name.${PAGED}`, schema: listKolabs })
+  @McpTool({ name: 'konjir_admin_list_teams', description: `Admin: list teams, or with owner=<account> that account's. Archived teams are left out unless archived=true. By name.${PAGED}`, schema: listTeams })
   @AdminOnly()
-  async listKolabs({ owner, archived, cursor, limit }: z.infer<typeof listKolabs>) {
+  async listTeams({ owner, archived, cursor, limit }: z.infer<typeof listTeams>) {
     try {
-      const { items, next } = await this.kolab.kolabsPage({ owner, archived }, { cursor, limit });
-      return ok({ kolabs: items, next });
+      const { items, next } = await this.konnect.teamsPage({ owner, archived }, { cursor, limit });
+      return ok({ teams: items, next });
+    } catch (e) { return fail(e); }
+  }
+
+  /** konjir_admin_add_team and konjir_admin_list_teams by their names before 0070, for an admin's older client: the list as `kolabs` too. */
+  @McpTool({ name: 'konjir_admin_add_kolab', description: OLDER_NAME('konjir_admin_add_team'), schema: addTeam })
+  @AdminOnly()
+  async addKolab(a: z.infer<typeof addTeam>, context?: McpToolContext) {
+    return this.addTeam(a, context);
+  }
+
+  @McpTool({ name: 'konjir_admin_list_kolabs', description: OLDER_NAME('konjir_admin_list_teams'), schema: listTeams })
+  @AdminOnly()
+  async listKolabs(a: z.infer<typeof listTeams>) {
+    try {
+      const { items, next } = await this.konnect.teamsPage({ owner: a.owner, archived: a.archived }, { cursor: a.cursor, limit: a.limit });
+      return ok({ teams: items, kolabs: items, next });
     } catch (e) { return fail(e); }
   }
 
   @McpTool({
     name: 'konjir_admin_archive',
-    description: "Admin: archive a kolab, an organization or an actor, named by exactly one of kolab, organization or actor (D52). It disappears from listings and can't be used: its sessions end and their streams close, no session opens, and nothing in an archived kolab can change. Its data is kept, and its name stays reserved. An organization's kolabs and agents, and a person's agents, are archived with it; a person's own kolabs stay live for their other members. Nothing is deleted; admin_unarchive restores it.",
+    description: "Admin: archive a team, an organization or an actor, named by exactly one of team, organization or actor (D52). It disappears from listings and can't be used: its sessions end and their streams close, no session opens, and nothing in an archived team can change. Its data is kept, and its name stays reserved. An organization's teams and agents, and a person's agents, are archived with it; a person's own teams stay live for their other members. Nothing is deleted; admin_unarchive restores it.",
     schema: archiveTarget,
   })
   @AdminOnly()
   async archive(a: z.infer<typeof archiveTarget>, context?: McpToolContext) {
     try {
-      const { archived, kolabs, agents, ended } = await this.kolab.archive(oneTarget(a), { ...admin(context), breakGlass: breakGlassOn(this.options) });
-      return ok({ archived, with_kolabs: kolabs, with_agents: agents, ended_sessions: ended });
+      const { archived, teams, agents, ended } = await this.konnect.archive(oneTarget(a), { ...admin(context), breakGlass: breakGlassOn(this.options) });
+      return ok({ archived, with_teams: teams, with_kolabs: teams, with_agents: agents, ended_sessions: ended });   // with_kolabs: its name before 0070
     } catch (e) { return fail(e); }
   }
 
   @McpTool({
     name: 'konjir_admin_unarchive',
-    description: "Admin: unarchive a kolab, an organization or an actor, named by exactly one of kolab, organization or actor (D52). It is restored as it was, with its grants and memberships, and so is what was archived with it; sessions that ended stay ended. A kolab or agent archived with its owner comes back by unarchiving the owner.",
+    description: "Admin: unarchive a team, an organization or an actor, named by exactly one of team, organization or actor (D52). It is restored as it was, with its grants and memberships, and so is what was archived with it; sessions that ended stay ended. A team or agent archived with its owner comes back by unarchiving the owner.",
     schema: archiveTarget,
   })
   @AdminOnly()
   async unarchive(a: z.infer<typeof archiveTarget>, context?: McpToolContext) {
     try {
-      const { unarchived, kolabs, agents } = await this.kolab.unarchive(oneTarget(a), admin(context));
-      return ok({ unarchived, with_kolabs: kolabs, with_agents: agents });
+      const { unarchived, teams, agents } = await this.konnect.unarchive(oneTarget(a), admin(context));
+      return ok({ unarchived, with_teams: teams, with_kolabs: teams, with_agents: agents });
     } catch (e) { return fail(e); }
   }
 
   @McpTool({
     name: 'konjir_admin_grant',
-    description: "Admin: grant a person, an agent or a team (<org>/<team>) access to a kolab: read, triage, write, maintain or admin, replacing any grant it had there. A write grant names its layers (both by default). An agent can't be granted more than its owner holds. A lower grant narrows the grantee's sessions, and ends any that can no longer reach the kolab.",
+    description: "Admin: grant a person, an agent or an org team (<org>/<team>) access to a team: read, triage, write, maintain or admin, replacing any grant it had there. A write grant names its layers (both by default). An agent can't be granted more than its owner holds. A lower grant narrows the grantee's sessions, and ends any that can no longer reach the team.",
     schema: grant,
   })
   @AdminOnly()
-  async grant({ kolab, to, level, layers }: z.infer<typeof grant>, context?: McpToolContext) {
+  async grant({ team, to, level, layers }: z.infer<typeof grant>, context?: McpToolContext) {
     try {
-      const { ended } = await this.kolab.grant(kolab, to, level, { layers, ...admin(context) });
-      return ok({ kolab, to, level, layers: level === 'write' ? layers ?? [...LAYERS] : level === 'read' || level === 'triage' ? [] : [...LAYERS], ended_sessions: ended });
+      const { ended } = await this.konnect.grant(team, to, level, { layers, ...admin(context) });
+      return ok({ team, to, level, layers: level === 'write' ? layers ?? [...LAYERS] : level === 'read' || level === 'triage' ? [] : [...LAYERS], ended_sessions: ended });
     } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_revoke', description: "Admin: remove a grant. Sessions it covered narrow, and any that can no longer reach the kolab end.", schema: revoke })
+  @McpTool({ name: 'konjir_admin_revoke', description: "Admin: remove a grant. Sessions it covered narrow, and any that can no longer reach the team end.", schema: revoke })
   @AdminOnly()
-  async revoke({ kolab, to }: z.infer<typeof revoke>, context?: McpToolContext) {
-    try { const { ended } = await this.kolab.revoke(kolab, to, admin(context)); return ok({ kolab, revoked: to, ended_sessions: ended }); } catch (e) { return fail(e); }
+  async revoke({ team, to }: z.infer<typeof revoke>, context?: McpToolContext) {
+    try { const { ended } = await this.konnect.revoke(team, to, admin(context)); return ok({ team, revoked: to, ended_sessions: ended }); } catch (e) { return fail(e); }
   }
 
-  @McpTool({ name: 'konjir_admin_access', description: "Admin: an actor's access to a kolab: its level and the layers it may write. An agent's is its own grant, cut down to its owner's.", schema: access })
+  @McpTool({ name: 'konjir_admin_access', description: "Admin: an actor's access to a team: its level and the layers it may write. An agent's is its own grant, cut down to its owner's.", schema: access })
   @AdminOnly()
-  async access({ actor, kolab }: z.infer<typeof access>) {
-    try { await this.kolab.actor(actor); return ok({ actor, kolab, ...(await this.kolab.access(actor, kolab)) }); } catch (e) { return fail(e); }
+  async access({ actor, team }: z.infer<typeof access>) {
+    try { await this.konnect.actor(actor); return ok({ actor, team, ...(await this.konnect.access(actor, team)) }); } catch (e) { return fail(e); }
   }
 }

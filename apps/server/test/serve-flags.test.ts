@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { openDb } from '@konjir/db';
-import { openKolab, persistentStore, type Store } from '@konjir/engine/testing';
+import { openKonnect, persistentStore, type Store } from '@konjir/engine/testing';
 
 const root = resolve(import.meta.dirname, '../../..');
 
@@ -53,8 +53,8 @@ test('serve --no-migrate refuses a database that needs a migration, and leaves i
 
 test('serve --no-migrate --no-worker opens a current database, and warns that it migrates nothing and runs no outbox', async () => {
   const store = await persistentStore();
-  const kolab = await openKolab(store);
-  await kolab.close();
+  const konnect = await openKonnect(store);
+  await konnect.close();
   const run = await serve(store, ['--no-migrate', '--no-worker']);
   expect(run.outcome).toBe('listening');
   const warned = run.output.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l) as { level: string; message: string })

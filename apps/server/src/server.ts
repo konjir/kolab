@@ -1,14 +1,14 @@
 import type { Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { NestFactory } from '@nestjs/core';
-import { Kolab } from '@konjir/engine';
+import { Konnect } from '@konjir/engine';
 import { log, type Logger } from '@konjir/log';
 import { JsonNestLogger, serverErrors } from './json-logger.js';
 import { MAX_REQUEST_BYTES, MAX_SMALL_REQUEST_BYTES } from '@konjir/types';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
 import { KonjirAuth } from './auth.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { KolabServerModule } from './kolab-server.module.js';
+import { KonnectServerModule } from './konnect-server.module.js';
 import type { IdentityProvider } from './oauth/identity.js';
 import { defaultAppRoot, webApp } from './web/static.js';
 import { legacyHosts, legacyHostsFromEnv } from './web/hosts.js';
@@ -20,22 +20,21 @@ import { pushOptionsFromEnv } from './push.js';
 import type { PushOptions } from './tokens.js';
 
 export { INSTRUCTIONS } from './instructions.js';
-export { COMMANDS as WORDED_COMMANDS } from './wording.js';
 export { answersUri, inboxUri, uriOf } from './uris.js';
-export { isPinnedNpmSpec } from './kolab-server.module.js';
-// Kolab's JSON log lines (P11, D68), for `kolab serve`'s own lines: the CLI loads the server, never the library.
+export { isPinnedNpmSpec } from './konnect-server.module.js';
+// konnect's JSON log lines (P11, D68), for `konnect-server`'s own lines: the CLI loads the server, never the library.
 export { log } from '@konjir/log';
 export { JsonNestLogger, serverErrors } from './json-logger.js';
 export { AppleIdentity, GitHubIdentity, StubIdentity, type IdentityProvider } from './oauth/identity.js';
 export { EXPO_PUSH_URL, expoSender, pushOptionsFromEnv } from './push.js';
 export type { PushOptions } from './tokens.js';
 
-export interface KonjirServer { url: string; kolab: Kolab; close(): Promise<void> }
+export interface KonjirServer { url: string; konnect: Konnect; close(): Promise<void> }
 
 /**
  * KONJIR_APP_DEV_SCHEMES: `on` lets konnect's development builds sign in, by their schemes on a
- * phone and from Expo's web server on this machine (local-kolab),
- * `off` refuses them; unset leaves the Kolab as it was opened (off, unless a test opened it on).
+ * phone and from Expo's web server on this machine (local-konnect),
+ * `off` refuses them; unset leaves the server as it was opened (off, unless a test opened it on).
  * Anything else is refused, so a typo never turns them on in production.
  */
 export function appDevSchemesFromEnv(env: Record<string, string | undefined> = process.env): boolean | undefined {
@@ -47,8 +46,8 @@ export function appDevSchemesFromEnv(env: Record<string, string | undefined> = p
 }
 
 /**
- * KONJIR_INITIAL_ADMIN: the GitHub username made a Konjir admin when it signs in while this Kolab
- * has no admin (docs/plans/konnect-pwa-self-hosting.md, part 5; Kolab.initialAdmin). Unset or
+ * KONJIR_INITIAL_ADMIN: the GitHub username made a Konjir admin when it signs in while this server
+ * has no admin (docs/plans/konnect-pwa-self-hosting.md, part 5; Konnect.initialAdmin). Unset or
  * empty, none. Anything but a GitHub username's shape is refused, so a typo never waits for a stranger.
  */
 export function initialAdminFromEnv(env: Record<string, string | undefined> = process.env): string | undefined {
@@ -73,7 +72,7 @@ export function trustProxyFromEnv(env: Record<string, string | undefined> = proc
 }
 
 export async function startServer(opts: {
-  port?: number; host?: string; dataDir?: string; kolab?: Kolab;
+  port?: number; host?: string; dataDir?: string; konnect?: Konnect;
   /** The break-glass admin token (W2.22, D69); null disables it, leaving Konjir's admins, people who sign in, alone. */
   adminToken: string | null;
   /** Postgres to store in. Without it, PGlite in `dataDir`, or in memory. */
@@ -89,32 +88,32 @@ export async function startServer(opts: {
   legacyHosts?: string[];
   /** konnect's app to serve at the root: apps/browser/konnect's dist/ by default; null for none. */
   webRoot?: string | null;
-  /** How often a web event stream checks its kolab's versions, in ms (3 s by default). */
+  /** How often a web event stream checks its team's versions, in ms (3 s by default). */
   webVersionsPollMs?: number;
-  /** How many kolabs a person may own when they make their own (D54; 10 by default). */
-  kolabsPerPerson?: number;
+  /** How many teams a person may own when they make their own (D54; 10 by default). */
+  teamsPerPerson?: number;
   /** How many live agents a person may have (D56; 1000 by default, KONJIR_AGENTS_PER_PERSON). */
   agentsPerPerson?: number;
   /** How many days a hand-issued session token lasts (W2.22; 30 by default, KONJIR_HAND_ISSUED_TOKEN_DAYS). */
   handIssuedTokenDays?: number;
   /**
    * Who signs people in (D55): GitHubIdentity, and AppleIdentity once it is set up, in production;
-   * StubIdentity in tests. Several are offered on Kolab's sign-in page, in this order. Without one, no OAuth.
+   * StubIdentity in tests. Several are offered on konnect's sign-in page, in this order. Without one, no OAuth.
    */
   identity?: IdentityProvider | IdentityProvider[];
   /** Whether the web interface still takes a pasted session token: by default, only without an identity provider. */
   webTokenSignIn?: boolean;
   /** Whether hand-issued session tokens still work beside OAuth's (true by default, during the transition). */
   handIssuedTokens?: boolean;
-  /** The published kolab CLI's npm spec, pinned to an exact version (KONJIR_CLI_NPM_SPEC, W3.7). */
+  /** The published konnect CLI's npm spec, pinned to an exact version (KONJIR_CLI_NPM_SPEC, W3.7). */
   cliNpmSpec?: string;
-  /** False: apply no migration to its own Kolab's database, and refuse one that needs any (W2.24). True by default. */
+  /** False: apply no migration to its own konnect's database, and refuse one that needs any (W2.24). True by default. */
   migrate?: boolean;
-  /** False: its own Kolab runs no outbox worker, so it never claims or runs a job (W2.24). True by default. */
+  /** False: its own konnect runs no outbox worker, so it never claims or runs a job (W2.24). True by default. */
   worker?: boolean;
   /** The clock agents' states are judged by (konjir_say_state), in ms: Date.now by default; tests move it instead of sleeping. */
   agentStateClock?: () => number;
-  /** Where each MCP client that connects is logged (event mcp_client): `kolab serve` gives Kolab's logger; none by default. */
+  /** Where each MCP client that connects is logged (event mcp_client): `konnect-server` gives konnect's logger; none by default. */
   clientLog?: Logger;
   /**
    * Push notifications to konnect's app (S4): by default from the environment (pushOptionsFromEnv:
@@ -125,11 +124,11 @@ export async function startServer(opts: {
    * Whether konnect's development builds' private-use schemes (APP_DEV_REDIRECT_URIS) are redirect
    * URIs here, beside the app's https link, and its development build in a browser on this machine
    * (APP_WEB_DEV_ORIGIN) may sign in and call /mcp: by default KONJIR_APP_DEV_SCHEMES=on, for
-   * local-kolab; never in production. A Kolab given with them on keeps them unless this says false.
+   * local-konnect; never in production. A server given with them on keeps them unless this says false.
    */
   appDevSchemes?: boolean;
   /**
-   * The GitHub username made a Konjir admin on signing in while Kolab has none (KONJIR_INITIAL_ADMIN
+   * The GitHub username made a Konjir admin on signing in while konnect has none (KONJIR_INITIAL_ADMIN
    * by default, initialAdminFromEnv); null for none, whatever the environment says.
    */
   initialAdmin?: string | null;
@@ -137,35 +136,35 @@ export async function startServer(opts: {
   trustProxy?: boolean;
 }): Promise<KonjirServer> {
   const trustProxy = opts.trustProxy ?? trustProxyFromEnv();
-  if (trustProxy && !opts.publicHost) throw new Error('KONJIR_TRUST_PROXY=on is for a Kolab behind a load balancer, on a public host (KONJIR_PUBLIC_HOST)');
+  if (trustProxy && !opts.publicHost) throw new Error('KONJIR_TRUST_PROXY=on is for a server behind a load balancer, on a public host (KONJIR_PUBLIC_HOST)');
   const initialAdmin = opts.initialAdmin === undefined ? initialAdminFromEnv() : opts.initialAdmin ?? undefined;
-  const kolab = opts.kolab ?? await Kolab.open({ dataDir: opts.dataDir, databaseUrl: opts.databaseUrl, migrate: opts.migrate });
-  if (initialAdmin) kolab.initialAdmin.login = initialAdmin;
-  if (opts.kolabsPerPerson !== undefined) kolab.ownKolabs.max = opts.kolabsPerPerson;
-  if (opts.agentsPerPerson !== undefined) kolab.oauth.agentsPerPerson = opts.agentsPerPerson;
+  const konnect = opts.konnect ?? await Konnect.open({ dataDir: opts.dataDir, databaseUrl: opts.databaseUrl, migrate: opts.migrate });
+  if (initialAdmin) konnect.initialAdmin.login = initialAdmin;
+  if (opts.teamsPerPerson !== undefined) konnect.ownTeams.max = opts.teamsPerPerson;
+  if (opts.agentsPerPerson !== undefined) konnect.oauth.agentsPerPerson = opts.agentsPerPerson;
   const devSchemes = opts.appDevSchemes ?? appDevSchemesFromEnv();
-  if (devSchemes !== undefined) kolab.appRedirects.devSchemes = devSchemes;
+  if (devSchemes !== undefined) konnect.appRedirects.devSchemes = devSchemes;
   if (opts.handIssuedTokenDays !== undefined) {
     if (!(Number.isFinite(opts.handIssuedTokenDays) && opts.handIssuedTokenDays > 0 && opts.handIssuedTokenDays <= 365)) {
       throw new Error(`a hand-issued token lasts more than 0 and at most 365 days, not ${opts.handIssuedTokenDays}`);
     }
-    kolab.sessions.handIssuedTtlS = Math.max(1, Math.round(opts.handIssuedTokenDays * 86_400));
+    konnect.sessions.handIssuedTtlS = Math.max(1, Math.round(opts.handIssuedTokenDays * 86_400));
   }
   const legacy = opts.legacyHosts ?? legacyHostsFromEnv();
   if (legacy.length && !opts.publicHost) throw new Error('KONJIR_LEGACY_HOSTS is for a server on a public host (KONJIR_PUBLIC_HOST), whose old hosts installed clients still call');
   if (opts.publicHost && legacy.includes(opts.publicHost.toLowerCase())) throw new Error(`KONJIR_LEGACY_HOSTS names the public host itself, ${opts.publicHost}`);
   const push = opts.push ?? { ...pushOptionsFromEnv(), ...(opts.clientLog ? { log } : {}) };
-  // Web push's VAPID subject, unless given: who runs this Kolab, by its host (Apple refuses a push without one).
+  // Web push's VAPID subject, unless given: who runs this server, by its host (Apple refuses a push without one).
   if (push.web && !push.web.subject) push.web = { ...push.web, subject: `https://${opts.publicHost ?? 'localhost'}` };
   const app = await NestFactory.create<NestExpressApplication>(
-    KolabServerModule.register({
-      kolab, adminToken: opts.adminToken, publicHost: opts.publicHost, legacyHosts: legacy, webVersionsPollMs: opts.webVersionsPollMs,
+    KonnectServerModule.register({
+      konnect, adminToken: opts.adminToken, publicHost: opts.publicHost, legacyHosts: legacy, webVersionsPollMs: opts.webVersionsPollMs,
       identity: opts.identity, webTokenSignIn: opts.webTokenSignIn, handIssuedTokens: opts.handIssuedTokens,
       cliNpmSpec: opts.cliNpmSpec, agentStateClock: opts.agentStateClock, clientLog: opts.clientLog, trustProxy,
-      // Push off is said in Kolab's own log, by a server that logs (kolab serve gives a clientLog), never by a test's.
+      // Push off is said in konnect's own log, by a server that logs (konnect-server gives a clientLog), never by a test's.
       push,
     }),
-    // Nest's lines, and the server's own Loggers', as Kolab's JSON lines, warn and error only.
+    // Nest's lines, and the server's own Loggers', as konnect's JSON lines, warn and error only.
     { logger: new JsonNestLogger(), bodyParser: false },
   );
   // Every 5xx answer is an error line, which the deployed stack's server-error alarm counts.
@@ -173,7 +172,7 @@ export async function startServer(opts: {
   // A legacy host answers what installed clients call, and sends everything else to the public host.
   if (legacy.length) app.use(legacyHosts(legacy, opts.publicHost!));
   // The MCP endpoint and the web API take bodies of up to MAX_REQUEST_BYTES (W2.21): room for the
-  // largest version Kolab takes (MAX_VERSION_BYTES). Everything a caller reaches before signing in
+  // largest version konnect takes (MAX_VERSION_BYTES). Everything a caller reaches before signing in
   // keeps the small limit (MAX_SMALL_REQUEST_BYTES): the OAuth routes, the web sign-in and invites
   // (/api/session), and /mcp unless the request carries a token that verifies, which is checked
   // before its body is read, and only for a body that may be over the small limit. Past either, a
@@ -183,7 +182,7 @@ export async function startServer(opts: {
   app.use('/api/session', ...small);
   app.use('/api', ...large);
   // konnect's app calls /mcp with the person's session cookie, from the server's own origin.
-  app.use('/mcp', mcpCookieAuth(app.get<WebOptions>(WEB_OPTIONS), app.get(WebPeople), app.get(WebRefresher), kolab));
+  app.use('/mcp', mcpCookieAuth(app.get<WebOptions>(WEB_OPTIONS), app.get(WebPeople), app.get(WebRefresher), konnect));
   app.use('/mcp', mcpTeamRefused());
   const auth = app.get(KonjirAuth);
   app.use('/mcp', (req: Request, res: Response, next: NextFunction) => {
@@ -198,16 +197,16 @@ export async function startServer(opts: {
   app.use(webApp(opts.webRoot === undefined ? defaultAppRoot() : opts.webRoot));
   const host = opts.host ?? '127.0.0.1';
   await app.listen(opts.port ?? 0, host);
-  // Its own Kolab runs the outbox (REV3, W1.8): at once, for work a stopped process left, then as
-  // jobs fall due. A Kolab given to it is its owner's to start.
-  if (!opts.kolab && opts.worker !== false) kolab.startWorker();
+  // Its own konnect runs the outbox (REV3, W1.8): at once, for work a stopped process left, then as
+  // jobs fall due. A server given to it is its owner's to start.
+  if (!opts.konnect && opts.worker !== false) konnect.startWorker();
   const http = app.getHttpServer() as HttpServer;
   const { port } = http.address() as AddressInfo;
   const url = opts.publicHost ? `https://${opts.publicHost}/mcp` : `http://${host}:${port}/mcp`;
   let closing: Promise<void> | undefined;
   return {
     url,
-    kolab,
+    konnect,
     // Closing again, or while it's closing, waits for the same close; after a failed close, it tries again.
     close: () => (closing ??= (async () => {
       try {
@@ -215,8 +214,8 @@ export async function startServer(opts: {
         http.closeAllConnections();
         await app.close();
       } finally {
-        // Its own Kolab, which no one else will close, even if the app's close failed.
-        if (!opts.kolab) await kolab.close();
+        // Its own konnect, which no one else will close, even if the app's close failed.
+        if (!opts.konnect) await konnect.close();
       }
     })().catch((e) => { closing = undefined; throw e; })),
   };
@@ -251,8 +250,8 @@ function tooLarge(err: unknown, req: { path?: string }, res: { status(n: number)
   if (e?.type !== 'entity.too.large' || res.headersSent) return next(err);
   const mcp = /^\/mcp(\/|$)/i.test(req.path ?? '');
   const message = e.limit === MAX_REQUEST_BYTES
-    ? `the request is over ${MAX_REQUEST_BYTES / (1024 * 1024)} MiB, the most Kolab takes in one call: send less at once (a version holds at most 512 KiB of text)`
-    : `the request is over ${MAX_SMALL_REQUEST_BYTES / 1024} KiB, the most Kolab takes here${mcp ? ' from a caller that hasn\'t signed in' : ''}`;
+    ? `the request is over ${MAX_REQUEST_BYTES / (1024 * 1024)} MiB, the most konnect takes in one call: send less at once (a version holds at most 512 KiB of text)`
+    : `the request is over ${MAX_SMALL_REQUEST_BYTES / 1024} KiB, the most konnect takes here${mcp ? ' from a caller that hasn\'t signed in' : ''}`;
   if (mcp) res.status(413).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message } });
   else res.status(413).json({ error: 'too_large', message });
 }

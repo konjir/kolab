@@ -1,13 +1,13 @@
 // One sign-in across a person's teams, over HTTP (migration 0068; Lee, 2026-12-12): konnect and
-// Kolab's pages call /mcp with the person's web session cookie, naming the kolab each request
-// works in (the konjir-kolab header). Kolab works there through a team session (Kolab.teamSession),
-// refuses a kolab the person isn't a member of (403, readable by the page), and signing out ends
+// konnect's pages call /mcp with the person's web session cookie, naming the team each request
+// works in (the konjir-kolab header). konnect works there through a team session (Konnect.teamSession),
+// refuses a team the person isn't a member of (403, readable by the page), and signing out ends
 // them all. A bearer token (the CLI, an agent, an installed phone) is as before: the header is
 // never read with one.
 import { request } from 'node:http';
 import { expect, test } from '@jest/globals';
 import { APP_WEB_REDIRECT_URI } from '@konjir/engine';
-import { appSignIn, closeAtEnd, openKolab } from '@konjir/engine/testing';
+import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { ADMIN_DOER } from '@konjir/types';
 import { StubIdentity, startServer } from '../src/server.js';
 
@@ -38,95 +38,95 @@ const result = (a: Answer) => {
 
 /** Ann owns hub and is in ops (Ed's); Cy's lab she isn't in. konnect's app on the server's own origin. */
 async function serve() {
-  const kolab = await openKolab();
-  for (const p of ['ann', 'cy', 'ed']) await kolab.signInWith({ provider: 'stub', subject: `s-${p}`, login: p });
-  await kolab.makeOwnKolab('ann', 'hub', 'Hub');
-  await kolab.makeOwnKolab('ed', 'ops', 'Ops');
-  await kolab.makeOwnKolab('cy', 'lab', 'Lab');
-  await kolab.grant('ops', 'ann', 'write', by);
-  const server = await startServer({ port: 0, adminToken: 'admin-token', kolab, webRoot: null, identity: new StubIdentity() });
+  const konnect = await openKonnect();
+  for (const p of ['ann', 'cy', 'ed']) await konnect.signInWith({ provider: 'stub', subject: `s-${p}`, login: p });
+  await konnect.makeOwnTeam('ann', 'hub', 'Hub');
+  await konnect.makeOwnTeam('ed', 'ops', 'Ops');
+  await konnect.makeOwnTeam('cy', 'lab', 'Lab');
+  await konnect.grant('ops', 'ann', 'write', by);
+  const server = await startServer({ port: 0, adminToken: 'admin-token', konnect, webRoot: null, identity: new StubIdentity() });
   closeAtEnd(server);
   const port = Number(new URL(server.url).port);
   const host = `localhost:${port}`;
-  const konnect = `http://localhost:${port}`;
-  // Ann's sign-in to Kolab's web pages, in hub: a grant of konjir-web, as its callback leaves one.
-  const web = await appSignIn(kolab, 'ann', 'hub');
-  await kolab.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [web.session]);
+  const origin = `http://localhost:${port}`;
+  // Ann's sign-in to konnect's web pages, in hub: a grant of konjir-web, as its callback leaves one.
+  const web = await appSignIn(konnect, 'ann', 'hub');
+  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [web.session]);
   const cookie = `konjir_session=${encodeURIComponent(web.access)}`;
   const tool = (name: string, headers: Record<string, string>) => send(port, 'POST', '/mcp', {
-    host, origin: konnect, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    host, origin, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
     'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': name, ...headers,
   }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {}, _meta: META } }));
-  return { kolab, port, host, konnect, web, cookie, tool };
+  return { konnect, port, host, origin, web, cookie, tool };
 }
 
-test('one cookie works in each of the person\'s kolabs, named on each request; without one, where they signed in', async () => {
+test('one cookie works in each of the person\'s teams, named on each request; without one, where they signed in', async () => {
   const { tool, cookie } = await serve();
   const where = async (headers: Record<string, string>) => {
     const a = await tool('konjir_whoami', { cookie, ...headers });
     expect(a.status).toBe(200);
     const me = result(a);
-    return [me.actor, me.kolab];
+    return [me.actor, me.team];
   };
   expect(await where({})).toStrictEqual(['ann', 'hub']);
   expect(await where({ 'konjir-team': 'ops' })).toStrictEqual(['ann', 'ops']);
   expect(await where({ 'konjir-team': 'hub' })).toStrictEqual(['ann', 'hub']);
   expect(await where({ 'konjir-kolab': 'ops' })).toStrictEqual(['ann', 'ops']);
   // The person's teams, from the one sign-in.
-  const teams = result(await tool('konjir_list_my_teams', { cookie, 'konjir-kolab': 'ops' })) as { teams: { kolab: string; current: boolean }[] };
-  expect(teams.teams.map((t) => [t.kolab, t.current])).toStrictEqual([['hub', false], ['ops', true]]);
+  const teams = result(await tool('konjir_list_my_teams', { cookie, 'konjir-kolab': 'ops' })) as { teams: { team: string; current: boolean }[] };
+  expect(teams.teams.map((t) => [t.team, t.current])).toStrictEqual([['hub', false], ['ops', true]]);
 });
 
-test('a kolab the person isn\'t a member of is refused, 403, readable by konnect\'s page, the same whether it exists or not; the sign-in stays', async () => {
+test('a team the person isn\'t a member of is refused, 403, readable by konnect\'s page, the same whether it exists or not; the sign-in stays', async () => {
   const { tool, cookie } = await serve();
   for (const k of ['lab', 'nope']) {
     const a = await tool('konjir_whoami', { cookie, 'konjir-team': k });
-    expect([a.status, JSON.parse(a.body)]).toStrictEqual([403, { error: 'forbidden', message: `you aren't a member of a kolab ${k}` }]);
+    expect([a.status, JSON.parse(a.body)]).toStrictEqual([403, { error: 'forbidden', message: `you aren't a member of a team ${k}` }]);
   }
   expect((await tool('konjir_whoami', { cookie, 'konjir-kolab': 'ops' })).status).toBe(200);
 });
 
 test('the header\'s old name, konjir-kolab, is read as konjir-team, which wins when both are sent', async () => {
   const { tool, cookie } = await serve();
-  const where = async (headers: Record<string, string>) => result(await tool('konjir_whoami', { cookie, ...headers })).kolab;
+  const where = async (headers: Record<string, string>) => result(await tool('konjir_whoami', { cookie, ...headers })).team;
   expect(await where({ 'konjir-kolab': 'ops' })).toBe('ops');
   expect(await where({ 'konjir-team': 'ops', 'konjir-kolab': 'hub' })).toBe('ops');
 });
 
 test('a bearer token is as before: the header isn\'t read, so an app\'s sign-in, an agent\'s and a hand-issued token work where their session is', async () => {
-  const { kolab, tool } = await serve();
-  const phone = await appSignIn(kolab, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
-  const handIssued = await kolab.openSession('ann', 'product', { kolab: 'hub', ...by });
+  const { konnect, tool } = await serve();
+  const phone = await appSignIn(konnect, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
+  const handIssued = await konnect.openSession('ann', 'product', { team: 'hub', ...by });
   for (const token of [phone.access, handIssued]) {
     for (const team of ['ops', 'lab']) {
       const a = await tool('konjir_whoami', { authorization: `Bearer ${token}`, 'konjir-kolab': team });
-      expect([a.status, result(a).kolab]).toStrictEqual([200, 'hub']);
+      expect([a.status, result(a).team]).toStrictEqual([200, 'hub']);
     }
   }
 });
 
-test('signing out ends the sign-in in every kolab: the old cookie opens none of them', async () => {
-  const { port, host, konnect, tool, cookie } = await serve();
+test('signing out ends the sign-in in every team: the old cookie opens none of them', async () => {
+  const { port, host, origin, tool, cookie } = await serve();
   expect((await tool('konjir_whoami', { cookie, 'konjir-kolab': 'ops' })).status).toBe(200);
-  const out = await send(port, 'DELETE', '/api/session', { host, origin: konnect, cookie });
+  const out = await send(port, 'DELETE', '/api/session', { host, origin, cookie });
   expect(out.status).toBeLessThan(300);
   for (const team of ['ops', 'hub']) expect([team, (await tool('konjir_whoami', { cookie, 'konjir-kolab': team })).status]).toStrictEqual([team, 401]);
 });
 
 test('konnect in a browser answers an invitation with the person\'s cookie: accepted, the team is theirs; declined, it is gone', async () => {
-  const { kolab, port, host, konnect, cookie } = await serve();
+  const { konnect, port, host, origin, cookie } = await serve();
   const lookup = { provider: 'stub', find: async (login: string) => ({ subject: `s-${login}`, login, person: true }) };
-  await kolab.makeOwnKolab('cy', 'lab-2', 'Lab 2');
-  const cy = await kolab.openSession('cy', 'product', { kolab: 'lab', ...by });
-  await kolab.inviteAccounts(cy, ['ann'], lookup);
-  await kolab.endSession(cy);
-  await kolab.inviteAccounts(await kolab.openSession('cy', 'product', { kolab: 'lab-2', ...by }), ['ann'], lookup);
+  await konnect.makeOwnTeam('cy', 'lab-2', 'Lab 2');
+  const cy = await konnect.openSession('cy', 'product', { team: 'lab', ...by });
+  await konnect.inviteAccounts(cy, ['ann'], lookup);
+  await konnect.endSession(cy);
+  await konnect.inviteAccounts(await konnect.openSession('cy', 'product', { team: 'lab-2', ...by }), ['ann'], lookup);
   const call = (name: string, args: Record<string, string>) => send(port, 'POST', '/mcp', {
-    host, origin: konnect, cookie, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    host, origin, cookie, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
     'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': name,
   }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: META } }));
-  expect(result(await call('konjir_accept_invitation', { kolab: 'lab' }))).toMatchObject({ kolab: 'lab' });
-  expect(result(await call('konjir_decline_invitation', { kolab: 'lab-2' }))).toStrictEqual({ declined: true });
-  expect(await kolab.access('ann', 'lab')).toMatchObject({ level: 'read' });
-  expect(await kolab.access('ann', 'lab-2')).toMatchObject({ level: null });
+  expect(result(await call('konjir_accept_invitation', { team: 'lab' }))).toMatchObject({ team: 'lab' });
+  expect(result(await call('konjir_decline_invitation', { team: 'lab-2' }))).toStrictEqual({ declined: true });
+  expect(await konnect.access('ann', 'lab')).toMatchObject({ level: 'read' });
+  expect(await konnect.access('ann', 'lab-2')).toMatchObject({ level: null });
 });

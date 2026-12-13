@@ -1,7 +1,7 @@
 // How far an agent goes without asking (allowance.ts): the level a harness is held to, from
 // --permissions typed here, from another machine's request, or from the agent's profile; the
 // machine's allowance, which caps the last two and which only its person raises, here; and a
-// request of version 2, which names a profile and a level and nothing more, against a Kolab started
+// request of version 2, which names a profile and a level and nothing more, against a server started
 // here. The rest of hosting is in hosts.test.ts.
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';

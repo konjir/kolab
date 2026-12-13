@@ -1,21 +1,21 @@
 import { describe, expect, test } from 'vitest';
-import { KolabRefused, kolab, type ToolCaller } from '../src/index.ts';
+import { KonnectRefused, konnectApi, type ToolCaller } from '../src/index.ts';
 import { authedFetch } from '../src/mcp.ts';
 
 describe('calls', () => {
-  test('a result is its structuredContent; a refusal throws Kolab\'s words', async () => {
+  test('a result is its structuredContent; a refusal throws konnect\'s words', async () => {
     const calls: unknown[] = [];
     const client: ToolCaller = {
       callTool: async (req) => {
         calls.push(req);
         return req.name === 'konjir_whoami'
-          ? { structuredContent: { actor: 'ann', kolab: 'hub', role: 'owner', subscribe: [] } }
+          ? { structuredContent: { actor: 'ann', team: 'hub', role: 'owner', subscribe: [] } }
           : { isError: true, content: [{ type: 'text', text: 'no channel named nope' }] };
       },
     };
-    const k = kolab(client);
+    const k = konnectApi(client);
     expect((await k.whoami()).actor).toBe('ann');
-    await expect(k.channelMessages('nope', { around: 'm1' })).rejects.toThrow(new KolabRefused('no channel named nope'));
+    await expect(k.channelMessages('nope', { around: 'm1' })).rejects.toThrow(new KonnectRefused('no channel named nope'));
     expect(calls[1]).toStrictEqual({ name: 'konjir_list_channel_messages', arguments: { channel: 'nope', limit: 50, around: 'm1' } });
   });
 });
@@ -52,9 +52,9 @@ describe('query', () => {
 
 describe('the session (prototype item 8)', async () => {
   const { present, sessionFetch, signInHref, signOut } = await import('../src/index.ts');
-  const { kolabSession } = await import('../src/mcp.ts');
+  const { konnectSession } = await import('../src/mcp.ts');
 
-  test('every call carries Kolab\'s cookie, and a 401 says the session ended', async () => {
+  test('every call carries konnect\'s cookie, and a 401 says the session ended', async () => {
     const seen: (RequestCredentials | undefined)[] = [];
     let ended = 0;
     const send = (async (_i: RequestInfo | URL, init?: RequestInit) => { seen.push(init?.credentials); return new Response(null, { status: seen.length === 1 ? 200 : 401 }); }) as typeof fetch;
@@ -64,7 +64,7 @@ describe('the session (prototype item 8)', async () => {
     expect([seen, ended]).toStrictEqual([['include', 'include'], 1]);
   });
 
-  test('signing in goes to Kolab\'s own sign-in, coming back to the page; signing out ends the shared session', async () => {
+  test('signing in goes to konnect\'s own sign-in, coming back to the page; signing out ends the shared session', async () => {
     expect(signInHref('https://konnect.konjir.com', 'https://konnect.konjir.com/hub?x=1'))
       .toBe('https://konnect.konjir.com/api/session/oauth/start?return=https%3A%2F%2Fkonnect.konjir.com%2Fhub%3Fx%3D1');
     const seen: [string, RequestInit | undefined][] = [];
@@ -77,7 +77,7 @@ describe('the session (prototype item 8)', async () => {
     const asked: string[] = [];
     const send = (async (i: RequestInfo | URL) => { asked.push(new URL(String(i)).pathname); return Response.json({ present: false }); }) as typeof fetch;
     expect(await present('https://konnect.konjir.com', send)).toBe(false);
-    expect(await kolabSession('https://konnect.konjir.com', { fetch: send }).whoami()).toBeNull();
+    expect(await konnectSession('https://konnect.konjir.com', { fetch: send }).whoami()).toBeNull();
     expect(asked).toStrictEqual(['/api/session/present', '/api/session/present']);
   });
 

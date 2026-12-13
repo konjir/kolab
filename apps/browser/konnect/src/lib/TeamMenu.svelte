@@ -9,7 +9,7 @@
   import type { MyTeam } from '@konjir/types';
   import { goto } from '$app/navigation';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { keys } from '@konjir/kolab-client/query';
+  import { keys } from '@konjir/konnect-client/query';
   import { myTeamsQuery } from './queries.svelte.ts';
   import { session } from './session.svelte.ts';
   import { teamHome, teamHref } from './routes.ts';
@@ -24,7 +24,7 @@
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   });
-  const order = (teams: readonly MyTeam[]) => [...teams].sort((a, b) => Number(b.kolab === team) - Number(a.kolab === team) || b.mentions - a.mentions || b.unread - a.unread || a.kolab.localeCompare(b.kolab));
+  const order = (teams: readonly MyTeam[]) => [...teams].sort((a, b) => Number(b.team === team) - Number(a.team === team) || b.mentions - a.mentions || b.unread - a.unread || a.team.localeCompare(b.team));
   const tile = (name: string) => name.slice(0, 2).toUpperCase();
   const queries = useQueryClient();
   let answering = $state<string>();
@@ -71,12 +71,12 @@
       <div class="k-card">
         {#if mine.isPending}<p class="k-hint">Reading…</p>{/if}
         {#if mine.error}<p class="k-hint">{mine.error.message}</p>{/if}
-        {#each order(mine.data?.teams ?? []) as t (t.kolab)}
-          {@const here = t.kolab === team}
-          <a class="k-row team" href={teamHome(t.kolab)} data-testid="team-{t.kolab}" aria-current={here ? 'true' : undefined} onclick={() => { open = false; }}
-            aria-label="{t.kolab}{here ? ', current' : ''}{t.unread ? `, ${t.unread}${t.unread_more ? '+' : ''} unread` : ''}{t.mentions ? `, ${t.mentions} mentions` : ''}">
-            <span class="tile" class:here>{tile(t.kolab)}{#if !here && t.unread > 0 && !t.mentions}<span class="dot"></span>{/if}</span>
-            <span class="k-row-label" class:bold={t.unread > 0}>{t.kolab}</span>
+        {#each order(mine.data?.teams ?? []) as t (t.team)}
+          {@const here = t.team === team}
+          <a class="k-row team" href={teamHome(t.team)} data-testid="team-{t.team}" aria-current={here ? 'true' : undefined} onclick={() => { open = false; }}
+            aria-label="{t.team}{here ? ', current' : ''}{t.unread ? `, ${t.unread}${t.unread_more ? '+' : ''} unread` : ''}{t.mentions ? `, ${t.mentions} mentions` : ''}">
+            <span class="tile" class:here>{tile(t.team)}{#if !here && t.unread > 0 && !t.mentions}<span class="dot"></span>{/if}</span>
+            <span class="k-row-label" class:bold={t.unread > 0}>{t.team}</span>
             {#if t.mentions > 0 && !here}<span class="count">{t.mentions}{t.mentions_more ? '+' : ''}</span>{/if}
             {#if here}<span class="tick"><Icon name="check" /></span>{/if}
           </a>
@@ -87,11 +87,11 @@
       <section class="k-section">
         <h3 class="k-section-title">Invitations</h3>
         <div class="k-card">
-          {#each mine.data.invitations as i (i.kolab)}
-            <div class="k-row" data-testid="invitation-{i.kolab}">
-              <Icon name="invite" /><span class="k-row-label">{i.kolab} <span class="from">from {i.invited_by}</span></span>
-              <button type="button" class="kb line" data-testid="decline-{i.kolab}" disabled={!!answering} onclick={() => answer(i.kolab, false)}>Decline</button>
-              <button type="button" class="kb" data-testid="accept-{i.kolab}" disabled={!!answering} onclick={() => answer(i.kolab, true)}>{answering === i.kolab ? 'Joining…' : 'Join'}</button>
+          {#each mine.data.invitations as i (i.team)}
+            <div class="k-row" data-testid="invitation-{i.team}">
+              <Icon name="invite" /><span class="k-row-label">{i.team} <span class="from">from {i.invited_by}</span></span>
+              <button type="button" class="kb line" data-testid="decline-{i.team}" disabled={!!answering} onclick={() => answer(i.team, false)}>Decline</button>
+              <button type="button" class="kb" data-testid="accept-{i.team}" disabled={!!answering} onclick={() => answer(i.team, true)}>{answering === i.team ? 'Joining…' : 'Join'}</button>
             </div>
           {/each}
           {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}

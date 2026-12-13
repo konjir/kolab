@@ -206,10 +206,10 @@ test('a logout the service isn\'t told of keeps the login, says so in konnect\'s
   } finally { await new Promise((r) => refusing.close(r)); }
 
   // http to another host: konnect refuses the URL before any login is read or sent, --forget too (1), and keeps what is there.
-  const remote = 'http://kolab.example/mcp';
+  const remote = 'http://team.example/mcp';
   const h = machine(remote, 'logout-http');
   const keptRemote = keep(h, remote);
-  const refusal = 'KONNECT_URL names http://kolab.example/mcp, which konnect can\'t log in to: give the service\'s https URL, such as https://konnect.konjir.com/mcp';
+  const refusal = 'KONNECT_URL names http://team.example/mcp, which konnect can\'t log in to: give the service\'s https URL, such as https://konnect.konjir.com/mcp';
   for (const argv of [['logout', 'hub'], ['logout', 'hub', '--forget']]) {
     expect(await fails(h.run(argv))).toBe(refusal);
     expect(await exitOf(h.run(argv))).toBe(1);

@@ -1,10 +1,10 @@
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { Kolab, LimitError } from '@konjir/engine';
+import { Konnect, LimitError } from '@konjir/engine';
 import { AGENT_STATE_FRESH_SECONDS, AGENT_STATES, MAX_AGENT_STATE_NOTE, MAX_AGENT_STATES, isSessionEnded, type AgentState, type SaidState } from '@konjir/types';
-import { KOLAB, SERVER_OPTIONS, type ServerOptions } from './tokens.js';
+import { KONNECT, SERVER_OPTIONS, type ServerOptions } from './tokens.js';
 
 /** What one session of an agent last said (konjir_say_state), and when, by this process's clock. */
-type Entry = { actor: string; kolab: string; state: AgentState; at: number; note?: string };
+type Entry = { actor: string; team: string; state: AgentState; at: number; note?: string };
 
 /**
  * Which state wins when several sessions of one agent say different ones: the one that answers
@@ -26,7 +26,7 @@ export const AGENT_STATE_SWEEP_MS = 30_000;
  * every running agent, and is worth nothing once it is old. It is per process: with more than one
  * server process, a list knows only the agents that told the process serving it.
  *
- * - By session id (its key): `{ actor, kolab, state, at, note }`. A session's next call replaces its
+ * - By session id (its key): `{ actor, team, state, at, note }`. A session's next call replaces its
  *   entry, note and all; `gone` removes it; so does the session ending (a SessionEndedEvent, from
  *   this process or another, as ListenStreams closes streams on).
  * - A note is kept only with blocked or failed, which it explains; it is for the agent's owner
@@ -34,26 +34,26 @@ export const AGENT_STATE_SWEEP_MS = 30_000;
  * - An entry older than AGENT_STATE_FRESH_SECONDS is ignored, and swept every AGENT_STATE_SWEEP_MS.
  * - At most MAX_AGENT_STATES entries: past that, a new session's entry is refused (after sweeping
  *   the stale ones), never someone else's fresh one evicted.
- * - Read by (kolab, actor), so no kolab's list ever shows another kolab's states.
+ * - Read by (team, actor), so no team's list ever shows another team's states.
  */
 @Injectable()
 export class AgentStates implements OnModuleInit, OnModuleDestroy {
   private readonly bySession = new Map<string, Entry>();
-  /** The sessions with an entry, by kolab and actor (`<kolab>\n<actor>`). */
+  /** The sessions with an entry, by team and actor (`<team>\n<actor>`). */
   private readonly byMember = new Map<string, Set<string>>();
   private readonly now: () => number;
   private unsubscribe?: () => void;
   private sweeper?: ReturnType<typeof setInterval>;
 
   constructor(
-    @Inject(KOLAB) private readonly kolab: Kolab,
+    @Inject(KONNECT) private readonly konnect: Konnect,
     @Inject(SERVER_OPTIONS) options: ServerOptions,
   ) {
     this.now = options.agentStateClock ?? Date.now;
   }
 
   onModuleInit() {
-    this.unsubscribe = this.kolab.onEvent((e) => { if (isSessionEnded(e)) this.forget(e.id); });
+    this.unsubscribe = this.konnect.onEvent((e) => { if (isSessionEnded(e)) this.forget(e.id); });
     this.sweeper = setInterval(() => this.sweep(), AGENT_STATE_SWEEP_MS);
     this.sweeper.unref();
   }
@@ -66,8 +66,8 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
   /** How many sessions have an entry, stale or not. */
   get size() { return this.bySession.size; }
 
-  /** Records what the session `session` of `actor` in `kolab` says, with its note when the state is one a note explains; `gone` forgets it. */
-  say(session: string, actor: string, kolab: string, state: SaidState, note?: string) {
+  /** Records what the session `session` of `actor` in `team` says, with its note when the state is one a note explains; `gone` forgets it. */
+  say(session: string, actor: string, team: string, state: SaidState, note?: string) {
     if (state === 'gone') return this.forget(session);
     if (!(AGENT_STATES as readonly string[]).includes(state)) throw new LimitError(`state is one of ${[...AGENT_STATES, 'gone'].join(', ')}`);
     // Counted as message text is, by code point; control characters would break a list's line.
@@ -83,8 +83,8 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
       }
     }
     this.forget(session);
-    this.bySession.set(session, { actor, kolab, state, at: this.now(), ...(kept ? { note: kept } : {}) });
-    const key = memberKey(kolab, actor);
+    this.bySession.set(session, { actor, team, state, at: this.now(), ...(kept ? { note: kept } : {}) });
+    const key = memberKey(team, actor);
     const set = this.byMember.get(key) ?? new Set<string>();
     set.add(session);
     this.byMember.set(key, set);
@@ -96,9 +96,9 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
     return e && e.at >= this.now() - AGENT_STATE_FRESH_SECONDS * 1000 ? e.state : null;
   }
 
-  /** The best fresh state any session of `actor` in `kolab` said, or null. */
-  stateOf(kolab: string, actor: string): AgentState | null {
-    const sessions = this.byMember.get(memberKey(kolab, actor));
+  /** The best fresh state any session of `actor` in `team` said, or null. */
+  stateOf(team: string, actor: string): AgentState | null {
+    const sessions = this.byMember.get(memberKey(team, actor));
     if (!sessions) return null;
     const since = this.now() - AGENT_STATE_FRESH_SECONDS * 1000;
     let best: AgentState | null = null;
@@ -109,10 +109,10 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
     return best;
   }
 
-  /** What of `actor` in `kolab` needs its owner now: its fresh sessions that said blocked, and failed, and the note of the first that gave one (a blocked one's before a failed one's). */
-  needing(kolab: string, actor: string): Needing {
+  /** What of `actor` in `team` needs its owner now: its fresh sessions that said blocked, and failed, and the note of the first that gave one (a blocked one's before a failed one's). */
+  needing(team: string, actor: string): Needing {
     const out: Needing = { blocked: 0, failed: 0, note: null };
-    const sessions = this.byMember.get(memberKey(kolab, actor));
+    const sessions = this.byMember.get(memberKey(team, actor));
     if (!sessions) return out;
     const since = this.now() - AGENT_STATE_FRESH_SECONDS * 1000;
     let failedNote: string | null = null;
@@ -131,7 +131,7 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
     const e = this.bySession.get(session);
     if (!e) return;
     this.bySession.delete(session);
-    const key = memberKey(e.kolab, e.actor);
+    const key = memberKey(e.team, e.actor);
     const set = this.byMember.get(key);
     set?.delete(session);
     if (set && !set.size) this.byMember.delete(key);
@@ -144,4 +144,4 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-const memberKey = (kolab: string, actor: string) => `${kolab}\n${actor}`;
+const memberKey = (team: string, actor: string) => `${team}\n${actor}`;

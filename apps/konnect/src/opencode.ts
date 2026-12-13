@@ -15,7 +15,7 @@
  */
 import { createServer } from 'node:net';
 import { StoredLogin } from '@konjir/login';
-import { KolabBridge } from '@konjir/channel-bridge/bridge';
+import { KonnectBridge } from '@konjir/channel-bridge/bridge';
 import { listenList } from './agents.js';
 import { CLIENT_NAME, TeamClient } from './client.js';
 import { unannounced } from './cmd-wake.js';
@@ -126,7 +126,7 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
     }, 1_500);
     (look as { unref?: () => void }).unref?.();
   };
-  const bridge = new KolabBridge({
+  const bridge = new KonnectBridge({
     url: o.url, login: new StoredLogin(o.url, { path: o.file, clientName: CLIENT_NAME }), agent: actor,
     catalog: false, channelName: 'konnect',
     describe: { startup: messages.startup, change: (uri, before, after) => { if (sameBody(before, after)) lookForChanged(); return messages.change(uri, before, after); } },

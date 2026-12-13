@@ -1,38 +1,38 @@
 /**
- * The client against a real Kolab (this checkout's bin/konnect-server): teamClient connects with a
+ * The client against a real konnect (this checkout's bin/konnect-server): teamClient connects with a
  * session's token, the calls page a conversation both ways from a message, and listen hears a
  * message another member sends.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { conversationPage, kolab, type ConversationPageOf } from '../src/api.ts';
+import { conversationPage, konnectApi, type ConversationPageOf } from '../src/api.ts';
 import { listen, teamClient, teamConnections } from '../src/mcp.ts';
-import { fixedToken, seedTeam, startKolab, type LocalKolab, type Seeded } from './local-kolab.ts';
+import { fixedToken, seedTeam, startKonnect, type LocalKonnect, type Seeded } from './local-konnect.ts';
 
-let k: LocalKolab;
+let k: LocalKonnect;
 let seeded: Seeded;
 beforeAll(async () => {
-  k = await startKolab();
+  k = await startKonnect();
   seeded = await seedTeam(k.url, k.adminToken, { messages: 130 });
 }, 120_000);
 afterAll(async () => { await k?.stop(); });
 
-describe('teamClient against a local Kolab', () => {
+describe('teamClient against a local konnect', () => {
   test('connects with a session\'s token and says who it is', async () => {
     const c = await teamClient(k.url, fixedToken(seeded.tokens.ann!));
-    const me = await kolab(c).whoami();
-    expect([me.actor, me.kolab]).toStrictEqual(['ann', 'hub']);
+    const me = await konnectApi(c).whoami();
+    expect([me.actor, me.team]).toStrictEqual(['ann', 'hub']);
     expect(me.subscribe.some((u) => u.startsWith('konjir://answers/'))).toBe(true);
     await c.close();
   });
 
-  test('a token Kolab refuses fails the connection, once renewed', async () => {
+  test('a token konnect refuses fails the connection, once renewed', async () => {
     let renewed = 0;
     await expect(teamClient(k.url, { token: async () => 'kjs_nonsense', renew: async () => { renewed++; return 'kjs_nonsense2'; } })).rejects.toThrow();
     expect(renewed).toBe(1);
   });
 
   test('a conversation opened at a message pages both ways from it, and back to where it started', async () => {
-    const api = kolab(await teamClient(k.url, fixedToken(seeded.tokens.ann!)));
+    const api = konnectApi(await teamClient(k.url, fixedToken(seeded.tokens.ann!)));
     const mid = seeded.ids[64]!;
     const at = await conversationPage(api, 'channel', 'general', { around: mid });
     expect(at.opened).toBe('around');
@@ -63,7 +63,7 @@ describe('teamClient against a local Kolab', () => {
     const stop = listen(() => ann.client('hub'), () => { updates++; }, { onState: (o) => { open = o; } });
     await expect.poll(() => open, { timeout: 10_000 }).toBe(true);
     const before = updates;
-    const bo = kolab(await teamClient(k.url, fixedToken(seeded.tokens.bo!)));
+    const bo = konnectApi(await teamClient(k.url, fixedToken(seeded.tokens.bo!)));
     await bo.sendChannelMessage('general', 'live: are you there, ann?');
     await expect.poll(() => updates, { timeout: 10_000 }).toBeGreaterThan(before);
     stop();

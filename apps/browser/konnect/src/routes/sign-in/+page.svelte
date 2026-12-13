@@ -12,7 +12,7 @@
 <Welcome testid="sign-in">
   {#if error}<p class="k-problem" role="alert" data-testid="signin-error">{error}</p>{/if}
   {#if session.me}
-    <p class="small">You're signed in as {session.me.actor}, in {session.me.kolab}.</p>
+    <p class="small">You're signed in as {session.me.actor}, in {session.me.team}.</p>
     <a class="kb line" href="/">Open konnect</a>
   {:else if href}
     <a class="kb fill" href={href} data-testid="sign-in-button" data-sveltekit-reload>Sign in</a>

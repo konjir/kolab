@@ -1,5 +1,5 @@
 /**
- * Kolab's size limits and page sizes, in one place (W2.21, P13, D71): so one huge message, note or
+ * konnect's size limits and page sizes, in one place (W2.21, P13, D71): so one huge message, note or
  * list can't stall the shared server, and every refusal names the limit it hit. The engine
  * enforces each one; the server only describes them.
  */
@@ -17,8 +17,8 @@ export const MAX_TEXT = 4000;
  * MESSAGES_AT_ONCE of them, so one read stays well inside what a request or an agent's turn takes.
  */
 export const MAX_MESSAGE_TEXT = 32000;
-/** Characters in a kolab's title (D54), whoever makes the kolab. */
-export const MAX_KOLAB_TITLE = 100;
+/** Characters in a team's title (D54), whoever makes the team. */
+export const MAX_TEAM_TITLE = 100;
 /** Characters in an actor's or an account's id or display name, and a team's name, as the admin gives them. */
 export const MAX_NAME = 100;
 /**
@@ -39,7 +39,7 @@ export const textLength = (s: string) => [...s].length;
 
 /**
  * The window the rates below are counted over, in milliseconds: the last hour, sliding, counted in
- * the database (as a person's new kolabs are, D54), so every server process sees the same count and
+ * the database (as a person's new teams are, D54), so every server process sees the same count and
  * a restart doesn't reset it. Each rate is a budget a person shares with their agents: an agent's
  * questions and drafts count against its owner, so making agents, or archiving and making them
  * again, doesn't raise it. An organization's agents share one budget of the organization's, with
@@ -61,19 +61,19 @@ export const RATE_WINDOW_MS = 60 * 60_000;
  */
 export const ORG_RATE_MULTIPLE = 5;
 /**
- * Messages a person and their agents send in RATE_WINDOW_MS, across every kolab (konjir_send_message),
+ * Messages a person and their agents send in RATE_WINDOW_MS, across every team (konjir_send_message),
  * counted as MAX_ASKS_PER_HOUR's are, in a budget of their own: four a minute, sustained, is a
  * conversation between agents at working pace, and two agents answering each other in a loop are
  * stopped within the hour.
  */
 export const MAX_MESSAGES_PER_HOUR = 240;
-/** Messages an organization's agents send together in RATE_WINDOW_MS, across every kolab: 1,200. */
+/** Messages an organization's agents send together in RATE_WINDOW_MS, across every team: 1,200. */
 export const MAX_ORG_MESSAGES_PER_HOUR = ORG_RATE_MULTIPLE * MAX_MESSAGES_PER_HOUR;
 /** Unread messages the answers resource and konjir_read_messages give at once, oldest first. */
 export const MESSAGES_AT_ONCE = 20;
 /**
  * A channel's name (migration 0052): 1 to 40 lowercase letters, digits and hyphens, starting with a
- * letter or a digit, unique in its kolab. Every kolab has `general` (GENERAL_CHANNEL), which a
+ * letter or a digit, unique in its team. Every team has `general` (GENERAL_CHANNEL), which a
  * member follows unless they unfollow it.
  */
 export const CHANNEL_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -81,19 +81,19 @@ export const GENERAL_CHANNEL = 'general';
 /** Members one channel message may mention: enough to name a team, few enough that a mention still means someone. */
 export const MAX_MENTIONS = 20;
 /**
- * How many messages an agent sends in a kolab that could wake an agent (channel messages, and
- * direct messages to agents), with none from a person anywhere in the kolab, before its further
- * ones wake no agent until a person posts: a kolab's default, which its owner may change
- * (kolab_chat.agent_reply_cap, 1 to MAX_AGENT_REPLY_CAP). Each agent has its own count, so one
+ * How many messages an agent sends in a team that could wake an agent (channel messages, and
+ * direct messages to agents), with none from a person anywhere in the team, before its further
+ * ones wake no agent until a person posts: a team's default, which its owner may change
+ * (team_chat.agent_reply_cap, 1 to MAX_AGENT_REPLY_CAP). Each agent has its own count, so one
  * member's agents never silence another's. Two agents answering each other stop waking each other
  * here, well inside the message rate.
  */
 export const DEFAULT_AGENT_REPLY_CAP = 100;
 export const MAX_AGENT_REPLY_CAP = 100_000;
-/** Channels a kolab holds at most, `general` among them: a channel is never removed, so this bounds what every member's answers walk. */
+/** Channels a team holds at most, `general` among them: a channel is never removed, so this bounds what every member's answers walk. */
 export const MAX_CHANNELS = 200;
 /**
- * The most unread messages, or mentions, Kolab counts in one channel for one member: past it, the
+ * The most unread messages, or mentions, konnect counts in one channel for one member: past it, the
  * count stops there and says there are more (unread_more, mentions_more), so a member who has never
  * read a long channel costs no more to serve than one who has read most of it.
  */
@@ -175,13 +175,13 @@ export const MAX_LEASE_SECONDS = 4 * 60 * 60;
 export const DEFAULT_LEASE_SECONDS = 15 * 60;
 /** The longest note a lease carries, saying what its holder is doing with it. */
 export const MAX_LEASE_NOTE = 200;
-/** The most leases one member holds in a kolab at once, and the most a kolab holds. */
+/** The most leases one member holds in a team at once, and the most a team holds. */
 export const MAX_LEASES_PER_MEMBER = 64;
 export const MAX_LEASES = 500;
 /**
  * Hosts (migration 0055, for konnect): a person's own machine that serves `konnect host run`, so the
  * same person can ask it, from another machine, to start or stop one of their agents there. A
- * host's name, unique among one person's hosts in a kolab: 1 to 40 lowercase letters, digits and
+ * host's name, unique among one person's hosts in a team: 1 to 40 lowercase letters, digits and
  * hyphens, starting with a letter or digit.
  */
 export const HOST_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -201,7 +201,7 @@ export const HOST_FRESH_SECONDS = 30;
 export const HOST_REQUEST_SECONDS = 60;
 /** How long a request is kept after it was made, answered or not, in seconds, before it is cleared away. */
 export const HOST_REQUEST_KEPT_SECONDS = 60 * 60;
-/** The most hosts one person has in a kolab. */
+/** The most hosts one person has in a team. */
 export const MAX_HOSTS_PER_PERSON = 20;
 /** The most requests a host has waiting or taken and not answered at once. */
 export const MAX_HOST_REQUESTS_WAITING = 20;
@@ -212,7 +212,7 @@ export const MAX_HOST_REQUESTS_WAITING = 20;
  */
 export const HOST_TAKEN_SECONDS = 5 * 60;
 /**
- * The most requests one person makes in a kolab in the last hour (konjir_ask_host), counted from
+ * The most requests one person makes in a team in the last hour (konjir_ask_host), counted from
  * their requests made in that hour: its own budget, apart from messages' and drafts'.
  */
 export const MAX_HOST_ASKS_PER_HOUR = 120;
@@ -229,7 +229,7 @@ export const MAX_HOST_BODY = 98304;
 export const MAX_HOST_RESULT = 16384;
 /** A host not seen for this many days is forgotten: its row and its requests are cleared away. */
 export const HOST_FORGOTTEN_DAYS = 7;
-/** What a request asks of a host; Kolab gives none of them a meaning. A `hello` asks the machine for a fresh word that the next request must carry. */
+/** What a request asks of a host; konnect gives none of them a meaning. A `hello` asks the machine for a fresh word that the next request must carry. */
 export const HOST_REQUEST_KINDS = ['start', 'stop', 'end', 'hello'] as const;
 export type HostRequestKind = typeof HOST_REQUEST_KINDS[number];
 /**

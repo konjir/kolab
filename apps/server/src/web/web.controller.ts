@@ -3,11 +3,11 @@ import {
   BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Logger, NotFoundException, Post, Query, Req, Res,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { BROWSER_SECRET, Kolab, maskTokens, webMachine } from '@konjir/engine';
+import { BROWSER_SECRET, Konnect, maskTokens, webMachine } from '@konjir/engine';
 import type {
   WebMe, WebSignIn,
 } from '@konjir/types';
-import { KOLAB, WEB_OPTIONS, type WebOptions } from '../tokens.js';
+import { KONNECT, WEB_OPTIONS, type WebOptions } from '../tokens.js';
 import {
   WEB_CALLBACK, WEB_CLIENT, bindingCookieAttrs, clearInviteCookie, cookieOf, originOf, sameSecret,
 } from '../oauth/oauth.controller.js';
@@ -16,7 +16,7 @@ import {
 } from './auth.js';
 import { WebService, httpError } from './web.service.js';
 
-/** Runs a call, turning Kolab's errors into the API's (WebError), with any token masked. */
+/** Runs a call, turning konnect's errors into the API's (WebError), with any token masked. */
 async function run<T>(fn: () => Promise<T>): Promise<T> {
   try { return await fn(); } catch (e) { throw httpError(e); }
 }
@@ -30,7 +30,7 @@ const pkceCookie = (options: WebOptions) => (options.publicHost ? '__Host-konjir
 const pkcePath = WEB_CALLBACK.slice(0, WEB_CALLBACK.lastIndexOf('/'));
 
 /**
- * The cookie that names this browser to Kolab (D103): a random secret, made at its first sign-in
+ * The cookie that names this browser to konnect (D103): a random secret, made at its first sign-in
  * and kept across them, whose hash is the machine of its sessions (webMachine), so signing in again
  * in this browser replaces only this browser's session, never one on another machine. Read only by
  * the sign-in's callback: `__Host-` behind the TLS proxy, as the PKCE cookie is, and on loopback
@@ -78,7 +78,7 @@ export class WebSessionController {
     @Inject(WEB_OPTIONS) private readonly options: WebOptions,
     @Inject(WebService) private readonly web: WebService,
     @Inject(WebPeople) private readonly people: WebPeople,
-    @Inject(KOLAB) private readonly kolab: Kolab,
+    @Inject(KONNECT) private readonly konnect: Konnect,
   ) {}
 
   /**
@@ -93,13 +93,13 @@ export class WebSessionController {
   }
 
   /**
-   * Starts signing in with the identity provider (D55): the web interface is Kolab's own OAuth
+   * Starts signing in with the identity provider (D55): the web interface is konnect's own OAuth
    * client, `konjir-web`, with PKCE and a state of its own, kept in a cookie only its callback reads.
    */
   @Get('oauth/start')
   start(@Req() req: Request, @Res() res: Response) {
     checkOrigin(req, this.options);
-    if (!this.options.identityLabel) throw new NotFoundException({ error: 'not_found', message: 'signing in with an identity provider isn\'t set up on this Kolab' });
+    if (!this.options.identityLabel) throw new NotFoundException({ error: 'not_found', message: 'signing in with an identity provider isn\'t set up on this server' });
     const base = originOf(req, this.options)!;
     // Where the person goes once signed in (konnect's page, prototype item 8): kept beside the verifier, which only the callback reads.
     const back = returnTo(req.query.return, base, this.options);
@@ -121,7 +121,7 @@ export class WebSessionController {
     checkOrigin(req, this.options);
     const base = originOf(req, this.options)!;
     const [state, verifier, kept] = (cookieOf(req, pkceCookie(this.options)) ?? '').split('.');
-    // The page the sign-in began from, checked again as it was when it began (returnTo); Kolab's root otherwise.
+    // The page the sign-in began from, checked again as it was when it began (returnTo); konnect's root otherwise.
     let to = '/';
     try { to = kept ? returnTo(Buffer.from(kept, 'base64url').toString(), base, this.options) ?? '/' : '/'; } catch { to = '/'; }
     const back = (error?: string) => {
@@ -139,7 +139,7 @@ export class WebSessionController {
       const kept = cookieOf(req, browserCookie(this.options));
       const browser = kept && BROWSER_SECRET.test(kept) ? kept : randomBytes(32).toString('base64url');
       const place = browserPlace(req.headers['user-agent']);
-      const t = await this.kolab.exchangeCode({
+      const t = await this.konnect.exchangeCode({
         code: q.code, clientId: WEB_CLIENT, redirectUri: `${base}${WEB_CALLBACK}`, codeVerifier: verifier, machine: webMachine(browser), ...(place ? { place } : {}),
         // The session this browser still holds, if any, is replaced too, when it is the same person's:
         // one from before it had a machine of its own, or a token sign-in's.
@@ -182,7 +182,7 @@ export class WebSessionController {
     // Only a person's session ends here; the cookies are cleared whatever they held.
     const person = token ? await this.people.check(token).then(() => true, () => false) : false;
     if (person) await run(() => this.web.signOut(token!));
-    if (refresh) await this.kolab.revokeToken(refresh, { clientId: WEB_CLIENT }).catch(() => undefined);
+    if (refresh) await this.konnect.revokeToken(refresh, { clientId: WEB_CLIENT }).catch(() => undefined);
     clearSessionCookie(res, this.options);
     clearInviteCookie(res, this.options);
   }

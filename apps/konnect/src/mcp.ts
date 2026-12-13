@@ -51,7 +51,7 @@
  */
 import { McpServer } from '@modelcontextprotocol/server';
 import { StoredLogin } from '@konjir/login';
-import { KolabBridge } from '@konjir/channel-bridge/bridge';
+import { KonnectBridge } from '@konjir/channel-bridge/bridge';
 import { framed, type Reader } from './frame.js';
 import { wakeDescriber } from './wake.js';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
@@ -107,7 +107,7 @@ export interface McpOptions {
   now?: () => number;
   /** 0: never by itself, only when `lookAtSchedules` is called (for tests). */
   scheduleEveryMs?: number;
-  /** The bridge's reconnect delays (KolabBridge's backoff); for tests. */
+  /** The bridge's reconnect delays (KonnectBridge's backoff); for tests. */
   backoff?: { initialMs: number; maxMs: number; steadyMs?: number };
 }
 
@@ -137,7 +137,7 @@ export function sessionGone(e: unknown): boolean {
  * The server, connected to `transport`: its tools, and the agent's session to the service.
  * Resolves with it once connected; `close` ends both.
  */
-export async function serveMcp(opts: McpOptions, transport: Transport): Promise<{ server: McpServer; close: () => Promise<void>; readonly bridge: KolabBridge | undefined; readonly instructions: string; lookAtSchedules: () => Promise<void> }> {
+export async function serveMcp(opts: McpOptions, transport: Transport): Promise<{ server: McpServer; close: () => Promise<void>; readonly bridge: KonnectBridge | undefined; readonly instructions: string; lookAtSchedules: () => Promise<void> }> {
   const log = opts.log ?? (() => undefined);
   let client: Promise<TeamClient> | undefined;
   const session = () => {
@@ -316,11 +316,11 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     return true;
   };
 
-  let bridge: KolabBridge | undefined;
+  let bridge: KonnectBridge | undefined;
   const startWaking = (c: TeamClient) => {
     if (opts.wake === false || bridge) return;
     const messages = wakeDescriber(new Set(opts.wakeOn ?? []), undefined, c.me.owner ?? undefined);
-    bridge = new KolabBridge({
+    bridge = new KonnectBridge({
       url: opts.url, login: new StoredLogin(opts.url, { path: opts.file, clientName: CLIENT_NAME }), agent: c.me.actor,
       catalog: false, channelName: 'konnect channel',
       describe: { startup: messages.startup, change: (uri, before, after) => { lookForChanged(sameBody(before, after)); return messages.change(uri, before, after); } },

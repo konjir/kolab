@@ -2,7 +2,7 @@
   "name": "@konjir/server",
   "version": "0.8.0",
   "private": true,
-  "description": "The Kolab MCP server",
+  "description": "The konnect MCP server",
   "license": "FSL-1.1-ALv2",
   "type": "module",
   "exports": {

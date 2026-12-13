@@ -1,26 +1,26 @@
 /**
- * One sign-in across a person's teams (Lee, 2026-12-12), against the local Kolab of
+ * One sign-in across a person's teams (Lee, 2026-12-12), against the local konnect of
  * playwright.config.ts: Ann owns hub and is in ops (Ed's); lab is Cy's. konnect names the team on
- * each call to Kolab's /mcp (the konjir-team header) with the one session cookie, and Kolab works
+ * each call to konnect's /mcp (the konjir-team header) with the one session cookie, and konnect works
  * there through a team session of its own.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { kolab } from '@konjir/kolab-client';
-import { teamClient } from '@konjir/kolab-client/mcp';
-import { fixedToken } from '@konjir/kolab-client/testing';
-import { KOLAB, KONNECT, MCP_FROM_NODE, seeded, sessionToken, signIn } from './hosts.ts';
+import { konnectApi } from '@konjir/konnect-client';
+import { teamClient } from '@konjir/konnect-client/mcp';
+import { fixedToken } from '@konjir/konnect-client/testing';
+import { KONNECT, MCP_FROM_NODE, seeded, sessionToken, signIn } from './hosts.ts';
 
 const list = (page: Page) => page.getByTestId('message-list');
 const row = (page: Page, id: string) => list(page).locator(`[data-id="${id}"]`);
 /** ops's seed, beside hub's (apps/server/scripts/konnect-local.ts). */
 const ops = () => (seeded() as ReturnType<typeof seeded> & { ops: { tokens: { ed: string }; ids: string[] } }).ops;
 
-/** Every /mcp request the page sends: the team it names, whether it carried a token of its own, and Kolab's answer. */
+/** Every /mcp request the page sends: the team it names, whether it carried a token of its own, and konnect's answer. */
 function mcpCalls(page: Page) {
   const seen: { team?: string; authorization?: string; cookie: boolean; status: number }[] = [];
   page.on('response', async (res) => {
     const req = res.request();
-    if (!req.url().startsWith(`${KOLAB}/mcp`) || req.method() === 'OPTIONS') return;
+    if (!req.url().startsWith(`${KONNECT}/mcp`) || req.method() === 'OPTIONS') return;
     const h = await req.allHeaders();
     seen.push({ team: h['konjir-team'], authorization: h.authorization, cookie: /konjir_session=/.test(h.cookie ?? ''), status: res.status() });
   });
@@ -92,7 +92,7 @@ test('a message another member sends in ops arrives over ops\'s live stream', as
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
   await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
   const ed = await teamClient(MCP_FROM_NODE, fixedToken(ops().tokens.ed));
-  const { sent } = await kolab(ed).sendChannelMessage('general', `Ed in ops, ${Date.now()}`);
+  const { sent } = await konnectApi(ed).sendChannelMessage('general', `Ed in ops, ${Date.now()}`);
   await ed.close();
   await expect(row(page, sent.id)).toBeVisible({ timeout: 10_000 });
 });
@@ -123,9 +123,9 @@ test('signing out ends the sign-in in both teams, and deletes the one cache', as
   await page.getByTestId('sign-out').click();
   await expect(page.getByTestId('sign-in-link')).toBeVisible();
   await expect.poll(() => cachedTeams(page)).toStrictEqual({});
-  // The old cookie opens neither team at Kolab.
+  // The old cookie opens neither team at konnect.
   for (const team of ['hub', 'ops']) {
-    const r = await context.request.post(`${KOLAB}/mcp`, {
+    const r = await context.request.post(`${KONNECT}/mcp`, {
       headers: { origin: KONNECT, cookie: `konjir_session=${encodeURIComponent(token)}`, 'konjir-team': team, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     });

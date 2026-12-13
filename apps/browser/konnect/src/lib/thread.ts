@@ -1,12 +1,12 @@
 /**
  * A conversation's messages as its screen shows them (from konnect's Expo app's
- * src/kolab/thread.ts and routes.ts): which start a group (another sender, more than a minute
+ * src/team/thread.ts and routes.ts): which start a group (another sender, more than a minute
  * after the one before, or another day), the day's label, a message's nonce, what a reply quotes,
  * and a list's short time.
  */
-import type { Msg } from '@konjir/kolab-client';
+import type { Msg } from '@konjir/konnect-client';
 
-/** A message on screen: Kolab's, or one being sent (`pending`), shown at once and reconciled with Kolab's answer. */
+/** A message on screen: konnect's, or one being sent (`pending`), shown at once and reconciled with konnect's answer. */
 export interface ShownMsg extends Msg { capped?: boolean; pending?: 'sending' | 'failed' }
 
 const dayOf = (iso: string) => {
@@ -45,8 +45,8 @@ export function shortWhen(iso: string | undefined, now = new Date()): string | u
 }
 
 /**
- * A message's nonce, which is also its id on screen until Kolab's answer: a ULID's shape (time,
- * then randomness, Crockford base 32), within Kolab's 1 to 100 characters of [A-Za-z0-9._:-].
+ * A message's nonce, which is also its id on screen until konnect's answer: a ULID's shape (time,
+ * then randomness, Crockford base 32), within konnect's 1 to 100 characters of [A-Za-z0-9._:-].
  */
 export function nonce(now = Date.now()): string {
   const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';

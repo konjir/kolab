@@ -1,7 +1,7 @@
 /**
- * Kolab's tools as the apps call them, typed: every operation is a `tools/call`, and its result is
- * the call's structuredContent; a refused call (isError) throws a KolabRefused with Kolab's words.
- * Ported from the Expo app's src/kolab/api.ts (since deleted), the part the prototype needs. Nothing here
+ * konnect's tools as the apps call them, typed: every operation is a `tools/call`, and its result is
+ * the call's structuredContent; a refused call (isError) throws a KonnectRefused with konnect's words.
+ * Ported from the Expo app's src/team/api.ts (since deleted), the part the prototype needs. Nothing here
  * makes a request: an app that only needs these types and calls pays for no client.
  */
 import { SEARCH_PAGE_DEFAULT, type Channel, type ChannelMessage, type Conversation, type Member, type Message, type MyTeams, type NotificationPrefs, type SearchResult } from '@konjir/types';
@@ -13,18 +13,18 @@ export interface ToolCaller {
   request?<T>(method: string, params?: Record<string, unknown>): Promise<T>;
 }
 
-export class KolabRefused extends Error { override name = 'KolabRefused'; }
+export class KonnectRefused extends Error { override name = 'KonnectRefused'; }
 
 export async function call<T>(client: ToolCaller, name: string, args: Record<string, unknown> = {}): Promise<T> {
   const r = await client.callTool({ name, arguments: args });
   if (r.isError) {
     const text = (r.content ?? []).map((c) => (c.type === 'text' ? c.text ?? '' : '')).join(' ').trim();
-    throw new KolabRefused(text || `Kolab refused ${name}`);
+    throw new KonnectRefused(text || `konnect refused ${name}`);
   }
   return r.structuredContent as T;
 }
 
-export interface Me { actor: string; kolab: string; role: string; kind?: string; owner?: string | null; subscribe: string[] }
+export interface Me { actor: string; team: string; role: string; kind?: string; owner?: string | null; subscribe: string[] }
 export type Page<K extends string, T> = { [k in K]: T[] } & { next?: string | null };
 /** A conversation's page: `newer` toward its newer messages, there once it was opened at one (`around`). */
 export type ConversationPage<T> = Page<'messages', T> & { newer?: string | null };
@@ -50,7 +50,7 @@ const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}
 /** How many messages a conversation's page holds. */
 export const CONVERSATION_PAGE = 50;
 
-export const kolab = (client: ToolCaller) => ({
+export const konnectApi = (client: ToolCaller) => ({
   whoami: () => call<Me>(client, 'konjir_whoami'),
   channels: () => call<Page<'channels', Channel>>(client, 'konjir_list_channels', { limit: 200 }),
   members: () => call<Page<'members', Member>>(client, 'konjir_list_members', { limit: 200 }),
@@ -83,18 +83,18 @@ export const kolab = (client: ToolCaller) => ({
   /** What this team pushes to the person (konnect's app's sessions only: another is refused). */
   notificationPrefs: () => call<NotificationPrefs>(client, 'konjir_get_notification_prefs'),
   setNotificationPrefs: (p: { level?: NotificationPrefs['level']; muted_channels?: string[]; hide_preview?: boolean }) => call<NotificationPrefs>(client, 'konjir_set_notification_prefs', p),
-  /** Every kolab the person is a member of, with their unread there, and their invitations (one sign-in covers them all). */
+  /** Every team the person is a member of, with their unread there, and their invitations (one sign-in covers them all). */
   myTeams: () => call<MyTeams>(client, 'konjir_list_my_teams'),
   /** The invitation waiting for the person to `team`: accepted (they become a member) or declined. */
-  acceptInvitation: (team: string) => call<{ kolab: string }>(client, 'konjir_accept_invitation', { kolab: team }),
-  declineInvitation: (team: string) => call<{ declined: true }>(client, 'konjir_decline_invitation', { kolab: team }),
+  acceptInvitation: (team: string) => call<{ team: string }>(client, 'konjir_accept_invitation', { team }),
+  declineInvitation: (team: string) => call<{ declined: true }>(client, 'konjir_decline_invitation', { team }),
   // Web push (PROTOTYPE, the plan's part 4).
   webPushKey: () => call<{ public_key: string }>(client, 'konjir_get_web_push_key'),
   registerWebPush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
     call<{ subscription: { endpoint: string; created_at: string; last_seen_at: string } }>(client, 'konjir_register_web_push', { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }),
   unregisterWebPush: (endpoint: string) => call<{ unregistered: boolean }>(client, 'konjir_unregister_web_push', { endpoint }),
 });
-export type KolabApi = ReturnType<typeof kolab>;
+export type KonnectApi = ReturnType<typeof konnectApi>;
 
 export type ConversationKind = 'channel' | 'dm';
 
@@ -115,13 +115,13 @@ export const toMsg = (m: ChannelMessage | Message): Msg => ({
 /**
  * A page of a conversation as a screen keeps it, newest first: `next` toward older messages,
  * `newer` toward newer ones (once opened at a message). `opened` says how the page a conversation
- * was opened at came to be: `around` the message, or `missing`, Kolab having refused it (no such
+ * was opened at came to be: `around` the message, or `missing`, konnect having refused it (no such
  * message there), so the newest instead.
  */
 export interface ConversationPageOf { messages: Msg[]; next?: string; newer?: string; opened?: 'around' | 'missing' }
 
-/** A conversation's page at `at`, from Kolab: around a message if it can be, else the newest, saying why. */
-export async function conversationPage(api: KolabApi, kind: ConversationKind, name: string, at?: PageAt): Promise<ConversationPageOf> {
+/** A conversation's page at `at`, from konnect: around a message if it can be, else the newest, saying why. */
+export async function conversationPage(api: KonnectApi, kind: ConversationKind, name: string, at?: PageAt): Promise<ConversationPageOf> {
   const read = async (where?: PageAt): Promise<ConversationPageOf> => {
     const page = kind === 'channel' ? await api.channelMessages(name, where) : await api.directMessages(name, where);
     return { messages: (page.messages as (ChannelMessage | Message)[]).map(toMsg), next: page.next ?? undefined, newer: page.newer ?? undefined };
@@ -130,7 +130,7 @@ export async function conversationPage(api: KolabApi, kind: ConversationKind, na
   try {
     return { ...(await read(at)), opened: 'around' };
   } catch (e) {
-    if (!(e instanceof KolabRefused)) throw e;
+    if (!(e instanceof KonnectRefused)) throw e;
     return { ...(await read()), opened: 'missing' };
   }
 }

@@ -1,10 +1,10 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { McpResource, McpToolRegistry, type McpHandlerContext } from '@onivoro/server-mcp';
-import { Kolab, RoleError, type ListenerState } from '@konjir/engine';
+import { Konnect, RoleError, type ListenerState } from '@konjir/engine';
 import { LAYERS, MESSAGES_AT_ONCE, UNREAD_COUNT_CEILING, isInboxEvent, type Layer } from '@konjir/types';
 import { ListenStreams } from './listen-streams.js';
-import { sessionOf } from './results.js';
-import { KOLAB } from './tokens.js';
+import { sessionOf, withOlderNames } from './results.js';
+import { KONNECT } from './tokens.js';
 import { uriOf } from './uris.js';
 
 /** Each layer's inbox and each actor's answers, and the push that signals them. */
@@ -15,7 +15,7 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Push');
 
   constructor(
-    @Inject(KOLAB) private readonly kolab: Kolab,
+    @Inject(KONNECT) private readonly konnect: Konnect,
     @Inject(McpToolRegistry) private readonly registry: McpToolRegistry,
     @Inject(ListenStreams) private readonly streams: ListenStreams,
   ) {}
@@ -26,12 +26,12 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Push: every open subscriptions/listen stream that subscribed to an inbox hears when it
-   * changes, whichever Kolab process on the database made the change (API5). An inbox is one
-   * kolab's, so a change in one kolab signals no other's (D50). First, ListenStreams closes the
+   * changes, whichever konnect process on the database made the change (API5). An inbox is one
+   * team's, so a change in one team signals no other's (D50). First, ListenStreams closes the
    * streams of any session that has ended (D41).
    */
   async onModuleInit() {
-    this.unsubscribe = this.kolab.onEvent((e) => {
+    this.unsubscribe = this.konnect.onEvent((e) => {
       if (!isInboxEvent(e)) return;
       this.pending.add(uriOf(e));
       if (this.scheduled) return;
@@ -39,14 +39,14 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
       setImmediate(() => void this.signal());
     });
     // After boot, a lost listener degrades push, not the server: say so as it happens.
-    this.unwatch = this.kolab.onListenerState((s) => this.report(s));
+    this.unwatch = this.konnect.onListenerState((s) => this.report(s));
     // A server that can't hear other processes at boot doesn't start.
-    await this.kolab.listen();
+    await this.konnect.listen();
   }
 
   /**
    * Logs when this process stops hearing other processes' changes, and when it hears them again.
-   * The listener re-establishes the connection itself and the Kolab resyncs (Kolab.listen); this
+   * The listener re-establishes the connection itself and the server resyncs (Konnect.listen); this
    * reports what actually happened, however short the outage.
    */
   report(s: ListenerState) {
@@ -70,10 +70,10 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
 
   @McpResource({
     name: 'konjir_inbox',
-    uri: 'konjir://inbox/{kolab}/{layer}',
+    uri: 'konjir://inbox/{team}/{layer}',
     isTemplate: true,
-    title: 'A layer\'s work queue in your kolab',
-    description: 'Kept for the clients that subscribe to it, as konjir_whoami lists it: its lists, queries and marks, are always empty now. Only your own kolab\'s inboxes can be read or subscribed to.',
+    title: 'A layer\'s work queue in your team',
+    description: 'Kept for the clients that subscribe to it, as konjir_whoami lists it: its lists, queries and marks, are always empty now. Only your own team\'s inboxes can be read or subscribed to.',
     mimeType: 'application/json',
   })
   inbox(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {
@@ -84,21 +84,21 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
     const layer = String(vars.layer) as Layer;
     const session = sessionOf(context?.authInfo);
     if (!session) throw new RoleError('reading an inbox needs an agent session token');
-    const me = await this.kolab.sessionInfo(session);
-    // Only the session's own kolab (TEN12). Another kolab's inbox reads as if it didn't exist.
-    if (!LAYERS.includes(layer) || decoded(vars.kolab) !== me.kolab) throw new Error(`no inbox ${uri.href}`);
+    const me = await this.konnect.sessionInfo(session);
+    // Only the session's own team (TEN12). Another team's inbox reads as if it didn't exist.
+    if (!LAYERS.includes(layer) || decoded(vars.team) !== me.team) throw new Error(`no inbox ${uri.href}`);
     // The inbox held a layer's questions, notes, marks, review requests and case files, all gone with
-    // Kolab's documents: it stays, empty, since every client subscribes to it and reads its lists.
-    const body = { kolab: me.kolab, layer, queries: [], marks: [] };
+    // konnect's documents: it stays, empty, since every client subscribes to it and reads its lists.
+    const body = withOlderNames({ team: me.team, layer, queries: [], marks: [] });
     return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(body, null, 2) }] };
   }
 
   @McpResource({
     name: 'konjir_answers',
-    uri: 'konjir://answers/{kolab}/{actor}',
+    uri: 'konjir://answers/{team}/{actor}',
     isTemplate: true,
-    title: 'Your unread messages in your kolab',
-    description: `The unread messages other members sent you in your session\'s kolab (messages: unread, how many, and items, the oldest ${MESSAGES_AT_ONCE}; konjir_read_messages reads them and marks them read; one an agent sent you, an agent, past the kolab\'s agent_reply_cap of agent messages in a row is marked capped: true, and wakes no one; waking is how many unread may wake you, counted up to ${UNREAD_COUNT_CEILING}, with waking_more true past it), and your unread channel messages there (channels: one entry per channel you follow with any unread, and per other channel with an unread message that mentions you, each with channel, following, unread and mentions, each counted up to ${UNREAD_COUNT_CEILING} with unread_more and mentions_more saying there are more, and items: the oldest ${MESSAGES_AT_ONCE} unread where you follow, with the newest ${MESSAGES_AT_ONCE} that mention you; each item says whether it mentions you (mentions_you), whether it is capped (its sender, an agent, had sent more than the kolab\'s agent_reply_cap of messages that could wake an agent since a person last posted there; judged against the cap as it is now) and whether it wakes you (wakes: you are an agent, it mentions you, and it isn\'t capped); konjir_read_channel reads them). queries is always empty, kept for the clients that read it. Updated whenever a message arrives, here or in a channel you follow or are mentioned in. Only your own answers, in your own kolab, can be read or subscribed to.`,
+    title: 'Your unread messages in your team',
+    description: `The unread messages other members sent you in your session\'s team (messages: unread, how many, and items, the oldest ${MESSAGES_AT_ONCE}; konjir_read_messages reads them and marks them read; one an agent sent you, an agent, past the team\'s agent_reply_cap of agent messages in a row is marked capped: true, and wakes no one; waking is how many unread may wake you, counted up to ${UNREAD_COUNT_CEILING}, with waking_more true past it), and your unread channel messages there (channels: one entry per channel you follow with any unread, and per other channel with an unread message that mentions you, each with channel, following, unread and mentions, each counted up to ${UNREAD_COUNT_CEILING} with unread_more and mentions_more saying there are more, and items: the oldest ${MESSAGES_AT_ONCE} unread where you follow, with the newest ${MESSAGES_AT_ONCE} that mention you; each item says whether it mentions you (mentions_you), whether it is capped (its sender, an agent, had sent more than the team\'s agent_reply_cap of messages that could wake an agent since a person last posted there; judged against the cap as it is now) and whether it wakes you (wakes: you are an agent, it mentions you, and it isn\'t capped); konjir_read_channel reads them). queries is always empty, kept for the clients that read it. Updated whenever a message arrives, here or in a channel you follow or are mentioned in. Only your own answers, in your own team, can be read or subscribed to.`,
     mimeType: 'application/json',
   })
   answers(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {
@@ -108,19 +108,20 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
   private async readAnswers(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {
     const session = sessionOf(context?.authInfo);
     if (!session) throw new RoleError('reading answers needs an agent session token');
-    const me = await this.kolab.sessionInfo(session);
-    if (decoded(vars.actor) !== me.actor || decoded(vars.kolab) !== me.kolab) {
-      throw new RoleError('you can only read your own answers, in your session\'s kolab');
+    const me = await this.konnect.sessionInfo(session);
+    if (decoded(vars.actor) !== me.actor || decoded(vars.team) !== me.team) {
+      throw new RoleError('you can only read your own answers, in your session\'s team');
     }
     // queries stays, always empty, for the clients that recognise this body by it.
-    const body = { kolab: me.kolab, actor: me.actor, queries: [],
+    // kolab beside team (withOlderNames), as the channel published konnect bundles reads it.
+    const body = { team: me.team, kolab: me.team, actor: me.actor, queries: [],
       // The unread messages other members sent you here, oldest first, with how many are unread in
       // all: konjir_read_messages reads them and marks them read (migration 0050).
       // waking: how many of them may wake an agent (not capped), so a client wakes when it rises.
-      messages: { ...(await this.kolab.unreadMessages(session)), ...(await this.kolab.wakingMessages(session)) },
+      messages: { ...(await this.konnect.unreadMessages(session)), ...(await this.konnect.wakingMessages(session)) },
       // The unread messages in the channels you follow, and those that mention you in any other,
       // each saying whether it should wake an agent (migration 0052).
-      channels: await this.kolab.unreadChannels(session),
+      channels: await this.konnect.unreadChannels(session),
     };
     return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(body, null, 2) }] };
   }

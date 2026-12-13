@@ -1,4 +1,4 @@
-// konnect doctor and shell completion, against a Kolab started here: what doctor says of a machine
+// konnect doctor and shell completion, against a server started here: what doctor says of a machine
 // where everything works and of one where things need doing, and what completion offers at each
 // place on the command line, from what konnect itself knows and from the team's channels and members.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

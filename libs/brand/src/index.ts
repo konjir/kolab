@@ -157,7 +157,7 @@ export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&
 
 /**
  * The style of a small page that stands alone, loads nothing and runs no script: the tokens, a
- * column with the wordmark above a card, and the horizon at the foot. Kolab's sign-in pages and the
+ * column with the wordmark above a card, and the horizon at the foot. konnect's sign-in pages and the
  * CLI's sign-in page are both built on it, so one leads into the other without a change of face.
  * The faces fall back to the system's where Konjir's aren't installed, since nothing is loaded.
  */

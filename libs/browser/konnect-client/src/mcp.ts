@@ -1,37 +1,37 @@
 /**
- * Kolab's /mcp from a browser, over its own fetch, with no MCP SDK (Lee, 2026-12-12): exactly what
- * konnect and Kolab's pages use, which is three things.
+ * konnect's /mcp from a browser, over its own fetch, with no MCP SDK (Lee, 2026-12-12): exactly what
+ * konnect's pages use, which is three things.
  *
- * - **Calls:** `tools/call` (and any other request, `server/discover` to connect) as Kolab's
+ * - **Calls:** `tools/call` (and any other request, `server/discover` to connect) as konnect's
  *   transport takes a 2026-07-28 client's, each request standing alone: the protocol version, the
  *   client's name and its capabilities in the request's `_meta`, and the `mcp-protocol-version`,
- *   `mcp-method` and `mcp-name` headers beside it. Kolab answers with JSON or, as it chooses, a
+ *   `mcp-method` and `mcp-name` headers beside it. konnect answers with JSON or, as it chooses, a
  *   stream of server-sent events holding the answer; both are read. A tool's result is typed by
- *   `kolab()` (api.ts), and a refusal (`isError`) throws KolabRefused.
+ *   `konnectApi()` (api.ts), and a refusal (`isError`) throws KonnectRefused.
  * - **The live stream:** `subscriptions/listen` on the person's resources, a stream of server-sent
- *   events: Kolab's acknowledgement first (`notifications/subscriptions/acknowledged`, naming the
- *   listen request), then `notifications/resources/updated` as things change, and, when Kolab
+ *   events: konnect's acknowledgement first (`notifications/subscriptions/acknowledged`, naming the
+ *   listen request), then `notifications/resources/updated` as things change, and, when konnect
  *   closes it gracefully, the listen request's result. Closing it from here aborts the request.
  * - **Tokens:** a TokenSource's bearer token (a test's, a hand-issued session's), or none, where
- *   the fetch carries Kolab's session cookie instead (kolabSession, session.ts).
+ *   the fetch carries konnect's session cookie instead (konnectSession, session.ts).
  *
  * The SDK it replaces was 309 kB minified, 82 kB gzipped, most of it zod's schemas for the whole
- * protocol; Kolab is the only server this ever talks to, and its answers are checked where they
+ * protocol; konnect is the only server this ever talks to, and its answers are checked where they
  * are used.
  */
-import { kolab, type KolabApi, type Me, type ToolCaller } from './api.ts';
+import { konnectApi, type KonnectApi, type Me, type ToolCaller } from './api.ts';
 import { SignedOut, present, sessionFetch, signInHref, signOut, type Fetch } from './session.ts';
 
-/** The protocol revision Kolab's transport speaks with a client that sends each request alone. */
+/** The protocol revision konnect's transport speaks with a client that sends each request alone. */
 export const PROTOCOL = '2026-07-28';
 
-/** A JSON-RPC error Kolab answered (an unknown tool, bad arguments: not a tool's own refusal, which is a result). */
+/** A JSON-RPC error konnect answered (an unknown tool, bad arguments: not a tool's own refusal, which is a result). */
 export class McpError extends Error {
   override name = 'McpError';
   constructor(readonly code: number, message: string, readonly data?: unknown) { super(message); }
 }
 
-/** Kolab answered a request with an HTTP error: refused (403), no session (401), or failing. */
+/** konnect answered a request with an HTTP error: refused (403), no session (401), or failing. */
 export class McpHttpError extends Error {
   override name = 'McpHttpError';
   constructor(readonly status: number, message: string) { super(message); }
@@ -41,16 +41,16 @@ export interface ToolResult { isError?: boolean; content?: { type: string; text?
 
 /** An open `subscriptions/listen` stream. */
 export interface Subscription {
-  /** Settles when the stream ends: closed here (`local`), by Kolab gracefully (`graceful`), or lost (`remote`). */
+  /** Settles when the stream ends: closed here (`local`), by konnect gracefully (`graceful`), or lost (`remote`). */
   closed: Promise<'local' | 'graceful' | 'remote'>;
   close(): Promise<void>;
 }
 
 export interface McpClient extends ToolCaller {
   callTool(req: { name: string; arguments?: Record<string, unknown> }): Promise<ToolResult>;
-  /** Any request, its result as Kolab sent it. */
+  /** Any request, its result as konnect sent it. */
   request<T>(method: string, params?: Record<string, unknown>): Promise<T>;
-  /** Opens a live stream on these resources, resolving once Kolab acknowledges it; `onUpdate` hears each resource that changed. */
+  /** Opens a live stream on these resources, resolving once konnect acknowledges it; `onUpdate` hears each resource that changed. */
   listen(resourceSubscriptions: string[], onUpdate: (uri: string) => void, opts?: { ackTimeoutMs?: number }): Promise<Subscription>;
   /** Closes every live stream this client opened. */
   close(): Promise<void>;
@@ -91,7 +91,7 @@ export async function* events(body: ReadableStream<Uint8Array>, signal?: AbortSi
   }
 }
 
-/** What Kolab said in an HTTP error's body, if anything readable. */
+/** What konnect said in an HTTP error's body, if anything readable. */
 async function httpError(res: Response, method: string): Promise<McpHttpError> {
   let said = '';
   try {
@@ -101,18 +101,18 @@ async function httpError(res: Response, method: string): Promise<McpHttpError> {
       said = typeof j.message === 'string' ? j.message : typeof j.error === 'object' && typeof j.error?.message === 'string' ? j.error.message : '';
     } catch { said = text.slice(0, 200); }
   } catch { /* no body */ }
-  return new McpHttpError(res.status, `Kolab answered ${method} with ${res.status}${said ? `: ${said}` : ''}`);
+  return new McpHttpError(res.status, `konnect answered ${method} with ${res.status}${said ? `: ${said}` : ''}`);
 }
 
 /**
- * A client of the Kolab /mcp at `url`, sending each request through `fetch` (which carries the
+ * A client of the server /mcp at `url`, sending each request through `fetch` (which carries the
  * token or the cookie) with `headers` besides its own. It makes no request until asked.
  */
 export function mcpClient(url: string, opts: { name?: string; version?: string; fetch?: Fetch; headers?: () => Record<string, string> } = {}): McpClient {
   const send: Fetch = opts.fetch ?? ((i, init) => fetch(i, init));
   const meta = {
     'io.modelcontextprotocol/protocolVersion': PROTOCOL,
-    'io.modelcontextprotocol/clientInfo': { name: opts.name ?? 'kolab-browser', version: opts.version ?? '0.0.0' },
+    'io.modelcontextprotocol/clientInfo': { name: opts.name ?? 'team-browser', version: opts.version ?? '0.0.0' },
     'io.modelcontextprotocol/clientCapabilities': {},
   };
   let next = 1;
@@ -143,7 +143,7 @@ export function mcpClient(url: string, opts: { name?: string; version?: string; 
     } else {
       answer = await res.json() as Message;
     }
-    if (!answer) throw new McpHttpError(res.status, `Kolab's answer to ${method} ended without one`);
+    if (!answer) throw new McpHttpError(res.status, `konnect's answer to ${method} ended without one`);
     if (answer.error) throw new McpError(answer.error.code, answer.error.message, answer.error.data);
     return answer.result as T;
   }
@@ -169,15 +169,15 @@ export function mcpClient(url: string, opts: { name?: string; version?: string; 
       if (!res.ok) throw await httpError(res, 'subscriptions/listen');
       if (!/^text\/event-stream/i.test(res.headers.get('content-type') ?? '')) {
         const m = await res.json().catch(() => undefined) as Message | undefined;
-        throw m?.error ? new McpError(m.error.code, m.error.message, m.error.data) : new McpHttpError(res.status, 'Kolab closed the live stream before acknowledging it');
+        throw m?.error ? new McpError(m.error.code, m.error.message, m.error.data) : new McpHttpError(res.status, 'konnect closed the live stream before acknowledging it');
       }
       const stream = events(res.body!, abort.signal);
-      // Kolab's acknowledgement first; then what changed, until the stream ends.
+      // konnect's acknowledgement first; then what changed, until the stream ends.
       for (;;) {
         const { value: m, done } = await stream.next();
-        if (done || settled) throw new McpHttpError(res.status, 'the live stream ended before Kolab acknowledged it');
+        if (done || settled) throw new McpHttpError(res.status, 'the live stream ended before konnect acknowledged it');
         if (m.method === 'notifications/subscriptions/acknowledged' && (m.params?._meta as Record<string, unknown> | undefined)?.['io.modelcontextprotocol/subscriptionId'] === id) break;
-        if (m.id === id) throw m.error ? new McpError(m.error.code, m.error.message, m.error.data) : new McpHttpError(res.status, 'Kolab closed the live stream before acknowledging it');
+        if (m.id === id) throw m.error ? new McpError(m.error.code, m.error.message, m.error.data) : new McpHttpError(res.status, 'konnect closed the live stream before acknowledging it');
       }
       clearTimeout(timer);
       void (async () => {
@@ -194,8 +194,8 @@ export function mcpClient(url: string, opts: { name?: string; version?: string; 
       clearTimeout(timer);
       const how = settled;
       end('remote');
-      if (how === 'local') throw new McpHttpError(0, 'the live stream was closed before Kolab acknowledged it');
-      if (how === 'remote') throw new McpHttpError(0, 'Kolab didn\'t acknowledge the live stream in time');
+      if (how === 'local') throw new McpHttpError(0, 'the live stream was closed before konnect acknowledged it');
+      if (how === 'remote') throw new McpHttpError(0, 'konnect didn\'t acknowledge the live stream in time');
       throw e;
     }
   }
@@ -210,7 +210,7 @@ export function mcpClient(url: string, opts: { name?: string; version?: string; 
 
 export interface TokenSource {
   token(): Promise<string>;
-  /** A token newer than the one Kolab refused. */
+  /** A token newer than the one server refused. */
   renew(refused: string): Promise<string>;
 }
 
@@ -230,7 +230,7 @@ export function authedFetch(tokens: TokenSource, send: Fetch = (i, init) => fetc
   };
 }
 
-/** A client of the Kolab at `url` (its /mcp) for one team's token, connected: Kolab has answered its `server/discover`. */
+/** A client of the server at `url` (its /mcp) for one team's token, connected: konnect has answered its `server/discover`. */
 export async function teamClient(url: string, tokens: TokenSource, opts: { name?: string; fetch?: Fetch } = {}): Promise<McpClient> {
   const client = mcpClient(url, { name: opts.name ?? 'konnect-pwa', fetch: authedFetch(tokens, opts.fetch) });
   await client.request('server/discover');
@@ -267,7 +267,7 @@ export type TeamConnections = ReturnType<typeof teamConnections>;
  * Keeps a `subscriptions/listen` stream open on the person's own resources (whoami's `subscribe`,
  * the answers resource among them) for as long as it isn't stopped, as konnect-mobile's live.tsx
  * did: `onUpdate` on each `notifications/resources/updated`, and once each time a stream opens,
- * to catch up on what changed while there was none. A stream ends when its token does or Kolab
+ * to catch up on what changed while there was none. A stream ends when its token does or konnect
  * restarts; it is opened again with backoff, 1 s doubling to a minute. Returns what stops it.
  */
 export function listen(connect: () => Promise<McpClient>, onUpdate: () => void, opts: { onState?: (open: boolean) => void } = {}): () => void {
@@ -281,7 +281,7 @@ export function listen(connect: () => Promise<McpClient>, onUpdate: () => void, 
     try {
       const client = await connect();
       if (stopped) return;
-      const me = await kolab(client).whoami();
+      const me = await konnectApi(client).whoami();
       if (stopped) return;
       const sub = await client.listen(me.subscribe, () => onUpdate());
       if (stopped) { void sub.close(); return; }
@@ -308,15 +308,15 @@ export function listen(connect: () => Promise<McpClient>, onUpdate: () => void, 
 /** The header naming the team a request with the person's web session works in (the server's TEAM_HEADER). */
 export const TEAM_HEADER = 'konjir-team';
 
-export interface KolabSession {
+export interface KonnectSession {
   /** Who is signed in (in `team`, if named), or null when nobody is (or the session has ended). */
   whoami(team?: string): Promise<Me | null>;
   /**
-   * Kolab's calls, over /mcp with the cookie, in `team` (one of the person's kolabs, named on each
-   * request), or without one in the kolab the person signed in to. A call after the session ends
-   * throws SignedOut; one in a kolab the person isn't a member of, McpHttpError 403.
+   * konnect's calls, over /mcp with the cookie, in `team` (one of the person's teams, named on each
+   * request), or without one in the team the person signed in to. A call after the session ends
+   * throws SignedOut; one in a team the person isn't a member of, McpHttpError 403.
    */
-  api(team?: string): Promise<KolabApi>;
+  api(team?: string): Promise<KonnectApi>;
   /** The client itself, in `team`, for the live stream. */
   client(team?: string): Promise<McpClient>;
   signInHref(back: string): string;
@@ -324,12 +324,12 @@ export interface KolabSession {
 }
 
 /**
- * The session with the Kolab at `origin`, over its cookie (session.ts): the person's, across all
- * their kolabs, each request naming the one it works in (TEAM_HEADER; Lee, 2026-12-12). Connected
- * once, on first use (its `server/discover` answered), and again after Kolab says the session
- * ended; `onSignedOut` hears each time it does. One client for each kolab named, sharing the fetch.
+ * The session with the server at `origin`, over its cookie (session.ts): the person's, across all
+ * their teams, each request naming the one it works in (TEAM_HEADER; Lee, 2026-12-12). Connected
+ * once, on first use (its `server/discover` answered), and again after konnect says the session
+ * ended; `onSignedOut` hears each time it does. One client for each team named, sharing the fetch.
  */
-export function kolabSession(origin: string, opts: { onSignedOut?: () => void; fetch?: Fetch; name?: string } = {}): KolabSession {
+export function konnectSession(origin: string, opts: { onSignedOut?: () => void; fetch?: Fetch; name?: string } = {}): KonnectSession {
   const url = new URL('/mcp', origin).toString();
   let connected: Promise<void> | undefined;
   const clients = new Map<string, McpClient>();
@@ -344,7 +344,7 @@ export function kolabSession(origin: string, opts: { onSignedOut?: () => void; f
   const clientOf = (team = '') => {
     let c = clients.get(team);
     if (!c) {
-      c = mcpClient(url, { name: opts.name ?? 'kolab-browser', fetch, headers: team ? () => ({ [TEAM_HEADER]: team }) : undefined });
+      c = mcpClient(url, { name: opts.name ?? 'team-browser', fetch, headers: team ? () => ({ [TEAM_HEADER]: team }) : undefined });
       clients.set(team, c);
     }
     return c;
@@ -356,11 +356,11 @@ export function kolabSession(origin: string, opts: { onSignedOut?: () => void; f
     })().catch((e: unknown) => { connected = undefined; throw ended ? new SignedOut('signed out') : e; }));
     return clientOf(team);
   };
-  // A call Kolab answered 401 is the session ended, whatever error the client made of it.
+  // A call konnect answered 401 is the session ended, whatever error the client made of it.
   const guard = <T>(p: Promise<T>) => p.catch((e: unknown) => { throw ended ? new SignedOut('signed out') : e; });
   const api = async (team?: string) => {
-    const raw = kolab(await connect(team));
-    return Object.fromEntries(Object.entries(raw).map(([k, f]) => [k, (...a: unknown[]) => guard((f as (...x: unknown[]) => Promise<unknown>)(...a))])) as KolabApi;
+    const raw = konnectApi(await connect(team));
+    return Object.fromEntries(Object.entries(raw).map(([k, f]) => [k, (...a: unknown[]) => guard((f as (...x: unknown[]) => Promise<unknown>)(...a))])) as KonnectApi;
   };
   return {
     api,

@@ -79,14 +79,22 @@ async function snapshot(c) {
   return { migrations, counts };
 }
 
-/** The tables the given migration files leave: each one created, less each one dropped. */
+/**
+ * The tables the given migration files leave: each one created, less each one dropped (a drop may
+ * name several, as 0069's does), and each one renamed under its new name (as 0070's are), in order.
+ */
 function expectedTables(files) {
   const names = new Set();
+  const NAME = String.raw`(?:public\.)?"?[a-z_][a-z0-9_]*"?`;
+  const bare = (n) => n.replace(/^public\./i, '').replace(/"/g, '').toLowerCase();
+  const statement = new RegExp(String.raw`\b(?:(create)\s+table\s+(?:if\s+not\s+exists\s+)?(${NAME})|(drop)\s+table\s+(?:if\s+exists\s+)?(${NAME}(?:\s*,\s*${NAME})*)|alter\s+table\s+(?:if\s+exists\s+)?(${NAME})\s+(rename)\s+to\s+(${NAME}))`, 'gi');
   for (const f of [...files].sort()) {
     if (!fs.existsSync(path.join(MIGRATIONS, f))) continue;
     const sql = fs.readFileSync(path.join(MIGRATIONS, f), 'utf8').replace(/--[^\n]*/g, '');
-    for (const m of sql.matchAll(/\b(create|drop)\s+table\s+(?:if\s+(?:not\s+)?exists\s+)?(?:public\.)?"?([a-z_][a-z0-9_]*)"?/gi)) {
-      if (m[1].toLowerCase() === 'create') names.add(m[2].toLowerCase()); else names.delete(m[2].toLowerCase());
+    for (const m of sql.matchAll(statement)) {
+      if (m[1]) names.add(bare(m[2]));
+      else if (m[3]) for (const n of m[4].split(',')) names.delete(bare(n.trim()));
+      else if (m[6] && names.delete(bare(m[5]))) names.add(bare(m[7]));
     }
   }
   names.add('kj_migration');
@@ -272,7 +280,8 @@ async function smoke(url, copy) {
   // Real data, read by the release's own engine: on a read-only session, without migrating
   try {
     const engine = await import(pathToFileURL(require.resolve('@konjir/engine', { paths: [REL] })).href);
-    const k = await engine.Kolab.open({ databaseUrl: readOnly(url), migrate: false });
+    // Konnect, or Kolab in a release from before migration 0070, as a recovery may run an older one.
+    const k = await (engine.Konnect ?? engine.Kolab).open({ databaseUrl: readOnly(url), migrate: false });
     try {
       const actors = await k.listActors({ archived: true });
       result.smokeActors = actors.length;

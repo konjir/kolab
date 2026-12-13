@@ -6,14 +6,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { McpTool, type McpToolContext } from '@onivoro/server-mcp';
 import * as z from 'zod/v4';
-import { Kolab } from '@konjir/engine';
+import { Konnect } from '@konjir/engine';
 import {
   ACT_FOR, CONFIG_CHANGES_AT_ONCE, CONFIG_LAYERS, PROFILE_FIELDS, CONFIG_REMOVED_KEPT_DAYS, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_NOTES_PER_SCOPE,
   MAX_PERMISSION_RULES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES, MIN_SCHEDULE_EVERY_S, PERMISSION_LEVELS,
 } from '@konjir/types';
 import { args } from './args.js';
 import { asAgent } from './results.js';
-import { KOLAB } from './tokens.js';
+import { KONNECT } from './tokens.js';
 
 const WHOSE = 'For a person, or an agent of theirs, and always that person\'s own: nobody else reads or writes it, whoever they are in a team, and an organization\'s agent has none.';
 /** The two layers, said once for the verbs that read them merged. */
@@ -69,12 +69,12 @@ const revertConfig = args({ ...target, version: z.number().int().describe('The v
 
 /**
  * The tools that read and write a person's instructions, profiles and memory. Each is for the
- * session's own person, or an agent of theirs, and reaches only that person's (Kolab.configSession).
+ * session's own person, or an agent of theirs, and reaches only that person's (Konnect.configSession).
  * A write spends the config budget, never the message budget.
  */
 @Injectable()
 export class AgentConfigTools {
-  constructor(@Inject(KOLAB) private readonly kolab: Kolab) {}
+  constructor(@Inject(KONNECT) private readonly konnect: Konnect) {}
 
   @McpTool({
     name: 'konjir_read_agent_config',
@@ -83,7 +83,7 @@ export class AgentConfigTools {
     annotations: { readOnlyHint: true },
   })
   readAgentConfig({ profile, layer }: z.infer<typeof readAgentConfig>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.readAgentConfig(s, profile, layer));
+    return asAgent(context, (s) => this.konnect.readAgentConfig(s, profile, layer));
   }
 
   @McpTool({
@@ -93,7 +93,7 @@ export class AgentConfigTools {
     annotations: { readOnlyHint: true },
   })
   listProfiles({ layer }: z.infer<typeof listProfiles>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.listProfiles(s, layer));
+    return asAgent(context, (s) => this.konnect.listProfiles(s, layer));
   }
 
   @McpTool({
@@ -102,7 +102,7 @@ export class AgentConfigTools {
     schema: setProfile,
   })
   setProfile({ name, version, layer, use_base, ...changes }: z.infer<typeof setProfile>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.setProfile(s, name, changes, version, layer, use_base));
+    return asAgent(context, (s) => this.konnect.setProfile(s, name, changes, version, layer, use_base));
   }
 
   @McpTool({
@@ -111,7 +111,7 @@ export class AgentConfigTools {
     schema: ranSchedule,
   })
   ranSchedule({ profile, name, layer }: z.infer<typeof ranSchedule>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.ranSchedule(s, profile, name, layer));
+    return asAgent(context, (s) => this.konnect.ranSchedule(s, profile, name, layer));
   }
 
   @McpTool({
@@ -121,7 +121,7 @@ export class AgentConfigTools {
     annotations: { idempotentHint: true },
   })
   removeProfile({ name, layer }: z.infer<typeof removeProfile>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.removeProfile(s, name, layer));
+    return asAgent(context, (s) => this.konnect.removeProfile(s, name, layer));
   }
 
   @McpTool({
@@ -131,7 +131,7 @@ export class AgentConfigTools {
     annotations: { readOnlyHint: true },
   })
   listNotes({ profile, layer }: z.infer<typeof listNotes>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.listNotes(s, profile, layer));
+    return asAgent(context, (s) => this.konnect.listNotes(s, profile, layer));
   }
 
   @McpTool({
@@ -141,7 +141,7 @@ export class AgentConfigTools {
     annotations: { readOnlyHint: true },
   })
   readNote({ name, profile, layer }: z.infer<typeof readNote>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.readNote(s, name, profile, layer));
+    return asAgent(context, (s) => this.konnect.readNote(s, name, profile, layer));
   }
 
   @McpTool({
@@ -150,7 +150,7 @@ export class AgentConfigTools {
     schema: writeNote,
   })
   writeNote(input: z.infer<typeof writeNote>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.writeNote(s, input));
+    return asAgent(context, (s) => this.konnect.writeNote(s, input));
   }
 
   @McpTool({
@@ -160,7 +160,7 @@ export class AgentConfigTools {
     annotations: { idempotentHint: true },
   })
   removeNote({ name, profile, layer }: z.infer<typeof removeNote>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.removeNote(s, name, profile, layer));
+    return asAgent(context, (s) => this.konnect.removeNote(s, name, profile, layer));
   }
 
   @McpTool({
@@ -170,7 +170,7 @@ export class AgentConfigTools {
     annotations: { readOnlyHint: true },
   })
   listConfigVersions(input: z.infer<typeof listConfigVersions>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.listConfigVersions(s, input));
+    return asAgent(context, (s) => this.konnect.listConfigVersions(s, input));
   }
 
   @McpTool({
@@ -179,6 +179,6 @@ export class AgentConfigTools {
     schema: revertConfig,
   })
   revertConfig(input: z.infer<typeof revertConfig>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.revertConfig(s, input));
+    return asAgent(context, (s) => this.konnect.revertConfig(s, input));
   }
 }

@@ -1,7 +1,7 @@
 /**
  * How konnect names the members of a team. A person is their name (`ann`). An agent is stored in
- * Kolab as `<owner>-<label>` (a slash can't be in an actor's id), and konnect shows and takes it as
- * `<owner>/<label>`, from the label Kolab's member list gives; where it gives none (an older Kolab),
+ * konnect as `<owner>-<label>` (a slash can't be in an actor's id), and konnect shows and takes it as
+ * `<owner>/<label>`, from the label konnect's member list gives; where it gives none (an older konnect),
  * from what follows `<owner>-` in the stored name.
  */
 
@@ -28,10 +28,10 @@ export function stateWord(m: Pick<Member, 'kind' | 'here' | 'state'>): string {
   return m.state ?? 'not running';
 }
 
-/** A direct message as Kolab's message tools give one. */
+/** A direct message as konnect's message tools give one. */
 export interface Message { id: string; from: string; to: string; message: string; reply_to: string | null; sent_at: string; read_at: string | null }
 
-/** A channel message as Kolab's channel tools give one. */
+/** A channel message as konnect's channel tools give one. */
 export interface ChannelMessage { id: string; channel: string; from: string; message: string; reply_to: string | null; mentions: string[]; sent_at: string }
 
 /**
@@ -44,7 +44,7 @@ export type Found = (ChannelMessage | Message) & { conversation: { kind: 'channe
 /** A channel as konjir_list_channels gives one, for the caller. */
 export interface Channel { channel: string; following: boolean; unread: number; unread_more: boolean; mentions: number; mentions_more: boolean; made_by: string | null; made_at: string }
 
-/** A channel's name, as Kolab allows one; a `#` before it is dropped. */
+/** A channel's name, as konnect allows one; a `#` before it is dropped. */
 export const CHANNEL = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /** A channel's name from `#name` or `name`, checked. */
@@ -54,7 +54,7 @@ export function channelName(given: string): string {
   return name;
 }
 
-/** The most members one channel message may mention (Kolab's MAX_MENTIONS). */
+/** The most members one channel message may mention (konnect's MAX_MENTIONS). */
 export const MAX_MENTIONS = 20;
 
 /**
@@ -80,7 +80,7 @@ export function mentionsIn(text: string, members: Member[]): { mentions: string[
   return { mentions: found, beyond: past.size };
 }
 
-/** A count, with `+` when Kolab counted no further. */
+/** A count, with `+` when konnect counted no further. */
 export const counted = (n: number, more: boolean) => `${n}${more ? '+' : ''}`;
 
 /** konnect channel list's lines: each channel, whether you follow it, and its unread and mentions. */
@@ -109,11 +109,11 @@ export function unreadLine(u: { direct: number; directMore?: boolean; channels: 
   return parts.join(', ');
 }
 
-/** A team's name: a kolab's (lowercase letters, digits and -, at most 40 characters). */
+/** A team's name: a team's (lowercase letters, digits and -, at most 40 characters). */
 export const TEAM = /^[a-z0-9][a-z0-9-]{0,39}$/;
-/** A member's stored name, as Kolab allows an actor's id. */
+/** A member's stored name, as konnect allows an actor's id. */
 const ACTOR = /^[A-Za-z0-9][A-Za-z0-9._@-]*$/;
-/** An agent's label, as Kolab allows one. */
+/** An agent's label, as konnect allows one. */
 const LABEL = /^[a-z0-9][a-z0-9-]{0,23}$/;
 
 /** The name konnect shows for a member: `owner/label` for an agent whose owner is known, else the stored name. */
@@ -130,7 +130,7 @@ export function shownActor(actor: string, members: Member[]): string {
 }
 
 /**
- * A direct message's recipient, as Kolab stores the name: `@ann` is `ann`, `@ann/reviewer` is
+ * A direct message's recipient, as konnect stores the name: `@ann` is `ann`, `@ann/reviewer` is
  * `ann-reviewer`. The `@` may be left out. A channel (`#general`) is not a member: the caller
  * tells it apart first.
  */
@@ -149,7 +149,7 @@ export function storedName(given: string): string {
 /**
  * Text fit to print to a terminal: every control character but a line break, and every format
  * character (bidirectional overrides such as U+202E, zero-width ones such as U+200B), shown as
- * `?`, so text from Kolab or a file can't move the cursor, reorder or hide what konnect printed.
+ * `?`, so text from konnect or a file can't move the cursor, reorder or hide what konnect printed.
  */
 export const printable = (text: string): string => String(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => (c === '\n' ? '\n' : '?'));
 

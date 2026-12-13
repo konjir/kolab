@@ -2,11 +2,11 @@
  * `konnect agent add|run`: an agent of the person's, in their team, with konnect's tools
  * (`konnect mcp`), started in the harness they use.
  *
- * 1. The agent is made if it is new, and logged in, by Kolab's setup page, the same flow `kolab
+ * 1. The agent is made if it is new, and logged in, by konnect's setup page, the same flow `team
  *    connect` uses (@konjir/login's setup: one page in the browser, scope
  *    `konjir kolab:<team> setup:<label>:engineer`, which mints the agent's own login). Every agent
  *    konnect makes has the role engineer, which konnect never shows: konnect's agents talk, and
- *    the role only decides what else they could do in Kolab.
+ *    the role only decides what else they could do in konnect.
  * 2. Its login is kept where `konnect mcp` reads it, `<config>/agents/<team>/<label>.json`.
  * 3. The MCP entry runs `konnect mcp` with the team and the agent in its environment, and no token.
  *    Nothing is written in the folder: Claude Code takes it on its command line (--mcp-config),
@@ -36,13 +36,13 @@ export const HARNESSES: readonly Tool[] = ['claude', 'codex', 'opencode'];
 /** The role every agent konnect makes has, never shown. */
 export const AGENT_ROLE = 'engineer';
 
-/** The scope of Kolab's setup page for one agent in a team: the same as `kolab connect`'s. */
+/** The scope of konnect's setup page for one agent in a team: the same as `konjir connect`'s. */
 export const agentSetupScope = (team: string, ...labels: string[]) => `konjir kolab:${team} ${labels.map((label) => `setup:${label}:${AGENT_ROLE}`).join(' ')}`;
 
 /** The name the agent's MCP server goes by in its tool. */
 export const serverName = (label: string) => `konnect-${label}`;
 
-/** An agent's label: as Kolab allows one. */
+/** An agent's label: as konnect allows one. */
 export function checkLabel(label: string): string {
   if (!/^[a-z0-9][a-z0-9-]{0,23}$/.test(label)) throw new Error(`${printable(label)} isn't an agent's name: lowercase letters, digits and -, at most 24 characters, such as reviewer`);
   return label;
@@ -55,7 +55,7 @@ export interface Issued {
 }
 
 /**
- * Makes each agent that is new, and has each issued a login: one page of Kolab's setup, in the
+ * Makes each agent that is new, and has each issued a login: one page of konnect's setup, in the
  * browser, where the person allows them all at once. Nothing is kept: the logins are returned, in
  * the order given, for whoever keeps them (setUpAgents here; a machine that hosts, for --on). When
  * the service issued any of them none, those it did issue are revoked, and this throws.
@@ -114,7 +114,7 @@ const running = (): Running => ({ version: typeof KONNECT_VERSION === 'string' ?
 const RUN_ONCE = /^(_npx|dlx|dlx-.+|bunx-.+)$/;
 
 /**
- * The command an entry runs `konnect mcp` with, as `kolab connect` resolves a published kolab:
+ * The command an entry runs `konnect mcp` with, as `konjir connect` resolves a published team:
  * the node running this konnect and its konnect.mjs where it is installed; when it runs from a
  * package runner's cache (npx), a copy konnect keeps in its config folder (`keep`), since the cache
  * is cleared under it, never `npx` in the project. From a checkout, the same node and flags (tsx's).

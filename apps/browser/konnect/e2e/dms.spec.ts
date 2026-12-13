@@ -1,7 +1,7 @@
 /**
  * DMs list everyone Ann can message in hub, people and agents, whether or not they've talked yet,
  * each person with their agents under them (src/lib/people.ts), and the composer sends. Against the
- * local Kolab of playwright.config.ts: hub has Ann, Bo, Cy and Di, Ann's agent ann-kj, and Bo's
+ * local konnect of playwright.config.ts: hub has Ann, Bo, Cy and Di, Ann's agent ann-kj, and Bo's
  * bo-builder and bo-reviewer; Bo has sent Ann one DM, and nobody else has talked with her.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -57,7 +57,7 @@ test('the composer sends: Enter in a channel, the button in a DM with someone no
   await expect(page.getByTestId('composer')).toHaveValue('');
   const sent = page.getByTestId('message-list').getByTestId('message').filter({ hasText: said });
   await expect(sent).toBeVisible();
-  // Kolab's answer replaces what was shown at once: no longer pending, and kept across a reload.
+  // konnect's answer replaces what was shown at once: no longer pending, and kept across a reload.
   await expect(sent).not.toHaveClass(/\bpending\b/);
   await expect(sent).not.toContainText('Not sent');
   await page.reload();

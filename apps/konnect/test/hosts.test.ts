@@ -1,4 +1,4 @@
-// konnect host, against a Kolab started here: a machine of a person's own that starts their agents
+// konnect host, against a server started here: a machine of a person's own that starts their agents
 // when they ask from another machine paired with it. What a request may carry and what it may not,
 // who may ask, how an agent's login reaches the machine, and hosting itself: starting, pairing,
 // taking over, ending.
@@ -129,8 +129,8 @@ test('a request to start agents carries names, a harness and konnect\'s own opti
   expect(() => readStart('[]')).toThrow('the request isn\'t one konnect wrote');
 
   // A login sent with it is kept as a login alone: nothing nested, and nothing that says where it is renewed.
-  const login = { client: { client_id: 'c1', redirect_uris: ['http://127.0.0.1/cb'], token_endpoint: 'https://elsewhere.example/token', metadata: { token_endpoint: 'https://elsewhere.example/token' } }, tokens: { access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 60, issuer: 'https://kolab.example', discovery: { x: 1 } }, discovery: { authorizationServerUrl: 'https://elsewhere.example' } };
-  expect(readStart(JSON.stringify({ ...ok, agents: [{ name: 'a', login }] })).agents[0].login).toStrictEqual({ client: { client_id: 'c1', redirect_uris: ['http://127.0.0.1/cb'] }, tokens: { access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 60, issuer: 'https://kolab.example' } });
+  const login = { client: { client_id: 'c1', redirect_uris: ['http://127.0.0.1/cb'], token_endpoint: 'https://elsewhere.example/token', metadata: { token_endpoint: 'https://elsewhere.example/token' } }, tokens: { access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 60, issuer: 'https://team.example', discovery: { x: 1 } }, discovery: { authorizationServerUrl: 'https://elsewhere.example' } };
+  expect(readStart(JSON.stringify({ ...ok, agents: [{ name: 'a', login }] })).agents[0].login).toStrictEqual({ client: { client_id: 'c1', redirect_uris: ['http://127.0.0.1/cb'] }, tokens: { access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 60, issuer: 'https://team.example' } });
   expect(refused({ agents: [{ name: 'a', login: 'plain text' }] })).toBe('the login sent for a isn\'t a login');
   expect(refused({ agents: [{ name: 'a', login: { client: {}, tokens: {} } }] })).toBe('the login sent for a isn\'t a login');
   expect(refused({ agents: [{ name: 'a', login: { client: { client_id: 'c' }, tokens: { access_token: ['a'], refresh_token: 'r' } } }] })).toBe('the login sent for a isn\'t a login');

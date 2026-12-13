@@ -1,15 +1,15 @@
 /**
- * `kolab login`: one command connects a shell harness to Kolab, with no admin (W3.4, D55). The CLI
- * signs in as any MCP client does, through Kolab's OAuth 2.1 authorization server: it registers
+ * `konjir login`: one command connects a shell harness to konnect, with no admin (W3.4, D55). The CLI
+ * signs in as any MCP client does, through konnect's OAuth 2.1 authorization server: it registers
  * itself (RFC 7591) as a public client whose redirect is a loopback address (RFC 8252), opens the
- * browser at Kolab's sign-in, where the person signs in with GitHub and chooses who the CLI works as
- * (an agent of theirs by default, D30), in which kolab and role, and receives the code on a port of
+ * browser at konnect's sign-in, where the person signs in with GitHub and chooses who the CLI works as
+ * (an agent of theirs by default, D30), in which team and role, and receives the code on a port of
  * its own on 127.0.0.1. Its tokens are kept in a file only the person can read, and every later
- * `kolab` command uses them, refreshing the 15-minute access token as it expires. `kolab logout`
+ * `team` command uses them, refreshing the 15-minute access token as it expires. `konjir logout`
  * revokes the grant and forgets them.
  *
- * Several konjir processes may share the file at once (a `kolab watch` beside other commands, a
- * harness's parallel calls). Kolab's refresh tokens rotate, and one used twice is refused, so the
+ * Several konjir processes may share the file at once (a `team watch` beside other commands, a
+ * harness's parallel calls). konnect's refresh tokens rotate, and one used twice is refused, so the
  * file has a lock: every write takes it, and a refresh holds it from reading the refresh token to
  * saving the next one. A process that finds its access token refused while another refreshed waits
  * for the lock and uses the new token, rather than refresh again, and tokens are forgotten only if
@@ -31,7 +31,7 @@ import {
   type FetchLike, type OAuthClientMetadata, type OAuthClientProvider, type OAuthDiscoveryState, type StoredOAuthClientInformation, type StoredOAuthTokens,
 } from '@modelcontextprotocol/client';
 
-/** What the CLI keeps for one Kolab: its registration, its tokens and what it discovered. */
+/** What the CLI keeps for one server: its registration, its tokens and what it discovered. */
 interface Saved { client?: StoredOAuthClientInformation; tokens?: StoredOAuthTokens; discovery?: OAuthDiscoveryState }
 
 /** A URL fit to print: no credentials, no query, no fragment. */
@@ -52,40 +52,40 @@ export function isLoopback(hostname: string): boolean {
 }
 
 /**
- * Refuses a Kolab URL a sign-in can't safely use: anything but https, or http to this machine
+ * Refuses a server URL a sign-in can't safely use: anything but https, or http to this machine
  * (loopback, for local development). Over http to another host a network could read the refresh
- * token, which lasts 30 days, and answer Kolab's discovery in its place.
+ * token, which lasts 30 days, and answer konnect's discovery in its place.
  */
-export function checkKolabUrl(url: string): URL {
+export function checkKonnectUrl(url: string): URL {
   let u: URL;
   try { u = new URL(url); } catch { throw new Error(`${safeUrl(url)} isn't a URL: give the service's MCP URL, such as https://konnect.konjir.com/mcp`); }
   if (u.protocol === 'https:') return u;
   if (u.protocol === 'http:' && isLoopback(u.hostname)) return u;
-  if (u.protocol === 'http:') throw new Error(`konjir signs in to Kolab only over https, or http on this machine: ${safeUrl(url)} is http to another host, where the network could read your sign-in. Use its https URL`);
-  throw new Error(`konjir signs in to Kolab only over https, or http on this machine: ${safeUrl(url)} is ${u.protocol.replace(/:$/, '')}`);
+  if (u.protocol === 'http:') throw new Error(`konjir signs in to konnect only over https, or http on this machine: ${safeUrl(url)} is http to another host, where the network could read your sign-in. Use its https URL`);
+  throw new Error(`konjir signs in to konnect only over https, or http on this machine: ${safeUrl(url)} is ${u.protocol.replace(/:$/, '')}`);
 }
 
 /**
- * Refuses a sign-in link that isn't Kolab's own: Kolab is its own authorization server, so its
+ * Refuses a sign-in link that isn't konnect's own: konnect is its own authorization server, so its
  * authorize endpoint is <the MCP URL's origin>/oauth/authorize, over https or http on loopback.
  * Anything else (another host, another path, a file: or custom scheme), which only a hostile or
- * impersonated Kolab would name, is never opened or shown.
+ * impersonated konnect would name, is never opened or shown.
  */
-export function checkAuthorizeUrl(u: URL, kolabUrl: string): URL {
-  const kolab = checkKolabUrl(kolabUrl);
+export function checkAuthorizeUrl(u: URL, konnectUrl: string): URL {
+  const team = checkKonnectUrl(konnectUrl);
   const scheme = u.protocol === 'https:' || (u.protocol === 'http:' && isLoopback(u.hostname));
-  if (!scheme || u.origin !== kolab.origin || u.pathname !== '/oauth/authorize' || u.username || u.password) {
-    throw new Error(`Kolab at ${safeUrl(kolabUrl)} sent its sign-in to ${safeUrl(u)}, which isn't its own ${kolab.origin}/oauth/authorize, so konjir opens nothing. Check KONJIR_URL`);
+  if (!scheme || u.origin !== team.origin || u.pathname !== '/oauth/authorize' || u.username || u.password) {
+    throw new Error(`konnect at ${safeUrl(konnectUrl)} sent its sign-in to ${safeUrl(u)}, which isn't its own ${team.origin}/oauth/authorize, so konjir opens nothing. Check KONJIR_URL`);
   }
   return u;
 }
 
-/** The registered redirect: a loopback address, whose port Kolab lets change at each sign-in (RFC 8252 §7.3). */
+/** The registered redirect: a loopback address, whose port konnect lets change at each sign-in (RFC 8252 §7.3). */
 const REDIRECT = 'http://127.0.0.1/callback';
 
 /**
  * Where the CLI keeps its sign-ins: KONJIR_CREDENTIALS, or credentials.json in the konjir folder of
- * $XDG_CONFIG_HOME (~/.config by default), keyed by the Kolab's MCP URL. The folder is the person's
+ * $XDG_CONFIG_HOME (~/.config by default), keyed by the server's MCP URL. The folder is the person's
  * alone (0700) and the file too (0600): it holds a refresh token, which is a bearer secret.
  */
 export function credentialsPath(env: Record<string, string | undefined> = process.env): string {
@@ -107,9 +107,9 @@ export function keptSignIns(path: string = credentialsPath()): string[] {
 
 /**
  * Where one agent's own sign-in is kept, apart from the CLI's: `agents/<agent>.json` beside the
- * credentials file. `kolab connect claude` signs each Konjir channel entry in there (W3.8), and the
+ * credentials file. `konjir connect claude` signs each Konjir channel entry in there (W3.8), and the
  * channel bridge started with KONJIR_AGENT uses it, so two entries, each its own agent, never share
- * one sign-in. The agent's id is a Kolab actor id, checked, so it can't name a path elsewhere.
+ * one sign-in. The agent's id is a server actor id, checked, so it can't name a path elsewhere.
  */
 export function agentCredentialsPath(agent: string, env: Record<string, string | undefined> = process.env): string {
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(agent)) throw new Error(`KONJIR_AGENT ${JSON.stringify(agent)} isn't an agent's id: lowercase letters, digits and -`);
@@ -143,7 +143,7 @@ const LOCK_TOUCH_MS = 10_000;
 const LOCK_WAIT_MS = 40_000;
 /**
  * The longest one hold may last: a refresh takes well under a second. Past it the heartbeat stops
- * and the lock is let go, so a hold leaked by an error that escaped the SDK (in a long `kolab
+ * and the lock is let go, so a hold leaked by an error that escaped the SDK (in a long `team
  * watch`, say) never keeps other konjir waiting.
  */
 const LOCK_MAX_HOLD_MS = 30_000;
@@ -236,7 +236,7 @@ export class FileLock {
       // A fresh lock was moved: give it back, without ever replacing one made since. A rare race
       // remains: a third konjir may take the free place between the move and the link, and then it
       // and the moved lock's holder both hold it until the holder next checks (it may already have
-      // read the tokens). Kolab's 10 s refresh grace usually limits that to "run konjir login".
+      // read the tokens). konnect's 10 s refresh grace usually limits that to "run konjir login".
       try {
         linkSync(aside, this.path);
       } catch (e) {
@@ -292,14 +292,14 @@ class Store {
     if (!existsSync(this.path)) return {};
     let parsed: unknown;
     try { parsed = JSON.parse(readFileSync(this.path, 'utf8')); } catch { parsed = undefined; }
-    // Never overwritten when it can't be read: it may hold other Kolabs' sign-ins.
+    // Never overwritten when it can't be read: it may hold other servers' sign-ins.
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error(`${this.path} isn't konjir's credentials (not valid JSON), so konjir won't touch it: fix it or move it away, then run konjir login`);
     }
     return parsed as Record<string, Saved>;
   }
   get(url: string): Saved { return this.all()[url] ?? {}; }
-  /** Changes one Kolab's entry, under the lock: `owner`'s if it holds it, or taken for this write alone. */
+  /** Changes one server's entry, under the lock: `owner`'s if it holds it, or taken for this write alone. */
   async set(url: string, change: (s: Saved) => Saved | undefined, owner?: string) {
     const own = owner !== undefined && this.lock.holds(owner);
     const me = own ? owner : `w_${randomBytes(12).toString('hex')}`;
@@ -337,8 +337,8 @@ function bearerOf(init?: RequestInit): string | undefined {
 }
 
 /**
- * The CLI as an OAuth client of one Kolab, its state in the credentials file. Interactive (during
- * `kolab login`), it sends the person to the browser; otherwise, a sign-in that is needed again is
+ * The CLI as an OAuth client of one server, its state in the credentials file. Interactive (during
+ * `konjir login`), it sends the person to the browser; otherwise, a sign-in that is needed again is
  * an error saying to run `konjir login`.
  */
 export class StoredLogin implements OAuthClientProvider {
@@ -348,7 +348,7 @@ export class StoredLogin implements OAuthClientProvider {
   private readonly owner = `p${process.pid}_${randomBytes(12).toString('hex')}`;
   /** The refresh token this instance last read to refresh with: the only one it may forget. */
   private refreshing?: string;
-  /** With `fresh` (a new `kolab login`), whether this instance has saved its own tokens yet: until it has, it sees none. */
+  /** With `fresh` (a new `konjir login`), whether this instance has saved its own tokens yet: until it has, it sees none. */
   private savedOwn = false;
   /** The registration this instance saved, if any: what its own tokens were issued to. */
   private ownClient?: StoredOAuthClientInformation;
@@ -359,13 +359,13 @@ export class StoredLogin implements OAuthClientProvider {
    * `fresh`: a new sign-in, which ignores the tokens kept from before (they stay kept, and working,
    * until it saves its own). `yieldTo`, with `fresh`: the refresh token kept when it started ('' for
    * none); if, when it saves, another konjir has kept a sign-in since, that one is kept and this
-   * one's tokens are revoked (the channel bridge's own sign-in yields to a `kolab login`).
+   * one's tokens are revoked (the channel bridge's own sign-in yields to a `konjir login`).
    * `lockWaitMs`: how long to wait for another konjir's lock. The URL must be https, or http on
-   * loopback (checkKolabUrl).
+   * loopback (checkKonnectUrl).
    */
   constructor(readonly url: string, private readonly opts: { path?: string; redirectUrl?: string; onAuthorize?: (u: URL) => void | Promise<void>; fresh?: boolean; yieldTo?: string; lockWaitMs?: number; lockMaxHoldMs?: number; clientName?: string; skipUrlCheck?: boolean } = {}) {
     // skipUrlCheck: only for logout --forget, which reads and drops the entry and contacts nothing.
-    if (!opts.skipUrlCheck) checkKolabUrl(url);
+    if (!opts.skipUrlCheck) checkKonnectUrl(url);
     // Only konjir's own default folder is kept at 0700; one named through KONJIR_CREDENTIALS is the person's.
     this.store = new Store(opts.path ?? credentialsPath(), !opts.path && !process.env.KONJIR_CREDENTIALS, opts.lockWaitMs, opts.lockMaxHoldMs);
   }
@@ -378,7 +378,7 @@ export class StoredLogin implements OAuthClientProvider {
   }
   state() { return this.expectedState; }
   /**
-   * This instance's own registration once it has one (a fresh sign-in), so a `kolab login` that
+   * This instance's own registration once it has one (a fresh sign-in), so a `konjir login` that
    * registered meanwhile can't swap the client its code was issued to; otherwise the one kept.
    */
   clientInformation() { return this.ownClient ?? this.store.get(this.url).client; }
@@ -468,7 +468,7 @@ export class StoredLogin implements OAuthClientProvider {
   saveDiscoveryState(discovery: OAuthDiscoveryState) { return this.store.set(this.url, (s) => ({ ...s, discovery }), this.owner); }
   discoveryState() { return this.store.get(this.url).discovery; }
   /**
-   * What Kolab refused, forgotten: tokens only if they are still the ones this instance refreshed
+   * What konnect refused, forgotten: tokens only if they are still the ones this instance refreshed
    * with (compare and swap), so another konjir's newer tokens are kept, and used on the retry.
    */
   invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery') {
@@ -527,21 +527,21 @@ export function browserCommand(u: URL, platform: NodeJS.Platform = process.platf
 }
 
 /**
- * Opens Kolab's sign-in in the person's browser, best effort (the URL is printed either way), and
- * only if it is Kolab's own /oauth/authorize (checkAuthorizeUrl): otherwise this throws, opening
+ * Opens konnect's sign-in in the person's browser, best effort (the URL is printed either way), and
+ * only if it is konnect's own /oauth/authorize (checkAuthorizeUrl): otherwise this throws, opening
  * nothing. `run` starts the command (tests stand one in).
  */
-export function openBrowser(u: URL, kolabUrl: string, run: (cmd: string, args: string[]) => void = (cmd, args) => {
+export function openBrowser(u: URL, konnectUrl: string, run: (cmd: string, args: string[]) => void = (cmd, args) => {
   try { execFile(cmd, args, { windowsHide: true }, () => undefined).unref(); } catch { /* printed instead */ }
 }) {
-  checkAuthorizeUrl(u, kolabUrl);
+  checkAuthorizeUrl(u, konnectUrl);
   const [cmd, args] = browserCommand(u);
   run(cmd, args);
 }
 
 /**
  * The style of the page the browser lands on once the code is back: Konjir's standalone page
- * (@konjir/brand), as Kolab's own sign-in pages are, so the last page of a sign-in looks like the
+ * (@konjir/brand), as konnect's own sign-in pages are, so the last page of a sign-in looks like the
  * ones before it, and a line that says how it ended.
  */
 const CALLBACK_CSS = [
@@ -569,14 +569,14 @@ export const callbackPage = (ok: boolean, text: string) => standalonePage({
 });
 
 /**
- * Revokes a kept sign-in at Kolab's own /oauth/revoke (RFC 7009): its refresh token, which revokes
- * the grant, and its access token. Throws, saying why, if Kolab couldn't be reached or refused.
+ * Revokes a kept sign-in at konnect's own /oauth/revoke (RFC 7009): its refresh token, which revokes
+ * the grant, and its access token. Throws, saying why, if konnect couldn't be reached or refused.
  */
 async function revoke(url: string, saved: Saved): Promise<'revoked' | 'nothing'> {
   const refresh = saved.tokens?.refresh_token;
   const client = saved.client?.client_id;
   if (!refresh || !client) return 'nothing';
-  // Kolab is its own authorization server, on its own origin: the tokens go nowhere else.
+  // konnect is its own authorization server, on its own origin: the tokens go nowhere else.
   const endpoint = new URL('/oauth/revoke', url).toString();
   const post = (token: string, hint: string) => fetch(endpoint, {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -584,9 +584,9 @@ async function revoke(url: string, saved: Saved): Promise<'revoked' | 'nothing'>
   });
   let res: Response;
   try { res = await post(refresh, 'refresh_token'); } catch (e) {
-    throw new Error(`couldn't reach Kolab at ${safeUrl(endpoint)} (${String((e as { cause?: { code?: string } }).cause?.code ?? (e as Error).message)})`);
+    throw new Error(`couldn't reach konnect at ${safeUrl(endpoint)} (${String((e as { cause?: { code?: string } }).cause?.code ?? (e as Error).message)})`);
   }
-  if (!res.ok) throw Object.assign(new Error(`Kolab answered ${res.status} at ${safeUrl(endpoint)}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(`konnect answered ${res.status} at ${safeUrl(endpoint)}`), { status: res.status });
   if (saved.tokens?.access_token) await post(saved.tokens.access_token, 'access_token').catch(() => undefined);
   return 'revoked';
 }
@@ -594,12 +594,11 @@ async function revoke(url: string, saved: Saved): Promise<'revoked' | 'nothing'>
 /** How a browser sign-in is started and finished: its scope, how the browser opens, where it says so, how long it may take. */
 interface BrowserOpts {
   scope?: string; open?: (u: URL) => void | Promise<void>; log?: (line: string) => void; timeoutMs?: number; again?: string;
-  /** What is said as the browser opens, before the link; by default, that it signs in to Kolab. */
+  /** What is said as the browser opens, before the link; by default, that it signs in to konnect. */
   opening?: string;
   /**
-   * What the sign-in's MCP connections tell Kolab they are (clientInfo): `konjir-cli` 0.6.0 by
-   * default, as every published konnect's does; the kolab CLI gives its own, `kolab`, which opts in
-   * to Kolab's wording for it (README.md, "Older konnect keeps working", step 1b).
+   * What the sign-in's MCP connections tell konnect they are (clientInfo): `konjir-cli` 0.6.0 by
+   * default, as every published konnect's does.
    */
   clientInfo?: { name: string; version: string };
 }
@@ -609,7 +608,7 @@ const SIGN_IN_CLIENT = { name: 'konjir-cli', version: '0.6.0' };
 
 /**
  * Signs a provider in through the person's browser: a loopback listener on a port of its own
- * (RFC 8252), Kolab's own authorization URL opened (with `scope`, which Kolab reads for what to
+ * (RFC 8252), konnect's own authorization URL opened (with `scope`, which konnect reads for what to
  * preselect), and only the answer that carries this sign-in's state taken. `make` builds the
  * provider for the listener's redirect URL. Resolves with the provider, signed in.
  */
@@ -620,17 +619,17 @@ async function signInWithBrowser<P extends OAuthClientProvider & { expectedState
   const port = (server.address() as { port: number }).port;
   try {
     const provider = make(`http://127.0.0.1:${port}/callback`, async (u) => {
-      // What to preselect on Kolab's page: the kolab and role (Kolab reads them from the scope).
+      // What to preselect on konnect's page: the team and role (konnect reads them from the scope).
       if (opts.scope) u.searchParams.set('scope', opts.scope);
-      // Only Kolab's own sign-in page is ever printed or opened.
+      // Only konnect's own sign-in page is ever printed or opened.
       checkAuthorizeUrl(u, url);
-      log(`${opts.opening ?? 'Opening your browser to sign in to Kolab.'} If it doesn't open, go to:\n  ${u.toString()}`);
+      log(`${opts.opening ?? 'Opening your browser to sign in to konnect.'} If it doesn't open, go to:\n  ${u.toString()}`);
       await (opts.open ?? ((v: URL) => openBrowser(v, url)))(u);
     });
     const back = new Promise<URLSearchParams>((resolve, reject) => {
       const wait = opts.timeoutMs ?? SIGN_IN_WAIT_MS;
       const waited = !(wait % 60_000) ? `${wait / 60_000} minutes` : !(wait % 1000) ? `${wait / 1000} seconds` : `${wait} ms`;
-      const timer = setTimeout(() => reject(new Error(`the sign-in took too long: it waited ${waited} for the browser${wait === SIGN_IN_WAIT_MS ? ', as long as Kolab\'s sign-in page lasts' : ''}; ${opts.again ?? 'run konjir login again'}`)), wait);
+      const timer = setTimeout(() => reject(new Error(`the sign-in took too long: it waited ${waited} for the browser${wait === SIGN_IN_WAIT_MS ? ', as long as konnect\'s sign-in page lasts' : ''}; ${opts.again ?? 'run konjir login again'}`)), wait);
       timer.unref();
       server.on('request', (req, res) => {
         const u = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
@@ -641,7 +640,7 @@ async function signInWithBrowser<P extends OAuthClientProvider & { expectedState
         const error = u.searchParams.get('error');
         res.writeHead(error ? 400 : 200, CALLBACK_HEADERS)
           .end(callbackPage(!error, error ? 'Return to your terminal: it says why.' : 'You can close this tab and return to your terminal.'));
-        if (error) reject(new Error(`Kolab didn't sign you in: ${u.searchParams.get('error_description') ?? error}`));
+        if (error) reject(new Error(`konnect didn't sign you in: ${u.searchParams.get('error_description') ?? error}`));
         else resolve(u.searchParams);
       });
     });
@@ -662,26 +661,26 @@ async function signInWithBrowser<P extends OAuthClientProvider & { expectedState
 }
 
 /**
- * How long `kolab login` (and the channel's own sign-in) waits for the person in the browser: as
- * long as Kolab's sign-in page lasts, 20 minutes (its oauth.requestTtlS), so neither gives up while
+ * How long `konjir login` (and the channel's own sign-in) waits for the person in the browser: as
+ * long as konnect's sign-in page lasts, 20 minutes (its oauth.requestTtlS), so neither gives up while
  * the other still waits (W5.7).
  */
 export const SIGN_IN_WAIT_MS = 20 * 60_000;
 
 /**
- * Signs in (`kolab login`): `scope` may preselect the kolab and role on Kolab's page
- * (`konjir kolab:<name> role:<role>`). `open` is how the person's browser is sent to Kolab; by
+ * Signs in (`konjir login`): `scope` may preselect the team and role on konnect's page
+ * (`konjir kolab:<name> role:<role>`). `open` is how the person's browser is sent to konnect; by
  * default it is opened, and the URL printed to `log`. A sign-in kept from before is revoked first,
  * so no grant is left behind. Resolves once the CLI's session works, with who it is.
  *
  * `yieldTo`: the sign-in yields (see StoredLogin) to any kept since that refresh token was seen
  * ('' for none), as the caller saw it under the lock; never read here, where another konjir's
- * could slip in first. The reverse race, a `kolab login` that started first and saves last, keeps
- * the later one and leaves the other's grant to lapse unused within 30 days, as two `kolab login`s
+ * could slip in first. The reverse race, a `konjir login` that started first and saves last, keeps
+ * the later one and leaves the other's grant to lapse unused within 30 days, as two `konjir login`s
  * at once always have.
  */
 export async function login(url: string, opts: { path?: string; clientName?: string; yieldTo?: string } & BrowserOpts = {}) {
-  checkKolabUrl(url);
+  checkKonnectUrl(url);
   const log = opts.log ?? ((l: string) => console.error(l));
   // A fresh sign-in, which ignores the one kept from before: that one stays, and working, until this succeeds.
   const before = new StoredLogin(url, { path: opts.path }).saved();
@@ -694,7 +693,7 @@ export async function login(url: string, opts: { path?: string; clientName?: str
   let me;
   try {
     const r = await client.callTool({ name: 'konjir_whoami', arguments: {} });
-    me = r.structuredContent as { actor: string; kind: string; owner: string | null; kolab: string; role: string; layer: string };
+    me = r.structuredContent as { actor: string; kind: string; owner: string | null; team: string; role: string; layer: string };
   } finally {
     await client.close();
   }
@@ -707,93 +706,94 @@ export async function login(url: string, opts: { path?: string; clientName?: str
 }
 
 /**
- * The scope of a person's own sign-in that names no kolab (konnect, Lee's instruction of
- * 2026-11-16): Kolab's page lists the invitations waiting for the account that signs in, to accept
- * or decline, and the kolabs the person is a member of; the person picks one there.
+ * The scope of a person's own sign-in that names no team (konnect, Lee's instruction of
+ * 2026-11-16): konnect's page lists the invitations waiting for the account that signs in, to accept
+ * or decline, and the teams the person is a member of; the person picks one there. Its word is
+ * `choose:kolab`, which every server reads; one from migration 0070 on reads `choose:team` too.
  */
 export const CHOOSE_SCOPE = 'konjir choose:kolab';
 
-/** A kolab's name as Kolab allows one: lowercase letters, digits and '-', starting with a letter or digit, at most 40. */
-const KOLAB_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** A team's name as konnect allows one: lowercase letters, digits and '-', starting with a letter or digit, at most 40. */
+const TEAM_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /**
- * What a person's own sign-in to a named team asks of Kolab's page beside the name: `join`, only
+ * What a person's own sign-in to a named team asks of konnect's page beside the name: `join`, only
  * sign in to a team they are a member of, and refuse a free name as no such team; `create`, only
  * make a new team, and refuse a taken name, suggesting a free one. Without it, the name decides.
  */
 export type TeamIntent = 'join' | 'create';
 
 /**
- * The scope of a person's own make-or-switch sign-in to the kolab `name` (konnect's `team <name>`):
- * Kolab's page offers to make it, private and theirs, with no agent, if the name is free; signs them
+ * The scope of a person's own make-or-switch sign-in to the team `name` (konnect's `team <name>`):
+ * konnect's page offers to make it, private and theirs, with no agent, if the name is free; signs them
  * in to it if they are a member; and refuses, suggesting a free name, if it is anyone else's. With
  * `intent`, an `intent:join` or `intent:create` word, which only narrows that (TeamIntent).
  */
 export function teamScope(name: string, intent?: TeamIntent): string {
-  if (!KOLAB_NAME.test(name)) throw new Error(`${JSON.stringify(name)} isn't a team's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
+  if (!TEAM_NAME.test(name)) throw new Error(`${JSON.stringify(name)} isn't a team's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
   if (intent !== undefined && intent !== 'join' && intent !== 'create') throw new Error(`${JSON.stringify(intent)} isn't an intent: join or create`);
   return intent ? `konjir team:${name} intent:${intent}` : `konjir team:${name}`;
 }
 
-/** A person's own sign-in, kept: the kolab it works in (the one chosen or made on Kolab's page), who it is, its role, and where its credentials are kept. */
+/** A person's own sign-in, kept: the team it works in (the one chosen or made on konnect's page), who it is, its role, and where its credentials are kept. */
 export interface PersonSignIn {
-  kolab: string; actor: string; role: string;
-  /** The credentials file the sign-in is kept in, under the Kolab's MCP URL. */
+  team: string; actor: string; role: string;
+  /** The credentials file the sign-in is kept in, under the server's MCP URL. */
   credentials: string;
   /** Another konjir's sign-in, kept meanwhile, was kept in place of this one (see login's yieldTo). */
   yielded: boolean;
 }
 
 /**
- * Kolab refused a sign-in on its page, or the person denied it there: `reason` says why, as Kolab
- * did; `suggest` is a free kolab name Kolab offered, when the name asked for is someone else's.
+ * konnect refused a sign-in on its page, or the person denied it there: `reason` says why, as konnect
+ * did; `suggest` is a free team name konnect offered, when the name asked for is someone else's.
  */
 export class SignInRefused extends Error {
   name = 'SignInRefused';
   constructor(message: string, readonly denied: boolean, readonly suggest?: string) { super(message); }
-  /** The page had nothing to choose (signInChoosing): no invitation waits for the account, and it is a member of no kolab. */
+  /** The page had nothing to choose (signInChoosing): no invitation waits for the account, and it is a member of no team. */
   get nothingToChoose() { return this.message.startsWith('nothing to sign in to:'); }
 }
 
-/** Signs a person in as themselves through a scope that leaves the kolab to Kolab's page; see signInChoosing and signInToTeam. */
-async function signInAsPerson(url: string, scope: string, opts: { path?: string; clientName?: string; yieldTo?: string } & Omit<BrowserOpts, 'scope'>, kolab?: string): Promise<PersonSignIn> {
+/** Signs a person in as themselves through a scope that leaves the team to konnect's page; see signInChoosing and signInToTeam. */
+async function signInAsPerson(url: string, scope: string, opts: { path?: string; clientName?: string; yieldTo?: string } & Omit<BrowserOpts, 'scope'>, team?: string): Promise<PersonSignIn> {
   let me: Awaited<ReturnType<typeof login>>;
   try {
     me = await login(url, { again: 'start the sign-in again', ...opts, scope });
   } catch (e) {
-    // Said as what it is: refused on Kolab's page (it names why), or denied there.
-    const said = /^Kolab didn't sign you in: (.*)$/s.exec(String((e as Error)?.message ?? ''))?.[1];
+    // Said as what it is: refused on konnect's page (it names why), or denied there.
+    const said = /^konnect didn't sign you in: (.*)$/s.exec(String((e as Error)?.message ?? ''))?.[1];
     if (said === undefined) throw e;
-    if (said === 'the person declined') throw new SignInRefused('you denied the sign-in on Kolab\'s page', true);
+    if (said === 'the person declined') throw new SignInRefused('you denied the sign-in on konnect\'s page', true);
     const why = said.replace(/^the sign-in can't be allowed: /, '').replace(/\.$/, '');
     throw new SignInRefused(why, false, /The name ([a-z0-9][a-z0-9-]*) is free/.exec(why)?.[1]);
   }
   // Not what was asked for: what this attempt kept is revoked and forgotten, never left to be used.
-  const wrong = me.kind !== 'person' ? `Kolab signed in ${me.actor}, an agent, where a person's own sign-in was asked for`
-    : kolab !== undefined && me.kolab !== kolab ? `Kolab signed you in to kolab ${me.kolab}, not ${kolab}, which was asked for` : undefined;
+  const wrong = me.kind !== 'person' ? `konnect signed in ${me.actor}, an agent, where a person's own sign-in was asked for`
+    : team !== undefined && me.team !== team ? `konnect signed you in to team ${me.team}, not ${team}, which was asked for` : undefined;
   if (wrong) {
     if (!me.yielded) await logout(url, { path: opts.path, forget: true }).catch(() => undefined);
     throw new Error(`${wrong}: the sign-in was revoked. Run it again`);
   }
-  return { kolab: me.kolab, actor: me.actor, role: me.role, credentials: opts.path ?? credentialsPath(), yielded: me.yielded };
+  return { team: me.team, actor: me.actor, role: me.role, credentials: opts.path ?? credentialsPath(), yielded: me.yielded };
 }
 
 /**
- * Signs the person in as themselves with no kolab named (konnect with no team): Kolab's page, in the
- * browser, lists the invitations waiting for the account that signs in and the kolabs they are a
+ * Signs the person in as themselves with no team named (konnect with no team): konnect's page, in the
+ * browser, lists the invitations waiting for the account that signs in and the teams they are a
  * member of, and they pick one there. The sign-in is kept as `login` keeps it, for the URL, in
- * `path` or the credentials file. Resolves with the kolab picked; throws SignInRefused if the person
- * denied it, or Kolab refused it.
+ * `path` or the credentials file. Resolves with the team picked; throws SignInRefused if the person
+ * denied it, or konnect refused it.
  */
 export function signInChoosing(url: string, opts: { path?: string; clientName?: string; yieldTo?: string } & Omit<BrowserOpts, 'scope'> = {}): Promise<PersonSignIn> {
   return signInAsPerson(url, CHOOSE_SCOPE, opts);
 }
 
 /**
- * Signs the person in as themselves to the kolab `name` (konnect's `team <name>`), making it,
- * private and theirs with no agent, when the name is free: Kolab's page says which, and the person
+ * Signs the person in as themselves to the team `name` (konnect's `team <name>`), making it,
+ * private and theirs with no agent, when the name is free: konnect's page says which, and the person
  * allows it there. Refused, when the name is someone else's, with SignInRefused, whose `suggest` is
- * a free name Kolab offered. With `intent`, only that: `join` refuses a free name (no such team) and
+ * a free name konnect offered. With `intent`, only that: `join` refuses a free name (no such team) and
  * never makes one; `create` refuses a taken name, even the person's own team, with `suggest` set.
  * Kept as signInChoosing keeps it.
  */
@@ -803,7 +803,7 @@ export function signInToTeam(url: string, name: string, opts: { path?: string; c
 }
 
 /**
- * A sign-in kept in this process's memory only, never written anywhere: `kolab connect`'s setup
+ * A sign-in kept in this process's memory only, never written anywhere: `konjir connect`'s setup
  * (setup), whose token is used once, then revoked.
  */
 export class MemoryLogin implements OAuthClientProvider {
@@ -838,41 +838,41 @@ export class MemoryLogin implements OAuthClientProvider {
   }
 }
 
-/** One agent a setup set up (kolab connect): made now or found again, and, when its sign-in was issued, its tokens. */
+/** One agent a setup set up (konjir connect): made now or found again, and, when its sign-in was issued, its tokens. */
 export interface SetupAgent { label: string; agent: string; role: string; made: boolean; tokens?: StoredOAuthTokens }
 
 /**
- * What a setup gives kolab connect: who allowed it, the kolab (made now or theirs already), each
- * agent, and the client its agents' sign-ins were issued to, with what was discovered of Kolab, so
+ * What a setup gives konjir connect: who allowed it, the team (made now or theirs already), each
+ * agent, and the client its agents' sign-ins were issued to, with what was discovered of konnect, so
  * each agent's credentials file holds what that agent's own browser sign-in would have kept.
  */
 export interface SetupDone {
-  person: string; kolab: { id: string; made: boolean }; agents: SetupAgent[];
+  person: string; team: { id: string; made: boolean }; agents: SetupAgent[];
   client: StoredOAuthClientInformation; discovery?: OAuthDiscoveryState;
 }
 
 /**
- * `kolab connect`'s one sign-in (Lee's instruction of 2026-11-01): the browser opens once, at
- * Kolab's setup page, whose scope (`konjir kolab:<k> setup:<label>:<role> …`) names the kolab and
+ * `konjir connect`'s one sign-in (Lee's instruction of 2026-11-01): the browser opens once, at
+ * konnect's setup page, whose scope (`konjir kolab:<k> setup:<label>:<role> …`) names the team and
  * the agents; the person signs in and allows it there. Its code is exchanged, as any code is, for a
- * setup token, kept in memory only and used once, at Kolab's POST /oauth/setup: with `mint`, Kolab
+ * setup token, kept in memory only and used once, at konnect's POST /oauth/setup: with `mint`, konnect
  * issues each agent the person allowed its own grant and refresh token, to this sign-in's own
  * client (registered as `clientName`). The setup token is then revoked, whatever happened. Denied,
  * or refused on the page, it throws, saying why.
  */
 export async function setup(url: string, opts: { scope: string; mint: boolean; clientName?: string } & Omit<BrowserOpts, 'scope'>): Promise<SetupDone> {
-  checkKolabUrl(url);
+  checkKonnectUrl(url);
   const memory = await signInWithBrowser(url, (redirectUrl, onAuthorize) => new MemoryLogin({ redirectUrl, onAuthorize, clientName: opts.clientName }),
     { again: 'run konjir connect again', ...opts }).catch((e: Error) => {
-    // Said as what it is: refused on Kolab's page (it names why), or denied there.
-    const said = /^Kolab didn't sign you in: (.*)$/s.exec(String(e?.message ?? ''))?.[1];
+    // Said as what it is: refused on konnect's page (it names why), or denied there.
+    const said = /^konnect didn't sign you in: (.*)$/s.exec(String(e?.message ?? ''))?.[1];
     if (said === undefined) throw e;
-    throw new Error(said === 'the person declined' ? 'you denied the setup on Kolab\'s page: nothing was made or written' : `${said.replace(/\.$/, '')}. Nothing was made or written`);
+    throw new Error(said === 'the person declined' ? 'you denied the setup on konnect\'s page: nothing was made or written' : `${said.replace(/\.$/, '')}. Nothing was made or written`);
   });
   const client = memory.clientInformation();
   const token = memory.tokens()?.access_token;
-  if (!client || !token) throw new Error('Kolab didn\'t finish the setup: run konjir connect again');
-  // Kolab is its own authorization server, on its own origin: the token goes nowhere else.
+  if (!client || !token) throw new Error('konnect didn\'t finish the setup: run konjir connect again');
+  // konnect is its own authorization server, on its own origin: the token goes nowhere else.
   const endpoint = new URL('/oauth/setup', url).toString();
   try {
     let res: Response;
@@ -882,21 +882,21 @@ export async function setup(url: string, opts: { scope: string; mint: boolean; c
         body: JSON.stringify({ client_id: client.client_id, mint: opts.mint }),
       });
     } catch (e) {
-      throw new Error(`couldn't reach Kolab at ${safeUrl(endpoint)} (${String((e as { cause?: { code?: string } }).cause?.code ?? (e as Error).message)})`);
+      throw new Error(`couldn't reach konnect at ${safeUrl(endpoint)} (${String((e as { cause?: { code?: string } }).cause?.code ?? (e as Error).message)})`);
     }
     type Answer = {
-      error_description?: string; person?: string; kolab?: { id: string; made: boolean };
+      error_description?: string; person?: string; team?: { id: string; made: boolean };
       agents?: { label: string; agent: string; role: string; made: boolean; access_token?: string; token_type?: string; expires_in?: number; refresh_token?: string; scope?: string }[];
     };
     const body = await res.json().catch(() => ({})) as Answer;
-    if (!res.ok || !body.person || !body.kolab || !Array.isArray(body.agents)) {
-      throw new Error(`Kolab didn't finish the setup: ${body.error_description ?? `it answered ${res.status}`}. Run konjir connect again`);
+    if (!res.ok || !body.person || !body.team || !Array.isArray(body.agents)) {
+      throw new Error(`konnect didn't finish the setup: ${body.error_description ?? `it answered ${res.status}`}. Run konjir connect again`);
     }
     // What the MCP SDK stamps on tokens it saves (the issuer they came from, SEP-2352), from the
     // setup's own: each agent's tokens carry the same, as its own sign-in's would.
     const { access_token: _a, refresh_token: _r, expires_in: _e, scope: _s, token_type: _t, ...stamp } = memory.tokens() ?? {} as StoredOAuthTokens;
     return {
-      person: body.person, kolab: body.kolab, client, discovery: memory.discoveryState(),
+      person: body.person, team: body.team, client, discovery: memory.discoveryState(),
       agents: body.agents.map((a) => ({
         label: a.label, agent: a.agent, role: a.role, made: a.made,
         ...(a.access_token && a.refresh_token
@@ -905,7 +905,7 @@ export async function setup(url: string, opts: { scope: string; mint: boolean; c
       })),
     };
   } finally {
-    // Used up already when it worked; revoked anyway, so a setup token never outlives kolab connect.
+    // Used up already when it worked; revoked anyway, so a setup token never outlives konjir connect.
     await fetch(new URL('/oauth/revoke', url), {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ token, token_type_hint: 'access_token', client_id: client.client_id }).toString(),
@@ -914,9 +914,9 @@ export async function setup(url: string, opts: { scope: string; mint: boolean; c
 }
 
 /**
- * Revokes sign-ins a setup issued (kolab connect, when something after the setup fails): each
- * refresh token, which revokes its grant and ends its session, at Kolab's own /oauth/revoke, by the
- * client it was issued to. Returns how many Kolab confirmed; never throws.
+ * Revokes sign-ins a setup issued (konjir connect, when something after the setup fails): each
+ * refresh token, which revokes its grant and ends its session, at konnect's own /oauth/revoke, by the
+ * client it was issued to. Returns how many konnect confirmed; never throws.
  */
 export async function revokeIssued(url: string, client: StoredOAuthClientInformation, tokens: StoredOAuthTokens[]): Promise<number> {
   let n = 0;
@@ -932,11 +932,11 @@ export async function revokeIssued(url: string, client: StoredOAuthClientInforma
 /**
  * Keeps an agent's sign-in, from a setup, in its credentials file (agentCredentials), as that
  * agent's own browser sign-in would have kept it: for the URL, the client its grant was issued to,
- * its tokens and what was discovered of Kolab. Whatever was kept there before is replaced under the
- * file's lock, and revoked at Kolab, best effort, so no grant of an earlier run lingers.
+ * its tokens and what was discovered of konnect. Whatever was kept there before is replaced under the
+ * file's lock, and revoked at konnect, best effort, so no grant of an earlier run lingers.
  */
 export async function keepSignIn(url: string, path: string, saved: { client: StoredOAuthClientInformation; tokens: StoredOAuthTokens; discovery?: OAuthDiscoveryState }): Promise<void> {
-  checkKolabUrl(url);
+  checkKonnectUrl(url);
   const store = new Store(path, false);
   let before: Saved = {};
   await store.set(url, (s) => { before = s; return { client: saved.client, tokens: saved.tokens, ...(saved.discovery ? { discovery: saved.discovery } : {}) }; });
@@ -944,8 +944,8 @@ export async function keepSignIn(url: string, path: string, saved: { client: Sto
 }
 
 /**
- * logout's refusal when Kolab couldn't be reached, or refused the revocation: the sign-in is still
- * kept. `reason` is why, in Kolab's words; `status` is what Kolab answered, when it answered at all,
+ * logout's refusal when konnect couldn't be reached, or refused the revocation: the sign-in is still
+ * kept. `reason` is why, in konnect's words; `status` is what konnect answered, when it answered at all,
  * so a caller can say it in its own words (konnect does).
  */
 export class KeptSignIn extends Error {
@@ -953,25 +953,25 @@ export class KeptSignIn extends Error {
 }
 
 /**
- * `kolab logout`: revokes the grant at Kolab (RFC 7009), then forgets the sign-in. If Kolab can't
+ * `konjir logout`: revokes the grant at konnect (RFC 7009), then forgets the sign-in. If konnect can't
  * be reached, or refuses, the sign-in is kept, so the person can try again, and this throws, saying
  * so; with `forget`, it is forgotten anyway, unrevoked, and that is said too. `command` is the
- * caller's own logout command, which those words tell the person to run again (`kolab logout` by
+ * caller's own logout command, which those words tell the person to run again (`konjir logout` by
  * default; konnect gives `konnect logout <team>`).
  */
 export async function logout(url: string, opts: { path?: string; forget?: boolean; command?: string } = {}): Promise<{ had: boolean; revoked: boolean; why?: string }> {
-  const command = opts.command ?? 'kolab logout';
+  const command = opts.command ?? 'konjir logout';
   // A sign-in kept for a URL konjir no longer signs in over (http to another host, kept before the
-  // check): --forget drops it without contacting Kolab, since that would send its tokens over http.
+  // check): --forget drops it without contacting konnect, since that would send its tokens over http.
   let refused: string | undefined;
-  try { checkKolabUrl(url); } catch (e) { refused = (e as Error).message; }
-  if (refused && !opts.forget) throw new Error(`${refused}. To drop the sign-in kept for it without contacting Kolab, run ${command} --forget`);
+  try { checkKonnectUrl(url); } catch (e) { refused = (e as Error).message; }
+  if (refused && !opts.forget) throw new Error(`${refused}. To drop the sign-in kept for it without contacting konnect, run ${command} --forget`);
   const provider = new StoredLogin(url, { path: opts.path, skipUrlCheck: !!refused });
   if (refused) {
     return provider.locked(async (owner) => {
       const had = !!provider.saved().tokens;
       await provider.forget(owner);
-      return { had, revoked: false, why: 'konjir doesn\'t contact Kolab over http to another host' };
+      return { had, revoked: false, why: 'konjir doesn\'t contact konnect over http to another host' };
     });
   }
   // Under the lock: no refresh rotates the tokens between reading them and revoking them.

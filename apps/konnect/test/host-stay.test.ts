@@ -1,4 +1,4 @@
-// A host that stays (docs/plans/konnect-feature-gaps.md, phase 7), against a Kolab started here:
+// A host that stays (docs/plans/konnect-feature-gaps.md, phase 7), against a server started here:
 // konnect host install and uninstall, which write a launchd agent or a systemd user unit and load
 // it (launchctl and systemctl are stood in for; nothing is installed on the machine the tests run
 // on); a machine that remembers the agents it was asked to run and starts them again when it comes

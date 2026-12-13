@@ -2,7 +2,7 @@
   A conversation (the Expo app's app/[team]/c/[kind]/[name].tsx): a channel (`/<team>/c/channel/<name>`)
   or a DM (`/<team>/c/dm/<member>`), with `?message=<id>` opened at that message, marked. Its title
   opens what it names: a channel's details, or the person or agent of a DM. Newest at the bottom,
-  the composer under it. What is sent shows at once, and is reconciled with Kolab's answer; one that
+  the composer under it. What is sent shows at once, and is reconciled with konnect's answer; one that
   fails stays, with Retry. At the newest end, what is unread here is marked read.
 -->
 <script lang="ts">
@@ -19,14 +19,14 @@
   import { at as handle, displayName, handleOf, isGone, mentionsIn, senderName } from '#lib/names.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { nonce, type ShownMsg } from '#lib/thread.ts';
-  import { conversationQuery, keys, oldestFirst } from '@konjir/kolab-client/query';
+  import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
   const team = $derived(page.params.team!);
   const here = $derived(conversationHref(team, data.kind, data.name));
-  // Someone's cache shows (whoever was last signed in, till Kolab says who is), and asks Kolab, with the session's cookie.
+  // Someone's cache shows (whoever was last signed in, till konnect says who is), and asks konnect, with the session's cookie.
   const signedIn = $derived(!!session.cache.person);
   const qc = useQueryClient();
 
@@ -44,7 +44,7 @@
   const opened = $derived(convo.data?.pages.find((p) => p.opened)?.opened);
   const view = $derived(`${team}/${data.kind}/${data.name}@${at ?? 'newest'}`);
 
-  // What this page sent and Kolab hasn't yet listed: shown at the bottom, Sending… or Not sent.
+  // What this page sent and konnect hasn't yet listed: shown at the bottom, Sending… or Not sent.
   let pending = $state<ShownMsg[]>([]);
   let pendingFor = '';
   $effect(() => { const v = `${team}/${data.kind}/${data.name}`; if (v !== pendingFor) { pendingFor = v; pending = []; replyTo = undefined; } });
@@ -68,7 +68,7 @@
     : conversations.data?.conversations.find((c) => c.with === data.name)?.unread ?? 0);
 
   async function send(text: string, retryOf?: ShownMsg) {
-    // Its id is its nonce: a Retry sends the same one, so Kolab keeps the message once.
+    // Its id is its nonce: a Retry sends the same one, so konnect keeps the message once.
     const local: ShownMsg = retryOf ?? { id: nonce(), from: actor, message: text, sent_at: new Date().toISOString(), reply_to: replyTo?.id ?? null, pending: 'sending' };
     pending = [...pending.filter((x) => x.id !== local.id), { ...local, pending: 'sending' }];
     replyTo = undefined;

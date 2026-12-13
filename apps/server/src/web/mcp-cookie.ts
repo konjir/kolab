@@ -1,6 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
-import { AccessError, type Kolab } from '@konjir/engine';
+import { AccessError, type Konnect } from '@konjir/engine';
 import type { WebOptions } from '../tokens.js';
 import { type WebPeople, type WebRefresher, refreshCookieName, setSessionCookie, tokenOf } from './auth.js';
 import { originOf } from '../oauth/oauth.controller.js';
@@ -39,7 +39,7 @@ export const LEGACY_TEAM_HEADER = 'konjir-kolab';
  * any session's is. Without the header, the team the person signed in to. A team they aren't a
  * member of is refused, 403 (mcpTeamRefused), and the session stays signed in.
  */
-export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher: WebRefresher, kolab: Pick<Kolab, 'teamSession'>) {
+export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher: WebRefresher, konnect: Pick<Konnect, 'teamSession'>) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (req.method === 'OPTIONS' || req.headers.authorization) return next();
     const token = tokenOf(req, options);
@@ -51,7 +51,7 @@ export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher:
     session(token, refresh, people, refresher, res, options).then(async (t) => {
       if (t && typeof team === 'string' && team) {
         try {
-          t = await kolab.teamSession(t, team);
+          t = await konnect.teamSession(t, team);
         } catch (e) {
           if (!(e instanceof AccessError)) throw e;
           (req as Refused).konjirTeamRefused = e.message;

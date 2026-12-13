@@ -1,8 +1,8 @@
 {
-  "name": "@konjir/kolab-client",
+  "name": "@konjir/konnect-client",
   "version": "0.0.0",
   "private": true,
-  "description": "Talking to Kolab from a browser, for konnect and Kolab's web app (docs/plans/konnect-pwa-self-hosting.md): the typed calls and where each app finds the other at its root, the /mcp client and its live stream at ./mcp, TanStack Query's cache persisted to IndexedDB at ./query. Shipped as source",
+  "description": "Talking to konnect from a browser, for konnect's web app (docs/plans/konnect-pwa-self-hosting.md): the typed calls and where each app finds the other at its root, the /mcp client and its live stream at ./mcp, TanStack Query's cache persisted to IndexedDB at ./query. Shipped as source",
   "license": "FSL-1.1-ALv2",
   "type": "module",
   "sideEffects": false,
@@ -20,8 +20,8 @@
       "default": "./src/query.ts"
     },
     "./testing": {
-      "types": "./test/local-kolab.ts",
-      "default": "./test/local-kolab.ts"
+      "types": "./test/local-konnect.ts",
+      "default": "./test/local-konnect.ts"
     },
     "./package.json": "./package.json"
   },

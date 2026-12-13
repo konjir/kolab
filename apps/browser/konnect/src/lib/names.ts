@@ -1,5 +1,5 @@
 /**
- * Names in what a person writes (ported from konnect's Expo app, apps/konnect-mobile/src/kolab/names.ts), as konnect's CLI reads them: `@member`, `@owner/label` for an
+ * Names in what a person writes (ported from konnect's Expo app, apps/konnect-mobile/src/team/names.ts), as konnect's CLI reads them: `@member`, `@owner/label` for an
  * agent, and `#channel`. The composer completes the one being typed, and a channel message names
  * the members it mentions (konjir_send_channel_message's `mentions`, at most MAX_MENTIONS).
  */
@@ -29,12 +29,12 @@ export function displayName(actor: string, members: readonly Pick<Member, 'actor
   return m ? displayOf(m) : actor;
 }
 
-/** Whether `actor` deleted their account: a deleted account's id, or, as Kolab says of a message's sender or recipient, `flag`. */
+/** Whether `actor` deleted their account: a deleted account's id, or, as konnect says of a message's sender or recipient, `flag`. */
 export const isGone = (actor: string, flag?: boolean) => !!flag || isDeletedActor(actor);
 
 /**
  * Who sent a message, as the app shows them: DELETED_ACCOUNT for someone whose account is deleted
- * (Kolab's from_deleted: the person, or one of their agents), else displayName.
+ * (konnect's from_deleted: the person, or one of their agents), else displayName.
  */
 export const senderName = (m: { from: string; from_deleted?: boolean }, members: Parameters<typeof displayName>[1]) =>
   (isGone(m.from, m.from_deleted) ? DELETED_ACCOUNT : displayName(m.from, members));
@@ -44,7 +44,7 @@ export const partnerDeleted = (c: { with: string; last?: { from: string; from_de
   isDeletedActor(c.with) || !!(c.last && (c.last.from === c.with ? c.last.from_deleted : c.last.to_deleted));
 
 /**
- * The members `text` mentions, each once, in the order first written, as Kolab names them: only
+ * The members `text` mentions, each once, in the order first written, as konnect names them: only
  * those who are members, and at most MAX_MENTIONS.
  */
 export function mentionsIn(text: string, members: Pick<Member, 'actor' | 'owner' | 'label'>[]): string[] {

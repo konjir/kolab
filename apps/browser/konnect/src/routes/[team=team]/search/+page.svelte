@@ -10,7 +10,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { Icon } from '@konjir/browser-ui';
-  import { keys } from '@konjir/kolab-client/query';
+  import { keys } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import { senderName } from '#lib/names.ts';
   import { membersQuery } from '#lib/queries.svelte.ts';

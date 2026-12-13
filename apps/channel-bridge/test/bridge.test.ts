@@ -1,4 +1,4 @@
-// The bridge's Kolab side in-process, for what a child process can't show: a Kolab that
+// The bridge's konnect side in-process, for what a child process can't show: a server that
 // stops answering, and how fast stop() returns.
 import { expect, test } from '@jest/globals';
 import { createServer, type Socket } from 'node:net';
@@ -6,7 +6,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { startServer } from '@konjir/server';
 import { sessionKey } from '@konjir/engine';
 import { closeAtEnd, testStore } from '@konjir/engine/testing';
-import { KolabBridge } from '../src/bridge.js';
+import { KonnectBridge } from '../src/bridge.js';
 import type { ChannelMessage } from '../src/messages.js';
 
 const ADMIN = 'bridge-test-admin';
@@ -23,13 +23,13 @@ async function agentToken(url: string) {
   const admin = new Client({ name: 't', version: '0' }, { versionNegotiation: { mode: 'auto' } });
   await admin.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${ADMIN}` } } }));
   await admin.callTool({ name: 'konjir_admin_add_actor', arguments: { id: 'pm' } });
-  await admin.callTool({ name: 'konjir_admin_add_kolab', arguments: { name: 'test', owner: 'pm' } });
+  await admin.callTool({ name: 'konjir_admin_add_team', arguments: { name: 'test', owner: 'pm' } });
   const r = await admin.callTool({ name: 'konjir_admin_open_session', arguments: { actor: 'pm', role: 'product' } });
   await admin.close();
   return (r.structuredContent as { token: string }).token;
 }
 
-test('a Kolab that stops answering is reconnected to', async () => {
+test('a server that stops answering is reconnected to', async () => {
   const server = await startServer({ adminToken: ADMIN, ...(await testStore()) });
   closeAtEnd(server);
   const token = await agentToken(server.url);
@@ -44,7 +44,7 @@ test('a Kolab that stops answering is reconnected to', async () => {
   const logs: string[] = [];
   const messages: ChannelMessage[] = [];
   let listens = 0;
-  const bridge = new KolabBridge({
+  const bridge = new KonnectBridge({
     url: server.url, token, fetch: fetchStub as never,
     forward: async (m) => { messages.push(m); },
     log: (l) => logs.push(l),
@@ -61,20 +61,20 @@ test('a Kolab that stops answering is reconnected to', async () => {
   await until('the failed check', () => logs.some((l) => /stopped answering; reconnecting/.test(l)));
   deaf = false;
   await until('the reconnect', () => listens === 2);
-  expect(logs.filter((l) => /reconnected to Kolab/.test(l)).length).toBeGreaterThanOrEqual(1);
+  expect(logs.filter((l) => /reconnected to konnect/.test(l)).length).toBeGreaterThanOrEqual(1);
   expect(messages).toStrictEqual([]);
   await bridge.stop();
   await server.close();
 });
 
-test('stop() returns promptly while a request to Kolab hangs', async () => {
+test('stop() returns promptly while a request to konnect hangs', async () => {
   // A server that accepts connections and never answers.
   const sockets: Socket[] = [];
   const silent = createServer((s) => { sockets.push(s); });
   await new Promise<void>((r) => silent.listen(0, '127.0.0.1', r));
   const port = (silent.address() as { port: number }).port;
   const logs: string[] = [];
-  const bridge = new KolabBridge({ url: `http://127.0.0.1:${port}/mcp`, token: 'kjs_x', forward: async () => undefined, log: (l) => logs.push(l) });
+  const bridge = new KonnectBridge({ url: `http://127.0.0.1:${port}/mcp`, token: 'kjs_x', forward: async () => undefined, log: (l) => logs.push(l) });
   bridge.start();
   await until('the connection', () => sockets.length > 0);
   const t0 = Date.now();
@@ -86,37 +86,37 @@ test('stop() returns promptly while a request to Kolab hangs', async () => {
 });
 
 /**
- * A fetch that marks each subscriptions/listen request, and a Kolab whose session check does
+ * A fetch that marks each subscriptions/listen request, and a server whose session check does
  * `atGate` to the check that request's listen gate makes: the first sessionOpen after the mark, since
  * the request's own auth checks the token with liveSession.
  */
 function atListenGate(server: Awaited<ReturnType<typeof startServer>>, atGate: (id: string, check: (id: string) => Promise<boolean>) => Promise<boolean>) {
   let checks = -1;
-  const kolab = server.kolab;
-  const sessionOpen = kolab.sessionOpen.bind(kolab);
-  kolab.sessionOpen = async (id) => {
-    if (checks >= 0 && ++checks === 1) { checks = -1; kolab.sessionOpen = sessionOpen; return atGate(id, sessionOpen); }
+  const konnect = server.konnect;
+  const sessionOpen = konnect.sessionOpen.bind(konnect);
+  konnect.sessionOpen = async (id) => {
+    if (checks >= 0 && ++checks === 1) { checks = -1; konnect.sessionOpen = sessionOpen; return atGate(id, sessionOpen); }
     return sessionOpen(id);
   };
   const fetchStub: typeof fetch = (input, init) => {
-    if (typeof init?.body === 'string' && init.body.includes('"method":"subscriptions/listen"') && kolab.sessionOpen !== sessionOpen) checks = 0;
+    if (typeof init?.body === 'string' && init.body.includes('"method":"subscriptions/listen"') && konnect.sessionOpen !== sessionOpen) checks = 0;
     return fetch(input, init);
   };
   return fetchStub;
 }
 
-test('a listen refused in-band as session_ended is the token refused, not Kolab unreachable', async () => {
+test('a listen refused in-band as session_ended is the token refused, not konnect unreachable', async () => {
   const server = await startServer({ adminToken: ADMIN, ...(await testStore()) });
   closeAtEnd(server);
   const token = await agentToken(server.url);
   // The session ends between the listen request's auth and its gate.
   const fetchStub = atListenGate(server, async (id, check) => {
-    await server.kolab.db.query(`update session set ended_at = now(), ended_by = 'admin' where id = $1`, [sessionKey(id)]);
+    await server.konnect.db.query(`update session set ended_at = now(), ended_by = 'admin' where id = $1`, [sessionKey(id)]);
     return check(id);
   });
   const logs: string[] = [];
   const messages: ChannelMessage[] = [];
-  const bridge = new KolabBridge({
+  const bridge = new KonnectBridge({
     url: server.url, token, fetch: fetchStub as never,
     forward: async (m) => { messages.push(m); }, log: (l) => logs.push(l),
     backoff: { initialMs: 100, maxMs: 200 },
@@ -137,7 +137,7 @@ test('a listen refused in-band because the session couldn\'t be checked is retri
   const fetchStub = atListenGate(server, async () => { throw new Error('connection terminated unexpectedly'); });
   const logs: string[] = [];
   let listens = 0;
-  const bridge = new KolabBridge({
+  const bridge = new KonnectBridge({
     url: server.url, token, fetch: fetchStub as never,
     forward: async () => undefined, log: (l) => logs.push(l),
     backoff: { initialMs: 100, maxMs: 200 },

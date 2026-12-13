@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { KOLAB, KONNECT, signIn } from './hosts.ts';
+import { KONNECT, signIn } from './hosts.ts';
 
 test.beforeEach(async ({ page }) => { await signIn(page); });
 

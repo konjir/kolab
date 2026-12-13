@@ -2,7 +2,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { Icon } from '@konjir/browser-ui';
-  import { keys } from '@konjir/kolab-client/query';
+  import { keys } from '@konjir/konnect-client/query';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { channelsQuery } from '#lib/queries.svelte.ts';
   import { conversationHref, searchHref, teamHref } from '#lib/routes.ts';

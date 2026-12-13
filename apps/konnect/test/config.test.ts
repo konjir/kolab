@@ -1,4 +1,4 @@
-// Instructions, profiles and memory, against a Kolab started here: a person writes them on the
+// Instructions, profiles and memory, against a server started here: a person writes them on the
 // command line (set, and edit in their editor, where a write over a newer version is refused and
 // what they wrote is kept); `konnect agent run --profile` starts an agent with a profile, whose
 // settings apply unless the command line gives its own; the agent's system prompt holds them in
@@ -95,7 +95,7 @@ test('the command line reads the new options, and each belongs to its command; a
 });
 
 test('konnect instructions, profile and memory: a person writes them, edits them in their editor over the version read, and puts a version back', async () => {
-  const { kolab, server, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
 
@@ -112,13 +112,13 @@ test('konnect instructions, profile and memory: a person writes them, edits them
   expect(seen).toBe('From a pipe.\n');
   expect(await ann.run(['instructions', 'edit'], { edit: editor('Edited.\n\n') })).toBe('Nothing changed: nothing was written.');
   // A write over a newer version is refused, as the service words it, and what was written is kept in its file.
-  const annSession = await kolab.openSession('ann', 'product', { kolab: 'hub' });
+  const annSession = await konnect.openSession('ann', 'product', { team: 'hub' });
   let file = '';
-  const stale = ann.run(['instructions', 'edit'], { edit: editor('Mine.', async (_, f) => { file = f; await kolab.setProfile(annSession, '', { instructions: 'Meanwhile.' }, 3); }) });
+  const stale = ann.run(['instructions', 'edit'], { edit: editor('Mine.', async (_, f) => { file = f; await konnect.setProfile(annSession, '', { instructions: 'Meanwhile.' }, 3); }) });
   expect(await fails(stale)).toMatch(/^your own instructions are at version 4 now, and this write read version 3: read it again, then write what you mean over what is there\.$/);
   expect(ann.err.join('\n')).toBe(`Nothing was written. What you wrote is kept in ${file}`);
   expect(readFileSync(file, 'utf8')).toBe('Mine.');
-  expect(await exitOf(ann.run(['instructions', 'edit'], { edit: editor('Mine.', async () => { await kolab.setProfile(annSession, '', { instructions: 'Again.' }, 4); }) }))).toBe(4);
+  expect(await exitOf(ann.run(['instructions', 'edit'], { edit: editor('Mine.', async () => { await konnect.setProfile(annSession, '', { instructions: 'Again.' }, 4); }) }))).toBe(4);
   expect(await ann.run(['instructions'])).toBe('Again.');
   // An editor that fails writes nothing.
   expect(await fails(ann.run(['instructions', 'edit'], { edit: async () => 1 }))).toBe('your editor (vi) exited with 1: nothing was written. VISUAL or EDITOR names another');

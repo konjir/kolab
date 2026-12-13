@@ -98,15 +98,15 @@ export async function main(argv: string[], env: Record<string, string | undefine
   // The stub signs anyone in: its server binds 127.0.0.1, named here, before it listens.
   const s = await server.startServer({
     ...(listenHost ? { host: listenHost } : {}), ...(sign.stub ? { host: '127.0.0.1' } : {}), port, dataDir, databaseUrl, adminToken, publicHost,
-    kolabsPerPerson: teamsPerPerson, agentsPerPerson, handIssuedTokenDays, ...identity, webTokenSignIn, handIssuedTokens: sign.handIssuedTokens, migrate, worker, clientLog: log,
+    teamsPerPerson: teamsPerPerson, agentsPerPerson, handIssuedTokenDays, ...identity, webTokenSignIn, handIssuedTokens: sign.handIssuedTokens, migrate, worker, clientLog: log,
   });
   // Browser tests of a session that expires: with the stub alone, short lifetimes, KONJIR_STUB_TOKEN_TTL_S=<access seconds>:<grant seconds>.
   const ttl = env.KONJIR_STUB_TOKEN_TTL_S?.trim();
   if (ttl) {
     const m = /^(\d+):(\d+)$/.exec(ttl);
     if (!sign.stub || !m) { await s.close(); throw new Error('KONJIR_STUB_TOKEN_TTL_S is <access seconds>:<grant seconds>, beside KONJIR_STUB_IDENTITY only'); }
-    s.kolab.oauth.accessTtlS = Number(m[1]);
-    s.kolab.oauth.refreshTtlS = Number(m[2]);
+    s.konnect.oauth.accessTtlS = Number(m[1]);
+    s.konnect.oauth.refreshTtlS = Number(m[2]);
     log.warn(`sign-in: access tokens last ${m[1]} s and grants ${m[2]} s (KONJIR_STUB_TOKEN_TTL_S)`, { event: 'stub_identity' });
   }
   if (!migrate) log.warn('migrations: checked, none applied (--no-migrate); a release with a new migration refuses to start');
@@ -115,7 +115,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
   else log.info(`sign-in: ${describe}`);
   log.info(`konnect listening on ${s.url}`, { event: 'listening', url: s.url });
   log.info(`data: ${databaseUrl ? withoutPassword(databaseUrl) : dataDir}`);
-  if (s.kolab.initialAdmin.login) log.info(`first admin: ${s.kolab.initialAdmin.login} is made a Konjir admin on signing in with GitHub while there is none (KONJIR_INITIAL_ADMIN)`);
+  if (s.konnect.initialAdmin.login) log.info(`first admin: ${s.konnect.initialAdmin.login} is made a Konjir admin on signing in with GitHub while there is none (KONJIR_INITIAL_ADMIN)`);
   // Not a log line: the generated admin token, shown once to whoever started a local server by
   // hand. A deployed server is given its token (KONJIR_ADMIN_TOKEN) and runs with --quiet.
   if (givenToken === undefined && !quiet) console.log(`admin token: ${adminToken}`);

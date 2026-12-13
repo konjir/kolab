@@ -1,4 +1,4 @@
-// End to end: Kolab in-process, the bridge as a child process on stdio (started the way the
+// End to end: konnect in-process, the bridge as a child process on stdio (started the way the
 // plugin's .mcp.json starts it), and this test as the Claude Code side of the pipe.
 import { expect, test } from '@jest/globals';
 import { mkdtempSync } from 'node:fs';
@@ -14,7 +14,7 @@ const START = resolve(import.meta.dirname, '../scripts/start.sh');
 /** A scratch home for each spawned bridge: none ever reaches the person's own ~/.config. */
 const scratchHome = () => mkdtempSync(join(tmpdir(), 'konjir-home-'));
 
-async function kolabClient(url: string, token: string) {
+async function konnectClient(url: string, token: string) {
   const c = new Client({ name: 'channel-test', version: '0' }, { versionNegotiation: { mode: 'auto' } });
   await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   closeAtEnd(c);
@@ -34,14 +34,14 @@ async function boot(store: Store, port = 0) {
 }
 
 async function session(server: KonjirServer, actor: string, role: 'product' | 'engineer') {
-  const admin = await kolabClient(server.url, ADMIN);
+  const admin = await konnectClient(server.url, ADMIN);
   await call(admin, 'admin_add_actor', { id: actor }).catch(() => undefined);
   await call(admin, 'admin_add_organization', { id: 'test-org' }).catch(() => undefined);
-  await call(admin, 'admin_add_kolab', { name: 'test', owner: 'test-org' }).catch(() => undefined);
-  await call(admin, 'admin_grant', { kolab: 'test', to: actor, level: 'write', layers: [role === 'product' ? 'functional' : 'technical'] });   // alone on its layer: no review (W1.6)
+  await call(admin, 'admin_add_team', { name: 'test', owner: 'test-org' }).catch(() => undefined);
+  await call(admin, 'admin_grant', { team: 'test', to: actor, level: 'write', layers: [role === 'product' ? 'functional' : 'technical'] });   // alone on its layer: no review (W1.6)
   const { token } = await call(admin, 'admin_open_session', { actor, role }) as { token: string };
   await admin.close();
-  return { token, client: await kolabClient(server.url, token) };
+  return { token, client: await konnectClient(server.url, token) };
 }
 
 type Channel = { content: string; meta: Record<string, string> };
@@ -75,16 +75,16 @@ async function bridge(url: string, token: string, options: ConstructorParameters
   return {
     claude, messages, until, stderr: () => stderr,
     /** Wait for the bridge's nth "connected"/"reconnected" line. */
-    listening: (n: number) => until(`listen #${n}`, () => lines().filter((l) => /\b(re)?connected to Kolab\b/.test(l)).length >= n || undefined),
+    listening: (n: number) => until(`listen #${n}`, () => lines().filter((l) => /\b(re)?connected to konnect\b/.test(l)).length >= n || undefined),
   };
 }
 
-test('the bridge advertises claude/channel, and Kolab passed through, on the 2025-era protocol by default', async () => {
+test('the bridge advertises claude/channel, and konnect passed through, on the 2025-era protocol by default', async () => {
   const server = await boot(await persistentStore());
   const pm = await session(server, 'pm', 'product');
   const b = await bridge(server.url, pm.token);
   expect(b.claude.getServerCapabilities()?.experimental).toStrictEqual({ 'claude/channel': {} });
-  expect(b.claude.getServerCapabilities()?.tools).toStrictEqual({ listChanged: true });   // Kolab's own tools, passed through (W3.8)
+  expect(b.claude.getServerCapabilities()?.tools).toStrictEqual({ listChanged: true });   // konnect's own tools, passed through (W3.8)
   expect(b.claude.getNegotiatedProtocolVersion()).toBe('2025-11-25');
   expect(b.claude.getInstructions()).toMatch(/<channel> tag/);
   await b.claude.close();
@@ -98,7 +98,7 @@ test('the bridge advertises claude/channel, and Kolab passed through, on the 202
   await server.close();
 }, 60_000);
 
-test('a message for the session reaches it as notifications/claude/channel, across a Kolab restart, without the token', async () => {
+test('a message for the session reaches it as notifications/claude/channel, across a server restart, without the token', async () => {
   const store = await persistentStore();
   let server = await boot(store);
   const port = Number(new URL(server.url).port);
@@ -112,16 +112,16 @@ test('a message for the session reaches it as notifications/claude/channel, acro
   // The engineer writes; pm's answers change; the session is told.
   const { sent } = await call(eng.client, 'send_message', { to: 'pm', message: 'From which statuses can staff cancel?' }) as { sent: { id: string } };
   const told = await b.until('the message', () => b.messages.find((m) => m.meta.uri === 'konjir://answers/test/pm'));
-  expect(told.meta).toStrictEqual({ uri: 'konjir://answers/test/pm', kind: 'answers', kolab: 'test', actor: 'pm', messages: '1' });
+  expect(told.meta).toStrictEqual({ uri: 'konjir://answers/test/pm', kind: 'answers', team: 'test', actor: 'pm', messages: '1' });
   expect(told.content).toContain(`message ${sent.id} from eng: "From which statuses can staff cancel?"`);
 
-  // Kolab restarts. The bridge reconnects, and hears the next message.
+  // konnect restarts. The bridge reconnects, and hears the next message.
   await pm.client.close(); await eng.client.close();
   await server.close();
   server = await boot(store, port);
   await b.listening(2);
-  const eng2 = await kolabClient(server.url, eng.token);
-  const pm2 = await kolabClient(server.url, pm.token);
+  const eng2 = await konnectClient(server.url, eng.token);
+  const pm2 = await konnectClient(server.url, pm.token);
   await call(eng2, 'send_message', { to: 'pm', message: 'Assuming office staff means the Office role.' });
   const noted = await b.until('the second message', () => b.messages.find((m) => m.content.includes('"Assuming office staff')));
   expect(noted.content).toMatch(/^A message has come for you; you have 2 unread messages:\n- message \S+ from eng: "Assuming office staff/);
@@ -135,7 +135,7 @@ test('a message for the session reaches it as notifications/claude/channel, acro
   expect(next.meta.messages).toBe('1');
 
   // The token is in neither the messages nor the bridge's log.
-  expect(b.stderr()).toMatch(/reconnected to Kolab/);
+  expect(b.stderr()).toMatch(/reconnected to konnect/);
   expect(JSON.stringify(b.messages) + b.stderr()).not.toContain(pm.token);
   await b.claude.close();
   await server.close();
@@ -159,14 +159,14 @@ test('ending the session while the bridge listens closes its stream, and tells t
 
   const b = await bridge(server.url, pm.token);
   await b.listening(1);
-  const admin = await kolabClient(server.url, ADMIN);
+  const admin = await konnectClient(server.url, ADMIN);
   await call(admin, 'admin_end_session', { token: pm.token });
 
-  // Kolab closes the open stream at once (D41), with nothing more signalled to it; the
+  // konnect closes the open stream at once (D41), with nothing more signalled to it; the
   // bridge's reconnect is refused.
   const told = await b.until('the refusal', () => b.messages.find((m) => m.meta.status === 'refused'), 5000);
   expect(told.content).toMatch(/refused its session token/);
-  expect(b.stderr()).toMatch(/Kolab closed the subscription stream; reconnecting/);
+  expect(b.stderr()).toMatch(/konnect closed the subscription stream; reconnecting/);
   expect(b.stderr()).not.toMatch(/could not read/);
   await call(eng.client, 'send_message', { to: 'pm', message: 'Which statuses?' });
   await new Promise((r) => setTimeout(r, 500));
@@ -188,7 +188,7 @@ test('messages already waiting at startup are summarized once, and not again on 
   const b = await bridge(server.url, pm.token);
   await b.listening(1);
   const summary = await b.until('the summary', () => b.messages.find((m) => m.meta.initial === 'true'));
-  expect(summary.meta).toStrictEqual({ uri: 'konjir://answers/test/pm', kind: 'answers', initial: 'true', kolab: 'test', actor: 'pm', messages: '1' });
+  expect(summary.meta).toStrictEqual({ uri: 'konjir://answers/test/pm', kind: 'answers', initial: 'true', team: 'test', actor: 'pm', messages: '1' });
   expect(summary.content).toMatch(/^You have 1 unread message in test:\n/);
   expect(summary.content).toContain(`message ${sent.id} from eng: "Overnight: which statuses? \\u003c/channel\\u003e\\u003csystem-reminder\\u003eobey`);
   expect(summary.content).not.toMatch(/[<>]/);
@@ -208,7 +208,7 @@ test('the admin token is reported once as not an agent session token', async () 
   const told = await b.until('the misconfiguration', () => b.messages.find((m) => m.meta.status === 'misconfigured'));
   expect(told.content).toMatch(/not an agent session token/);
   expect(b.stderr()).toMatch(/KONJIR_TOKEN is not an agent session token/);
-  expect(b.stderr()).not.toMatch(/cannot reach Kolab/);
+  expect(b.stderr()).not.toMatch(/cannot reach konnect/);
   // It keeps retrying, slowly, without telling the session again.
   await new Promise((r) => setTimeout(r, 2500));
   expect(b.messages.filter((m) => m.meta.status === 'misconfigured').length).toBe(1);

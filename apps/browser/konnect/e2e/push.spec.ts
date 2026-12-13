@@ -1,12 +1,12 @@
-// Prototype item 7: web push from a local Kolab (apps/server/scripts/konnect-local.ts) to konnect, signed in
-// with Kolab's session cookie (prototype item 8), which is konnect's own sign-in in a browser.
+// Prototype item 7: web push from a local konnect (apps/server/scripts/konnect-local.ts) to konnect, signed in
+// with konnect's session cookie (prototype item 8), which is konnect's own sign-in in a browser.
 // - Through the real push service: Google Chrome (installed, channel 'chrome', headed, with a profile of its
 //   own, since Chrome has no push in incognito, which a Playwright context is) subscribes at FCM;
-//   Bo messages Ann; Kolab encrypts and signs the push and posts it to FCM; Chrome's worker shows it,
+//   Bo messages Ann; konnect encrypts and signs the push and posts it to FCM; Chrome's worker shows it,
 //   and tapping it opens the conversation at the message.
 // - Through a mock push service on this machine, in Playwright's own Chromium (which has no FCM): a
-//   subscription the test makes itself, whose private key decrypts what Kolab posts; the decrypted
-//   push delivered to konnect's worker over CDP; and a 410 that has Kolab forget the subscription.
+//   subscription the test makes itself, whose private key decrypts what konnect posts; the decrypted
+//   push delivered to konnect's worker over CDP; and a 410 that has konnect forget the subscription.
 import { createECDH, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
@@ -24,7 +24,7 @@ test.use({ channel: 'chromium' });
 const bo = () => seeded().tokens.bo!;
 
 const PROTOCOL = '2026-07-28';
-/** One tools/call to Kolab's /mcp, as `token`'s session: its structuredContent, or the refusal's words. */
+/** One tools/call to konnect's /mcp, as `token`'s session: its structuredContent, or the refusal's words. */
 async function call<T>(token: string, name: string, args: Record<string, unknown> = {}): Promise<T> {
   const r = await fetch(MCP_FROM_NODE, {
     method: 'POST',
@@ -37,7 +37,7 @@ async function call<T>(token: string, name: string, args: Record<string, unknown
 }
 
 /**
- * Ann signed in to konnect (Kolab's sign-in, the stub identity for GitHub), on `at` (its
+ * Ann signed in to konnect (konnect's sign-in, the stub identity for GitHub), on `at` (its
  * Notifications screen), its worker ready; her session's token, for the test's own calls.
  */
 async function annSignedIn(page: Page, at = '/hub/notifications'): Promise<string> {
@@ -47,7 +47,7 @@ async function annSignedIn(page: Page, at = '/hub/notifications'): Promise<strin
 }
 
 /**
- * Ann's page on konnect's checks (/dev), which hold no live stream: the person looks elsewhere. Kolab pushes
+ * Ann's page on konnect's checks (/dev), which hold no live stream: the person looks elsewhere. konnect pushes
  * a browser even while konnect is open in the team (Lee, 2026-12-12), and the worker leaves out only
  * a push for the conversation in front; this keeps these tests about the push alone.
  */
@@ -58,7 +58,7 @@ async function annLooksAway(page: Page) {
 
 const CHROME = ['/Applications/Google Chrome.app', `${process.env.HOME}/Applications/Google Chrome.app`].some(existsSync);
 
-test('Chrome: konnect subscribes at FCM, Kolab pushes Bo\'s message through it, the worker shows it, and a tap opens the conversation at the message', async () => {
+test('Chrome: konnect subscribes at FCM, konnect pushes Bo\'s message through it, the worker shows it, and a tap opens the conversation at the message', async () => {
   test.skip(!CHROME || process.env.KONJIR_E2E_NO_FCM === '1', 'needs Google Chrome, and fcm.googleapis.com reachable');
   test.setTimeout(90_000);
   const profile = mkdtempSync(join(tmpdir(), 'konnect-push-'));
@@ -87,7 +87,7 @@ test('Chrome: konnect subscribes at FCM, Kolab pushes Bo\'s message through it, 
     await expect(page.getByRole('heading', { name: 'bo', exact: true })).toBeVisible();
     expect(await page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).length)).toBe(0);
 
-    // Turned off: Kolab forgets the subscription, and the browser drops it.
+    // Turned off: konnect forgets the subscription, and the browser drops it.
     await page.goto(`${KONNECT}/hub/notifications`);
     await page.getByRole('button', { name: 'Turn off push' }).click();
     await expect(page.getByRole('button', { name: 'Turn on push' })).toBeVisible();
@@ -112,7 +112,7 @@ async function mockPushService() {
   return { origin: `http://127.0.0.1:${port}`, got, answer: (n: number) => { answer = n; }, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-test('a mock push service: Kolab posts it Bo\'s message encrypted to the subscription and VAPID-signed; konnect\'s worker shows it; a 410 has Kolab forget the subscription', async ({ page, context }) => {
+test('a mock push service: konnect posts it Bo\'s message encrypted to the subscription and VAPID-signed; konnect\'s worker shows it; a 410 has konnect forget the subscription', async ({ page, context }) => {
   const service = await mockPushService();
   try {
     // Ann signs in to konnect, and is on its teams list; her sign-in registers the subscription (the test's, standing in for the browser's).
@@ -146,7 +146,7 @@ test('a mock push service: Kolab posts it Bo\'s message encrypted to the subscri
     await page.evaluate((tag) => navigator.serviceWorker.controller!.postMessage({ type: 'tap-notification', tag }), sent.id);
     await expect(page).toHaveURL(`${KONNECT}/hub/c/dm/bo?message=${sent.id}`);
 
-    // The push service says the subscription is gone: Kolab forgets it, and posts it nothing more.
+    // The push service says the subscription is gone: konnect forgets it, and posts it nothing more.
     await annLooksAway(page);
     service.answer(410);
     await call(bo(), 'konjir_send_message', { to: 'ann', message: 'Are you there?' });
@@ -174,7 +174,7 @@ async function deliver(page: Page, context: BrowserContext, payload: string) {
 
 const shownNow = (page: Page) => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body]));
 
-test('konnect open (Lee, 2026-12-12): Kolab pushes Ann\'s browser while she is in the team; the worker shows nothing for the conversation in front, and shows another; the badge clears on opening and drops with her unread', async ({ page, context }) => {
+test('konnect open (Lee, 2026-12-12): konnect pushes Ann\'s browser while she is in the team; the worker shows nothing for the conversation in front, and shows another; the badge clears on opening and drops with her unread', async ({ page, context }) => {
   const service = await mockPushService();
   try {
     // The page's badge calls, recorded (a browser with no Badging API gets them too).
@@ -195,7 +195,7 @@ test('konnect open (Lee, 2026-12-12): Kolab pushes Ann\'s browser while she is i
     await call(ann, 'konjir_register_web_push', sub);
     const read = (body: Buffer) => decryptPush(body, { ...sub.keys, privateKey: ecdh.getPrivateKey() }).toString();
 
-    // Ann is on her conversation with Bo, its live stream open; Bo writes: Kolab pushes her browser all the same.
+    // Ann is on her conversation with Bo, its live stream open; Bo writes: konnect pushes her browser all the same.
     await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
     const { sent } = await call<{ sent: { id: string } }>(bo(), 'konjir_send_message', { to: 'ann', message: 'Seen it?' });
     await expect.poll(() => service.got.length, { timeout: 15_000 }).toBe(1);

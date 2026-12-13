@@ -1,6 +1,6 @@
 /** Injection tokens. Every dependency is injected by token, not by its type's metadata:
  * tsx (esbuild) doesn't emit decorator metadata, so type-based injection would break there. */
-export const KOLAB = Symbol('KOLAB');
+export const KONNECT = Symbol('KONNECT');
 export const SERVER_OPTIONS = Symbol('SERVER_OPTIONS');
 
 export interface ServerOptions {
@@ -19,7 +19,7 @@ export interface ServerOptions {
   agentStateClock?: () => number;
   /**
    * Where each MCP client that connects is logged, by the name and version it gives (event
-   * mcp_client, McpClients): `kolab serve` gives Kolab's logger. Without one, none is logged.
+   * mcp_client, McpClients): `konnect-server` gives konnect's logger. Without one, none is logged.
    */
   clientLog?: import('@konjir/log').Logger;
 }
@@ -32,11 +32,11 @@ export const MCP_ROUTE = 'mcp';
 
 export const OAUTH_OPTIONS = Symbol('OAUTH_OPTIONS');
 
-/** Kolab's authorization server's settings (D55). */
+/** konnect's authorization server's settings (D55). */
 export interface OAuthOptions {
   /**
-   * Who signs people in, in the order Kolab's sign-in page offers them: GitHub, and Apple when it is
-   * set up, in production. With none, Kolab has no OAuth, and only hand-issued tokens work.
+   * Who signs people in, in the order konnect's sign-in page offers them: GitHub, and Apple when it is
+   * set up, in production. With none, konnect has no OAuth, and only hand-issued tokens work.
    */
   identities: import('./oauth/identity.js').IdentityProvider[];
   /** The public hostname behind the TLS proxy: the issuer's and the resource's origin. */
@@ -64,7 +64,7 @@ export interface PushOptions {
   fetch?: typeof fetch;
   /** Expo's push API's URL: EXPO_PUSH_URL unless a test gives another. */
   url?: string;
-  /** Where to say, once at boot, that push is off: Kolab's log for `kolab serve` (startServer, given a clientLog); none by default, so a test's output stays its own. */
+  /** Where to say, once at boot, that push is off: konnect's log for `konnect-server` (startServer, given a clientLog); none by default, so a test's output stays its own. */
   log?: import('@konjir/log').Logger;
   /**
    * Web push to konnect in a browser (0067, PROTOTYPE): on unless KONJIR_WEB_PUSH=off, with no setup.
@@ -77,7 +77,7 @@ export interface PushOptions {
 export interface WebPushOptions {
   /** KONJIR_VAPID_PUBLIC_KEY and KONJIR_VAPID_PRIVATE_KEY, base64url; null: the pair kept in the database, made on first start. */
   vapid: { publicKey: string; privateKey: string } | null;
-  /** The VAPID subject (KONJIR_VAPID_SUBJECT), a mailto: or https: URL; by default https:// and Kolab's or konnect's host. */
+  /** The VAPID subject (KONJIR_VAPID_SUBJECT), a mailto: or https: URL; by default https:// and konnect's or konnect's host. */
   subject?: string;
   /** Whether a subscription's endpoint may be http on this machine (KONJIR_WEB_PUSH_LOCAL_ENDPOINTS=on): a mock push service's, for tests alone. */
   localEndpoints?: boolean;
@@ -89,7 +89,7 @@ export const WEB_OPTIONS = Symbol('WEB_OPTIONS');
 
 /** The web interface's settings (W3.1). */
 export interface WebOptions {
-  /** The break-glass admin token, which works in no kolab, so it never signs in to the web interface; null when disabled. */
+  /** The break-glass admin token, which works in no team, so it never signs in to the web interface; null when disabled. */
   adminToken: string | null;
   /** The public hostname behind the TLS proxy: its pages' origin, and the cookie is Secure. */
   publicHost?: string;
@@ -101,7 +101,7 @@ export interface WebOptions {
    * closing, as the grant does. Read at each refresh, so a test's shorter lifetime holds.
    */
   grantTtlS?: () => number;
-  /** How often an event stream checks its kolab's versions for commits, in ms (3 s by default). */
+  /** How often an event stream checks its team's versions for commits, in ms (3 s by default). */
   versionsPollMs?: number;
   /** Whether a person may sign in by pasting a session token (development); otherwise only with the identity provider. */
   tokenSignIn: boolean;
@@ -109,6 +109,6 @@ export interface WebOptions {
   identityLabel?: string;
   /** As ServerOptions.handIssuedTokens. */
   handIssuedTokens: boolean;
-  /** The published kolab CLI's npm spec, pinned (`@konjir/kolab@1.2.3`), when there is one (W3.7); otherwise the page never shows `npx`. */
+  /** The published konnect CLI's npm spec, pinned (`@konjir/konnect@1.2.3`), when there is one (W3.7); otherwise the page never shows `npx`. */
   cliNpmSpec?: string;
 }
