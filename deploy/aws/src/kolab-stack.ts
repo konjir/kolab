@@ -184,7 +184,7 @@ export class KolabStack extends Stack {
     });
     const taskSg = new ec2.CfnSecurityGroup(this, 'TaskSecurityGroup', {
       vpcId: theVpc, groupDescription: 'Kolab task: its port from the load balancer alone',
-      securityGroupEgress: [{ ipProtocol: '-1', cidrIp: '0.0.0.0/0', description: 'GitHub, the push services, the image\'s registry, Secrets Manager, CloudWatch Logs and the database' }],
+      securityGroupEgress: [{ ipProtocol: '-1', cidrIp: '0.0.0.0/0', description: 'GitHub, the push services, the image registry, Secrets Manager, CloudWatch Logs and the database' }],
     });
     const dbSg = new ec2.CfnSecurityGroup(this, 'DatabaseSecurityGroup', {
       vpcId: theVpc, groupDescription: 'Kolab database: Postgres from the task alone',

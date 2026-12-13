@@ -238,3 +238,16 @@ test('the image the form offers can be another, and the stack named otherwise', 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('security group rules\' descriptions use only the characters EC2 takes (found creating the first stack: no validator checks them)', () => {
+  const ec2 = /^[a-zA-Z0-9. _\-:/()#,@[\]+=&;{}!$*]{0,255}$/;
+  const bad: string[] = [];
+  for (const [id, r] of Object.entries(template.toJSON().Resources as Record<string, { Type: string; Properties?: Record<string, unknown> }>)) {
+    if (!r.Type.startsWith('AWS::EC2::SecurityGroup')) continue;
+    const rules = [r.Properties ?? {}, ...((r.Properties?.SecurityGroupIngress as object[]) ?? []), ...((r.Properties?.SecurityGroupEgress as object[]) ?? [])];
+    for (const rule of rules as Record<string, unknown>[]) {
+      if (typeof rule.Description === 'string' && !ec2.test(rule.Description)) bad.push(`${id}: ${rule.Description}`);
+    }
+  }
+  expect(bad).toEqual([]);
+});
