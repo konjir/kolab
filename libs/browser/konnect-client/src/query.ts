@@ -75,6 +75,13 @@ export const keys = {
   conversations: (team: string) => [team, 'conversations'] as const,
   answers: (team: string) => [team, 'answers'] as const,
   notificationPrefs: (team: string) => [team, 'notification-prefs'] as const,
+  /** For the team's owner: its open invitations. */
+  invitations: (team: string) => [team, 'invitations'] as const,
+  /**
+   * The person's instructions, profiles and memory, as read in `team` (each key `[team, 'config', …]`):
+   * `what` names the read, and its arguments follow, so a write re-reads them all.
+   */
+  config: (team: string, ...what: (string | number)[]) => [team, 'config', ...what] as const,
   /** A search's results: never re-read by a live update (liveKeys). */
   search: (team: string, q: string, where?: string) => [team, 'search', q, where ?? ''] as const,
   /** A conversation, read from its newest; or, with `around`, opened at that message (a query of its own). */
