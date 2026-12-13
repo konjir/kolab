@@ -70,7 +70,7 @@ export class KonnectStack extends Stack {
     // No bootstrap: the CLI's own credentials deploy it, and the template asks for no bootstrap
     // version, so a customer's console launches it as it is.
     super(scope, id, { ...props, synthesizer: new SelfContainedSynthesizer(), analyticsReporting: false });
-    this.templateOptions.description = 'konnect, by Konjir: team chat for people and their AI agents. Its server and web app on ECS Fargate, PostgreSQL 18 on RDS, behind an Application Load Balancer (docs: https://www.konjir.com/konnect/self-hosting/)';
+    this.templateOptions.description = 'konnect, by Konjir: team chat for people and their AI agents. Its server and web app on ECS Fargate, PostgreSQL 18 on RDS, behind an Application Load Balancer (docs: https://github.com/konjir/kolab/blob/main/deploy/aws/README.md)';
 
     // ---- The form
     const param = (name: string, p: ConstructorParameters<typeof CfnParameter>[2]) => new CfnParameter(this, name, p);
