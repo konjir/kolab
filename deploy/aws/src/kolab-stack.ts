@@ -124,7 +124,9 @@ export class KolabStack extends Stack {
     const when = <T extends CfnResource>(r: T, c: CfnCondition) => { r.cfnOptions.condition = c; return r; };
 
     // Checked as the form is submitted, before anything is made.
-    const notEmptyList = (p: CfnParameter) => Fn.conditionNot(Fn.conditionEquals(Fn.select(0, p.valueAsList), ''));
+    // Rules take only And, Or, Not, Equals, Contains, EachMember*, Ref and ValueOf (no Select): an
+    // unfilled list is [''], every member of which is empty.
+    const notEmptyList = (p: CfnParameter) => Fn.conditionNot(Fn.conditionEachMemberEquals(p.valueAsList, ''));
     new CfnRule(this, 'ExistingVpcNamesSubnets', {
       ruleCondition: Fn.conditionNot(empty(vpcId)),
       assertions: [lbSubnets, taskSubnets, dbSubnets].map((p) => ({ assert: notEmptyList(p), assertDescription: `With your own VPC, name ${p.logicalId}.` })),
