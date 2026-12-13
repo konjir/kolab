@@ -119,7 +119,13 @@ if [[ "$image" == "$repo:"* ]]; then
       container build -f deploy/image/Dockerfile --platform "linux/$arch" \
         --build-arg VERSION="$commit" --build-arg REVISION="$(git rev-parse HEAD)" \
         -t "$image" .
-      container image push "$image"
+      # container pushes the platform's manifest, then an index under the same tag, which ECR's
+      # immutable tags refuse: the image is there all the same, as a single-platform manifest.
+      if ! container image push "$image"; then
+        aws ecr describe-images --repository-name kolab --image-ids imageTag="${image##*:}" >/dev/null 2>&1 \
+          || { echo "deploy-branch.sh: the image didn't reach $repo" >&2; exit 1; }
+        echo "$image is there (ECR kept the platform's manifest and refused the index under the same tag)"
+      fi
     else
       aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%/kolab}"
       docker buildx build -f deploy/image/Dockerfile --platform "linux/$arch" \
