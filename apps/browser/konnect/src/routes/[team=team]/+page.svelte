@@ -1,16 +1,29 @@
+<!--
+  The Home tab. At a desk's width Home's list is the sidebar, so with nothing open the pane beside
+  it says so, and never lists everything twice.
+-->
 <script lang="ts">
-  import { conversationHref, memberHref } from '#lib/routes.ts';
+  import { wordmarkSvg } from '@konjir/brand';
+  import { desk } from '#lib/desk.svelte.ts';
+  import Home from '#lib/Home.svelte';
 
   let { data } = $props();
+  const mark = wordmarkSvg({ height: 56, label: 'Konjir' });
 </script>
 
 <svelte:head><title>{data.team} · konnect</title></svelte:head>
 
-<h1>Home</h1>
-<ul>
-  <li><a href={conversationHref(data.team, 'channel', 'general')}>#general</a></li>
-  <li><a href={conversationHref(data.team, 'dm', 'bob')}>bob</a></li>
-  <li><a href={conversationHref(data.team, 'channel', 'general', { message: 'm42' })} data-testid="at-message">#general at message m42</a></li>
-  <li><a href={memberHref(data.team, 'bob-product', 'agent')}>bob-product (an agent)</a></li>
-  <li><a href={memberHref(data.team, 'bob', 'person')}>bob</a></li>
-</ul>
+{#if desk.current}
+  <div class="empty" data-testid="nothing-open">
+    <!-- The brand's own SVG, built from constants. -->
+    {@html mark}
+    <p>Choose a conversation on the left.</p>
+  </div>
+{:else}
+  <Home team={data.team} />
+{/if}
+
+<style>
+  .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; height: 100%; padding: 24px; box-sizing: border-box; }
+  p { margin: 0; color: var(--ink-muted); font-size: 16px; }
+</style>

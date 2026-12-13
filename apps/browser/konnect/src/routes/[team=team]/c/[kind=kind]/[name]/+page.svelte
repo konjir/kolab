@@ -1,12 +1,26 @@
+<!--
+  A conversation (the Expo app's app/[team]/c/[kind]/[name].tsx): a channel (`/<team>/c/channel/<name>`)
+  or a DM (`/<team>/c/dm/<member>`), with `?message=<id>` opened at that message, marked. Its title
+  opens what it names: a channel's details, or the person or agent of a DM. Newest at the bottom,
+  the composer under it. What is sent shows at once, and is reconciled with Kolab's answer; one that
+  fails stays, with Retry. At the newest end, what is unread here is marked read.
+-->
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { conversationHref } from '#lib/routes.ts';
+  import { Icon } from '@konjir/browser-ui';
+  import { DELETED_ACCOUNT } from '@konjir/types';
+  import { conversationHref, detailsHref, memberHref, searchHref, teamHome } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
+  import { desk } from '#lib/desk.svelte.ts';
+  import Composer from '#lib/Composer.svelte';
   import MessageList from '#lib/MessageList.svelte';
-  import { kolabHere } from '@konjir/kolab-client';
-  import { conversationQuery, oldestFirst } from '@konjir/kolab-client/query';
-  import { createInfiniteQuery } from '@tanstack/svelte-query';
+  import Screen from '#lib/Screen.svelte';
+  import { at as handle, displayName, handleOf, isGone, mentionsIn, senderName } from '#lib/names.ts';
+  import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
+  import { nonce, type ShownMsg } from '#lib/thread.ts';
+  import { conversationQuery, keys, oldestFirst } from '@konjir/kolab-client/query';
+  import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -14,62 +28,150 @@
   const here = $derived(conversationHref(team, data.kind, data.name));
   // Someone's cache shows (whoever was last signed in, till Kolab says who is), and asks Kolab, with the session's cookie.
   const signedIn = $derived(!!session.cache.person);
-  let refused = $state('');
+  const qc = useQueryClient();
+
+  const me = meQuery(() => team);
+  const members = membersQuery(() => team);
+  const channels = channelsQuery(() => team);
+  const conversations = conversationsQuery(() => team);
+  const actor = $derived(me.data?.actor ?? session.me?.actor ?? '');
 
   // A conversation, opened at a message (`?message=`) or at its newest: a query of each.
   const at = $derived(data.message ?? undefined);
   const convo = createInfiniteQuery(() => ({ ...conversationQuery((t) => session.api(t), team, data.kind, data.name, at), enabled: signedIn }));
-  const messages = $derived(oldestFirst(convo.data));
+  const loaded = $derived(oldestFirst(convo.data));
   // Only the page it was opened at says how (a refetch from a newer page's cursor doesn't), so the message itself is what's looked for.
   const opened = $derived(convo.data?.pages.find((p) => p.opened)?.opened);
   const view = $derived(`${team}/${data.kind}/${data.name}@${at ?? 'newest'}`);
 
-  /** goto, saying what it refused rather than throwing: Kit 3 rejects any URL that isn't one of this app's routes. */
-  async function tryGoto(url: string) {
-    refused = '';
-    try { await goto(url); } catch (e) { refused = `goto refused ${url}: ${e instanceof Error ? e.message : String(e)}`; }
+  // What this page sent and Kolab hasn't yet listed: shown at the bottom, Sending… or Not sent.
+  let pending = $state<ShownMsg[]>([]);
+  let pendingFor = '';
+  $effect(() => { const v = `${team}/${data.kind}/${data.name}`; if (v !== pendingFor) { pendingFor = v; pending = []; replyTo = undefined; } });
+  const messages = $derived<ShownMsg[]>([...loaded, ...pending.filter((p) => !loaded.some((l) => l.id === p.id))]);
+  let replyTo = $state<ShownMsg>();
+  let atNewest = $state(false);
+
+  const memberList = $derived(members.data?.members);
+  const other = $derived(data.kind === 'dm' ? memberList?.find((m) => m.actor === data.name) : undefined);
+  const partnerGone = $derived(data.kind === 'dm' && (isGone(data.name) || loaded.some((x) => (x.from === data.name && x.from_deleted) || (x.to === data.name && x.to_deleted))));
+  const title = $derived(data.kind === 'channel' ? `#${data.name}` : partnerGone ? DELETED_ACCOUNT : displayName(data.name, memberList));
+  const titleHref = $derived(data.kind === 'channel' ? detailsHref(team, data.name) : partnerGone ? undefined : memberHref(team, data.name, other?.kind));
+  // Who else reads a DM with an agent: its owner, unless that is you.
+  const disclosure = $derived(other?.kind === 'agent' && other.owner && other.owner !== actor && (other as { owner_reads?: boolean }).owner_reads !== false
+    ? `${displayName(other.owner, memberList)} can read this conversation too: ${title} is their agent.` : undefined);
+  const people = $derived((memberList ?? []).filter((m) => m.actor !== actor).map(handleOf));
+  const channelNames = $derived((channels.data?.channels ?? []).map((c) => c.channel));
+  // What is unread here, as Home counts it.
+  const unread = $derived(data.kind === 'channel'
+    ? channels.data?.channels.find((c) => c.channel === data.name)?.unread ?? 0
+    : conversations.data?.conversations.find((c) => c.with === data.name)?.unread ?? 0);
+
+  async function send(text: string, retryOf?: ShownMsg) {
+    // Its id is its nonce: a Retry sends the same one, so Kolab keeps the message once.
+    const local: ShownMsg = retryOf ?? { id: nonce(), from: actor, message: text, sent_at: new Date().toISOString(), reply_to: replyTo?.id ?? null, pending: 'sending' };
+    pending = [...pending.filter((x) => x.id !== local.id), { ...local, pending: 'sending' }];
+    replyTo = undefined;
+    // Sent from a conversation opened at a message: to the newest, where it shows.
+    if (at) void goto(here, { replace: true });
+    try {
+      const k = await session.api(team);
+      if (data.kind === 'channel') await k.sendChannelMessage(data.name, local.message, { mentions: mentionsIn(local.message, memberList ?? []), replyTo: local.reply_to ?? undefined, nonce: local.id });
+      else await k.sendMessage(data.name, local.message, { replyTo: local.reply_to ?? undefined, nonce: local.id });
+      await qc.invalidateQueries({ queryKey: keys.conversation(team, data.kind, data.name) });
+      if (data.kind === 'dm') void qc.invalidateQueries({ queryKey: keys.conversations(team) });
+      pending = pending.filter((x) => x.id !== local.id);
+    } catch {
+      pending = pending.map((x) => (x.id === local.id ? { ...x, pending: 'failed' } : x));
+    }
   }
+
+  // At the newest end, with something unread here: read up to the newest message, and the counts re-read.
+  let marking = '';
+  $effect(() => {
+    const newest = loaded.at(-1)?.id;
+    if (!atNewest || !unread || !newest || marking === newest) return;
+    marking = newest;
+    void (async () => {
+      try {
+        const k = await session.api(team);
+        if (data.kind === 'channel') await k.markChannelRead(data.name, newest);
+        else await k.markMessagesRead(data.name, newest);
+        for (const key of [keys.channels(team), keys.conversations(team), keys.answers(team), keys.myTeams()]) void qc.invalidateQueries({ queryKey: key });
+      } catch { marking = ''; }
+    })();
+  });
+
+  const empty = $derived(convo.isError ? `Couldn't read ${title}: ${convo.error?.message}` : data.kind === 'dm' && other?.kind === 'agent' ? `No messages yet. Say something to ${title}.` : 'No messages yet. Say something.');
 </script>
 
-<svelte:head><title>{data.kind === 'channel' ? '#' : ''}{data.name} · konnect</title></svelte:head>
+<svelte:head><title>{title} · konnect</title></svelte:head>
 
-<div class="conversation">
-  <h1>{data.kind === 'channel' ? '#' : ''}{data.name}</h1>
-  <p class="meta">
-    Loaded <span data-testid="loads">{data.loads}</span> {data.loads === 1 ? 'time' : 'times'}{#if data.message}, at <span data-testid="at">{data.message}</span>{/if}.
-    <a href={page.url.pathname + page.url.search} data-testid="self-link">This conversation again</a>
-    <button type="button" onclick={() => goto(conversationHref(team, data.kind, data.name, { message: 'm7' }))} data-testid="goto-m7">Go to m7</button>
-    <button type="button" onclick={() => goto(here, { replace: true })} data-testid="goto-newest">Newest</button>
-    <button type="button" onclick={() => tryGoto(`${kolabHere() ?? 'https://kolab.konjir.com'}/`)} data-testid="goto-external">goto Kolab</button>
-    <button type="button" onclick={() => tryGoto(`/${team}/c/thread/${data.name}`)} data-testid="goto-nonroute">goto a non-route</button>
-  </p>
-  {#if refused}<p role="alert" data-testid="refused">{refused}</p>{/if}
-
-  {#if !signedIn}
-    <p role="status" data-testid="signed-out">Not signed in. <a href="/sign-in?next={encodeURIComponent(page.url.pathname + page.url.search)}">Sign in</a></p>
-  {:else if convo.isError && !convo.data}
-    <p role="alert" data-testid="error">Couldn't read this conversation: {convo.error?.message}</p>
-  {:else if convo.isPending}
-    <p role="status" data-testid="loading">Loading…</p>
-  {:else}
-    {#if opened === 'missing'}<p role="status" data-testid="missing">That message isn't in this conversation: here is its newest.</p>{/if}
-    <MessageList
-      {messages}
-      {at}
-      {view}
-      hasOlder={convo.hasNextPage}
-      hasNewer={convo.hasPreviousPage}
-      loadingOlder={convo.isFetchingNextPage}
-      loadingNewer={convo.isFetchingPreviousPage}
-      loadOlder={() => void convo.fetchNextPage()}
-      loadNewer={() => void convo.fetchPreviousPage()}
-      jumpToNewest={() => goto(here, { replace: true })}
-    />
-  {/if}
-</div>
+<Screen back={teamHome(team)} hideBack={desk.current} bare testid="conversation">
+  {#snippet heading()}
+    {#if titleHref}
+      <a class="title" href={titleHref} data-testid="conversation-title"><h1>{title}</h1><Icon name="chevron" size={14} /></a>
+    {:else}
+      <h1 class="title" data-testid="conversation-title">{title}</h1>
+    {/if}
+  {/snippet}
+  {#snippet bar()}
+    <a class="tool" href={searchHref(team, '', data.kind === 'channel' ? `#${data.name}` : handle(data.name, memberList))} aria-label="Search in {title}" title="Search in {title}"><Icon name="search" size={18} /></a>
+  {/snippet}
+  <div class="conversation" data-loads={data.loads} data-at={data.message ?? ''}>
+    {#if disclosure}<p class="strip" data-testid="disclosure">{disclosure}</p>{/if}
+    {#if opened === 'missing'}<p class="strip" role="status" data-testid="missing">The message this link is to isn't in this conversation: here is its newest.</p>{/if}
+    {#if !signedIn}
+      <div class="state" role="status" data-testid="signed-out">
+        <p>You're not signed in.</p>
+        <a class="kb fill" href="/sign-in?next={encodeURIComponent(page.url.pathname + page.url.search)}">Sign in</a>
+      </div>
+    {:else if convo.isError && !convo.data}
+      <p class="state k-problem" role="alert" data-testid="error">Couldn't read this conversation: {convo.error?.message}</p>
+    {:else if convo.isPending}
+      <p class="state" role="status" data-testid="loading">Reading…</p>
+    {:else}
+      <MessageList
+        {team}
+        {messages}
+        members={memberList}
+        {at}
+        {view}
+        {empty}
+        hasOlder={convo.hasNextPage}
+        hasNewer={convo.hasPreviousPage}
+        loadingOlder={convo.isFetchingNextPage}
+        loadingNewer={convo.isFetchingPreviousPage}
+        loadOlder={() => void convo.fetchNextPage()}
+        loadNewer={() => void convo.fetchPreviousPage()}
+        jumpToNewest={() => goto(here, { replace: true })}
+        onReply={partnerGone ? undefined : (m) => { replyTo = m; }}
+        onRetry={(m) => void send(m.message, m)}
+        bind:atNewest
+      />
+    {/if}
+    {#if signedIn}
+      {#if partnerGone}
+        <p class="strip foot" data-testid="deleted-note">This account was deleted, so there's no one to message. What was said here stays.</p>
+      {:else}
+        <Composer {people} channels={channelNames} placeholder="Message {title}"
+          replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message }}
+          onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)} />
+      {/if}
+    {/if}
+  </div>
+</Screen>
 
 <style>
-  .conversation { display: flex; flex-direction: column; height: calc(100dvh - 9rem); min-height: 20rem; }
-  h1 { margin: 0 0 0.25rem; }
-  .meta { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; font-size: 0.85rem; margin: 0 0 0.5rem; }
+  .conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--ink); text-decoration: none; }
+  .title h1, h1.title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 700; }
+  a.title :global(.kj-icon) { color: var(--ink-muted); }
+  a.title:hover h1 { text-decoration: underline; }
+  .tool { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; color: var(--ink-muted); }
+  .tool:hover { background: var(--accent-soft); color: var(--ink); }
+  .strip { margin: 0; padding: 7px 16px; border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: 13px; color: var(--ink); }
+  .strip.foot { border-bottom: 0; border-top: 1px solid var(--line); text-align: center; color: var(--ink-muted); background: var(--surface-raised); padding: 14px 16px; }
+  .state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; margin: 0; padding: 24px; color: var(--ink-muted); text-align: center; }
+  .state p { margin: 0; }
 </style>

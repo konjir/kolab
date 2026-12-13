@@ -18,7 +18,7 @@ const seg = encodeURIComponent;
 export const teamHome = (team: string) => `/${seg(team)}`;
 
 /** One of a team's screens that has no name of its own in its address. */
-export type TeamScreen = 'dms' | 'activity' | 'you' | 'search' | 'notifications';
+export type TeamScreen = 'dms' | 'activity' | 'you' | 'search' | 'notifications' | 'browse' | 'new';
 export const teamHref = (team: string, screen: TeamScreen, query?: Record<string, string>) =>
   `/${seg(team)}/${screen}${query && Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`;
 
@@ -32,3 +32,9 @@ export function conversationHref(team: string, kind: Kind, name: string, extra: 
 
 export const memberHref = (team: string, actor: string, kind: string | undefined) =>
   `/${seg(team)}/${kind === 'agent' ? 'agent' : 'profile'}/${seg(actor)}`;
+
+/** A channel's details: following it, and what notifies you. */
+export const detailsHref = (team: string, channel: string) => `/${seg(team)}/details/${seg(channel)}`;
+
+/** Search: `q` the words, `in` (`#channel` or `@member`) narrowing it to one conversation. */
+export const searchHref = (team: string, q = '', where?: string) => teamHref(team, 'search', { ...(q ? { q } : {}), ...(where ? { in: where } : {}) });
