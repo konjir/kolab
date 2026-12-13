@@ -1,0 +1,59 @@
+{
+  "name": "@konjir/kolab-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Talking to Kolab from a browser, for konnect and Kolab's web app (docs/plans/konnect-pwa-self-hosting.md): the typed calls and where each app finds the other at its root, the /mcp client and its live stream at ./mcp, TanStack Query's cache persisted to IndexedDB at ./query. Shipped as source",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./mcp": {
+      "types": "./src/mcp.ts",
+      "default": "./src/mcp.ts"
+    },
+    "./query": {
+      "types": "./src/query.ts",
+      "default": "./src/query.ts"
+    },
+    "./testing": {
+      "types": "./test/local-kolab.ts",
+      "default": "./test/local-kolab.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "lint": "node ../../../tools/browser-lint.mjs ."
+  },
+  "dependencies": {
+    "@konjir/types": "*",
+    "@modelcontextprotocol/client": "^2.3.1",
+    "@tanstack/svelte-query": "^6.4.10",
+    "@tanstack/svelte-query-persist-client": "^6.4.10",
+    "idb-keyval": "^6.3.0"
+  },
+  "peerDependencies": {
+    "svelte": "^5.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "svelte": "^5.60.2",
+    "vitest": "^5.1.2"
+  },
+  "nx": {
+    "tags": [
+      "scope:browser"
+    ],
+    "targets": {
+      "build": {
+        "outputs": []
+      }
+    }
+  }
+}

@@ -209,6 +209,12 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   registerPushDevice: { recorded: ['push_device.actor_id'] },
   unregisterPushDevice: { recorded: ['audit_event:push_device.unregistered'] },
   setNotificationPrefs: { recorded: ['notification_pref.actor_id'] },
+  // Web push (migration 0067, prototype): a subscription names the person whose session made it.
+  // Unregistering leaves no row, so it is audited.
+  registerWebPush: { recorded: ['web_push_subscription.actor_id'] },
+  unregisterWebPush: { recorded: ['audit_event:web_push.unregistered'] },
+  // The VAPID key pair is Kolab's own, made as it starts.
+  webPushVapid: { system: 'migrations' },
   // An agent that says it is stuck queues a push job for its owner: the job's payload names the agent
   // (`said.agent`, the session's actor), and the job is gone once it has run.
   agentSaidStuck: { recorded: ['outbox.payload'] },

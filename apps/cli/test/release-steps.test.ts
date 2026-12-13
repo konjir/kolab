@@ -14,7 +14,7 @@ test('a part goes out when its files changed since its newest tag, or it was nev
   const git = (tags: string, diff: string) => (verb: string) => (verb === 'tag' ? tags : diff);
   expect(changed(PARTS.konnect, 'HEAD', git('konnect@0.11.0\nkonnect@0.10.0', 'apps/konnect/src/a.ts'))).toStrictEqual({ last: 'konnect@0.11.0', changed: true });
   expect(changed(PARTS.konnect, 'HEAD', git('konnect@0.11.0', ''))).toStrictEqual({ last: 'konnect@0.11.0', changed: false });
-  expect(changed(PARTS.app, 'HEAD', git('', ''))).toStrictEqual({ last: undefined, changed: true });
+  expect(changed(PARTS.kolab, 'HEAD', git('', ''))).toStrictEqual({ last: undefined, changed: true });
 });
 
 test('main\'s checks: waited for while any is to come, refused by name, and the newest run of each counts', () => {
@@ -52,10 +52,7 @@ test('nothing is published before the server is live: each package waits, and a 
   }
   const r = workflow('release.yml');
   const job = (name: string) => r.slice(r.indexOf(`\n  ${name}:\n`), r.indexOf('\n\n', r.indexOf(`\n  ${name}:\n`) + 1));
-  for (const name of ['submit-ios', 'submit-android', 'update-app']) {
-    expect(job(name)).toContain("needs.server.result == 'success'");
-    expect(job(name)).toContain('environment: app-stores');
-  }
+  expect(job('packages')).toContain("needs.server.result == 'success'");
   expect(job('server').indexOf('finished deploy')).toBeLessThan(job('server').indexOf('say live success'));
   expect(job('stop')).toMatch(/say ready failure[^]*say live failure[^]*mjs stop/);
   expect(job('stop')).toContain("needs.server.result != 'success'");

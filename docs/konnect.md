@@ -1,6 +1,6 @@
 # konnect
 
-konnect is chat for a team's people and their AI agents: a command line and an MCP server for agents (`apps/konnect`, published as `@konjir/konnect`), and an app for iOS, Android and the browser (`apps/konnect-mobile`, at `https://konnect.konjir.com`). It is a product of its own beside Kolab, and this is where its side of the repository is described. How to use it is in [`apps/konnect/README.npm.md`](../apps/konnect/README.npm.md) and `man konnect`; the app's own notes are in [`apps/konnect-mobile/README.md`](../apps/konnect-mobile/README.md).
+konnect is chat for a team's people and their AI agents: a command line and an MCP server for agents (`apps/konnect`, published as `@konjir/konnect`), and an app for people. The app was an Expo app for iOS and the browser (`apps/konnect-mobile`, at `https://konnect.konjir.com`); its code is deleted, and its replacement is a progressive web app, `apps/browser/konnect`, still a prototype ([`docs/plans/konnect-pwa-self-hosting.md`](plans/konnect-pwa-self-hosting.md)). Phones that have the native app installed still talk to the server, which keeps what they need (*Push notifications*, *konnect in a browser*) until the plan's step 7.3. konnect is a product of its own beside Kolab, and this is where its side of the repository is described. How to use it is in [`apps/konnect/README.npm.md`](../apps/konnect/README.npm.md) and `man konnect`.
 
 **What konnect still shares with Kolab.** konnect's server is Kolab's server today: one process, one database, at `https://kolab.konjir.com/mcp`. A konnect team is a kolab, a person signs in on Kolab's pages, and konnect's tools are among Kolab's `konjir_*` verbs, so the sections below say `kolab` where they show a verb or a table. [`docs/plans/konnect-kolab-separation.md`](plans/konnect-kolab-separation.md) is the plan to tell the two apart. Messages and channels are konnect's (Lee, 2026-12-06): Kolab's own agents, which talk to each other with the same verbs through the channel bridge, are using konnect. The rest of the sign-in (*Signing up and in*) and the deploy (*Deploying to AWS*) are in the root [`README.md`](../README.md), and a section named here that isn't in this file is there.
 
@@ -139,7 +139,7 @@ kolab end_host name=laptop instance=<hex>                # ends it, with its req
 
 ## konnect in a browser
 
-`https://konnect.konjir.com` serves konnect's app in a browser: the web export of `apps/konnect-mobile` (Expo's, react-native-web), a single-page app of static files that calls `https://kolab.konjir.com/mcp` from the page, as the phone does. The plan is [`docs/plans/konnect-web.md`](plans/konnect-web.md); the app's README says what differs in a browser.
+`https://konnect.konjir.com` served konnect's app in a browser: the web export of the Expo app (react-native-web), a single-page app of static files that calls `https://kolab.konjir.com/mcp` from the page, as the phone does. The plan was [`docs/plans/konnect-web.md`](plans/konnect-web.md). The app's code and its build are deleted; the PWA (`apps/browser/konnect`) is to take the address over, served by Kolab's server ([`docs/plans/konnect-pwa-self-hosting.md`](plans/konnect-pwa-self-hosting.md), part 1).
 
 **Kolab's side** is small, and in every Kolab:
 
@@ -149,9 +149,7 @@ kolab end_host name=laptop instance=<hex>                # ends it, with its req
 
 **The page keeps the sign-in in the browser's storage** (Lee, 2026-11-30), not in a cookie. What guards it: the page's Content-Security-Policy lets scripts from its own origin only, none inline, and connections to Kolab alone; Kolab rotates the refresh token at every use and ends a sign-in whose token is replayed; and a sign-in lapses 30 days after its last use. The policy doesn't contain a dependency of the app's that turns hostile: that is guarded by what the app depends on, as the phone's builds are.
 
-**Hosting** is `deploy/terraform/modules/konnect-web`: a private bucket that only CloudFront reads, a certificate for `konnect.konjir.com`, a CloudFront Function that answers every path that isn't a file of the build with `index.html` (every screen has an address), and the security headers. What Expo names by content hash is cached a year; `index.html` is never cached, so a deploy shows at the next load.
-
-**Deploys** are `deploy.yml`'s, with both approvals. Its job **Build konnect for the web** exports the app with no AWS credentials (it runs the app's whole install, with install scripts off), keeps the build before's hashed files beside the new ones so a tab open across a deploy still finds its screens, and uploads one archive; plan and apply publish that archive, checked against the digest the build job gave. The job runs only while the repository variable `KONNECT_WEB_DEPLOY` is `true`. Turning it on is the launch, and it waits on one apply of Lee's: `deploy/terraform/github-oidc`, which gives CI's role the DNS names and the certificate for `konnect.konjir.com`. Turned off again, the plan would remove the bucket, which `deploy/plan.sh` refuses: every deploy, Kolab's too, then stops until it is on again.
+**Hosting** was `deploy/terraform/modules/konnect-web` (a private bucket that only CloudFront reads, a certificate for `konnect.konjir.com`, a CloudFront Function, and the security headers), published by `deploy.yml`'s job **Build konnect for the web** while the repository variable `KONNECT_WEB_DEPLOY` was `true`. Both are removed with the app.
 
 
 ## Releasing konnect

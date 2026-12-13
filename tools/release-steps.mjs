@@ -28,10 +28,6 @@ export const PARTS = {
     tags: 'kolab@*',
     paths: ['apps/cli/src', 'apps/cli/README.npm.md', 'apps/cli/package.json', 'apps/cli/scripts/package.mjs', 'apps/channel-bridge/src', 'libs/login/src', 'libs/brand/src', 'libs/types/src', 'tools/npm-bundle.mjs'],
   },
-  app: {
-    tags: 'app@*', // set by `record` when the app went out, so a release without it doesn't count
-    paths: ['apps/konnect-mobile', 'libs/brand/src', 'libs/types/src'],
-  },
 };
 /** Each started run: its workflow, and the job that says it is ready to ship. */
 export const RUNS = {
@@ -95,9 +91,8 @@ const steps = {
   parts() {
     for (const [name, part] of Object.entries(PARTS)) {
       const r = changed(part);
-      const skipped = name === 'app' && env.WITHOUT_APP === 'true';
-      out(name, String(r.changed && !skipped));
-      summary(`- **${name}:** ${skipped ? 'left out, as asked' : r.changed ? `goes out (last released as ${r.last ?? 'nothing yet'})` : `unchanged since ${r.last}`}`);
+      out(name, String(r.changed));
+      summary(`- **${name}:** ${r.changed ? `goes out (last released as ${r.last ?? 'nothing yet'})` : `unchanged since ${r.last}`}`);
     }
     summary('- **server and web:** go out');
   },
@@ -183,14 +178,10 @@ const steps = {
     const previous = git('tag', '--list', 'release-*', '--sort=-creatordate').split('\n').filter(Boolean).find((t) => !t.endsWith(`.${env.GITHUB_RUN_NUMBER}`));
     const tag = `release-${new Date().toISOString().slice(0, 10)}.${env.GITHUB_RUN_NUMBER}`;
     const link = (t) => `[${t}](https://github.com/${env.GITHUB_REPOSITORY}/releases/tag/${encodeURIComponent(t)})`;
-    const app = env.APP !== 'true' ? 'not in this release'
-      : [env.NEW_IOS === 'true' ? 'iOS: a new build, in TestFlight' : 'iOS: an update over the air', ...(env.NEW_ANDROID === 'true' ? ['Android: a new build, on Play\'s internal track'] : [])].join('; ');
     const notes = [
       '| Part | |', '| --- | --- |', '| Server and web | live |',
-      `| konnect | ${newest('konnect@*') ? link(newest('konnect@*')) : 'unchanged'} |`, `| kolab | ${newest('kolab@*') ? link(newest('kolab@*')) : 'unchanged'} |`, `| App | ${app} |`,
+      `| konnect | ${newest('konnect@*') ? link(newest('konnect@*')) : 'unchanged'} |`, `| kolab | ${newest('kolab@*') ? link(newest('kolab@*')) : 'unchanged'} |`,
     ].join('\n');
-    // Before the release, so a re-run finds neither half done; already there is as good as made.
-    if (env.APP === 'true' && !git('ls-remote', '--tags', 'origin', `refs/tags/app@*.${env.GITHUB_RUN_NUMBER}`)) api('git/refs', '-X', 'POST', '-f', `ref=refs/tags/app@${tag.slice('release-'.length)}`, '-f', `sha=${at}`);
     // Not the repository's latest, which stays kolab's.
     gh('release', 'create', tag, '--repo', env.GITHUB_REPOSITORY, '--target', at, '--latest=false', '--title', env.MESSAGE, '--notes', notes, '--generate-notes', ...(previous ? ['--notes-start-tag', previous] : []));
     summary(`Released as ${link(tag)}`);

@@ -14,7 +14,7 @@ import {
   Limit, WEB_CALLBACK, WEB_CLIENT, bindingCookieAttrs, clearInviteCookie, clientAddress, cookieOf, originOf, sameSecret, setInviteCookie,
 } from '../oauth/oauth.controller.js';
 import {
-  WebPeople, WebSession, WebSessionGuard, WebWho, checkOrigin, clearSessionCookie, refreshCookieName, setSessionCookie, tokenOf,
+  WebPeople, WebSession, WebSessionGuard, WebWho, checkOrigin, clearSessionCookie, konnectOriginOk, refreshCookieName, setSessionCookie, tokenOf,
 } from './auth.js';
 import { WebService, httpError } from './web.service.js';
 
@@ -76,6 +76,23 @@ export function browserPlace(ua: string | undefined): string | undefined {
   return browser && system ? `${browser} on ${system}` : browser ?? (system ? `a browser on ${system}` : undefined);
 }
 
+/**
+ * Where a sign-in started with `?return=` goes back to (prototype item 8): a page of Kolab's own
+ * origin, or of konnect's (KONJIR_KONNECT_HOST), which is one site with Kolab's and shares its
+ * session. Any other address is refused, so the sign-in is never an open redirect. Its path and
+ * query are kept, never a fragment.
+ */
+export function returnTo(value: unknown, base: string, options: WebOptions): string | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (typeof value !== 'string' || value.length > 2048) throw new BadRequestException({ error: 'bad_request', message: 'return is one address' });
+  let u: URL;
+  try { u = new URL(value); } catch { throw new BadRequestException({ error: 'bad_request', message: 'return is an absolute address' }); }
+  if (u.username || u.password || !(u.origin === base || konnectOriginOk(u.origin, options))) {
+    throw new BadRequestException({ error: 'bad_request', message: 'a sign-in goes back only to this Kolab\'s pages or konnect\'s' });
+  }
+  return `${u.origin}${u.pathname}${u.search}`;
+}
+
 /** Signing in and out of the web interface, and switching kolab or role (see auth.ts). */
 @Controller('api/session')
 export class WebSessionController {
@@ -132,9 +149,12 @@ export class WebSessionController {
     checkOrigin(req, this.options);
     if (!this.options.identityLabel) throw new NotFoundException({ error: 'not_found', message: 'signing in with an identity provider isn\'t set up on this Kolab' });
     const base = originOf(req, this.options)!;
+    // Where the person goes once signed in (konnect's page, prototype item 8): kept beside the verifier, which only the callback reads.
+    const back = returnTo(req.query.return, base, this.options);
     const verifier = randomBytes(32).toString('base64url');
     const state = randomBytes(24).toString('base64url');
-    res.setHeader('set-cookie', `${pkceCookie(this.options)}=${state}.${verifier}; ${bindingCookieAttrs(this.options, pkcePath)}; HttpOnly; SameSite=Lax; Max-Age=900`);
+    const kept = `${state}.${verifier}${back ? `.${Buffer.from(back).toString('base64url')}` : ''}`;
+    res.setHeader('set-cookie', `${pkceCookie(this.options)}=${kept}; ${bindingCookieAttrs(this.options, pkcePath)}; HttpOnly; SameSite=Lax; Max-Age=900`);
     const u = new URL('/oauth/authorize', base);
     u.search = new URLSearchParams({
       response_type: 'code', client_id: WEB_CLIENT, redirect_uri: `${base}${WEB_CALLBACK}`, state,
@@ -148,11 +168,17 @@ export class WebSessionController {
   async callback(@Req() req: Request, @Res() res: Response, @Query() q: Record<string, unknown>) {
     checkOrigin(req, this.options);
     const base = originOf(req, this.options)!;
+    const [state, verifier, kept] = (cookieOf(req, pkceCookie(this.options)) ?? '').split('.');
+    // The page the sign-in began from, checked again as it was when it began (returnTo); Kolab's root otherwise.
+    let to = '/';
+    try { to = kept ? returnTo(Buffer.from(kept, 'base64url').toString(), base, this.options) ?? '/' : '/'; } catch { to = '/'; }
     const back = (error?: string) => {
       res.append('set-cookie', `${pkceCookie(this.options)}=; ${bindingCookieAttrs(this.options, pkcePath)}; HttpOnly; SameSite=Lax; Max-Age=0`);
-      res.redirect(303, error ? `/?signin_error=${encodeURIComponent(error)}` : '/');
+      if (!error) return res.redirect(303, to);
+      const u = new URL(to, base);
+      u.searchParams.set('signin_error', error);
+      res.redirect(303, to === '/' ? `/?signin_error=${encodeURIComponent(error)}` : u.toString());
     };
-    const [state, verifier] = (cookieOf(req, pkceCookie(this.options)) ?? '').split('.');
     if (!state || !verifier || typeof q.state !== 'string' || !sameSecret(state, q.state)) return back('That sign-in didn\'t start in this browser, or took too long. Try again.');
     if (q.iss !== undefined && q.iss !== base) return back('That sign-in came back from another server. Try again.');
     if (typeof q.code !== 'string') return back(q.error === 'access_denied' ? 'Signing in was cancelled.' : 'Signing in didn\'t finish. Try again.');
@@ -198,7 +224,8 @@ export class WebSessionController {
   @Delete()
   @HttpCode(204)
   async signOut(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    checkOrigin(req, this.options);
+    // konnect signs out too: its session is this one (prototype item 8).
+    checkOrigin(req, this.options, { konnect: true });
     const token = tokenOf(req, this.options);
     const refresh = tokenOf(req, this.options, refreshCookieName(this.options));
     // Only a person's session ends here; the cookies are cleared whatever they held.

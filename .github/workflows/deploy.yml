@@ -11,8 +11,7 @@ run-name: Deploy${{ inputs.release && format(' for release {0}', inputs.release)
 # an OS refresh.
 #
 # 1. "Build release" packs the commit with deploy/release/pack.sh (git archive of the commit; its id
-#    is the commit's tree id without site/, apps/konnect-mobile and the app's workflows) and uploads
-#    the zip with its checksum. Terraform
+#    is the commit's tree id without site/) and uploads the zip with its checksum. Terraform
 #    installs exactly these bytes and packs nothing itself in CI.
 # 2. "Plan production" runs in the production GitHub environment, so it waits for its first
 #    approval: to plan. It assumes konjir-deploy-production and plans (deploy/plan.sh). The run's
@@ -26,15 +25,6 @@ run-name: Deploy${{ inputs.release && format(' for release {0}', inputs.release)
 #    if main has moved past this commit (approving an older run would roll production back), or if
 #    a new plan's digest differs from the one the approver read. Then it applies and smoke-tests
 #    production (deploy/smoke.sh: /healthz and /mcp).
-#
-# konnect's web interface (docs/plans/konnect-web.md), once the repository variable
-# KONNECT_WEB_DEPLOY is true: "Build konnect for the web" exports apps/konnect-mobile for the
-# browser, with the app's whole install and no credentials at all, and uploads the build as one
-# archive. Plan and apply publish exactly that archive, checked against the digest the build job
-# gave (konnect.konjir.com: deploy/terraform/modules/konnect-web). The variable waits on Lee's
-# apply of deploy/terraform/github-oidc, which gives the role its rights to konnect.konjir.com;
-# turned off again, the plan would remove the web interface's bucket, which deploy/plan.sh refuses,
-# so every deploy stops until it is on again.
 #
 # Only the plan and deploy jobs can assume the role (deploy/terraform/github-oidc): it trusts the production
 # environment's OIDC subject, GitHub's default for this repository with its immutable ids
@@ -92,7 +82,7 @@ jobs:
     outputs:
       release: ${{ steps.pack.outputs.release }}
       # The zip's sha256, which plan and deploy check the artifact against: another job of the run
-      # (konnect-web runs the app's dependencies) could put a different one under the same name.
+      # could put a different one under the same name.
       zip: ${{ steps.pack.outputs.zip }}
 
     steps:
@@ -114,22 +104,22 @@ jobs:
           mkdir -p "$RUNNER_TEMP/release"
           packed=$(deploy/release/pack.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/release/konjir-release.zip" < /dev/null)
           release=$(jq -r .release <<< "$packed")
-          # The commit's tree without site/, konnect's phone app and its workflows, as pack.sh makes
-          # it (neither the marketing site nor the app is Kolab's), worked out here on its own.
+          # The commit's tree without site/, as pack.sh makes it (the marketing site isn't Kolab's),
+          # worked out here on its own.
           index="$RUNNER_TEMP/release-index"
           GIT_INDEX_FILE=$index git read-tree "$GITHUB_SHA"
-          GIT_INDEX_FILE=$index git rm -r -q -f --cached --ignore-unmatch -- site apps/konnect-mobile ':(glob).github/workflows/mobile*.yml' > /dev/null
+          GIT_INDEX_FILE=$index git rm -r -q -f --cached --ignore-unmatch -- site > /dev/null
           tree=$(GIT_INDEX_FILE=$index git write-tree)
           rm -f "$index"
           if [ "$release" != "$tree" ]; then
-            echo "::error::pack.sh packed $release, not the tree of $GITHUB_SHA without site/ and the app ($tree)"
+            echo "::error::pack.sh packed $release, not the tree of $GITHUB_SHA without site/ ($tree)"
             exit 1
           fi
           echo "$release" > "$RUNNER_TEMP/release/release-id"
           cd "$RUNNER_TEMP/release" && sha256sum konjir-release.zip > SHA256SUMS && cat SHA256SUMS
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "zip=$(cut -d' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
-          echo "Release $release, the tree of $GITHUB_SHA without site/ and konnect's phone app" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release $release, the tree of $GITHUB_SHA without site/" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -138,71 +128,10 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # No credentials and no id-token here: this job runs the app's whole dependency tree (over a
-  # thousand packages, which Kolab's release leaves out on purpose), so it can reach nothing but the
-  # checkout and the artifact it uploads. Install scripts don't run.
-  konnect-web:
-    name: Build konnect for the web
-    if: github.ref == 'refs/heads/main' && vars.DEPLOY_FROM_CI == 'true' && vars.KONNECT_WEB_DEPLOY == 'true'
-    # x64, as mobile.yml: what expo export needs of React Native is built for Linux on x64.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    outputs:
-      digest: ${{ steps.pack.outputs.digest }}
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Read production's Node version
-        id: node
-        run: |
-          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/kolab/main.tf)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error file=deploy/terraform/modules/kolab/main.tf::can't read node_version's default (got '$version')"; exit 1; }
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ steps.node.outputs.version }}
-          cache: npm
-
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-
-      # The production variant calls https://kolab.konjir.com/mcp (app.config.ts). The build before's
-      # hashed files are kept beside this one's, fetched from the public site: a tab open across the
-      # deploy still finds the screens it hasn't loaded.
-      - name: Export the app for the web, and scan it
-        working-directory: apps/konnect-mobile
-        env:
-          APP_VARIANT: production
-        run: |
-          node scripts/web-build.mjs --out dist/web --carry-from https://konnect.konjir.com
-          node scripts/bundle-scan.mjs dist/web
-
-      - name: Pack the build
-        id: pack
-        run: |
-          mkdir -p "$RUNNER_TEMP/konnect-web"
-          tar -C apps/konnect-mobile/dist/web --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf "$RUNNER_TEMP/konnect-web/konnect-web.tar" .
-          digest=$(sha256sum "$RUNNER_TEMP/konnect-web/konnect-web.tar" | cut -d' ' -f1)
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "konnect's web build: \`$digest\` ($(tar -tf "$RUNNER_TEMP/konnect-web/konnect-web.tar" | grep -vc '/$') files)" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: konnect-web
-          path: ${{ runner.temp }}/konnect-web/
-          if-no-files-found: error
-          retention-days: 30
-
   plan:
     name: Plan production
-    needs: [release, konnect-web]
-    # konnect-web is skipped while KONNECT_WEB_DEPLOY is off; had it failed, nothing is planned.
-    if: ${{ !cancelled() && needs.release.result == 'success' && (needs.konnect-web.result == 'success' || needs.konnect-web.result == 'skipped') && vars.DEPLOY_FROM_CI == 'true' }}
+    needs: release
+    if: vars.DEPLOY_FROM_CI == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     # The first approval (Claude's or Lee's, D107): to plan. The role trusts only jobs of this
@@ -237,7 +166,6 @@ jobs:
           role: ${{ env.ROLE }}
           release: ${{ needs.release.outputs.release }}
           release-zip: ${{ needs.release.outputs.zip }}
-          konnect-web: ${{ needs.konnect-web.outputs.digest }}
 
       - name: Plan production
         id: plan
@@ -277,8 +205,8 @@ jobs:
 
   deploy:
     name: Deploy production
-    needs: [release, konnect-web, plan]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && vars.DEPLOY_FROM_CI == 'true' }}
+    needs: [release, plan]
+    if: vars.DEPLOY_FROM_CI == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
     # The second approval: to apply the plan the approver read in the run's summary.
@@ -333,7 +261,6 @@ jobs:
           role: ${{ env.ROLE }}
           release: ${{ needs.release.outputs.release }}
           release-zip: ${{ needs.release.outputs.zip }}
-          konnect-web: ${{ needs.konnect-web.outputs.digest }}
 
       - name: Plan again, and check it is the plan that was approved
         env:
@@ -354,8 +281,3 @@ jobs:
 
       - name: Smoke-test production
         run: deploy/smoke.sh https://kolab.konjir.com
-
-      # The page, under its policy, and every file its build lists, as a browser asks for them.
-      - name: Smoke-test konnect's web interface
-        if: needs.konnect-web.outputs.digest != ''
-        run: deploy/smoke-konnect-web.sh https://konnect.konjir.com

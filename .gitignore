@@ -41,3 +41,5 @@ deploy/drills/
 # kolab connect's harness entries and kolab claude's session files name this machine's paths
 /.mcp.json
 /.claude/konjir-*.json
+# SvelteKit's generated files (apps/browser/*)
+.svelte-kit/

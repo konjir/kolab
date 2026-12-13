@@ -1,5 +1,6 @@
 // The tools konnect's phone app needs (docs/plans/konnect-mobile.md, S2 to S5), over MCP as the app
-// calls them: what each takes and returns, and what each refuses.
+// calls them: what each takes and returns, and what each refuses. The app's code is gone, but the
+// server keeps these for the phones that have it installed (docs/plans/konnect-pwa-self-hosting.md, 7).
 import { expect, test } from '@jest/globals';
 import { expoSender, pushOptionsFromEnv, startServer } from '@konjir/server';
 import { connect, call } from '../src/cli.js';

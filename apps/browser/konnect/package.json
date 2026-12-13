@@ -1,0 +1,63 @@
+{
+  "name": "@konjir/browser-konnect",
+  "version": "0.0.0",
+  "private": true,
+  "description": "konnect as a progressive web app (docs/plans/konnect-pwa-self-hosting.md): SvelteKit 3 and Svelte 5, a single-page app served by Kolab's server at konnect.<domain>",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "imports": {
+    "#lib": "./src/lib/index.ts",
+    "#lib/*": "./src/lib/*"
+  },
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite dev",
+    "preview": "vite preview",
+    "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings --output human && tsc --noEmit -p src/service-worker/tsconfig.json",
+    "test": "vitest run",
+    "lint": "node ../../../tools/browser-lint.mjs .",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@konjir/browser-ui": "*",
+    "@konjir/kolab-client": "*",
+    "@konjir/types": "*",
+    "@playwright/test": "^1.64.1",
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.2",
+    "@sveltejs/ts-content-mapper": "^0.2.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tanstack/svelte-query": "^6.4.10",
+    "@tanstack/svelte-query-persist-client": "^6.4.10",
+    "@tanstack/virtual-core": "^3.20.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.8.0",
+    "vite": "^8.3.4",
+    "vitest": "^5.1.2"
+  },
+  "nx": {
+    "tags": [
+      "scope:browser"
+    ],
+    "targets": {
+      "e2e": {
+        "dependsOn": [
+          "build",
+          {
+            "projects": [
+              "@konjir/browser-kolab"
+            ],
+            "target": "build"
+          }
+        ],
+        "cache": false
+      },
+      "dev": {
+        "cache": false
+      }
+    }
+  }
+}

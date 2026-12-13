@@ -20,6 +20,8 @@ async function serve(kolab: Kolab, opts: { identity?: StubIdentity | null; handI
 /** A browser: a cookie jar (paths aside), following redirects within Kolab, stopping at one that leaves it. */
 class Browser {
   readonly cookies = new Map<string, string>();
+  /** Each cookie's Set-Cookie as last sent, attributes and all. */
+  readonly setCookie = new Map<string, string>();
   /** The sign-in each consent form shown names, by its token: the form sends it back. */
   readonly signIns = new Map<string, string>();
   constructor(readonly base: string) {}
@@ -29,6 +31,7 @@ class Browser {
       const name = kv.slice(0, kv.indexOf('=')).trim();
       const value = kv.slice(kv.indexOf('=') + 1).trim();
       if (!value || /max-age=0/i.test(c)) this.cookies.delete(name); else this.cookies.set(name, value);
+      this.setCookie.set(name, c);
     }
   }
   async fetch(url: string | URL, init: RequestInit = {}) {
@@ -634,6 +637,9 @@ test('the web interface signs a person in with the identity provider, refreshes 
   // Beside the tokens, the browser keeps a secret naming it, so signing in here again replaces only this browser's session (D103).
   expect([...browser.cookies.keys()].sort()).toStrictEqual(['konjir_browser', 'konjir_refresh', 'konjir_session']);
   expect(browser.cookies.get('konjir_browser')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  // The access token's cookie goes when the browser closes; the refresh token's lasts as long as the grant (30 days), so the sign-in outlives a reboot.
+  expect(browser.setCookie.get('konjir_session')).not.toMatch(/max-age/i);
+  expect(browser.setCookie.get('konjir_refresh')).toContain(`Max-Age=${30 * 86_400}`);
   const me = () => browser.fetch('/api/me', { headers: { origin: base } });
   expect(await (await me()).json()).toMatchObject({ actor: 'tess', kind: 'person', kolab: 'tess', role: 'product' });
 

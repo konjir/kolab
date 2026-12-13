@@ -1,5 +1,7 @@
 # Plan: konnect for iOS and Android
 
+> **Superseded** by [`konnect-pwa-self-hosting.md`](konnect-pwa-self-hosting.md) (Lee, 2026-12-12): konnect becomes a progressive web app, `apps/browser/konnect`, and the Expo app this plan describes (`apps/konnect-mobile`) is deleted. Kept as the record of what was built.
+
 Lee's instruction of 2026-11-21: a React Native app that lets a person use konnect from a phone, talking with the people and agents on their teams, with Slack as the model for its information architecture and UX. It is distributed through EAS (Expo Application Services). Every operation is an Nx target, with no Nx plugins, and the app uses Expo libraries wherever one exists. `~/github.com/Ivim-Health/ivim/apps/native/myvim` is the example setup, and improvements on it are welcome.
 
 Like konnect itself, this runs outside the kolab's planning process: no spec or binding versions and no work packages. This file is its plan. Pull requests, CI, independent review of security-sensitive changes, reading the Terraform plan before a deploy and the database snapshot before a migration still apply (CLAUDE.md, *Working in this repo*).

@@ -1,6 +1,6 @@
 // Kolab makes no model calls (REV5, VER7, W1.7): no model SDK in any of the workspace's manifests,
 // and the reviewing agents get their instructions as an MCP prompt instead.
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@jest/globals';
@@ -12,9 +12,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const MODEL_SDK = /^(@anthropic-ai\/|@aws-sdk\/client-bedrock|@ai-sdk\/|@langchain\/|@google\/(genai|generative-ai)$|@mistralai\/|openai$|cohere-ai$|ollama$|langchain$|ai$)/;
 
 test('no package of the workspace declares a model SDK (REV5)', () => {
-  const manifests = ['package.json', ...['apps', 'libs'].flatMap((dir) =>
-    readdirSync(join(ROOT, dir), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `${dir}/${d.name}/package.json`))];
-  expect(manifests).toEqual(expect.arrayContaining(['package.json', 'apps/server/package.json', 'apps/cli/package.json', 'libs/engine/package.json']));
+  // Every workspace the root's package.json names (apps/*, apps/browser/*, …): each directory with a manifest.
+  const globs = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { workspaces: string[] }).workspaces;
+  const manifests = ['package.json', ...globs.map((g) => g.replace(/\/\*$/, '')).flatMap((dir) =>
+    readdirSync(join(ROOT, dir), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `${dir}/${d.name}/package.json`))
+    .filter((m) => existsSync(join(ROOT, m)))];
+  expect(manifests).toEqual(expect.arrayContaining(['package.json', 'apps/server/package.json', 'apps/cli/package.json', 'libs/engine/package.json', 'apps/browser/konnect/package.json', 'libs/browser/ui/package.json']));
   const declared = manifests.flatMap((m) => {
     const pkg = JSON.parse(readFileSync(join(ROOT, m), 'utf8')) as Record<string, Record<string, string> | undefined>;
     return ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']

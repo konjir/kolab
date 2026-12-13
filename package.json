@@ -7,7 +7,9 @@
   "type": "module",
   "workspaces": [
     "apps/*",
-    "libs/*"
+    "apps/browser/*",
+    "libs/*",
+    "libs/browser/*"
   ],
   "scripts": {
     "test": "nx run-many -t test",
@@ -35,17 +37,13 @@
     "jest": "^30.5.2",
     "nx": "23.3.0",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "7.1.1-rc"
   },
   "bin": {
     "kolab": "./bin/kolab"
   },
   "overrides": {
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "ts-api-utils": {
-      "typescript": "~6.0.3"
-    }
+    "typescript": "$typescript"
   },
   "nx": {
     "includedScripts": []

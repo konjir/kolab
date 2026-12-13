@@ -36,6 +36,10 @@ export interface KolabServerModuleOptions extends ServerOptions {
   kolab: Kolab;
   /** The public hostname a TLS proxy serves this Kolab on (e.g. kolab.konjir.com). */
   publicHost?: string;
+  /** konnect's host (KONJIR_KONNECT_HOST): its origin may call /mcp, behind the public host too. */
+  konnectHost?: string;
+  /** Host names beside loopback's that a local Kolab answers on (kolab.localhost, beside konnect.localhost). */
+  localHosts?: string[];
   /** How often a web event stream checks its kolab's versions, in ms (3 s by default). */
   webVersionsPollMs?: number;
   /**
@@ -76,7 +80,7 @@ export class KolabServerModule implements NestModule {
   }
 
   static register(options: KolabServerModuleOptions): DynamicModule {
-    const { kolab, publicHost, webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, ...serverOptions } = options;
+    const { kolab, publicHost, konnectHost, localHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, ...serverOptions } = options;
     if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/kolab@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];
@@ -104,22 +108,24 @@ export class KolabServerModule implements NestModule {
           // and its own origin or konnect's app's in a browser (appWebOrigins; server.ts's appCors
           // answers that one's CORS, and locally stands in for this list).
           ...(publicHost
-            ? { allowedHosts: [publicHost, 'localhost', '127.0.0.1', '[::1]'], allowedOrigins: [`https://${publicHost}`, ...appWebOrigins(kolab.appRedirects.devSchemes)] }
-            : { trustForwardedHosts: false }),
+            ? { allowedHosts: [publicHost, 'localhost', '127.0.0.1', '[::1]'], allowedOrigins: [`https://${publicHost}`, ...appWebOrigins(kolab.appRedirects.devSchemes), ...(konnectHost ? [`https://${konnectHost}`] : [])] }
+            : localHosts.length ? { allowedHosts: ['localhost', '127.0.0.1', '[::1]', ...localHosts] } : { trustForwardedHosts: false }),
         }),
       ],
       controllers: [HealthController, OAuthController, WebSessionController, WebController, WebEventsController],
       providers: [
         { provide: KOLAB, useValue: kolab },
         { provide: SERVER_OPTIONS, useValue: { ...serverOptions, handIssuedTokens } },
-        { provide: OAUTH_OPTIONS, useValue: { identities, publicHost } },
+        { provide: OAUTH_OPTIONS, useValue: { identities, publicHost, localHosts, konnectHost } },
         { provide: PUSH_OPTIONS, useValue: push ?? { accessToken: null, preview: true } },
         {
           provide: WEB_OPTIONS,
           useValue: {
-            adminToken: serverOptions.adminToken, publicHost, versionsPollMs: webVersionsPollMs,
+            adminToken: serverOptions.adminToken, publicHost, localHosts, konnectHost, versionsPollMs: webVersionsPollMs,
             // One button on the web page, which leads to Kolab's own sign-in page, where each provider has its own.
             tokenSignIn: webTokenSignIn ?? !identities.length, identityLabel: identities.length ? identities.map((i) => i.label).join(' or ') : undefined, handIssuedTokens, cliNpmSpec,
+            // How long a grant lasts past its last refresh: the refresh token's cookie lasts as long.
+            grantTtlS: () => kolab.oauth.refreshTtlS,
           },
         },
         WebService,

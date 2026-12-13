@@ -1,0 +1,5 @@
+html, body { margin: 0; background: var(--surface); color: var(--ink); font-family: var(--font-sans); }
+main { padding: 1rem; }
+a { color: var(--accent); }
+.updated { margin: 0; padding: 0.5rem 1rem; background: var(--accent-soft); }
+.marked { outline: 2px solid var(--accent); }

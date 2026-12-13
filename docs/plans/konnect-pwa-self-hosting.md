@@ -155,6 +155,8 @@ In order, so no one is stranded:
    - Update the README, `CLAUDE.md`'s release rules (no `app-stores` approvals), `docs/plans/konnect-mobile.md` and `konnect-web.md` (marked superseded).
 4. `@konjir/konnect`, the CLI, is not affected.
 
+On the prototype branch (`pwa-prototype`), `apps/konnect-mobile`, its workflows, its parts of the release and its web build (`deploy.yml`'s job and the `konnect-web` Terraform module) were deleted on Lee's decision of 2026-12-12, ahead of the farewell update, because the app's `expo lint` (typescript-eslint) was all that kept the repository off TypeScript 7.1. On main the farewell update (7.2) must come first, and konnect.konjir.com must be served by Kolab's server (part 1) before the module goes, so its address is repointed rather than destroyed.
+
 ## Order of pull requests
 
 1. The prototype (0), reported on, not merged.

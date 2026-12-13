@@ -1,0 +1,11 @@
+/* The rules every page of konnect, Kolab and the site share, after brand.css's tokens: the page, links, focus, and the brand's button (.kb, .kb.line, .kb.fill), whose --kb-h, --kb-fill and --kb-line a page may set. */
+body{margin:0;background:var(--surface);color:var(--ink)}
+a{color:var(--ink);text-decoration:none}
+a:hover{color:var(--accent)}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+::selection{background:var(--accent-soft)}
+.kb{--kb-h:44px;--kb-fill:transparent;--kb-line:var(--line-strong);display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:var(--kb-h);padding:0 22px;border-radius:calc(var(--kb-h) / 2) calc(var(--kb-h) * 0.14) calc(var(--kb-h) * 0.4) calc(var(--kb-h) / 2);background:var(--kb-fill);border:1px solid var(--kb-hover-line,var(--kb-line));font:inherit;white-space:nowrap;cursor:pointer;text-decoration:none}
+.kb.line:hover{--kb-hover-line:var(--ink-muted)}
+.kb:focus-visible,.kb:has(:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.kb.fill:hover{filter:brightness(1.07)}
+[hidden]{display:none!important}

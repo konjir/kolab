@@ -1,14 +1,15 @@
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { McpTool, type McpToolContext } from '@onivoro/server-mcp';
 import * as z from 'zod/v4';
-import { Kolab, maskTokens, type PushMessage, type PushSend, type PushTicket } from '@konjir/engine';
+import { Kolab, LimitError, maskTokens, type PushMessage, type PushSend, type PushTicket } from '@konjir/engine';
 import { log } from '@konjir/log';
 import { AGENT_NOTIFY_LEVELS, MAX_CHANNELS, MAX_PUSH_DEVICES, NOTIFICATION_LEVELS, PUSH_BATCH, PUSH_PLATFORMS, PUSH_PREVIEW_CHARS } from '@konjir/types';
 import { AgentStates } from './agent-states.js';
 import { args } from './args.js';
 import { ListenStreams } from './listen-streams.js';
 import { asAgent } from './results.js';
-import { KOLAB, PUSH_OPTIONS, type PushOptions } from './tokens.js';
+import { KOLAB, PUSH_OPTIONS, type PushOptions, type WebPushOptions } from './tokens.js';
+import { makeVapidKeys, pushSenders, vapidPrivateKey, webPushSender, type VapidKeys } from './web-push.js';
 
 /** Expo's push API (https://docs.expo.dev/push-notifications/sending-notifications/). */
 export const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -29,7 +30,27 @@ const EXPO_TIMEOUT_MS = 5_000;
 export function pushOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): PushOptions {
   const token = env.KONJIR_EXPO_ACCESS_TOKEN?.trim() ?? '';
   const preview = !/^(off|false|0|no)$/i.test(env.KONJIR_PUSH_PREVIEW?.trim() ?? '');
-  return { accessToken: token && token !== 'unset' ? token : null, preview };
+  return { accessToken: token && token !== 'unset' ? token : null, preview, web: webPushOptionsFromEnv(env) };
+}
+
+/**
+ * Web push's settings from the environment (PROTOTYPE): on unless KONJIR_WEB_PUSH=off (or false, 0,
+ * no); KONJIR_VAPID_PUBLIC_KEY and KONJIR_VAPID_PRIVATE_KEY together, or neither, when the pair is
+ * kept in the database; KONJIR_VAPID_SUBJECT; KONJIR_WEB_PUSH_LOCAL_ENDPOINTS=on for a mock push
+ * service on this machine.
+ */
+export function webPushOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): WebPushOptions | undefined {
+  if (/^(off|false|0|no)$/i.test(env.KONJIR_WEB_PUSH?.trim() ?? '')) return undefined;
+  const pub = env.KONJIR_VAPID_PUBLIC_KEY?.trim() ?? '';
+  const priv = env.KONJIR_VAPID_PRIVATE_KEY?.trim() ?? '';
+  if (!!pub !== !!priv) throw new Error('KONJIR_VAPID_PUBLIC_KEY and KONJIR_VAPID_PRIVATE_KEY go together: set both, or neither to keep a pair Kolab makes in its database');
+  const subject = env.KONJIR_VAPID_SUBJECT?.trim();
+  if (subject && !/^(mailto:|https:\/\/)/.test(subject)) throw new Error('KONJIR_VAPID_SUBJECT is a mailto: or https: URL');
+  return {
+    vapid: pub ? { publicKey: pub, privateKey: priv } : null,
+    ...(subject ? { subject } : {}),
+    localEndpoints: env.KONJIR_WEB_PUSH_LOCAL_ENDPOINTS?.trim().toLowerCase() === 'on',
+  };
 }
 
 /**
@@ -96,12 +117,26 @@ export class PushNotifications implements OnModuleInit, OnModuleDestroy {
     @Inject(AgentStates) private readonly states: AgentStates,
   ) {}
 
-  onModuleInit() {
-    if (!this.options.accessToken) {
-      this.options.log?.info('push notifications are off: no Expo access token is configured (KONJIR_EXPO_ACCESS_TOKEN)', { event: 'push_off' });
+  /** The VAPID key pair web pushes are signed with, once web push is on (konjir_get_web_push_key gives its public half). */
+  vapid?: VapidKeys;
+
+  async onModuleInit() {
+    const web = this.options.web;
+    if (web) {
+      if (web.vapid) vapidPrivateKey(web.vapid);
+      const { dropped, ...keys } = await this.kolab.webPushVapid(web.vapid, makeVapidKeys);
+      if (dropped) this.options.log?.info(`web push's VAPID key changed: ${dropped} subscription(s) made to the old one are dropped, and konnect subscribes again`, { event: 'web_push_rekeyed', dropped });
+      this.vapid = keys;
+      this.kolab.push.localEndpoints = web.localEndpoints ?? false;
+    }
+    if (!this.options.accessToken && !web) {
+      this.options.log?.info('push notifications are off: no Expo access token is configured (KONJIR_EXPO_ACCESS_TOKEN), and web push is off (KONJIR_WEB_PUSH)', { event: 'push_off' });
       return;
     }
-    this.sender = expoSender({ accessToken: this.options.accessToken, fetch: this.options.fetch, url: this.options.url });
+    if (!this.options.accessToken) this.options.log?.info('push to konnect\'s phone app is off: no Expo access token is configured (KONJIR_EXPO_ACCESS_TOKEN); web push is on', { event: 'push_off' });
+    const expo = this.options.accessToken ? expoSender({ accessToken: this.options.accessToken, fetch: this.options.fetch, url: this.options.url }) : null;
+    const webSend = web && this.vapid ? webPushSender({ vapid: this.vapid, subject: web.subject ?? 'https://localhost', fetch: web.fetch }) : null;
+    this.sender = webSend ? pushSenders(expo, webSend) : expo!;
     this.kolab.push.send = this.sender;
     this.kolab.push.preview = this.options.preview;
     this.listening = () => this.streams.listeningSessions();
@@ -133,6 +168,14 @@ const setNotificationPrefs = args({
   agents: z.record(z.string(), z.enum(AGENT_NOTIFY_LEVELS)).optional().describe('For your own agents in this kolab, by label (or <you>/<label>): never, nothing about it; stuck (the default), a push when it is stuck, saying it is blocked or failed, capped at the reply cap or not running while a message waits for it, at most once an hour; all, besides, each direct message to it and each mention of it from someone else. The agents it leaves out keep their choice'),
 });
 const noArgs = args({});
+const registerWebPush = args({
+  endpoint: z.string().describe('The subscription\'s endpoint, at the browser\'s push service'),
+  keys: z.object({
+    p256dh: z.string().describe('The subscription\'s P-256 public key, base64url'),
+    auth: z.string().describe('The subscription\'s auth secret, base64url'),
+  }).describe('The subscription\'s keys, as PushSubscription.toJSON() gives them'),
+});
+const unregisterWebPush = args({ endpoint: z.string().describe('The endpoint of the subscription konnect registered') });
 
 /**
  * The tools konnect's app registers for push with, and sets what it is told of (S4). Each is for a
@@ -141,7 +184,40 @@ const noArgs = args({});
  */
 @Injectable()
 export class PushTools {
-  constructor(@Inject(KOLAB) private readonly kolab: Kolab) {}
+  constructor(@Inject(KOLAB) private readonly kolab: Kolab, @Inject(PushNotifications) private readonly notifications: PushNotifications) {}
+
+  @McpTool({
+    name: 'konjir_get_web_push_key',
+    description: 'For konnect in a browser (PROTOTYPE): this Kolab\'s VAPID public key, which a browser subscribes to push with (PushManager.subscribe\'s applicationServerKey). Returns { public_key }, base64url, the P-256 key\'s 65 bytes uncompressed; refused when web push is off here. A subscription made to another key gets nothing: subscribe again with this one.',
+    schema: noArgs,
+    annotations: { readOnlyHint: true },
+  })
+  getWebPushKey(_: z.infer<typeof noArgs>, context?: McpToolContext) {
+    return asAgent(context, async () => {
+      if (!this.notifications.vapid) throw new LimitError('web push is off on this Kolab (KONJIR_WEB_PUSH)');
+      return { public_key: this.notifications.vapid.publicKey };
+    });
+  }
+
+  @McpTool({
+    name: 'konjir_register_web_push',
+    description: `For a person's own session in konnect only, never an agent's nor any other app's (PROTOTYPE): register this browser's web push subscription, as PushSubscription.toJSON() gives it ({ endpoint, keys: { p256dh, auth } }), made with konjir_get_web_push_key's key. Like konjir_register_push_device for the phone app: the subscription is yours, pushed messages from every kolab you are a member of under your prefs there; one for each sign-in; at most ${MAX_PUSH_DEVICES}. A push is encrypted to the subscription's keys and carries { title, body?, badge, data }, data as a phone's push has it. A push service that says the subscription is gone (404, 410) has it forgotten. Returns { subscription: { endpoint, created_at, last_seen_at } }.`,
+    schema: registerWebPush,
+    annotations: { idempotentHint: true },
+  })
+  registerWebPush({ endpoint, keys }: z.infer<typeof registerWebPush>, context?: McpToolContext) {
+    return asAgent(context, (s) => this.kolab.registerWebPush(s, { endpoint, keys }));
+  }
+
+  @McpTool({
+    name: 'konjir_unregister_web_push',
+    description: 'For a person\'s own session in konnect only (PROTOTYPE): stop web pushes to one of your browsers, by its subscription\'s endpoint, as konnect does when push is turned off or it signs out. Returns { unregistered }: false when you had no such subscription.',
+    schema: unregisterWebPush,
+    annotations: { idempotentHint: true },
+  })
+  unregisterWebPush({ endpoint }: z.infer<typeof unregisterWebPush>, context?: McpToolContext) {
+    return asAgent(context, (s) => this.kolab.unregisterWebPush(s, endpoint));
+  }
 
   @McpTool({
     name: 'konjir_register_push_device',

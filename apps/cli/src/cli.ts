@@ -700,6 +700,16 @@ export async function main(argv: string[], io: { open?: (u: URL) => void | Promi
     const { describe, webTokenSignIn, ...identity } = await sign.identity(server, (m) => log.warn(m, { event: 'apple_sign_in_off' }));
     // The stub signs anyone in: its Kolab binds 127.0.0.1, named here, before it listens.
     const s = await startServer({ ...(sign.stub ? { host: '127.0.0.1' } : {}), port, dataDir, databaseUrl, adminToken, publicHost, kolabsPerPerson, agentsPerPerson, handIssuedTokenDays, ...identity, webTokenSignIn, handIssuedTokens: sign.handIssuedTokens, cliNpmSpec, migrate, worker, clientLog: log });
+    // Browser tests of a session that expires (prototype item 8): with the stub alone, short lifetimes,
+    // KONJIR_STUB_TOKEN_TTL_S=<access seconds>:<grant seconds>.
+    const ttl = process.env.KONJIR_STUB_TOKEN_TTL_S?.trim();
+    if (ttl) {
+      const m = /^(\d+):(\d+)$/.exec(ttl);
+      if (!sign.stub || !m) throw new Error('KONJIR_STUB_TOKEN_TTL_S is <access seconds>:<grant seconds>, beside KONJIR_STUB_IDENTITY only');
+      s.kolab.oauth.accessTtlS = Number(m[1]);
+      s.kolab.oauth.refreshTtlS = Number(m[2]);
+      log.warn(`sign-in: access tokens last ${m[1]} s and grants ${m[2]} s (KONJIR_STUB_TOKEN_TTL_S)`, { event: 'stub_identity' });
+    }
     if (!migrate) log.warn('migrations: checked, none applied (--no-migrate); a release with a new migration refuses to start');
     if (!worker) log.warn('outbox: no worker (--no-worker); no after_commit, settle or rebase job is claimed or run');
     if (sign.stub) log.warn(`sign-in: ${describe}`, { event: 'stub_identity' });

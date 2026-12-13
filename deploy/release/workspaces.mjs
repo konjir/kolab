@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // The workspaces a Kolab release installs and builds: `kolab serve`'s, the @konjir/kolab package
 // (apps/cli) and every workspace it depends on, from the package.json files the release holds.
-// Nothing else: not konnect's phone app (apps/konnect-mobile, which the release doesn't even
-// carry, .gitattributes), nor the konnect CLI, which production never runs. install.sh reads it.
+// Nothing else: not the konnect CLI, which production never runs. install.sh reads it.
 //
 //   node deploy/release/workspaces.mjs          one name a line
 //

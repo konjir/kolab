@@ -103,7 +103,7 @@ export interface MyTeams { teams: MyTeam[]; invitations: MyInvitation[] }
 /** What a person's switch of their sign-in to another of their teams returns (konjir_switch_team): where it works now. */
 export interface TeamSwitched { kolab: string; role: Role }
 /**
- * konnect's addresses (apps/konnect-mobile/src/routes.ts) start with a team's name, `/<team>/…`.
+ * konnect's addresses (apps/browser/konnect/src/lib/routes.ts) start with a team's name, `/<team>/…`.
  * These are the first parts of the addresses that never reach a team's: the app's screens that
  * belong to no team, and what a browser is served as files at konnect.konjir.com. A kolab of one of
  * these names couldn't be opened by its address, so no new kolab may take one.
@@ -223,6 +223,8 @@ export const AUDIT_ACTIONS = [
   'push_device.unregistered',
   // A person deleted their own account (migration 0060): the event, never the person's data.
   'account.deleted',
+  // A person's web push subscription unregistered by them (migration 0067, prototype): its row goes, and this says so.
+  'web_push.unregistered',
 ] as const;
 export type AuditAction = typeof AUDIT_ACTIONS[number];
 /** One row of the audit log: what was done, in which kolab if any, to whom, by whom and when. */

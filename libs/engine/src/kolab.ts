@@ -410,6 +410,32 @@ export function appRedirect(uri: string, devSchemes: boolean): boolean {
   return typeof uri === 'string' && (APP_HTTPS_REDIRECT_URIS.includes(uri) || (devSchemes && (APP_DEV_REDIRECT_URIS.includes(uri) || uri === APP_WEB_DEV_REDIRECT_URI)));
 }
 
+/**
+ * The push services a web push subscription's endpoint may be at (0067): Chrome's and Chromium's
+ * (FCM), Firefox's (Mozilla's autopush), Safari's (Apple's) and Edge's (Windows Notification
+ * Service). Kolab posts to the endpoint it is given, so it takes none but theirs: never an address
+ * on its own network.
+ */
+export const WEB_PUSH_HOSTS: readonly RegExp[] = [
+  /^fcm\.googleapis\.com$/, /^([a-z0-9-]+\.)*push\.services\.mozilla\.com$/, /^([a-z0-9-]+\.)*push\.apple\.com$/, /^([a-z0-9-]+\.)*notify\.windows\.com$/,
+];
+
+/**
+ * A web push endpoint, checked (WEB_PUSH_HOSTS): https, at a known push service, on the default
+ * port, at most 2000 characters. With `local` (push.localEndpoints, set for tests and the prototype's
+ * mock push service alone), also http on this machine (127.0.0.1, localhost).
+ */
+export function webPushEndpoint(endpoint: unknown, local: boolean): string {
+  const refuse = () => new LimitError(`endpoint is the subscription's endpoint at a browser's push service (${['fcm.googleapis.com', 'push.services.mozilla.com', 'push.apple.com', 'notify.windows.com'].join(', ')}), as PushSubscription.endpoint gives it`);
+  if (typeof endpoint !== 'string' || endpoint.length > 2000) throw refuse();
+  let u: URL;
+  try { u = new URL(endpoint); } catch { throw refuse(); }
+  if (u.username || u.password || u.hash) throw refuse();
+  if (u.protocol === 'https:' && !u.port && WEB_PUSH_HOSTS.some((h) => h.test(u.hostname))) return endpoint;
+  if (local && u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) return endpoint;
+  throw refuse();
+}
+
 /** Whether every one of a client's redirect URIs is konnect's own app's (appRedirect): the app's own client. */
 export function appClient(redirectUris: readonly string[] | null | undefined, devSchemes: boolean): boolean {
   return !!redirectUris?.length && redirectUris.every((u) => appRedirect(u, devSchemes));
@@ -855,6 +881,13 @@ const LIVE_SESSION = `s.ended_at is null and (s.token_key = $1 or (s.token_key i
 const LIVE_DEVICE = `(dg.id is not null and dg.revoked_at is null and dg.expires_at > now()
        and exists (select 1 from session ds where ds.grant_id = dg.id and ds.ended_at is null))`;
 
+/**
+ * Whether the person `a` has anything live to push to: a device (push_device, 0058) or a browser's
+ * web push subscription (web_push_subscription, 0067), each under LIVE_DEVICE.
+ */
+const HAS_LIVE_DEVICE = `(exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})
+       or exists (select 1 from web_push_subscription d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE}))`;
+
 const OPEN_SESSION = `s.ended_at is null and (g.id is null and (s.expires_at is null or s.expires_at > now())
        or g.id is not null and g.revoked_at is null and g.expires_at > now())`;
 
@@ -987,8 +1020,18 @@ export const PUSH_MAX_BACKOFF_S = 60;
 /** The oldest a push job runs, in seconds from when its send queued it: older, it is dropped as stale (pushJob). */
 export const PUSH_MAX_AGE_S = 3600;
 
-/** One push as Expo's push service takes it: to one device's token. */
-export interface PushMessage extends Omit<PushNotification, 'actor'> { to: string; sound: 'default' }
+/**
+ * One push as Expo's push service takes it: to one device's token. Or, with `web`, to a browser's
+ * web push subscription (0067), `to` being its endpoint: the server's sender encrypts it to the
+ * subscription's keys (RFC 8291) and posts it to the endpoint (apps/server, web-push.ts).
+ */
+export interface PushMessage extends Omit<PushNotification, 'actor'> { to: string; sound: 'default'; web?: WebPushKeys }
+
+/** A web push subscription's keys, as the browser gives them (PushSubscription.toJSON().keys): base64url. */
+export interface WebPushKeys { p256dh: string; auth: string }
+
+/** konnect's web push subscription, as konjir_register_web_push takes it and answers it. */
+export interface WebPushSubscription { endpoint: string; created_at: string; last_seen_at: string }
 
 /**
  * What became of one push: sent, or refused, `unregistered` when the device's token is no longer
@@ -1086,7 +1129,7 @@ export class Kolab {
    * that it runs in a kolab (the server's AgentStates), for a push that one is stuck; an agent also
    * runs while a listen stream of its session is open on this process.
    */
-  readonly push: { send: PushSend | null; preview: boolean; listening: (() => string[]) | null; agentRunning: ((kolab: string, agent: string) => boolean) | null } = { send: null, preview: true, listening: null, agentRunning: null };
+  readonly push: { send: PushSend | null; preview: boolean; listening: (() => string[]) | null; agentRunning: ((kolab: string, agent: string) => boolean) | null; localEndpoints: boolean } = { send: null, preview: true, listening: null, agentRunning: null, localEndpoints: false };
   /**
    * Which redirect URIs are konnect's own app's (appRedirect): always APP_HTTPS_REDIRECT_URIS, and, with
    * `devSchemes`, its development builds' private-use schemes and their browser redirect on this
@@ -4689,7 +4732,8 @@ export class Kolab {
       }
 
       // Push, setups, rate counts, and an app's registration (an OAuth client) only they ever used.
-      const devices = (await tx.query(`delete from push_device where actor_id = $1 returning token`, [me])).rows.length;
+      const devices = (await tx.query(`delete from push_device where actor_id = $1 returning token`, [me])).rows.length
+        + (await tx.query(`delete from web_push_subscription where actor_id = $1 returning endpoint`, [me])).rows.length;
       // Their instructions, profiles and memory (0062), each with its history.
       await tx.query(`delete from agent_note where owner = $1`, [me]);
       await tx.query(`delete from agent_profile where owner = $1`, [me]);
@@ -5038,9 +5082,9 @@ export class Kolab {
    * with what the caller `does` and is `doing`, and what to do `instead`: an agent's session, a
    * hand-issued one, one whose grant was revoked or lapsed, and any other client's sign-in.
    */
-  private async appSession(q: Q, sessionId: string, say: { does: string; doing: string; instead: string }, lock = false) {
-    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; kolab_id: string; active_role: Role; grant_id: string | null; machine_key: string; place: string | null; redirect_uris: string[] | null; grant_live: boolean | null }>(
-      `select s.id, s.actor_id, a.kind, s.kolab_id, s.active_role, s.grant_id, s.machine_key, s.place, c.redirect_uris,
+  private async appSession(q: Q, sessionId: string, say: { does: string; doing: string; instead: string }, lock = false, opts: { web?: boolean } = {}) {
+    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; kolab_id: string; active_role: Role; grant_id: string | null; machine_key: string; place: string | null; client_id: string | null; redirect_uris: string[] | null; grant_live: boolean | null }>(
+      `select s.id, s.actor_id, a.kind, s.kolab_id, s.active_role, s.grant_id, s.machine_key, s.place, g.client_id, c.redirect_uris,
               (g.revoked_at is null and g.expires_at > now()) as grant_live
          from session s join actor a on a.id = s.actor_id
          left join oauth_grant g on g.id = s.grant_id left join oauth_client c on c.id = g.client_id
@@ -5048,7 +5092,8 @@ export class Kolab {
     if (!s) throw new RoleError('no open session for that token');
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person ${say.does}, from their own sign-in`);
     if (!s.grant_id || !s.grant_live) throw new AccessError(`this session is no sign-in through an app: ${say.doing} is for konnect's own app; ${say.instead}`);
-    if (!appClient(s.redirect_uris, this.appRedirects.devSchemes)) throw new AccessError(`${say.doing} is for konnect's own app only: ${say.instead}`);
+    // With `web`, Kolab's own web sign-in too (its client konjir-web): the session cookie konnect in a browser shares with Kolab's pages (prototype item 8).
+    if (!(opts.web && s.client_id === 'konjir-web') && !appClient(s.redirect_uris, this.appRedirects.devSchemes)) throw new AccessError(`${say.doing} is for konnect's own app only: ${say.instead}`);
     return s as typeof s & { grant_id: string };
   }
 
@@ -13293,7 +13338,7 @@ export class Kolab {
                        where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening
          from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
         where a.id = $2 and a.kind = 'person'
-          and exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})`,
+          and ${HAS_LIVE_DEVICE}`,
       [kolab, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
     if (!r || r.level === 'none' || r.listening || r.agents[agent] === 'never') return [];
     const slot = `question ${agent} ${ref}`;
@@ -13386,6 +13431,84 @@ export class Kolab {
         `delete from push_device where token = $1 and actor_id = $2 returning platform`, [token, s.actor_id])).rows[0];
       if (gone) await audit(tx, s.actor_id, 'push_device.unregistered', { kolab: s.kolab, subject: s.actor_id, detail: { platform: gone.platform } });
       return { unregistered: !!gone };
+    });
+  }
+
+  /**
+   * Registers a browser's web push subscription for the session's person (konjir_register_web_push,
+   * migration 0067), as registerPushDevice does a phone's token: only from konnect's own sign-in
+   * (appSession), the person's: in a browser that is Kolab's own web sign-in, the session cookie
+   * konnect shares with Kolab's pages (konjir-web, prototype item 8), whose token no script holds.
+   * Pushed messages from every team they are a member of while that
+   * sign-in is live. Idempotent, renewing when it was last seen; an endpoint someone else registered
+   * moves to the caller. One subscription for each sign-in: any other from the same grant is
+   * forgotten. The endpoint must be a known push service's (webPushEndpoint), so Kolab never posts
+   * to an address a caller chose.
+   */
+  async registerWebPush(sessionId: string, sub: { endpoint: string; keys: { p256dh: string; auth: string } }): Promise<{ subscription: WebPushSubscription }> {
+    const endpoint = webPushEndpoint(sub?.endpoint, this.push.localEndpoints);
+    const p256dh = sub?.keys?.p256dh, auth = sub?.keys?.auth;
+    if (typeof p256dh !== 'string' || !/^[A-Za-z0-9_-]{87}$/.test(p256dh)) throw new LimitError('keys.p256dh is the subscription\'s P-256 public key, 65 bytes in base64url, as PushSubscription.toJSON() gives it');
+    if (typeof auth !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(auth)) throw new LimitError('keys.auth is the subscription\'s 16-byte secret in base64url, as PushSubscription.toJSON() gives it');
+    const s = await this.session(sessionId);
+    this.personsOwn(s, 'subscribes to push');
+    const { grant_id: grant } = await this.appSession(this.db, sessionId, { does: 'subscribes to push', doing: 'subscribing to push', instead: 'sign in with konnect' }, false, { web: true });
+    return this.inTransaction(async (tx) => {
+      await this.pushMember(tx, s);
+      await tx.exec('set local role kj_system');
+      const row = (await tx.query<{ endpoint: string; created_at: Date | string; last_seen_at: Date | string }>(
+        `insert into web_push_subscription(endpoint, actor_id, p256dh, auth, grant_id) values ($1, $2, $3, $4, $5)
+         on conflict (endpoint) do update set
+           created_at = case when web_push_subscription.actor_id = excluded.actor_id then web_push_subscription.created_at else clock_timestamp() end,
+           actor_id = excluded.actor_id, p256dh = excluded.p256dh, auth = excluded.auth, grant_id = excluded.grant_id, last_seen_at = clock_timestamp()
+         returning endpoint, created_at, last_seen_at`, [endpoint, s.actor_id, p256dh, auth, grant])).rows[0];
+      await tx.query(`delete from web_push_subscription where grant_id = $1 and endpoint <> $2`, [grant, endpoint]);
+      await tx.query(
+        `delete from web_push_subscription where actor_id = $1 and endpoint not in (
+           select endpoint from web_push_subscription where actor_id = $1 order by last_seen_at desc, endpoint limit $2)`,
+        [s.actor_id, MAX_PUSH_DEVICES]);
+      return { subscription: { endpoint: row.endpoint, created_at: iso(row.created_at)!, last_seen_at: iso(row.last_seen_at)! } };
+    });
+  }
+
+  /** Forgets a web push subscription of the session's person (konjir_unregister_web_push), as konnect does when push is turned off or it signs out. */
+  async unregisterWebPush(sessionId: string, endpoint: string): Promise<{ unregistered: boolean }> {
+    if (typeof endpoint !== 'string' || !endpoint) throw new LimitError('endpoint is the subscription\'s endpoint');
+    const s = await this.session(sessionId);
+    this.personsOwn(s, 'unsubscribes from push');
+    await this.appSession(this.db, sessionId, { does: 'unsubscribes from push', doing: 'unsubscribing from push', instead: 'sign in with konnect' }, false, { web: true });
+    return this.inTransaction(async (tx) => {
+      // As Kolab's own login, not kj_system: the audit log is written by it alone (0024).
+      const gone = (await tx.query(`delete from web_push_subscription where endpoint = $1 and actor_id = $2 returning endpoint`, [endpoint, s.actor_id])).rows.length > 0;
+      if (gone) await audit(tx, s.actor_id, 'web_push.unregistered', { kolab: s.kolab, subject: s.actor_id, detail: { service: new URL(endpoint).host } });
+      return { unregistered: gone };
+    });
+  }
+
+  /**
+   * Kolab's VAPID key pair (RFC 8292, migration 0067), as the server signs web pushes with it: the one
+   * `given` (KONJIR_VAPID_PUBLIC_KEY and _PRIVATE_KEY), or the one kept in the database, made with
+   * `make` on first start. A key other than the one subscriptions were made to drops them all, since
+   * a push service refuses a push signed by another key; konnect subscribes again. Base64url: the
+   * public key's 65 bytes uncompressed, the private key's 32.
+   */
+  async webPushVapid(given: { publicKey: string; privateKey: string } | null, make: () => { publicKey: string; privateKey: string }): Promise<{ publicKey: string; privateKey: string; dropped: number }> {
+    return this.inTransaction(async (tx) => {
+      await tx.query(`lock table web_push_vapid in exclusive mode`);
+      const row = (await tx.query<{ public_key: string; private_key: string | null }>(`select public_key, private_key from web_push_vapid where id = 1`)).rows[0];
+      const keys = given ?? (row?.private_key ? { publicKey: row.public_key, privateKey: row.private_key } : make());
+      let dropped = 0;
+      if (row?.public_key !== keys.publicKey) {
+        if (row) dropped = (await tx.query(`delete from web_push_subscription returning endpoint`)).rows.length;
+        await tx.query(
+          `insert into web_push_vapid(id, public_key, private_key) values (1, $1, $2)
+           on conflict (id) do update set public_key = excluded.public_key, private_key = excluded.private_key, created_at = clock_timestamp()`,
+          [keys.publicKey, given ? null : keys.privateKey]);
+      } else if (given && row.private_key) {
+        // The same key, now given: it lives in the environment alone.
+        await tx.query(`update web_push_vapid set private_key = null where id = 1`);
+      }
+      return { ...keys, dropped };
     });
   }
 
@@ -13514,7 +13637,7 @@ export class Kolab {
     await tx.exec('set local role none');
     const someone = (await tx.query(
       `select 1 from actor a where a.id = any($1::text[]) and a.kind = 'person'
-          and exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE}) limit 1`,
+          and ${HAS_LIVE_DEVICE} limit 1`,
       [m.recipients])).rows.length > 0;
     await tx.exec('set local role kj_system');
     if (!someone) return false;
@@ -13573,8 +13696,7 @@ export class Kolab {
                        where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening
          from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
         where a.id = any($2::text[]) and a.kind = 'person'
-          and exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id
-                       where d.actor_id = a.id and ${LIVE_DEVICE})
+          and ${HAS_LIVE_DEVICE}
         order by a.id`,
       [m.kolab, recipients, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows;
     const chosen = rows.filter((r) => wantsPush({
@@ -13616,7 +13738,7 @@ export class Kolab {
                        where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening
          from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
         where a.id = any($2::text[]) and a.kind = 'person'
-          and exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})`,
+          and ${HAS_LIVE_DEVICE}`,
       [m.kolab, owners, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows.map((r) => [r.actor, r]));
     const cap = await this.agentReplyCapIn(this.db, m.kolab);
     const out: PushNotification[] = [];
@@ -13679,7 +13801,7 @@ export class Kolab {
                        where s.id = any($3::text[]) and s.actor_id = a.id and s.kolab_id = $1 and ${OPEN_SESSION}) as listening
          from actor a left join notification_pref p on p.kolab_id = $1 and p.actor_id = a.id
         where a.id = $2 and a.kind = 'person'
-          and exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})`,
+          and ${HAS_LIVE_DEVICE}`,
       [kolab, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
     if (!r || r.level === 'none' || r.listening) return [];
     const choice = (AGENT_NOTIFY_LEVELS as readonly string[]).includes(r.agents[agent]) ? r.agents[agent] as AgentNotifyLevel : DEFAULT_AGENT_NOTIFY;
@@ -13716,7 +13838,7 @@ export class Kolab {
       if (!owner) return false;
       const device = (await tx.query(
         `select 1 from actor a where a.id = $1 and a.kind = 'person'
-            and exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})`, [owner])).rows.length > 0;
+            and ${HAS_LIVE_DEVICE}`, [owner])).rows.length > 0;
       if (!device) return false;
       // Listening in the team, they see it there: no job is queued that would push no one, however often the agent's state flips.
       const heard = this.push.listening?.() ?? [];
@@ -13827,14 +13949,20 @@ export class Kolab {
     if (held.size > before) await this.db.query(`update outbox set payload = jsonb_set(payload, '{stuck}', $2::jsonb) where claim = $1`, [claim.token, JSON.stringify([...held])]);
     if (!notifications.length) return;
     const sent = new Set(p.sent ?? []);
-    const devices = (await this.db.query<{ token: string; actor_id: string }>(
-      `select d.token, d.actor_id from push_device d left join oauth_grant dg on dg.id = d.grant_id
-        where d.actor_id = any($1::text[]) and ${LIVE_DEVICE} order by d.actor_id, d.token`,
+    // Each person's devices, then their browsers' web push subscriptions (0067).
+    const devices = (await this.db.query<{ token: string; actor_id: string; p256dh: string | null; auth: string | null }>(
+      `select * from (
+         select d.token, d.actor_id, null::text as p256dh, null::text as auth from push_device d left join oauth_grant dg on dg.id = d.grant_id
+          where d.actor_id = any($1::text[]) and ${LIVE_DEVICE}
+         union all
+         select d.endpoint, d.actor_id, d.p256dh, d.auth from web_push_subscription d left join oauth_grant dg on dg.id = d.grant_id
+          where d.actor_id = any($1::text[]) and ${LIVE_DEVICE}) t
+        order by actor_id, token`,
       [notifications.map((n) => n.actor)])).rows;
     const of = new Map(notifications.map((n) => [n.actor, n]));
     const messages: PushMessage[] = devices.filter((d) => !sent.has(d.token)).map((d) => {
       const { actor: _, ...n } = of.get(d.actor_id)!;
-      return { to: d.token, ...n, sound: 'default' as const };
+      return { to: d.token, ...n, sound: 'default' as const, ...(d.p256dh && d.auth ? { web: { p256dh: d.p256dh, auth: d.auth } } : {}) };
     });
     for (let i = 0; i < messages.length; i += PUSH_BATCH) {
       claim.check();
@@ -13850,7 +13978,10 @@ export class Kolab {
       });
       if (gone.length) {
         const forgot = await this.db.query(`delete from push_device where token = any($1::text[]) returning token`, [gone]);
-        log.info(`forgot ${forgot.rows.length} device(s) Expo says are no longer registered`, { event: 'push_device_forgotten', kolab: job.kolab_id, devices: forgot.rows.length });
+        if (forgot.rows.length) log.info(`forgot ${forgot.rows.length} device(s) Expo says are no longer registered`, { event: 'push_device_forgotten', kolab: job.kolab_id, devices: forgot.rows.length });
+        // A push service's 404 or 410 (0067): the subscription is gone, as a device Expo no longer knows.
+        const ended = await this.db.query(`delete from web_push_subscription where endpoint = any($1::text[]) returning endpoint`, [gone]);
+        if (ended.rows.length) log.info(`forgot ${ended.rows.length} web push subscription(s) their push service says are gone`, { event: 'web_push_forgotten', kolab: job.kolab_id, subscriptions: ended.rows.length });
       }
       await this.db.query(`update outbox set payload = jsonb_set(payload, '{sent}', $2::jsonb) where claim = $1`, [claim.token, JSON.stringify([...sent])]);
     }

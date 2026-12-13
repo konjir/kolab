@@ -1,0 +1,2 @@
+/* The site's own rules, after @konjir/browser-ui's brand.css and base.css. The pages' sources and article.css name the raised and sunken surfaces by their older, shorter names. */
+:root{--raised:var(--surface-raised);--sunken:var(--surface-sunken)}

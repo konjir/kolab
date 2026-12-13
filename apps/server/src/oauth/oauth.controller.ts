@@ -22,12 +22,12 @@ const hostName = (host: string) => (host.startsWith('[') ? host.slice(0, host.in
  * or a loopback address, http, port and all. The issuer, the endpoints and the MCP resource are
  * all on it. Any other Host is refused (undefined), as /mcp and /api refuse it (DNS rebinding).
  */
-export function originOf(req: Request, options: { publicHost?: string }): string | undefined {
+export function originOf(req: Request, options: { publicHost?: string; localHosts?: string[] }): string | undefined {
   const host = req.headers.host ?? '';
   const name = hostName(host);
   const pub = options.publicHost?.toLowerCase();
   if (pub && name === pub) return `https://${pub}`;
-  if (LOOPBACK.has(name) && /^[A-Za-z0-9.:[\]-]+$/.test(host)) return `http://${host.toLowerCase()}`;
+  if ((LOOPBACK.has(name) || options.localHosts?.includes(name)) && /^[A-Za-z0-9.:[\]-]+$/.test(host)) return `http://${host.toLowerCase()}`;
   return undefined;
 }
 
@@ -336,6 +336,17 @@ export class OAuthController {
     }
   }
 
+  /**
+   * Kolab's own page's sign-in may end at konnect's (its callback's `return`, prototype item 8): a
+   * browser holds a form's redirects to the page's form-action, so the page names konnect's origin
+   * too. Behind the TLS proxy, https on konnect's host; locally, its host on any port.
+   */
+  private konnectTargets(clientId: string): string[] {
+    const k = this.options.konnectHost;
+    if (clientId !== WEB_CLIENT || !k) return [];
+    return [this.options.publicHost ? `https://${k}` : `${k}:*`];
+  }
+
   // ---- authorization -----------------------------------------------------------
 
   /** The client, and the redirect URIs it may receive codes at: the web interface's, or a registered client's. `use` marks it used. */
@@ -369,7 +380,10 @@ export class OAuthController {
     // Each error is a page that says what went wrong.
     const client = clientId ? await this.client(clientId, base, true) : undefined;
     if (!client) return sendError(res, 400, 'The app asked to sign in as a client this Kolab doesn\'t know. Reconnect it to register again.');
-    if (!redirectUri || !redirectUriMatches(client.redirectUris, redirectUri, this.kolab.appRedirects.devSchemes)) return sendError(res, 400, 'The app asked for its answer at an address it didn\'t register, so Kolab won\'t send it there.');
+    // Kolab's own page's callback is on its own origin, matched exactly: on a local Kolab beside konnect
+    // that is http on a paired host (kolab.<x>.localhost, prototype item 8), which a client's may not be.
+    const registered = client.web ? redirectUri === client.redirectUris[0] : !!redirectUri && redirectUriMatches(client.redirectUris, redirectUri, this.kolab.appRedirects.devSchemes);
+    if (!redirectUri || !registered) return sendError(res, 400, 'The app asked for its answer at an address it didn\'t register, so Kolab won\'t send it there.');
     // Counted only once the client checks out, per address and per client.
     if (!this.authorizations.take(clientAddress(req, this.options))) {
       return sendError(res, 429, 'Too many sign-ins just now; try again in a minute.');
@@ -616,7 +630,7 @@ export class OAuthController {
     sendPage(res, status, 'Choose your username', usernamePage({
       signIn: id, csrf, client: client?.name ?? 'An app', web: pending.clientId === WEB_CLIENT, redirect: redirectShown(pending.redirectUri),
       provider: this.labelOf(pending.provider), username: extra.username, error: extra.error,
-    }), { formTargets: target ? [target] : [] });
+    }), { formTargets: [...(target ? [target] : []), ...this.konnectTargets(pending.clientId)] });
   }
 
   /**
@@ -724,7 +738,7 @@ export class OAuthController {
       ...(locked ? { lock: { ...locked, step: pending.step } } : {}),
       ...(unreached ? { unreached: { ...('kolab' in unreached ? { kolab: unreached.kolab } : {}), meant: unreached.meant, yours: unreached.yours } } : {}),
     };
-    sendPage(res, status, view.lock ? lockedTitle(view.lock, lockAllowed(view)) : 'Sign in', consentPage(view), { formTargets: target ? [target] : [] });
+    sendPage(res, status, view.lock ? lockedTitle(view.lock, lockAllowed(view)) : 'Sign in', consentPage(view), { formTargets: [...(target ? [target] : []), ...this.konnectTargets(pending.clientId)] });
   }
 
   /**

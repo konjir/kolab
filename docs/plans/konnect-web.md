@@ -1,5 +1,7 @@
 # konnect on the web
 
+> **Superseded** by [`konnect-pwa-self-hosting.md`](konnect-pwa-self-hosting.md) (Lee, 2026-12-12): konnect becomes a progressive web app, `apps/browser/konnect`, and the Expo app this plan describes (`apps/konnect-mobile`) is deleted. Kept as the record of what was built.
+
 A plan to serve konnect's app in a browser at `https://konnect.konjir.com`: the same app as the phone's (`apps/konnect-mobile`), built for the web, for a person at a desk. Phases 1 to 5 are built and live (2026-12-05); *What was built* at the end says what the spike found, where the build differs from the plan, and how it launched.
 
 ## Where things stand

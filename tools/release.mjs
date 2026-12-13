@@ -2,11 +2,11 @@
 // Runs a release of everything (.github/workflows/release.yml) from a machine with gh signed in, and
 // gives its approvals, which are Claude's or Lee's (CLAUDE.md). The same steps every time:
 //
-//   node tools/release.mjs start --message "<what it ships>" [--bump patch|minor|major] [--without-app] [--dry-run]
+//   node tools/release.mjs start --message "<what it ships>" [--bump patch|minor|major] [--dry-run]
 //   node tools/release.mjs status            where the newest release is
 //   node tools/release.mjs plan              approves planning, and prints what the deploy would change
 //   node tools/release.mjs ship [--snapshot <id>]   once every part is ready and the plan is read:
-//                                            approves the deploy, then the app, and follows it to the end
+//                                            approves the deploy, and follows it to the end
 //
 // `plan` and `ship` can each be run again if interrupted: they go on from where the release is.
 // `ship` refuses a release with a migration production doesn't have until --snapshot names a
@@ -75,7 +75,7 @@ const verbs = {
     const message = opt('message');
     if (!message) stop('say what it ships: --message "<one line>"');
     const before = api('actions/workflows/release.yml/runs?per_page=1').workflow_runs[0]?.id;
-    run('gh', 'workflow', 'run', 'release.yml', '--repo', REPO, '--ref', 'main', '-f', `message=${message}`, '-f', `bump=${opt('bump') ?? 'minor'}`, '-f', `without-app=${has('without-app')}`, '-f', `dry-run=${has('dry-run')}`);
+    run('gh', 'workflow', 'run', 'release.yml', '--repo', REPO, '--ref', 'main', '-f', `message=${message}`, '-f', `bump=${opt('bump') ?? 'minor'}`, '-f', `dry-run=${has('dry-run')}`);
     let r;
     do { await sleep(3); r = newest(); } while (r.id === before);
     console.log(`${r.html_url} at ${r.head_sha.slice(0, 8)}\nnext: node tools/release.mjs plan`);
@@ -128,12 +128,7 @@ const verbs = {
     await approve(d.id, 'production', 'Deploy production', `Plan read${snapshot ? `; snapshot ${snapshot} is available` : '; no migration'}. Every part of the release is ready.`);
     const server = await done(r.id, 'Server and web');
     if (server.conclusion !== 'success') stop(`the server didn't go live (${server.conclusion}): nothing else ships. ${r.html_url}`);
-    // The app's jobs wait for the server alone, so whatever of them waits now may go.
-    while (api(`actions/runs/${r.id}`).status !== 'completed') {
-      const waiting = api(`actions/runs/${r.id}/pending_deployments`).find((x) => x.environment.name === 'app-stores');
-      if (waiting) give(r.id, waiting, 'The server this app talks to is live.');
-      await sleep(15);
-    }
+    while (api(`actions/runs/${r.id}`).status !== 'completed') await sleep(15);
     verbs.status();
     if (api(`actions/runs/${r.id}`).conclusion !== 'success') process.exit(1);
   },
