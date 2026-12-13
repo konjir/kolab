@@ -2,7 +2,7 @@
 // Runs a release of everything (.github/workflows/release.yml) from a machine with gh signed in, and
 // gives its approvals, which are Claude's or Lee's (CLAUDE.md). The same steps every time:
 //
-//   node tools/release.mjs start --message "<what it ships>" [--bump patch|minor|major] [--dry-run]
+//   node tools/release.mjs start --message "<what it ships>" [--bump patch|minor|major] [--dry-run] [--allow-replacement]
 //   node tools/release.mjs status            where the newest release is
 //   node tools/release.mjs plan              approves planning, and prints what the deploy would change
 //   node tools/release.mjs ship [--snapshot <id>]   once every part is ready and the plan is read:
@@ -75,7 +75,7 @@ const verbs = {
     const message = opt('message');
     if (!message) stop('say what it ships: --message "<one line>"');
     const before = api('actions/workflows/release.yml/runs?per_page=1').workflow_runs[0]?.id;
-    run('gh', 'workflow', 'run', 'release.yml', '--repo', REPO, '--ref', 'main', '-f', `message=${message}`, '-f', `bump=${opt('bump') ?? 'minor'}`, '-f', `dry-run=${has('dry-run')}`);
+    run('gh', 'workflow', 'run', 'release.yml', '--repo', REPO, '--ref', 'main', '-f', `message=${message}`, '-f', `bump=${opt('bump') ?? 'minor'}`, '-f', `dry-run=${has('dry-run')}`, '-f', `allow-replacement=${has('allow-replacement')}`);
     let r;
     do { await sleep(3); r = newest(); } while (r.id === before);
     console.log(`${r.html_url} at ${r.head_sha.slice(0, 8)}\nnext: node tools/release.mjs plan`);

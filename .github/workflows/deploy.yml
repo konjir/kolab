@@ -174,7 +174,7 @@ jobs:
           ALLOW_REPLACEMENT: ${{ inputs.allow_replacement || false }}
         run: |
           args=()
-          [ "$REFRESH_OS" != true ] || args=(-replace=module.kolab.aws_instance.kolab)
+          [ "$REFRESH_OS" != true ] || args=(-replace=module.konnect.aws_instance.konnect)
           deploy/plan.sh "${args[@]}"
           build=deploy/terraform/.build
           digest=$(cat "$build/plan-digest")
@@ -190,7 +190,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           unexpected="$build/replacements.txt"
           if [ "$REFRESH_OS" = true ]; then
-            grep -vx -e 'module.kolab.aws_instance.kolab' -e 'module.kolab.aws_volume_attachment.data' "$build/replacements.txt" > "$build/unexpected.txt" || true
+            grep -vx -e 'module.konnect.aws_instance.konnect' -e 'module.konnect.aws_volume_attachment.data' "$build/replacements.txt" > "$build/unexpected.txt" || true
             unexpected="$build/unexpected.txt"
           fi
           if [ -s "$build/replacements.txt" ]; then
@@ -267,7 +267,7 @@ jobs:
           APPROVED: ${{ needs.plan.outputs.digest }}
         run: |
           args=()
-          [ "$REFRESH_OS" != true ] || args=(-replace=module.kolab.aws_instance.kolab)
+          [ "$REFRESH_OS" != true ] || args=(-replace=module.konnect.aws_instance.konnect)
           deploy/plan.sh "${args[@]}"
           now=$(cat deploy/terraform/.build/plan-digest)
           if [ "$now" != "$APPROVED" ]; then
@@ -280,4 +280,4 @@ jobs:
         run: terraform apply -input=false -no-color tfplan
 
       - name: Smoke-test production
-        run: deploy/smoke.sh https://kolab.konjir.com
+        run: deploy/smoke.sh https://konnect.konjir.com https://kolab.konjir.com

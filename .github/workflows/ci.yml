@@ -15,7 +15,7 @@ name: CI
 #   path filter skips never reports, and the pull request waits for it forever.
 #
 # The test jobs run as production does: on arm64 (the instance is a t4g, Graviton), with the
-# Node version production installs, read from node_version in deploy/terraform/modules/kolab/main.tf.
+# Node version production installs, read from node_version in deploy/terraform/modules/konnect/main.tf.
 # The runner image is pinned, so a new ubuntu-latest can't turn a pull request red.
 #
 # Nx prints each task's output (--output-style=static), so the log shows Jest's results.
@@ -62,9 +62,9 @@ jobs:
       - name: Read production's Node version
         id: node
         run: |
-          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/kolab/main.tf)
+          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/konnect/main.tf)
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=deploy/terraform/modules/kolab/main.tf::can't read node_version's default (got '$version')"
+            echo "::error file=deploy/terraform/modules/konnect/main.tf::can't read node_version's default (got '$version')"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -125,9 +125,9 @@ jobs:
       - name: Read production's Node version
         id: node
         run: |
-          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/kolab/main.tf)
+          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/konnect/main.tf)
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=deploy/terraform/modules/kolab/main.tf::can't read node_version's default (got '$version')"
+            echo "::error file=deploy/terraform/modules/konnect/main.tf::can't read node_version's default (got '$version')"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"

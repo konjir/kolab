@@ -129,9 +129,9 @@ jobs:
       - name: Read production's Node version
         id: node
         run: |
-          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/kolab/main.tf)
+          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/konnect/main.tf)
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=deploy/terraform/modules/kolab/main.tf::can't read node_version's default (got '$version')"
+            echo "::error file=deploy/terraform/modules/konnect/main.tf::can't read node_version's default (got '$version')"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"

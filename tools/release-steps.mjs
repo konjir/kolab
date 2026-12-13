@@ -96,7 +96,7 @@ const steps = {
     const { GITHUB_RUN_ID: release, GITHUB_SHA: commit, BUMP: bump } = env;
     // A dry run's packages are dry runs of their own, which end once built; its deploy is stopped at its plan.
     const version = ['-f', `version=${bump}`, '-f', `dry-run=${env.DRY_RUN === 'true'}`];
-    const want = [['deploy', []], ...(env.KONNECT === 'true' ? [['konnect', version]] : [])];
+    const want = [['deploy', env.ALLOW_REPLACEMENT === 'true' ? ['-f', 'allow_replacement=true'] : []], ...(env.KONNECT === 'true' ? [['konnect', version]] : [])];
     // Started again (a re-run): the runs of the first attempt are found by their name, not made twice.
     const find = (name) => api(`actions/workflows/${RUNS[name].workflow}/runs?event=workflow_dispatch&head_sha=${commit}&per_page=30`).workflow_runs.find((r) => r.display_title.endsWith(`for release ${release}`))?.id;
     for (const [name, inputs] of want) {

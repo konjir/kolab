@@ -16,7 +16,7 @@
       "{workspaceRoot}/tsconfig.check.json",
       "{workspaceRoot}/tsconfig.build.json",
       "{workspaceRoot}/.github/workflows/ci.yml",
-      "{workspaceRoot}/deploy/terraform/modules/kolab/main.tf"
+      "{workspaceRoot}/deploy/terraform/modules/konnect/main.tf"
     ],
     "jest": [
       "{workspaceRoot}/jest.preset.js",
