@@ -9,7 +9,7 @@
  */
 export {
   CONVERSATION_PAGE, KolabRefused, call, conversationPage, kolab, toMsg,
-  type ConversationKind, type ConversationPage, type ConversationPageOf, type KolabApi, type Me, type Msg, type Page, type PageAt, type ToolCaller,
+  type AnswerChannelItem, type AnswerMessage, type Answers, type ConversationKind, type ConversationPage, type ConversationPageOf, type KolabApi, type Me, type Msg, type Page, type PageAt, type SearchPage, type ToolCaller,
 } from './api.ts';
 export { kolabHere, kolabOrigin, konnectHere, konnectOrigin, toldOrigin } from './hosts.ts';
 export { SignedOut, present, sessionFetch, signInHref, signOut, type Fetch } from './session.ts';

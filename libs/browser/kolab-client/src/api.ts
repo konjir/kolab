@@ -4,11 +4,13 @@
  * Ported from the Expo app's src/kolab/api.ts (since deleted), the part the prototype needs. Nothing here
  * makes a request: an app that only needs these types and calls pays for no client.
  */
-import type { Channel, ChannelMessage, Member, Message, MyTeams } from '@konjir/types';
+import { SEARCH_PAGE_DEFAULT, type Channel, type ChannelMessage, type Conversation, type Member, type Message, type MyTeams, type NotificationPrefs, type SearchResult } from '@konjir/types';
 
 /** The part of an MCP client the calls need, so a test can stand in for one. */
 export interface ToolCaller {
   callTool(req: { name: string; arguments?: Record<string, unknown> }): Promise<{ isError?: boolean; content?: { type: string; text?: string }[]; structuredContent?: unknown }>;
+  /** Any other request (resources/read, for the answers resource): mcp.ts's client has it. */
+  request?<T>(method: string, params?: Record<string, unknown>): Promise<T>;
 }
 
 export class KolabRefused extends Error { override name = 'KolabRefused'; }
@@ -31,6 +33,18 @@ export type ConversationPage<T> = Page<'messages', T> & { newer?: string | null 
  * messages, or a `newer` toward newer ones), or `around` a message, centred on it.
  */
 export interface PageAt { cursor?: string; around?: string }
+/** One page of a search's results (konjir_search_messages), newest first. */
+export interface SearchPage { query: string; results: SearchResult[]; next?: string | null }
+
+/** What the answers resource (konjir://answers/<team>/<actor>) says waits for the person: unread direct messages and channel messages. */
+export interface Answers {
+  actor: string;
+  messages?: { unread?: number; items?: AnswerMessage[] };
+  channels?: { channel: string; unread?: number; items?: AnswerChannelItem[] }[];
+}
+export interface AnswerMessage { id: string; from: string; message: string; reply_to?: string | null; capped?: boolean; sent_at?: string; from_deleted?: boolean }
+export interface AnswerChannelItem { id: string; channel: string; from: string; message: string; reply_to?: string | null; mentions_you?: boolean; capped?: boolean; sent_at?: string; from_deleted?: boolean }
+
 const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}), ...(at?.around ? { around: at.around } : {}) });
 
 /** How many messages a conversation's page holds. */
@@ -48,6 +62,27 @@ export const kolab = (client: ToolCaller) => ({
     }),
   sendMessage: (to: string, message: string, opts: { replyTo?: string; nonce?: string } = {}) =>
     call<{ sent: Message }>(client, 'konjir_send_message', { to, message, ...(opts.replyTo ? { reply_to: opts.replyTo } : {}), ...(opts.nonce ? { nonce: opts.nonce } : {}) }),
+  /** Each DM partner's conversation, newest first, with its last message and unread count. */
+  conversations: () => call<Page<'conversations', Conversation>>(client, 'konjir_list_conversations', { limit: 200 }),
+  /** What waits for the person (the answers resource, `uri` from whoami's `subscribe`). */
+  answers: async (uri: string): Promise<Answers> => {
+    if (!client.request) throw new Error('this client reads no resources');
+    const r = await client.request<{ contents: { text?: string }[] }>('resources/read', { uri });
+    return JSON.parse(r.contents[0]?.text ?? '{}') as Answers;
+  },
+  /** The messages the person can read whose words match `query`, newest first; `where` (`#channel` or `@member`) narrows it. */
+  search: (query: string, where?: string, cursor?: string) => call<SearchPage>(client, 'konjir_search_messages', {
+    query, limit: SEARCH_PAGE_DEFAULT, ...(where ? { in: where } : {}), ...(cursor ? { cursor } : {}),
+  }),
+  /** "Read up to here": a channel's read position, or a DM's messages to the person, up to `upTo` (never back). */
+  markChannelRead: (channel: string, upTo: string) => call<{ channel: string; read_to: string; moved: boolean }>(client, 'konjir_mark_channel_read', { channel, up_to: upTo }),
+  markMessagesRead: (other: string, upTo: string) => call<{ with: string; up_to: string; marked: number }>(client, 'konjir_mark_messages_read', { with: other, up_to: upTo }),
+  makeChannel: (channel: string) => call<unknown>(client, 'konjir_make_channel', { channel }),
+  follow: (channel: string) => call<unknown>(client, 'konjir_follow_channel', { channel }),
+  unfollow: (channel: string) => call<unknown>(client, 'konjir_unfollow_channel', { channel }),
+  /** What this team pushes to the person (konnect's app's sessions only: another is refused). */
+  notificationPrefs: () => call<NotificationPrefs>(client, 'konjir_get_notification_prefs'),
+  setNotificationPrefs: (p: { level?: NotificationPrefs['level']; muted_channels?: string[]; hide_preview?: boolean }) => call<NotificationPrefs>(client, 'konjir_set_notification_prefs', p),
   /** Every kolab the person is a member of, with their unread there, and their invitations (one sign-in covers them all). */
   myTeams: () => call<MyTeams>(client, 'konjir_list_my_teams'),
   // Web push (PROTOTYPE, the plan's part 4).
