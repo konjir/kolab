@@ -11,56 +11,80 @@ function noConsoleErrors(page: Page) {
   return () => expect(errors).toStrictEqual([]);
 }
 
+/** Follows a link to `href` put in the page, as a link of the app's own would be (Kit's router takes it). */
+async function follow(page: Page, href: string) {
+  await page.evaluate((h) => {
+    for (const old of document.querySelectorAll('[data-testid="put-link"]')) old.remove();
+    const a = Object.assign(document.createElement('a'), { href: h, textContent: 'a link' });
+    a.dataset.testid = 'put-link';
+    document.querySelector('[data-testid="shell"]')!.append(a);
+  }, href);
+  await page.getByTestId('put-link').click();
+}
+
+const loads = (page: Page) => page.locator('[data-loads]');
+
 test('konnect\'s /<team>/… addresses, links and goto, and a conversation opened at a message', async ({ page }) => {
   const clean = noConsoleErrors(page);
-  await page.goto(`${KONNECT}/`);
-  await expect(page.getByRole('heading', { name: 'Your teams' })).toBeVisible();
-  await page.getByRole('link', { name: 'hub' }).click();
+  await page.getByTestId('teams').getByRole('link', { name: 'hub' }).click();
   await expect(page).toHaveURL(`${KONNECT}/hub`);
   await expect(page.getByTestId('team')).toHaveText('hub');
-  for (const [tab, path] of [['DMs', '/hub/dms'], ['Activity', '/hub/activity'], ['You', '/hub/you'], ['Home', '/hub']] as const) {
-    await page.getByRole('link', { name: tab, exact: true }).click();
+
+  // On a phone, the tabs along the bottom; at a desk, the sidebar's foot.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [tab, path] of [['dms', '/hub/dms'], ['activity', '/hub/activity'], ['you', '/hub/you'], ['home', '/hub']] as const) {
+    await page.getByTestId(`tab-${tab}`).click();
     await expect(page).toHaveURL(`${KONNECT}${path}`);
-    await expect(page.getByRole('link', { name: tab, exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-current', 'page');
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const [tab, path] of [['dms', '/hub/dms'], ['activity', '/hub/activity'], ['you', '/hub/you']] as const) {
+    await page.getByTestId(`side-${tab}`).click();
+    await expect(page).toHaveURL(`${KONNECT}${path}`);
+    await expect(page.getByTestId(`side-${tab}`)).toHaveAttribute('aria-current', 'page');
   }
 
   // A conversation opened at a message (one that isn't there: message-list.spec.ts opens real ones).
-  await page.getByTestId('at-message').click();
+  await follow(page, '/hub/c/channel/general?message=m42');
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general?message=m42`);
-  await expect(page.getByTestId('at')).toHaveText('m42');
+  await expect(loads(page)).toHaveAttribute('data-at', 'm42');
   await expect(page.getByTestId('missing')).toBeVisible();
-  await expect(page.getByTestId('loads')).toHaveText('1');
+  await expect(loads(page)).toHaveAttribute('data-loads', '1');
 
   // Kit 3: a link to the current URL reloads its data, rather than doing nothing.
-  await page.getByTestId('self-link').click();
-  await expect(page.getByTestId('loads')).toHaveText('2');
+  await follow(page, '/hub/c/channel/general?message=m42');
+  await expect(loads(page)).toHaveAttribute('data-loads', '2');
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general?message=m42`);
 
-  // goto to another message of the same conversation: the query changes, the load runs again.
-  await page.getByTestId('goto-m7').click();
+  // To another message of the same conversation: the query changes, the load runs again.
+  await follow(page, '/hub/c/channel/general?message=m7');
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general?message=m7`);
-  await expect(page.getByTestId('at')).toHaveText('m7');
-  await expect(page.getByTestId('loads')).toHaveText('3');
+  await expect(loads(page)).toHaveAttribute('data-at', 'm7');
+  await expect(loads(page)).toHaveAttribute('data-loads', '3');
   await page.goBack();
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general?message=m42`);
-  await expect(page.getByTestId('at')).toHaveText('m42');
-  await page.getByTestId('goto-newest').click();
+  await expect(loads(page)).toHaveAttribute('data-at', 'm42');
+  await follow(page, '/hub/c/channel/general');
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general`);
   await expect(page.locator('.marked')).toHaveCount(0);
 
-  // Kit 3: goto rejects a URL outside the app, and one inside its origin that no route matches.
-  await page.getByTestId('goto-external').click();
-  await expect(page.getByTestId('refused')).toContainText(`goto refused ${KOLAB}/`);
-  await page.getByTestId('goto-nonroute').click();
-  await expect(page.getByTestId('refused')).toContainText('goto refused /hub/c/thread/general');
-  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general`);
+  // Kit 3: goto rejects a URL outside the app, and one inside its origin that no route matches (konnect's checks, /dev).
+  await page.goto(`${KONNECT}/dev`);
+  for (const [address, refused] of [[`${KOLAB}/`, `goto refused ${KOLAB}/`], ['/hub/c/thread/general', 'goto refused /hub/c/thread/general']]) {
+    await page.getByTestId('goto-address').fill(address);
+    await page.getByTestId('goto').click();
+    await expect(page.getByTestId('refused')).toContainText(refused);
+    await expect(page).toHaveURL(`${KONNECT}/dev`);
+  }
 
   // Search writes its query into the address with goto(…, { replace: true, reset: false }).
-  await page.getByRole('link', { name: 'Search' }).click();
-  await page.getByLabel('Search').fill('deploy plan');
-  await page.getByRole('button', { name: 'Search' }).click();
-  await expect(page).toHaveURL(`${KONNECT}/hub/search?q=deploy+plan`);
-  await expect(page.getByTestId('searched')).toHaveText('Results for “deploy plan”');
+  await page.goto(`${KONNECT}/hub`);
+  await page.getByTestId('search-open').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/search`);
+  await page.getByTestId('search-field').fill('preview build');
+  await page.getByTestId('search-field').press('Enter');
+  await expect(page).toHaveURL(`${KONNECT}/hub/search?q=preview+build`);
+  await expect(page.getByTestId('searched')).toHaveText('Results for “preview build”');
   clean();
 });
 
@@ -70,7 +94,7 @@ test('every address opens directly: the server answers each with konnect\'s fall
   await expect(page.getByRole('heading', { name: 'bo', exact: true })).toBeVisible();
   await expect(page.getByTestId('missing')).toBeVisible();
   await page.goto(`${KONNECT}/ops/agent/bob-product`);
-  await expect(page.getByRole('heading', { name: 'Agent bob-product' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Agent bob-product', level: 2 })).toBeVisible();
   await expect(page.getByTestId('team')).toHaveText('ops');
   clean();
   // No route: Kit's own 404, in the app.

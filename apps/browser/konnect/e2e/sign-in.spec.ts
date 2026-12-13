@@ -17,12 +17,13 @@ async function throughKolab(page: Page) {
   await page.getByRole('button', { name: 'Allow' }).click();
 }
 
+/** From konnect's checks (`/dev`), which say who is signed in and call Kolab on a click. */
 async function signInFromKonnect(page: Page) {
-  await page.goto(`${KONNECT}/`);
+  await page.goto(`${KONNECT}/dev`);
   await page.getByTestId('sign-in-link').click();
   await page.getByTestId('sign-in-with-kolab').click();
   await throughKolab(page);
-  await expect(page).toHaveURL(`${KONNECT}/`);
+  await expect(page).toHaveURL(`${KONNECT}/dev`);
   await expect(page.getByTestId('who')).toHaveText(/^ada-e2e in /);
 }
 
@@ -61,12 +62,12 @@ test('signing in from konnect signs in to both apps; konnect calls /mcp with the
   expect(calls.filter((x) => x.status >= 400)).toStrictEqual([]);
 
   // Kolab's own pages are signed in by the same sign-in.
-  await page.getByTestId('to-kolab').click();
+  await page.goto(`${KOLAB}/`);
   await expect(page).toHaveURL(`${KOLAB}/`);
   await expect(page.getByTestId('who')).toHaveText(/^ada-e2e in /);
 
   // Signing out in konnect signs out of both.
-  await page.goto(`${KONNECT}/`);
+  await page.goto(`${KONNECT}/dev`);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByTestId('sign-in-link')).toBeVisible();
   expect(await sessionCookie(context)).toBeUndefined();
@@ -101,7 +102,7 @@ test('signing in on Kolab\'s own page signs konnect in; signing out there ends k
   await expect(page.getByTestId('who')).toHaveText(/^ada-e2e in /);
 
   const konnect = await context.newPage();
-  await konnect.goto(`${KONNECT}/`);
+  await konnect.goto(`${KONNECT}/dev`);
   await expect(konnect.getByTestId('who')).toHaveText(/^ada-e2e in /);
 
   await page.getByRole('button', { name: 'Sign out' }).click();
