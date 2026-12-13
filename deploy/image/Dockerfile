@@ -59,7 +59,11 @@ LABEL org.opencontainers.image.title="Kolab" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 # RDS's certificate bundle, for KONJIR_DATABASE_SSLMODE=verify-full (deploy/aws's stack).
-ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+# Fetched to a directory of its own and installed with its mode set apart: some builders (Apple's
+# container) apply ADD's --chmod to the directories it creates too (the slim image has no /etc/ssl),
+# which left /etc/ssl unreadable; install -D makes them 755.
+ADD https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /tmp/rds/global-bundle.pem
+RUN install -D -m 644 /tmp/rds/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem && rm -rf /tmp/rds
 WORKDIR /app
 COPY --from=deps /app/ ./
 COPY --chmod=755 deploy/image/entrypoint.mjs deploy/image/entrypoint.mjs

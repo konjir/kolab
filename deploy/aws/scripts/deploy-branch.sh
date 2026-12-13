@@ -113,10 +113,19 @@ if [[ "$image" == "$repo:"* ]]; then
   if aws ecr describe-images --repository-name kolab --image-ids imageTag="${image##*:}" >/dev/null 2>&1; then
     echo "$image is there already"
   else
-    aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%/kolab}"
-    docker buildx build -f deploy/image/Dockerfile --platform "linux/$arch" \
-      --build-arg VERSION="$commit" --build-arg REVISION="$(git rev-parse HEAD)" \
-      --provenance=false -t "$image" --push .
+    if command -v container >/dev/null 2>&1; then
+      # Apple's container (macOS): builds with its own BuildKit, then pushes as a separate step.
+      aws ecr get-login-password | container registry login --username AWS --password-stdin "${repo%/kolab}"
+      container build -f deploy/image/Dockerfile --platform "linux/$arch" \
+        --build-arg VERSION="$commit" --build-arg REVISION="$(git rev-parse HEAD)" \
+        -t "$image" .
+      container image push "$image"
+    else
+      aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%/kolab}"
+      docker buildx build -f deploy/image/Dockerfile --platform "linux/$arch" \
+        --build-arg VERSION="$commit" --build-arg REVISION="$(git rev-parse HEAD)" \
+        --provenance=false -t "$image" --push .
+    fi
   fi
 fi
 
