@@ -1,7 +1,7 @@
 /**
  * One sign-in across a person's teams (Lee, 2026-12-12), against the local Kolab of
  * playwright.config.ts: Ann owns hub and is in ops (Ed's); lab is Cy's. konnect names the team on
- * each call to Kolab's /mcp (the konjir-kolab header) with the one session cookie, and Kolab works
+ * each call to Kolab's /mcp (the konjir-team header) with the one session cookie, and Kolab works
  * there through a team session of its own.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -22,7 +22,7 @@ function mcpCalls(page: Page) {
     const req = res.request();
     if (!req.url().startsWith(`${KOLAB}/mcp`) || req.method() === 'OPTIONS') return;
     const h = await req.allHeaders();
-    seen.push({ team: h['konjir-kolab'], authorization: h.authorization, cookie: /konjir_session=/.test(h.cookie ?? ''), status: res.status() });
+    seen.push({ team: h['konjir-team'], authorization: h.authorization, cookie: /konjir_session=/.test(h.cookie ?? ''), status: res.status() });
   });
   return seen;
 }
@@ -126,7 +126,7 @@ test('signing out ends the sign-in in both teams, and deletes the one cache', as
   // The old cookie opens neither team at Kolab.
   for (const team of ['hub', 'ops']) {
     const r = await context.request.post(`${KOLAB}/mcp`, {
-      headers: { origin: KONNECT, cookie: `konjir_session=${encodeURIComponent(token)}`, 'konjir-kolab': team, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      headers: { origin: KONNECT, cookie: `konjir_session=${encodeURIComponent(token)}`, 'konjir-team': team, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     });
     expect([team, r.status()]).toStrictEqual([team, 401]);

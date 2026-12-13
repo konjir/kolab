@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 
 /**
  * konnect, a single-page app (docs/plans/konnect-pwa-self-hosting.md): `vite build` writes dist/,
- * which Kolab's server serves at KONJIR_KONNECT_HOST's root (apps/server/src/web/static.ts), every
+ * which konnect's server serves at its root (apps/server/src/web/static.ts), every
  * address the fallback page's (index.html), which routes it in the browser.
  */
 export default defineConfig({

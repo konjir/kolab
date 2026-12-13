@@ -12,7 +12,7 @@ import { Refused, SignInError, TeamClient, type As } from './client.js';
 import { NoTerminal, UsageError } from './errors.js';
 import type { McpOptions } from './mcp.js';
 import { printable } from './names.js';
-import { HOSTED_URL, agentFile, allTeams, checkTeam, checkUrl, teamFile, teamsAt, wellFormedUrl } from './teams.js';
+import { HOSTED_URL, LEGACY_HOSTED_URL, agentFile, allTeams, checkTeam, checkUrl, teamFile, teamsAt, wellFormedUrl } from './teams.js';
 
 /** How a command's input and output reach the person: for tests. */
 export interface IO {
@@ -83,9 +83,14 @@ export function normalUrl(given: string): string {
   return url;
 }
 
-/** The service konnect talks to: KONNECT_URL, else the hosted one. */
+/**
+ * The service konnect talks to: KONNECT_URL, else the hosted one; on a machine whose sign-ins are
+ * all kept under the hosted service's old URL (LEGACY_HOSTED_URL), that one, which still answers.
+ */
 export function kolabUrl(env: Env): string {
-  return env.KONNECT_URL ? checkUrl(normalUrl(env.KONNECT_URL), 'KONNECT_URL') : HOSTED_URL;
+  if (env.KONNECT_URL) return checkUrl(normalUrl(env.KONNECT_URL), 'KONNECT_URL');
+  const kept = allTeams(env).flatMap((t) => t.urls);
+  return kept.includes(LEGACY_HOSTED_URL) && !kept.includes(HOSTED_URL) ? LEGACY_HOSTED_URL : HOSTED_URL;
 }
 
 /**

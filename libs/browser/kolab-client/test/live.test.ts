@@ -1,5 +1,5 @@
 /**
- * The client against a real Kolab (this checkout's bin/kolab serve): teamClient connects with a
+ * The client against a real Kolab (this checkout's bin/konnect-server): teamClient connects with a
  * session's token, the calls page a conversation both ways from a message, and listen hears a
  * message another member sends.
  */

@@ -202,5 +202,5 @@ or `KONNECT_CONFIG_DIR`), readable only by you; an agent's in `~/.config/konnect
 profile and memory index beside it (`<name>.config.json`). konnect keeps no file in the folder
 it is run in. `~/.config/konnect/bin/` holds konnect's copies of itself: `konnect update` puts the newest
 release there, as konnect does by itself, and as konnect starts, the newest copy that is newer than it
-runs in its place (`KONNECT_UPDATE=off`: never). konnect talks to `https://kolab.konjir.com/mcp`; `KONNECT_URL`
+runs in its place (`KONNECT_UPDATE=off`: never). konnect talks to `https://konnect.konjir.com/mcp`; `KONNECT_URL`
 points it at another service.

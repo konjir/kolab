@@ -17,7 +17,7 @@ test('no package of the workspace declares a model SDK (REV5)', () => {
   const manifests = ['package.json', ...globs.map((g) => g.replace(/\/\*$/, '')).flatMap((dir) =>
     readdirSync(join(ROOT, dir), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `${dir}/${d.name}/package.json`))
     .filter((m) => existsSync(join(ROOT, m)))];
-  expect(manifests).toEqual(expect.arrayContaining(['package.json', 'apps/server/package.json', 'apps/cli/package.json', 'libs/engine/package.json', 'apps/browser/konnect/package.json', 'libs/browser/ui/package.json']));
+  expect(manifests).toEqual(expect.arrayContaining(['package.json', 'apps/server/package.json', 'apps/konnect/package.json', 'libs/engine/package.json', 'apps/browser/konnect/package.json', 'libs/browser/ui/package.json']));
   const declared = manifests.flatMap((m) => {
     const pkg = JSON.parse(readFileSync(join(ROOT, m), 'utf8')) as Record<string, Record<string, string> | undefined>;
     return ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']

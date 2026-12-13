@@ -14,7 +14,7 @@ import {
   Limit, WEB_CALLBACK, WEB_CLIENT, bindingCookieAttrs, clearInviteCookie, clientAddress, cookieOf, originOf, sameSecret, setInviteCookie,
 } from '../oauth/oauth.controller.js';
 import {
-  WebPeople, WebSession, WebSessionGuard, WebWho, checkOrigin, clearSessionCookie, konnectOriginOk, refreshCookieName, setSessionCookie, tokenOf,
+  WebPeople, WebSession, WebSessionGuard, WebWho, checkOrigin, clearSessionCookie, refreshCookieName, setSessionCookie, tokenOf,
 } from './auth.js';
 import { WebService, httpError } from './web.service.js';
 
@@ -77,18 +77,17 @@ export function browserPlace(ua: string | undefined): string | undefined {
 }
 
 /**
- * Where a sign-in started with `?return=` goes back to (prototype item 8): a page of Kolab's own
- * origin, or of konnect's (KONJIR_KONNECT_HOST), which is one site with Kolab's and shares its
- * session. Any other address is refused, so the sign-in is never an open redirect. Its path and
- * query are kept, never a fragment.
+ * Where a sign-in started with `?return=` goes back to: a page of the server's own origin, where
+ * konnect's app is. Any other address is refused, so the sign-in is never an open redirect. Its
+ * path and query are kept, never a fragment.
  */
-export function returnTo(value: unknown, base: string, options: WebOptions): string | undefined {
+export function returnTo(value: unknown, base: string, _options?: WebOptions): string | undefined {
   if (value === undefined || value === '') return undefined;
   if (typeof value !== 'string' || value.length > 2048) throw new BadRequestException({ error: 'bad_request', message: 'return is one address' });
   let u: URL;
   try { u = new URL(value); } catch { throw new BadRequestException({ error: 'bad_request', message: 'return is an absolute address' }); }
-  if (u.username || u.password || !(u.origin === base || konnectOriginOk(u.origin, options))) {
-    throw new BadRequestException({ error: 'bad_request', message: 'a sign-in goes back only to this Kolab\'s pages or konnect\'s' });
+  if (u.username || u.password || u.origin !== base) {
+    throw new BadRequestException({ error: 'bad_request', message: 'a sign-in goes back only to this server\'s own pages' });
   }
   return `${u.origin}${u.pathname}${u.search}`;
 }
@@ -224,8 +223,7 @@ export class WebSessionController {
   @Delete()
   @HttpCode(204)
   async signOut(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    // konnect signs out too: its session is this one (prototype item 8).
-    checkOrigin(req, this.options, { konnect: true });
+    checkOrigin(req, this.options);
     const token = tokenOf(req, this.options);
     const refresh = tokenOf(req, this.options, refreshCookieName(this.options));
     // Only a person's session ends here; the cookies are cleared whatever they held.

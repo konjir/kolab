@@ -15,8 +15,15 @@ import { dirname, join } from 'node:path';
 import { checkKolabUrl, keptSignIns, safeUrl } from '@konjir/login';
 import { TEAM, printable } from './names.js';
 
-/** Konjir's hosted Kolab: where konnect talks by default. */
-export const HOSTED_URL = 'https://kolab.konjir.com/mcp';
+/** Konjir's hosted konnect: where konnect talks by default. */
+export const HOSTED_URL = 'https://konnect.konjir.com/mcp';
+/**
+ * Where the hosted service was before (Lee, 2026-12-13): konnect up to 0.11 kept its sign-ins
+ * under this URL, which the service still answers (KONJIR_LEGACY_HOSTS). A machine that has
+ * sign-ins kept there and none at HOSTED_URL keeps talking to it (kolabUrl), so nobody has to log
+ * in again; a new login goes to HOSTED_URL.
+ */
+export const LEGACY_HOSTED_URL = 'https://kolab.konjir.com/mcp';
 
 const codeOf = (e: unknown) => (e as { code?: string } | undefined)?.code;
 

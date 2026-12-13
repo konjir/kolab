@@ -1,5 +1,5 @@
 // Prototype item 6: konnect's manifest and service worker, through SvelteKit 3's own setup
-// (src/service-worker, $app/manifest), served by Kolab's server at konnect.konjir.localhost.
+// (src/service-worker, $app/manifest), served by konnect's server at its root.
 import { expect, test } from '@playwright/test';
 import { KONNECT } from './hosts.ts';
 

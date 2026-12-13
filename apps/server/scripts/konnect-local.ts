@@ -1,12 +1,10 @@
 /**
- * A local Kolab for konnect (PROTOTYPE, docs/plans/konnect-pwa-self-hosting.md part 0): what its
- * Playwright e2e runs against, and what to try it with by hand (an iPhone simulator, say). konnect
- * at KONJIR_KONNECT_HOST (konnect.konjir.localhost) and Kolab at its paired host (kolab.konjir.
- * localhost), one site, so Kolab's session cookie reaches konnect's calls (prototype item 8); on
- * PORT (7462), bound to 127.0.0.1, its database in memory.
+ * A local server for konnect (docs/plans/konnect-pwa-self-hosting.md part 0): what its Playwright
+ * e2e runs against, and what to try it with by hand (an iPhone simulator, say). konnect's app and
+ * the server at http://localhost:PORT (7462), bound to 127.0.0.1, its database in memory.
  *
- * - Sign-in is Kolab's own, with the stub identity in place of GitHub: whoever opens it is Ann, as
- *   `kolab serve` with KONJIR_STUB_IDENTITY does, but signing in to Ann's existing person (her
+ * - Sign-in is the server's own, with the stub identity in place of GitHub: whoever opens it is Ann,
+ *   as konnect-server with KONJIR_STUB_IDENTITY does, but signing in to Ann's existing person (her
  *   identity linked), not a new one, so she is in the seeded team.
  * - The team `hub`, owned by Ann, with Bo, Cy and Di, and KONJIR_SEED_MESSAGES (300) messages in
  *   #general from the three in turn, of lengths that vary from a line to a paragraph; Ann's agent
@@ -28,7 +26,6 @@ import { StubIdentity } from '../src/oauth/identity.js';
 import { startServer } from '../src/server.js';
 
 const port = Number(process.env.PORT ?? 7462);
-const konnectHost = process.env.KONJIR_KONNECT_HOST ?? 'konnect.konjir.localhost';
 const messages = Number(process.env.KONJIR_SEED_MESSAGES ?? 300);
 const by = { by: ADMIN_DOER };
 
@@ -76,12 +73,11 @@ stub.as = { subject: ann.subject, login: ann.login, name: ann.name };
 if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_FILE, JSON.stringify({ team: 'hub', tokens, ids, dmIds, ops: { tokens: opsTokens, ids: opsIds } }), { mode: 0o600 });
 
 const server = await startServer({
-  kolab, port, host: '127.0.0.1', adminToken: null, konnectHost, identity: stub,
+  kolab, port, host: '127.0.0.1', adminToken: null, identity: stub,
   push: { accessToken: null, preview: true, web: { vapid: null, subject: process.env.KONJIR_VAPID_SUBJECT ?? 'mailto:push-prototype@konjir.invalid', localEndpoints: true } },
 });
 kolab.startWorker();
-const kolabHost = konnectHost.replace(/^konnect\./, 'kolab.');
-console.log(`konnect: http://${konnectHost}:${port}/ (sign in: you are Ann); Kolab: http://${kolabHost}:${port}/`);
+console.log(`konnect: http://localhost:${port}/ (sign in: you are Ann)`);
 console.log(`Bo's session (send Ann a DM with konjir_send_message at http://127.0.0.1:${port}/mcp): ${tokens.bo}`);
 const stop = async () => { await server.close(); await kolab.close(); process.exit(0); };
 process.on('SIGINT', stop);

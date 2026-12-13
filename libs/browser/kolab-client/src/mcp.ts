@@ -305,8 +305,8 @@ export function listen(connect: () => Promise<McpClient>, onUpdate: () => void, 
   return () => { stopped = true; clearTimeout(timer); void close?.(); };
 }
 
-/** The header naming the kolab a request with the person's web session works in (the server's KOLAB_HEADER). */
-export const KOLAB_HEADER = 'konjir-kolab';
+/** The header naming the team a request with the person's web session works in (the server's TEAM_HEADER). */
+export const TEAM_HEADER = 'konjir-team';
 
 export interface KolabSession {
   /** Who is signed in (in `team`, if named), or null when nobody is (or the session has ended). */
@@ -325,7 +325,7 @@ export interface KolabSession {
 
 /**
  * The session with the Kolab at `origin`, over its cookie (session.ts): the person's, across all
- * their kolabs, each request naming the one it works in (KOLAB_HEADER; Lee, 2026-12-12). Connected
+ * their kolabs, each request naming the one it works in (TEAM_HEADER; Lee, 2026-12-12). Connected
  * once, on first use (its `server/discover` answered), and again after Kolab says the session
  * ended; `onSignedOut` hears each time it does. One client for each kolab named, sharing the fetch.
  */
@@ -344,7 +344,7 @@ export function kolabSession(origin: string, opts: { onSignedOut?: () => void; f
   const clientOf = (team = '') => {
     let c = clients.get(team);
     if (!c) {
-      c = mcpClient(url, { name: opts.name ?? 'kolab-browser', fetch, headers: team ? () => ({ [KOLAB_HEADER]: team }) : undefined });
+      c = mcpClient(url, { name: opts.name ?? 'kolab-browser', fetch, headers: team ? () => ({ [TEAM_HEADER]: team }) : undefined });
       clients.set(team, c);
     }
     return c;

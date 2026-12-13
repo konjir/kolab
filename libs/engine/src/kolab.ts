@@ -5214,7 +5214,7 @@ export class Kolab {
    * role the session would work in there.
    */
   async acceptTeamInvitation(sessionId: string, kolab: string): Promise<TeamSwitched> {
-    const s = await this.appSession(this.db, sessionId, { does: 'accepts an invitation', doing: 'accepting an invitation here', instead: 'accept it on Kolab\'s sign-in page instead' });
+    const s = await this.appSession(this.db, sessionId, { does: 'accepts an invitation', doing: 'accepting an invitation here', instead: 'accept it on Kolab\'s sign-in page instead'  }, false, { web: true });
     const inv = await this.invitationTo(s.actor_id, kolab);
     const joined = await this.acceptInvitation(inv.id, s.actor_id, async () => undefined);
     return { kolab: joined, role: s.active_role };
@@ -5222,7 +5222,7 @@ export class Kolab {
 
   /** konjir_decline_invitation, from konnect's app's sign-in (appSession): declined as Decline on the sign-in page declines it (declineInvitation). */
   async declineTeamInvitation(sessionId: string, kolab: string): Promise<{ declined: true }> {
-    const s = await this.appSession(this.db, sessionId, { does: 'declines an invitation', doing: 'declining an invitation here', instead: 'decline it on Kolab\'s sign-in page instead' });
+    const s = await this.appSession(this.db, sessionId, { does: 'declines an invitation', doing: 'declining an invitation here', instead: 'decline it on Kolab\'s sign-in page instead'  }, false, { web: true });
     const inv = await this.invitationTo(s.actor_id, kolab);
     await this.declineInvitation(s.actor_id, inv.id);
     return { declined: true };

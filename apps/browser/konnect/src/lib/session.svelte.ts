@@ -1,30 +1,30 @@
 /**
- * konnect's session with Kolab (prototype item 8): Kolab's HttpOnly cookie on Kolab's host, carried
- * by konnect's credentialed calls to Kolab's /mcp (libs/browser/kolab-client's kolabSession), so no
- * token is ever in konnect's reach. Kolab is where the server said it is, as it served this page
- * (kolabHere). Signing in goes through Kolab's own sign-in and comes back; signing in or out of
- * Kolab's pages signs in or out of konnect too.
+ * konnect's session with its server: the server's HttpOnly cookie, on the one origin that serves
+ * both this app and /mcp, carried by konnect's calls to /mcp (libs/browser/kolab-client's
+ * kolabSession), so no token is ever in konnect's reach. Signing in goes through the server's own
+ * sign-in and comes back.
  *
  * The session is the person's, across every team they are a member of (Lee, 2026-12-12): each
- * call names its team (`api(team)`, `client(team)`), and Kolab works there through a team session
+ * call names its team (`api(team)`, `client(team)`), and the server works there through a team session
  * of its own (the server's mcp-cookie.ts), so `/hub/…` and `/ops/…` are one sign-in apart. A team
  * the person isn't a member of is refused (403), and the session stays signed in. Signing out ends
  * them all.
  *
  * The cache is the signed-in person's own (`konnect.query-cache.<person>` in IndexedDB), so two
- * people on one browser never see each other's. Who that is is known only once Kolab answers; until
+ * people on one browser never see each other's. Who that is is known only once the server answers; until
  * then (and offline) it is whoever was last signed in here, kept in localStorage (`konnect.person`,
- * a name, never a token). Signing out, or Kolab saying the session ended, deletes the person's cache.
+ * a name, never a token). Signing out, or the server saying the session ended, deletes the person's cache.
  */
-import { kolabHere, signInHref, type KolabApi, type Me } from '@konjir/kolab-client';
+import { signInHref, type KolabApi, type Me } from '@konjir/kolab-client';
 import { kolabSession, type KolabSession } from '@konjir/kolab-client/mcp';
 import { QUERY_CLIENT, idbPersister } from '@konjir/kolab-client/query';
 import { QueryClient } from '@tanstack/svelte-query';
 import { dropPush } from './pwa.ts';
 
-export const kolab = kolabHere();
+/** The server: the origin that served this page. */
+export const kolab: string | undefined = globalThis.location?.origin;
 
-/** Who was last signed in on this browser: whose cache shows before Kolab answers. */
+/** Who was last signed in on this browser: whose cache shows before the server answers. */
 const LAST_PERSON = 'konnect.person';
 
 /** A person's cache: a QueryClient, and its persister to IndexedDB (none when nobody is signed in). */
@@ -50,7 +50,7 @@ class Session {
   #session: KolabSession | undefined;
   /** The session's client, made on first use. */
   private async session(): Promise<KolabSession> {
-    if (!kolab) throw new Error('konnect doesn\'t know where Kolab is');
+    if (!kolab) throw new Error('konnect doesn\'t know where its server is');
     return (this.#session ??= kolabSession(kolab, {
       name: 'konnect-pwa',
       onSignedOut: () => { if (this.me) this.ended = true; void this.forget(); },
@@ -63,7 +63,7 @@ class Session {
   async client(team?: string): ReturnType<KolabSession['client']> { return (await this.session()).client(team); }
 
   async check() {
-    if (!kolab) { this.me = null; this.error = 'konnect doesn\'t know where Kolab is'; return; }
+    if (!kolab) { this.me = null; this.error = 'konnect doesn\'t know where its server is'; return; }
     try {
       const me = await (await this.session()).whoami();
       this.error = undefined;

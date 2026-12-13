@@ -1,11 +1,12 @@
-// Signing in (docs/plans/konnect-pwa-self-hosting.md, prototype item 8): the person's session is
-// Kolab's HttpOnly cookie on Kolab's host; konnect, on another origin of the same site, calls
-// Kolab's /mcp with it (credentials: 'include'), and Kolab's own pages call it from their own
-// origin. One sign-in signs in to both; signing out of either signs out of both. Against the sign-in
-// Kolab of playwright.config.ts: the stub identity in place of GitHub, access tokens of 3 s and
-// grants of 12 s.
+// Signing in (docs/plans/konnect-pwa-self-hosting.md): the person's session is the server's
+// HttpOnly cookie, on the one origin that serves konnect's app and /mcp, which the app calls with it.
+// Against the sign-in server of playwright.config.ts: the stub identity in place of GitHub, access
+// tokens of 3 s and grants of 12 s.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { SIGNIN_KOLAB as KOLAB, SIGNIN_KONNECT as KONNECT } from './hosts.ts';
+import { SIGNIN_KONNECT as KONNECT } from './hosts.ts';
+
+/** The server, on the same origin as the app. */
+const KOLAB = KONNECT;
 
 test.describe.configure({ mode: 'serial' });
 
@@ -21,7 +22,7 @@ async function throughKolab(page: Page) {
 async function signInFromKonnect(page: Page) {
   await page.goto(`${KONNECT}/dev`);
   await page.getByTestId('sign-in-link').click();
-  await page.getByTestId('sign-in-with-kolab').click();
+  await page.getByTestId('sign-in-button').click();
   await throughKolab(page);
   await expect(page).toHaveURL(`${KONNECT}/dev`);
   await expect(page.getByTestId('who')).toHaveText(/^ada-e2e in /);
@@ -42,37 +43,30 @@ function mcpCalls(page: Page) {
 
 const sessionCookie = async (context: BrowserContext) => (await context.cookies(KOLAB)).find((c) => c.name === 'konjir_session');
 
-test('signing in from konnect signs in to both apps; konnect calls /mcp with the cookie; signing out signs out of both', async ({ page, context }) => {
+test('signing in from konnect: the app calls /mcp with the cookie; signing out ends the session', async ({ page, context }) => {
   const calls = mcpCalls(page);
   await signInFromKonnect(page);
 
-  // The session is Kolab's cookie, on Kolab's host, out of script's reach; konnect keeps no token,
+  // The session is the server's cookie, out of script's reach; konnect keeps no token,
   // only whose cache to show (a name).
   const c = await sessionCookie(context);
-  expect(c).toMatchObject({ domain: 'kolab.konjir.localhost', path: '/', httpOnly: true, sameSite: 'Strict' });
+  expect(c).toMatchObject({ domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Strict' });
   // (SvelteKit keeps its scroll positions and snapshots in sessionStorage, and nothing else is kept.)
   await expect.poll(() => page.evaluate(() => [{ ...localStorage }, Object.keys(sessionStorage).filter((k) => !k.startsWith('sveltekit:')), document.cookie]))
     .toStrictEqual([{ 'konnect.person': 'ada-e2e' }, [], '']);
 
-  // A signed-in call to Kolab's /mcp from konnect's origin: the team's channels.
+  // A signed-in call to /mcp: the team's channels.
   await page.getByTestId('call').click();
   await expect(page.getByTestId('channels')).toHaveText('1 channel');
   expect(calls.length).toBeGreaterThan(0);
   for (const call of calls) expect(call).toMatchObject({ origin: KONNECT, authorization: undefined, cookie: true, status: expect.any(Number) });
   expect(calls.filter((x) => x.status >= 400)).toStrictEqual([]);
 
-  // Kolab's own pages are signed in by the same sign-in.
-  await page.goto(`${KOLAB}/`);
-  await expect(page).toHaveURL(`${KOLAB}/`);
-  await expect(page.getByTestId('who')).toHaveText(/^ada-e2e in /);
-
-  // Signing out in konnect signs out of both.
+  // Signing out ends the session.
   await page.goto(`${KONNECT}/dev`);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByTestId('sign-in-link')).toBeVisible();
   expect(await sessionCookie(context)).toBeUndefined();
-  await page.goto(`${KOLAB}/`);
-  await expect(page.getByTestId('sign-in-link')).toBeVisible();
   // And the token is ended at Kolab, not only forgotten: the old cookie no longer opens /mcp.
   const r = await context.request.post(`${KOLAB}/mcp`, {
     headers: { origin: KONNECT, cookie: `konjir_session=${encodeURIComponent(c!.value)}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
@@ -94,25 +88,6 @@ test('an access token that expires is refreshed by Kolab as konnect calls, unsee
   expect(calls.filter((x) => x.status === 401)).toStrictEqual([]);
 });
 
-test('signing in on Kolab\'s own page signs konnect in; signing out there ends konnect\'s session too', async ({ page, context }) => {
-  await page.goto(`${KOLAB}/`);
-  await page.getByTestId('sign-in-link').click();
-  await throughKolab(page);
-  await expect(page).toHaveURL(`${KOLAB}/`);
-  await expect(page.getByTestId('who')).toHaveText(/^ada-e2e in /);
-
-  const konnect = await context.newPage();
-  await konnect.goto(`${KONNECT}/dev`);
-  await expect(konnect.getByTestId('who')).toHaveText(/^ada-e2e in /);
-
-  await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByTestId('sign-in-link')).toBeVisible();
-  // konnect, still showing the person, finds the session ended at its next call.
-  await konnect.getByTestId('call').click();
-  await expect(konnect.getByTestId('ended')).toBeVisible();
-  await expect(konnect.getByTestId('sign-in-link')).toBeVisible();
-});
-
 test('a session whose grant expires signs konnect out at its next call', async ({ page }) => {
   await signInFromKonnect(page);
   await page.waitForTimeout(13_000); // past the 12 s grant, with no call to renew it
@@ -121,30 +96,29 @@ test('a session whose grant expires signs konnect out at its next call', async (
   await expect(page.getByTestId('sign-in-link')).toBeVisible();
 });
 
-test('the cookie opens /mcp only for konnect\'s and Kolab\'s own pages (CSRF), and a sign-in goes back only to them', async ({ page, context }) => {
+test('the cookie opens /mcp only for konnect\'s own pages (CSRF), and a sign-in goes back only to them', async ({ page, context }) => {
   await signInFromKonnect(page);
   const cookie = `konjir_session=${encodeURIComponent((await sessionCookie(context))!.value)}`;
   const call = (headers: Record<string, string>) => context.request.post(`${KOLAB}/mcp`, {
     headers: { cookie, accept: 'application/json, text/event-stream', 'content-type': 'application/json', ...headers },
     data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
   });
-  // Another host of the same site (which SameSite doesn't stop) and another site: the cookie isn't
-  // read, and the endpoint's own origin guard refuses them besides (403); no origin at all: no session (401).
+  // Another origin: the cookie isn't read, and the endpoint's own origin guard refuses it besides
+  // (403); no origin at all: no session (401).
   const statuses = async (...hs: Record<string, string>[]) => Promise.all(hs.map(async (h) => (await call(h)).status()));
-  expect(await statuses({ origin: KONNECT.replace('konnect.', 'evil.') }, { origin: 'https://evil.example' }, {})).toStrictEqual([403, 403, 401]);
+  expect(await statuses({ origin: KONNECT.replace('localhost', '127.0.0.1') }, { origin: 'https://evil.example' }, {})).toStrictEqual([403, 403, 401]);
   // A form's content type, from konnect's origin: no session either.
   expect((await call({ origin: KONNECT, 'content-type': 'text/plain' })).status()).toBe(401);
   // konnect's own call: the session.
   expect((await call({ origin: KONNECT })).status()).toBe(200);
 
-  // Only konnect's origin is let read /mcp's answers with credentials.
+  // No other origin is let read /mcp's answers.
   const pre = (origin: string) => context.request.fetch(`${KOLAB}/mcp`, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
-  expect((await pre(KONNECT)).headers()).toMatchObject({ 'access-control-allow-origin': KONNECT, 'access-control-allow-credentials': 'true' });
-  expect((await pre(KONNECT.replace('konnect.', 'evil.'))).headers()['access-control-allow-origin']).toBeUndefined();
+  expect((await pre('https://evil.example')).headers()['access-control-allow-origin']).toBeUndefined();
 
-  // A sign-in comes back only to konnect's pages or Kolab's own.
+  // A sign-in comes back only to konnect's own pages.
   const start = (back: string) => context.request.get(`${KOLAB}/api/session/oauth/start?return=${encodeURIComponent(back)}`, { maxRedirects: 0 });
   expect((await start(`${KONNECT}/hub`)).status()).toBe(302);
   expect((await start('https://evil.example/')).status()).toBe(400);
-  expect((await start(`${KONNECT.replace('konnect.', 'evil.')}/`)).status()).toBe(400);
+  expect((await start(`${KONNECT.replace('localhost', '127.0.0.1')}/`)).status()).toBe(400);
 });

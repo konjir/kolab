@@ -33,7 +33,7 @@ async function signIn(base: string, token: string) {
   });
   expect(res.status).toBe(200);
   const cookie = res.headers.getSetCookie()[0];
-  expect(cookie).toMatch(/^konjir_session=.+; Path=\/api; HttpOnly; SameSite=Strict$/);   // a session cookie: no Max-Age
+  expect(cookie).toMatch(/^konjir_session=.+; Path=\/; HttpOnly; SameSite=Strict$/);   // a session cookie: no Max-Age
   const jar = cookie.split(';')[0];
   const call = async <T = unknown>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST') => {
     const r = await fetch(`${base}/api/${path}`, {
@@ -553,7 +553,7 @@ test('the server serves the built pages at the root, with their security headers
   const { kolab: other } = await setup();
   const unbuilt = await serve(other, { webRoot: null });
   const none = await fetch(`${unbuilt}/`, { headers: { accept: 'text/html' } });
-  expect([none.status, await none.text()]).toStrictEqual([503, expect.stringContaining('npx nx run @konjir/web:build')]);
+  expect([none.status, await none.text()]).toStrictEqual([503, expect.stringContaining("npx nx run @konjir/browser-konnect:build")]);
 });
 
 test('case files and rulings in the page: open, take the other side, rule, precedent beside the element, and who may not', async () => {

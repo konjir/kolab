@@ -1,21 +1,21 @@
 import type { Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { NestFactory } from '@nestjs/core';
-import { Kolab, appWebOrigins } from '@konjir/engine';
+import { Kolab } from '@konjir/engine';
 import { log, type Logger } from '@konjir/log';
 import { JsonNestLogger, serverErrors } from './json-logger.js';
 import { MAX_REQUEST_BYTES, MAX_SMALL_REQUEST_BYTES, REFRESH_HEADER } from '@konjir/types';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
-import { appCors } from './app-cors.js';
 import { KonjirAuth } from './auth.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { KolabServerModule } from './kolab-server.module.js';
 import type { IdentityProvider } from './oauth/identity.js';
-import { defaultBrowserRoot, konnectApp, webApp } from './web/static.js';
-import { isKonnectOrigin, konnectHostFromEnv, pairedKolabHost } from './web/hosts.js';
+import { defaultAppRoot, webApp } from './web/static.js';
+import { legacyHosts, legacyHostsFromEnv } from './web/hosts.js';
 import { mcpCookieAuth, mcpTeamRefused } from './web/mcp-cookie.js';
 import { WebPeople, WebRefresher } from './web/auth.js';
 import { WEB_OPTIONS, type WebOptions } from './tokens.js';
+export { legacyHostsFromEnv } from './web/hosts.js';
 import { pushOptionsFromEnv } from './push.js';
 import type { PushOptions } from './tokens.js';
 
@@ -78,21 +78,17 @@ export async function startServer(opts: {
   adminToken: string | null;
   /** Postgres to store in. Without it, PGlite in `dataDir`, or in memory. */
   databaseUrl?: string;
-  /** The public hostname a TLS proxy serves this Kolab on (e.g. kolab.konjir.com). Accepted alongside localhost. */
+  /** The one public hostname a TLS proxy serves it on (e.g. konnect.konjir.com). Accepted alongside localhost. */
   publicHost?: string;
   /**
-   * The built web interface to serve at the root: apps/web's dist/ by default, or, with a konnect
-   * host, apps/browser/kolab's (the SvelteKit app, docs/plans/konnect-pwa-self-hosting.md); null for none.
+   * Hosts it answered on before (KONJIR_LEGACY_HOSTS by default, legacyHostsFromEnv; production's
+   * kolab.konjir.com), which installed clients still call: /mcp and the OAuth endpoints a client
+   * calls answer there, and everything else is sent to the public host (web/hosts.ts). Only with a
+   * public host.
    */
+  legacyHosts?: string[];
+  /** konnect's app to serve at the root: apps/browser/konnect's dist/ by default; null for none. */
   webRoot?: string | null;
-  /**
-   * konnect's host (KONJIR_KONNECT_HOST by default, e.g. konnect.konjir.com or konnect.localhost):
-   * requests for it are answered by konnect's build alone (konnectRoot), and its origin may call
-   * /mcp across origins. Unset, no host serves konnect. null: none, whatever the environment says.
-   */
-  konnectHost?: string | null;
-  /** konnect's build: apps/browser/konnect's dist/ by default; null for none. */
-  konnectRoot?: string | null;
   /** How often a web event stream checks its kolab's versions, in ms (3 s by default). */
   webVersionsPollMs?: number;
   /** How many kolabs a person may own when they make their own (D54; 10 by default). */
@@ -155,16 +151,15 @@ export async function startServer(opts: {
     }
     kolab.sessions.handIssuedTtlS = Math.max(1, Math.round(opts.handIssuedTokenDays * 86_400));
   }
-  const konnectHost = opts.konnectHost === undefined ? konnectHostFromEnv() : opts.konnectHost ?? undefined;
-  if (konnectHost && konnectHost === opts.publicHost?.toLowerCase()) throw new Error(`KONJIR_KONNECT_HOST and KONJIR_PUBLIC_HOST are two hosts, not both ${konnectHost}`);
-  // A local Kolab (no public host) beside konnect.localhost serves its own pages at kolab.localhost too.
-  const localHosts = !opts.publicHost && konnectHost ? [pairedKolabHost(konnectHost)].filter((h): h is string => !!h) : [];
+  const legacy = opts.legacyHosts ?? legacyHostsFromEnv();
+  if (legacy.length && !opts.publicHost) throw new Error('KONJIR_LEGACY_HOSTS is for a server on a public host (KONJIR_PUBLIC_HOST), whose old hosts installed clients still call');
+  if (opts.publicHost && legacy.includes(opts.publicHost.toLowerCase())) throw new Error(`KONJIR_LEGACY_HOSTS names the public host itself, ${opts.publicHost}`);
   const push = opts.push ?? { ...pushOptionsFromEnv(), ...(opts.clientLog ? { log } : {}) };
   // Web push's VAPID subject, unless given: who runs this Kolab, by its host (Apple refuses a push without one).
-  if (push.web && !push.web.subject) push.web = { ...push.web, subject: `https://${opts.publicHost ?? konnectHost ?? 'localhost'}` };
+  if (push.web && !push.web.subject) push.web = { ...push.web, subject: `https://${opts.publicHost ?? 'localhost'}` };
   const app = await NestFactory.create<NestExpressApplication>(
     KolabServerModule.register({
-      kolab, adminToken: opts.adminToken, publicHost: opts.publicHost, konnectHost, localHosts, webVersionsPollMs: opts.webVersionsPollMs,
+      kolab, adminToken: opts.adminToken, publicHost: opts.publicHost, legacyHosts: legacy, webVersionsPollMs: opts.webVersionsPollMs,
       identity: opts.identity, webTokenSignIn: opts.webTokenSignIn, handIssuedTokens: opts.handIssuedTokens,
       cliNpmSpec: opts.cliNpmSpec, agentStateClock: opts.agentStateClock, clientLog: opts.clientLog, trustProxy,
       // Push off is said in Kolab's own log, by a server that logs (kolab serve gives a clientLog), never by a test's.
@@ -175,17 +170,8 @@ export async function startServer(opts: {
   );
   // Every 5xx answer is an error line, which the deployed stack's server-error alarm counts.
   app.use(serverErrors());
-  // konnect's host is konnect's alone, before anything of the server's can answer it.
-  // Each app is told where the other is (prototype item 8): behind the TLS proxy, each public host's
-  // https origin; locally, the paired host on the request's own scheme and port.
-  const kolabHost = opts.publicHost ?? (konnectHost ? pairedKolabHost(konnectHost) : undefined);
-  const sibling = (host: string | undefined) => (req: Request) => {
-    if (!host) return undefined;
-    if (opts.publicHost) return `https://${host}`;
-    const port = /:(\d+)$/.exec(req.headers.host ?? '')?.[1];
-    return `${req.protocol}://${host}${port ? `:${port}` : ''}`;
-  };
-  if (konnectHost) app.use(konnectApp(opts.konnectRoot === undefined ? defaultBrowserRoot('konnect') : opts.konnectRoot, konnectHost, { meta: 'konjir-kolab', origin: sibling(kolabHost), connect: true }));
+  // A legacy host answers what installed clients call, and sends everything else to the public host.
+  if (legacy.length) app.use(legacyHosts(legacy, opts.publicHost!));
   // The MCP endpoint and the web API take bodies of up to MAX_REQUEST_BYTES (W2.21): room for the
   // largest version Kolab takes (MAX_VERSION_BYTES). Everything a caller reaches before signing in
   // keeps the small limit (MAX_SMALL_REQUEST_BYTES): the OAuth routes, the web sign-in and invites
@@ -205,19 +191,9 @@ export async function startServer(opts: {
     if (stream || req.headers[REFRESH_HEADER] === 'push') kolab.quietly(async () => next()).catch(next);
     else next();
   });
-  // konnect's app in a browser calls /mcp from its own origin (appCors): the one origin but Kolab's own that may.
-  // So may konnect's origin at its own host (KONJIR_KONNECT_HOST), on a local Kolab on any port.
-  const konnectOrigin = (origin: string) => !!konnectHost && isKonnectOrigin(origin, konnectHost, !opts.publicHost);
-  // konnect and Kolab's own pages call /mcp with the person's session cookie (prototype item 8): read
-  // before appCors, which takes a local request's Origin off.
-  if (konnectHost) {
-    const webOptions = app.get<WebOptions>(WEB_OPTIONS);
-    app.use('/mcp', mcpCookieAuth(webOptions, app.get(WebPeople), app.get(WebRefresher), kolab));
-    // konnect signs out of the session it shares with Kolab's pages: DELETE /api/session, with the cookie.
-    app.use('/api/session', appCors([], false, konnectOrigin, konnectOrigin, 'DELETE, OPTIONS'));
-  }
-  app.use('/mcp', appCors(appWebOrigins(kolab.appRedirects.devSchemes), !opts.publicHost, konnectOrigin, konnectOrigin));
-  if (konnectHost) app.use('/mcp', mcpTeamRefused());
+  // konnect's app calls /mcp with the person's session cookie, from the server's own origin.
+  app.use('/mcp', mcpCookieAuth(app.get<WebOptions>(WEB_OPTIONS), app.get(WebPeople), app.get(WebRefresher), kolab));
+  app.use('/mcp', mcpTeamRefused());
   const auth = app.get(KonjirAuth);
   app.use('/mcp', (req: Request, res: Response, next: NextFunction) => {
     signedIn(auth, req).then((ok) => {
@@ -227,9 +203,8 @@ export async function startServer(opts: {
   });
   app.use(...small);
   app.use(tooLarge);
-  // The web interface's pages, at the root (API8); its API is the module's, under /api.
-  // With a konnect host, Kolab's pages are the SvelteKit app's (apps/browser/kolab), until it replaces apps/web.
-  app.use(webApp(opts.webRoot ?? null, konnectHost ? { links: { meta: 'konjir-konnect', origin: sibling(konnectHost) } } : {}));
+  // konnect's app, at the root; the server's own routes are the module's.
+  app.use(webApp(opts.webRoot === undefined ? defaultAppRoot() : opts.webRoot));
   const host = opts.host ?? '127.0.0.1';
   await app.listen(opts.port ?? 0, host);
   // Its own Kolab runs the outbox (REV3, W1.8): at once, for work a stopped process left, then as

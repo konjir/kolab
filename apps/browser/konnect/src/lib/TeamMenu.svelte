@@ -1,15 +1,18 @@
 <!--
   The team menu, opened from the team at the top of Home, as Slack's workspace menu (the Expo app's
   TeamSwitcher.tsx): the team shown and who you are in it, what notifies you from it and its
-  settings (Kolab's pages); then the person's teams (konjir_list_my_teams), each with its unread and
-  mentions, the one shown ticked; and their invitations, which Kolab's sign-in page accepts.
+  notification settings; then the person's teams (konjir_list_my_teams), each with its unread and
+  mentions, the one shown ticked; and their invitations, each accepted or declined here.
 -->
 <script lang="ts">
   import { Icon } from '@konjir/browser-ui';
   import type { MyTeam } from '@konjir/types';
+  import { goto } from '$app/navigation';
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { keys } from '@konjir/kolab-client/query';
   import { myTeamsQuery } from './queries.svelte.ts';
+  import { session } from './session.svelte.ts';
   import { teamHome, teamHref } from './routes.ts';
-  import { kolab } from './session.svelte.ts';
 
   interface Props { team: string; actor?: string; role?: string; open: boolean }
   let { team, actor, role, open = $bindable() }: Props = $props();
@@ -23,6 +26,23 @@
   });
   const order = (teams: readonly MyTeam[]) => [...teams].sort((a, b) => Number(b.kolab === team) - Number(a.kolab === team) || b.mentions - a.mentions || b.unread - a.unread || a.kolab.localeCompare(b.kolab));
   const tile = (name: string) => name.slice(0, 2).toUpperCase();
+  const queries = useQueryClient();
+  let answering = $state<string>();
+  let problem = $state<string>();
+  /** Accepts or declines the invitation to `to`; accepted, the team opens. */
+  async function answer(to: string, accept: boolean) {
+    answering = to; problem = undefined;
+    try {
+      const api = await session.api();
+      if (accept) await api.acceptInvitation(to); else await api.declineInvitation(to);
+      await queries.invalidateQueries({ queryKey: keys.myTeams() });
+      if (accept) { open = false; await goto(teamHome(to)); }
+    } catch (e) {
+      problem = e instanceof Error ? e.message : String(e);
+    } finally {
+      answering = undefined;
+    }
+  }
 </script>
 
 <dialog bind:this={dialog} class="sheet" data-testid="team-switcher-sheet" aria-label="Teams" onclose={() => { open = false; }}
@@ -44,11 +64,6 @@
         <a class="k-row" href={teamHref(team, 'notifications')} data-testid="notification-settings" onclick={() => { open = false; }}>
           <Icon name="notifications" /><span class="k-row-label">Notifications</span><span class="chev"><Icon name="chevron" size={16} /></span>
         </a>
-        {#if kolab}
-          <a class="k-row" href="{kolab}/" data-testid="team-settings" data-sveltekit-reload>
-            <Icon name="settings" /><span class="k-row-label">People, invitations and access</span><span class="k-row-detail">in Kolab</span><span class="chev"><Icon name="open" size={16} /></span>
-          </a>
-        {/if}
       </div>
     </section>
     <section class="k-section">
@@ -73,10 +88,13 @@
         <h3 class="k-section-title">Invitations</h3>
         <div class="k-card">
           {#each mine.data.invitations as i (i.kolab)}
-            <a class="k-row" href="{kolab}/" data-sveltekit-reload data-testid="invitation-{i.kolab}">
-              <Icon name="invite" /><span class="k-row-label">{i.kolab} <span class="from">from {i.invited_by}</span></span><span class="k-row-detail">Answer in Kolab</span>
-            </a>
+            <div class="k-row" data-testid="invitation-{i.kolab}">
+              <Icon name="invite" /><span class="k-row-label">{i.kolab} <span class="from">from {i.invited_by}</span></span>
+              <button type="button" class="kb line" data-testid="decline-{i.kolab}" disabled={!!answering} onclick={() => answer(i.kolab, false)}>Decline</button>
+              <button type="button" class="kb" data-testid="accept-{i.kolab}" disabled={!!answering} onclick={() => answer(i.kolab, true)}>{answering === i.kolab ? 'Joining…' : 'Join'}</button>
+            </div>
           {/each}
+          {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
         </div>
       </section>
     {/if}

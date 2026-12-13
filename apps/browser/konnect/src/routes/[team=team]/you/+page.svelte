@@ -10,7 +10,7 @@
   import { meQuery } from '#lib/queries.svelte.ts';
   import { teamHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
-  import { kolab, session } from '#lib/session.svelte.ts';
+  import { session } from '#lib/session.svelte.ts';
 
   let { data } = $props();
   const me = meQuery(() => data.team);
@@ -52,17 +52,12 @@
       <a class="k-row" href={teamHref(data.team, 'notifications')} data-testid="notifications">
         <Icon name="notifications" /><span class="k-row-label">Notifications</span><span class="chev"><Icon name="chevron" size={16} /></span>
       </a>
-      {#if kolab}
-        <a class="k-row" href="{kolab}/" data-testid="to-kolab" data-sveltekit-reload>
-          <Icon name="settings" /><span class="k-row-label">Kolab</span><span class="k-row-detail">people, invitations, access</span><span class="chev"><Icon name="open" size={16} /></span>
-        </a>
-      {/if}
     </div>
   </section>
 
   {#if session.me}
     <button type="button" class="kb line" onclick={signOut} disabled={busy} data-testid="sign-out">{busy ? 'Signing out…' : 'Sign out'}</button>
-    <p class="k-body small">Signs you out of konnect and Kolab's pages in this browser, and stops its notifications.</p>
+    <p class="k-body small">Signs you out of konnect in this browser, and stops its notifications.</p>
   {/if}
   {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
 </Screen>

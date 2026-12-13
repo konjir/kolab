@@ -1,11 +1,11 @@
 /**
- * A throwaway Kolab for tests (`@konjir/kolab-client/testing`): this checkout's `bin/kolab serve`
- * in a temporary directory, and a team seeded through Kolab's own verbs over /mcp, with this
+ * A throwaway server for tests (`@konjir/kolab-client/testing`): this checkout's `bin/konnect-server`
+ * in a temporary directory, and a team seeded through the server's own verbs over /mcp, with this
  * library's teamClient, as the admin token's holder would from the CLI:
  *
  * - people `ann` (who owns the team) and the others named, each granted write;
  * - a hand-issued session token for each (konjir_admin_open_session), which this library's own
- *   tests call Kolab with (a browser signs in with Kolab's session cookie instead);
+ *   tests call the server with (a browser signs in with its session cookie instead);
  * - `messages` channel messages in #general from the others in turn, of lengths that vary from a
  *   line to a paragraph, so a list's rows have different heights.
  */
@@ -21,19 +21,17 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..
 
 export interface LocalKolab { url: string; origin: string; adminToken: string; stop(): Promise<void> }
 
-/** `bin/kolab serve` on `port` (0: any), with `env` added (KONJIR_KONNECT_HOST, say), once it listens. */
+/** `bin/konnect-server` on `port` (0: any), with `env` added (KONJIR_STUB_IDENTITY, say), once it listens. */
 export async function startKolab(opts: { port?: number; env?: Record<string, string> } = {}): Promise<LocalKolab> {
   const data = mkdtempSync(join(tmpdir(), 'kolab-client-'));
   const adminToken = `test-admin-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
-  // Never a Konjir job's environment (CI runs the tests in one, W7.8), under which `kolab serve` refuses to start; as jest.global-setup.js clears it.
   const env = { ...process.env };
-  for (const k of ['KONJIR_JOB', 'KONJIR_ITEM', 'KONJIR_JOB_KIND', 'KONJIR_TOKEN', 'KONJIR_URL']) delete env[k];
-  const child: ChildProcess = spawn(join(ROOT, 'bin', 'kolab'), ['serve', '--port', String(opts.port ?? 0), '--data', data], {
+  const child: ChildProcess = spawn(join(ROOT, 'bin', 'konnect-server'), ['--port', String(opts.port ?? 0), '--data', data], {
     env: { ...env, ...opts.env, KONJIR_ADMIN_TOKEN: adminToken }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const url = await new Promise<string>((resolve, reject) => {
     let out = '';
-    const timer = setTimeout(() => reject(new Error(`Kolab didn't start: ${out}`)), 60_000);
+    const timer = setTimeout(() => reject(new Error(`the server didn't start: ${out}`)), 60_000);
     const read = (b: Buffer) => {
       out += b.toString();
       const m = /"event":"listening","url":"([^"]+)"/.exec(out);
@@ -41,7 +39,7 @@ export async function startKolab(opts: { port?: number; env?: Record<string, str
     };
     child.stdout!.on('data', read);
     child.stderr!.on('data', read);
-    child.on('exit', (code) => { clearTimeout(timer); reject(new Error(`Kolab exited (${code}): ${out}`)); });
+    child.on('exit', (code) => { clearTimeout(timer); reject(new Error(`the server exited (${code}): ${out}`)); });
   });
   return {
     url, origin: new URL(url).origin, adminToken,

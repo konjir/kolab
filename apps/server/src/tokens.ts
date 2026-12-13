@@ -34,8 +34,6 @@ export const OAUTH_OPTIONS = Symbol('OAUTH_OPTIONS');
 
 /** Kolab's authorization server's settings (D55). */
 export interface OAuthOptions {
-  /** Host names beside loopback's that a local Kolab answers on (kolab.localhost, beside konnect.localhost). */
-  localHosts?: string[];
   /**
    * Who signs people in, in the order Kolab's sign-in page offers them: GitHub, and Apple when it is
    * set up, in production. With none, Kolab has no OAuth, and only hand-issued tokens work.
@@ -43,8 +41,8 @@ export interface OAuthOptions {
   identities: import('./oauth/identity.js').IdentityProvider[];
   /** The public hostname behind the TLS proxy: the issuer's and the resource's origin. */
   publicHost?: string;
-  /** konnect's host, where Kolab's own page's sign-in may end (prototype item 8). */
-  konnectHost?: string;
+  /** Hosts it answered on before (KONJIR_LEGACY_HOSTS, web/hosts.ts): their own origins, for installed clients. */
+  legacyHosts?: readonly string[];
   /**
    * Whether the peer of every request is the proxy in front, whatever its address (KONJIR_TRUST_PROXY=on):
    * a load balancer in the same network (deploy/aws's), so a client is counted by the address it
@@ -95,17 +93,8 @@ export interface WebOptions {
   adminToken: string | null;
   /** The public hostname behind the TLS proxy: its pages' origin, and the cookie is Secure. */
   publicHost?: string;
-  /** Host names beside loopback's that a local Kolab's pages are served on (kolab.localhost). */
-  localHosts?: string[];
   /** As OAuthOptions.trustProxy. */
   trustProxy?: boolean;
-  /**
-   * konnect's host (KONJIR_KONNECT_HOST, docs/plans/konnect-pwa-self-hosting.md, prototype item 8):
-   * one site with Kolab's, so the session cookie signs a person in to both apps at once. Its origin
-   * may sign out (DELETE /api/session), ask for a sign-in that comes back to it, and call /mcp with
-   * the session cookie.
-   */
-  konnectHost?: string;
   /**
    * How long a grant lasts past its last refresh, in seconds (the engine's oauth.refreshTtlS, 30
    * days): the refresh token's cookie is given that Max-Age, so a sign-in outlives the browser's

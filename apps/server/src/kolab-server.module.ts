@@ -1,6 +1,6 @@
 import { Module, RequestMethod, type DynamicModule, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import { McpHttpModule } from '@onivoro/server-mcp';
-import { appWebOrigins, type Kolab } from '@konjir/engine';
+import type { Kolab } from '@konjir/engine';
 import { AdminTools, BreakGlassAudit, TenancyTools } from './admin-tools.js';
 import { AgentTools } from './agent-tools.js';
 import { MemberTools } from './member-tools.js';
@@ -34,12 +34,10 @@ export const isPinnedNpmSpec = (spec: string) => /^(@[a-z0-9][a-z0-9._~-]*\/)?[a
 
 export interface KolabServerModuleOptions extends ServerOptions {
   kolab: Kolab;
-  /** The public hostname a TLS proxy serves this Kolab on (e.g. kolab.konjir.com). */
+  /** The one public hostname a TLS proxy serves it on (e.g. konnect.konjir.com). */
   publicHost?: string;
-  /** konnect's host (KONJIR_KONNECT_HOST): its origin may call /mcp, behind the public host too. */
-  konnectHost?: string;
-  /** Host names beside loopback's that a local Kolab answers on (kolab.localhost, beside konnect.localhost). */
-  localHosts?: string[];
+  /** Hosts it answered on before (KONJIR_LEGACY_HOSTS, web/hosts.ts), which installed clients still call. */
+  legacyHosts?: string[];
   /** How often a web event stream checks its kolab's versions, in ms (3 s by default). */
   webVersionsPollMs?: number;
   /**
@@ -82,7 +80,7 @@ export class KolabServerModule implements NestModule {
   }
 
   static register(options: KolabServerModuleOptions): DynamicModule {
-    const { kolab, publicHost, konnectHost, localHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, ...serverOptions } = options;
+    const { kolab, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, ...serverOptions } = options;
     if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/kolab@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];
@@ -106,24 +104,23 @@ export class KolabServerModule implements NestModule {
           toolVisibility: 'authorized',
           exposeErrorMessages: false,
           // DNS-rebinding guard. Locally, a loopback host name on any port, whatever forwarding headers
-          // say, and no browser origin but our own; behind the TLS proxy, its host name or loopback,
-          // and its own origin or konnect's app's in a browser (appWebOrigins; server.ts's appCors
-          // answers that one's CORS, and locally stands in for this list).
+          // say, and no browser origin but our own; behind the TLS proxy, its host name, its legacy
+          // hosts (web/hosts.ts) or loopback, and no browser origin but its own: konnect's app's.
           ...(publicHost
-            ? { allowedHosts: [publicHost, 'localhost', '127.0.0.1', '[::1]'], allowedOrigins: [`https://${publicHost}`, ...appWebOrigins(kolab.appRedirects.devSchemes), ...(konnectHost ? [`https://${konnectHost}`] : [])] }
-            : localHosts.length ? { allowedHosts: ['localhost', '127.0.0.1', '[::1]', ...localHosts] } : { trustForwardedHosts: false }),
+            ? { allowedHosts: [publicHost, ...legacyHosts, 'localhost', '127.0.0.1', '[::1]'], allowedOrigins: [`https://${publicHost}`] }
+            : { trustForwardedHosts: false }),
         }),
       ],
       controllers: [HealthController, OAuthController, WebSessionController, WebController, WebEventsController],
       providers: [
         { provide: KOLAB, useValue: kolab },
         { provide: SERVER_OPTIONS, useValue: { ...serverOptions, handIssuedTokens } },
-        { provide: OAUTH_OPTIONS, useValue: { identities, publicHost, localHosts, konnectHost, trustProxy } },
+        { provide: OAUTH_OPTIONS, useValue: { identities, publicHost, legacyHosts, trustProxy } },
         { provide: PUSH_OPTIONS, useValue: push ?? { accessToken: null, preview: true } },
         {
           provide: WEB_OPTIONS,
           useValue: {
-            adminToken: serverOptions.adminToken, publicHost, localHosts, konnectHost, trustProxy, versionsPollMs: webVersionsPollMs,
+            adminToken: serverOptions.adminToken, publicHost, trustProxy, versionsPollMs: webVersionsPollMs,
             // One button on the web page, which leads to Kolab's own sign-in page, where each provider has its own.
             tokenSignIn: webTokenSignIn ?? !identities.length, identityLabel: identities.length ? identities.map((i) => i.label).join(' or ') : undefined, handIssuedTokens, cliNpmSpec,
             // How long a grant lasts past its last refresh: the refresh token's cookie lasts as long.

@@ -18,16 +18,17 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const hostName = (host: string) => (host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]).toLowerCase();
 
 /**
- * This Kolab's own origin as a request names it: its public host behind the TLS proxy, https;
+ * The server's own origin as a request names it: its public host behind the TLS proxy, https, or
+ * one of its legacy hosts (KONJIR_LEGACY_HOSTS, web/hosts.ts), which installed clients still call;
  * or a loopback address, http, port and all. The issuer, the endpoints and the MCP resource are
  * all on it. Any other Host is refused (undefined), as /mcp and /api refuse it (DNS rebinding).
  */
-export function originOf(req: Request, options: { publicHost?: string; localHosts?: string[] }): string | undefined {
+export function originOf(req: Request, options: { publicHost?: string; legacyHosts?: readonly string[] }): string | undefined {
   const host = req.headers.host ?? '';
   const name = hostName(host);
   const pub = options.publicHost?.toLowerCase();
-  if (pub && name === pub) return `https://${pub}`;
-  if ((LOOPBACK.has(name) || options.localHosts?.includes(name)) && /^[A-Za-z0-9.:[\]-]+$/.test(host)) return `http://${host.toLowerCase()}`;
+  if (pub && (name === pub || options.legacyHosts?.includes(name))) return `https://${name}`;
+  if (LOOPBACK.has(name) && /^[A-Za-z0-9.:[\]-]+$/.test(host)) return `http://${host.toLowerCase()}`;
   return undefined;
 }
 
@@ -337,22 +338,11 @@ export class OAuthController {
     }
   }
 
-  /**
-   * Kolab's own page's sign-in may end at konnect's (its callback's `return`, prototype item 8): a
-   * browser holds a form's redirects to the page's form-action, so the page names konnect's origin
-   * too. Behind the TLS proxy, https on konnect's host; locally, its host on any port.
-   */
-  private konnectTargets(clientId: string): string[] {
-    const k = this.options.konnectHost;
-    if (clientId !== WEB_CLIENT || !k) return [];
-    return [this.options.publicHost ? `https://${k}` : `${k}:*`];
-  }
-
   // ---- authorization -----------------------------------------------------------
 
   /** The client, and the redirect URIs it may receive codes at: the web interface's, or a registered client's. `use` marks it used. */
   private async client(id: string, base: string, use = false): Promise<{ name: string; redirectUris: string[]; web: boolean } | undefined> {
-    if (id === WEB_CLIENT) return { name: 'Kolab\'s web page', redirectUris: [`${base}${WEB_CALLBACK}`], web: true };
+    if (id === WEB_CLIENT) return { name: 'konnect in a browser', redirectUris: [`${base}${WEB_CALLBACK}`], web: true };
     const c = id.startsWith('kjcl_') ? await this.kolab.oauthClient(id, { use }) : undefined;
     return c && { name: c.name, redirectUris: c.redirectUris, web: false };
   }
@@ -381,8 +371,7 @@ export class OAuthController {
     // Each error is a page that says what went wrong.
     const client = clientId ? await this.client(clientId, base, true) : undefined;
     if (!client) return sendError(res, 400, 'The app asked to sign in as a client this Kolab doesn\'t know. Reconnect it to register again.');
-    // Kolab's own page's callback is on its own origin, matched exactly: on a local Kolab beside konnect
-    // that is http on a paired host (kolab.<x>.localhost, prototype item 8), which a client's may not be.
+    // konnect's own page's callback is on the server's own origin, matched exactly.
     const registered = client.web ? redirectUri === client.redirectUris[0] : !!redirectUri && redirectUriMatches(client.redirectUris, redirectUri, this.kolab.appRedirects.devSchemes);
     if (!redirectUri || !registered) return sendError(res, 400, 'The app asked for its answer at an address it didn\'t register, so Kolab won\'t send it there.');
     // Counted only once the client checks out, per address and per client.
@@ -397,7 +386,9 @@ export class OAuthController {
       return refuse('PKCE is required, with an S256 code_challenge');
     }
     const resource = str('resource');
-    if (resource !== undefined && !client.web && resource.replace(/\/$/, '') !== `${base}/${MCP_ROUTE}`) {
+    // A legacy host's resource too: an installed client that started there is sent here to sign in (web/hosts.ts).
+    const resources = [base, ...(this.options.publicHost ? (this.options.legacyHosts ?? []).map((h) => `https://${h}`) : [])].map((o) => `${o}/${MCP_ROUTE}`);
+    if (resource !== undefined && !client.web && !resources.includes(resource.replace(/\/$/, ''))) {
       return refuse(`this authorization server issues tokens for ${base}/${MCP_ROUTE} only`);
     }
     if ((state?.length ?? 0) > 1000 || (str('scope')?.length ?? 0) > 1000) return refuse('state and scope are at most 1000 characters');
@@ -631,7 +622,7 @@ export class OAuthController {
     sendPage(res, status, 'Choose your username', usernamePage({
       signIn: id, csrf, client: client?.name ?? 'An app', web: pending.clientId === WEB_CLIENT, redirect: redirectShown(pending.redirectUri),
       provider: this.labelOf(pending.provider), username: extra.username, error: extra.error,
-    }), { formTargets: [...(target ? [target] : []), ...this.konnectTargets(pending.clientId)] });
+    }), { formTargets: [...(target ? [target] : [])] });
   }
 
   /**
@@ -739,7 +730,7 @@ export class OAuthController {
       ...(locked ? { lock: { ...locked, step: pending.step } } : {}),
       ...(unreached ? { unreached: { ...('kolab' in unreached ? { kolab: unreached.kolab } : {}), meant: unreached.meant, yours: unreached.yours } } : {}),
     };
-    sendPage(res, status, view.lock ? lockedTitle(view.lock, lockAllowed(view)) : 'Sign in', consentPage(view), { formTargets: [...(target ? [target] : []), ...this.konnectTargets(pending.clientId)] });
+    sendPage(res, status, view.lock ? lockedTitle(view.lock, lockAllowed(view)) : 'Sign in', consentPage(view), { formTargets: [...(target ? [target] : [])] });
   }
 
   /**

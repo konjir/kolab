@@ -67,7 +67,7 @@ test('a direct message is pushed to the recipient\'s web push subscription, encr
   await kolab.addActor('bo');
   await kolab.createKolab('hub', { owner: 'ann' });
   await kolab.grant('hub', 'bo', 'write');
-  const server = await startServer({ adminToken: null, kolab, webRoot: null, konnectHost: null, push: { accessToken: null, preview: true, web: { vapid: null, subject: 'https://kolab.example', localEndpoints: true } } });
+  const server = await startServer({ adminToken: null, kolab, webRoot: null, push: { accessToken: null, preview: true, web: { vapid: null, subject: 'https://kolab.example', localEndpoints: true } } });
   closeAtEnd(server);
   const vapid = (await kolab.db.query<{ public_key: string }>(`select public_key from web_push_vapid`)).rows[0].public_key;
   const service = await mockPushService();

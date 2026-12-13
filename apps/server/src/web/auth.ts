@@ -7,7 +7,6 @@ import { Kolab, type OAuthTokens } from '@konjir/engine';
 import type { WebMe } from '@konjir/types';
 import { adminTokenMatcher } from '../auth.js';
 import { KOLAB, WEB_OPTIONS, type WebOptions } from '../tokens.js';
-import { isKonnectOrigin } from './hosts.js';
 
 /**
  * How a person signs in to the web interface (W3.1, D55). A person signs in with the identity
@@ -53,20 +52,15 @@ export function tokenOf(req: Request, options: WebOptions, name = cookieName(opt
 
 const hostName = (host: string) => (host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]).toLowerCase();
 
-/** Whether `origin` is konnect's (WebOptions.konnectHost), which is one site with Kolab's. */
-export const konnectOriginOk = (origin: string | undefined, options: WebOptions): boolean =>
-  !!origin && !!options.konnectHost && isKonnectOrigin(origin, options.konnectHost, !options.publicHost);
-
 /**
- * Refuses a request whose Host isn't one Kolab serves (forwarding headers are ignored, as on
- * /mcp), and a request that changes anything unless its Origin is Kolab's own, or, with
- * `konnect`, konnect's (signing out from konnect, prototype item 8).
+ * Refuses a request whose Host isn't one the server serves (forwarding headers are ignored, as on
+ * /mcp), and a request that changes anything unless its Origin is the server's own.
  */
-export function checkOrigin(req: Request, options: WebOptions, opts: { konnect?: boolean } = {}) {
+export function checkOrigin(req: Request, options: WebOptions) {
   const host = req.headers.host ?? '';
   const name = hostName(host);
   const pub = options.publicHost?.toLowerCase();
-  if (!(LOOPBACK.has(name) || options.localHosts?.includes(name) || (pub && name === pub))) throw new ForbiddenException({ error: 'forbidden', message: `this Kolab doesn't serve the host ${host || '(none)'}` });
+  if (!(LOOPBACK.has(name) || (pub && name === pub))) throw new ForbiddenException({ error: 'forbidden', message: `this server doesn't serve the host ${host || '(none)'}` });
   if (!UNSAFE.has(req.method)) return;
   const origin = req.headers.origin;
   let ok = false;
@@ -76,16 +70,14 @@ export function checkOrigin(req: Request, options: WebOptions, opts: { konnect?:
       ok = pub && name === pub ? o.protocol === 'https:' && o.host.toLowerCase() === pub : o.host.toLowerCase() === host.toLowerCase();
     } catch { ok = false; }
   }
-  if (!ok && opts.konnect && konnectOriginOk(origin, options)) ok = true;
-  if (!ok) throw new ForbiddenException({ error: 'forbidden', message: 'a change must come from this Kolab\'s own pages' });
+  if (!ok) throw new ForbiddenException({ error: 'forbidden', message: 'a change must come from this server\'s own pages' });
 }
 
 /**
  * Where the session's cookies go: the whole host, since /mcp reads them as well as /api (konnect's
- * and Kolab's own pages call /mcp with them, prototype item 8); Secure behind the TLS proxy. A
- * local Kolab served beside konnect (localHosts) scopes them to / too; one without keeps /api.
+ * app calls /mcp with them); Secure behind the TLS proxy.
  */
-const cookieScope = (options: WebOptions) => (options.publicHost ? 'Path=/; Secure' : options.konnectHost ? 'Path=/' : 'Path=/api');
+const cookieScope = (options: WebOptions) => (options.publicHost ? 'Path=/; Secure' : 'Path=/');
 
 /**
  * The access token's cookie: a session cookie, which the browser forgets when it closes, and

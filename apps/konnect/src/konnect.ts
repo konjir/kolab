@@ -48,7 +48,7 @@ export { describeWake, noticeFor, wakeDescriber, wakingIn, type Waking } from '.
 export { readAll, send, targetOf, type Block } from './chat.js';
 export { joinTeam, signInToTeam } from './sign-in.js';
 export { agentSetupScope, entryEnv, konnectCommand, serverName, toolCommand, withSettings } from './agents.js';
-export { HOSTED_URL, agentFile, agentFileReady, allTeams, configDir, teamFile, teamsAt } from './teams.js';
+export { HOSTED_URL, LEGACY_HOSTED_URL, agentFile, agentFileReady, allTeams, configDir, teamFile, teamsAt } from './teams.js';
 export { parseArgs, duration, type Args } from './args.js';
 export { Ctx, chooseTeam, kolabUrl, normalUrl, type IO } from './context.js';
 export { UsageError, WaitRanOut, Woke, exitStatus } from './errors.js';

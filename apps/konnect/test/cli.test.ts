@@ -209,7 +209,7 @@ test('a logout the service isn\'t told of keeps the login, says so in konnect\'s
   const remote = 'http://kolab.example/mcp';
   const h = machine(remote, 'logout-http');
   const keptRemote = keep(h, remote);
-  const refusal = 'KONNECT_URL names http://kolab.example/mcp, which konnect can\'t log in to: give the service\'s https URL, such as https://kolab.konjir.com/mcp';
+  const refusal = 'KONNECT_URL names http://kolab.example/mcp, which konnect can\'t log in to: give the service\'s https URL, such as https://konnect.konjir.com/mcp';
   for (const argv of [['logout', 'hub'], ['logout', 'hub', '--forget']]) {
     expect(await fails(h.run(argv))).toBe(refusal);
     expect(await exitOf(h.run(argv))).toBe(1);

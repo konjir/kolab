@@ -58,7 +58,7 @@ export function isLoopback(hostname: string): boolean {
  */
 export function checkKolabUrl(url: string): URL {
   let u: URL;
-  try { u = new URL(url); } catch { throw new Error(`${safeUrl(url)} isn't a URL: set KONJIR_URL or --url to Kolab's MCP URL, such as https://kolab.konjir.com/mcp`); }
+  try { u = new URL(url); } catch { throw new Error(`${safeUrl(url)} isn't a URL: give the service's MCP URL, such as https://konnect.konjir.com/mcp`); }
   if (u.protocol === 'https:') return u;
   if (u.protocol === 'http:' && isLoopback(u.hostname)) return u;
   if (u.protocol === 'http:') throw new Error(`konjir signs in to Kolab only over https, or http on this machine: ${safeUrl(url)} is http to another host, where the network could read your sign-in. Use its https URL`);

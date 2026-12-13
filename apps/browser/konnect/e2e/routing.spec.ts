@@ -70,7 +70,7 @@ test('konnect\'s /<team>/… addresses, links and goto, and a conversation opene
 
   // Kit 3: goto rejects a URL outside the app, and one inside its origin that no route matches (konnect's checks, /dev).
   await page.goto(`${KONNECT}/dev`);
-  for (const [address, refused] of [[`${KOLAB}/`, `goto refused ${KOLAB}/`], ['/hub/c/thread/general', 'goto refused /hub/c/thread/general']]) {
+  for (const [address, refused] of [['https://example.com/', 'goto refused https://example.com/'], ['/hub/c/thread/general', 'goto refused /hub/c/thread/general']]) {
     await page.getByTestId('goto-address').fill(address);
     await page.getByTestId('goto').click();
     await expect(page.getByTestId('refused')).toContainText(refused);

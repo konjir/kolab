@@ -1,19 +1,24 @@
+import type { NextFunction, Request, Response } from 'express';
+
 /**
- * konnect's host (docs/plans/konnect-pwa-self-hosting.md, part 1): KONJIR_KONNECT_HOST names it
- * (`konnect.<domain>`), beside Kolab's own (KONJIR_PUBLIC_HOST, `kolab.<domain>`). The server picks
- * the app by the request's host: on konnect's, konnect's build answers everything; on any other,
- * Kolab's pages and the server's own routes, as before.
+ * konnect's one host (KONJIR_PUBLIC_HOST, `konnect.<domain>`): the server, konnect's app, sign-in,
+ * /mcp, /api and push all answer there. KONJIR_LEGACY_HOSTS names hosts a deployment answered on
+ * before (production's kolab.konjir.com), which installed konnect CLIs still call: there /mcp, the
+ * OAuth endpoints a client calls by itself (token, register, revoke), their metadata and /healthz
+ * answer as they did, with that host's own origin, and everything else, sign-in included, is sent
+ * to the public host.
  */
 
 /** A host name as a setting may give it: lowercase labels of letters, digits and -, no port. */
 const HOST_NAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
-/** KONJIR_KONNECT_HOST, checked: a host name, or nothing when unset or empty. */
-export function konnectHostFromEnv(env: Record<string, string | undefined> = process.env): string | undefined {
-  const v = env.KONJIR_KONNECT_HOST?.trim().toLowerCase();
-  if (!v) return undefined;
-  if (!HOST_NAME.test(v)) throw new Error(`KONJIR_KONNECT_HOST is a host name, such as konnect.konjir.com or konnect.localhost, with no scheme, port or path: not ${JSON.stringify(env.KONJIR_KONNECT_HOST)}`);
-  return v;
+/** KONJIR_LEGACY_HOSTS, checked: host names, comma-separated; none when unset or empty. */
+export function legacyHostsFromEnv(env: Record<string, string | undefined> = process.env): string[] {
+  const names = (env.KONJIR_LEGACY_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+  for (const h of names) {
+    if (!HOST_NAME.test(h)) throw new Error(`KONJIR_LEGACY_HOSTS names host names, comma-separated, such as kolab.konjir.com, with no scheme, port or path: not ${JSON.stringify(h)}`);
+  }
+  return [...new Set(names)];
 }
 
 /** A request's host name, without its port, lowercase. */
@@ -22,24 +27,35 @@ export const hostNameOf = (host: string | undefined): string => {
   return h.startsWith('[') ? h.slice(0, h.indexOf(']') + 1) : h.split(':')[0];
 };
 
-/**
- * Where a local Kolab (no public host) serves its own pages beside konnect's host: `kolab.` in
- * place of konnect's first label (`konnect.localhost` → `kolab.localhost`), so a browser on this
- * machine reaches both apps as two origins of one site. Nothing when konnect's host has one label
- * after its first, or another first label.
- */
-export function pairedKolabHost(konnectHost: string): string | undefined {
-  const [first, ...rest] = konnectHost.split('.');
-  return first === 'konnect' && rest.length ? ['kolab', ...rest].join('.') : undefined;
-}
+/** What a legacy host still answers itself: what an installed client calls, never a page. */
+const LEGACY_OWN = /^\/(mcp|healthz|\.well-known|oauth\/(token|register|revoke))(\/|$)/i;
 
 /**
- * Whether `origin` is konnect's, at `konnectHost`: behind a public host, exactly
- * `https://<konnectHost>`; on a local Kolab, http or https on any port of that host name.
+ * On a legacy host, anything but what an installed client calls (LEGACY_OWN) is redirected to the
+ * same path on the public host, 308 so a POST stays a POST: a page, and /oauth/authorize, whose
+ * sign-in must come back to the one callback GitHub knows, the public host's. A legacy host's /mcp
+ * challenge names its own metadata, so a client that signs in again finds its own resource.
  */
-export function isKonnectOrigin(origin: string, konnectHost: string, local: boolean): boolean {
-  if (!local) return origin === `https://${konnectHost}`;
-  let u: URL;
-  try { u = new URL(origin); } catch { return false; }
-  return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname === konnectHost && origin === u.origin;
+export function legacyHosts(hosts: readonly string[], publicHost: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const name = hostNameOf(req.headers.host);
+    if (!hosts.includes(name)) return next();
+    if (!LEGACY_OWN.test(req.path)) return res.redirect(308, `https://${publicHost}${req.originalUrl}`);
+    if (/^\/mcp(\/|$)/i.test(req.path)) {
+      // The endpoint's challenge names the public host's metadata (requireBearerAuth): here, this host's.
+      const writeHead = res.writeHead.bind(res) as (...a: unknown[]) => Response;
+      const own = (v: unknown) => (typeof v === 'string' ? v.replaceAll(`https://${publicHost}/`, `https://${name}/`) : v);
+      (res as unknown as { writeHead: (...a: unknown[]) => Response }).writeHead = (...a: unknown[]) => {
+        const at = a.findIndex((x, i) => i > 0 && x && typeof x === 'object');
+        if (at > 0) {
+          const h = a[at] as Record<string, unknown>;
+          for (const k of Object.keys(h)) if (k.toLowerCase() === 'www-authenticate') h[k] = own(h[k]);
+        }
+        const set = res.getHeader('www-authenticate');
+        if (set !== undefined) res.setHeader('www-authenticate', own(set) as string);
+        return writeHead(...a);
+      };
+    }
+    next();
+  };
 }

@@ -85,6 +85,9 @@ export const kolab = (client: ToolCaller) => ({
   setNotificationPrefs: (p: { level?: NotificationPrefs['level']; muted_channels?: string[]; hide_preview?: boolean }) => call<NotificationPrefs>(client, 'konjir_set_notification_prefs', p),
   /** Every kolab the person is a member of, with their unread there, and their invitations (one sign-in covers them all). */
   myTeams: () => call<MyTeams>(client, 'konjir_list_my_teams'),
+  /** The invitation waiting for the person to `team`: accepted (they become a member) or declined. */
+  acceptInvitation: (team: string) => call<{ kolab: string }>(client, 'konjir_accept_invitation', { kolab: team }),
+  declineInvitation: (team: string) => call<{ declined: true }>(client, 'konjir_decline_invitation', { kolab: team }),
   // Web push (PROTOTYPE, the plan's part 4).
   webPushKey: () => call<{ public_key: string }>(client, 'konjir_get_web_push_key'),
   registerWebPush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
