@@ -1,8 +1,9 @@
 <!--
   The team menu, opened from the team at the top of Home, as Slack's workspace menu (the Expo app's
   TeamSwitcher.tsx): the team shown and who you are in it, its people and invitations, and its
-  notification settings; then the person's teams (konjir_list_my_teams), each with its unread and
-  mentions, the one shown ticked; and their invitations, each accepted or declined here.
+  notification settings, below the person's invitations, first so none is missed, each accepted or
+  declined here; then the person's teams (konjir_list_my_teams), each with its unread and mentions,
+  the one shown ticked.
 -->
 <script lang="ts">
   import { Icon } from '@konjir/browser-ui';
@@ -58,6 +59,21 @@
         {#if actor}<p class="who">You're {actor}</p>{/if}
       </div>
     </div>
+    {#if mine.data?.invitations.length}
+      <section class="k-section">
+        <h3 class="k-section-title">Invitations</h3>
+        <div class="k-card">
+          {#each mine.data.invitations as i (i.team)}
+            <div class="k-row" data-testid="invitation-{i.team}">
+              <Icon name="invite" /><span class="k-row-label">{i.invited_by} invited you to {i.team}</span>
+              <button type="button" class="kb line" data-testid="decline-{i.team}" disabled={!!answering} onclick={() => answer(i.team, false)}>Decline</button>
+              <button type="button" class="kb line" data-testid="accept-{i.team}" disabled={!!answering} onclick={() => answer(i.team, true)}>{answering === i.team ? 'Joining…' : 'Accept'}</button>
+            </div>
+          {/each}
+          {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
+        </div>
+      </section>
+    {/if}
     <section class="k-section">
       <h3 class="k-section-title">{team}</h3>
       <div class="k-card">
@@ -86,21 +102,6 @@
         {/each}
       </div>
     </section>
-    {#if mine.data?.invitations.length}
-      <section class="k-section">
-        <h3 class="k-section-title">Invitations</h3>
-        <div class="k-card">
-          {#each mine.data.invitations as i (i.team)}
-            <div class="k-row" data-testid="invitation-{i.team}">
-              <Icon name="invite" /><span class="k-row-label">{i.team} <span class="from">from {i.invited_by}</span></span>
-              <button type="button" class="kb line" data-testid="decline-{i.team}" disabled={!!answering} onclick={() => answer(i.team, false)}>Decline</button>
-              <button type="button" class="kb" data-testid="accept-{i.team}" disabled={!!answering} onclick={() => answer(i.team, true)}>{answering === i.team ? 'Joining…' : 'Join'}</button>
-            </div>
-          {/each}
-          {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
-        </div>
-      </section>
-    {/if}
   </div>
 </dialog>
 
@@ -120,7 +121,6 @@
   .bold { font-weight: 700; }
   .count { min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: var(--boundary); color: var(--on-accent); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
   .tick { color: var(--accent); }
-  .from { color: var(--ink-muted); font-weight: 400; }
   @media (max-width: 520px) {
     .sheet { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 14px 14px 0 0; border-bottom: 0; }
   }

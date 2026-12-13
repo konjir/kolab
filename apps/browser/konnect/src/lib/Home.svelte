@@ -1,7 +1,8 @@
 <!--
   Home, in Slack's order (the Expo app's src/Home.tsx): the team, which opens the team menu, and a
   new message at the top; "Jump to…", which filters what's below and, on Enter or the magnifier,
-  searches the team's messages; then Channels you follow, and Direct messages: everyone you can
+  searches the team's messages; any invitation waiting for the person, to accept or decline
+  (Invitations.svelte); then Channels you follow, and Direct messages: everyone you can
   message, each person with their agents under them (people.ts). Unread rows are bold; mentions and
   direct messages have a badge.
 
@@ -13,6 +14,7 @@
   import { page } from '$app/state';
   import { Badge, Icon } from '@konjir/browser-ui';
   import DirectoryList from './DirectoryList.svelte';
+  import Invitations from './Invitations.svelte';
   import { directoryOf } from './people.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery, myTeamsQuery } from './queries.svelte.ts';
   import { conversationHref, searchHref, teamHref } from './routes.ts';
@@ -38,6 +40,8 @@
   const problem = $derived([channels, members, conversations].find((x) => x.error)?.error);
   // Something unread in another team: a dot on the team's tile.
   const elsewhere = $derived((myTeams.data?.teams ?? []).some((t) => t.team !== team && t.unread > 0));
+  // An invitation waiting: a dot on the team's tile too, as the card below says it.
+  const invited = $derived((myTeams.data?.invitations ?? []).length);
   const path = $derived(decodeURIComponent(page.url.pathname));
   const shownDm = $derived(sidebar && !page.url.searchParams.get('as') && path.startsWith(`/${team}/c/dm/`) ? path.slice(`/${team}/c/dm/`.length) : undefined);
   const shownChannel = $derived(sidebar && path.startsWith(`/${team}/c/channel/`) ? path.slice(`/${team}/c/channel/`.length) : undefined);
@@ -54,13 +58,15 @@
   <div class="scroll">
     <header class="head">
       <button type="button" class="team" data-testid="team-switcher" onclick={() => { menu = true; }}
-        aria-label="Teams: {team}{elsewhere ? ', unread in another team' : ''}">
-        <span class="tile">{team.slice(0, 2).toUpperCase()}{#if elsewhere}<span class="elsewhere"></span>{/if}</span>
+        aria-label="Teams: {team}{invited ? `, ${invited} invitation${invited === 1 ? '' : 's'} waiting` : ''}{elsewhere ? ', unread in another team' : ''}">
+        <span class="tile">{team.slice(0, 2).toUpperCase()}{#if elsewhere || invited}<span class="elsewhere" data-testid={invited ? 'invitation-dot' : undefined}></span>{/if}</span>
         <span class="name" data-testid="team">{team}</span>
         <span class="caret"><Icon name="chevronDown" size={16} /></span>
       </button>
       <a class="round" href={teamHref(team, 'new')} data-testid="new-message" aria-label="New message" title="New message"><Icon name="compose" size={20} /></a>
     </header>
+
+    <Invitations />
 
     <form class="find" onsubmit={(e) => { e.preventDefault(); if (searching) void searchMessages(); }}>
       <input class="k-input" data-testid="jump" bind:value={jump} placeholder="Jump to…" aria-label="Jump to a channel or a person, or search messages" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />

@@ -685,6 +685,113 @@ test('the web interface signs a person in with the identity provider, refreshes 
   expect((await token(base, { grant_type: 'authorization_code', client_id: 'konjir-web', code: 'kjc_x', redirect_uri: `${base}/api/session/oauth/callback`, code_verifier: 'v'.repeat(43) })).status).toBe(401);
 });
 
+/** Ann owns `anns` and Ben `bens`; each invites the stub account `who` names, which may not have signed in yet. */
+async function invitingTeams(konnect: Awaited<ReturnType<typeof openKonnect>>, who: { subject: string; login: string }) {
+  const invites: Record<string, string> = {};
+  const sessions: Record<string, string> = {};
+  for (const [owner, subject, team] of [['ann', '811', 'anns'], ['ben', '812', 'bens']] as const) {
+    const { actor } = await konnect.signInWith({ provider: 'stub', subject, login: owner });
+    await konnect.makeOwnTeam(actor, team, team);
+    const session = await konnect.openSession(actor, { team });
+    const { invited: [inv] } = await konnect.inviteAccounts(session, [who.login], { provider: 'stub', find: async () => ({ ...who, person: true }) });
+    invites[team] = inv!.id;
+    sessions[team] = session;
+  }
+  return { invites, sessions };
+}
+
+/** The consent page's buttons, each name=value, and the radio chosen, if any. */
+const buttonsOf = (html: string) => [...html.matchAll(/<button[^>]*name="([^"]+)" value="([^"]+)"/g)].map((m) => `${m[1]}=${m[2]}`);
+const chosenTeam = (html: string) => /<input type="radio" name="team" value="([^"]*)" checked>/.exec(html)?.[1];
+
+test('konnect\'s web sign-in offers the invitations waiting for the account: someone new is chosen no team, declines one, accepts another, and the session opens in it', async () => {
+  const konnect = await openKonnect();
+  const { base, idp } = await serve(konnect);
+  const tom = { subject: '813', login: 'tom' };
+  const { invites, sessions } = await invitingTeams(konnect, tom);
+  const browser = new Browser(base);
+  idp.next(tom);
+  const html = await (await browser.go('/api/session/oauth/start')).res.text();
+  expect(html).toContain('Welcome: you are <code>tom</code> here, new to konnect.');
+  // Each invitation, as choose:kolab's page shows it: by its team and the inviter's own login, Accept no more prominent than Decline.
+  expect(html).toContain('Invitations for <code>tom</code>');
+  expect(html).toContain('Anyone on konnect can invite any Stub account. Accept only one you expected, from someone you know.');
+  expect(html).toContain('konnect <code>anns</code><small>From Stub user <code>ann</code>, with Read.');
+  expect(buttonsOf(html)).toStrictEqual([`pick=accept:${invites.anns}`, `pick=decline:${invites.anns}`, `pick=accept:${invites.bens}`, `pick=decline:${invites.bens}`, 'decision=allow', 'decision=deny']);
+  expect(html.match(/class="primary"/g)).toHaveLength(1);   // Allow, in the main form: never Accept
+  // Above the main form, in a form of its own, so Enter in the new team's name never accepts one;
+  // and no team chosen, nor a team of their own made, unless they choose it.
+  expect(html.indexOf('Invitations for')).toBeLessThan(html.indexOf('name="team"'));
+  expect(chosenTeam(html)).toBeUndefined();
+  expect(html).toContain('You are a member of no team yet, and no team is chosen for you.');
+  const csrf = csrfOf(html);
+  const none = await browser.consent({ csrf, decision: 'allow' });
+  expect(none.res.status).toBe(400);
+  expect(await none.res.text()).toContain('Choose the team to work in.');
+  // A page served while invite links lasted posts @invite: no team is chosen by it.
+  expect((await browser.consent({ csrf, decision: 'allow', team: '@invite' })).res.status).toBe(400);
+
+  const declined = await browser.consent({ csrf, pick: `decline:${invites.bens}` });
+  const after = await declined.res.text();
+  expect([declined.res.status, after.includes('You declined the invitation to bens.')]).toStrictEqual([200, true]);
+  expect(buttonsOf(after)).toStrictEqual([`pick=accept:${invites.anns}`, `pick=decline:${invites.anns}`, 'decision=allow', 'decision=deny']);
+  // Declined is declined: it can't be accepted after.
+  const gone = await browser.consent({ csrf, pick: `accept:${invites.bens}` });
+  expect([gone.res.status, (await gone.res.text()).includes('that invitation isn&#39;t one waiting for you')]).toStrictEqual([400, true]);
+
+  const done = await browser.consent({ csrf, pick: `accept:${invites.anns}` });
+  // Back on konnect's page, in the team just joined.
+  expect([done.at.pathname, done.at.search]).toStrictEqual(['/anns', '']);
+  expect((await whoami(browser)).me).toMatchObject({ actor: 'tom', team: 'anns' });
+  expect(await konnect.access('tom', 'anns')).toStrictEqual({ level: 'read' });
+  expect(await konnect.reachable('tom')).toStrictEqual(['anns']);   // no team of their own was made
+  expect((await konnect.db.query(`select id, accepted_by, declined_by from team_invitation order by team_id`)).rows)
+    .toStrictEqual([{ id: invites.anns, accepted_by: 'tom', declined_by: null }, { id: invites.bens, accepted_by: null, declined_by: 'tom' }]);
+  // A member at Read: listed among the team's members, and messaged.
+  const ann = sessions.anns!;
+  expect((await konnect.membersPage(ann)).items.map((m) => m.actor)).toStrictEqual(['ann', 'tom']);
+  await konnect.sendMessage(ann, 'tom', 'welcome');
+});
+
+test('konnect\'s web sign-in with an invitation waiting for a member of a team: theirs stays chosen, the invitation below it; one whose first sign-in made a team accepts later; an app\'s sign-in offers none', async () => {
+  const konnect = await openKonnect();
+  const { base, idp } = await serve(konnect);
+  const uma = { subject: '814', login: 'uma' };
+  // Uma's first sign-in, with no invitation yet, makes a team of her own.
+  const first = new Browser(base);
+  idp.next(uma);
+  const html1 = await (await first.go('/api/session/oauth/start')).res.text();
+  expect([chosenTeam(html1), html1.includes('Invitations for')]).toStrictEqual(['@new', false]);
+  await first.consent({ csrf: csrfOf(html1), decision: 'allow', team: '@new', new_team_name: 'uma' });
+  expect((await whoami(first)).me).toMatchObject({ actor: 'uma', team: 'uma' });
+
+  const { invites } = await invitingTeams(konnect, uma);
+  const browser = new Browser(base);
+  idp.next(uma);
+  const html = await (await browser.go('/api/session/oauth/start')).res.text();
+  expect(chosenTeam(html)).toBe('team:uma');
+  expect(html).not.toContain('no team is chosen for you');
+  expect(html.indexOf('name="team"')).toBeLessThan(html.indexOf('Invitations for'));
+  expect(buttonsOf(html)).toStrictEqual(['decision=allow', 'decision=deny', `pick=accept:${invites.anns}`, `pick=decline:${invites.anns}`, `pick=accept:${invites.bens}`, `pick=decline:${invites.bens}`]);
+  const done = await browser.consent({ csrf: csrfOf(html), pick: `accept:${invites.bens}` });
+  expect(done.at.pathname).toBe('/bens');
+  expect((await whoami(browser)).me).toMatchObject({ actor: 'uma', team: 'bens' });
+  expect(await konnect.access('uma', 'bens')).toStrictEqual({ level: 'read' });
+
+  // A sign-in that began on another page of konnect's goes back there, in the team joined.
+  const back = new Browser(base);
+  idp.next(uma);
+  const html2 = await (await back.go(`/api/session/oauth/start?return=${encodeURIComponent(`${base}/uma/dms`)}`)).res.text();
+  const there = await back.consent({ csrf: csrfOf(html2), pick: `accept:${invites.anns}` });
+  expect(there.at.pathname).toBe('/uma/dms');
+  expect((await whoami(back)).me).toMatchObject({ actor: 'uma', team: 'anns' });
+
+  // An app's sign-in (an agent's, say) is offered no invitation.
+  const client = (await register(base)).body.client_id;
+  const app = await toConsent(base, idp, client, uma);
+  expect(app.html).not.toContain('Invitations for');
+});
+
 test('a web sign-in replaces the session its browser still holds when it is the same person\'s, and leaves another person\'s alone (D103)', async () => {
   const { konnect } = await setup();
   const { base, idp } = await serve(konnect);

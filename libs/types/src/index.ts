@@ -134,11 +134,6 @@ export interface AccountDeletionBlocker {
  * ended and push devices forgotten.
  */
 export interface AccountDeleted { deleted: string; left: string[]; erased: string[]; agents: number; revoked: number; ended: number; devices: number }
-/** What an invite's link shows whoever holds it, before they accept: the team, the access, and who invites them. */
-export interface InvitePreview {
-  team: string; title: string; owner: string; level: InviteLevel;
-  invited_by: string; expires_at: string;
-}
 /**
  * Where some of an actor's access to a team comes from (W3.6): owning it, being an owner of the
  * organization that owns it, that organization's base permission, an internal team's members'

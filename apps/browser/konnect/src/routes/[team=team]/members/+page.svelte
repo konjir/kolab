@@ -132,7 +132,7 @@
             <a class="who" href={memberHref(team, p.actor, 'person')}>
               <Avatar name={p.actor} size={36} presence={p.here ? 'here' : undefined} />
               <span class="k-row-label">{p.actor}{#if p.you}<span class="you">&nbsp;(you)</span>{/if}
-                <span class="sub" data-testid="role-{p.actor}">{p.owns_team ? 'Owner' : 'Member'}{p.here ? ' · signed in now' : ''}{p.login ? ` · @${p.login} on GitHub` : ''}</span></span>
+                <span class="sub" data-testid="standing-{p.actor}">{p.owns_team ? 'Owner' : 'Member'}{p.here ? ' · signed in now' : ''}{p.login ? ` · @${p.login} on GitHub` : ''}</span></span>
             </a>
             {#if owns && !p.you}<button type="button" class="kb line small danger" data-testid="remove-{p.actor}" disabled={!!busy} onclick={() => remove(p)}>{busy === p.actor ? 'Removing…' : 'Remove'}</button>{/if}
           </div>

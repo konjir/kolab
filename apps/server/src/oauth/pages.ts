@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Response } from 'express';
 import { APP_DEV_REDIRECT_URIS, setupDigest, type SetupPlan, type TeamIntent, type TeamPlan } from '@konjir/engine';
 import { escapeHtml, standalonePage, standalonePageCss } from '@konjir/brand';
-import type { Access, InvitePreview, PendingInvitation } from '@konjir/types';
+import type { Access, PendingInvitation } from '@konjir/types';
 
 /** Text made safe for HTML, in content and in attribute values. */
 export const esc = escapeHtml;
@@ -103,12 +103,18 @@ export interface ConsentView {
   signedIn?: string[];
   /**
    * What to preselect: from the client's scope, or the last choice. `team` is a form value:
-   * `team:<name>`, `@new` or `@invite`, so no team's name can be taken for either choice.
+   * `team:<name>` or `@new`, so no team's name can be taken for a new one; empty chooses none.
    */
   pick: { team?: string; as?: string; label?: string; newName?: string; newTitle?: string };
   error?: string;
-  /** The invite the person opened, while it is still good (W3.4): the web interface's sign-in only. */
-  invite?: InvitePreview;
+  /**
+   * The invitations waiting for the account that signed in (invitationsFor): konnect's own web
+   * sign-in only, which offers each to accept (and sign in there) or decline, as the `choose:kolab`
+   * page does.
+   */
+  invitations?: PendingInvitation[];
+  /** What the last choice did, when it didn't end the sign-in: an invitation declined. */
+  note?: string;
   /**
    * The agent and team the client's scope names together (D97): the page offers those
    * alone, or, when the agent isn't a live agent of the person's or the team isn't one they reach,
@@ -198,8 +204,17 @@ export const AGENTS_SHOWN = 20;
 export function consentPage(v: ConsentView): string {
   if (v.lock && !v.web) return lockedConsentPage({ ...v, lock: v.lock });
   const checked = (on: boolean) => (on ? ' checked' : '');
-  // An invite is chosen already only for someone with no team yet; anyone else picks, explicitly (W3.4).
-  const team = v.pick.team ?? (v.invite ? (v.teams.length ? '' : '@invite') : v.teams[0] ? `team:${v.teams[0].id}` : '@new');
+  // Someone with no team yet makes one here, unless an invitation waits for them: then nothing is
+  // chosen for them (the controller's pick), and they accept it, decline it, or make a team, by hand.
+  const team = v.pick.team ?? (v.teams[0] ? `team:${v.teams[0].id}` : '@new');
+  const waiting = v.web ? v.invitations ?? [] : [];
+  // A form of its own, so pressing Enter in the main form's fields never accepts an invitation.
+  const invitations = waiting.length ? `<form class="card" method="post" action="/oauth/consent">
+${invitationList(waiting, v.login, v.provider)}
+<input type="hidden" name="sign_in" value="${esc(v.signIn)}">
+<input type="hidden" name="csrf" value="${esc(v.csrf)}">
+</form>` : '';
+  const newcomer = waiting.length > 0 && !v.teams.length;
   const as = v.pick.as ?? (v.web ? 'self' : 'new-agent');
   const agentOption = (a: string) => `<label class="opt"><input type="radio" name="as" value="agent:${esc(a)}"${checked(as === `agent:${a}`)}><span><code>${esc(a)}</code><small>${v.signedIn?.includes(a) ? '<strong>Signed in elsewhere now: choosing it here ends that session.</strong> An agent holds one session at a time.' : 'An agent of yours: its own actor and session, never more access than you'}</small></span></label>`;
   // A person may have a thousand agents: the chosen one and those signed in now, then the rest up to
@@ -216,15 +231,17 @@ ${folded.length ? `<details><summary>${folded.length} more agent${folded.length 
 </fieldset>`;
   return `<h1>Sign in to konnect</h1>
 <p class="muted">Signed in with ${esc(v.provider)} as <code>${esc(v.login)}</code>. ${v.created ? `Welcome: you are <code>${esc(v.person)}</code> here, new to konnect.` : `You are <code>${esc(v.person)}</code> here.`}</p>
+${v.note ? `<p class="note" role="status">${esc(v.note)}</p>` : ''}
+${newcomer ? invitations : ''}
 <form class="card" method="post" action="/oauth/consent">
 <p><strong>${esc(v.client)}</strong> ${v.web ? 'opens a session for you.' : `asks to work in konnect, and gets its answer at <code>${esc(v.redirect)}</code>. Its name is what it calls itself: allow it only if you just connected it. It gets a token that lasts 15 minutes and renews itself until you sign out or revoke it.`}</p>
 ${v.error ? `<p class="err" role="alert">${esc(v.error)}</p>` : ''}
 ${v.unreached ? `<p class="err" role="alert">${esc(unreachedSays(v.unreached, false))} No team is chosen for you: choose one below, or deny it, and ask again with the name of one of the teams below.</p>` : ''}
+${newcomer ? `<p>You are a member of no team yet, and no team is chosen for you. To make a team of your own instead of accepting ${waiting.length === 1 ? 'the invitation' : 'an invitation'} above, choose it below and Allow.</p>` : ''}
 <input type="hidden" name="sign_in" value="${esc(v.signIn)}">
 <input type="hidden" name="csrf" value="${esc(v.csrf)}">
 ${who}
 <fieldset><legend>In the team</legend>
-${v.invite ? `<label class="opt"><input type="radio" name="team" value="@invite"${checked(team === '@invite')}><span>Join <code>${esc(v.invite.team)}</code> ${esc(v.invite.title)}<small>${esc(v.invite.invited_by)} invites you, with ${esc(describe(v.invite))}, owned by ${esc(v.invite.owner)}. Choose it only if you expected this invite.</small></span></label>` : ''}
 ${v.teams.map((k) => `<label class="opt"><input type="radio" name="team" value="team:${esc(k.id)}"${checked(team === `team:${k.id}`)}><span><code>${esc(k.id)}</code> ${esc(k.title)}<small>You hold ${esc(describe(k.access))}</small></span></label>`).join('\n')}
 <label class="opt"><input type="radio" name="team" value="@new"${checked(team === '@new')}><span>A new private team of your own
 <small><strong>Name</strong>: its address, unique across Konjir, the one <code>konjir connect --team</code> takes. Lowercase letters, digits and '-'.</small>
@@ -233,7 +250,23 @@ ${v.teams.map((k) => `<label class="opt"><input type="radio" name="team" value="
 <input type="text" name="new_team_title" value="${esc(v.pick.newTitle ?? '')}" maxlength="100" placeholder="for example Linkly: short links that expire" aria-label="The new team's title, what people read; empty uses the name"></span></label>
 </fieldset>
 <div class="row"><button class="primary" type="submit" name="decision" value="allow">Allow</button><button type="submit" name="decision" value="deny">Deny</button></div>
-</form>`;
+</form>
+${newcomer ? '' : invitations}`;
+}
+
+/**
+ * The invitations waiting for an account, as a sign-in page lists them, each with its own Accept
+ * (`pick=accept:<id>`) and Decline (`pick=decline:<id>`). Anyone can make a team and invite any
+ * account, so an invitation is shown as what it is: by the team's name and the inviter's own login
+ * (a title is the inviter's say-so), and with Accept no more prominent than Decline.
+ */
+function invitationList(invitations: PendingInvitation[], login: string, provider: string): string {
+  return `<fieldset><legend>Invitations for <code>${esc(login)}</code></legend>
+<p class="muted">Anyone on konnect can invite any ${esc(provider)} account. Accept only one you expected, from someone you know. Accepting joins that team as a member, at Read: you read and send messages there, and sign in to it.</p>
+<ul class="choices">
+${invitations.map((i) => `<li><span>konnect <code>${esc(i.team)}</code><small>From ${i.invited_by_login ? `${esc(provider)} user <code>${esc(i.invited_by_login)}</code>` : `<code>${esc(i.invited_by)}</code>`}${i.owner !== i.invited_by ? `, for <code>${esc(i.owner)}</code>` : ''}, with ${esc(describe({ level: i.level }))}.${i.title && i.title !== i.team ? ` Its title, as its owner gives it: ${esc(i.title)}` : ''}</small></span>
+<span class="row"><button type="submit" name="pick" value="accept:${esc(i.id)}">Accept and sign in</button><button type="submit" name="pick" value="decline:${esc(i.id)}">Decline</button></span></li>`).join('\n')}
+</ul></fieldset>`;
 }
 
 /** What the setup page shows (konjir connect, Lee's instruction of 2026-11-01). */
@@ -353,15 +386,8 @@ ${personHidden(v)}
  */
 export function choosePage(v: ChooseView): string {
   if (v.refused) return denyOnly(v, v.refused);
-  // Anyone can make a team and invite any account, so an invitation is shown as what it is: below
-  // the person's own teams, by the team's name and the inviter's own login (a title is the
-  // inviter's say-so), and with Accept no more prominent than Decline.
-  const invitations = v.invitations.length ? `<fieldset><legend>Invitations for <code>${esc(v.login)}</code></legend>
-<p class="muted">Anyone on konnect can invite any ${esc(v.provider)} account. Accept only one you expected, from someone you know.</p>
-<ul class="choices">
-${v.invitations.map((i) => `<li><span>konnect <code>${esc(i.team)}</code><small>From ${i.invited_by_login ? `${esc(v.provider)} user <code>${esc(i.invited_by_login)}</code>` : `<code>${esc(i.invited_by)}</code>`}${i.owner !== i.invited_by ? `, for <code>${esc(i.owner)}</code>` : ''}, with ${esc(describe({ level: i.level }))}.${i.title && i.title !== i.team ? ` Its title, as its owner gives it: ${esc(i.title)}` : ''}</small></span>
-<span class="row"><button type="submit" name="pick" value="accept:${esc(i.id)}">Accept and sign in</button><button type="submit" name="pick" value="decline:${esc(i.id)}">Decline</button></span></li>`).join('\n')}
-</ul></fieldset>` : '';
+  // Below the person's own teams (invitationList).
+  const invitations = v.invitations.length ? invitationList(v.invitations, v.login, v.provider) : '';
   const teams = v.teams.length ? `<fieldset><legend>Your teams</legend>
 <ul class="choices">
 ${v.teams.map((k) => `<li><span><code>${esc(k.id)}</code>${k.title && k.title !== k.id ? ` ${esc(k.title)}` : ''}<small>You hold ${esc(describe(k.access))}</small></span>

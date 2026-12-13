@@ -64,20 +64,6 @@ function bindingsOf(req: Request, options: { publicHost?: string }): { id: strin
 }
 export const bindingCookieAttrs = (options: { publicHost?: string }, path: string) => (options.publicHost ? 'Path=/; Secure' : `Path=${path}`);
 
-/**
- * The invite a person opened, carried from the web page to konnect's own sign-in (W3.4): set by
- * POST /api/session/invite once konnect has checked it, read only by /oauth/authorize for the web
- * interface's own client, and cleared once the person consents. HttpOnly, SameSite=Lax (it must
- * survive the identity provider's redirect), for as long as a sign-in may take; behind the TLS proxy
- * `__Host-` (Secure, Path=/, no Domain), so no other host under the domain can plant one, and on
- * loopback scoped to /oauth.
- */
-export const inviteCookie = (options: { publicHost?: string }) => (options.publicHost ? '__Host-konjir_invite' : 'konjir_invite');
-export const setInviteCookie = (res: Response, options: { publicHost?: string }, token: string, maxAgeS: number) =>
-  res.append('set-cookie', `${inviteCookie(options)}=${token}; ${bindingCookieAttrs(options, '/oauth')}; HttpOnly; SameSite=Lax; Max-Age=${maxAgeS}`);
-export const clearInviteCookie = (res: Response, options: { publicHost?: string }) =>
-  res.append('set-cookie', `${inviteCookie(options)}=; ${bindingCookieAttrs(options, '/oauth')}; HttpOnly; SameSite=Lax; Max-Age=0`);
-
 export function cookieOf(req: Request, name: string): string | undefined {
   for (const part of (req.headers.cookie ?? '').split(';')) {
     const i = part.indexOf('=');
@@ -384,10 +370,8 @@ export class OAuthController {
       });
       return sendPage(res, 200, 'Sign in', signInPage({ client: client.name, web: client.web, redirect: redirectShown(redirectUri), providers }));
     }
-    // Only the web interface's own sign-in carries an invite (W3.4), from the cookie its page set.
-    const invite = client.web ? cookieOf(req, inviteCookie(this.options)) : undefined;
     await this.toIdentityProvider(req, res, base, idp, {
-      clientId: clientId!, redirectUri, clientState: state, codeChallenge: challenge, scope: str('scope'), resource, invite,
+      clientId: clientId!, redirectUri, clientState: state, codeChallenge: challenge, scope: str('scope'), resource,
       // Which of several sign-ins this is (`konjir connect`'s "agent N of M"): display only, kept
       // only when both are whole numbers, never part of the scope, so it grants nothing. Only from
       // an app on the person's own machine (every redirect URI loopback, as team's are): from a
@@ -583,7 +567,9 @@ export class OAuthController {
     if (!web && setupScope(pending.scope)) return this.setupConsent(res, status, id, csrf, pending, client, extra);
     if (!web && await this.signInApp(res, status, id, binding, csrf, extra)) return;
     if (!web && personScope(pending.scope)) return this.personConsent(res, status, id, csrf, pending, client, extra);
-    const { teams, agents, signedIn, lastAgent, invite } = await this.konnect.consentOptions(pending.person, { inviteKey: web ? pending.inviteKey : null, clientId: pending.clientId });
+    const { teams, agents, signedIn, lastAgent } = await this.konnect.consentOptions(pending.person, { clientId: pending.clientId });
+    // konnect's own web sign-in offers the invitations waiting for the account, as `choose:kolab`'s page does.
+    const invitations = web ? await this.konnect.invitationsFor(pending.person) : [];
     const login = extra.login ?? (await this.konnect.identities(pending.person)).find((i) => i.provider === pending.provider)?.login ?? pending.person;
     const pre = preselect(pending.scope);
     // `agent:` names an agent of theirs, or a label, as konjir login --agent takes it (<person>-<label>, API26).
@@ -591,15 +577,17 @@ export class OAuthController {
     // A team the scope names that the person can't reach (`konjir login --team`) is said so, with
     // the setup page's hint, and no other team is chosen in its place (D106).
     // Only a name a team can have is repeated on the page; anything else is said to be one they can't reach.
-    const unreached = !invite && pre.team && !teams.some((k) => k.id === pre.team)
+    const unreached = pre.team && !teams.some((k) => k.id === pre.team)
       ? (isTeamName(pre.team) && pre.team.length <= 100
         ? { team: pre.team, ...(await this.konnect.teamHint(pending.person, pre.team)) }
         : { meant: '', yours: '' })
       : undefined;
-    // An invite the person opened is what they came for: offered first (W3.4). Someone new, with no
-    // team and no invite, makes their first team here, named after them if that name is free to try.
+    // Someone new, with no team, makes their first team here, named after them if that name is free
+    // to try; unless an invitation waits for them: then nothing is chosen, and they accept it, decline
+    // it, or choose to make a team, by hand. Not the invitation either, even when there is one:
+    // anyone can invite any account, so accepting is never the page's default.
     const pick = extra.pick ?? {
-      team: invite ? undefined : unreached ? '' : pre.team ? `team:${pre.team}` : undefined,
+      team: unreached || (invitations.length && !teams.length) ? '' : pre.team ? `team:${pre.team}` : undefined,
       // Who the client works as, only among the person's own choices: an agent the scope names that
       // isn't a live agent of theirs is ignored, never shown and never honoured (D59). Never
       // Yourself: no client preselects the person, who chooses that by hand (D60). Without one named,
@@ -607,7 +595,7 @@ export class OAuthController {
       // grant or the agent is signed in through another client now; otherwise a new agent, never
       // one of theirs signed in elsewhere, whose session choosing it would end (ENF4).
       as: web ? undefined : named && agents.includes(named) ? `agent:${named}` : lastAgent ? `agent:${lastAgent}` : 'new-agent',
-      newName: !invite && !teams.length && isTeamName(pending.person) && pending.person.length <= 40 && !isReservedTeamName(pending.person) ? pending.person : undefined,
+      newName: !teams.length && isTeamName(pending.person) && pending.person.length <= 40 && !isReservedTeamName(pending.person) ? pending.person : undefined,
     };
     // The form leads on to the client's redirect URI, Allow and Deny alike, so the page's
     // form-action names it: a browser holds the 303 there to it too.
@@ -616,7 +604,7 @@ export class OAuthController {
     const locked = web ? undefined : scopeLock(pending.scope, (a) => namedAgent(a, pending.person!, agents));
     const view: ConsentView = {
       signIn: id, csrf, client: client?.name ?? 'An app', redirect: redirectShown(pending.redirectUri), web, konjirAdmin: !web && await this.konnect.isAdmin(pending.person), person: pending.person, login, provider: this.labelOf(pending.provider), created: !!extra.created,
-      teams, agents: web ? [] : agents, signedIn: web ? [] : signedIn, pick, error: extra.error, invite,
+      teams, agents: web ? [] : agents, signedIn: web ? [] : signedIn, pick, error: extra.error, invitations, note: extra.note,
       ...(locked ? { lock: { ...locked, step: pending.step } } : {}),
       ...(unreached ? { unreached: { ...('team' in unreached ? { team: unreached.team } : {}), meant: unreached.meant, yours: unreached.yours } } : {}),
     };
@@ -768,6 +756,27 @@ export class OAuthController {
     if (!setup && pending.clientId !== WEB_CLIENT && personScope(pending.scope)) {
       return this.personConsented(res, base, str, { id, binding, csrf, person: pending.person, scope: pending.scope, clientId: pending.clientId, provider: pending.provider });
     }
+    // konnect's own web sign-in: an invitation waiting for the account, accepted (joined, and the
+    // session opened there, in one transaction) or declined (the page shown again without it).
+    const invitation = pending.clientId === WEB_CLIENT ? /^(accept|decline):(.+)$/.exec(str('pick')) : null;
+    if (invitation) {
+      try {
+        if (invitation[1] === 'decline') {
+          const r = await this.konnect.declineInvitation(pending.person, invitation[2]);
+          return await this.consent(res, 200, id, binding, csrf, { note: `You declined the invitation to ${r.team}.` });
+        }
+        const r = await this.konnect.consent(binding, csrf, { as: { kind: 'self' }, team: { accept: invitation[2] } }, { selfOnly: true });
+        clearBinding(res, this.options, id);
+        // `joined` tells konnect's page which team to open (WebSessionController.callback): the one just joined.
+        return res.redirect(303, withParams(r.redirectUri, { code: r.code, state: r.clientState ?? undefined, iss: base, joined: r.team }));
+      } catch (e) {
+        if (e instanceof OAuthGrantError) return sendError(res, 400, e.message);
+        if (e instanceof AccessError || e instanceof ActorError || e instanceof TenancyError || e instanceof RoleError) {
+          return this.consent(res, 400, id, binding, csrf, { error: maskTokens(e) });
+        }
+        throw e;
+      }
+    }
     if (str('decision') !== 'allow') {
       // A setup denied because it can't be allowed: the app is told why, so konjir connect can say it,
       // as the server says it (published konnect reads `konjir connect` in it).
@@ -778,8 +787,6 @@ export class OAuthController {
       const r = await this.konnect.declineAuthorization(binding, csrf);
       if (!r) return this.stopped(res, { binding }, id);
       clearBinding(res, this.options, id);
-      // Declining drops the invite too, so no later sign-in in this browser offers it (W3.4).
-      if (pending.inviteKey) clearInviteCookie(res, this.options);
       return res.redirect(303, withParams(r.redirectUri, { error: 'access_denied', error_description: why ? `the setup can't be allowed: ${why}` : 'the person declined', state: r.clientState ?? undefined, iss: base }));
     }
     if (setup) {
@@ -804,17 +811,19 @@ export class OAuthController {
     // The form's fields, or their older names (kolab, new_kolab_name, new_kolab_title), which a page served before 0070 posts.
     const teamField = str('team') || str('kolab');
     const pick = { team: teamField, as: asField, label: str('agent_label'), newName: str('new_team_name') || str('new_kolab_name'), newTitle: str('new_team_title') || str('new_kolab_title') };
-    // The team field is `team:<name>` (`kolab:<name>` from a page served before 0070), `@new` or `@invite`: a team may be called anything a name allows.
-    if (!teamField) return this.consent(res, 400, id, binding, csrf, { error: 'Choose the team to work in.', pick });
+    // The team field is `team:<name>` (`kolab:<name>` from a page served before 0070) or `@new`: a
+    // team may be called anything a name allows. Anything else (`@invite`, which a page served while
+    // invite links lasted posts) chooses no team.
+    const team = teamField === '@new' ? { name: pick.newName, title: pick.newTitle || pick.newName }
+      : /^(team|kolab):./.test(teamField) ? teamField.slice(teamField.indexOf(':') + 1) : undefined;
+    if (!team) return this.consent(res, 400, id, binding, csrf, { error: 'Choose the team to work in.', pick });
     const choice: ConsentChoice = {
       as: asField === 'self' ? { kind: 'self' } : asField === 'new-agent' ? { kind: 'new-agent', label: pick.label } : { kind: 'agent', agent: asField.replace(/^agent:/, '') },
-      team: teamField === '@new' ? { name: pick.newName, title: pick.newTitle || pick.newName } : teamField === '@invite' ? { invite: true }
-        : /^(team|kolab):/.test(teamField) ? teamField.slice(teamField.indexOf(':') + 1) : '',
+      team,
     };
     try {
       const r = await this.konnect.consent(binding, csrf, choice, { selfOnly: pending.clientId === WEB_CLIENT });
       clearBinding(res, this.options, id);
-      if (pending.inviteKey) clearInviteCookie(res, this.options);
       res.redirect(303, withParams(r.redirectUri, { code: r.code, state: r.clientState ?? undefined, iss: base }));
     } catch (e) {
       if (e instanceof OAuthGrantError) return sendError(res, 400, e.message);

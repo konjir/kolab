@@ -14,8 +14,12 @@
  * - Web push on, with a VAPID key pair made in the database, previews on, and subscriptions taken
  *   at http on this machine too (a test's mock push service).
  * - The team `den`, owned by Fay (in no other team), for an invitation to Ann that she accepts.
- * - GitHub's stand-in finds the accounts `ann` and `eve` by username, so an owner invites them
- *   (konjir_invite): Ann is a person of konnect's, Eve only an account at the provider.
+ * - GitHub's stand-in finds the accounts `ann`, `eve` and `gus` by username, so an owner invites them
+ *   (konjir_invite): Ann is a person of konnect's, Eve and Gus only accounts at the provider, until
+ *   a test signs them in.
+ * - For tests only: while KONJIR_E2E_SEED_FILE is given, a file beside it, `<seed file>.next`,
+ *   holding { subject, login }, makes the next sign-in that account's instead of Ann's, once (the
+ *   file is deleted as it is read): signInAs in the e2e's hosts.ts writes it.
  * - KONJIR_E2E_SEED_FILE, if given: JSON { team, tokens, ids } written before it listens, each
  *   person's hand-issued session token (for a test's own calls, as Bo, say: a browser signs in) and
  *   the messages' ids, oldest first, and the DM's (dmIds); `ops`'s, { tokens, ids }, alike; and
@@ -23,7 +27,7 @@
  *
  *   PORT=7462 tsx --conditions=@konjir/source apps/server/scripts/konnect-local.ts
  */
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Konnect } from '@konjir/engine';
 import { ADMIN_DOER } from '@konjir/types';
 import { StubIdentity } from '../src/oauth/identity.js';
@@ -81,6 +85,18 @@ stub.as = { subject: ann.subject, login: ann.login, name: ann.name };
 // The accounts an invitation names, as GitHub's lookup would find them.
 stub.account({ subject: ann.subject, login: ann.login });
 stub.account({ subject: 'stub-eve', login: 'eve' });
+stub.account({ subject: 'stub-gus', login: 'gus' });
+// A test's next sign-in as someone other than Ann (the header's `.next` file).
+const nextFile = process.env.KONJIR_E2E_SEED_FILE ? `${process.env.KONJIR_E2E_SEED_FILE}.next` : undefined;
+const toProvider = stub.authorizationUrl.bind(stub);
+stub.authorizationUrl = (p) => {
+  if (nextFile && existsSync(nextFile)) {
+    const who = JSON.parse(readFileSync(nextFile, 'utf8')) as { subject: string; login: string };
+    rmSync(nextFile);
+    stub.next({ subject: who.subject, login: who.login, name: who.login });
+  }
+  return toProvider(p);
+};
 if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_FILE, JSON.stringify({ team: 'hub', tokens, ids, dmIds, ops: { tokens: opsTokens, ids: opsIds }, den: { tokens: denTokens } }), { mode: 0o600 });
 
 const server = await startServer({

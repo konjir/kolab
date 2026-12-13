@@ -537,3 +537,22 @@ test('a person who joins by accepting an invitation starts unread at their joini
   const now = await konnect.sendChannelMessage(session, 'general', 'after both');
   for (const s of [bobIn]) expect((await konnect.unreadChannels(s)).map((c) => c.items.map((m) => m.id))).toStrictEqual([[now.id]]);
 });
+
+test('konnect\'s web sign-in (selfOnly) accepts an invitation as the person, joining and issuing the code together; any other consent can\'t, and the invitation still waits', async () => {
+  const { konnect, session } = await anns();
+  const { invited: [inv] } = await konnect.inviteAccounts(session, ['bob'], lookup());
+  // An app's sign-in, as an agent or as the person, accepts nothing, and joins nothing.
+  const app = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir');
+  for (const as of [{ kind: 'self' } as const, { kind: 'new-agent', label: 'claude' } as const]) {
+    expect(await rejection(konnect.consent(app.binding, app.csrf, { as, team: { accept: inv.id } }))).toMatch(/an invitation is accepted by the person it names, on konnect's own sign-in/);
+  }
+  expect(await konnect.access('bob', 'anns')).toStrictEqual({ level: null });
+  expect((await konnect.invitationsFor('bob')).map((i) => i.id)).toStrictEqual([inv.id]);
+  // The web's: joined at Read, and the code's session in the team joined.
+  const web = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir');
+  const done = await konnect.consent(web.binding, web.csrf, { as: { kind: 'self' }, team: { accept: inv.id } }, { selfOnly: true });
+  expect(done.team).toBe('anns');
+  expect(await web.exchange(done.code)).toMatchObject({ actor: 'bob', team: 'anns' });
+  expect(await konnect.access('bob', 'anns')).toStrictEqual({ level: 'read' });
+  expect(await konnect.invitationsFor('bob')).toStrictEqual([]);
+});

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import type { Seeded } from '@konjir/konnect-client/testing';
 
@@ -29,6 +29,19 @@ export async function signIn(page: Page, next = '/dev') {
   await expect(page).toHaveURL(`${KONNECT}${next}`);
   if (next === '/dev') await expect(page.getByTestId('who')).toHaveText('ann in hub');
   else await expect(page.getByTestId('shell')).toBeVisible();
+}
+
+/**
+ * Starts `page`'s sign-in as the stub account `login` (`stub-<login>`) instead of Ann: the local
+ * server's next sign-in is that account's, once (konnect-local.ts's `.next` file). It stops on
+ * konnect's consent page, for the test to choose there.
+ */
+export async function startSignInAs(page: Page, login: string, next = '/') {
+  writeFileSync(`${process.env.KONJIR_E2E_SEED_FILE!}.next`, JSON.stringify({ subject: `stub-${login}`, login }), { mode: 0o600 });
+  await page.goto(`${KONNECT}/sign-in?next=${encodeURIComponent(next)}`);
+  await page.getByTestId('sign-in-button').click();
+  await expect(page.getByRole('heading', { name: 'Sign in to konnect' })).toBeVisible();
+  await expect(page.getByText(`Signed in with Stub as ${login}`)).toBeVisible();
 }
 
 /** The session cookie's token, as a test's own Node process calls /mcp with it (the browser's script never sees it). */

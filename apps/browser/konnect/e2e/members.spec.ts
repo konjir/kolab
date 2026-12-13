@@ -13,15 +13,15 @@ import { KONNECT, MCP_FROM_NODE, seeded, signIn } from './hosts.ts';
 const den = () => (seeded() as ReturnType<typeof seeded> & { den: { tokens: { fay: string } } }).den;
 const fay = async () => konnectApi(await teamClient(MCP_FROM_NODE, fixedToken(den().tokens.fay)));
 
-test('the owner sees every member with their role and agents, invites someone by their GitHub username, sees it waiting, and withdraws it', async ({ page }) => {
+test('the owner sees every member, owner or member, and their agents, invites someone by their GitHub username, sees it waiting, and withdraws it', async ({ page }) => {
   await signIn(page, '/hub');
   // From the team menu.
   await page.getByTestId('team-switcher').first().click();
   await page.getByTestId('team-members').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/members`);
   const list = page.getByTestId('member-list');
-  await expect(list.getByTestId('role-ann')).toHaveText(/^Owner/);
-  await expect(list.getByTestId('role-bo')).toHaveText(/^Member/);
+  await expect(list.getByTestId('standing-ann')).toHaveText(/^Owner/);
+  await expect(list.getByTestId('standing-bo')).toHaveText(/^Member/);
   await expect(list.getByTestId('member-bo-builder')).toContainText('@bo/builder');
   await expect(list.getByTestId('member-ann-kj')).toContainText('Your agent');
   // The owner removes others, never herself; anyone removes an agent of their own, and only theirs.
@@ -55,15 +55,15 @@ test('an invitation to Ann waits in her team menu; she joins, sees the team\'s p
   try {
     await signIn(page, '/hub');
     await page.getByTestId('team-switcher').first().click();
-    await expect(page.getByTestId('invitation-den')).toContainText('den from fay');
+    await expect(page.getByTestId('invitation-den')).toContainText('fay invited you to den');
     await page.getByTestId('accept-den').click();
     await expect(page).toHaveURL(`${KONNECT}/den`);
 
     // A member, not the owner: no inviting, no invitations, no removing anyone.
     await page.goto(`${KONNECT}/den/members`);
     await expect(page.getByTestId('members')).toContainText('fay owns den');
-    await expect(page.getByTestId('member-list').getByTestId('role-fay')).toHaveText(/^Owner/);
-    await expect(page.getByTestId('member-list').getByTestId('role-ann')).toHaveText(/^Member/);
+    await expect(page.getByTestId('member-list').getByTestId('standing-fay')).toHaveText(/^Owner/);
+    await expect(page.getByTestId('member-list').getByTestId('standing-ann')).toHaveText(/^Member/);
     await expect(page.getByTestId('invite')).toHaveCount(0);
     await expect(page.getByTestId('invitations')).toHaveCount(0);
     await expect(page.getByTestId('remove-fay')).toHaveCount(0);

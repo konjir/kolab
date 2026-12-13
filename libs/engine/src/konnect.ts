@@ -16,7 +16,7 @@ import {
   MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion,
   AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_TEAM_TITLE, MAX_NAME,
   MAX_MESSAGE_TEXT, isInboxEvent, ORG_ROLES, textLength, VISIBILITIES, type OutboxKind, type OutboxState, type Access, type AccessHolder, type AccessLevel,
-  type AccessSource, type TeamAccessView, type InviteLevel, type InvitePreview, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind,
+  type AccessSource, type TeamAccessView, type InviteLevel, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind,
   type Archivable, type ArchiveTarget, type TeamRow, type OrgRole, type Visibility, type KonnectEvent, type AuditAction, type AuditEvent, type Doer, type Member, type Message,
   type Conversation, type AgentActivityItem, type AgentStatus, AGENT_SUMMARY_CHARS, AGENT_NOTIFY_LEVELS, DEFAULT_AGENT_NOTIFY, MAX_AGENT_STATE_NOTE, AGENT_STUCK_PUSH_EVERY_S, type AgentNotifyLevel,
   type Channel, type PushDevice, type NotificationPrefs, type PushNotification, type PushData, type SentMessage, type NotificationLevel, type PushPlatform, PUSH_PLATFORMS, NOTIFICATION_LEVELS,
@@ -67,19 +67,17 @@ export interface PendingAuthorization {
   clientId: string; redirectUri: string; clientState: string | null; scope: string | null; provider: string;
   /** The person, once the identity provider has said who signed in. */
   person: string | null;
-  /** The key of the invite the web interface's sign-in carries (W3.4), if any; never a registered client's. */
-  inviteKey: string | null;
   /** Which of several sign-ins this is, as the client said (`konjir connect`'s "agent N of M"): display only, never part of the scope. */
   step: { n: number; of: number } | null;
 }
 
 /**
  * What a person consents to: who the client acts as, in which team (or a new one of theirs, or the
- * one the sign-in's invite names, W3.4).
+ * one an invitation waiting for them names, accepted: konnect's own web sign-in only).
  */
 export interface ConsentChoice {
   as: { kind: 'self' } | { kind: 'agent'; agent: string } | { kind: 'new-agent'; label: string };
-  team: string | { name: string; title: string } | { invite: true };
+  team: string | { name: string; title: string } | { accept: string };
 }
 
 /** What the token endpoint hands a client: the secrets, shown once, and the session they reach. */
@@ -2229,10 +2227,8 @@ export class Konnect {
    * identity provider, so the provider's answer counts only in the browser that asked, with the
    * state it was given (CSRF). Old requests and codes are cleared as it goes.
    */
-  async beginAuthorization(r: { provider: string; clientId: string; redirectUri: string; clientState?: string; codeChallenge: string; scope?: string; resource?: string; invite?: string; step?: { n: number; of: number } | null }): Promise<{ binding: string; state: string }> {
+  async beginAuthorization(r: { provider: string; clientId: string; redirectUri: string; clientState?: string; codeChallenge: string; scope?: string; resource?: string; step?: { n: number; of: number } | null }): Promise<{ binding: string; state: string }> {
     if (!PKCE_CHALLENGE.test(r.codeChallenge)) throw new OAuthGrantError('invalid_request', 'code_challenge must be an S256 challenge: 43 base64url characters');
-    // Invite links went with konnect's web interface: an invite given here is not kept.
-    const inviteKey = null;
     // Display only: kept when it is one, checked again here, never otherwise.
     const step = r.step ? signInStep(String(r.step.n), String(r.step.of)) : null;
     const binding = randomBytes(32).toString('base64url');
@@ -2249,7 +2245,7 @@ export class Konnect {
       `insert into oauth_request(id, state_key, provider, client_id, redirect_uri, client_state, code_challenge, scope, resource, expires_at, invite_key, step, steps)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + $10 * interval '1 second', $11, $12, $13)`,
       [sessionKey(binding), sessionKey(state), r.provider, r.clientId, r.redirectUri, r.clientState ?? null, r.codeChallenge,
-        r.scope ?? null, r.resource ?? null, this.oauth.requestTtlS, inviteKey, step?.n ?? null, step?.of ?? null]);
+        r.scope ?? null, r.resource ?? null, this.oauth.requestTtlS, null, step?.n ?? null, step?.of ?? null]);
     return { binding, state };
   }
 
@@ -2296,34 +2292,31 @@ export class Konnect {
    * its consent form's token: a form from an earlier sign-in that this one replaced has another.
    */
   async pendingAuthorization(binding: string, opts: { state?: string; csrf?: string } = {}): Promise<PendingAuthorization | undefined> {
-    const r = (await this.db.query<{ client_id: string; redirect_uri: string; client_state: string | null; scope: string | null; actor_id: string | null; provider: string; invite_key: string | null; step: number | null; steps: number | null }>(
-      `select client_id, redirect_uri, client_state, scope, actor_id, provider, invite_key, step, steps from oauth_request
+    const r = (await this.db.query<{ client_id: string; redirect_uri: string; client_state: string | null; scope: string | null; actor_id: string | null; provider: string; step: number | null; steps: number | null }>(
+      `select client_id, redirect_uri, client_state, scope, actor_id, provider, step, steps from oauth_request
         where id = $1 and expires_at > now() and claimed_at is null and ($2::text is null or state_key = $2) and ($3::text is null or csrf_key = $3)`,
       [sessionKey(binding), opts.state === undefined ? null : sessionKey(opts.state), opts.csrf === undefined ? null : sessionKey(opts.csrf)])).rows[0];
-    return r && { clientId: r.client_id, redirectUri: r.redirect_uri, clientState: r.client_state, scope: r.scope, person: r.actor_id, provider: r.provider, inviteKey: r.invite_key,
+    return r && { clientId: r.client_id, redirectUri: r.redirect_uri, clientState: r.client_state, scope: r.scope, person: r.actor_id, provider: r.provider,
       step: r.step !== null && r.steps !== null ? { n: Number(r.step), of: Number(r.steps) } : null };
   }
 
   /**
    * What the consent page offers a person: the teams they can reach, with their access there, and
-   * their own agents (D30), each live; and, for a sign-in that carries one (`inviteKey`), the invite,
-   * while it is still good (W3.4). `signedIn` names the agents that hold an open session now, which
+   * their own agents (D30), each live. The invitations waiting for them are invitationsFor's. `signedIn` names the agents that hold an open session now, which
    * choosing them ends (ENF4: one each). `lastAgent` is the agent `clientId` was last granted for
    * this person, if it is still one of theirs, and only while that grant stands and the agent holds
    * no open session through another client: none for a client signing in for the first time, none
    * after the person revoked it (they disconnected it on purpose), and none where choosing it would
    * end a session elsewhere.
    */
-  async consentOptions(person: string, opts: { inviteKey?: string | null; clientId?: string } = {}): Promise<{
-    teams: { id: string; title: string; access: Access }[]; agents: string[]; signedIn: string[]; lastAgent?: string; invite?: InvitePreview;
+  async consentOptions(person: string, opts: { clientId?: string } = {}): Promise<{
+    teams: { id: string; title: string; access: Access }[]; agents: string[]; signedIn: string[]; lastAgent?: string;
   }> {
     const teams = [];
     for (const id of await this.reachable(person)) {
       const k = await this.requireTeam(id);
       if (!k.archived) teams.push({ id, title: k.title, access: await accessIn(this.db, person, id) });
     }
-    // Invite links went with konnect's web interface: a sign-in that still carries one is offered no invite.
-    const invite: InvitePreview | undefined = undefined;
     const agents = (await this.listActors({ owner: person })).map((a) => a.id);
     // Open as liveSessions counts it: not ended, and its grant, if any, neither revoked nor lapsed.
     const open = agents.length ? (await this.db.query<{ actor_id: string; client_id: string | null }>(
@@ -2337,7 +2330,6 @@ export class Konnect {
     return {
       teams, agents, signedIn: agents.filter((a) => open.some((o) => o.actor_id === a)),
       ...(last && !last.revoked && agents.includes(last.actor_id) && !elsewhere(last.actor_id) ? { lastAgent: last.actor_id } : {}),
-      ...(invite ? { invite } : {}),
     };
   }
 
@@ -2350,12 +2342,12 @@ export class Konnect {
    * which is for people), only the person themselves. Returns the authorization code, one use, and
    * where to send it; the authorization is used up.
    */
-  async consent(binding: string, csrf: string, choice: ConsentChoice, opts: { selfOnly?: boolean } = {}): Promise<{ code: string; redirectUri: string; clientState: string | null }> {
+  async consent(binding: string, csrf: string, choice: ConsentChoice, opts: { selfOnly?: boolean } = {}): Promise<{ code: string; redirectUri: string; clientState: string | null; team: string }> {
     // Claimed first, before anything is made: a second submission of the form at once is refused.
-    const req = (await this.db.query<{ client_id: string; redirect_uri: string; client_state: string | null; code_challenge: string; scope: string | null; resource: string | null; actor_id: string | null; invite_key: string | null }>(
+    const req = (await this.db.query<{ client_id: string; redirect_uri: string; client_state: string | null; code_challenge: string; scope: string | null; resource: string | null; actor_id: string | null }>(
       `update oauth_request set claimed_at = now()
         where id = $1 and csrf_key = $2 and expires_at > now() and actor_id is not null and claimed_at is null
-       returning client_id, redirect_uri, client_state, code_challenge, scope, resource, actor_id, invite_key`, [sessionKey(binding), sessionKey(csrf)])).rows[0];
+       returning client_id, redirect_uri, client_state, code_challenge, scope, resource, actor_id`, [sessionKey(binding), sessionKey(csrf)])).rows[0];
     if (!req?.actor_id) throw new OAuthGrantError('access_denied', 'this sign-in expired or was already used; start again');
     try {
       return await this.consentClaimed(binding, csrf, { ...req, actor_id: req.actor_id }, choice, opts);
@@ -2367,8 +2359,8 @@ export class Konnect {
   }
 
   private async consentClaimed(binding: string, csrf: string,
-    req: { client_id: string; redirect_uri: string; client_state: string | null; code_challenge: string; scope: string | null; resource: string | null; actor_id: string; invite_key: string | null },
-    choice: ConsentChoice, opts: { selfOnly?: boolean }): Promise<{ code: string; redirectUri: string; clientState: string | null }> {
+    req: { client_id: string; redirect_uri: string; client_state: string | null; code_challenge: string; scope: string | null; resource: string | null; actor_id: string },
+    choice: ConsentChoice, opts: { selfOnly?: boolean }): Promise<{ code: string; redirectUri: string; clientState: string | null; team: string }> {
     const person = req.actor_id;
     if (await this.archivedActor(person)) throw new ActorError(`${person} is archived, so it can't sign in`);
     if (opts.selfOnly && choice.as.kind !== 'self') throw new AccessError('the web interface is for people: sign in as yourself');
@@ -2394,9 +2386,12 @@ export class Konnect {
     const issued = { code, redirectUri: req.redirect_uri, clientState: req.client_state };
     let team: string;
     if (typeof choice.team === 'string') team = choice.team;
-    else if ('invite' in choice.team) {
-      // Invite links went with konnect's web interface: none is accepted.
-      throw new AccessError('this sign-in carries no invite: choose a team');
+    else if ('accept' in choice.team) {
+      // An invitation waiting for the person, accepted on konnect's own web sign-in, which is for
+      // people (selfOnly): joined, and the code issued, in one transaction (acceptInvitation), so
+      // the session opens in the team it names.
+      if (!opts.selfOnly || choice.as.kind !== 'self') throw new AccessError('an invitation is accepted by the person it names, on konnect\'s own sign-in: choose a team');
+      return { ...issued, team: await this.acceptInvitation(choice.team.accept, person, (tx, joined) => issue(tx, person, joined)) };
     } else {
       await this.makeOwnTeam(person, choice.team.name, choice.team.title);
       team = choice.team.name;
@@ -2413,7 +2408,7 @@ export class Konnect {
     if (actor !== person) await this.grantOwnAgent(person, actor, team);
     if (!(await accessIn(this.db, actor, team)).level) throw new AccessError(`${actor} has no access to team ${team}`);
     await this.db.transaction((tx) => issue(tx, actor, team));
-    return issued;
+    return { ...issued, team };
   }
 
   /**

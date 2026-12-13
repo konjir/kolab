@@ -9,7 +9,7 @@ import type {
 } from '@konjir/types';
 import { KONNECT, WEB_OPTIONS, type WebOptions } from '../tokens.js';
 import {
-  WEB_CALLBACK, WEB_CLIENT, bindingCookieAttrs, clearInviteCookie, cookieOf, originOf, sameSecret,
+  WEB_CALLBACK, WEB_CLIENT, bindingCookieAttrs, cookieOf, originOf, sameSecret,
 } from '../oauth/oauth.controller.js';
 import {
   WebPeople, checkOrigin, clearSessionCookie, refreshCookieName, setSessionCookie, tokenOf,
@@ -148,6 +148,9 @@ export class WebSessionController {
       res.append('set-cookie', `${browserCookie(this.options)}=${browser}; ${bindingCookieAttrs(this.options, pkcePath)}; HttpOnly; SameSite=Lax; Max-Age=${BROWSER_COOKIE_S}`);
       await this.people.check(t.accessToken);
       setSessionCookie(res, t.accessToken, this.options, t.refreshToken);
+      // An invitation accepted on the sign-in's page (`joined`, the team the session opened in): its
+      // team opens, rather than the one last open in this browser, unless the sign-in began elsewhere.
+      if (q.joined === t.team && new URL(to, base).pathname === '/') to = `/${encodeURIComponent(t.team)}`;
       back();
     } catch (e) {
       this.logger.warn(`a web sign-in failed: ${maskTokens(e)}`);
@@ -184,6 +187,5 @@ export class WebSessionController {
     if (person) await run(() => this.web.signOut(token!));
     if (refresh) await this.konnect.revokeToken(refresh, { clientId: WEB_CLIENT }).catch(() => undefined);
     clearSessionCookie(res, this.options);
-    clearInviteCookie(res, this.options);
   }
 }
