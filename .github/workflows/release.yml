@@ -181,20 +181,16 @@ jobs:
   # ghcr.io/konjir/konnect:<version> (and :latest), for linux/amd64 and linux/arm64, with its build
   # provenance attested in each registry, as konnect's npm package is.
   #
-  # OFF until its registries and credentials exist (`if: false` below). Lee makes, once:
-  #   - the ECR Public registry alias `konjir` (ECR Public console, us-east-1) and its repository
-  #     `konnect`;
-  #   - an IAM role that release.yml's image job may assume from this repository's main branch
-  #     (deploy/terraform/github-oidc beside konjir-deploy-production, applied from his machine),
-  #     allowed ecr-public:GetAuthorizationToken, sts:GetServiceBearerToken and the push actions
-  #     on that repository alone, named in the repository variable KONNECT_IMAGE_ROLE;
-  #   - nothing for ghcr.io: GITHUB_TOKEN pushes there with packages: write, and the package
-  #     ghcr.io/konjir/konnect is made public once, in the organization's package settings.
-  # Then: remove `false &&`, and make the record job need this one.
+  # Its registry and role are deploy/terraform/github-oidc's (image.tf): the repository `konnect` in
+  # ECR Public, under the alias `konjir`, which Lee asks for once in the console, and the role
+  # konjir-konnect-image, which only this workflow on main may assume, named in the repository
+  # variable KONNECT_IMAGE_ROLE. ghcr.io needs nothing: GITHUB_TOKEN pushes with packages: write,
+  # and the package ghcr.io/konjir/konnect is made public once, in the organization's settings.
+  # A release is recorded only once its image is out, so every recorded version can be installed.
   image:
     name: Image
     needs: [start, server]
-    if: ${{ false && !cancelled() && needs.server.result == 'success' }}
+    if: ${{ !cancelled() && needs.server.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
@@ -253,7 +249,7 @@ jobs:
 
   record:
     name: Record the release
-    needs: [server, packages]
+    needs: [server, packages, image]
     # Every part went out, or wasn't in this release.
     if: ${{ !cancelled() && needs.server.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04

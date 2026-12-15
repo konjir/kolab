@@ -77,10 +77,25 @@ recorded and alarmed.
 
 ## Updating
 
-Run `deploy-branch.sh` again from a newer commit, with only `--profile`, `--region` and `--domain`
-(and `--stack-name` if the stack isn't named `konnect`): every other parameter keeps its value. A release with a new migration can't be undone by an older
-image (an earlier release refuses a newer database), so take a snapshot first:
+Every konnect release publishes its image as `public.ecr.aws/konjir/konnect:<version>` (and
+`ghcr.io/konjir/konnect:<version>`), for both architectures. To move to one, take a snapshot first
+if the release has a new migration (an earlier release refuses a newer database, so it can't be
+undone by an older image):
 `aws rds create-db-snapshot --db-instance-identifier <DatabaseInstance> --db-snapshot-identifier konnect-before-<release>`.
+Then update the stack with the new image, keeping every other parameter:
+
+```sh
+aws cloudformation update-stack --stack-name konnect --use-previous-template --capabilities CAPABILITY_IAM \
+  --parameters ParameterKey=ImageUri,ParameterValue=public.ecr.aws/konjir/konnect:<version> \
+    $(for k in $(aws cloudformation describe-stacks --stack-name konnect --query 'Stacks[0].Parameters[?ParameterKey!=`ImageUri`].ParameterKey' --output text); do printf 'ParameterKey=%s,UsePreviousValue=true ' "$k"; done)
+```
+
+(or, in the CloudFormation console: Update → Use current template → change `ImageUri`). A release
+that changes the stack itself says so in its notes; update with its template then.
+
+To run a commit that isn't released, run `deploy-branch.sh` again from it, with only `--profile`,
+`--region` and `--domain` (and `--stack-name` if the stack isn't named `konnect`): it builds the
+image into the account's own ECR, and every other parameter keeps its value.
 
 The database's master password is rotated by RDS every 7 days. The task reads it as it starts, and
 connections already open keep working; a new one after a rotation fails until the task restarts,
