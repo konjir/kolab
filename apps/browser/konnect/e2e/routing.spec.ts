@@ -113,3 +113,10 @@ test('Kit 3 detects a new deployment when the tab is focused', async ({ page }) 
   await expect(page.getByTestId('updated')).toBeVisible();
   expect(asked).toBeGreaterThan(0);
 });
+
+test('a team\'s page with nobody signed in (the session gone) goes to sign in, and back to it after', async ({ page }) => {
+  await page.context().clearCookies();
+  await page.goto(`${KONNECT}/hub/mentions`);
+  await expect(page).toHaveURL(`${KONNECT}/sign-in?next=${encodeURIComponent('/hub/mentions')}`);
+  await expect(page.getByTestId('sign-in-button')).toHaveAttribute('href', /return=.*%2Fhub%2Fmentions/);
+});

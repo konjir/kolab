@@ -4,6 +4,7 @@
   stream is open while a team's screens are, and each update re-reads the team's queries.
 -->
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { desk } from '#lib/desk.svelte.ts';
   import Home from '#lib/Home.svelte';
@@ -31,6 +32,13 @@
     localStorage.setItem('konnect.team', team);
     const stop = listenTo(team, onTeamUpdate(qc, team), (open) => { live = open; });
     return () => { stop(); live = false; };
+  });
+  // Nobody signed in (none ever, or the session gone, say after the server forgot it): a team's
+  // queries never run, so its screens would say "Reading…" for good. To sign in, then back here.
+  // A session that ended while in use says so instead (the root layout's notice).
+  $effect(() => {
+    if (session.me !== null || session.ended) return;
+    void goto(`/sign-in?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replace: true });
   });
   const tab = $derived([teamHome(data.team), ...(['dms', 'activity', 'you'] as const).map((t) => teamHref(data.team, t))].includes(page.url.pathname));
 </script>
