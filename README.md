@@ -56,6 +56,8 @@ npm run serve             # bin/konnect-server: port 7420, data in ./.konjir; pr
 
 konnect's app is then at http://localhost:7420/ (build it first: `npx nx run @konjir/browser-konnect:build`; until then the root answers 503 saying so). With no GitHub OAuth app, sign in with the stub identity, for development and browser tests only: `KONJIR_STUB_IDENTITY=ann npm run serve` signs whoever opens the sign-in page in as `ann`, with no check; the server refuses it with a public host or beside GitHub's settings. Point the CLI at it with `KONNECT_URL=http://127.0.0.1:7420/mcp bin/konnect login`.
 
+For design work on konnect's app, `npm run dev:local` (`tools/konnect-dev.mjs`) runs the app from `vite dev` at http://localhost:5173, with hot reload, in front of a local server with seeded teams (`apps/server/scripts/konnect-local.ts`, the one the browser tests run against: its database in memory; the teams hub, ops and den, with people, agents and 300 messages; the stub sign-in makes you Ann). An edit to the app shows at once; restart it after an edit to the server, which seeds afresh. Ctrl-C stops both.
+
 ## Testing
 
 ```

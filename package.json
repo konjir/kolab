@@ -19,7 +19,8 @@
     "build": "nx run-many -t build",
     "test:postgres": "KONJIR_TEST_POSTGRES=1 nx run-many -t test",
     "release:trust": "bash tools/npm-trust.sh",
-    "serve": "bin/konnect-server"
+    "serve": "bin/konnect-server",
+    "dev:local": "node tools/konnect-dev.mjs"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
