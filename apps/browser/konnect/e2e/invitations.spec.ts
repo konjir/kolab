@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
 import { konnectApi } from '@konjir/konnect-client';
 import { teamClient } from '@konjir/konnect-client/mcp';
 import { fixedToken } from '@konjir/konnect-client/testing';
-import { KONNECT, MCP_FROM_NODE, seeded, signIn, startSignInAs } from './hosts.ts';
+import { KONNECT, MCP_FROM_NODE, seeded, signIn, signInAtStub, startSignInAs } from './hosts.ts';
 
 /** den's seed (apps/server/scripts/konnect-local.ts): Fay's session there. */
 const den = () => (seeded() as ReturnType<typeof seeded> & { den: { tokens: { fay: string } } }).den;
@@ -27,10 +27,12 @@ test('an owner invites someone who has never signed in; their first sign-in show
     await startSignInAs(eve, 'eve');
     // The invitation, as what it is, and nothing chosen for her: no team of her own unless she chooses one.
     await expect(eve.getByText('Invitations for eve')).toBeVisible();
-    await expect(eve.getByText('Anyone on konnect can invite any Stub account.')).toBeVisible();
+    await expect(eve.getByText("Any team's owner on konnect can invite any Stub account.")).toBeVisible();
     await expect(eve.getByRole('listitem').filter({ hasText: 'konnect hub' })).toContainText('From Stub user ann, with Read.');
     await expect(eve.locator('input[name="team"]:checked')).toHaveCount(0);
-    await expect(eve.getByText('You are a member of no team yet, and no team is chosen for you.')).toBeVisible();
+    // Only an admin makes a team: none is offered to her.
+    await expect(eve.getByText('You are a member of no team yet. Accept the invitation above to join a team.')).toBeVisible();
+    await expect(eve.locator('input[name="team"][value="@new"]')).toHaveCount(0);
     await eve.getByRole('button', { name: 'Accept and sign in' }).click();
     await expect(eve).toHaveURL(`${KONNECT}/hub`);
     await expect(eve.getByTestId('shell')).toHaveAttribute('data-team', 'hub');
@@ -66,52 +68,52 @@ test('an owner invites someone who has never signed in; their first sign-in show
   }
 });
 
-test('someone whose first sign-in made a team of their own accepts an invitation later, from the card at the top of their Home', async ({ browser }) => {
+test('someone uninvited is refused at sign-in; invited to den, he joins it, and a later invitation, to hub, is a card at the top of his Home', async ({ browser }) => {
   const context = await browser.newContext();
   const gus = await context.newPage();
   const fay = await as(den().tokens.fay);
+  const ann = await as(seeded().tokens.ann!);
   try {
-    // No invitation yet: a team of his own is what the page offers.
+    // konnect is by invitation: no account is made for him.
+    await signInAtStub(gus, 'gus');
+    await expect(gus.getByText('konnect here is by invitation, and no invitation waits for @gus')).toBeVisible();
+
+    // Fay invites him to den: he signs up, accepting it.
+    expect((await fay.invite(['gus'])).invited.map((i) => i.account)).toStrictEqual(['gus']);
     await startSignInAs(gus, 'gus');
-    await expect(gus.locator('input[name="team"][value="@new"]')).toBeChecked();
-    await expect(gus.getByText('Invitations for gus')).toHaveCount(0);
-    // No name is suggested for it: Allow with it empty asks for one, and his login isn't filled in.
-    await expect(gus.getByLabel(/^The new team's name/)).toHaveValue('');
-    await gus.getByRole('button', { name: 'Allow' }).click();
-    await expect(gus.getByText('Name your new team')).toBeVisible();
-    await gus.getByLabel(/^The new team's name/).fill('gus-lab');
-    await gus.getByRole('button', { name: 'Allow' }).click();
-    await expect(gus).toHaveURL(`${KONNECT}/gus-lab`);
+    await gus.getByRole('button', { name: 'Accept and sign in' }).click();
+    await expect(gus).toHaveURL(`${KONNECT}/den`);
     await expect(gus.getByTestId('invitation-cards')).toHaveCount(0);
 
-    // Fay invites him; the card shows on his Home (here, at a desk's width, the sidebar) once konnect is asked again.
-    const { invited } = await fay.invite(['gus']);
-    expect(invited.map((i) => i.account)).toStrictEqual(['gus']);
+    // Ann invites him to hub; the card shows on his Home (here, at a desk's width, the sidebar) once konnect is asked again.
+    expect((await ann.invite(['gus'])).invited.map((i) => i.account)).toStrictEqual(['gus']);
     await gus.reload();
-    const card = gus.getByTestId('invitation-card-den');
-    await expect(card).toContainText('fay invited you to den');
+    const card = gus.getByTestId('invitation-card-hub');
+    await expect(card).toContainText('ann invited you to hub');
     await expect(card.getByRole('button')).toHaveText(['Decline', 'Accept']);
-    await expect(card).toContainText('Accept joins den as a member');
+    await expect(card).toContainText('Accept joins hub as a member');
     // A dot on the team's tile while it waits; in the team menu, the invitation comes first.
     await expect(gus.getByTestId('invitation-dot')).toBeVisible();
     await expect(gus.getByTestId('team-switcher')).toHaveAttribute('aria-label', /1 invitation waiting/);
     await gus.getByTestId('team-switcher').click();
     const sheet = gus.getByTestId('team-switcher-sheet');
-    await expect(sheet.locator('.k-section-title')).toHaveText(['Invitations', 'gus-lab', 'Switch teams']);
-    await expect(sheet.getByTestId('invitation-den')).toContainText('fay invited you to den');
+    await expect(sheet.locator('.k-section-title')).toHaveText(['Invitations', 'den', 'Switch teams']);
+    await expect(sheet.getByTestId('invitation-hub')).toContainText('ann invited you to hub');
     await sheet.getByTestId('team-menu-done').click();
-    await card.getByTestId('invitation-accept-den').click();
-    await expect(gus).toHaveURL(`${KONNECT}/den`);
-    await expect(gus.getByTestId('shell')).toHaveAttribute('data-team', 'den');
+    await card.getByTestId('invitation-accept-hub').click();
+    await expect(gus).toHaveURL(`${KONNECT}/hub`);
+    await expect(gus.getByTestId('shell')).toHaveAttribute('data-team', 'hub');
     await expect(gus.getByTestId('invitation-cards')).toHaveCount(0);
     await expect(gus.getByTestId('invitation-dot')).toHaveCount(0);
-    expect((await fay.members()).members.map((m) => m.actor)).toContain('gus');
-    // Still his own team's too.
-    await gus.goto(`${KONNECT}/gus-lab`);
-    await expect(gus.getByTestId('shell')).toHaveAttribute('data-team', 'gus-lab');
+    expect((await ann.members()).members.map((m) => m.actor)).toContain('gus');
+    // Still den's too.
+    await gus.goto(`${KONNECT}/den`);
+    await expect(gus.getByTestId('shell')).toHaveAttribute('data-team', 'den');
   } finally {
     await context.close();
     await fay.removeMember('gus').catch(() => undefined);
     for (const i of (await fay.invitations()).invitations) await fay.withdrawInvitation(i.id);
+    await ann.removeMember('gus').catch(() => undefined);
+    for (const i of (await ann.invitations()).invitations) await ann.withdrawInvitation(i.id);
   }
 });

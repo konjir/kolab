@@ -100,7 +100,7 @@ test('choose:kolab: the page lists the invitations waiting for the account and t
   expect(p.html).toContain('<strong>konnect</strong> on this computer asks to work in konnect as you, <code>bob</code>');
   // The person's own teams come first; an invitation after, by the team's name and the inviter's own login, its title only as the owner's say-so.
   expect(p.html).toContain('konnect <code>anns</code><small>From Stub user <code>ann</code>, with Read. Its title, as its owner gives it: Ann&#39;s</small>');
-  expect(p.html).toContain('Anyone on konnect can invite any Stub account. Accept only one you expected, from someone you know.');
+  expect(p.html).toContain("Any team's owner on konnect can invite any Stub account. Accept only one you expected, from someone you know.");
   expect(buttons(p.html)).toStrictEqual(['pick=team:bobs', `pick=accept:${inv.id}`, `pick=decline:${inv.id}`, 'decision=deny']);
   expect(p.html.indexOf('Your teams')).toBeLessThan(p.html.indexOf('Invitations for'));
   // Accept is no more prominent than Decline: no primary button on the page.

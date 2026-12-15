@@ -40,6 +40,8 @@ export class ActorError extends Error { name = 'ActorError'; }
  * the sign-in pages answer with 403 and stop, rather than offer the person anything to try again.
  */
 export class ArchivedSignInError extends ActorError {}
+/** Someone with no account signed in, with no invitation waiting for them: konnect is by invitation. */
+export class SignUpClosedError extends ActorError {}
 
 /**
  * Access refused: a session whose actor can't do this in its team, an agent granted more than
@@ -2063,7 +2065,11 @@ export class Konnect {
   /**
    * The person an identity provider says signed in (D55). An identity is the provider's own stable
    * id for someone (`subject`: GitHub's numeric user id), never their login, which can change
-   * hands. The first time an identity signs in, it signs up: a new person, and their user account,
+   * hands. konnect is by invitation: an identity with no person signs up only if an invitation to a
+   * team waits for it (konjir_invite, by that identity), or it is the initial admin while konnect has
+   * no admin; anyone else is refused (SignUpClosedError) and nothing is made. An admin adds someone
+   * else by making the person and linking the identity (linkIdentity). The first time an identity
+   * signs in, it signs up: a new person, and their user account,
    * named after their login (lowercased), or, if a live or archived account or actor holds that
    * name in any case (D52), or it is reserved, a variant of it (signUpNames). An existing person is
    * never matched by name: an admin links one to an identity (linkIdentity). A person who is
@@ -2083,6 +2089,29 @@ export class Konnect {
    * changes hands on GitHub gains nothing. Unset by default; startServer sets it.
    */
   readonly initialAdmin: { login?: string } = {};
+
+  /**
+   * Self-registration: whether anyone may sign up uninvited, and any person make a team. Off, and
+   * no setting turns it on (Lee, 2026-12-15): konnect is by invitation (signInWith), and only a
+   * Konjir admin makes teams (teamMakerRefusal). Tests, and konnect-local's seed, turn it on to make
+   * people and teams the way they were made before.
+   */
+  readonly selfRegistration = { open: false };
+
+  /** Whether `who`, with no person yet, may sign up: an invitation waits for that identity, or it is the initial admin while konnect has none. */
+  private async maySignUp(who: { provider: string; subject: string; login: string }): Promise<boolean> {
+    if (this.selfRegistration.open) return true;
+    if ((await this.db.query(`select 1 from team_invitation i where i.provider = $1 and i.subject = $2 and ${liveInvitation('i.')} limit 1`, [who.provider, who.subject])).rows.length) return true;
+    const want = this.initialAdmin.login?.trim().toLowerCase();
+    if (!want || ![GITHUB_PROVIDER, 'stub'].includes(who.provider) || who.login.trim().toLowerCase() !== want) return false;
+    return !(await this.db.query(`select 1 from konjir_admin limit 1`)).rows.length;
+  }
+
+  /** Why `person` can't make a team: only a Konjir admin makes one (Lee, 2026-12-15). Undefined for an admin. */
+  async teamMakerRefusal(person: string): Promise<string | undefined> {
+    if (this.selfRegistration.open || await this.isAdmin(person)) return undefined;
+    return 'only a Konjir admin makes teams here: ask one to make the team, or ask a team\'s owner to invite you';
+  }
 
   private async grantInitialAdmin(actor: string, who: { provider: string; login: string }): Promise<void> {
     const want = this.initialAdmin.login?.trim().toLowerCase();
@@ -2113,6 +2142,9 @@ export class Konnect {
     };
     const known = await linked();
     if (known) return { actor: known, created: false };
+    if (!(await this.maySignUp({ ...who, login }))) {
+      throw new SignUpClosedError(`konnect here is by invitation, and no invitation waits for @${login}: ask a team's owner to invite @${login}, then sign in again`);
+    }
     // A login that reads as an existing person's agent, `<person>-<label>`, signs up as gh_<login>,
     // so no one passes for someone's agent, or takes a name that person's agent would have (D30).
     const base = login.toLowerCase();
@@ -2472,6 +2504,8 @@ export class Konnect {
       }
       plan.team = { id: setup.team, title: k.title, made: false, owner: k.owner_id, access };
     } else {
+      const notAdmin = await this.teamMakerRefusal(person);
+      if (notAdmin) return refuse(`no team named ${setup.team} exists, and ${notAdmin}`);
       if (setup.team.length > 40) return refuse(`"${setup.team}" can't be a new team's name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
       if (isReservedTeamName(setup.team)) return refuse(`the team name ${setup.team} ${reservedFor(setup.team)}: choose another`);
       const c = (await this.db.query<{ owned: number; recent: number }>(
@@ -3952,6 +3986,8 @@ export class Konnect {
     }
     // Joining never makes one: a free name is no team to join.
     if (intent === 'join') return refuse(`no team named ${name} exists, so there is nothing to join and nothing was made. Check the name with whoever asked you to join.`);
+    const notAdmin = await this.teamMakerRefusal(person);
+    if (notAdmin) return refuse(`no team named ${name} exists, and ${notAdmin}`);
     if (isReservedTeamName(name)) return refuse(`the team name ${name} ${reservedFor(name)}: choose another`);
     const c = (await this.db.query<{ owned: number; recent: number }>(
       `select count(*)::int as owned, count(*) filter (where created_at > now() - $2 * interval '1 millisecond')::int as recent
@@ -4830,6 +4866,8 @@ export class Konnect {
     const p = await this.actor(person);
     if (p.kind !== 'person') throw new AccessError(`${person} is an agent: only a person makes a team of their own`);
     if (await this.archivedActor(person)) throw new AccessError(`${person} is archived, so it owns no new team`);
+    const notAdmin = await this.teamMakerRefusal(person);
+    if (notAdmin) throw new AccessError(notAdmin);
     const s = { actor_id: person };
     if (!isTeamName(name) || name.length > 40) throw new TenancyError(`"${name}" isn't a valid team name: up to 40 lowercase letters, digits and '-', starting with a letter or digit`);
     if (isReservedTeamName(name)) throw new TenancyError(`the team name ${name} ${reservedFor(name)}; choose another`);

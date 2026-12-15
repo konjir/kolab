@@ -96,6 +96,8 @@ export interface ConsentView {
   web: boolean;
   /** The person is a Konjir admin: choosing Yourself gives the client every admin verb, as them (D111), and the page says so. */
   konjirAdmin?: boolean;
+  /** Whether the person may make a team here (only a Konjir admin may): the page offers a new team only then. */
+  makesTeams?: boolean;
   person: string; login: string; provider: string; created: boolean;
   teams: { id: string; title: string; access: Access }[];
   agents: string[];
@@ -237,17 +239,18 @@ ${newcomer ? invitations : ''}
 <p><strong>${esc(v.client)}</strong> ${v.web ? 'opens a session for you.' : `asks to work in konnect, and gets its answer at <code>${esc(v.redirect)}</code>. Its name is what it calls itself: allow it only if you just connected it. It gets a token that lasts 15 minutes and renews itself until you sign out or revoke it.`}</p>
 ${v.error ? `<p class="err" role="alert">${esc(v.error)}</p>` : ''}
 ${v.unreached ? `<p class="err" role="alert">${esc(unreachedSays(v.unreached, false))} No team is chosen for you: choose one below, or deny it, and ask again with the name of one of the teams below.</p>` : ''}
-${newcomer ? `<p>You are a member of no team yet, and no team is chosen for you. To make a team of your own instead of accepting ${waiting.length === 1 ? 'the invitation' : 'an invitation'} above, choose it below and Allow.</p>` : ''}
+${newcomer && v.makesTeams ? `<p>You are a member of no team yet, and no team is chosen for you. To make a team of your own instead of accepting ${waiting.length === 1 ? 'the invitation' : 'an invitation'} above, choose it below and Allow.</p>` : ''}
+${!v.teams.length && !v.makesTeams ? `<p class="note" role="status">You are a member of no team yet. ${waiting.length ? `Accept ${waiting.length === 1 ? 'the invitation' : 'an invitation'} above to join a team.` : 'Accept an invitation waiting for you in konnect\'s app, or ask a team\'s owner to invite you: only a Konjir admin makes teams here.'}</p>` : ''}
 <input type="hidden" name="sign_in" value="${esc(v.signIn)}">
 <input type="hidden" name="csrf" value="${esc(v.csrf)}">
 ${who}
 <fieldset><legend>In the team</legend>
 ${v.teams.map((k) => `<label class="opt"><input type="radio" name="team" value="team:${esc(k.id)}"${checked(team === `team:${k.id}`)}><span><code>${esc(k.id)}</code> ${esc(k.title)}<small>You hold ${esc(describe(k.access))}</small></span></label>`).join('\n')}
-<label class="opt"><input type="radio" name="team" value="@new"${checked(team === '@new')}><span>A new private team of your own
+${v.makesTeams ? `<label class="opt"><input type="radio" name="team" value="@new"${checked(team === '@new')}><span>A new private team of your own
 <small><strong>Name</strong>: its address, unique on this server, the one <code>konjir connect --team</code> takes. Name it for what the team is, not for yourself. Lowercase letters, digits and '-'.</small>
 <input type="text" name="new_team_name" value="${esc(v.pick.newName ?? '')}" maxlength="40" placeholder="for example acme-platform" aria-label="The new team's name, its address: what konjir connect --team takes">
 <small><strong>Title</strong>: what people read. Leave it empty to use the name.</small>
-<input type="text" name="new_team_title" value="${esc(v.pick.newTitle ?? '')}" maxlength="100" placeholder="for example Linkly: short links that expire" aria-label="The new team's title, what people read; empty uses the name"></span></label>
+<input type="text" name="new_team_title" value="${esc(v.pick.newTitle ?? '')}" maxlength="100" placeholder="for example Linkly: short links that expire" aria-label="The new team's title, what people read; empty uses the name"></span></label>` : ''}
 </fieldset>
 <div class="row"><button class="primary" type="submit" name="decision" value="allow">Allow</button><button type="submit" name="decision" value="deny">Deny</button></div>
 </form>
@@ -256,13 +259,13 @@ ${newcomer ? '' : invitations}`;
 
 /**
  * The invitations waiting for an account, as a sign-in page lists them, each with its own Accept
- * (`pick=accept:<id>`) and Decline (`pick=decline:<id>`). Anyone can make a team and invite any
+ * (`pick=accept:<id>`) and Decline (`pick=decline:<id>`). Any team's owner can invite any
  * account, so an invitation is shown as what it is: by the team's name and the inviter's own login
  * (a title is the inviter's say-so), and with Accept no more prominent than Decline.
  */
 function invitationList(invitations: PendingInvitation[], login: string, provider: string): string {
   return `<fieldset><legend>Invitations for <code>${esc(login)}</code></legend>
-<p class="muted">Anyone on konnect can invite any ${esc(provider)} account. Accept only one you expected, from someone you know. Accepting joins that team as a member, at Read: you read and send messages there, and sign in to it.</p>
+<p class="muted">Any team's owner on konnect can invite any ${esc(provider)} account. Accept only one you expected, from someone you know. Accepting joins that team as a member, at Read: you read and send messages there, and sign in to it.</p>
 <ul class="choices">
 ${invitations.map((i) => `<li><span>konnect <code>${esc(i.team)}</code><small>From ${i.invited_by_login ? `${esc(provider)} user <code>${esc(i.invited_by_login)}</code>` : `<code>${esc(i.invited_by)}</code>`}${i.owner !== i.invited_by ? `, for <code>${esc(i.owner)}</code>` : ''}, with ${esc(describe({ level: i.level }))}.${i.title && i.title !== i.team ? ` Its title, as its owner gives it: ${esc(i.title)}` : ''}</small></span>
 <span class="row"><button type="submit" name="pick" value="accept:${esc(i.id)}">Accept and sign in</button><button type="submit" name="pick" value="decline:${esc(i.id)}">Decline</button></span></li>`).join('\n')}

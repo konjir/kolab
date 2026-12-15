@@ -32,7 +32,7 @@ export default defineConfig({
     timeout: 120_000,
     stdout: 'pipe',
   }, {
-    command: `KONJIR_STUB_IDENTITY=ada-e2e KONJIR_STUB_TOKEN_TTL_S=3:12 ../../../bin/konnect-server --port ${SIGNIN_PORT} --data "$(mktemp -d)" --quiet`,
+    command: `KONJIR_STUB_IDENTITY=ada-e2e KONJIR_INITIAL_ADMIN=ada-e2e KONJIR_STUB_TOKEN_TTL_S=3:12 ../../../bin/konnect-server --port ${SIGNIN_PORT} --data "$(mktemp -d)" --quiet`,
     url: `http://127.0.0.1:${SIGNIN_PORT}/healthz`,
     reuseExistingServer: false,
     timeout: 60_000,

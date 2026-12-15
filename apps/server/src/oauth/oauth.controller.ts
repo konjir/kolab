@@ -604,7 +604,7 @@ export class OAuthController {
     // A scope naming the agent and team together locks the page to them (D97).
     const locked = web ? undefined : scopeLock(pending.scope, (a) => namedAgent(a, pending.person!, agents));
     const view: ConsentView = {
-      signIn: id, csrf, client: client?.name ?? 'An app', redirect: redirectShown(pending.redirectUri), web, konjirAdmin: !web && await this.konnect.isAdmin(pending.person), person: pending.person, login, provider: this.labelOf(pending.provider), created: !!extra.created,
+      signIn: id, csrf, client: client?.name ?? 'An app', redirect: redirectShown(pending.redirectUri), web, konjirAdmin: !web && await this.konnect.isAdmin(pending.person), makesTeams: !(await this.konnect.teamMakerRefusal(pending.person)), person: pending.person, login, provider: this.labelOf(pending.provider), created: !!extra.created,
       teams, agents: web ? [] : agents, signedIn: web ? [] : signedIn, pick, error: extra.error, invitations, note: extra.note,
       ...(locked ? { lock: { ...locked, step: pending.step } } : {}),
       ...(unreached ? { unreached: { ...('team' in unreached ? { team: unreached.team } : {}), meant: unreached.meant, yours: unreached.yours } } : {}),

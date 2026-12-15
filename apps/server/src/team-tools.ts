@@ -65,7 +65,7 @@ export class TeamTools {
 
   @McpTool({
     name: 'konjir_make_team',
-    description: 'For a person\'s own session in konnect\'s app only: make a new team, private and yours, with no agent, exactly as a sign-in that creates a team does: its name follows the team rules and is unique across Konjir, so a name that is taken, by anyone, yours too, is refused with a free one suggested, and a reserved or badly formed one is refused; you own at most a few teams, and make only a few in a while. This sign-in stays where it is: konjir_switch_team moves it there. Any other app\'s sign-in is refused. Returns the team (and role, kept for the clients that read it).',
+    description: 'For a Konjir admin\'s own session in konnect\'s app only (no one else makes teams): make a new team, private and yours, with no agent, exactly as a sign-in that creates a team does: its name follows the team rules and is unique across Konjir, so a name that is taken, by anyone, yours too, is refused with a free one suggested, and a reserved or badly formed one is refused; you own at most a few teams, and make only a few in a while. This sign-in stays where it is: konjir_switch_team moves it there. Any other app\'s sign-in is refused. Returns the team (and role, kept for the clients that read it).',
     schema: makeTeam,
   })
   makeTeam({ name }: z.infer<typeof makeTeam>, context?: McpToolContext) {

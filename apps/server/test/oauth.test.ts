@@ -715,7 +715,7 @@ test('konnect\'s web sign-in offers the invitations waiting for the account: som
   expect(html).toContain('Welcome: you are <code>tom</code> here, new to konnect.');
   // Each invitation, as choose:kolab's page shows it: by its team and the inviter's own login, Accept no more prominent than Decline.
   expect(html).toContain('Invitations for <code>tom</code>');
-  expect(html).toContain('Anyone on konnect can invite any Stub account. Accept only one you expected, from someone you know.');
+  expect(html).toContain("Any team's owner on konnect can invite any Stub account. Accept only one you expected, from someone you know.");
   expect(html).toContain('konnect <code>anns</code><small>From Stub user <code>ann</code>, with Read.');
   expect(buttonsOf(html)).toStrictEqual([`pick=accept:${invites.anns}`, `pick=decline:${invites.anns}`, `pick=accept:${invites.bens}`, `pick=decline:${invites.bens}`, 'decision=allow', 'decision=deny']);
   expect(html.match(/class="primary"/g)).toHaveLength(1);   // Allow, in the main form: never Accept

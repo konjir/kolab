@@ -38,9 +38,12 @@ const messages = Number(process.env.KONJIR_SEED_MESSAGES ?? 300);
 const by = { by: ADMIN_DOER };
 
 const konnect = await Konnect.open({});
-// Ann is the stub identity's person: signing in with it signs her in.
+// Ann is the stub identity's person, added as an admin adds anyone (konnect is by invitation):
+// signing in with it signs her in. She is a Konjir admin, so she makes teams.
 const ann = { provider: 'stub', subject: 'stub-ann', login: 'ann', name: 'Ann' };
-await konnect.signInWith(ann);
+await konnect.addActor('ann', { name: 'Ann', ...by });
+await konnect.linkIdentity('ann', ann, by);
+await konnect.makeAdmin('ann', by);
 const others = ['bo', 'cy', 'di'];
 for (const p of others) await konnect.addActor(p, { name: p[0]!.toUpperCase() + p.slice(1), ...by });
 await konnect.createTeam('hub', { owner: 'ann', title: 'Hub', ...by });

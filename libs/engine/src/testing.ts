@@ -99,12 +99,15 @@ async function onServer(sql: string) {
  * after the file. Its outbox worker isn't started: a test drains the outbox (drainOutbox) or
  * starts the worker as it needs.
  */
-export async function openKonnect(options: Parameters<typeof Konnect.open>[0] & { appDevSchemes?: boolean } = {}): Promise<TestKonnect> {
-  const { appDevSchemes, ...rest } = options;
+export async function openKonnect(options: Parameters<typeof Konnect.open>[0] & { appDevSchemes?: boolean; selfRegistration?: boolean } = {}): Promise<TestKonnect> {
+  const { appDevSchemes, selfRegistration, ...rest } = options;
   const store = rest.dataDir || rest.databaseUrl ? {} : await testStore();
   const konnect = await TestKonnect.open({ ...rest, ...store });
   // konnect's development builds' schemes are redirect URIs in tests, as in local-konnect (KONJIR_APP_DEV_SCHEMES=on); never in production.
   konnect.appRedirects.devSchemes = appDevSchemes ?? true;
+  // Anyone signs up and makes teams, as before konnect was by invitation, unless a test says not:
+  // most tests make their people that way. Never so outside tests.
+  konnect.selfRegistration.open = selfRegistration ?? true;
   opened.push(konnect);
   return konnect;
 }

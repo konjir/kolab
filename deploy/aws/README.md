@@ -71,6 +71,10 @@ with `npm install` run at its top.
    will for every admin made). From then on you run the admin verbs as yourself. The app installs
    from the browser.
 
+7. **Make a team and invite people.** konnect is by invitation: no one else can sign up until a
+   team's owner invites their GitHub username, and only an admin makes teams. Make the first team
+   on the sign-in page, then invite people to it from the app.
+
 The break-glass admin token, for when no admin can sign in, is the secret the `AdminTokenSecret`
 output names (`aws secretsmanager get-secret-value --secret-id <arn>`); every use of it is
 recorded and alarmed.
