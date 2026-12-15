@@ -1,7 +1,7 @@
 <!--
   Activity: unread mentions of you, and channel messages past an agent's reply cap, newest first,
   from what waits for you (the answers resource). Each opens its conversation at the message.
-  Every mention, read or not, is a link away (Mentions).
+  Every mention and direct message to you, read or not, is a link away (Mentions).
 -->
 <script lang="ts">
   import { Avatar, Icon, type IconName } from '@konjir/browser-ui';
@@ -47,7 +47,7 @@
       {/each}
     </div>
   </section>
-  <a class="kb line small all" href={teamHref(data.team, 'mentions')} data-testid="all-mentions"><Icon name="mention" size={14} weight={2.2} /> Every mention of you, read or not</a>
+  <a class="kb line small all" href={teamHref(data.team, 'mentions')} data-testid="all-mentions"><Icon name="mention" size={14} weight={2.2} /> Every mention and direct message to you</a>
 </Screen>
 
 <style>

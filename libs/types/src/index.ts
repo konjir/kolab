@@ -632,8 +632,12 @@ export interface ChannelMessage {
   sent_at: string;
 }
 
-/** A channel message that mentions the person (konjir_list_mentions), and whether it is after their read position in its channel. */
-export type Mention = ChannelMessage & { unread: boolean };
+/**
+ * What konjir_list_mentions lists: a channel message that mentions the person, unread while it is
+ * after their read position in its channel; or a direct message to them, an implied mention,
+ * unread while they haven't read it.
+ */
+export type Mention = (ChannelMessage & { kind: 'channel'; unread: boolean }) | (Message & { kind: 'dm'; unread: boolean });
 
 /**
  * What a search found it in (konjir_search_messages): a channel, by its name, or a direct

@@ -6103,10 +6103,13 @@ export class Konnect {
   // ---- mentions ------------------------------------------------------------------
 
   /**
-   * One page of the channel messages of the session's team that mention its actor, read or not,
-   * newest first (konjir_list_mentions), each with `unread`: whether it is after the actor's read
-   * position in its channel. A member only, as channels are (channelMembers). Paged by id, from the
-   * mentions' index on (team, actor, message) (0059). It reads only, and moves no read position.
+   * One page of what mentions the session's actor in its team, read or not, newest first
+   * (konjir_list_mentions): the channel messages that mention it, and the direct messages sent to
+   * it, each an implied mention. A channel message is unread while it is after the actor's read
+   * position in its channel; a direct message, while it has no receipt. Both are keyed by their ids
+   * (ULIDs, which sort as they were sent), so one keyset pages the two, each side read from its own
+   * index: the mentions' on (team, actor, message) (0059) and the messages' on (team, to, id) (0050).
+   * A member only, as channels are (channelMembers). It reads only, and moves nothing.
    */
   async mentionsPage(sessionId: string, page: PageOpts = {}): Promise<{ items: Mention[]; next: string | null }> {
     const s = await this.session(sessionId);
@@ -6114,14 +6117,32 @@ export class Konnect {
     const size = pageSize(page.limit);
     const list = scoped('mentions', { team: s.team, actor: s.actor_id });
     const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
-    const rows = (await this.db.query<ChannelMessageRow & { unread: boolean }>(
+    const found = (await this.db.query<{ kind: 'channel' | 'dm'; id: string }>(
+      `select kind, id from (
+         (select 'channel' as kind, x.message_id as id from channel_mention x
+           where x.team_id = $1 and x.actor_id = $2 and ($3::text is null or x.message_id < $3) order by x.message_id desc limit $4)
+         union all
+         (select 'dm' as kind, m.id from message m
+           where m.team_id = $1 and m.sent_to = $2 and ($3::text is null or m.id < $3) order by m.id desc limit $4)
+       ) z order by id desc limit $4`, [s.team, s.actor_id, before ?? null, size + 1])).rows;
+    const { rows: shown, next } = pageOf(found, size, list, (r) => [r.id]);
+    const ids = (kind: 'channel' | 'dm') => shown.filter((r) => r.kind === kind).map((r) => r.id);
+    const chans = new Map((await this.db.query<ChannelMessageRow & { unread: boolean }>(
       `select ${CHANNEL_MESSAGE_COLUMNS}, m.id > coalesce(r.read_to, '') as unread
-         from channel_mention x join channel_message m on m.id = x.message_id join channel c on c.id = m.channel_id
-         left join channel_read r on r.channel_id = m.channel_id and r.actor_id = x.actor_id
-        where x.team_id = $1 and x.actor_id = $2 and ($3::text is null or x.message_id < $3)
-        order by x.message_id desc limit $4`, [s.team, s.actor_id, before ?? null, size + 1])).rows;
-    const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
-    return { items: shown.map((m) => ({ ...channelMessageOf(m), unread: m.unread })), next };
+         from channel_message m join channel c on c.id = m.channel_id
+         left join channel_read r on r.channel_id = m.channel_id and r.actor_id = $2
+        where m.id = any($1::text[])`, [ids('channel'), s.actor_id])).rows.map((m) => [m.id, m]));
+    const dms = new Map((await this.db.query<MessageRow>(
+      `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id where m.id = any($1::text[])`, [ids('dm')])).rows.map((m) => [m.id, m]));
+    const items = shown.map((r): Mention => {
+      if (r.kind === 'channel') {
+        const m = chans.get(r.id)!;
+        return { kind: 'channel', ...channelMessageOf(m), unread: m.unread };
+      }
+      const m = dms.get(r.id)!;
+      return { kind: 'dm', ...messageOf(m), unread: m.read_at === null };
+    });
+    return { items, next };
   }
 
   // ---- searching messages (migration 0064) -------------------------------------

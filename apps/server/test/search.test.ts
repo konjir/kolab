@@ -67,13 +67,14 @@ test('konjir_search_messages finds what the caller reads, with where it was said
   expect(Object.keys((await tool(mcp, ann, 'konjir_list_channel_messages', { channel: 'general' })).ok!).sort()).toStrictEqual(['channel', 'messages', 'next']);
 });
 
-test('konjir_list_mentions lists the channel messages that mention the caller, every channel, newest first, read or not, in pages', async () => {
+test('konjir_list_mentions lists what mentions the caller, newest first, read or not: channel messages that mention them, every channel, and direct messages to them; in pages', async () => {
   const konnect = await openKonnect();
   for (const id of ['ann', 'bo', 'cy']) await konnect.addActor(id);
   await konnect.createTeam('hub', { owner: 'ann' });
   for (const id of ['bo', 'cy']) await konnect.grant('hub', id, 'write');
   const ann = await konnect.openSession('ann', { team: 'hub' });
   const bo = await konnect.openSession('bo', { team: 'hub' });
+  const cy = await konnect.openSession('cy', { team: 'hub' });
   const mcp = await serve(konnect);
   await konnect.makeChannel(bo, 'ops');
 
@@ -81,17 +82,31 @@ test('konjir_list_mentions lists the channel messages that mention the caller, e
   await konnect.sendChannelMessage(bo, 'general', 'Cy only', { mentions: ['cy'] });
   await konnect.sendChannelMessage(bo, 'general', 'Nobody');
   await konnect.markChannelRead(ann, 'general', first.id);
+  const dmRead = await konnect.sendMessage(cy, 'ann', 'Read this one');
+  await konnect.markMessagesRead(ann, 'cy', dmRead.id);
   const second = await konnect.sendChannelMessage(bo, 'ops', 'Ann and Cy', { mentions: ['ann', 'cy'] });
+  await konnect.sendMessage(ann, 'bo', 'From Ann: not hers to be told of');
+  await konnect.sendMessage(bo, 'cy', 'Between Bo and Cy');
+  const dm = await konnect.sendMessage(bo, 'ann', 'Ann, lunch?');
 
-  expect((await tool(mcp, ann, 'konjir_list_mentions')).ok).toStrictEqual({
-    mentions: [{ ...second, unread: true }, { ...first, unread: false }],
-    next: null,
-  });
-  const page = (await tool(mcp, ann, 'konjir_list_mentions', { limit: 1 })).ok!;
-  expect(page).toMatchObject({ mentions: [{ id: second.id }], next: expect.any(String) });
-  expect((await tool(mcp, ann, 'konjir_list_mentions', { limit: 1, cursor: page.next })).ok).toMatchObject({ mentions: [{ id: first.id }], next: null });
-  // Nothing moved: general's mention read, ops's not, as before.
-  expect((await tool(mcp, ann, 'konjir_list_mentions')).ok).toMatchObject({ mentions: [{ unread: true }, { unread: false }] });
-  expect((await tool(mcp, bo, 'konjir_list_mentions')).ok).toStrictEqual({ mentions: [], next: null });
+  const all = (await tool(mcp, ann, 'konjir_list_mentions')).ok!;
+  expect(all).toMatchObject({ next: null });
+  expect((all.mentions as { kind: string; id: string; unread: boolean }[]).map((m) => [m.kind, m.id, m.unread])).toStrictEqual([
+    ['dm', dm.id, true], ['channel', second.id, true], ['dm', dmRead.id, false], ['channel', first.id, false],
+  ]);
+  expect((all.mentions as unknown[])[1]).toStrictEqual({ kind: 'channel', ...second, unread: true });
+  expect((all.mentions as unknown[])[0]).toMatchObject({ kind: 'dm', id: dm.id, from: 'bo', to: 'ann', message: 'Ann, lunch?', read_at: null, unread: true });
+  // In pages, across both kinds.
+  const seen: string[] = [];
+  let cursor: unknown;
+  do {
+    const p = (await tool(mcp, ann, 'konjir_list_mentions', { limit: 1, ...(cursor ? { cursor } : {}) })).ok!;
+    seen.push(...(p.mentions as { id: string }[]).map((m) => m.id));
+    cursor = p.next;
+  } while (cursor);
+  expect(seen).toStrictEqual([dm.id, second.id, dmRead.id, first.id]);
+  // Nothing moved: the DM to Ann and ops's mention still unread.
+  expect(((await tool(mcp, ann, 'konjir_list_mentions')).ok!.mentions as { unread: boolean }[]).map((m) => m.unread)).toStrictEqual([true, true, false, false]);
+  expect((await tool(mcp, bo, 'konjir_list_mentions')).ok).toMatchObject({ mentions: [{ kind: 'dm', message: 'From Ann: not hers to be told of' }], next: null });
   expect((await tool(mcp, ann, 'konjir_list_mentions', { cursor: 'nope' })).error).toMatch(/invalid cursor/);
 });

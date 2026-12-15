@@ -82,7 +82,7 @@ export const keys = {
    * `what` names the read, and its arguments follow, so a write re-reads them all.
    */
   config: (team: string, ...what: (string | number)[]) => [team, 'config', ...what] as const,
-  /** The messages that mention the person, newest first (an infinite query: a live update re-reads its pages). */
+  /** What mentions the person, channel messages and direct messages to them, newest first (an infinite query: a live update re-reads its pages). */
   mentions: (team: string) => [team, 'mentions'] as const,
   /** A search's results: never re-read by a live update (liveKeys). */
   search: (team: string, q: string, where?: string) => [team, 'search', q, where ?? ''] as const,

@@ -97,7 +97,7 @@ export const konnectApi = (client: ToolCaller) => ({
   search: (query: string, where?: string, cursor?: string) => call<SearchPage>(client, 'konjir_search_messages', {
     query, limit: SEARCH_PAGE_DEFAULT, ...(where ? { in: where } : {}), ...(cursor ? { cursor } : {}),
   }),
-  /** The channel messages that mention the person, newest first, read or not, MENTIONS_PAGE a page. */
+  /** What mentions the person, newest first, read or not: channel messages that mention them, and direct messages to them; MENTIONS_PAGE a page. */
   mentions: (cursor?: string) => call<Page<'mentions', Mention>>(client, 'konjir_list_mentions', { limit: MENTIONS_PAGE, ...(cursor ? { cursor } : {}) }),
   /** "Read up to here": a channel's read position, or a DM's messages to the person, up to `upTo` (never back). */
   markChannelRead: (channel: string, upTo: string) => call<{ channel: string; read_to: string; moved: boolean }>(client, 'konjir_mark_channel_read', { channel, up_to: upTo }),

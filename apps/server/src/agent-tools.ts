@@ -372,7 +372,7 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_list_mentions',
-    description: `List the channel messages in your team that mention you, newest first, read or not, without moving your read position. For members only. Returns { mentions, next }: each the message as konjir_list_channel_messages gives it, with unread, whether it is after your read position in its channel. Open one at its message with konjir_list_channel_messages around=<its id>.${PAGED}`,
+    description: `List what mentions you in your team, newest first, read or not, without marking anything read: the channel messages that mention you, and the direct messages sent to you, each an implied mention. For members only. Returns { mentions, next }: each with kind, channel or dm, and unread; a channel message as konjir_list_channel_messages gives it, unread while it is after your read position in its channel; a direct message as konjir_list_messages gives it, unread until you read it. Open one at its message with konjir_list_channel_messages (channel) or konjir_list_messages (with=its from), around=<its id>.${PAGED}`,
     schema: listMentions,
     annotations: { readOnlyHint: true },
   })

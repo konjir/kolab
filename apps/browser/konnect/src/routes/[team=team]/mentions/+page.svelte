@@ -1,15 +1,16 @@
 <!--
-  Mentions (`/<team>/mentions`): every channel message that mentions you, read or not, newest
-  first, from konjir_list_mentions, a page at a time as you scroll. A long list, so it is
-  virtualized (virtualizer.svelte.ts): only the rows on screen are in the page. Each opens its
-  channel at the message; one after your read position there is bold. Activity leads here.
+  Mentions (`/<team>/mentions`): everything that mentions you, read or not, newest first, from
+  konjir_list_mentions: channel messages that mention you, and direct messages to you, each an
+  implied mention. A page at a time as you scroll; a long list, so it is virtualized
+  (virtualizer.svelte.ts): only the rows on screen are in the page. Each opens its conversation at
+  the message; one still unread is bold. Activity leads here.
 -->
 <script lang="ts">
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
   import { createInfiniteQuery } from '@tanstack/svelte-query';
   import ListRow from '#lib/ListRow.svelte';
-  import { senderName } from '#lib/names.ts';
+  import { isGone, senderName } from '#lib/names.ts';
   import { membersQuery } from '#lib/queries.svelte.ts';
   import { conversationHref, teamHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
@@ -50,18 +51,21 @@
     <div class="body">
       {#if mentions.error}<p class="k-problem" role="alert">{mentions.error.message}</p>{/if}
       {#if mentions.isPending}<p class="k-hint">Reading…</p>{/if}
-      {#if mentions.data && items.length === 0}<p class="k-hint" data-testid="mentions-empty">No one has mentioned you in a channel yet.</p>{/if}
+      {#if mentions.data && items.length === 0}<p class="k-hint" data-testid="mentions-empty">No one has mentioned you or sent you a message yet.</p>{/if}
       <div class="sizer" style:height="{list.totalSize}px">
         {#each list.items as row (row.key)}
           {@const m = items[row.index]!}
           {@const sender = members.data?.members.find((x) => x.actor === m.from)}
-          <div class="row" data-index={row.index} style:transform="translateY({row.start}px)" {@attach list.measure}>
-            <ListRow href={conversationHref(data.team, 'channel', m.channel, { message: m.id })} testid="mention-{m.id}" unread={m.unread}
-              title="{senderName(m, members.data?.members)} in #{m.channel}" subtitle={quoteOf(m.message, 140)} time={shortWhen(m.sent_at)}>
+          {@const href = m.kind === 'channel' ? conversationHref(data.team, 'channel', m.channel, { message: m.id })
+            : isGone(m.from, m.from_deleted) ? undefined : conversationHref(data.team, 'dm', m.from, { message: m.id })}
+          <div class="row" data-index={row.index} data-kind={m.kind} style:transform="translateY({row.start}px)" {@attach list.measure}>
+            <ListRow {href} testid="mention-{m.id}" unread={m.unread}
+              title={m.kind === 'channel' ? `${senderName(m, members.data?.members)} in #${m.channel}` : `${senderName(m, members.data?.members)}, to you`}
+              subtitle={quoteOf(m.message, 140)} time={shortWhen(m.sent_at)}>
               {#snippet leading()}
                 <span class="who">
                   <Avatar name={sender?.kind === 'agent' ? (sender.owner ?? m.from) : m.from} agent={sender?.kind === 'agent'} size={40} />
-                  <span class="mark"><Icon name="mention" size={10} weight={2.4} /></span>
+                  <span class="mark"><Icon name={m.kind === 'channel' ? 'mention' : 'message'} size={10} weight={2.4} /></span>
                 </span>
               {/snippet}
             </ListRow>
