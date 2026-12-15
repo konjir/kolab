@@ -22,7 +22,7 @@ import {
   type Channel, type PushDevice, type NotificationPrefs, type PushNotification, type PushData, type SentMessage, type NotificationLevel, type PushPlatform, PUSH_PLATFORMS, NOTIFICATION_LEVELS,
   DEFAULT_NOTIFICATION_LEVEL, EXPO_PUSH_TOKEN, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel,
 } from '@konjir/types';
-import type { AccountDeleted, AccountDeletionBlocker, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
+import type { AccountDeleted, AccountDeletionBlocker, Mention, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
 import { KONNECT_ROOT_ADDRESSES, isTeamName } from '@konjir/types';
 
 // ---------------------------------------------------------------------------
@@ -6098,6 +6098,30 @@ export class Konnect {
     const { rows: shown, ...cursors } = await pageBothWays(read, list, page, size,
       () => new LimitError(`around names no message of #${c.name} in team ${s.team}: give the id of one, as konjir_list_channel_messages lists them`));
     return { channel: c.name, items: shown.map(channelMessageOf), ...cursors };
+  }
+
+  // ---- mentions ------------------------------------------------------------------
+
+  /**
+   * One page of the channel messages of the session's team that mention its actor, read or not,
+   * newest first (konjir_list_mentions), each with `unread`: whether it is after the actor's read
+   * position in its channel. A member only, as channels are (channelMembers). Paged by id, from the
+   * mentions' index on (team, actor, message) (0059). It reads only, and moves no read position.
+   */
+  async mentionsPage(sessionId: string, page: PageOpts = {}): Promise<{ items: Mention[]; next: string | null }> {
+    const s = await this.session(sessionId);
+    await this.channelMembers(this.db, s);
+    const size = pageSize(page.limit);
+    const list = scoped('mentions', { team: s.team, actor: s.actor_id });
+    const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
+    const rows = (await this.db.query<ChannelMessageRow & { unread: boolean }>(
+      `select ${CHANNEL_MESSAGE_COLUMNS}, m.id > coalesce(r.read_to, '') as unread
+         from channel_mention x join channel_message m on m.id = x.message_id join channel c on c.id = m.channel_id
+         left join channel_read r on r.channel_id = m.channel_id and r.actor_id = x.actor_id
+        where x.team_id = $1 and x.actor_id = $2 and ($3::text is null or x.message_id < $3)
+        order by x.message_id desc limit $4`, [s.team, s.actor_id, before ?? null, size + 1])).rows;
+    const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
+    return { items: shown.map((m) => ({ ...channelMessageOf(m), unread: m.unread })), next };
   }
 
   // ---- searching messages (migration 0064) -------------------------------------

@@ -7,7 +7,7 @@
 import {
   SEARCH_PAGE_DEFAULT,
   type AgentConfig, type AgentNote, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
-  type InvitationView, type Member, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
+  type InvitationView, type Member, type Mention, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
 } from '@konjir/types';
 
 /** The part of an MCP client the calls need, so a test can stand in for one. */
@@ -67,6 +67,9 @@ const targetArgs = (t: ConfigTarget) => ({ profile: t.profile, ...(t.note ? { no
 
 const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}), ...(at?.around ? { around: at.around } : {}) });
 
+/** How many mentions a page of them holds. */
+export const MENTIONS_PAGE = 50;
+
 /** How many messages a conversation's page holds. */
 export const CONVERSATION_PAGE = 50;
 
@@ -94,6 +97,8 @@ export const konnectApi = (client: ToolCaller) => ({
   search: (query: string, where?: string, cursor?: string) => call<SearchPage>(client, 'konjir_search_messages', {
     query, limit: SEARCH_PAGE_DEFAULT, ...(where ? { in: where } : {}), ...(cursor ? { cursor } : {}),
   }),
+  /** The channel messages that mention the person, newest first, read or not, MENTIONS_PAGE a page. */
+  mentions: (cursor?: string) => call<Page<'mentions', Mention>>(client, 'konjir_list_mentions', { limit: MENTIONS_PAGE, ...(cursor ? { cursor } : {}) }),
   /** "Read up to here": a channel's read position, or a DM's messages to the person, up to `upTo` (never back). */
   markChannelRead: (channel: string, upTo: string) => call<{ channel: string; read_to: string; moved: boolean }>(client, 'konjir_mark_channel_read', { channel, up_to: upTo }),
   markMessagesRead: (other: string, upTo: string) => call<{ with: string; up_to: string; marked: number }>(client, 'konjir_mark_messages_read', { with: other, up_to: upTo }),

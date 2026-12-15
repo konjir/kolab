@@ -2,7 +2,7 @@
 /**
  * konnect on this machine for design work: `npm run dev:local`.
  *
- * - The local server (apps/server/scripts/konnect-local.ts) at http://127.0.0.1:7462: its database
+ * - The local server (apps/server/scripts/konnect-local.ts) at http://127.0.0.1:7470: its database
  *   in memory, seeded with the teams hub, ops and den, and a stub sign-in that makes you Ann.
  * - konnect's app from `vite dev` at http://localhost:5173, with hot reload, its calls sent on to
  *   that server (apps/browser/konnect/vite.config.ts).
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = (name) => join(root, 'node_modules', '.bin', name);
-const port = process.env.PORT ?? '7462';
+const port = process.env.KONNECT_DEV_PORT ?? '7470';
 
 const children = [
   spawn(bin('tsx'), ['--conditions=@konjir/source', 'apps/server/scripts/konnect-local.ts'], {

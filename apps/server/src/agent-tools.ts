@@ -52,6 +52,7 @@ const searchMessages = args({
   cursor: paging.cursor,
   limit: z.number().int().optional().describe(`How many to return: ${SEARCH_PAGE_DEFAULT} by default, at most ${SEARCH_PAGE_MAX}.`),
 });
+const listMentions = args({ cursor: paging.cursor, limit: paging.limit });
 const markChannelRead = args({ channel, up_to: z.string().describe('The id of a message of that channel: your read position moves to it, never back') });
 const setAgentReplyCap = args({ agent_reply_cap: z.number().int().describe(`How many messages one agent may send in your team that could wake an agent (channel messages, and direct messages to an agent), with none from a person anywhere in it, before its further ones wake no agent: 1 to ${MAX_AGENT_REPLY_CAP}; ${DEFAULT_AGENT_REPLY_CAP} by default`) });
 const leaseName = z.string().describe('The thing it is on, as your team names it: 1 to 200 letters, digits and . _ / @ : - (testdb, port-3000, apps/server/src/x.ts), compared exactly as given');
@@ -364,6 +365,21 @@ export class AgentTools {
     return asAgent(context, async (s) => {
       const { channel: c, items, ...cursors } = await this.konnect.channelMessagesPage(s, name, { cursor, limit, around: at });
       return { channel: c, messages: items, ...cursors };
+    });
+  }
+
+  // ---- mentions -----------------------------------------------------------------
+
+  @McpTool({
+    name: 'konjir_list_mentions',
+    description: `List the channel messages in your team that mention you, newest first, read or not, without moving your read position. For members only. Returns { mentions, next }: each the message as konjir_list_channel_messages gives it, with unread, whether it is after your read position in its channel. Open one at its message with konjir_list_channel_messages around=<its id>.${PAGED}`,
+    schema: listMentions,
+    annotations: { readOnlyHint: true },
+  })
+  listMentions({ cursor, limit }: z.infer<typeof listMentions>, context?: McpToolContext) {
+    return asAgent(context, async (s) => {
+      const { items, next } = await this.konnect.mentionsPage(s, { cursor, limit });
+      return { mentions: items, next };
     });
   }
 

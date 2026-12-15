@@ -6,10 +6,10 @@ import { defineConfig } from 'vitest/config';
 /**
  * `vite dev` for design work, with hot reload: konnect's calls go on to the local server
  * (apps/server/scripts/konnect-local.ts, its seeded teams and stub sign-in) at KONNECT_DEV_SERVER,
- * http://127.0.0.1:7462 by default. The Host header is kept, so the server signs in and redirects
+ * http://127.0.0.1:7470 by default (clear of the browser tests' ports). The Host header is kept, so the server signs in and redirects
  * back to the dev server's origin. `npm run dev:local` at the workspace's root runs both.
  */
-const devServer = process.env.KONNECT_DEV_SERVER ?? 'http://127.0.0.1:7462';
+const devServer = process.env.KONNECT_DEV_SERVER ?? 'http://127.0.0.1:7470';
 const toServer = { target: devServer, changeOrigin: false, ws: true };
 
 /**

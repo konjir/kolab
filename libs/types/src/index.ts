@@ -632,6 +632,9 @@ export interface ChannelMessage {
   sent_at: string;
 }
 
+/** A channel message that mentions the person (konjir_list_mentions), and whether it is after their read position in its channel. */
+export type Mention = ChannelMessage & { unread: boolean };
+
 /**
  * What a search found it in (konjir_search_messages): a channel, by its name, or a direct
  * conversation, by the member at its other end. `as` is one of the caller's own agents when the

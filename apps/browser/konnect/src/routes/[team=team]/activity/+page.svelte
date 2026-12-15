@@ -1,6 +1,7 @@
 <!--
   Activity: unread mentions of you, and channel messages past an agent's reply cap, newest first,
   from what waits for you (the answers resource). Each opens its conversation at the message.
+  Every mention, read or not, is a link away (Mentions).
 -->
 <script lang="ts">
   import { Avatar, Icon, type IconName } from '@konjir/browser-ui';
@@ -8,7 +9,7 @@
   import ListRow from '#lib/ListRow.svelte';
   import { senderName } from '#lib/names.ts';
   import { answersQuery, membersQuery } from '#lib/queries.svelte.ts';
-  import { conversationHref } from '#lib/routes.ts';
+  import { conversationHref, teamHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
   import { quoteOf, shortWhen } from '#lib/thread.ts';
 
@@ -46,9 +47,11 @@
       {/each}
     </div>
   </section>
+  <a class="kb line small all" href={teamHref(data.team, 'mentions')} data-testid="all-mentions"><Icon name="mention" size={14} weight={2.2} /> Every mention of you, read or not</a>
 </Screen>
 
 <style>
+  .all { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
   .who { position: relative; display: inline-flex; flex: none; }
   .mark { position: absolute; right: -3px; bottom: -3px; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--surface-raised); background: var(--accent); color: var(--on-accent); }
 </style>

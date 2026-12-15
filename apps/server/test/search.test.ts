@@ -66,3 +66,32 @@ test('konjir_search_messages finds what the caller reads, with where it was said
   // Without around, as before: no newer.
   expect(Object.keys((await tool(mcp, ann, 'konjir_list_channel_messages', { channel: 'general' })).ok!).sort()).toStrictEqual(['channel', 'messages', 'next']);
 });
+
+test('konjir_list_mentions lists the channel messages that mention the caller, every channel, newest first, read or not, in pages', async () => {
+  const konnect = await openKonnect();
+  for (const id of ['ann', 'bo', 'cy']) await konnect.addActor(id);
+  await konnect.createTeam('hub', { owner: 'ann' });
+  for (const id of ['bo', 'cy']) await konnect.grant('hub', id, 'write');
+  const ann = await konnect.openSession('ann', { team: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
+  const mcp = await serve(konnect);
+  await konnect.makeChannel(bo, 'ops');
+
+  const first = await konnect.sendChannelMessage(bo, 'general', 'Ann, a look?', { mentions: ['ann'] });
+  await konnect.sendChannelMessage(bo, 'general', 'Cy only', { mentions: ['cy'] });
+  await konnect.sendChannelMessage(bo, 'general', 'Nobody');
+  await konnect.markChannelRead(ann, 'general', first.id);
+  const second = await konnect.sendChannelMessage(bo, 'ops', 'Ann and Cy', { mentions: ['ann', 'cy'] });
+
+  expect((await tool(mcp, ann, 'konjir_list_mentions')).ok).toStrictEqual({
+    mentions: [{ ...second, unread: true }, { ...first, unread: false }],
+    next: null,
+  });
+  const page = (await tool(mcp, ann, 'konjir_list_mentions', { limit: 1 })).ok!;
+  expect(page).toMatchObject({ mentions: [{ id: second.id }], next: expect.any(String) });
+  expect((await tool(mcp, ann, 'konjir_list_mentions', { limit: 1, cursor: page.next })).ok).toMatchObject({ mentions: [{ id: first.id }], next: null });
+  // Nothing moved: general's mention read, ops's not, as before.
+  expect((await tool(mcp, ann, 'konjir_list_mentions')).ok).toMatchObject({ mentions: [{ unread: true }, { unread: false }] });
+  expect((await tool(mcp, bo, 'konjir_list_mentions')).ok).toStrictEqual({ mentions: [], next: null });
+  expect((await tool(mcp, ann, 'konjir_list_mentions', { cursor: 'nope' })).error).toMatch(/invalid cursor/);
+});
