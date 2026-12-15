@@ -223,7 +223,10 @@ test('a hosted zone given: the host is an alias of the load balancer in it; with
   for (const o of ['KonnectUrl', 'LoadBalancerDnsName', 'AdminTokenSecret', 'DatabaseInstance', 'DatabaseSecret', 'LogGroup', 'ClusterName', 'ServiceName']) template.hasOutput(o, {});
 });
 
-test('alarms for what production watches, to an SNS topic emailing the address given', () => {
+test('alarms for what production watches, to an SNS topic emailing the address given; none of them without one', () => {
+  for (const type of ['AWS::SNS::Topic', 'AWS::SNS::Subscription', 'AWS::CloudWatch::Alarm', 'AWS::Logs::MetricFilter']) {
+    for (const [id, r] of ofType(type)) expect([id, r.Condition]).toStrictEqual([id, 'HasAlarmEmail']);
+  }
   template.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: { Ref: 'AlarmEmail' } });
   expect(one('AWS::SNS::Subscription').Condition).toBe('HasAlarmEmail');
   const alarms = Object.fromEntries(ofType('AWS::CloudWatch::Alarm').map(([id, r]) => [id, r.Properties]));

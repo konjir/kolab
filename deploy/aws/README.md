@@ -18,7 +18,7 @@ One template, with no CDK bootstrap and no assets, makes:
   public address instead of a NAT gateway; two subnets with no way out for the database), or your
   own VPC and subnets. The task takes traffic from the load balancer alone.
 - **Secrets** in Secrets Manager: the GitHub OAuth app's secret and the break-glass admin token.
-- **Alarms** to an SNS topic emailing you: no healthy task, the load balancer's own 5xx answers,
+- **Alarms**, if you give an alarm email (`--alarm-email`; without one, none are made), to an SNS topic emailing you: no healthy task, the load balancer's own 5xx answers,
   konnect's error lines, a dead outbox job, the break-glass token used, someone made an admin, a log
   flood, and the database's CPU and free storage.
 
@@ -64,10 +64,10 @@ with `npm install` run at its top.
    changing anything. Other parameters go as `--parameter Key=Value` (the list is below). It takes
    15 to 20 minutes, most of it the database; at the end it prints the stack's outputs.
 
-5. **Confirm the alarms' email**: AWS sends a subscription confirmation to the alarm email.
+5. **Confirm the alarms' email**, if you gave one: AWS sends a subscription confirmation to the alarm email.
 
 6. **Sign in.** Open `https://konnect.<domain>` (the `KonnectUrl` output) and sign in with GitHub
-   as the initial admin: konnect makes you its first admin (an `AdminsGranted` alarm says so, as it
+   as the initial admin: konnect makes you its first admin (with an alarm email, an `AdminsGranted` alarm says so, as it
    will for every admin made). From then on you run the admin verbs as yourself. The app installs
    from the browser.
 
@@ -113,7 +113,7 @@ schedule to a quiet time in Secrets Manager.
 | `CertificateArn` | none | your own ACM certificate for the host, instead of a new one |
 | `GitHubClientId`, `GitHubClientSecret` | (required) | the OAuth app's; the secret is kept in Secrets Manager |
 | `InitialAdmin` | none | the GitHub username made admin on first sign-in |
-| `AlarmEmail` | none | where alarms go |
+| `AlarmEmail` | none | where alarms go; empty, no alarms |
 | `ImageUri` | `public.ecr.aws/m9v6l3f8/konnect:<version>` | the image, or your copy of it |
 | `CpuArchitecture` | `ARM64` | or `X86_64` |
 | `TaskCpu`, `TaskMemory` | `512`, `1024` | half a vCPU, 1 GiB |

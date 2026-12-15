@@ -27,7 +27,7 @@
  *   The task is reachable only from the load balancer, the database only from the task.
  * - Secrets: the GitHub OAuth app's secret and the break-glass admin token in Secrets Manager, and
  *   the database's, all read by ECS as the task starts.
- * - Alarms, to an SNS topic emailing the address given, for what production's monitoring module
+ * - Alarms, if an AlarmEmail is given, to an SNS topic emailing it, for what production's monitoring module
  *   watches (deploy/terraform/modules/monitoring): the health check, error lines, a dead outbox
  *   job, the break-glass token used, an admin made, a log flood, and the database's CPU and storage.
  */
@@ -311,18 +311,18 @@ export class KonnectStack extends Stack {
     subnetsAtDefault(lb);
     subnetsAtDefault(service);
 
-    // ---- Alarms
-    const topic = new sns.CfnTopic(this, 'Alarms', { displayName: 'konnect alarms' });
+    // ---- Alarms: only with an AlarmEmail. Without one, no topic, alarm or metric filter is made.
+    const topic = when(new sns.CfnTopic(this, 'Alarms', { displayName: 'konnect alarms' }), hasEmail);
     when(new sns.CfnSubscription(this, 'AlarmEmailSubscription', { topicArn: topic.ref, protocol: 'email', endpoint: alarmEmail.valueAsString }), hasEmail);
     const namespace = Fn.join('/', ['Konnect', Fn.ref('AWS::StackName')]);
     const alarm = (name: string, p: Omit<cloudwatch.CfnAlarmProps, 'alarmActions' | 'okActions'>) =>
-      new cloudwatch.CfnAlarm(this, name, { ...p, alarmActions: [topic.ref], okActions: [topic.ref] });
+      when(new cloudwatch.CfnAlarm(this, name, { ...p, alarmActions: [topic.ref], okActions: [topic.ref] }), hasEmail);
     // The server's JSON lines (P11, D68), counted by what they say.
     const fromLogs = (name: string, pattern: string, p: { threshold: number; periods: number; datapoints?: number; description: string }) => {
-      const filter = new logs.CfnMetricFilter(this, `${name}Lines`, {
+      const filter = when(new logs.CfnMetricFilter(this, `${name}Lines`, {
         logGroupName: logGroup.ref, filterPattern: pattern,
         metricTransformations: [{ metricNamespace: namespace, metricName: name, metricValue: '1', defaultValue: 0 }],
-      });
+      }), hasEmail);
       alarm(name, {
         alarmDescription: p.description, namespace, metricName: name, statistic: 'Sum', period: 300,
         evaluationPeriods: p.periods, datapointsToAlarm: p.datapoints, threshold: p.threshold,
