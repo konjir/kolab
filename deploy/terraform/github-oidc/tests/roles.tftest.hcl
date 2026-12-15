@@ -23,7 +23,7 @@ mock_provider "aws" {
     defaults = { arn = "arn:aws:iam::747533038441:policy/konjir/mock" }
   }
   mock_resource "aws_ecrpublic_repository" {
-    defaults = { arn = "arn:aws:ecr-public::747533038441:repository/konnect", repository_uri = "public.ecr.aws/konjir/konnect" }
+    defaults = { arn = "arn:aws:ecr-public::747533038441:repository/konnect", repository_uri = "public.ecr.aws/m9v6l3f8/konnect" }
   }
   mock_resource "aws_ssm_document" {
     defaults = { arn = "arn:aws:ssm:us-east-1:747533038441:document/konjir-test-install-release" }
@@ -197,6 +197,6 @@ run "image_role" {
     condition = alltrue([for s in jsondecode(aws_iam_role_policy.image.policy).Statement :
       s.Resource == "arn:aws:ecr-public::747533038441:repository/konnect" || (s.Resource == "*" && toset(s.Action) == toset(["ecr-public:GetAuthorizationToken", "sts:GetServiceBearerToken"]))
     ])
-    error_message = "the image role may push only to public.ecr.aws/konjir/konnect"
+    error_message = "the image role may push only to public.ecr.aws/m9v6l3f8/konnect"
   }
 }

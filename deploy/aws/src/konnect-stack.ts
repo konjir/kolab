@@ -49,7 +49,7 @@ import { SelfContainedSynthesizer } from './synthesizer.js';
 /** The port konnect's image listens on (deploy/image/Dockerfile). */
 export const PORT = 7420;
 /** The image the form offers unless the customer names their own copy. */
-export const PUBLIC_IMAGE = 'public.ecr.aws/konjir/konnect';
+export const PUBLIC_IMAGE = 'public.ecr.aws/m9v6l3f8/konnect';
 /** Where the image keeps RDS's certificate bundle (deploy/image/Dockerfile). */
 const RDS_CA = '/etc/ssl/certs/rds-global-bundle.pem';
 /**
@@ -61,7 +61,7 @@ const DATABASE = 'kolab';
 const VPC_CIDR = '10.42.0.0/16';
 
 export interface KonnectStackProps extends StackProps {
-  /** The image the form's ImageUri defaults to: `public.ecr.aws/konjir/konnect:<version>`, or a branch's build in the account's own ECR. */
+  /** The image the form's ImageUri defaults to: `public.ecr.aws/m9v6l3f8/konnect:<version>`, or a branch's build in the account's own ECR. */
   image: string;
 }
 

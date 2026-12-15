@@ -77,7 +77,7 @@ recorded and alarmed.
 
 ## Updating
 
-Every konnect release publishes its image as `public.ecr.aws/konjir/konnect:<version>` (and
+Every konnect release publishes its image as `public.ecr.aws/m9v6l3f8/konnect:<version>` (and
 `ghcr.io/konjir/konnect:<version>`), for both architectures. To move to one, take a snapshot first
 if the release has a new migration (an earlier release refuses a newer database, so it can't be
 undone by an older image):
@@ -86,7 +86,7 @@ Then update the stack with the new image, keeping every other parameter:
 
 ```sh
 aws cloudformation update-stack --stack-name konnect --use-previous-template --capabilities CAPABILITY_IAM \
-  --parameters ParameterKey=ImageUri,ParameterValue=public.ecr.aws/konjir/konnect:<version> \
+  --parameters ParameterKey=ImageUri,ParameterValue=public.ecr.aws/m9v6l3f8/konnect:<version> \
     $(for k in $(aws cloudformation describe-stacks --stack-name konnect --query 'Stacks[0].Parameters[?ParameterKey!=`ImageUri`].ParameterKey' --output text); do printf 'ParameterKey=%s,UsePreviousValue=true ' "$k"; done)
 ```
 
@@ -114,7 +114,7 @@ schedule to a quiet time in Secrets Manager.
 | `GitHubClientId`, `GitHubClientSecret` | (required) | the OAuth app's; the secret is kept in Secrets Manager |
 | `InitialAdmin` | none | the GitHub username made admin on first sign-in |
 | `AlarmEmail` | none | where alarms go |
-| `ImageUri` | `public.ecr.aws/konjir/konnect:<version>` | the image, or your copy of it |
+| `ImageUri` | `public.ecr.aws/m9v6l3f8/konnect:<version>` | the image, or your copy of it |
 | `CpuArchitecture` | `ARM64` | or `X86_64` |
 | `TaskCpu`, `TaskMemory` | `512`, `1024` | half a vCPU, 1 GiB |
 | `DbInstanceClass`, `DbAllocatedStorage` | `db.t4g.micro`, `20` | GiB of gp3 |

@@ -177,12 +177,12 @@ jobs:
       - run: node tools/release-steps.mjs finished konnect
 
   # konnect's Docker image (deploy/image, docs/plans/konnect-pwa-self-hosting.md, part 5), from the
-  # release's commit, once the server is live: public.ecr.aws/konjir/konnect:<version> and
+  # release's commit, once the server is live: public.ecr.aws/m9v6l3f8/konnect:<version> and
   # ghcr.io/konjir/konnect:<version> (and :latest), for linux/amd64 and linux/arm64, with its build
   # provenance attested in each registry, as konnect's npm package is.
   #
   # Its registry and role are deploy/terraform/github-oidc's (image.tf): the repository `konnect` in
-  # ECR Public, under the alias `konjir`, which Lee asks for once in the console, and the role
+  # ECR Public, under the registry's default alias `m9v6l3f8`, and the role
   # konjir-konnect-image, which only this workflow on main may assume, named in the repository
   # variable KONNECT_IMAGE_ROLE. ghcr.io needs nothing: GITHUB_TOKEN pushes with packages: write,
   # and the package ghcr.io/konjir/konnect is made public once, in the organization's settings.
@@ -228,17 +228,17 @@ jobs:
           docker buildx create --use --name konnect
           docker buildx build -f deploy/image/Dockerfile --platform linux/amd64,linux/arm64 \
             --build-arg NODE_VERSION="$NODE_VERSION" --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
-            -t "public.ecr.aws/konjir/konnect:$VERSION" -t public.ecr.aws/konjir/konnect:latest \
+            -t "public.ecr.aws/m9v6l3f8/konnect:$VERSION" -t public.ecr.aws/m9v6l3f8/konnect:latest \
             -t "ghcr.io/konjir/konnect:$VERSION" -t ghcr.io/konjir/konnect:latest \
             --metadata-file "$RUNNER_TEMP/image.json" --push .
           echo "digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >> "$GITHUB_OUTPUT"
       - name: Check the image as the stack runs it
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: deploy/image/smoke.sh docker "public.ecr.aws/konjir/konnect:$VERSION"
+        run: deploy/image/smoke.sh docker "public.ecr.aws/m9v6l3f8/konnect:$VERSION"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: public.ecr.aws/konjir/konnect
+          subject-name: public.ecr.aws/m9v6l3f8/konnect
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

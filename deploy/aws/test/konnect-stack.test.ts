@@ -39,7 +39,7 @@ test('it stands alone: no assets, no bootstrap rule or parameter, no bootstrap r
   expect(text.length).toBeLessThan(36 * 1024);
   // Nothing in it is Konjir's account's but the image the form offers, which the customer may replace.
   expect(text).not.toMatch(/747533038441/);
-  expect(json.Parameters.ImageUri.Default).toBe(`public.ecr.aws/konjir/konnect:${releaseVersion()}`);
+  expect(json.Parameters.ImageUri.Default).toBe(`public.ecr.aws/m9v6l3f8/konnect:${releaseVersion()}`);
 });
 
 test('AWS\'s own validator finds nothing wrong, the acknowledged defaults aside', () => {

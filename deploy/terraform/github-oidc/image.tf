@@ -1,9 +1,9 @@
 # konnect's public Docker image (deploy/image), which every konnect stack (deploy/aws) runs:
-# public.ecr.aws/konjir/konnect, its repository in ECR Public, and the role release.yml's image job
+# public.ecr.aws/m9v6l3f8/konnect, its repository in ECR Public, and the role release.yml's image job
 # assumes to push to it.
 #
-# The registry's alias, `konjir`, can't be made here: ECR Public has no API for it. Lee asks for it
-# once, in the console (ECR → Public registry → Settings → Edit → Custom alias), before applying.
+# The registry's alias is the default one ECR Public gave the account, m9v6l3f8: it is the account's
+# for good, and no custom alias could be had for it.
 #
 # Who may assume the role: only release.yml's jobs on main, in this repository by id. A release is
 # started by hand (workflow_dispatch) and runs from main; its image job has no environment, so its
@@ -31,7 +31,7 @@ resource "aws_ecrpublic_repository" "konnect" {
 resource "aws_iam_role" "image" {
   name        = "konjir-konnect-image"
   path        = "/konjir/"
-  description = "Assumed by .github/workflows/release.yml on main to push konnect's image to public.ecr.aws/konjir/konnect"
+  description = "Assumed by .github/workflows/release.yml on main to push konnect's image to public.ecr.aws/m9v6l3f8/konnect"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
