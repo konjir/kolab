@@ -674,7 +674,7 @@ export class OAuthController {
       return sendPage(res, status, check.refused ? 'Sign-in can\'t be allowed' : check.plan?.kind === 'make' ? `Make ${check.scope.team}` : `Sign in to ${check.scope.team}`, teamPage(view), opts);
     }
     const options = check.refused ? { invitations: [], teams: [] } : await this.konnect.chooseOptions(person);
-    const view: ChooseView = { ...base, ...options, refused: check.refused, note: extra.note };
+    const view: ChooseView = { ...base, ...options, refused: check.refused, note: extra.note, makesTeams: !(await this.konnect.teamMakerRefusal(person)) };
     sendPage(res, status, check.refused ? 'Sign-in can\'t be allowed' : 'Choose where to sign in', choosePage(view), opts);
   }
 

@@ -75,6 +75,16 @@ with `npm install` run at its top.
    team's owner invites their GitHub username, and only an admin makes teams. Make the first team
    on the sign-in page, then invite people to it from the app.
 
+8. **Point the command line at it.** The konnect command line has no installation of its own, so
+   each person gives it yours once, when they first log in, and konnect keeps it with their login:
+
+   ```sh
+   npx @konjir/konnect login --url konnect.<domain>
+   ```
+
+   `konnect team invite` prints that line, with your address, for the people it invites. Until it
+   is given, a command says how to give it. `KONNECT_URL` does the same as `--url`.
+
 The break-glass admin token, for when no admin can sign in, is the secret the `AdminTokenSecret`
 output names (`aws secretsmanager get-secret-value --secret-id <arn>`); every use of it is
 recorded and alarmed.

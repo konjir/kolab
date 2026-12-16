@@ -86,7 +86,7 @@ export async function joinTeam(url: string, io: SignInIO): Promise<{ team: strin
     } catch (e) {
       if (e instanceof SignInRefused) {
         if (e.nothingToChoose) {
-          throw new Refused('there is nothing to log in to yet: no invitation waits for your GitHub account, and you are in no team. Create your own with konnect team create <name>, or ask a team\'s owner to run konnect team invite <your GitHub username>, then run konnect login again');
+          throw new Refused('there is nothing to log in to yet: no invitation waits for your GitHub account, and you are in no team. Ask a team\'s owner to run konnect team invite <your GitHub username>, then run konnect login again (a Konjir admin makes a team with konnect team create <name>)');
         }
         if (e.denied) throw new Refused('you cancelled the login: nothing was kept');
         throw new Refused(`the service didn't log you in: ${konnectWords(e.message, 'run konnect login again')}`);

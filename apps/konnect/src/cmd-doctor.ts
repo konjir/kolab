@@ -13,7 +13,7 @@ import { allowance } from './allowance.js';
 import { TeamClient } from './client.js';
 import { exec, multiplexer } from './cmd-agent.js';
 import { askingHost } from './cmd-ask.js';
-import { chooseTeam, type Ctx } from './context.js';
+import { SetupNeeded, chooseTeam, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable } from './names.js';
 import { staying } from './host-stay.js';
@@ -64,16 +64,24 @@ export async function doctor(ctx: Ctx, rest: string[]) {
 
   // Whom this command line acts as, and where.
   if (ctx.as.kind === 'agent') say('note', `this shell acts as your agent ${ctx.as.label} (${ctx.args.agent !== undefined ? '--agent' : 'KONNECT_AGENT'}), not as you`);
-  if (ctx.env.KONNECT_URL) say('note', `KONNECT_URL points konnect at ${safeUrl(ctx.url)}`);
+  // The installation konnect talks to: given, or the one its logins are kept at.
+  let url = '';
+  try {
+    url = ctx.url;
+    say('note', `konnect talks to the installation at ${safeUrl(url)} (${ctx.args.url !== undefined ? '--url' : ctx.env.KONNECT_URL ? 'KONNECT_URL' : 'where your logins are kept'})`);
+  } catch (e) {
+    if (e instanceof SetupNeeded) say(false, 'konnect isn\'t set up with an installation yet', 'konnect login --url <your team\'s konnect address>');
+    else say(false, printable(String((e as Error)?.message ?? e)));
+  }
 
   // The logins kept here, each tried.
-  const teams = teamsAt(ctx.url, ctx.env);
-  if (!teams.length) say(false, `you aren't logged in to a team at ${safeUrl(ctx.url)}`, 'konnect login, or konnect team create <name>');
+  const teams = url ? teamsAt(url, ctx.env) : [];
+  if (url && !teams.length) say(false, `you aren't logged in to a team at ${safeUrl(url)}`, 'konnect login, or konnect team create <name>');
   let reached = false;
   const owners = new Map<string, string>();
   for (const team of teams) {
     try {
-      const c = await TeamClient.open(team, ctx.url, teamFile(team, ctx.env));
+      const c = await TeamClient.open(team, url, teamFile(team, ctx.env));
       owners.set(team, c.me.actor);
       await c.close();
       reached = true;
@@ -83,7 +91,7 @@ export async function doctor(ctx: Ctx, rest: string[]) {
     }
   }
   if (teams.length > 1) {
-    try { say(true, `commands work in team ${chooseTeam(ctx.args.team, ctx.url, ctx.env)} (${ctx.args.team !== undefined ? '--team' : 'KONNECT_TEAM'})`); } catch {
+    try { say(true, `commands work in team ${chooseTeam(ctx.args.team, url, ctx.env)} (${ctx.args.team !== undefined ? '--team' : 'KONNECT_TEAM'})`); } catch {
       say(false, `you're logged in to ${teams.length} teams, and nothing says which a command works in`, `pass --team <name>, or set KONNECT_TEAM (one of: ${teams.join(', ')})`);
     }
   }
@@ -93,7 +101,7 @@ export async function doctor(ctx: Ctx, rest: string[]) {
     try { labels = readdirSync(dirname(agentFile(team, 'x', ctx.env))).filter((f) => /^[a-z0-9][a-z0-9-]{0,23}\.json$/.test(f)).map((f) => f.slice(0, -5)); } catch { /* none set up */ }
     for (const label of labels) {
       try {
-        const c = await TeamClient.open(team, ctx.url, agentFile(team, label, ctx.env), { kind: 'agent', label, ...(owners.has(team) ? { owner: owners.get(team)! } : {}) });
+        const c = await TeamClient.open(team, url, agentFile(team, label, ctx.env), { kind: 'agent', label, ...(owners.has(team) ? { owner: owners.get(team)! } : {}) });
         await c.close();
         reached = true;
         say(true, `agent ${label} is set up here for team ${team}`);
@@ -102,7 +110,7 @@ export async function doctor(ctx: Ctx, rest: string[]) {
       }
     }
   }
-  if (teams.length && !reached) say(false, `nothing reached the service at ${safeUrl(ctx.url)}`, 'check your connection');
+  if (teams.length && !reached) say(false, `nothing reached the service at ${safeUrl(url)}`, 'check your connection');
 
   // The harnesses konnect starts.
   const claude = await exec(ctx)('claude', ['--version'], ctx.cwd);

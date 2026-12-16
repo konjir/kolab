@@ -15,15 +15,12 @@ import { dirname, join } from 'node:path';
 import { checkKonnectUrl, keptSignIns, safeUrl } from '@konjir/login';
 import { TEAM, printable } from './names.js';
 
-/** Konjir's hosted konnect: where konnect talks by default. */
-export const HOSTED_URL = 'https://konnect.konjir.com/mcp';
 /**
- * Where the hosted service was before (Lee, 2026-12-13): konnect up to 0.11 kept its sign-ins
- * under this URL, which the service still answers (KONJIR_LEGACY_HOSTS). A machine that has
- * sign-ins kept there and none at HOSTED_URL keeps talking to it (konnectUrl), so nobody has to log
- * in again; a new login goes to HOSTED_URL.
+ * How an installation's address is shown in konnect's words. konnect names no installation of its
+ * own (Lee, 2026-12-15): each is someone's, at `konnect.<their domain>`, and konnect talks to the one
+ * it is given (--url, KONNECT_URL) or the one its logins are kept at (konnectUrl).
  */
-export const LEGACY_HOSTED_URL = 'https://kolab.konjir.com/mcp';
+export const EXAMPLE_URL = 'https://konnect.example.com';
 
 const codeOf = (e: unknown) => (e as { code?: string } | undefined)?.code;
 
@@ -157,7 +154,7 @@ export function wellFormedUrl(url: string): boolean {
 /** konnect's URL, checked as a sign-in needs it, said in konnect's words. */
 export function checkUrl(url: string, from: string): string {
   try { checkKonnectUrl(url); } catch {
-    throw new Error(`${from} names ${safeUrl(url)}, which konnect can't log in to: give the service's https URL, such as ${HOSTED_URL}`);
+    throw new Error(`${from} names ${safeUrl(url)}, which konnect can't log in to: give the installation's https address, such as ${EXAMPLE_URL}`);
   }
   return url;
 }

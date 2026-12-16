@@ -352,6 +352,8 @@ export interface ChooseView extends PersonView {
   teams: { id: string; title: string; access: Access }[];
   /** What the last choice did, when it didn't end the sign-in: an invitation declined. */
   note?: string;
+  /** The person may make a team (a Konjir admin, or anyone where konnect is open): the page says how. */
+  makesTeams?: boolean;
 }
 
 /**
@@ -384,7 +386,7 @@ ${personHidden(v)}
 /**
  * The page of a sign-in that names no team (`choose:kolab`): each invitation waiting for the account
  * that signed in, to accept (which joins and signs in there at once) or decline, and each team the
- * person is a member of, to sign in to. With neither, it says so and how to make a team. Every
+ * person is a member of, to sign in to. With neither, it says so, and how to make a team to a person who may. Every
  * choice is a button of its own; Deny ends the sign-in.
  */
 export function choosePage(v: ChooseView): string {
@@ -397,7 +399,7 @@ ${v.teams.map((k) => `<li><span><code>${esc(k.id)}</code>${k.title && k.title !=
 <span class="row"><button type="submit" name="pick" value="team:${esc(k.id)}">Sign in to ${esc(k.id)}</button></span></li>`).join('\n')}
 </ul></fieldset>` : '';
   const none = !v.invitations.length && !v.teams.length
-    ? `<p><strong>No invitation waits for <code>${esc(v.login)}</code>, and you are a member of no team yet.</strong> To make a team of your own, run <code>npx @konjir/konnect team &lt;name&gt;</code>. To join someone else's, ask its owner to invite your ${esc(v.provider)} account, <code>${esc(v.login)}</code>, then sign in again.</p>` : '';
+    ? `<p><strong>No invitation waits for <code>${esc(v.login)}</code>, and you are a member of no team yet.</strong> ${v.makesTeams ? ' To make a team of your own, run <code>konnect team create &lt;name&gt;</code>.' : ''} To join a team, ask its owner to invite your ${esc(v.provider)} account, <code>${esc(v.login)}</code>, then sign in again.${v.makesTeams ? '' : ' Only a Konjir admin makes teams here.'}</p>` : '';
   return `<h1>Choose where to sign in</h1>
 ${personIntro(v)}
 <form class="card" method="post" action="/oauth/consent">

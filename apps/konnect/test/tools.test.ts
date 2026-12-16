@@ -15,7 +15,7 @@ test('konnect doctor says what works and what needs doing on this machine, chang
 
   // Not logged in anywhere: that is the thing to do (1).
   const nobody = await ann.run(['doctor'], { exec, latest });
-  expect(nobody).toMatch(/^-- {2}konnect is running from source\nok {2}Node\.js \d+\.\d+\.\d+\n-- {2}KONNECT_URL points konnect at \S+\n!! {2}you aren't logged in to a team at http:\/\/127\.0\.0\.1:\d+\/mcp\n {6}konnect login, or konnect team create <name>\n/);
+  expect(nobody).toMatch(/^-- {2}konnect is running from source\nok {2}Node\.js \d+\.\d+\.\d+\n-- {2}konnect talks to the installation at http:\/\/127\.0\.0\.1:\d+\/mcp \(KONNECT_URL\)\n!! {2}you aren't logged in to a team at http:\/\/127\.0\.0\.1:\d+\/mcp\n {6}konnect login, or konnect team create <name>\n/);
   expect(nobody).toMatch(/\n1 thing needs doing\.$/);
   expect(await exitOf(ann.run(['doctor', 'x'], { exec, latest }))).toBe(2);
 
@@ -26,7 +26,7 @@ test('konnect doctor says what works and what needs doing on this machine, chang
   expect(fine.split('\n')).toStrictEqual([
     '--  konnect is running from source',
     expect.stringMatching(/^ok {2}Node\.js /),
-    expect.stringMatching(/^-- {2}KONNECT_URL points konnect at http:\/\/127\.0\.0\.1:\d+\/mcp$/),
+    expect.stringMatching(/^-- {2}konnect talks to the installation at http:\/\/127\.0\.0\.1:\d+\/mcp \(KONNECT_URL\)$/),
     'ok  logged in to team hub as @ann',
     'ok  agent helper is set up here for team hub',
     'ok  Claude Code 2.1.327: messages wake an idle session',

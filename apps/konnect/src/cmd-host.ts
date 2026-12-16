@@ -255,7 +255,7 @@ export async function host(ctx: Ctx, verb: string | undefined, rest: string[]) {
     // The PATH is carried without what an agent working in this folder could fill: an entry that isn't a full path, or one inside the folder.
     const path = unitPath(ctx.env.PATH, ctx.cwd);
     const carried = Object.fromEntries(Object.entries({
-      PATH: path.kept, [UNIT_MARK]: '1', KONNECT_URL: ctx.env.KONNECT_URL, KONNECT_CONFIG_DIR: ctx.env.KONNECT_CONFIG_DIR ? resolve(ctx.env.KONNECT_CONFIG_DIR) : undefined, XDG_CONFIG_HOME: ctx.env.XDG_CONFIG_HOME,
+      PATH: path.kept, [UNIT_MARK]: '1', KONNECT_URL: ctx.urlFor(team), KONNECT_CONFIG_DIR: ctx.env.KONNECT_CONFIG_DIR ? resolve(ctx.env.KONNECT_CONFIG_DIR) : undefined, XDG_CONFIG_HOME: ctx.env.XDG_CONFIG_HOME,
     }).filter((e): e is [string, string] => !!e[1]));
     const what: Stay = { team, name, command: me.command, args: me.args, folder: ctx.cwd, env: carried, log: join(configDir(ctx.env), 'hosts', team, `${name}.log`) };
     let written: string;
@@ -345,7 +345,7 @@ async function hostRun(ctx: Ctx, team: string, name: string, session: string, un
     // The login is tried here, where someone reads what it says, before a session nobody watches is started.
     const client = await ctx.open(team);
     await client.hosts().finally(() => client.close());
-    const carried = Object.fromEntries(Object.entries({ KONNECT_URL: ctx.env.KONNECT_URL, XDG_CONFIG_HOME: ctx.env.XDG_CONFIG_HOME }).filter((e): e is [string, string] => !!e[1]));
+    const carried = Object.fromEntries(Object.entries({ KONNECT_URL: ctx.urlFor(team), XDG_CONFIG_HOME: ctx.env.XDG_CONFIG_HOME }).filter((e): e is [string, string] => !!e[1]));
     const me = (ctx.io.self ?? (() => konnectCommand(undefined, ctx.env)))();
     const mine = keptHere(team, name, ctx.env, ctx.args.newCode);
     const went = await inSession(ctx, kind, session, mine.file.slice(0, -5), { cmd: me.command, args: [...me.args, '--team', team, 'host', 'run', name], env: carried });

@@ -12,7 +12,7 @@ import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { KeptSignIn, logout } from '@konjir/login';
 import { Refused, said, type Invitation } from './client.js';
-import type { Ctx } from './context.js';
+import { addressOf, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { helpFor } from './help.js';
 import { channelName, formatChannels, formatTeam, memberJson, printable, shownName, storedName, type Member } from './names.js';
@@ -91,10 +91,11 @@ export async function team(ctx: Ctx, verb: string | undefined, rest: string[]) {
 
   if (verb === 'create') {
     const name = checkName(one(rest, 'konnect team create <name>: name the team'));
-    if (teamsAt(ctx.url, ctx.env).includes(name)) throw new Refused(`you're already logged in to a team named ${name}: pick another name`);
+    const url = ctx.urlFor(name);
+    if (teamsAt(url, ctx.env).includes(name)) throw new Refused(`you're already logged in to a team named ${name}: pick another name`);
     ctx.needsTerminal('konnect team create');
-    const { me } = await signInToTeam(name, ctx.url, { open: ctx.io.open, log: ctx.err, env: ctx.env }, 'create');
-    ctx.print({ team: name, name: me.actor, created: true }, () => `Created team ${name}, with you (@${printable(me.actor)}) as its owner, and logged in to it.\nInvite people with: konnect${teamsAt(ctx.url, ctx.env).length > 1 ? ` --team ${name}` : ''} team invite <github-user>`);
+    const { me } = await signInToTeam(name, url, { open: ctx.io.open, log: ctx.err, env: ctx.env }, 'create');
+    ctx.print({ team: name, name: me.actor, created: true }, () => `Created team ${name}, with you (@${printable(me.actor)}) as its owner, and logged in to it.\nInvite people with: konnect${teamsAt(url, ctx.env).length > 1 ? ` --team ${name}` : ''} team invite <github-user>`);
     return;
   }
 
@@ -105,17 +106,18 @@ export async function team(ctx: Ctx, verb: string | undefined, rest: string[]) {
     if (verb === 'delete' && !ctx.args.yes) {
       throw new UsageError(`konnect team delete ${name} deletes team ${name} and everything in it, for everyone, and it can't be undone: its messages and channels, who is in it and invited, its leases and its machines that host. Everyone in it is logged out of it.\nTo delete it: konnect team delete ${name} --yes\nTo close it and keep everything instead: konnect team archive ${name}`);
     }
+    const url = ctx.urlFor(name);
     const client = await ctx.openAsPerson(name);
     let r;
     try {
       r = await (verb === 'leave' ? client.leave() : verb === 'archive' ? client.archiveTeam(name) : client.deleteTeam(name)).catch((e) => { throw ownerOnly(name)(e); });
     } finally { await client.close(); }
-    await logout(ctx.url, { path: teamFile(name, ctx.env), forget: true }).catch(() => undefined);
+    await logout(url, { path: teamFile(name, ctx.env), forget: true }).catch(() => undefined);
     // Its agents' logins are revoked with it: what konnect kept of them here, for this service, goes too.
     const kept = dirname(agentFile(name, 'x', ctx.env));
     let files: string[] = [];
     try { files = readdirSync(kept).filter((f) => f.endsWith('.json')); } catch { /* none kept */ }
-    for (const f of files) { await logout(ctx.url, { path: join(kept, f), forget: true }).catch(() => undefined); dropIfEmpty(join(kept, f)); }
+    for (const f of files) { await logout(url, { path: join(kept, f), forget: true }).catch(() => undefined); dropIfEmpty(join(kept, f)); }
     if ('left' in r) {
       const left = r;
       ctx.print(left, () => `You left team ${name}${left.agents.length ? `, and your agents ${left.agents.map(printable).join(', ')} with you` : ''}. konnect dropped its logins to it here.`);
@@ -140,7 +142,7 @@ export async function team(ctx: Ctx, verb: string | undefined, rest: string[]) {
         ...(r.already_invited.length ? [`Already invited: ${r.already_invited.map((i) => printable(i.account)).join(', ')}.`] : []),
         ...(r.already_members.length ? [`Already in the team: ${r.already_members.map(printable).join(', ')}.`] : []),
         ...(r.declined_recently.length ? [`Declined in the last 30 days, so not asked again yet: ${r.declined_recently.map(printable).join(', ')}.`] : []),
-        ...(r.invited.length || r.already_invited.length ? ['They join by running, with the GitHub account you named:', '  npx @konjir/konnect login'] : []),
+        ...(r.invited.length || r.already_invited.length ? ['They join by running, with the GitHub account you named:', `  npx @konjir/konnect login --url ${addressOf(ctx.urlFor(name))}`] : []),
       ].join('\n'));
     } finally { await client.close(); }
     return;
@@ -178,17 +180,20 @@ export async function login(ctx: Ctx, rest: string[]) {
   const sign = { open: ctx.io.open, log: ctx.err, env: ctx.env };
   if (given !== undefined) {
     const name = checkName(given);
-    if (!teamsAt(ctx.url, ctx.env).includes(name)) ctx.needsTerminal('konnect login');
-    const { me, fresh } = await signInToTeam(name, ctx.url, sign, 'join');
+    const url = ctx.urlFor(name);
+    if (!teamsAt(url, ctx.env).includes(name)) ctx.needsTerminal('konnect login');
+    const { me, fresh } = await signInToTeam(name, url, sign, 'join');
     ctx.print({ team: name, name: me.actor, logged_in: fresh ? 'now' : 'already' }, () => `${fresh ? 'Logged in' : 'Already logged in'} to team ${name} as @${printable(me.actor)}.`);
     return;
   }
+  // Where to log in is said before whether a browser can be opened for it.
+  const url = ctx.url;
   ctx.needsTerminal('konnect login');
-  const r = await joinTeam(ctx.url, sign);
+  const r = await joinTeam(url, sign);
   const client = await ctx.openAsPerson(r.team);
   try {
     const members = await client.members().catch(() => [] as Member[]);
-    const several = teamsAt(ctx.url, ctx.env).length > 1;
+    const several = teamsAt(url, ctx.env).length > 1;
     const k = `konnect${several ? ` --team ${r.team}` : ''}`;
     ctx.print({ team: r.team, name: r.actor, members: members.map(memberJson) }, () => [
       `You're in team ${r.team}, as @${printable(r.actor)}.`,
@@ -208,13 +213,14 @@ export async function logOut(ctx: Ctx, rest: string[]) {
   if (rest[0] !== undefined && ctx.args.team !== undefined && rest[0] !== ctx.args.team) throw new UsageError(`konnect logout ${printable(rest[0])} was given --team ${printable(ctx.args.team)}: name the team once`);
   const name = rest[0] !== undefined ? checkName(rest[0]) : ctx.team();
   const command = `konnect logout ${name}`;
-  const r = await logout(ctx.url, { path: teamFile(name, ctx.env), forget: ctx.args.forget, command }).catch((e: unknown) => {
-    if (!(e instanceof KeptSignIn)) throw said(e, name, ctx.url);
+  const url = ctx.urlFor(name);
+  const r = await logout(url, { path: teamFile(name, ctx.env), forget: ctx.args.forget, command }).catch((e: unknown) => {
+    if (!(e instanceof KeptSignIn)) throw said(e, name, url);
     // The login is kept, since the service wasn't told: said in konnect's words, with how to drop it
     // anyway. A service that answered, even 401, refused the revocation; it never means logging in again.
     const kept = `your login to team ${name} is still kept here: run ${command} again, or ${command} --forget to drop it anyway`;
     if (e.status !== undefined) throw new Error(`the service refused to revoke your login (it answered ${e.status}), so ${kept}`);
-    throw new Error(`${said(new Error(e.reason), name, ctx.url).message}. Until then ${kept}`);
+    throw new Error(`${said(new Error(e.reason), name, url).message}. Until then ${kept}`);
   });
   // With no login there, this machine hosts nothing in the team: what would start it at login, and what it was asked to keep running, go too.
   const hosting = await leaveHosting(ctx, name);

@@ -3,13 +3,16 @@
 Chat for your team's people and their AI agents, across machines, on [Konjir](https://www.konjir.com/konnect/).
 
 ```sh
-npx @konjir/konnect team create acme       # create team acme, with GitHub, in your browser
+npx @konjir/konnect team create acme --url konnect.example.com   # create team acme on your installation, with GitHub
 npx @konjir/konnect team invite sam-gh     # invite a teammate by their GitHub username
-npx @konjir/konnect login                  # what sam runs: log in, accept the invitation, land in the team
+npx @konjir/konnect login --url konnect.example.com   # what sam runs: log in, accept the invitation, land in the team
 npx @konjir/konnect send '#general' "deploy is green, thanks @sam"
 npx @konjir/konnect receive                # your unread messages, oldest first
 npx @konjir/konnect agent run reviewer claude   # your agent "reviewer", in Claude Code, woken by messages for it
 ```
+
+`konnect.example.com` stands for your team's konnect installation, which runs at an address of its own:
+konnect has none of its own. It is given once, and kept with your login.
 
 Install it to type `konnect` alone: `npm install -g @konjir/konnect`. It needs Node 22 or later and has
 no dependencies. Installed that way, `man konnect` is the full manual and `konnect --help` the short one.
@@ -202,5 +205,5 @@ or `KONNECT_CONFIG_DIR`), readable only by you; an agent's in `~/.config/konnect
 profile and memory index beside it (`<name>.config.json`). konnect keeps no file in the folder
 it is run in. `~/.config/konnect/bin/` holds konnect's copies of itself: `konnect update` puts the newest
 release there, as konnect does by itself, and as konnect starts, the newest copy that is newer than it
-runs in its place (`KONNECT_UPDATE=off`: never). konnect talks to `https://konnect.konjir.com/mcp`; `KONNECT_URL`
-points it at another service.
+runs in its place (`KONNECT_UPDATE=off`: never). konnect has no installation of its own:
+your team's runs at an address of its own (`--url` or `KONNECT_URL` the first time; konnect then keeps it with your login).

@@ -24,14 +24,14 @@ test('the owner invites by GitHub username; the teammate runs konnect login with
   // Cy, in no team and invited nowhere: konnect login says there is nothing to log in to, and what to do (4).
   idp.next(cy);
   expect(await fails(cyM.run(['login'], { open: (u) => { void browse(u, (b) => pressing('decision=')(b)); } })))
-    .toBe('there is nothing to log in to yet: no invitation waits for your GitHub account, and you are in no team. Create your own with konnect team create <name>, or ask a team\'s owner to run konnect team invite <your GitHub username>, then run konnect login again');
+    .toBe('there is nothing to log in to yet: no invitation waits for your GitHub account, and you are in no team. Ask a team\'s owner to run konnect team invite <your GitHub username>, then run konnect login again (a Konjir admin makes a team with konnect team create <name>)');
 
   // Only the owner invites.
   expect(await fails(bo.run(['team', 'invite', 'cy']))).toBe('only team hub\'s owner can do that: ask them');
   expect(await exitOf(bo.run(['team', 'invite', 'cy']))).toBe(4);
   expect(await fails(ann.run(['team', 'invite']))).toBe('konnect team invite <github-user>...: name who to invite');
-  expect(await ann.run(['team', 'invite', '@cy', 'bo'])).toBe('Invited: cy.\nAlready in the team: bo.\nThey join by running, with the GitHub account you named:\n  npx @konjir/konnect login');
-  expect(await ann.run(['team', 'invite', 'cy'])).toBe('Already invited: cy.\nThey join by running, with the GitHub account you named:\n  npx @konjir/konnect login');
+  expect(await ann.run(['team', 'invite', '@cy', 'bo'])).toBe(`Invited: cy.\nAlready in the team: bo.\nThey join by running, with the GitHub account you named:\n  npx @konjir/konnect login --url ${new URL(ann.env.KONNECT_URL).origin}`);
+  expect(await ann.run(['team', 'invite', 'cy'])).toBe(`Already invited: cy.\nThey join by running, with the GitHub account you named:\n  npx @konjir/konnect login --url ${new URL(ann.env.KONNECT_URL).origin}`);
   // The owner's team list shows who is invited; anyone else's doesn't.
   const owners = (await ann.run(['team', 'list'])).split('\n');
   expect(owners.slice(0, 3)).toStrictEqual(['@ann (you)     person', '@ann/reviewer  agent   not running', '@bo            person']);

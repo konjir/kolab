@@ -145,8 +145,14 @@ test('choose:kolab: declining shows the page again without it; with nothing to o
   // Someone new, with no invitation and no team.
   const q = await page(base, idp, client, 'konjir choose:kolab', { subject: '55', login: 'dee' });
   expect(q.html).toContain('No invitation waits for <code>dee</code>, and you are a member of no team yet.');
-  expect(q.html).toContain('run <code>npx @konjir/konnect team &lt;name&gt;</code>');
+  expect(q.html).toContain('run <code>konnect team create &lt;name&gt;</code>');
   expect(buttons(q.html)).toStrictEqual(['decision=deny']);
+  // Where konnect is by invitation, only a Konjir admin is told how to make a team.
+  konnect.selfRegistration.open = false;
+  const invitedOnly = await page(base, idp, client, 'konjir choose:kolab', { subject: '55', login: 'dee' });
+  expect(invitedOnly.html).not.toContain("konnect team create");
+  expect(invitedOnly.html).toContain("Only a Konjir admin makes teams here.");
+  konnect.selfRegistration.open = true;
   // Allow with nothing chosen is no choice.
   expect((await q.post({ decision: 'allow' })).res.status).toBe(400);
   // Closed, the app is told there was nothing to choose, so it can say what to do.

@@ -2,7 +2,6 @@
  * What konnect says about itself: `konnect --help`, and each noun's and command's own help.
  * A command line that names no action prints one of these and does nothing (exit status 2).
  */
-import { HOSTED_URL } from './teams.js';
 
 const MESSAGES = `  konnect status                    what is unread for you, and which of your agents need you; changes nothing
   konnect send <to> [<message>]     send to '#channel' or @member; with no message, from standard input
@@ -234,6 +233,8 @@ const HOST = `  konnect host list                 your machines that host, and t
   konnect agent stop, here or with --on, is forgotten; --new-code and konnect logout forget them all.`;
 
 const OPTIONS = `  --team <name>     the team to work in: else KONNECT_TEAM, else the one team you're logged in to
+  --url <address>   your team's konnect installation, such as https://konnect.example.com: else
+                    KONNECT_URL, else the one your logins are kept at. Give it once, to log in
   --agent <name>    act as this agent of yours instead of as you (status, send, receive, history, search,
                     watch, channel list, team list, lease list, claim, release, run): else KONNECT_AGENT
   --json            print JSON instead of lines
@@ -278,7 +279,8 @@ ${OPTIONS}
 
 Exit status: 0 done, 1 failed, 2 the command line was wrong, 3 not logged in, 4 refused,
 5 --wait ran out. Logins are kept in ~/.config/konnect (or $XDG_CONFIG_HOME/konnect, or
-KONNECT_CONFIG_DIR). KONNECT_URL names a service other than ${HOSTED_URL}.`;
+KONNECT_CONFIG_DIR). konnect has no installation of its own: each team's runs at an address of its
+own, given once with --url (or KONNECT_URL) and kept with your login.`;
 
 const section = (title: string, body: string) => `${title}\n\n${body}\n\n${OPTIONS}`;
 

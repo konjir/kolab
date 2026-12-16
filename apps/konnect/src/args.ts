@@ -22,6 +22,8 @@ export interface Args {
   words: string[];
   json: boolean; help: boolean; version: boolean;
   team?: string; agent?: string;
+  /** --url: the installation to talk to (else KONNECT_URL, else the one logins are kept at). */
+  url?: string;
   /** -n, --limit: receive, history, search. */
   limit?: number;
   /** --in: search, in one conversation: '#channel' or @member. */
@@ -66,7 +68,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -102,6 +104,7 @@ export function parseArgs(argv: string[]): Args {
     if (w === '--version' || w === '-V') { a.version = true; continue; }
     if (w === '--team') { a.team = value(i, 'a team\'s name'); i++; continue; }
     if (w === '--agent') { a.agent = value(i, 'an agent\'s name'); i++; continue; }
+    if (w === '--url') { a.url = value(i, 'an installation\'s address, such as https://konnect.example.com'); i++; continue; }
     if (w === '--limit' || w === '-n') {
       const n = Number(value(i, 'a number'));
       if (!Number.isInteger(n) || n < 1 || n > 200) throw new UsageError(`${w} is a whole number from 1 to 200`);

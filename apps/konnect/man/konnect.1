@@ -96,6 +96,10 @@ Everything else starts with what it is about (\fBchannel\fR, \fBteam\fR, \fBagen
 .IP \(bu 3
 \fBdoctor\fR, \fBupdate\fR and \fBcompletion\fR are about this machine.
 .PP
+konnect has no installation of its own: each team's konnect runs at an address of its own, such as \fBhttps://konnect.example.com\fR, which the team's owner can tell you.
+Give it once, as \fBkonnect login \-\-url\fR \fIaddress\fR (or \fBkonnect team create\fR \fIname\fR \fB\-\-url\fR \fIaddress\fR), and konnect keeps it with your login: later commands talk to the installation your logins are kept at.
+Logged in at several, name the team (\fB\-\-team\fR) or the installation (\fB\-\-url\fR).
+.PP
 A command line that names no action, such as \fBkonnect\fR alone or \fBkonnect channel\fR alone, does nothing: it prints the help and exits with status 2.
 .SH NAMES
 .TP
@@ -522,6 +526,10 @@ It completes commands and options, your teams and agents, and the team's channel
 \fB\-\-team\fR \fIname\fR
 The team to work in. See \fBWHICH TEAM, AND AS WHOM\fR.
 .TP
+\fB\-\-url\fR \fIaddress\fR
+Your team's konnect installation, such as \fBhttps://konnect.example.com\fR (with no scheme, https; with no path, \fB/mcp\fR).
+Else \fBKONNECT_URL\fR, else the installation the team's login is kept at, else the one installation this machine keeps logins at.
+.TP
 \fB\-\-agent\fR \fIname\fR
 Act as this agent of yours instead of as you: what is sent comes from \fB@\fR\fIyou\fR\fB/\fR\fIname\fR, and what is received is its unread.
 It works for the commands an agent has a tool for (see \fBAGENTS\fR), and for \fBstatus\fR, \fBsearch\fR, \fBwatch\fR and \fBlease run\fR.
@@ -813,7 +821,7 @@ Where logins are kept, instead of \fB$XDG_CONFIG_HOME/konnect\fR.
 Where konnect's own folder, \fBkonnect\fR, goes where \fBKONNECT_CONFIG_DIR\fR isn't given: \fB~/.config\fR unless set.
 .TP
 \fBKONNECT_URL\fR
-The service to talk to, instead of \fBhttps://konnect.konjir.com/mcp\fR (or, on a machine whose sign-ins are all kept under the service's old address, \fBhttps://kolab.konjir.com/mcp\fR, which still answers).
+The installation to talk to, as \fB\-\-url\fR gives it, instead of the one your logins are kept at.
 .TP
 \fBKONNECT_UPDATE\fR
 \fBoff\fR: konnect runs as it was installed. It never looks for a release, never runs a newer copy kept in its config folder, and \fBkonnect update\fR is refused. For a machine that pins a version, such as a CI job. See \fBUPDATES\fR.

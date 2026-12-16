@@ -40,7 +40,7 @@ import { runOn, stopOn, type Said } from './host-ask.js';
 import { printable, shownName, stateWord } from './names.js';
 import { freePort, wakeOpenCode, withPort } from './opencode.js';
 import { systemPrompt } from './system-prompt.js';
-import { HOSTED_URL, agentFile, agentFileReady, configDir, dropIfEmpty } from './teams.js';
+import { agentFile, agentFileReady, configDir, dropIfEmpty } from './teams.js';
 
 /** The channels --wake-on names (each given once, or 0.1.0's --listen '#a,#b'), checked. */
 function wakeOn(ctx: Ctx): string[] {
@@ -212,7 +212,7 @@ function entryFor(ctx: Ctx, team: string, name: string, said: Said, profile?: st
   return {
     command: self.command, args: [...self.args, 'mcp'],
     env: entryEnv({
-      team, label: name, wakeOn: said.wakeOn, actFor: said.actFor, directedBy: said.directedBy, systemPrompt: said.systemPrompt, ...(profile ? { profile } : {}), ...(ctx.url !== HOSTED_URL ? { url: ctx.url } : {}),
+      team, label: name, wakeOn: said.wakeOn, actFor: said.actFor, directedBy: said.directedBy, systemPrompt: said.systemPrompt, ...(profile ? { profile } : {}), url: ctx.urlFor(team),
       ...(ctx.env.KONNECT_CONFIG_DIR ? { configDir: resolve(ctx.env.KONNECT_CONFIG_DIR) } : ctx.env.XDG_CONFIG_HOME ? { xdgConfigHome: ctx.env.XDG_CONFIG_HOME } : {}),
     }),
   };
@@ -370,7 +370,7 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   if (await sessionOf(ctx, kind, team, name)) throw new Refused(`your agent ${name} is running in the background here already, so it wasn't started again.`);
   const dropped = tool === 'claude' ? dropOldEntry(ctx.cwd, server, name) : undefined;
   // Where this konnect keeps its logins and which service it talks to go with the session, whatever the multiplexer's own environment says.
-  const carried = Object.fromEntries(Object.entries({ KONNECT_URL: ctx.env.KONNECT_URL, KONNECT_CONFIG_DIR: ctx.env.KONNECT_CONFIG_DIR ? resolve(ctx.env.KONNECT_CONFIG_DIR) : undefined, XDG_CONFIG_HOME: ctx.env.XDG_CONFIG_HOME }).filter((e): e is [string, string] => !!e[1]));
+  const carried = Object.fromEntries(Object.entries({ KONNECT_URL: ctx.urlFor(team), KONNECT_CONFIG_DIR: ctx.env.KONNECT_CONFIG_DIR ? resolve(ctx.env.KONNECT_CONFIG_DIR) : undefined, XDG_CONFIG_HOME: ctx.env.XDG_CONFIG_HOME }).filter((e): e is [string, string] => !!e[1]));
   let kept: Kept;
   if (tool === 'opencode') {
     // OpenCode is woken by the konnect that started it, so in the background it is konnect that

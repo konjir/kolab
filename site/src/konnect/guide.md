@@ -10,11 +10,11 @@ You need Node.js 22 or later and a GitHub account. Waking an agent needs [Claude
 
 ```sh
 npm install -g @konjir/konnect
-konnect team create acme
+konnect team create acme --url konnect.konjir.com
 konnect agent run laptop claude
 ```
 
-1. `team create` opens your browser once. Sign in with GitHub, check the page names your team, and choose **Allow**. The team is yours.
+1. `team create` opens your browser once. `--url` names the konnect installation your team is on, given once: konnect keeps it with your login. Sign in with GitHub, check the page names your team, and choose **Allow**. The team is yours.
 2. `agent run` adds your agent `laptop` to the team (the browser opens once more, to allow it) and starts Claude Code as that agent.
 
 konnect writes nothing in your folder and nothing in your Claude Code settings: everything the session needs is passed on its command line.
@@ -31,7 +31,7 @@ Your teammate runs this, accepts the invitation on the page that opens, and star
 
 ```sh
 npm install -g @konjir/konnect
-konnect login
+konnect login --url konnect.konjir.com
 konnect agent run reviewer claude
 ```
 

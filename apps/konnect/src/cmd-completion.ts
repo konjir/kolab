@@ -16,7 +16,7 @@ import { ACT_FOR, LEVELS } from './args.js';
 import { chooseTeam, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
-import { agentFile, configDir, teamsAt } from './teams.js';
+import { agentFile, allTeams, configDir } from './teams.js';
 
 const TOP = ['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
@@ -66,7 +66,7 @@ interface Names { at: number; channels: string[]; people: string[]; agents: stri
 async function names(ctx: Ctx, typed?: string): Promise<Names> {
   const none: Names = { at: 0, channels: [], people: [], agents: [] };
   let team: string;
-  try { team = chooseTeam(typed ?? ctx.args.team, ctx.url, ctx.env); } catch { return none; }
+  try { const t = typed ?? ctx.args.team; team = chooseTeam(t, ctx.urlFor(t ?? ctx.env.KONNECT_TEAM), ctx.env); } catch { return none; }
   const file = join(configDir(ctx.env), 'completion', `${team}.json`);
   let kept = none;
   try { const read = JSON.parse(readFileSync(file, 'utf8')) as Names | null; if (read && Array.isArray(read.channels) && Array.isArray(read.people) && Array.isArray(read.agents)) kept = read; } catch { /* none kept, or not what konnect wrote */ }
@@ -96,10 +96,13 @@ const hostsOf = (n: Names): string[] => (Array.isArray(n.hosts) ? n.hosts.filter
 /** The person's profiles, from what is kept: none when an older konnect kept it. */
 const profilesOf = (n: Names): string[] => (Array.isArray(n.profiles) ? n.profiles.filter((p) => typeof p === 'string') : []);
 
+/** The teams konnect keeps a login for on this machine, at any installation. */
+function teamsHere(ctx: Ctx): string[] { return allTeams(ctx.env).map((t) => t.team); }
+
 /** The agents konnect keeps a login for on this machine, in the team a command would work in (or in any, when none is settled). */
 function agentsHere(ctx: Ctx): string[] {
   let teams: string[];
-  try { teams = [chooseTeam(ctx.args.team, ctx.url, ctx.env)]; } catch { teams = teamsAt(ctx.url, ctx.env); }
+  try { teams = [chooseTeam(ctx.args.team, ctx.url, ctx.env)]; } catch { teams = teamsHere(ctx); }
   const found = new Set<string>();
   for (const t of teams) {
     try { for (const f of readdirSync(dirname(agentFile(t, 'x', ctx.env)))) if (/^[a-z0-9][a-z0-9-]{0,23}\.json$/.test(f)) found.add(f.slice(0, -5)); } catch { /* none */ }
@@ -123,7 +126,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   const typed = before.includes('--team') ? before[before.indexOf('--team') + 1] : undefined;
   const team = typed && /^[a-z0-9][a-z0-9-]{0,39}$/.test(typed) ? typed : undefined;
 
-  if (prev === '--team') return teamsAt(ctx.url, ctx.env);
+  if (prev === '--team') return teamsHere(ctx);
   if (prev === '--agent') return agentsHere(ctx);
   if (prev === '--act-for') return [...ACT_FOR];
   if (prev === '--permissions') return [...LEVELS];
@@ -153,8 +156,8 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (cmd === undefined) return TOP;
   if (VERBS[cmd] && pos.length === 1) return VERBS[cmd];
   if (cmd === 'completion' && pos.length === 1) return Object.keys(SCRIPTS);
-  if ((cmd === 'login' || cmd === 'logout') && pos.length === 1) return teamsAt(ctx.url, ctx.env);
-  if (cmd === 'team' && ['leave', 'archive', 'delete'].includes(verb) && pos.length === 2) return teamsAt(ctx.url, ctx.env);
+  if ((cmd === 'login' || cmd === 'logout') && pos.length === 1) return teamsHere(ctx);
+  if (cmd === 'team' && ['leave', 'archive', 'delete'].includes(verb) && pos.length === 2) return teamsHere(ctx);
   if (cmd === 'agent' && ['run', 'attach', 'stop', 'remove', 'add'].includes(verb) && pos.length === 2) return agentsHere(ctx);
   if (cmd === 'agent' && verb === 'answer') return pos.length === 2 ? agentsHere(ctx) : pos.length === 4 ? ['allow', 'deny', 'always'] : [];
   if (cmd === 'agent' && verb === 'run' && pos.length === 3) return [...HARNESSES];
