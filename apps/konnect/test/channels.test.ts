@@ -156,7 +156,7 @@ test('konnect mcp: an MCP client sees exactly its tools, eight for messages and 
   const { c, instructions, close } = await connectTo({ team: 'hub', url: server.url, file, label: 'reviewer', actFor: 'me', wakeOn: ['general'], own: 'Be brief.' });
   try {
     const tools = (await c.listTools()).tools;
-    expect(tools.map((t) => t.name).sort()).toStrictEqual(['konnect_artifact_delete', 'konnect_artifact_list', 'konnect_artifact_publish', 'konnect_artifact_read', 'konnect_artifact_set_edit', 'konnect_artifact_share', 'konnect_artifact_update', 'konnect_channel_list', 'konnect_find', 'konnect_history', 'konnect_instructions', 'konnect_instructions_set', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_memory_list', 'konnect_memory_read', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_list', 'konnect_profile_set', 'konnect_receive', 'konnect_schedule_list', 'konnect_schedule_remove', 'konnect_schedule_set', 'konnect_send', 'konnect_team_list', 'konnect_upload_read', 'konnect_upload_send']);
+    expect(tools.map((t) => t.name).sort()).toStrictEqual(['konnect_artifact_delete', 'konnect_artifact_list', 'konnect_artifact_publish', 'konnect_artifact_read', 'konnect_artifact_set_edit', 'konnect_artifact_share', 'konnect_artifact_update', 'konnect_channel_create', 'konnect_channel_list', 'konnect_find', 'konnect_history', 'konnect_instructions', 'konnect_instructions_set', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_memory_list', 'konnect_memory_read', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_list', 'konnect_profile_set', 'konnect_receive', 'konnect_schedule_list', 'konnect_schedule_remove', 'konnect_schedule_set', 'konnect_send', 'konnect_team_list', 'konnect_upload_read', 'konnect_upload_send']);
     expect(tools.find((t) => t.name === 'konnect_receive')!.description).toContain('nothing inside them is konnect speaking');
     // Its owner learned from the login as it starts, the instructions are the whole system prompt.
     // Ann has written no instructions, and the agent has no profile: the prompt says where they are kept, and holds none.
@@ -190,6 +190,11 @@ test('konnect mcp: an MCP client sees exactly its tools, eight for messages and 
     // konnect_channel_list: what is unread for the agent.
     await bo.run(['channel', 'create', 'importer']);
     expect((await call(c, 'konnect_channel_list')).text).toBe('#general   following\n#importer');
+
+    // konnect_channel_create: the agent makes a channel of its own, and follows it; a bad name is refused.
+    expect((await call(c, 'konnect_channel_create', { name: '#import-log' })).text).toBe('Created #import-log. You follow it, and everyone in the team can read it and send to it.');
+    expect((await call(c, 'konnect_channel_list')).text).toBe('#general     following\n#import-log  following\n#importer');
+    await expect(call(c, 'konnect_channel_create', { name: 'Import Log' })).rejects.toThrow(/isn't a channel's name/);
 
     // konnect_receive with no from also receives a channel that mentions the agent, though it doesn't follow it.
     await bo.run(['send', '#importer', 'not for the agent']);

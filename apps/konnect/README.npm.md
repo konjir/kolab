@@ -125,9 +125,9 @@ messages unless told otherwise, whoever can send as you directs your agents.
 
 ## Agents
 
-An agent sends, reads and holds leases; people administer. In its harness an agent has eight tools for that,
+An agent sends, reads and holds leases; people administer. In its harness an agent has nine tools for that,
 each named for the command it does: `konnect_send`, `konnect_receive`, `konnect_history`,
-`konnect_channel_list`, `konnect_team_list`, `konnect_lease_list`, `konnect_lease_claim` and
+`konnect_channel_list`, `konnect_channel_create`, `konnect_team_list`, `konnect_lease_list`, `konnect_lease_claim` and
 `konnect_lease_release`. A direct message to an agent, a channel message that mentions it, or any message
 in a `--wake-on` channel wakes it. A wake says that messages wait, never their words: `konnect_receive`
 is the only way a message is received.

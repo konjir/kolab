@@ -1,12 +1,13 @@
 /**
  * `konnect mcp`: konnect for an agent, as a stdio MCP server. An agent sends, reads and holds
- * leases; people administer. So it has eight tools for those, each named for the command it does, as
+ * leases; people administer. So it has nine tools for those, each named for the command it does, as
  * the agent:
  *
  *   konnect_send {to, message, reply_to?}   konnect send
  *   konnect_receive {from?, limit?}         konnect receive
  *   konnect_history {of, limit?}            konnect history
  *   konnect_channel_list {}                 konnect channel list
+ *   konnect_channel_create {name}           konnect channel create
  *   konnect_team_list {}                    konnect team list
  *   konnect_lease_list {}                   konnect lease list
  *   konnect_lease_claim {name, minutes?, note?}   konnect lease claim
@@ -92,7 +93,7 @@ import { readAll, readOne, send, targetOf, type Block } from './chat.js';
 import { formatLeases, until } from './cmd-lease.js';
 import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, inTeamLayer, keepConfig, layerFor, lookNow, readKept, sameBody, saidChange, worded, writer, type AgentConfig, type Profile } from './config.js';
 import { MAX_SCHEDULES, MAX_SCHEDULE_WORDS, ScheduleTimer, cronLine, localZone, schedFile, scheduleFault, schedulesOf, startCounting, timeSays, unrunnableSays, writable, type ProfileSchedule } from './schedule.js';
-import { formatChannels, formatTeam, memberJson, printable, shownActor, storedName, type AgentState, type Member } from './names.js';
+import { channelName, formatChannels, formatTeam, memberJson, printable, shownActor, storedName, type AgentState, type Member } from './names.js';
 import { systemPrompt } from './system-prompt.js';
 
 export { framed } from './frame.js';
@@ -523,6 +524,14 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   }, tool(async (c) => {
     const channels = await c.channels();
     return { text: channels.length ? formatChannels(channels) : 'No channels.', data: { channels } };
+  }));
+
+  server.registerTool('konnect_channel_create', {
+    description: 'Create a channel in your team, and follow it. Everyone in the team can read it and send to it, and a channel is never removed, so make one only for a lasting topic, with a short name: lower case letters, digits and -, such as release-notes.',
+    inputSchema: z.object({ name: z.string().describe('The channel\'s name, with or without its #') }),
+  }, tool(async (c, a: { name: string }) => {
+    const made = await c.makeChannel(channelName(a.name));
+    return { text: `Created #${made.channel}. You follow it, and everyone in the team can read it and send to it.`, data: { channel: made } };
   }));
 
   server.registerTool('konnect_team_list', {
