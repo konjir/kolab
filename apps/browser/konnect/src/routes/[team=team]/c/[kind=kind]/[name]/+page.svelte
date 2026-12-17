@@ -5,9 +5,13 @@
   the composer under it. What is sent shows at once, and is reconciled with konnect's answer; one that
   fails stays, with Retry. At the newest end, what is unread here is marked read.
 
+  Uploads (@konjir/browser-uploads): files chosen with the composer's attach button, dropped on the
+  conversation or pasted in the composer go up at once and wait in its tray; Send sends one message
+  with them (and the words written, if any). One that couldn't be sent keeps them, for Retry.
+
   Artifacts (@konjir/browser-artifacts): the header's Artifacts lists this conversation's; the
-  composer's attach button and New artifact, a file dropped on the conversation, or a long code
-  block's Save as artifact opens PublishDialog, which posts one here (and, on a desk, opens it beside).
+  attach menu's Post as an artifact, New artifact beside it, or a long code block's Save as
+  artifact opens PublishDialog, which posts one here (and, on a desk, opens it beside).
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -25,7 +29,8 @@
   import { nonce, type ShownMsg } from '#lib/thread.ts';
   import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { AttachButton, Glyph, NewArtifactButton, PublishDialog, artifactsHref, fileDrop, panelHref, type Draft } from '@konjir/browser-artifacts';
+  import { Glyph, NewArtifactButton, PublishDialog, artifactsHref, panelHref, type Draft } from '@konjir/browser-artifacts';
+  import { AttachMenu, UploadDraft, UploadTray, filesDrop, filesPasted, messageBody, uploadsHost, type Upload } from '@konjir/browser-uploads';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -52,7 +57,7 @@
   // What this page sent and konnect hasn't yet listed: shown at the bottom, Sending… or Not sent.
   let pending = $state<ShownMsg[]>([]);
   let pendingFor = '';
-  $effect(() => { const v = `${team}/${data.kind}/${data.name}`; if (v !== pendingFor) { pendingFor = v; pending = []; replyTo = undefined; } });
+  $effect(() => { const v = `${team}/${data.kind}/${data.name}`; if (v !== pendingFor) { pendingFor = v; pending = []; replyTo = undefined; files.clear(); trayNote = undefined; } });
   const messages = $derived<ShownMsg[]>([...loaded, ...pending.filter((p) => !loaded.some((l) => l.id === p.id))]);
   let replyTo = $state<ShownMsg>();
   let atNewest = $state(false);
@@ -72,16 +77,32 @@
     ? channels.data?.channels.find((c) => c.channel === data.name)?.unread ?? 0
     : conversations.data?.conversations.find((c) => c.with === data.name)?.unread ?? 0);
 
+  // The files attached to the message being written, each up as soon as it is attached.
+  const uploads = uploadsHost();
+  const to = $derived(data.kind === 'channel' ? `#${data.name}` : data.name);
+  const files = new UploadDraft({ api: () => uploads.api, to: () => to });
+  let trayNote = $state<string>();
+  const attachFiles = (given: File[]) => { if (canPost) trayNote = files.add(given); };
+  $effect(() => () => files.clear());
+
   async function send(text: string, retryOf?: ShownMsg) {
-    // Its id is its nonce: a Retry sends the same one, so konnect keeps the message once.
-    const local: ShownMsg = retryOf ?? { id: nonce(), from: actor, message: text, sent_at: new Date().toISOString(), reply_to: replyTo?.id ?? null, pending: 'sending' };
+    // The files ready in the tray go with it: shown at once by their links, as konnect will write them.
+    const attached: Upload[] = retryOf ? [] : files.items.flatMap((i) => (i.upload ? [i.upload] : []));
+    if (attached.length) { files.clear({ sent: true }); trayNote = undefined; }
+    // Its id is its nonce: a Retry sends the same one (and the same files), so konnect keeps the message once.
+    const local: ShownMsg = retryOf ?? {
+      id: nonce(), from: actor, message: attached.length ? messageBody(text, attached) : text, sent_at: new Date().toISOString(), reply_to: replyTo?.id ?? null, pending: 'sending',
+      ...(attached.length ? { uploads: attached.map((u) => u.id), words: text } : {}),
+    };
     pending = [...pending.filter((x) => x.id !== local.id), { ...local, pending: 'sending' }];
     replyTo = undefined;
     // Sent from a conversation opened at a message: to the newest, where it shows.
     if (at) void goto(here, { replace: true });
     try {
       const k = await session.api(team);
-      if (data.kind === 'channel') await k.sendChannelMessage(data.name, local.message, { mentions: mentionsIn(local.message, memberList ?? []), replyTo: local.reply_to ?? undefined, nonce: local.id });
+      const words = local.uploads ? (local.words ?? '') : local.message;
+      if (local.uploads) await uploads.api.send({ to, uploads: local.uploads, message: words || undefined, replyTo: local.reply_to ?? undefined, mentions: data.kind === 'channel' ? mentionsIn(words, memberList ?? []) : undefined, nonce: local.id });
+      else if (data.kind === 'channel') await k.sendChannelMessage(data.name, local.message, { mentions: mentionsIn(local.message, memberList ?? []), replyTo: local.reply_to ?? undefined, nonce: local.id });
       else await k.sendMessage(data.name, local.message, { replyTo: local.reply_to ?? undefined, nonce: local.id });
       await qc.invalidateQueries({ queryKey: keys.conversation(team, data.kind, data.name) });
       if (data.kind === 'dm') void qc.invalidateQueries({ queryKey: keys.conversations(team) });
@@ -108,7 +129,7 @@
   });
 
   // Posting an artifact here.
-  const to = $derived(data.kind === 'channel' ? `#${data.name}` : data.name);
+  let artifactFile = $state<HTMLInputElement>();
   let draft = $state<Draft>();
   const canPost = $derived(signedIn && !partnerGone);
   const SAVED_KINDS: Record<string, Draft['kind']> = { mermaid: 'mermaid', html: 'html', svg: 'svg', markdown: 'markdown', md: 'markdown' };
@@ -140,7 +161,7 @@
     <a class="tool" href={artifactsHref(team, to)} aria-label="Artifacts in {title}" title="Artifacts in {title}" data-testid="conversation-artifacts"><Glyph name="artifacts" size={18} /></a>
     <a class="tool" href={searchHref(team, '', data.kind === 'channel' ? `#${data.name}` : handle(data.name, memberList))} aria-label="Search in {title}" title="Search in {title}"><Icon name="search" size={18} /></a>
   {/snippet}
-  <div class="conversation" {@attach fileDrop((file) => { if (canPost) draft = { file }; })} data-loads={data.loads} data-at={data.message ?? ''}>
+  <div class="conversation" {@attach filesDrop(attachFiles)} data-loads={data.loads} data-at={data.message ?? ''}>
     {#if disclosure}<p class="strip" data-testid="disclosure">{disclosure}</p>{/if}
     {#if opened === 'missing'}<p class="strip" role="status" data-testid="missing">The message this link is to isn't in this conversation: here is its newest.</p>{/if}
     {#if !signedIn}
@@ -179,9 +200,21 @@
       {:else}
         <Composer {people} channels={channelNames} placeholder="Message {title}"
           replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message }}
-          onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}>
-          {#snippet attach()}<AttachButton onFile={(file) => { draft = { file }; }} /><NewArtifactButton onclick={() => { draft = {}; }} />{/snippet}
+          onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}
+          files={files.busy ? 'busy' : files.ready ? 'ready' : 'none'}
+          onPaste={(e) => { const pasted = filesPasted(e); if (pasted.length) attachFiles(pasted); }}>
+          {#snippet tray()}<UploadTray draft={files} note={trayNote} />{/snippet}
+          {#snippet attach()}
+            <AttachMenu onFiles={attachFiles}>
+              {#snippet more(close)}
+                <button type="button" class="ku-item" onclick={() => { close(); artifactFile?.click(); }} data-testid="attach-artifact"><Glyph name="create" />Post as an artifact</button>
+              {/snippet}
+            </AttachMenu>
+            <NewArtifactButton onclick={() => { draft = {}; }} />
+          {/snippet}
         </Composer>
+        <input bind:this={artifactFile} type="file" hidden tabindex="-1" aria-hidden="true" data-testid="attach-artifact-input"
+          onchange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) draft = { file }; }} />
         <PublishDialog {draft} {to} toLabel={title} replyTo={replyTo?.id} onClose={() => { draft = undefined; }} onPosted={(a) => posted(a.id)} />
       {/if}
     {/if}
@@ -190,7 +223,7 @@
 
 <style>
   .conversation { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  :global(.conversation[data-dropping])::after { content: 'Drop to post it as an artifact'; position: absolute; inset: 8px; z-index: 10; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--accent); font-weight: 700; font-size: 17px; pointer-events: none; }
+  :global(.conversation[data-dropping])::after { content: 'Drop to attach it'; position: absolute; inset: 8px; z-index: 10; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--accent); font-weight: 700; font-size: 17px; pointer-events: none; }
   .title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--ink); text-decoration: none; }
   .title h1, h1.title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 700; }
   a.title :global(.kj-icon) { color: var(--ink-muted); }

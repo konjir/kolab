@@ -37,6 +37,9 @@ An [Nx](https://nx.dev) workspace of npm workspaces (D23). `npm test`, `npm run 
 | `@konjir/login` | `libs/login` | The OAuth client a local client signs in with, and its lock-file credentials store. Apache-2.0, since the CLI bundles it |
 | `@konjir/log` | `libs/log` | The server's log lines: one JSON object per line, with every secret masked (P11, D68; *Logs and alarms*) |
 | `@konjir/brand` | `libs/brand` | Konjir's design tokens and marks, as data and as CSS, with no dependency, so the server's own pages, konnect's app and the site read the same ones. Apache-2.0, since the CLI's sign-in page is drawn with it |
+| `@konjir/artifacts` | `libs/artifacts` | Artifacts, a module of their own ([`docs/plans/konnect-artifacts.md`](docs/plans/konnect-artifacts.md)): reaches the engine through one port, which the server's `apps/server/src/artifacts/` implements |
+| `@konjir/uploads` | `libs/uploads` | Files sent with a message, a module of their own ([`docs/plans/konnect-uploads.md`](docs/plans/konnect-uploads.md)), as artifacts are, with the server's part in `apps/server/src/uploads/` |
+| `@konjir/blob-store` | `libs/blob-store` | Where artifacts and uploads keep their bytes: an S3 bucket, or a folder for local development |
 | (browser libraries) | `libs/browser/*` | Code the browser apps share: the client that talks to the server (typed calls, the `/mcp` client and its live stream, the cached queries) and the Svelte UI. An app never imports from another app |
 | `@konjir/aws` | `deploy/aws` | The self-hosting stack, in CDK (*Self-hosting*) |
 | `@konjir/deploy-tests` | `deploy/tests` | Tests of the deploy and release scripts, the image's entry and the site's build |

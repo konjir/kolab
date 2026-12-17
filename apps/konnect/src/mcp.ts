@@ -35,6 +35,12 @@
  *   konnect_artifact_share {artifact, public, version?}
  *   konnect_artifact_set_edit {artifact, edit}
  *
+ * and two for files sent with a message (cmd-upload.ts), over the service's upload routes and its
+ * konjir_read_upload:
+ *
+ *   konnect_upload_send {to, paths, message?, reply_to?}   konnect upload
+ *   konnect_upload_read {upload}            a text file's text; any other saved on this machine
+ *
  * and three for the schedules of the profile it runs with (schedule.ts):
  *
  *   konnect_schedule_list {}                its schedules, each with its next time and last run
@@ -71,7 +77,12 @@ import * as z from 'zod';
 import type { ActFor } from './args.js';
 import { spawn } from 'node:child_process';
 import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient, type ArtifactPosted, type ArtifactView } from './client.js';
-import { ARTIFACT_KINDS, artifactDetail, artifactLines, artifactRef, conversationOf, lean, postedLine, readLocal } from './cmd-artifact.js';
+import { ARTIFACT_KINDS, artifactDetail, artifactLines, artifactRef, conversationOf, lean, postedLine, readLocal, sizeOf } from './cmd-artifact.js';
+import { sendFiles, sentLines, uploadRef } from './cmd-upload.js';
+import type { UploadView } from './client.js';
+import { mkdirSync, writeFileSync as writeFile } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import { readAll, readOne, send, targetOf, type Block } from './chat.js';
 import { formatLeases, until } from './cmd-lease.js';
 import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, inTeamLayer, keepConfig, layerFor, lookNow, readKept, sameBody, saidChange, worded, writer, type AgentConfig, type Profile } from './config.js';
@@ -656,6 +667,37 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   }, tool(async (c, a: { artifact: string; edit: 'maker' | 'members' }) => {
     const s = await c.artifactTool<{ artifact: string; edit: string }>('konjir_set_artifact_edit', { artifact: ref(a.artifact).id, edit: a.edit });
     return { text: s.edit === 'members' ? 'Anyone who can send in its conversation may add versions now.' : 'Only its maker, their owner and the team\'s owners may add versions now.', data: s };
+  }));
+
+  // Files sent with a message: uploaded from this machine over HTTP, then one message with them all.
+  server.registerTool('konnect_upload_send', {
+    description: 'Send files from this machine with a message: a screenshot, a log, a build\'s output. konnect\'s app shows images in the message, plays video and sound, and offers any other file to download; whoever can read the conversation can open them. For something people will read, change and share, publish an artifact instead.',
+    inputSchema: z.object({
+      to: z.string().describe('Where: #channel, or @name / @owner/name for your direct conversation with them'),
+      paths: z.array(z.string()).min(1).max(50).describe('Files on this machine, absolute or from your working folder: each sent as it is, up to the installation\'s limit (25 MB, 10 to a message, unless its admin set others)'),
+      message: z.string().optional().describe('Words to go before them'),
+      reply_to: z.string().optional().describe('The id of the message this answers'),
+    }),
+  }, tool(async (c, a: { to: string; paths: string[]; message?: string; reply_to?: string }) => {
+    const to = conversationOf(a.to);
+    const r = await sendFiles(c, process.cwd(), { to, paths: a.paths, message: a.message, reply_to: a.reply_to });
+    return { text: sentLines(r, a.to), data: r as unknown as Record<string, unknown> };
+  }));
+
+  server.registerTool('konnect_upload_read', {
+    description: 'Read a file sent with a message, by its link (the line after 📎 name · size, …/uploads/<id>/<name>) or its id: a text file\'s text, or, for any other, its details and where it was saved on this machine.',
+    inputSchema: z.object({ upload: z.string().describe('Its link, as its message carries it, or its id') }),
+  }, tool(async (c, a: { upload: string }) => {
+    const { id } = uploadRef(a.upload.trim().split('\n').pop()!);
+    const v = await c.uploadTool<UploadView>('konjir_read_upload', { upload: id });
+    const about = `${printable(v.file_name)} (${v.content_type}, ${sizeOf(v.bytes)}), sent by @${v.uploaded_by} in ${v.conversation}`;
+    if (v.deleted) return { text: `${about}: it was deleted.`, data: v as unknown as Record<string, unknown> };
+    if (v.text !== undefined) return { text: `${about}:\n\n${v.text}${v.text_cut ? '\n\n(cut at 1 MB)' : ''}`, data: v as unknown as Record<string, unknown> };
+    const dir = joinPath(tmpdir(), 'konnect-uploads', v.id);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = joinPath(dir, v.file_name.replace(/[\\/]/g, '_'));
+    writeFile(file, (await c.uploadContent(v.id)).bytes, { mode: 0o600 });
+    return { text: `${about}: saved on this machine at ${file}`, data: { ...v, saved: file } as unknown as Record<string, unknown> };
   }));
 
   // What the agent is told and remembers. A service that keeps none of it has said so by now, and is

@@ -25,6 +25,7 @@
     "@konjir/brand": "*",
     "@konjir/browser-artifacts": "*",
     "@konjir/browser-ui": "*",
+    "@konjir/browser-uploads": "*",
     "@konjir/konnect-client": "*",
     "@konjir/types": "*",
     "@playwright/test": "^1.64.1",

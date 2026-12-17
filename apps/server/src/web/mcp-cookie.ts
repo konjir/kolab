@@ -48,6 +48,8 @@ export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher:
     if (!fromTheApps(req, options)) return next();
     if (!o.anyBody && req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return next();
     const team = o.teamOf ? o.teamOf(req) : req.headers[TEAM_HEADER] ?? req.headers[LEGACY_TEAM_HEADER];
+    // Routes that name their team by path take the cookie on their own paths alone, so each module's routes stand apart.
+    if (o.teamOf && team === undefined) return next();
     session(token, refresh, people, refresher, res, options).then(async (t) => {
       if (t && typeof team === 'string' && team) {
         try {
@@ -65,10 +67,10 @@ export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher:
 }
 
 /**
- * Routes beside /mcp that take the cookie as it does (artifacts' uploads, artifacts/index.ts):
+ * Routes beside /mcp that take the cookie as it does (artifacts' and uploads' routes, artifacts/index.ts, uploads/index.ts):
  * `anyBody`, a POST of any type, which needs a preflight from another origin all the same, since
  * it is the same origin's alone that is let through; `teamOf`, the team the request names, by its
- * path, in place of TEAM_HEADER.
+ * path, in place of TEAM_HEADER: a path it names none for is left alone, for another's routes.
  */
 export interface CookieRoutes {
   anyBody?: boolean;

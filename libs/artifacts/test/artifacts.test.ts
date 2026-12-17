@@ -8,7 +8,7 @@ import { expect, test } from '@jest/globals';
 import { Settings } from '@konjir/engine';
 import { openKonnect } from '@konjir/engine/testing';
 import {
-  ArtifactError, Artifacts, FolderStore, S3Store, checkScriptSources, defineArtifactSettings, detect, framePolicy, framedHtml, artifactLinkIn,
+  ArtifactError, Artifacts, FolderStore, S3Store, artifactKey, keyOf, checkScriptSources, defineArtifactSettings, detect, framePolicy, framedHtml, artifactLinkIn,
   type ArtifactHost, type ConversationRef, type Who,
 } from '../src/index.js';
 
@@ -243,20 +243,11 @@ test('kinds, links and sources, as the module reads them', () => {
   expect(framedHtml('<p>x</p>', framePolicy([]))).toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src/);
 });
 
-test('the S3 store puts each object once, reads it, and deletes in batches; its keys are only artifacts\'', async () => {
-  const calls: { name: string; input: Record<string, unknown> }[] = [];
-  const client = { async send(c: { constructor: { name: string }; input: Record<string, unknown> }) {
-    calls.push({ name: c.constructor.name, input: c.input });
-    if (c.constructor.name === 'GetObjectCommand') return { Body: { transformToByteArray: async () => enc('hi') } };
-    return {};
-  } };
-  const store = new S3Store('konnect-artifacts', { client: client as never });
-  const key = 'teams/hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ0/01JABCDEFGHJKMNPQRSTVWXYZ1';
-  await store.put(key, enc('hi'), 'text/plain');
-  expect(new TextDecoder().decode(await store.get(key))).toBe('hi');
-  expect(await store.delete([key, '../etc/passwd'])).toStrictEqual(['../etc/passwd']);
-  expect(calls.map((c) => c.name)).toStrictEqual(['PutObjectCommand', 'GetObjectCommand', 'DeleteObjectsCommand']);
-  expect(calls[0].input).toMatchObject({ Bucket: 'konnect-artifacts', Key: key, ContentType: 'text/plain', IfNoneMatch: '*' });
-  await expect(store.get('../etc/passwd')).rejects.toThrow(/not an artifact's key/);
+test('the store is the installation\'s (@konjir/blob-store): artifacts read and write only keys of their own', async () => {
+  const key = keyOf('hub', '01JABCDEFGHJKMNPQRSTVWXYZ0', '01JABCDEFGHJKMNPQRSTVWXYZ1');
+  expect(artifactKey(key)).toBe(key);
+  for (const k of ['teams/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0', '../etc/passwd']) expect(() => artifactKey(k)).toThrow(/not an artifact's key/);
+  const store = new S3Store('konnect-artifacts', { client: { send: async () => ({}) } });
+  expect(store.where).toBe('s3://konnect-artifacts');
   expect(() => new S3Store('Bad_Bucket')).toThrow(/KONJIR_ARTIFACT_BUCKET is an S3 bucket's name/);
 });

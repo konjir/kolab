@@ -128,7 +128,7 @@ test('an unknown command, verb or option, or one an option doesn\'t belong to, i
   expect(await usage(['channel', 'list', '--wake-on', '#general'])).toBe('konnect channel list takes no --wake-on: konnect agent add, konnect agent run and konnect profile set do');
   expect(await usage(['agent', 'list', '--system-prompt', 'x'])).toBe('konnect agent list takes no --system-prompt: konnect agent add and konnect agent run do');
   expect(await usage(['status', '--forget'])).toBe('konnect status takes no --forget: only konnect logout does');
-  expect(await usage(['receive', '--reply', 'm1'])).toBe('konnect receive takes no --reply: konnect send and konnect artifact publish do');
+  expect(await usage(['receive', '--reply', 'm1'])).toBe('konnect receive takes no --reply: konnect send, konnect artifact publish and konnect upload do');
   // What a command needs, missing or too much.
   expect(await usage(['send'])).toBe('konnect send <to> [<message>]: say where it goes, \'#channel\' or @member');
   expect(await usage(['receive', '@a', '@b'])).toBe('konnect receive [<from>]: unknown @b');

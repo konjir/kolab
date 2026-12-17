@@ -5,7 +5,8 @@
 
   Artifacts (@konjir/browser-artifacts) get what they need of the app here (provideArtifacts). On a
   desk, one open in the address (`?artifact=<id>&v=<n>`) is a panel beside whatever is open, and
-  its full screen hides the rest; narrower, the address opens its own page instead.
+  its full screen hides the rest; narrower, the address opens its own page instead. Uploads
+  (@konjir/browser-uploads) get theirs here too (provideUploads).
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -19,6 +20,7 @@
   import TabBar from '#lib/TabBar.svelte';
   import { McpHttpError } from '@konjir/konnect-client/mcp';
   import { ArtifactPanel, artifactHref, artifactsApi, closedHref, panelHref, panelOf, provideArtifacts } from '@konjir/browser-artifacts';
+  import { provideUploads, uploadsApi } from '@konjir/browser-uploads';
   import { ask } from '#lib/ask.svelte.ts';
   import Markdown from '#lib/Markdown.svelte';
   import { displayName } from '#lib/names.ts';
@@ -61,6 +63,20 @@
     ask,
     nameOf: (actor) => displayName(actor, members.data?.members),
     markdown: Markdown,
+  });
+  // Uploads: what the module needs of the app.
+  const uploads = $derived(uploadsApi(data.team));
+  provideUploads({
+    get team() { return data.team; },
+    get api() { return uploads; },
+    ask,
+    nameOf: (actor) => displayName(actor, members.data?.members),
+    // `#general`, or `@bo` for the person's DM with Bo (an owner reading their agent's, `@a and @b`, has no page of their own here).
+    conversationHref: (c, message) => {
+      const at = message ? { message } : {};
+      if (c.startsWith('#')) return conversationHref(data.team, 'channel', c.slice(1), at);
+      return /^@[^\s]+$/.test(c) ? conversationHref(data.team, 'dm', c.slice(1), at) : undefined;
+    },
   });
   const opened = $derived(panelOf(page.url));
   let full = $state(false);

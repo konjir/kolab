@@ -223,6 +223,8 @@ export const AUDIT_ACTIONS = [
   'artifact.made', 'artifact.version_added', 'artifact.edit_changed', 'artifact.deleted', 'artifact.published', 'artifact.unpublished',
   // An installation setting set or restored to its default by an admin (migration 0073).
   'setting.changed',
+  // An upload sent with a message, or deleted, by its sender, their owner or the team's owner (migration 0074, libs/uploads).
+  'upload.sent', 'upload.deleted',
 ] as const;
 export type AuditAction = typeof AUDIT_ACTIONS[number];
 /** One row of the audit log: what was done, in which team if any, to whom, by whom and when. */

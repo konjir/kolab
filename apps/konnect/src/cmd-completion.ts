@@ -19,7 +19,7 @@ import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
 import { agentFile, allTeams, configDir } from './teams.js';
 
-const TOP = ['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'doctor', 'update', 'completion'];
+const TOP = ['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
   channel: ['list', 'create', 'follow', 'unfollow'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
@@ -163,6 +163,8 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
       : cmd === 'artifact' && verb === 'get' ? ['--version', '-o']
       : cmd === 'artifact' && (verb === 'link' || verb === 'open') ? ['--version']
       : cmd === 'artifact' && verb === 'list' ? ['--in', '--made-by', '-n']
+      : cmd === 'upload' && verb === 'get' ? ['-o']
+      : cmd === 'upload' ? ['--to', '-m', '--reply']
       : cmd === 'lease' && (verb === 'claim' || verb === 'run') ? ['--for', '--wait'] : [];
     return [...own, ...GLOBAL];
   }

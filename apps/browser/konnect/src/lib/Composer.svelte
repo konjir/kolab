@@ -4,7 +4,10 @@
   much. A reply shows what it answers, with a way to drop it. With a keyboard of the machine's own,
   Enter sends and Shift+Enter breaks the line; while names are offered, Enter or Tab takes the first
   and Escape puts them away. A phone's keyboard has no Enter to spare: its Enter breaks the line.
-  `attach`, before the field: the conversation's attach button (artifacts).
+  `attach`, before the field: the conversation's attach button (uploads, artifacts). `tray`, above
+  the field: the files attached to the message (uploads), and `files`, how they stand: a message
+  with files ready goes without words, and none goes while a file is still going up. A paste goes
+  to `onPaste` first, which may take its files.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -21,8 +24,11 @@
     onCancelReply: () => void;
     onSend: (text: string) => void;
     attach?: Snippet;
+    tray?: Snippet;
+    files?: 'none' | 'ready' | 'busy';
+    onPaste?: (e: ClipboardEvent) => void;
   }
-  let { people, channels, placeholder, replyTo, onCancelReply, onSend, attach }: Props = $props();
+  let { people, channels, placeholder, replyTo, onCancelReply, onSend, attach, tray, files = 'none', onPaste }: Props = $props();
 
   /** The count shows once the message is within this many characters of the limit. */
   const NEAR = 2_000;
@@ -36,7 +42,7 @@
   const options = $derived(at && !dismissed ? suggestions(at.query, at.kind === '@' ? people : channels) : []);
   const length = $derived(textLength(text));
   const over = $derived(length > MAX_MESSAGE_TEXT);
-  const canSend = $derived(text.trim().length > 0 && !over);
+  const canSend = $derived((text.trim().length > 0 || files === 'ready') && files !== 'busy' && !over);
 
   // The field grows with what is written, up to its maximum, then scrolls.
   $effect(() => {
@@ -90,6 +96,7 @@
       <button type="button" aria-label="Don't reply" onclick={onCancelReply}><Icon name="close" size={14} /></button>
     </div>
   {/if}
+  {@render tray?.()}
   <form class="box" class:attaching={!!attach} onsubmit={(e) => { e.preventDefault(); send(); }}>
     {@render attach?.()}
     <textarea
@@ -104,8 +111,9 @@
       oninput={track}
       onkeyup={track}
       onclick={track}
+      onpaste={onPaste}
     ></textarea>
-    <button type="submit" class="send" data-testid="send" aria-label="Send" disabled={!canSend}><Icon name="send" size={20} weight={2} /></button>
+    <button type="submit" class="send" data-testid="send" aria-label={files === 'busy' ? 'Send, once the files are up' : 'Send'} disabled={!canSend}><Icon name="send" size={20} weight={2} /></button>
   </form>
   {#if length > MAX_MESSAGE_TEXT - NEAR}
     <p class="count" class:over data-testid="count">{length.toLocaleString()} / {MAX_MESSAGE_TEXT.toLocaleString()}</p>

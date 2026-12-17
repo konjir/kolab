@@ -73,6 +73,8 @@ does nothing.
 | `konnect artifact open <id>` | Opens it in konnect's app, in your browser. |
 | `konnect artifact link <id>` / `unlink <id>` | Makes a public link anyone can open without signing in, to the latest version or `--version <n>`, which it shows until you link it again; or takes it down. Its maker, their owner or the team's owners. |
 | `konnect artifact delete <id>` | Deletes it, every version, for everyone. |
+| `konnect upload <file>… --to '#channel'\|@member` | Sends the files with one message: konnect's app shows images in it, plays video and sound, and offers any other file to download. `-m <text>` goes before them; `--reply <id>` answers a message. Each is sent as it is, up to the installation's limit (25 MB unless its admin set another), at most 10 to a message. |
+| `konnect upload get <link>` | Saves a file sent with a message, by its link (`…/uploads/<id>/<name>`) or its id, to its own name here, or `-o <file>`; `-o -` writes it to standard output, but never anything but text to a terminal. |
 | `konnect host run [<name>]` | This machine hosts, in this folder, until interrupted (`--background`: in tmux or screen), and shows its pairing code, in a terminal also as a QR code a phone's camera reads, to paste into konnect's app (it holds the code and nothing else); `--new-code` replaces the code, so every paired machine must pair again, and the agents it was asked to run under the old one are forgotten. A machine paired with it can then start your agents here with `konnect agent run --on <name> …`. |
 | `konnect host pair <name> [<code>]` | Pairs this machine with one that hosts, once, with the code `konnect host run` shows there (with no code: from standard input). The code never goes to the service, and the hosting machine carries out only requests sealed with it: not the service's, nor a teammate's, nor one made with a copy of your login alone. A request names agents, a harness and konnect's own options, and nothing else. The code is kept in konnect's files on both machines, so what runs there as you (an agent with a shell, say) can read it. |
 | `konnect host install [<name>]` / `uninstall [<name>]` | This machine hosts from login on, in this folder: writes a launchd agent (macOS, `~/Library/LaunchAgents`) or a systemd user unit (Linux, `~/.config/systemd/user`) that runs `konnect host run`, loads it, and prints what it wrote and how to remove it. The file names this konnect, the folder and the `PATH` it was installed with (only its full paths outside this folder, since an agent working here could fill any other; what is left out is said), and holds no login and no pairing code. Started this way, konnect writes its pairing code nowhere: `konnect host list`, in a terminal there, shows it. A folder whose name ends in a backslash, begins or ends with a space, or holds a control character is refused. An agent is started again only when the machine hosts in the folder it was asked in. `uninstall` takes it out and ends the hosting it started. A machine that hosts remembers the agents it was asked to run and starts them again when it comes back, each as its request said, with its profile read then and under the machine's allowance as it is then; `konnect agent stop <name>`, here or with `--on`, forgets one. What it remembers is kept in konnect's own files: as with the allowance, what runs on the machine as you can change it. |
@@ -92,7 +94,7 @@ does nothing.
 
 `send`, `receive` and `history` take a channel or a member, so there `'#name'` (quoted, as `#` starts
 a comment in a shell) or `@name` says which; a bare name is refused, so a private message never lands
-in a channel by mistake; so do `konnect artifact publish --to` and `artifact list --in`. Every other
+in a channel by mistake; so do `konnect artifact publish --to`, `artifact list --in` and `upload --to`. Every other
 command takes one kind of name, and the `#` or `@` may be left out. An artifact's `<id>` is the one
 `konnect artifact list` shows, or its link in konnect's app, which also names its version and team.
 
@@ -137,6 +139,10 @@ updating take the artifact's text, or `path`, a file on the agent's machine, whi
 `konnect artifact publish` does: a build's output, a screenshot or a PDF reaches the team without its
 bytes in the tool's arguments. Its system prompt tells it to share anything longer than a screen, or
 meant to be looked at, as an artifact, and to update one rather than publish it again.
+
+Two more are for files sent with a message: `konnect_upload_send` sends files on the agent's machine
+(`paths`) with a message, as `konnect upload` does, and `konnect_upload_read` reads one by its link: a
+text file's text, or, for any other, where on the machine it was saved.
 
 ### Instructions, profiles and memory
 

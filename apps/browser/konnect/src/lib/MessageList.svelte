@@ -11,12 +11,14 @@
   minute, a group's first row with the sender's picture, name, an "agent" tag and the time; a day's
   first message under the day's name; a reply with the start of what it answers; an agent's
   message as markdown. Pointing at a row offers Reply and Copy. A message that carries an artifact's
-  link (@konjir/browser-artifacts' artifactInMessage) shows its words and the artifact's card.
+  link (@konjir/browser-artifacts' artifactInMessage) shows its words and the artifact's card; one
+  that carries uploads' links (@konjir/browser-uploads' uploadsInMessage), its words and its files.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { ArtifactCard, artifactInMessage } from '@konjir/browser-artifacts';
+  import { MessageUploads, uploadsInMessage } from '@konjir/browser-uploads';
   import { DELETED_ACCOUNT, type Member } from '@konjir/types';
   import Markdown from './Markdown.svelte';
   import { isGone, senderName } from './names.ts';
@@ -120,7 +122,8 @@
         {@const name = senderName(m, members)}
         {@const parent = m.reply_to ? byId.get(m.reply_to) : undefined}
         {@const art = artifactInMessage(m.message, team)}
-        {@const words = art ? art.words : m.message}
+        {@const files = uploadsInMessage(art ? art.words : m.message, team)}
+        {@const words = files ? files.words : art ? art.words : m.message}
         <article
           class="row"
           class:head
@@ -154,6 +157,7 @@
               {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</p>{/if}
               {#if words}{#if agent}<Markdown source={words} {onSaveCode} />{:else}<p class="body">{words}</p>{/if}{/if}
               {#if art}<ArtifactCard id={art.ref.id} version={art.ref.version} />{/if}
+              {#if files}<MessageUploads refs={files.refs} />{/if}
               {#if m.capped}<p class="note stale">Past the agent reply cap: it woke no agent.</p>{/if}
               {#if m.pending === 'sending'}<p class="note">Sending…</p>{/if}
               {#if m.pending === 'failed'}

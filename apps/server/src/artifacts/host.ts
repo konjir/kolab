@@ -1,21 +1,19 @@
-import { join } from 'node:path';
-import { Artifacts, defineArtifactSettings, FolderStore, S3Store, folderBeside, type ArtifactHost, type ArtifactStore } from '@konjir/artifacts';
+import { Artifacts, defineArtifactSettings, type ArtifactHost, type ArtifactStore } from '@konjir/artifacts';
 import type { Konnect, ModuleAuditAction } from '@konjir/engine';
+import { blobStoreFromEnv, Origin } from '../blob-store.js';
 
 /**
  * Where links to artifacts lead: the installation's own origin (https://<public host>), or, on a
- * server with no public host, its address once it listens. Until then a link is the path alone,
- * which konnect's app opens all the same.
+ * server with no public host, its address once it listens (../blob-store.ts' Origin, which
+ * uploads' links share).
  */
-export class ArtifactOrigin {
-  constructor(public origin = '') {}
-}
+export class ArtifactOrigin extends Origin {}
 
 /**
  * The engine as the artifacts module sees it (ArtifactHost): the one place the two meet, so a fork
  * that changes either changes this file, not the other.
  */
-export function engineHost(konnect: Konnect, at: ArtifactOrigin): ArtifactHost {
+export function engineHost(konnect: Konnect, at: Origin): ArtifactHost {
   return {
     whoIs: (token) => konnect.whoIs(token),
     conversationTo: (token, to) => konnect.conversationTo(token, to),
@@ -35,23 +33,16 @@ export function engineHost(konnect: Konnect, at: ArtifactOrigin): ArtifactHost {
 }
 
 /**
- * Where this installation keeps artifacts' bytes: the S3 bucket KONJIR_ARTIFACT_BUCKET names (the
- * stack's, deploy/aws); else, on a server with no public host (development, konnect-local), a
- * folder beside its data, or a temporary one; else nowhere, and artifacts are off.
+ * Where this installation keeps artifacts' bytes: its store (../blob-store.ts), which uploads
+ * share; with none (a public host with no bucket), artifacts are off.
  */
 export function artifactStoreFromEnv(o: { env?: Record<string, string | undefined>; publicHost?: string; dataDir?: string; tmpDir?: string }): { store: ArtifactStore | null; offWhy?: string } {
-  const env = o.env ?? process.env;
-  const bucket = env.KONJIR_ARTIFACT_BUCKET?.trim();
-  if (bucket) return { store: new S3Store(bucket, { region: env.AWS_REGION ?? env.AWS_DEFAULT_REGION }) };
-  if (!o.publicHost) {
-    const root = env.KONJIR_ARTIFACT_DIR?.trim() || (o.dataDir ? folderBeside(o.dataDir) : join(o.tmpDir ?? process.env.TMPDIR ?? '/tmp', `konnect-artifacts-${process.pid}`));
-    return { store: new FolderStore(root) };
-  }
-  return { store: null, offWhy: 'artifacts are off on this installation: it has no bucket for them (KONJIR_ARTIFACT_BUCKET; the stack\'s ArtifactBucketName)' };
+  const store = blobStoreFromEnv(o);
+  return store ? { store } : { store: null, offWhy: 'artifacts are off on this installation: it has no bucket for them (KONJIR_ARTIFACT_BUCKET; the stack\'s ArtifactBucketName)' };
 }
 
 /** The artifacts module over this engine, its settings defined in the installation's. */
-export function makeArtifacts(konnect: Konnect, o: { store: ArtifactStore | null; offWhy?: string; origin: ArtifactOrigin }): Artifacts {
+export function makeArtifacts(konnect: Konnect, o: { store: ArtifactStore | null; offWhy?: string; origin: Origin }): Artifacts {
   const keys = defineArtifactSettings(konnect.settings);
   return new Artifacts({ db: konnect.db, store: o.store, host: engineHost(konnect, o.origin), settings: { registry: konnect.settings, keys }, offWhy: o.offWhy });
 }

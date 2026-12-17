@@ -482,24 +482,58 @@ export class TeamClient {
     return this.artifactHttp<{ deleted: string; title: string }>(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
-  /** Where the installation's artifact routes are for this team: its address without /mcp. */
-  private get artifactBase(): string {
+  // ---- uploads: files attached to a message (docs/plans/konnect-uploads.md) ----
+
+  /** One of the service's upload tools (konjir_read_upload). */
+  uploadTool<T>(tool: string, args: Record<string, unknown>) { return this.newer<T>(tool, args, UPLOADS); }
+
+  /** POST /api/teams/:team/uploads: one file's bytes, pending until a message is sent with it. */
+  uploadFile(bytes: Uint8Array, meta: { to: string; file_name: string; content_type?: string }) {
+    return this.moduleHttp<UploadView>('uploads', '', { method: 'POST', bytes, meta });
+  }
+
+  /** POST /api/teams/:team/uploads/send: one message with these pending uploads, its words before them. */
+  sendUploads(o: { to: string; uploads: string[]; message?: string; reply_to?: string }) {
+    return this.moduleHttp<UploadsSent>('uploads', '/send', { method: 'POST', json: o });
+  }
+
+  /** GET /api/teams/:team/uploads?ids=…: those of them the session can see. */
+  async uploadsInfo(ids: string[]): Promise<UploadView[]> {
+    return (await this.moduleHttp<{ uploads: UploadView[] }>('uploads', `?ids=${ids.map(encodeURIComponent).join(',')}`)).uploads;
+  }
+
+  /** GET /api/teams/:team/uploads/:id: its bytes, as a download. */
+  async uploadContent(id: string): Promise<{ bytes: Uint8Array; contentType: string }> {
+    const res = await this.moduleFetch('uploads', `/${encodeURIComponent(id)}?download=1`);
+    return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? 'application/octet-stream' };
+  }
+
+  /** Where the installation's routes of a module are for this team: its address without /mcp. */
+  private moduleBase(module: 'artifacts' | 'uploads'): string {
     const u = new URL(this.url);
-    u.pathname = `${u.pathname.replace(/\/mcp\/?$/, '')}/api/teams/${encodeURIComponent(this.team)}/artifacts`;
+    u.pathname = `${u.pathname.replace(/\/mcp\/?$/, '')}/api/teams/${encodeURIComponent(this.team)}/${module}`;
     return u.toString().replace(/\/$/, '');
   }
 
+  private async moduleHttp<T>(module: 'artifacts' | 'uploads', path: string, o: { method?: string; bytes?: Uint8Array; meta?: Record<string, string | undefined>; json?: unknown } = {}): Promise<T> {
+    return (await (await this.moduleFetch(module, path, o)).json()) as T;
+  }
+
   private async artifactHttp<T>(path: string, o: { method?: string; bytes?: Uint8Array; meta?: ArtifactMeta & { to?: string }; json?: unknown } = {}): Promise<T> {
-    return (await (await this.artifactFetch(path, o)).json()) as T;
+    return this.moduleHttp<T>('artifacts', path, o as { meta?: Record<string, string | undefined> });
+  }
+
+  private artifactFetch(path: string, o: { method?: string; bytes?: Uint8Array; meta?: ArtifactMeta & { to?: string }; json?: unknown } = {}): Promise<Response> {
+    return this.moduleFetch('artifacts', path, o as { meta?: Record<string, string | undefined> });
   }
 
   /**
-   * One request to the artifact routes, with this sign-in's bearer token: an upload over HTTP, not
+   * One request to a module's routes (artifacts', uploads'), with this sign-in's bearer token: an upload over HTTP, not
    * MCP, so a file up to the installation's limit needn't fit in a tool's arguments. The routes
    * aren't MCP, so they don't renew a lapsed token: a 401 is followed by one MCP call, which does,
    * and the request is sent once more. A refusal comes back as Refused in the service's words.
    */
-  private async artifactFetch(path: string, o: { method?: string; bytes?: Uint8Array; meta?: ArtifactMeta & { to?: string }; json?: unknown } = {}): Promise<Response> {
+  private async moduleFetch(module: 'artifacts' | 'uploads', path: string, o: { method?: string; bytes?: Uint8Array; meta?: Record<string, string | undefined>; json?: unknown } = {}): Promise<Response> {
     const headers: Record<string, string> = {};
     let body: BodyInit | undefined;
     if (o.bytes) {
@@ -514,7 +548,7 @@ export class TeamClient {
     const send = async () => {
       const token = (await this.login.tokens())?.access_token;
       if (!token) throw new SignInError(`your login to team ${this.team} has ended: ${renewAdvice(this.team, this.as)}`);
-      return this.login.fetch(`${this.artifactBase}${path}`, { method: o.method ?? 'GET', headers: { ...headers, authorization: `Bearer ${token}` }, ...(body !== undefined ? { body } : {}) });
+      return this.login.fetch(`${this.moduleBase(module)}${path}`, { method: o.method ?? 'GET', headers: { ...headers, authorization: `Bearer ${token}` }, ...(body !== undefined ? { body } : {}) });
     };
     let res: Response;
     try {
@@ -533,8 +567,8 @@ export class TeamClient {
     const text = await res.text();
     let answer: { error?: string; message?: string } | undefined;
     try { answer = JSON.parse(text) as typeof answer; } catch { /* not the routes' own answer */ }
-    // Not the routes' answer at all: a service from before artifacts, which has no such path.
-    if (!answer?.error && (res.status === 404 || res.status === 405)) throw new NotYet(`the service at ${safeUrl(this.url)} can't ${ARTIFACTS} yet`);
+    // Not the routes' answer at all: a service from before the module, which has no such path.
+    if (!answer?.error && (res.status === 404 || res.status === 405)) throw new NotYet(`the service at ${safeUrl(this.url)} can't ${module === 'uploads' ? UPLOADS : ARTIFACTS} yet`);
     if (res.status === 401) throw new SignInError(`your login to team ${this.team} has ended or was revoked: ${renewAdvice(this.team, this.as)}`);
     const words = answer?.message ?? (text.trim().slice(0, 200) || `the service answered ${res.status}`);
     if (res.status >= 500 && res.status !== 503) throw new Error(words);
@@ -544,6 +578,17 @@ export class TeamClient {
 
 /** What a service older than artifacts can't do yet. */
 const ARTIFACTS = 'keep artifacts';
+/** What a service older than uploads can't do yet. */
+const UPLOADS = 'keep files sent with messages';
+
+/** A file sent with a message, as the service gives one (UploadView in @konjir/uploads). */
+export interface UploadView {
+  id: string; team: string; conversation: string; file_name: string; content_type: string; bytes: number;
+  uploaded_by: string; made_at: string; message_id: string | null; sent_at: string | null; deleted: boolean;
+  link: string; can_delete: boolean; text?: string; text_cut?: boolean;
+}
+/** What sending uploads gives back: the message, and the uploads it carries. */
+export interface UploadsSent { message: string; uploads: UploadView[] }
 
 /** An artifact as the service gives one (ArtifactView in @konjir/artifacts): konnect keeps no copy of that library. */
 export interface ArtifactView {

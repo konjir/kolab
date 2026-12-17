@@ -23,7 +23,7 @@ import { FRAMED, contentTypeOf, detect, isText, looksLike, sizeOf, titleFrom, ty
 import { framePolicy, framedHtml, mermaidHtml, MERMAID_MODULE } from './frame.js';
 import type { ArtifactHost, ConversationRef, Who } from './host.js';
 import type { ArtifactSettings } from './settings.js';
-import { keyOf, type ArtifactStore } from './store.js';
+import { artifactKey, keyOf, type ArtifactStore } from './store.js';
 
 /** Why a verb refused: the server answers each as its own (404, 403, 413, 503). */
 /** missing, refused, limit (a request to change), too_large (more bytes than a version or the team's quota takes), off. */
@@ -213,7 +213,7 @@ export class Artifacts {
     const key = keyOf(who.team, id, ulid());
     const contentType = contentTypeOf(kind, input.contentType, input.fileName);
     const fileName = input.fileName ? String(input.fileName).split(/[\\/]/).pop()!.slice(0, 200) : null;
-    await store.put(key, input.bytes, contentType);
+    await store.put(artifactKey(key), input.bytes, contentType);
     try {
       await this.db.transaction(async (tx) => {
         await this.withinQuota(tx, who.team, input.bytes.length);
@@ -251,7 +251,7 @@ export class Artifacts {
     const contentType = contentTypeOf(row.kind, input.contentType, input.fileName);
     const fileName = input.fileName ? String(input.fileName).split(/[\\/]/).pop()!.slice(0, 200) : null;
     const key = keyOf(row.team_id, row.id, ulid());
-    await store.put(key, input.bytes, contentType);
+    await store.put(artifactKey(key), input.bytes, contentType);
     let n: number;
     try {
       // Numbered under the artifact's row lock, so two versions added at once are two numbers.
@@ -325,7 +325,7 @@ export class Artifacts {
   private async bytesOf(store: ArtifactStore, row: Row, n: number) {
     const v = (await this.db.query<VersionRow>(`select * from artifact_version where artifact_id = $1 and n = $2`, [row.id, n])).rows[0];
     if (!v) throw new ArtifactError('missing', `${row.title} has no version ${n}`);
-    return { bytes: await store.get(v.storage_key), kind: row.kind, content_type: v.content_type, file_name: v.file_name, title: row.title, n };
+    return { bytes: await store.get(artifactKey(v.storage_key)), kind: row.kind, content_type: v.content_type, file_name: v.file_name, title: row.title, n };
   }
 
   /** The page a live artifact (HTML, a diagram) is drawn in, and the policy it is served with (frame.ts). */
@@ -438,7 +438,7 @@ export class Artifacts {
     if (!kinds.includes(row.kind)) throw none;
     const v = (await this.db.query<VersionRow>(`select * from artifact_version where artifact_id = $1 and n = $2`, [row.id, row.public_version])).rows[0];
     if (!v) throw none;
-    const load = () => store.get(v.storage_key);
+    const load = () => store.get(artifactKey(v.storage_key));
     return {
       id: row.id, team: row.team_id, title: row.title, kind: row.kind, language: row.language, made_by: v.made_by, version: versionView(v), load,
       frame: async () => this.framed({ bytes: await load(), kind: row.kind, title: row.title }),

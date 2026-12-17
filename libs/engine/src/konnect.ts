@@ -581,6 +581,8 @@ const DELETED_FOR_GOOD = (person: string) => `${person} deleted their account, w
 export const ERASED_WITH_TEAM = [
   // Its artifacts (0073, libs/artifacts) first, since they name its channels: their versions go with them, each stored object queued for the module's sweep (artifact_purge).
   'artifact',
+  // Its uploads (0074, libs/uploads), which name its channels too: each stored object queued for the module's sweep (upload_purge).
+  'upload',
   'team_host', 'team_lease', 'team_invitation',
   'channel_mention', 'channel_read', 'channel_follow', 'channel_message', 'channel',
   'message_run', 'message_receipt', 'message', 'team_chat_agent', 'team_chat',
@@ -2124,6 +2126,8 @@ export class Konnect {
       case 'artifact.published': return audit(q, doer, 'artifact.published', e);
       case 'artifact.unpublished': return audit(q, doer, 'artifact.unpublished', e);
       case 'setting.changed': return audit(q, doer, 'setting.changed', e);
+      case 'upload.sent': return audit(q, doer, 'upload.sent', e);
+      case 'upload.deleted': return audit(q, doer, 'upload.deleted', e);
       default: throw new Error(`a module records only its own actions in the audit log, not ${String(action)}`);
     }
   }
@@ -8475,7 +8479,7 @@ type RateKind = 'message';
 
 /** An open session: its actor and team, and the actor's access there now. */
 /** What modules beside the engine record in the audit log (recordAudit). */
-export type ModuleAuditAction = 'artifact.made' | 'artifact.version_added' | 'artifact.edit_changed' | 'artifact.deleted' | 'artifact.published' | 'artifact.unpublished' | 'setting.changed';
+export type ModuleAuditAction = 'artifact.made' | 'artifact.version_added' | 'artifact.edit_changed' | 'artifact.deleted' | 'artifact.published' | 'artifact.unpublished' | 'setting.changed' | 'upload.sent' | 'upload.deleted';
 /** Who a session is, for modules beside the engine (whoIs). */
 export interface SessionWho { team: string; actor: string; kind: ActorKind; owner: string | null; owns_team: boolean; admin: boolean }
 /** A conversation of a team: a channel, by id (with its name, when known), or the direct conversation between two members, in order. */

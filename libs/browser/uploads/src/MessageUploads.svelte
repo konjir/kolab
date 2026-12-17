@@ -1,0 +1,103 @@
+<!--
+  A message's files (docs/plans/konnect-uploads.md, "The app"), under its words: images in a grid,
+  each opening the lightbox; video and sound that play in place; any other file a chip that
+  downloads it. One deleted, or that the person can't see, says "File deleted". Uploaded HTML, SVG
+  and PDF are only ever chips: nothing but raster images, video and sound is drawn in the page.
+-->
+<script lang="ts">
+  import { shapeOf, sizeOf, type UploadRef } from '@konjir/uploads/links';
+  import type { Upload } from './api.ts';
+  import { uploadsHost } from './context.ts';
+  import Glyph from './Glyph.svelte';
+  import Lightbox from './Lightbox.svelte';
+  import { uploadsQuery } from './queries.svelte.ts';
+
+  interface Props { refs: UploadRef[] }
+  let { refs }: Props = $props();
+  const host = uploadsHost();
+  const q = uploadsQuery(() => refs.map((r) => r.id));
+  const byId = $derived(new Map((q.data ?? []).map((u) => [u.id, u])));
+
+  type Shown = { ref: UploadRef; u?: Upload; shape: 'image' | 'video' | 'audio' | 'file' | 'gone' | 'reading' };
+  const shown = $derived<Shown[]>(refs.map((ref) => {
+    const u = byId.get(ref.id);
+    if (u) return { ref, u, shape: u.deleted ? 'gone' : shapeOf(u.content_type) };
+    // Read, and not among them: deleted, or not the person's to see.
+    return { ref, shape: q.isSuccess ? 'gone' : 'reading' };
+  }));
+  const images = $derived(shown.filter((s) => s.shape === 'image'));
+  const others = $derived(shown.filter((s) => s.shape !== 'image'));
+  let lightbox = $state<number | null>(null);
+  const url = (u: Upload, download = false) => host.api.contentUrl(u.id, u.file_name, download);
+</script>
+
+<div class="ku-files" data-testid="message-uploads">
+  {#if images.length}
+    <div class="grid" class:one={images.length === 1} data-testid="upload-images">
+      {#each images as s, i (s.ref.id)}
+        <button type="button" class="tile" aria-label="Open {s.u!.file_name}" onclick={() => { lightbox = i; }} data-testid="upload-image" data-upload={s.ref.id}>
+          <img src={url(s.u!)} alt={s.u!.file_name} loading="lazy" />
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#each others as s (s.ref.id)}
+    {#if s.shape === 'video'}
+      <figure class="media" data-testid="upload-video" data-upload={s.ref.id}>
+        <!-- svelte-ignore a11y_media_has_caption -->
+        <video controls preload="metadata" src={url(s.u!)}></video>
+        <figcaption><a href={url(s.u!, true)} download={s.u!.file_name}>{s.u!.file_name}</a> · {sizeOf(s.u!.bytes)}</figcaption>
+      </figure>
+    {:else if s.shape === 'audio'}
+      <figure class="media sound" data-testid="upload-audio" data-upload={s.ref.id}>
+        <audio controls preload="metadata" src={url(s.u!)}></audio>
+        <figcaption><a href={url(s.u!, true)} download={s.u!.file_name}>{s.u!.file_name}</a> · {sizeOf(s.u!.bytes)}</figcaption>
+      </figure>
+    {:else if s.shape === 'file'}
+      <a class="chip" href={url(s.u!, true)} download={s.u!.file_name} data-testid="upload-file" data-upload={s.ref.id}>
+        <span class="icon"><Glyph name="file" size={20} /></span>
+        <span class="text"><span class="name">{s.u!.file_name}</span><span class="meta">{sizeOf(s.u!.bytes)} · {s.u!.content_type}</span></span>
+        <span class="icon plain"><Glyph name="download" /></span>
+      </a>
+    {:else if s.shape === 'gone'}
+      <div class="chip gone" data-testid="upload-gone" data-upload={s.ref.id}>
+        <span class="icon"><Glyph name="gone" size={20} /></span>
+        <span class="text"><span class="name">File deleted</span><span class="meta">{s.ref.name}</span></span>
+      </div>
+    {:else}
+      <div class="chip" aria-busy="true" data-upload={s.ref.id}>
+        <span class="icon"><Glyph name="file" size={20} /></span>
+        <span class="text"><span class="name">{s.ref.name}</span><span class="meta">{q.isError ? `Couldn't read it: ${q.error?.message}` : 'Reading…'}</span></span>
+      </div>
+    {/if}
+  {/each}
+</div>
+
+{#if lightbox !== null && images.length}
+  <Lightbox uploads={images.map((s) => s.u!)} bind:at={lightbox} />
+{/if}
+
+<style>
+  .ku-files { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; max-width: 460px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; }
+  .grid.one { grid-template-columns: minmax(0, 320px); }
+  .tile { display: block; aspect-ratio: 1; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md, 8px); background: var(--surface-sunken); cursor: zoom-in; }
+  .one .tile { aspect-ratio: auto; max-height: 320px; }
+  .tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .one .tile img { height: auto; max-height: 320px; object-fit: contain; }
+  .media { margin: 0; }
+  .media video { display: block; width: 100%; max-height: 360px; border-radius: var(--r-md, 8px); background: #000; }
+  .media audio { display: block; width: 100%; }
+  figcaption { margin-top: 2px; font-size: 12.5px; color: var(--ink-muted); }
+  figcaption a { color: inherit; }
+  .chip { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong, #ccc); border-radius: var(--r-md, 8px); background: var(--surface-raised, #fff); color: var(--ink); text-decoration: none; }
+  a.chip:hover { border-color: var(--accent); }
+  .chip.gone { border-style: dashed; color: var(--ink-muted); }
+  .icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
+  .icon.plain { width: auto; background: none; color: var(--ink-muted); }
+  .gone .icon { background: var(--surface-sunken); color: var(--ink-muted); }
+  .text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+  .name, .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name { font-size: 14px; font-weight: 600; }
+  .meta { font-size: 12.5px; color: var(--ink-muted); }
+</style>

@@ -261,11 +261,22 @@ const ARTIFACT = `  konnect artifact publish <file> --to '#channel'|@member
   admin set another). HTML runs in konnect's app sandboxed, apart from konnect, with scripts
   only from the sources its admin allows.`;
 
+const UPLOAD = `  konnect upload <file>… --to '#channel'|@member
+                                    send files with a message: konnect's app shows images in it,
+                                    plays video and sound, and offers any other file to download.
+                                    -m <text> goes before them; --reply <id> answers a message
+  konnect upload get <link>         save a file sent with a message, by its link (…/uploads/<id>/<name>)
+                                    or its id: to its own name here, or -o <file>; -o - writes it to
+                                    standard output, but never anything but text to a terminal
+
+  Each file is sent as it is, up to the installation's limit (25 MB unless its admin set another),
+  at most 10 to a message. Whoever can read the conversation can open them.`;
+
 const OPTIONS = `  --team <name>     the team to work in: else KONNECT_TEAM, else the one team you're logged in to
   --url <address>   your team's konnect installation, such as https://konnect.example.com: else
                     KONNECT_URL, else the one your logins are kept at. Give it once, to log in
   --agent <name>    act as this agent of yours instead of as you (status, send, receive, history, search,
-                    watch, channel list, team list, lease list, claim, release, run, artifact): else
+                    watch, channel list, team list, lease list, claim, release, run, artifact, upload): else
                     KONNECT_AGENT
   --json            print JSON instead of lines
   -h, --help        help for konnect or, after a command or a noun, for that
@@ -301,6 +312,8 @@ ${HOST}
 
 ${ARTIFACT}
 
+${UPLOAD}
+
 ${ADMIN}
 
   konnect doctor                    check this machine: logins, harnesses, what would work and what wouldn't
@@ -330,6 +343,7 @@ export function helpFor(words: string[]): string {
   if (first === 'instructions' || first === 'profile' || first === 'memory') return section('konnect instructions, profile and memory: what your agents are told and remember.', CONFIG);
   if (first === 'lease') return section('konnect lease: named things one member holds at a time.', LEASE);
   if (first === 'artifact') return section('konnect artifact: the team\'s files with versions, opened beside the chat.', ARTIFACT);
+  if (first === 'upload') return section('konnect upload: files sent with a message.', UPLOAD);
   if (first === 'admin') return section('konnect admin: the service\'s admin verbs, for Konjir\'s admins.', ADMIN);
   if (first === 'host') return section('konnect host: your machines that start your agents when you ask from another.', HOST);
   const line = MESSAGES.split('\n  konnect ').map((l, i) => (i ? `  konnect ${l}` : l)).find((l) => l.startsWith(`  konnect ${first} `) || l.startsWith(`  konnect ${first}\n`));

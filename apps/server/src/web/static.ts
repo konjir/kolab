@@ -70,9 +70,10 @@ function secure(res: Response, csp = CSP) {
  * Serves konnect's app at the root: its files, and index.html for any other page the single-page
  * app routes (GET, asking for HTML, with no file extension), but never /api, /mcp, /healthz,
  * /oauth or /.well-known. Vite names each asset by its content hash, so assets are cached for a
- * year and index.html not at all. With no build, the root says how to make one.
+ * year and index.html not at all. With no build, the root says how to make one. `pages`: paths
+ * that are the app's pages although they end in a file's extension (an upload's, `/<team>/uploads/<id>/shot.png`).
  */
-export function webApp(root: string | null) {
+export function webApp(root: string | null, o: { pages?: RegExp[] } = {}) {
   const index = root ? join(root, 'index.html') : null;
   const files = staticFiles(root);
   return (req: Request, res: Response, next: NextFunction) => {
@@ -81,7 +82,7 @@ export function webApp(root: string | null) {
     const root = req.path === '/' || req.path === '/index.html';
     const page = () => {
       // A missing file (a name with an extension) is a 404, never the page.
-      if ((!root && /\.[A-Za-z0-9]+$/.test(req.path)) || !req.accepts('html')) return next();
+      if ((!root && /\.[A-Za-z0-9]+$/.test(req.path) && !o.pages?.some((p) => p.test(req.path))) || !req.accepts('html')) return next();
       res.setHeader('cache-control', 'no-cache');
       // The server's own file, at a path it chose: served even from a checkout under a dot folder (.claude/worktrees).
       if (index && existsSync(index)) {

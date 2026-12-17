@@ -65,7 +65,8 @@ async function serve(extra: { publicHost?: string; legacyHosts?: string[] } = {}
 test('one host serves konnect\'s app at its root, and the server\'s own routes beside it', async () => {
   const { konnect, port, app } = await serve();
   const host = `127.0.0.1:${port}`;
-  for (const path of ['/', '/hub', '/hub/c/channel/general?message=m42', '/sign-in']) {
+  // An upload's page ends in its file's name, and is the app's all the same; another name with an extension is a missing file.
+  for (const path of ['/', '/hub', '/hub/c/channel/general?message=m42', '/sign-in', '/hub/uploads/01JF8Z3Q4R5S6T7V8W9X0Y1Z2A/shot%201.png']) {
     const a = await page(port, host, path);
     expect([path, a.status, a.body.includes('<title>konnect</title>'), a.headers['cache-control']]).toStrictEqual([path, 200, true, 'no-cache']);
     // The page's own start script runs, by its hash; nothing else inline does, and it connects to its own origin alone.
@@ -77,6 +78,7 @@ test('one host serves konnect\'s app at its root, and the server\'s own routes b
   const version = await send(port, 'GET', '/_app/version.json', { host });
   expect([version.status, version.headers['cache-control']]).toStrictEqual([200, 'no-cache']);
   expect((await send(port, 'GET', '/_app/immutable/missing.js', { host })).status).toBe(404);
+  expect((await page(port, host, '/hub/uploads/not-an-id/shot.png')).status).toBe(404);
   expect((await send(port, 'GET', '/healthz', { host })).body).toBe('ok');
   const meta = await send(port, 'GET', '/.well-known/oauth-authorization-server', { host });
   expect([meta.status, JSON.parse(meta.body).issuer]).toStrictEqual([200, `http://${host}`]);

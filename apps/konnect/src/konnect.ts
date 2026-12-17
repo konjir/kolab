@@ -6,7 +6,7 @@
  *
  *   send, receive, history       are about messages                         (cmd-messages.ts)
  *   status, login, logout        are about you                              (cmd-messages.ts, cmd-team.ts)
- *   channel …, team …, agent …, lease …, host …, profile …, memory …, instructions …, artifact …
+ *   channel …, team …, agent …, lease …, host …, profile …, memory …, instructions …, artifact …, upload …
  *                                start with what they are about, then say what to do with it
  *                                                    (cmd-team.ts, cmd-agent.ts, cmd-lease.ts, cmd-host.ts, cmd-config.ts, cmd-artifact.ts)
  *
@@ -27,6 +27,7 @@ import { history, receive, search, sendMessage, status } from './cmd-messages.js
 import { channel, logOut, login, team } from './cmd-team.js';
 import { admin } from './cmd-admin.js';
 import { artifact } from './cmd-artifact.js';
+import { upload } from './cmd-upload.js';
 import { ask } from './cmd-ask.js';
 import { harness, harnessSaid } from './cmd-harness.js';
 import { waitingNow, wake } from './cmd-wake.js';
@@ -101,16 +102,19 @@ function fromOld(a: Args, say: (old: string, now: string) => void, resolveTeam: 
 /** Refuses an option given to a command that doesn't take it. */
 function checkOptions(a: Args, words: string[]) {
   const [cmd, verb] = words;
-  const at = `konnect ${[cmd, ...(['channel', 'team', 'agent', 'lease', 'host', 'profile', 'memory', 'instructions', 'artifact'].includes(cmd) && verb ? [verb] : [])].join(' ')}`;
+  const at = `konnect ${[cmd, ...((['channel', 'team', 'agent', 'lease', 'host', 'profile', 'memory', 'instructions', 'artifact'].includes(cmd) || (cmd === 'upload' && verb === 'get')) && verb ? [verb] : [])].join(' ')}`;
   const only = (given: boolean, option: string, ok: boolean, where: string) => { if (given && !ok) throw new UsageError(`${at} takes no ${option}: ${where}`); };
   const artifacts = (...verbs: string[]) => cmd === 'artifact' && verbs.includes(verb);
+  // konnect upload <file>… sends; konnect upload get <link> saves one.
+  const sends = cmd === 'upload' && verb !== 'get';
   only(a.limit !== undefined, '-n', cmd === 'receive' || cmd === 'history' || cmd === 'search' || artifacts('list'), 'konnect receive, konnect history, konnect search and konnect artifact list do');
   only(a.in !== undefined, '--in', cmd === 'search' || artifacts('list'), 'konnect search and konnect artifact list do');
   only(a.madeBy !== undefined, '--made-by', artifacts('list'), 'only konnect artifact list does');
-  for (const [given, option] of [[a.to, '--to'], [a.title, '--title'], [a.kind, '--kind'], [a.language, '--language'], [a.edit, '--edit']] as const) only(given !== undefined, option, artifacts('publish'), 'only konnect artifact publish does');
-  only(a.message !== undefined, '-m', artifacts('publish', 'update'), 'konnect artifact publish and konnect artifact update do');
+  only(a.to !== undefined, '--to', artifacts('publish') || sends, 'konnect artifact publish and konnect upload do');
+  for (const [given, option] of [[a.title, '--title'], [a.kind, '--kind'], [a.language, '--language'], [a.edit, '--edit']] as const) only(given !== undefined, option, artifacts('publish'), 'only konnect artifact publish does');
+  only(a.message !== undefined, '-m', artifacts('publish', 'update') || sends, 'konnect artifact publish, konnect artifact update and konnect upload do');
   only(a.artifactVersion !== undefined, '--version', artifacts('get', 'open', 'link'), 'konnect artifact get, open and link do');
-  only(a.output !== undefined, '-o', artifacts('get'), 'only konnect artifact get does');
+  only(a.output !== undefined, '-o', artifacts('get') || (cmd === 'upload' && verb === 'get'), 'konnect artifact get and konnect upload get do');
   const claims = cmd === 'lease' && (verb === 'claim' || verb === 'run');
   only(a.wait !== undefined, '--wait', cmd === 'receive' || claims, 'konnect receive, konnect lease claim and konnect lease run do');
   only(a.for !== undefined, '--for', claims, 'konnect lease claim and konnect lease run do');
@@ -138,7 +142,7 @@ function checkOptions(a: Args, words: string[]) {
   if (a.on !== undefined && a.background) throw new UsageError('konnect agent run --on starts the agent in the background on that machine already: leave --background out');
   only(a.count !== undefined, '--count', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.forget, '--forget', cmd === 'logout', 'only konnect logout does');
-  only(a.reply !== undefined, '--reply', cmd === 'send' || artifacts('publish'), 'konnect send and konnect artifact publish do');
+  only(a.reply !== undefined, '--reply', cmd === 'send' || artifacts('publish') || sends, 'konnect send, konnect artifact publish and konnect upload do');
 }
 
 /** `konnect <argv…>`. */
@@ -229,6 +233,7 @@ export async function main(argv: string[], io: IO = {}) {
     case 'profile': return profile(ctx, rest[0], rest.slice(1));
     case 'memory': return memory(ctx, rest[0], rest.slice(1));
     case 'artifact': return artifact(ctx, rest[0], rest.slice(1));
+    case 'upload': return upload(ctx, rest);
     case 'admin': return admin(ctx, rest);
     case 'doctor': return doctor(ctx, rest);
     case 'update': return update(ctx, rest);

@@ -20,6 +20,7 @@ import { pushOptionsFromEnv } from './push.js';
 import type { PushOptions } from './tokens.js';
 import type { ArtifactStore } from '@konjir/artifacts';
 import { ArtifactOrigin, artifactStoreFromEnv, makeArtifacts, mountArtifacts, startArtifactSweep } from './artifacts/index.js';
+import { UPLOAD_PAGE, makeUploads, mountUploads, startUploadSweep } from './uploads/index.js';
 import { clientAddress } from './oauth/oauth.controller.js';
 
 export { INSTRUCTIONS } from './instructions.js';
@@ -137,9 +138,9 @@ export async function startServer(opts: {
   /** Whether any peer is the trusted proxy in front (KONJIR_TRUST_PROXY by default, trustProxyFromEnv); only with a public host. */
   trustProxy?: boolean;
   /**
-   * Where artifacts' bytes are kept (artifacts/host.ts, artifactStoreFromEnv): by default the S3
-   * bucket KONJIR_ARTIFACT_BUCKET names, else, with no public host, a folder (KONJIR_ARTIFACT_DIR,
-   * or beside dataDir); null turns them off.
+   * Where artifacts' and uploads' bytes are kept (blob-store.ts, blobStoreFromEnv): by default the
+   * S3 bucket KONJIR_ARTIFACT_BUCKET names, else, with no public host, a folder (KONJIR_ARTIFACT_DIR,
+   * or beside dataDir); null turns both off. One store serves both, each under keys of its own.
    */
   artifactStore?: ArtifactStore | null;
 }): Promise<KonjirServer> {
@@ -167,9 +168,10 @@ export async function startServer(opts: {
   const origin = new ArtifactOrigin(opts.publicHost ? `https://${opts.publicHost}` : '');
   const stored = opts.artifactStore !== undefined ? { store: opts.artifactStore } : artifactStoreFromEnv({ publicHost: opts.publicHost, dataDir: opts.dataDir });
   const artifacts = makeArtifacts(konnect, { ...stored, origin });
+  const uploads = makeUploads(konnect, { store: stored.store, origin });
   const app = await NestFactory.create<NestExpressApplication>(
     KonnectServerModule.register({
-      artifacts,
+      artifacts, uploads,
       konnect, adminToken: opts.adminToken, publicHost: opts.publicHost, legacyHosts: legacy, webVersionsPollMs: opts.webVersionsPollMs,
       identity: opts.identity, webTokenSignIn: opts.webTokenSignIn, handIssuedTokens: opts.handIssuedTokens,
       cliNpmSpec: opts.cliNpmSpec, agentStateClock: opts.agentStateClock, clientLog: opts.clientLog, trustProxy,
@@ -189,8 +191,9 @@ export async function startServer(opts: {
   // (/api/session), and /mcp unless the request carries a token that verifies, which is checked
   // before its body is read, and only for a body that may be over the small limit. Past either, a
   // clear refusal. A body a parser has read isn't read again.
-  // Artifacts' routes, before any body parser: an upload is read by its own limit (artifacts/http.ts).
+  // Artifacts' and uploads' routes, before any body parser: each reads its bytes by its own limit (artifacts/http.ts, uploads/http.ts).
   mountArtifacts(app, konnect, (req) => clientAddress(req, { publicHost: opts.publicHost, trustProxy }));
+  mountUploads(app, konnect);
   const small = [json({ limit: MAX_SMALL_REQUEST_BYTES }), urlencoded({ limit: MAX_SMALL_REQUEST_BYTES, extended: true })];
   const large = [json({ limit: MAX_REQUEST_BYTES }), urlencoded({ limit: MAX_REQUEST_BYTES, extended: true })];
   app.use('/api/session', ...small);
@@ -208,7 +211,7 @@ export async function startServer(opts: {
   app.use(...small);
   app.use(tooLarge);
   // konnect's app, at the root; the server's own routes are the module's.
-  app.use(webApp(opts.webRoot === undefined ? defaultAppRoot() : opts.webRoot));
+  app.use(webApp(opts.webRoot === undefined ? defaultAppRoot() : opts.webRoot, { pages: [UPLOAD_PAGE] }));
   const host = opts.host ?? '127.0.0.1';
   await app.listen(opts.port ?? 0, host);
   // Its own konnect runs the outbox (REV3, W1.8): at once, for work a stopped process left, then as
@@ -218,8 +221,9 @@ export async function startServer(opts: {
   const { port } = http.address() as AddressInfo;
   const url = opts.publicHost ? `https://${opts.publicHost}/mcp` : `http://${host}:${port}/mcp`;
   if (!opts.publicHost) origin.origin = `http://${host.includes(':') ? `[${host}]` : host}:${port}`;
-  // Its own konnect sweeps artifacts' stored bytes, as it runs the outbox.
+  // Its own konnect sweeps artifacts' and uploads' stored bytes, as it runs the outbox.
   const stopSweep = !opts.konnect && opts.worker !== false ? startArtifactSweep(artifacts, undefined, (e) => log.warn('artifact sweep failed', { event: 'artifact_sweep_failed', error: String(e) })) : () => undefined;
+  const stopUploadSweep = !opts.konnect && opts.worker !== false ? startUploadSweep(uploads, undefined, (e) => log.warn('upload sweep failed', { event: 'upload_sweep_failed', error: String(e) })) : () => undefined;
   let closing: Promise<void> | undefined;
   return {
     url,
@@ -228,6 +232,7 @@ export async function startServer(opts: {
     close: () => (closing ??= (async () => {
       try {
         stopSweep();
+        stopUploadSweep();
         // Listen streams stay open until the client goes; end them so close doesn't wait on them.
         http.closeAllConnections();
         await app.close();

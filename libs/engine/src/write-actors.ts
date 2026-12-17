@@ -76,6 +76,7 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   recordAudit: { recorded: [
     'audit_event:artifact.made', 'audit_event:artifact.version_added', 'audit_event:artifact.edit_changed', 'audit_event:artifact.deleted',
     'audit_event:artifact.published', 'audit_event:artifact.unpublished', 'audit_event:setting.changed',
+    'audit_event:upload.sent', 'audit_event:upload.deleted',
   ] },
 
   // ---- actors, sessions and sign-in ----
