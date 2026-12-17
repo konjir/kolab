@@ -32,13 +32,13 @@ test('konnect\'s /<team>/… addresses, links and goto, and a conversation opene
 
   // On a phone, the tabs along the bottom; at a desk, the sidebar's foot.
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const [tab, path] of [['dms', '/hub/dms'], ['activity', '/hub/activity'], ['you', '/hub/you'], ['home', '/hub']] as const) {
+  for (const [tab, path] of [['dms', '/hub/dms'], ['activity', '/hub/activity'], ['agents', '/hub/agents'], ['you', '/hub/you'], ['home', '/hub']] as const) {
     await page.getByTestId(`tab-${tab}`).click();
     await expect(page).toHaveURL(`${KONNECT}${path}`);
     await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-current', 'page');
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  for (const [tab, path] of [['dms', '/hub/dms'], ['activity', '/hub/activity'], ['you', '/hub/you']] as const) {
+  for (const [tab, path] of [['dms', '/hub/dms'], ['activity', '/hub/activity'], ['agents', '/hub/agents'], ['you', '/hub/you']] as const) {
     await page.getByTestId(`side-${tab}`).click();
     await expect(page).toHaveURL(`${KONNECT}${path}`);
     await expect(page.getByTestId(`side-${tab}`)).toHaveAttribute('aria-current', 'page');

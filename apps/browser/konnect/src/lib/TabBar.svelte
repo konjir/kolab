@@ -1,22 +1,24 @@
-<!-- The four tabs on a phone's width, along the bottom (the Expo app's (tabs)/_layout.web.tsx). -->
+<!-- The five tabs on a phone's width, along the bottom (the Expo app's (tabs)/_layout.web.tsx). -->
 <script lang="ts">
   import { page } from '$app/state';
   import { Icon, type IconName } from '@konjir/browser-ui';
-  import { teamHome, teamHref } from './routes.ts';
+  import { tabOf, teamHome, teamHref, type Tab } from './routes.ts';
 
   interface Props { team: string; badge?: number }
   let { team, badge = 0 }: Props = $props();
-  const tabs = $derived<{ href: string; title: string; icon: IconName; id: string }[]>([
+  const tabs = $derived<{ href: string; title: string; icon: IconName; id: Tab }[]>([
     { href: teamHome(team), title: 'Home', icon: 'home', id: 'home' },
     { href: teamHref(team, 'dms'), title: 'DMs', icon: 'dms', id: 'dms' },
     { href: teamHref(team, 'activity'), title: 'Activity', icon: 'activity', id: 'activity' },
+    { href: teamHref(team, 'agents'), title: 'Agents', icon: 'agent', id: 'agents' },
     { href: teamHref(team, 'you'), title: 'You', icon: 'you', id: 'you' },
   ]);
+  const current = $derived(tabOf(team, page.url.pathname));
 </script>
 
 <nav class="tabbar" aria-label="{team}'s tabs">
   {#each tabs as t (t.id)}
-    {@const here = page.url.pathname === t.href}
+    {@const here = current === t.id}
     <a href={t.href} class:here aria-current={here ? 'page' : undefined} data-testid="tab-{t.id}">
       <span class="ic"><Icon name={t.icon} size={24} weight={here ? 2.2 : 1.8} />{#if t.id === 'activity' && badge > 0}<span class="dot"></span>{/if}</span>
       <span>{t.title}</span>

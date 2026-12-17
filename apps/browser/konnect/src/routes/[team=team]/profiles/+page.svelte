@@ -52,7 +52,7 @@
 
 <svelte:head><title>Profiles · {data.team} · konnect</title></svelte:head>
 
-<Screen back={teamHref(data.team, 'you')} title="Profiles" testid="profiles">
+<Screen back={teamHref(data.team, 'agents')} title="Profiles" testid="profiles">
   <p class="k-body">A profile says how an agent that runs with it behaves: what it is told, whose messages it carries out, which channels wake it. Start an agent with one from its machine: <code>konnect agent run --profile</code>, then its name.</p>
   {#if profiles.error}<p class="k-problem" role="alert">{saidOf(profiles.error)}</p>{/if}
   <section class="k-section">

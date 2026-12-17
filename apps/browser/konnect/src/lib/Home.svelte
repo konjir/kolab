@@ -10,7 +10,9 @@
   conversation shows the tab that holds it, for this visit. While "Jump to…" filters, both lists show, one above the other.
 
   At a desk's width it is the sidebar (`sidebar`): the same list beside whatever is open, the
-  conversation shown marked in it, with the other tabs at its foot.
+  conversation shown marked in it, with the other tabs at its foot (DMs, Activity, Agents, You), the
+  one whose screen is open marked: Agents also for what your agents are told (instructions, memory,
+  profiles, their versions) and for your own agents' pages; You also for the team's people and notifications.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -21,7 +23,7 @@
   import Invitations from './Invitations.svelte';
   import { directoryOf, entriesOf } from './people.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery, myTeamsQuery } from './queries.svelte.ts';
-  import { conversationHref, searchHref, teamHref } from './routes.ts';
+  import { conversationHref, searchHref, tabOf, teamHref } from './routes.ts';
   import { Glyph, artifactsHref } from '@konjir/browser-artifacts';
   import TeamMenu from './TeamMenu.svelte';
   import NavTabs from './NavTabs.svelte';
@@ -93,8 +95,11 @@
   const tabs = [
     { tab: 'dms', title: 'DMs', icon: 'dms' },
     { tab: 'activity', title: 'Activity', icon: 'activity' },
+    { tab: 'agents', title: 'Agents', icon: 'agent' },
     { tab: 'you', title: 'You', icon: 'you' },
   ] as const;
+  const ownAgent = (a: string) => !!actor && members.data?.members.some((m) => m.actor === a && m.kind === 'agent' && m.owner === actor) === true;
+  const currentTab = $derived(tabOf(team, page.url.pathname, ownAgent));
 </script>
 
 {#snippet channelList()}
@@ -171,7 +176,7 @@
   {#if sidebar}
     <nav class="foot" aria-label="{team}'s tabs">
       {#each tabs as t (t.tab)}
-        {@const here = path === `/${team}/${t.tab}`}
+        {@const here = currentTab === t.tab}
         <a href={teamHref(team, t.tab)} data-testid="side-{t.tab}" aria-current={here ? 'page' : undefined} class:here>
           <Icon name={t.icon} size={22} /><span>{t.title}</span>
         </a>

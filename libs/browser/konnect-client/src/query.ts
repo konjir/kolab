@@ -72,6 +72,8 @@ export const keys = {
   myTeams: () => ['', 'teams'] as const,
   channels: (team: string) => [team, 'channels'] as const,
   members: (team: string) => [team, 'members'] as const,
+  /** The person's own agents' status (konjir_list_my_agents_status). */
+  myAgents: (team: string) => [team, 'my-agents'] as const,
   conversations: (team: string) => [team, 'conversations'] as const,
   answers: (team: string) => [team, 'answers'] as const,
   notificationPrefs: (team: string) => [team, 'notification-prefs'] as const,

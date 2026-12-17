@@ -10,7 +10,7 @@ const stamp = () => Date.now().toString(36);
 
 test('instructions for every team and for hub alone are edited, saved and read again, with their history, and a note is written to her memory', async ({ page }) => {
   const s = stamp();
-  await signIn(page, '/hub/you');
+  await signIn(page, '/hub/agents');
   await page.getByTestId('instructions').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/instructions`);
 
@@ -57,7 +57,7 @@ test('instructions for every team and for hub alone are edited, saved and read a
 
 test('a profile is made, edited for every team and for hub alone, handed back, and removed', async ({ page }) => {
   const name = `rev-${stamp()}`;
-  await signIn(page, '/hub/you');
+  await signIn(page, '/hub/agents');
   await page.getByTestId('agent-profiles').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/profiles`);
   // A wrong name is refused here, and nothing is made.

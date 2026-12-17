@@ -6,7 +6,7 @@
  */
 import {
   SEARCH_PAGE_DEFAULT,
-  type AgentConfig, type AgentNote, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
+  type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
   type InvitationView, type Member, type Mention, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
 } from '@konjir/types';
 import type { Item, ItemRead } from '@konjir/items';
@@ -122,6 +122,8 @@ export const konnectApi = (client: ToolCaller) => ({
   withdrawInvitation: (invitation: string) => call<{ withdrawn: InvitationView }>(client, 'konjir_withdraw_invitation', { invitation }),
   /** For the team's owner: removes a person, with their agents' grants. */
   removeMember: (member: string) => call<{ agents: string[]; ended: number }>(client, 'konjir_remove_member', { member }),
+  /** The person's own agents in the team, each with its state, newest message and what it needs of them (konjir_list_my_agents_status). */
+  myAgents: () => call<{ team: string; agents: AgentStatus[] }>(client, 'konjir_list_my_agents_status'),
   /** One of the person's own agents, out of the team. */
   removeAgent: (agent: string) => call<{ removed: string }>(client, 'konjir_remove_agent', { agent }),
 

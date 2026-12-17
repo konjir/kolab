@@ -2,7 +2,7 @@
   An agent, anyone's (the Expo app's agent/[actor].tsx): its owner's initials with an agent's mark
   and its state's dot, whose it is, its state and whether it is signed in here, and a button for
   your own DM with it. One of yours leads to what it is told: the person's instructions and memory,
-  and their profiles.
+  and their profiles; Back goes to Agents for one of yours, to DMs for anyone else's.
 -->
 <script lang="ts">
   import { page } from '$app/state';
@@ -26,7 +26,7 @@
 
 <svelte:head><title>{handle} · {data.team} · konnect</title></svelte:head>
 
-<Screen back={teamHref(data.team, 'dms')} title={gone ? DELETED_ACCOUNT : handle} testid="agent">
+<Screen back={teamHref(data.team, yours ? 'agents' : 'dms')} title={gone ? DELETED_ACCOUNT : handle} testid="agent">
   <div class="who">
     <Avatar name={m?.owner ?? actor} agent size={64} presence={presenceOf(m?.state)} />
     <div>

@@ -18,9 +18,33 @@ const seg = encodeURIComponent;
 export const teamHome = (team: string) => `/${seg(team)}`;
 
 /** One of a team's screens that has no name of its own in its address. */
-export type TeamScreen = 'dms' | 'activity' | 'mentions' | 'you' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles';
+export type TeamScreen = 'dms' | 'activity' | 'mentions' | 'agents' | 'you' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles';
 export const teamHref = (team: string, screen: TeamScreen, query?: Record<string, string>) =>
   `/${seg(team)}/${screen}${query && Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`;
+
+/** The tabs, at a phone's foot and the sidebar's: each a screen of its own but Home. */
+export type Tab = 'home' | 'dms' | 'activity' | 'agents' | 'you';
+
+/** Each tab's screens under it, besides its own: what the person's agents are told under Agents; the team's people and notifications under You. */
+const UNDER: Partial<Record<Tab, readonly string[]>> = {
+  agents: ['instructions', 'profiles', 'note', 'version'],
+  you: ['members', 'notifications'],
+};
+
+/**
+ * The tab an address is under, which shows as current: a tab's own screen, or one opened from it.
+ * An agent's page is under Agents when the agent is the person's own (`ownAgent`), and under none otherwise.
+ */
+export function tabOf(team: string, pathname: string, ownAgent?: (actor: string) => boolean): Tab | undefined {
+  const parts = pathname.split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
+  if (parts[0] !== team) return undefined;
+  const [screen, rest] = [parts[1], parts[2]];
+  if (screen === undefined) return 'home';
+  if ((screen === 'dms' || screen === 'activity' || screen === 'agents' || screen === 'you') && rest === undefined) return screen;
+  if (screen === 'agent' && rest !== undefined) return ownAgent?.(rest) ? 'agents' : undefined;
+  for (const [tab, screens] of Object.entries(UNDER) as [Tab, readonly string[]][]) if (screens.includes(screen)) return tab;
+  return undefined;
+}
 
 /** A conversation: `message`, a message's id, which it opens at, marked; `as` and `only` as the app has them. */
 export function conversationHref(team: string, kind: Kind, name: string, extra: { message?: string; as?: string; only?: string } = {}): string {

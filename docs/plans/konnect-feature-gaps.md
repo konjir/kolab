@@ -127,7 +127,7 @@ konnect agent run --profile <name> <agent> <harness>
 
 **Without the service.** konnect keeps the last configuration it read beside the agent's login and starts from it when the server can't be reached. Against a server older than these tools, `--profile` is refused and everything else works as today.
 
-**In the app:** *You* gains **Instructions** and **Profiles** (each with its instructions, whom it acts for, what wakes it, its level, its schedules, its notes, and its history with who made each change and **Revert**). An agent's screen names the profile it runs with.
+**In the app:** *You* gains **Instructions** and **Profiles** (under *Agents* since 2026-12-17) (each with its instructions, whom it acts for, what wakes it, its level, its schedules, its notes, and its history with who made each change and **Revert**). An agent's screen names the profile it runs with.
 
 ## Permissions
 

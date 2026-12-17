@@ -24,7 +24,7 @@
 
 <svelte:head><title>Instructions · {data.team} · konnect</title></svelte:head>
 
-<Screen back={teamHref(data.team, 'you')} title="Instructions" testid="instructions">
+<Screen back={teamHref(data.team, 'agents')} title="Instructions" testid="instructions">
   <p class="k-body">What every agent of yours is told as it starts: yours for every team you are in, then what you add for {data.team}. A profile adds its own to these. Only you and your own agents read or write them.</p>
   {#if config.error}<p class="k-problem" role="alert">{saidOf(config.error)}</p>{/if}
   {#key data.team}

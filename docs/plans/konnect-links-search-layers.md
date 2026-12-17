@@ -17,7 +17,7 @@ They ship as three pull requests, in this order, and go out together in one rele
 | Address | Screen |
 | --- | --- |
 | `/<team>` | Home, the first tab |
-| `/<team>/dms`, `/<team>/activity`, `/<team>/you` | the other tabs |
+| `/<team>/dms`, `/<team>/activity`, `/<team>/agents`, `/<team>/you` | the other tabs (Agents since 2026-12-17: your agents, and what they are told, which You held before) |
 | `/<team>/c/<kind>/<name>` | a conversation: `?message=<id>` opens it at that message, highlighted, and keeps `as` and `only` |
 | `/<team>/search?q=…` | search (part 2) |
 | `/<team>/agent/<actor>`, `/<team>/profile/<actor>`, `/<team>/details/<name>`, `/<team>/browse`, `/<team>/new`, `/<team>/forward`, `/<team>/team` | as today, in that team |

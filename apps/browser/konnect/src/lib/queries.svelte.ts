@@ -36,6 +36,14 @@ export const membersQuery = (team: () => string) => createQuery(() => ({
   retry,
 }));
 
+/** The person's own agents in the team, with each one's newest message (Agents). */
+export const myAgentsQuery = (team: () => string) => createQuery(() => ({
+  queryKey: keys.myAgents(team()),
+  queryFn: async () => (await session.api(team())).myAgents(),
+  enabled: on(),
+  retry,
+}));
+
 export const conversationsQuery = (team: () => string) => createQuery(() => ({
   queryKey: keys.conversations(team()),
   queryFn: async () => (await session.api(team())).conversations(),
