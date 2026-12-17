@@ -18,6 +18,9 @@ One template, with no CDK bootstrap and no assets, makes:
   public address instead of a NAT gateway; two subnets with no way out for the database), or your
   own VPC and subnets. The task takes traffic from the load balancer alone.
 - **Secrets** in Secrets Manager: the GitHub OAuth app's secret and the break-glass admin token.
+- **An S3 bucket for artifacts** (the files a team posts in a conversation), or your own bucket:
+  private, TLS only, encrypted, and kept if the stack is deleted. The task reaches only its
+  `teams/` prefix.
 - **Alarms**, if you give an alarm email (`--alarm-email`; without one, none are made), to an SNS topic emailing you: no healthy task, the load balancer's own 5xx answers,
   konnect's error lines, a dead outbox job, the break-glass token used, someone made an admin, a log
   flood, and the database's CPU and free storage.
@@ -63,6 +66,14 @@ with `npm install` run at its top.
    shows the IAM and security group changes and asks before making them. `--dry-run` stops before
    changing anything. Other parameters go as `--parameter Key=Value` (the list is below). It takes
    15 to 20 minutes, most of it the database; at the end it prints the stack's outputs.
+
+   **Artifacts.** By default the stack makes the bucket artifacts are kept in. To use a bucket of
+   your own instead, name it with `--artifact-bucket <name>` (the `ArtifactBucketName` parameter);
+   it must be in the stack's region, and the stack uses it as it is. A KMS key is optional:
+   `--artifact-kms-key <arn>` (`ArtifactKmsKeyArn`) encrypts the bucket the stack makes with it, or,
+   with your own bucket, is the key that bucket is encrypted with, which the task may then use
+   through S3 alone. The key's own policy must let the account's roles use it (a key made in the
+   console does, by default).
 
 5. **Confirm the alarms' email**, if you gave one: AWS sends a subscription confirmation to the alarm email.
 
@@ -128,6 +139,8 @@ schedule to a quiet time in Secrets Manager.
 | `GitHubClientId`, `GitHubClientSecret` | (required) | the OAuth app's; the secret is kept in Secrets Manager |
 | `InitialAdmin` | none | the GitHub username made admin on first sign-in |
 | `AlarmEmail` | none | where alarms go; empty, no alarms |
+| `ArtifactBucketName` | a new bucket | your own S3 bucket for artifacts, in the stack's region |
+| `ArtifactKmsKeyArn` | none (SSE-S3) | a KMS key for SSE-KMS: the new bucket's, or the one your bucket is encrypted with |
 | `ImageUri` | `public.ecr.aws/m9v6l3f8/konnect:<version>` | the image, or your copy of it |
 | `CpuArchitecture` | `ARM64` | or `X86_64` |
 | `TaskCpu`, `TaskMemory` | `512`, `1024` | half a vCPU, 1 GiB |
@@ -140,7 +153,7 @@ schedule to a quiet time in Secrets Manager.
 The task's settings, all `KONJIR_*` variables (the server, `apps/server`, reads the rest):
 `KONJIR_PUBLIC_HOST` (the one host), `KONJIR_TRUST_PROXY=on` (clients counted by the load balancer's
 `X-Forwarded-For`), `KONJIR_INITIAL_ADMIN`, `KONJIR_GITHUB_CLIENT_ID` and `_SECRET`,
-`KONJIR_ADMIN_TOKEN`, and the database as `KONJIR_DATABASE_HOST`, `_PORT`, `_NAME`, `_USER`,
+`KONJIR_ADMIN_TOKEN`, `KONJIR_ARTIFACT_BUCKET` (the artifacts' bucket), and the database as `KONJIR_DATABASE_HOST`, `_PORT`, `_NAME`, `_USER`,
 `_PASSWORD`, `_SSLMODE` and `_SSLROOTCERT` (the image's entry makes the URL from them). The image
 sets `KONJIR_LISTEN_HOST=0.0.0.0` and `KONJIR_PORT=7420`.
 
@@ -200,7 +213,9 @@ $14, and a NAT gateway, if your own VPC routes the task through one, about $33.
 
 ## Deleting it
 
-Deleting the stack keeps the database's final snapshot and konnect's logs. Turn the database's
+Deleting the stack keeps the database's final snapshot, konnect's logs and the artifacts' bucket,
+if the stack made it (a bucket you named was never the stack's). Empty and delete the bucket
+yourself if you don't want its artifacts. Turn the database's
 deletion protection off first (RDS console, or `aws rds modify-db-instance --db-instance-identifier
 <id> --no-deletion-protection --apply-immediately`), or CloudFormation stops at it. The ECR
 repository `konnect` is the script's, not the stack's: delete it yourself.

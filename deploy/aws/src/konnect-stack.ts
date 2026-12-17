@@ -30,6 +30,10 @@
  * - Alarms, if an AlarmEmail is given, to an SNS topic emailing it, for what production's monitoring module
  *   watches (deploy/terraform/modules/monitoring): the health check, error lines, a dead outbox
  *   job, the break-glass token used, an admin made, a log flood, and the database's CPU and storage.
+ * - Artifacts (docs/plans/konnect-artifacts.md, "Infrastructure"): an S3 bucket the stack makes, or
+ *   the customer's own (ArtifactBucketName), which the task reads and writes under teams/ alone.
+ *   A bucket the stack makes is private, TLS only, encrypted (SSE-S3, or SSE-KMS with an
+ *   ArtifactKmsKeyArn), and kept when the stack is deleted.
  */
 import { CfnCondition, CfnDeletionPolicy, CfnRule, CfnOutput, CfnParameter, CfnResource, Fn, Stack, Token, Validations, type StackProps } from 'aws-cdk-lib';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
@@ -41,6 +45,7 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as rds from 'aws-cdk-lib/aws-rds';
 import * as route53 from 'aws-cdk-lib/aws-route53';
+import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as secrets from 'aws-cdk-lib/aws-secretsmanager';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
@@ -97,6 +102,8 @@ export class KonnectStack extends Stack {
     const taskPublicIp = param('TaskPublicIp', { type: 'String', default: 'DISABLED', allowedValues: ['DISABLED', 'ENABLED'], description: 'With your own VPC: whether the task has a public address (ENABLED in public subnets with no NAT gateway). A new VPC\'s task always has one.' });
     const scheme = param('LoadBalancerScheme', { type: 'String', default: 'internet-facing', allowedValues: ['internet-facing', 'internal'], description: 'internal: konnect is reachable only from your network.' });
     const allowedCidr = param('AllowedCidr', { type: 'String', default: '0.0.0.0/0', allowedPattern: '^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$', description: 'Who may reach the load balancer: everyone, or your network\'s range.' });
+    const artifactBucketName = param('ArtifactBucketName', { type: 'String', default: '', description: 'An S3 bucket of your own, in this region, to keep artifacts in. Empty: the stack makes one, and keeps it when the stack is deleted.', allowedPattern: '^$|^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$', constraintDescription: 'an S3 bucket name' });
+    const artifactKmsKey = param('ArtifactKmsKeyArn', { type: 'String', default: '', description: 'A KMS key for SSE-KMS: the key your own bucket is encrypted with, or the key to encrypt the bucket the stack makes with. Its key policy must let the account\'s roles use it. Empty: SSE-S3.', allowedPattern: '^$|^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$', constraintDescription: 'a KMS key\'s ARN (arn:aws:kms:<region>:<account>:key/<id>)' });
     const logDays = param('LogRetentionDays', { type: 'Number', default: '30', allowedValues: ['7', '14', '30', '60', '90', '180', '365'], description: 'Days konnect\'s logs are kept.' });
 
     this.templateOptions.metadata = {
@@ -105,6 +112,7 @@ export class KonnectStack extends Stack {
           { Label: { default: 'Hosts' }, Parameters: ['DomainName', 'KonnectHost', 'HostedZoneId', 'CertificateArn'] },
           { Label: { default: 'Sign-in' }, Parameters: ['GitHubClientId', 'GitHubClientSecret', 'InitialAdmin'] },
           { Label: { default: 'Alarms' }, Parameters: ['AlarmEmail'] },
+          { Label: { default: 'Artifacts' }, Parameters: ['ArtifactBucketName', 'ArtifactKmsKeyArn'] },
           { Label: { default: 'Sizes' }, Parameters: ['CpuArchitecture', 'TaskCpu', 'TaskMemory', 'DbInstanceClass', 'DbAllocatedStorage', 'DbMultiAz', 'DbBackupRetentionDays'] },
           { Label: { default: 'Network' }, Parameters: ['LoadBalancerScheme', 'AllowedCidr', 'VpcId', 'LoadBalancerSubnetIds', 'TaskSubnetIds', 'DatabaseSubnetIds', 'TaskPublicIp'] },
           { Label: { default: 'Image and logs' }, Parameters: ['ImageUri', 'LogRetentionDays'] },
@@ -120,6 +128,8 @@ export class KonnectStack extends Stack {
     const newCertificate = condition('NewCertificate', empty(certificateArn));
     const hasEmail = condition('HasAlarmEmail', Fn.conditionNot(empty(alarmEmail)));
     const defaultKonnectHost = condition('DefaultKonnectHost', empty(konnectHostParam));
+    const makeArtifactBucket = condition('MakeArtifactBucket', empty(artifactBucketName));
+    const hasArtifactKey = condition('HasArtifactKmsKey', Fn.conditionNot(empty(artifactKmsKey)));
     const ifNew = <T>(cond: CfnCondition, a: T, b: unknown) => Fn.conditionIf(cond.logicalId, a, b);
     const host = ifNew(defaultKonnectHost, Fn.join('.', ['konnect', domain.valueAsString]), konnectHostParam.valueAsString).toString();
     const noValue = Fn.ref('AWS::NoValue');
@@ -218,16 +228,52 @@ export class KonnectStack extends Stack {
     logGroup.cfnOptions.deletionPolicy = CfnDeletionPolicy.RETAIN;
     logGroup.cfnOptions.updateReplacePolicy = CfnDeletionPolicy.RETAIN;
 
+    // ---- Artifacts: the customer's bucket, or one made here. Objects are teams/<team>/artifacts/<id>/<version>.
+    const artifactBucket = when(new s3.CfnBucket(this, 'Artifacts', {
+      publicAccessBlockConfiguration: { blockPublicAcls: true, blockPublicPolicy: true, ignorePublicAcls: true, restrictPublicBuckets: true },
+      ownershipControls: { rules: [{ objectOwnership: 'BucketOwnerEnforced' }] },
+      // SSE-S3, or SSE-KMS with the key given. No versioning: konnect keeps its own versions.
+      bucketEncryption: { serverSideEncryptionConfiguration: [{
+        serverSideEncryptionByDefault: ifNew(hasArtifactKey, { SSEAlgorithm: 'aws:kms', KMSMasterKeyID: artifactKmsKey.valueAsString }, { SSEAlgorithm: 'AES256' }) as never,
+        bucketKeyEnabled: ifNew(hasArtifactKey, true, noValue) as never,
+      }] },
+      lifecycleConfiguration: { rules: [{ id: 'abort-incomplete-uploads', status: 'Enabled', abortIncompleteMultipartUpload: { daysAfterInitiation: 7 } }] },
+    }), makeArtifactBucket);
+    // Kept when the stack goes, or the bucket is replaced: deleting the stack never deletes artifacts.
+    artifactBucket.cfnOptions.deletionPolicy = CfnDeletionPolicy.RETAIN;
+    artifactBucket.cfnOptions.updateReplacePolicy = CfnDeletionPolicy.RETAIN;
+    when(new s3.CfnBucketPolicy(this, 'ArtifactsTlsOnly', {
+      bucket: artifactBucket.ref,
+      policyDocument: { Version: '2012-10-17', Statement: [{
+        Sid: 'TlsOnly', Effect: 'Deny', Principal: '*', Action: 's3:*',
+        Resource: [artifactBucket.attrArn, Fn.join('', [artifactBucket.attrArn, '/*'])],
+        Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+      }] },
+    }), makeArtifactBucket);
+    const artifactBucketUsed = ifNew(makeArtifactBucket, artifactBucket.ref, artifactBucketName.valueAsString).toString();
+    const artifactArn = (suffix: string) => Fn.join('', ['arn:', Fn.ref('AWS::Partition'), ':s3:::', artifactBucketUsed, suffix]);
+
     // ---- The task
     const executionRole = new iam.CfnRole(this, 'ExecutionRole', {
       assumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { Service: 'ecs-tasks.amazonaws.com' }, Action: 'sts:AssumeRole' }] },
       managedPolicyArns: [Fn.sub('arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy')],
       policies: [{ policyName: 'secrets', policyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'secretsmanager:GetSecretValue', Resource: [githubSecretValue.ref, adminToken.ref, dbSecret] }] } }],
     });
-    // The task's own role: only ECS Exec's channel, for `aws ecs execute-command … --container konnect …`.
+    // The task's own role: ECS Exec's channel, for `aws ecs execute-command … --container konnect …`,
+    // and the artifacts' bucket under teams/ alone (with the KMS key given, through S3 only).
     const taskRole = new iam.CfnRole(this, 'TaskRole', {
       assumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { Service: 'ecs-tasks.amazonaws.com' }, Action: 'sts:AssumeRole' }] },
-      policies: [{ policyName: 'ecs-exec', policyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: ['ssmmessages:CreateControlChannel', 'ssmmessages:CreateDataChannel', 'ssmmessages:OpenControlChannel', 'ssmmessages:OpenDataChannel'], Resource: '*' }] } }],
+      policies: [
+        { policyName: 'ecs-exec', policyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: ['ssmmessages:CreateControlChannel', 'ssmmessages:CreateDataChannel', 'ssmmessages:OpenControlChannel', 'ssmmessages:OpenDataChannel'], Resource: '*' }] } },
+        { policyName: 'artifacts', policyDocument: { Version: '2012-10-17', Statement: [
+          { Effect: 'Allow', Action: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'], Resource: artifactArn('/teams/*') },
+          { Effect: 'Allow', Action: 's3:ListBucket', Resource: artifactArn(''), Condition: { StringLike: { 's3:prefix': 'teams/*' } } },
+          ifNew(hasArtifactKey, {
+            Effect: 'Allow', Action: ['kms:Decrypt', 'kms:GenerateDataKey'], Resource: artifactKmsKey.valueAsString,
+            Condition: { StringEquals: { 'kms:ViaService': Fn.sub('s3.${AWS::Region}.amazonaws.com') } },
+          }, noValue),
+        ] } },
+      ],
     });
     const env = (name: string, value: string) => ({ name, value });
     const secret = (name: string, valueFrom: string) => ({ name, valueFrom });
@@ -245,6 +291,7 @@ export class KonnectStack extends Stack {
           env('KONJIR_GITHUB_CLIENT_ID', githubId.valueAsString),
           env('KONJIR_DATABASE_HOST', db.attrEndpointAddress), env('KONJIR_DATABASE_PORT', db.attrEndpointPort), env('KONJIR_DATABASE_NAME', DATABASE),
           env('KONJIR_DATABASE_SSLMODE', 'verify-full'), env('KONJIR_DATABASE_SSLROOTCERT', RDS_CA),
+          env('KONJIR_ARTIFACT_BUCKET', artifactBucketUsed),
         ],
         secrets: [
           secret('KONJIR_DATABASE_USER', `${dbSecret}:username::`), secret('KONJIR_DATABASE_PASSWORD', `${dbSecret}:password::`),
@@ -372,6 +419,10 @@ export class KonnectStack extends Stack {
     out('DatabaseInstance', db.ref, 'The database\'s instance identifier, for its snapshots.');
     out('DatabaseSecret', dbSecret, 'The database\'s master credentials, managed and rotated by RDS.');
     out('LogGroup', logGroup.ref, 'konnect\'s logs.');
+    out('ArtifactBucket', artifactBucketUsed, 'The S3 bucket konnect keeps artifacts in, under teams/.');
+    // The validator reads the output's If without its condition (it reports it against the stack):
+    // Artifacts is there whenever that branch is taken.
+    Validations.of(this).acknowledge({ id: 'CloudFormation-Validate::W1001', reason: 'The ArtifactBucket output refers to Artifacts only when MakeArtifactBucket holds, the condition it is made under.' });
     out('ClusterName', cluster.ref, 'The ECS cluster, for `aws ecs execute-command`.');
     out('ServiceName', service.attrName, 'The ECS service.');
   }

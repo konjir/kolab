@@ -53,6 +53,9 @@ test('AWS\'s own validator finds nothing wrong, the acknowledged defaults aside'
       // Information (tags that could be set, and the like) aside.
       .filter((d) => d.severity !== 'INFO')
       .filter((d) => !(d.ruleId === 'E1154' && /Subnets/.test(d.propertyPath ?? '')))
+      // The ArtifactBucket output names the bucket made only under MakeArtifactBucket, the If's own
+      // condition, which the validator doesn't follow in an output. The stack acknowledges it too.
+      .filter((d) => !(d.ruleId === 'W1001' && d.entity?.logicalId === 'ArtifactBucket'))
       .map((d) => `${d.severity} ${d.ruleId} ${d.entity?.logicalId ?? ''} ${d.propertyPath ?? ''}: ${d.message}`);
     expect(found).toStrictEqual([]);
   } finally {
@@ -62,15 +65,15 @@ test('AWS\'s own validator finds nothing wrong, the acknowledged defaults aside'
 
 test('the form: the hosts, sign-in, alarms, sizes and network are parameters, the secret never echoed; each new-or-existing choice a condition', () => {
   expect(Object.keys(json.Parameters).sort()).toStrictEqual([
-    'AlarmEmail', 'AllowedCidr', 'CertificateArn', 'CpuArchitecture', 'DatabaseSubnetIds', 'DbAllocatedStorage', 'DbBackupRetentionDays', 'DbInstanceClass', 'DbMultiAz',
+    'AlarmEmail', 'AllowedCidr', 'ArtifactBucketName', 'ArtifactKmsKeyArn', 'CertificateArn', 'CpuArchitecture', 'DatabaseSubnetIds', 'DbAllocatedStorage', 'DbBackupRetentionDays', 'DbInstanceClass', 'DbMultiAz',
     'DomainName', 'GitHubClientId', 'GitHubClientSecret', 'HostedZoneId', 'ImageUri', 'InitialAdmin', 'KonnectHost', 'LoadBalancerScheme', 'LoadBalancerSubnetIds',
     'LogRetentionDays', 'TaskCpu', 'TaskMemory', 'TaskPublicIp', 'TaskSubnetIds', 'VpcId',
   ]);
   expect(json.Parameters.GitHubClientSecret.NoEcho).toBe(true);
   expect(json.Parameters.LoadBalancerScheme).toMatchObject({ Default: 'internet-facing', AllowedValues: ['internet-facing', 'internal'] });
   expect(json.Parameters).toMatchObject({ TaskCpu: { Default: '512' }, TaskMemory: { Default: '1024' }, DbInstanceClass: { Default: 'db.t4g.micro' }, DbAllocatedStorage: { Default: 20 }, DbBackupRetentionDays: { Default: 7 }, LogRetentionDays: { Default: '30' }, DbMultiAz: { Default: 'false' }, CpuArchitecture: { Default: 'ARM64' } });
-  for (const optional of ['KonnectHost', 'HostedZoneId', 'CertificateArn', 'InitialAdmin', 'AlarmEmail', 'VpcId']) expect([optional, json.Parameters[optional].Default]).toStrictEqual([optional, '']);
-  expect(Object.keys(json.Conditions).sort()).toStrictEqual(['DefaultKonnectHost', 'HasAlarmEmail', 'HasZone', 'NewCertificate', 'NewVpc', 'NoZone']);
+  for (const optional of ['KonnectHost', 'HostedZoneId', 'CertificateArn', 'InitialAdmin', 'AlarmEmail', 'VpcId', 'ArtifactBucketName', 'ArtifactKmsKeyArn']) expect([optional, json.Parameters[optional].Default]).toStrictEqual([optional, '']);
+  expect(Object.keys(json.Conditions).sort()).toStrictEqual(['DefaultKonnectHost', 'HasAlarmEmail', 'HasArtifactKmsKey', 'HasZone', 'MakeArtifactBucket', 'NewCertificate', 'NewVpc', 'NoZone']);
   // The console groups them.
   const groups = (template.toJSON() as { Metadata: { 'AWS::CloudFormation::Interface': { ParameterGroups: { Parameters: string[] }[] } } }).Metadata['AWS::CloudFormation::Interface'].ParameterGroups;
   expect(groups.flatMap((g) => g.Parameters).sort()).toStrictEqual(Object.keys(json.Parameters).sort());
@@ -138,7 +141,8 @@ test('the database: PostgreSQL 18, encrypted, deletion protection, backups, the 
 
 test('an update keeps what holds data: the database, its subnets, the logs, the secrets and the DNS record keep their logical ids', () => {
   for (const [id, type] of [['Database', 'AWS::RDS::DBInstance'], ['DatabaseSubnets', 'AWS::RDS::DBSubnetGroup'], ['Logs', 'AWS::Logs::LogGroup'],
-    ['GitHubClientSecretValue', 'AWS::SecretsManager::Secret'], ['AdminToken', 'AWS::SecretsManager::Secret'], ['KonnectRecord', 'AWS::Route53::RecordSet']]) {
+    ['GitHubClientSecretValue', 'AWS::SecretsManager::Secret'], ['AdminToken', 'AWS::SecretsManager::Secret'], ['KonnectRecord', 'AWS::Route53::RecordSet'],
+    ['Artifacts', 'AWS::S3::Bucket']]) {
     expect([id, json.Resources[id]?.Type]).toStrictEqual([id, type]);
   }
 });
@@ -169,9 +173,9 @@ test('the task: the image on Fargate, its settings KONJIR_* variables, its secre
   });
   expect(c.LogConfiguration).toMatchObject({ LogDriver: 'awslogs', Options: { 'awslogs-group': { Ref: 'Logs' } } });
   expect(c.HealthCheck.Command.join(' ')).toContain('/healthz');
-  // The execution role reads exactly those secrets; the task's own role only ECS Exec's channel.
+  // The execution role reads exactly those secrets; the task's own role ECS Exec's channel (and the artifacts' bucket, below).
   template.hasResourceProperties('AWS::IAM::Role', { Policies: [{ PolicyName: 'secrets', PolicyDocument: { Statement: [{ Action: 'secretsmanager:GetSecretValue', Resource: [{ Ref: 'GitHubClientSecretValue' }, { Ref: 'AdminToken' }, dbSecret] }] } }] });
-  template.hasResourceProperties('AWS::IAM::Role', { Policies: [{ PolicyName: 'ecs-exec', PolicyDocument: { Statement: [{ Action: Match.arrayWith(['ssmmessages:OpenDataChannel']) }] } }] });
+  template.hasResourceProperties('AWS::IAM::Role', { Policies: Match.arrayWith([Match.objectLike({ PolicyName: 'ecs-exec', PolicyDocument: { Statement: [{ Action: Match.arrayWith(['ssmmessages:OpenDataChannel']) }] } })]) });
   template.hasResourceProperties('AWS::SecretsManager::Secret', { GenerateSecretString: { PasswordLength: 48, ExcludePunctuation: true } });
   template.hasResourceProperties('AWS::SecretsManager::Secret', { SecretString: { Ref: 'GitHubClientSecret' } });
 });
@@ -220,7 +224,7 @@ test('a hosted zone given: the host is an alias of the load balancer in it; with
   template.hasOutput('DnsRecords', { Condition: 'NoZone' });
   template.hasOutput('GitHubCallbackUrl', { Value: { 'Fn::Join': ['', ['https://', { 'Fn::If': ['DefaultKonnectHost', { 'Fn::Join': ['.', ['konnect', { Ref: 'DomainName' }]] }, { Ref: 'KonnectHost' }] }, '/oauth/callback/github']] } });
   template.hasOutput('KonnectUrl', { Value: { 'Fn::Join': ['', ['https://', Match.anyValue()]] } });
-  for (const o of ['KonnectUrl', 'LoadBalancerDnsName', 'AdminTokenSecret', 'DatabaseInstance', 'DatabaseSecret', 'LogGroup', 'ClusterName', 'ServiceName']) template.hasOutput(o, {});
+  for (const o of ['KonnectUrl', 'ArtifactBucket', 'LoadBalancerDnsName', 'AdminTokenSecret', 'DatabaseInstance', 'DatabaseSecret', 'LogGroup', 'ClusterName', 'ServiceName']) template.hasOutput(o, {});
 });
 
 test('alarms for what production watches, to an SNS topic emailing the address given; none of them without one', () => {
@@ -267,4 +271,45 @@ test('security group rules\' descriptions use only the characters EC2 takes (fou
     }
   }
   expect(bad).toEqual([]);
+});
+
+test('artifacts: a bucket made only when none is named, private, TLS only, encrypted, kept when the stack goes; the task reaches teams/ alone, and the KMS key only when one is given', () => {
+  // Both branches: the bucket the stack makes, or the one named.
+  expect(json.Conditions.MakeArtifactBucket).toStrictEqual({ 'Fn::Equals': [{ Ref: 'ArtifactBucketName' }, ''] });
+  expect(json.Conditions.HasArtifactKmsKey).toStrictEqual({ 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'ArtifactKmsKeyArn' }, ''] }] });
+  const bucket = template.toJSON().Resources.Artifacts as typeof json.Resources[string];
+  expect(bucket).toMatchObject({ Type: 'AWS::S3::Bucket', Condition: 'MakeArtifactBucket', DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain' });
+  expect(bucket.Properties).toMatchObject({
+    PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true },
+    OwnershipControls: { Rules: [{ ObjectOwnership: 'BucketOwnerEnforced' }] },
+    BucketEncryption: { ServerSideEncryptionConfiguration: [{
+      ServerSideEncryptionByDefault: { 'Fn::If': ['HasArtifactKmsKey', { SSEAlgorithm: 'aws:kms', KMSMasterKeyID: { Ref: 'ArtifactKmsKeyArn' } }, { SSEAlgorithm: 'AES256' }] },
+      BucketKeyEnabled: { 'Fn::If': ['HasArtifactKmsKey', true, { Ref: 'AWS::NoValue' }] },
+    }] },
+    LifecycleConfiguration: { Rules: [{ Status: 'Enabled', AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 } }] },
+  });
+  // konnect keeps its own versions.
+  expect(bucket.Properties.VersioningConfiguration).toBeUndefined();
+  const policy = one('AWS::S3::BucketPolicy');
+  expect(policy.Condition).toBe('MakeArtifactBucket');
+  expect(policy.Properties.PolicyDocument).toMatchObject({ Statement: [{ Effect: 'Deny', Principal: '*', Action: 's3:*', Condition: { Bool: { 'aws:SecureTransport': 'false' } } }] });
+  // The name used: the bucket made, or the one named; the task and the output both have it.
+  const used = { 'Fn::If': ['MakeArtifactBucket', { Ref: 'Artifacts' }, { Ref: 'ArtifactBucketName' }] };
+  const env = Object.fromEntries((container() as { Environment: { Name: string; Value: unknown }[] }).Environment.map((e) => [e.Name, e.Value]));
+  expect(env.KONJIR_ARTIFACT_BUCKET).toStrictEqual(used);
+  template.hasOutput('ArtifactBucket', { Value: used });
+  // The task's role: objects under teams/ alone, and a listing only of that prefix.
+  const arn = (suffix: string) => ({ 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, ':s3:::', used, suffix]] });
+  const role = json.Resources.TaskRole.Properties.Policies as { PolicyName: string; PolicyDocument: { Statement: unknown[] } }[];
+  const statements = role.find((p) => p.PolicyName === 'artifacts')!.PolicyDocument.Statement;
+  expect(statements).toStrictEqual([
+    { Effect: 'Allow', Action: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'], Resource: arn('/teams/*') },
+    { Effect: 'Allow', Action: 's3:ListBucket', Resource: arn(''), Condition: { StringLike: { 's3:prefix': 'teams/*' } } },
+    { 'Fn::If': ['HasArtifactKmsKey', {
+      Effect: 'Allow', Action: ['kms:Decrypt', 'kms:GenerateDataKey'], Resource: { Ref: 'ArtifactKmsKeyArn' },
+      Condition: { StringEquals: { 'kms:ViaService': { 'Fn::Sub': 's3.${AWS::Region}.amazonaws.com' } } },
+    }, { Ref: 'AWS::NoValue' }] },
+  ]);
+  // Nothing else in the stack reaches S3 or KMS.
+  expect(JSON.stringify(json.Resources.ExecutionRole)).not.toMatch(/s3:|kms:/);
 });

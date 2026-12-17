@@ -6,6 +6,7 @@
 #   deploy/aws/scripts/deploy-branch.sh --profile <aws profile> --region <region> --domain <domain> \
 #     [--hosted-zone-id Z…] [--github-client-id Iv1.…] [--initial-admin <GitHub username>] \
 #     [--alarm-email you@example.com] [--stack-name konnect] [--konnect-host h] \
+#     [--artifact-bucket <name>] [--artifact-kms-key <kms key arn>] \
 #     [--arch arm64|amd64] [--parameter Key=Value]… [--image <uri>] [--dry-run] [--yes]
 #
 # The GitHub OAuth app's client secret is read from KONJIR_GITHUB_CLIENT_SECRET, or asked for
@@ -26,7 +27,7 @@ set -euo pipefail
 ROOT=$(cd -P "$(dirname "$0")/../../.." && pwd -P)
 HERE="$ROOT/deploy/aws"
 
-profile='' region='' domain='' zone='' github_id='' admin='' email='' stack=konnect konnect_host='' arch=arm64 image='' dry=0 yes=0
+profile='' region='' domain='' zone='' github_id='' admin='' email='' stack=konnect konnect_host='' artifact_bucket='' artifact_key='' arch=arm64 image='' dry=0 yes=0
 extra=()
 usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 while [ $# -gt 0 ]; do
@@ -40,6 +41,8 @@ while [ $# -gt 0 ]; do
     --alarm-email) email=$2; shift 2 ;;
     --stack-name) stack=$2; shift 2 ;;
     --konnect-host) konnect_host=$2; shift 2 ;;
+    --artifact-bucket) artifact_bucket=$2; shift 2 ;;
+    --artifact-kms-key) artifact_key=$2; shift 2 ;;
     --arch) arch=$2; shift 2 ;;
     --image) image=$2; shift 2 ;;
     --parameter) extra+=("$2"); shift 2 ;;
@@ -73,6 +76,8 @@ params=(--parameters "DomainName=$domain" --parameters "CpuArchitecture=$cpu" --
 [ -n "$admin" ] && params+=(--parameters "InitialAdmin=$admin")
 [ -n "$email" ] && params+=(--parameters "AlarmEmail=$email")
 [ -n "$konnect_host" ] && params+=(--parameters "KonnectHost=$konnect_host")
+[ -n "$artifact_bucket" ] && params+=(--parameters "ArtifactBucketName=$artifact_bucket")
+[ -n "$artifact_key" ] && params+=(--parameters "ArtifactKmsKeyArn=$artifact_key")
 for p in ${extra[@]+"${extra[@]}"}; do params+=(--parameters "$p"); done
 first=1
 if aws cloudformation describe-stacks --stack-name "$stack" >/dev/null 2>&1; then first=0; fi
