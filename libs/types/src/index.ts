@@ -225,6 +225,8 @@ export const AUDIT_ACTIONS = [
   'setting.changed',
   // An upload sent with a message, or deleted, by its sender, their owner or the team's owner (migration 0074, libs/uploads).
   'upload.sent', 'upload.deleted',
+  // A message pinned, its pin's label or end date changed, or unpinned (by a member, or by konnect when its end date passed) (migration 0075, libs/pins).
+  'pin.added', 'pin.changed', 'pin.removed',
 ] as const;
 export type AuditAction = typeof AUDIT_ACTIONS[number];
 /** One row of the audit log: what was done, in which team if any, to whom, by whom and when. */

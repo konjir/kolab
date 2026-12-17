@@ -25,6 +25,7 @@
     "@konjir/brand": "*",
     "@konjir/browser-artifacts": "*",
     "@konjir/browser-items": "*",
+    "@konjir/browser-pins": "*",
     "@konjir/browser-ui": "*",
     "@konjir/browser-uploads": "*",
     "@konjir/konnect-client": "*",

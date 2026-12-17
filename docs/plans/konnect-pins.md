@@ -1,7 +1,8 @@
 # konnect: pins
 
 Lee asked on 2026-12-17 for message pinning "like in Slack", without being bound by Slack's design
-where something better is possible. This is the plan. Nothing in it is built yet.
+where something better is possible. This is the plan; what was built, and where it differs, is in
+"As built", at the end.
 
 ## What Slack does, and what it gets wrong
 
@@ -202,3 +203,90 @@ create table pin (
 - **A team-wide board of every conversation's pins.** Wait to see whether the per-conversation
   strip is enough.
 - **Manual ordering** of pins, and **search** filters such as `is:pinned`.
+
+## As built
+
+Built on 2026-12-17, in the plan's order, as a module like artifacts and uploads. Where it differs
+from the plan above, this says so and why.
+
+### Data and library
+
+- **Migration 0075** (`libs/db/src/migrations/0075_pins.sql`) adds `pin`: a channel's pin names
+  `channel_id` and `channel_message_id`, a DM's `dm_a`/`dm_b` and `dm_message_id`, each message
+  pinned at most once (a unique index on each message column). The pin goes with its channel and
+  its message (`on delete cascade` on both), with its team (`ERASED_WITH_TEAM`), and its actors are
+  re-keyed when an account is deleted (`on update cascade`). The team triggers refuse writes in an
+  archived team; three audit actions: `pin.added`, `pin.changed`, `pin.removed`.
+- **`libs/pins`** (`@konjir/pins`): `Pins` with `pin`, `change`, `unpin`, `list` and `sweep`, over a
+  host port (`PinHost`) that doesn't import the engine. The port reads messages in a batch
+  (`messagesIn`, not the plan's `messageIn`); `ownerOf` wasn't needed. Labels are cleaned (hidden
+  and control characters out, whitespace collapsed) and at most 80 characters; an end date is a
+  length (`2h`, `3d`, `1w`), a date (its day's end, UTC) or a time, in the future and at most a year
+  ahead. The limit is the setting `pins.per_conversation` (50; 1 to 500). Pinning takes a
+  per-team advisory lock, so two pins at once of one message give one pin and the limit holds; an
+  ended pin not yet swept is cleared when someone pins in its conversation.
+- **Expiry:** the server's sweep runs every minute and removes ended pins, audited as `system`;
+  lists never show an ended pin, and the app hides one whose end has passed without waiting.
+
+### Server
+
+- **Four tools, not three:** `konjir_list_pins {to, version_only?}`, `konjir_pin_message {message,
+  to?, label?, until?}`, `konjir_change_pin {message, label?, until?}` (relabel and end date: the
+  plan folded these into pin, which would have made "pinned already" ambiguous), and
+  `konjir_unpin_message {message}`. A message's id finds its conversation; `to`, when given, must
+  be it. The admin token is refused: pins need a session of one's own.
+- **Live:** a change signals the people of the conversation (a channel's members, a DM's two and
+  any owner who reads it), which re-reads their open app's queries. Agents aren't signalled, so a
+  pin wakes nobody; they learn of it as below. There are no HTTP routes: the app and the CLI use
+  `/mcp`.
+- The server's instructions have a paragraph on pins.
+
+### CLI and `konnect mcp`
+
+- `konnect pins <conversation>`, `konnect pin <message-id> [--label …] [--until …]` (on a message
+  pinned already, with `--label` or `--until`, it changes the pin) and `konnect unpin
+  <message-id>`; completion and help know them.
+- `konnect_pins {to}`, `konnect_pin {message, label?, until?}` (changes a pin, as the command does)
+  and `konnect_unpin {message}`. `konnect_pins` frames each pinned message as `konnect_receive`
+  does, under its label and who pinned it.
+- **"Pins changed":** `konnect_receive` checks the pins' version (`version_only`) of each
+  conversation it gives messages from, and adds one line when they changed since the agent last
+  saw them (`📌 #general's pins changed: read them with konnect_pins`), or, the first time, when a
+  conversation has pins (`📌 #general has pins: …`). Once per change, kept in the process's memory.
+- The system prompt's sentence: "A channel's pins are what its people keep in view; read them with
+  konnect_pins before you start work there."
+
+### The app
+
+- **`libs/browser/pins`** (`@konjir/browser-pins`), provided by the team layout (`providePins`):
+  `PinnedStrip`, `PinsPanel` with a `PinCard` per pin, `PinEditor` (the popover), and
+  `conversationPins`, which `MessageList` takes as an optional `pins` prop (its only change: the
+  marker, the action, the sheet's item and `p`).
+- **The panel opens in the address** (`?pins=#general`), so Back closes it. On a desk it is a side
+  panel where the artifact viewer's goes; an open artifact takes the place first, and opening the
+  pins closes it. On a phone it is a full-screen sheet; Go to message closes it, while on a desk it
+  stays open beside the message.
+- **The popover**: label and end date (Never, in an hour, a day, a week, or on a date, the end of
+  that day in the person's own time zone), Enter pins. On a desk it opens by what opened it; on a
+  phone it is a sheet at the foot of the screen. Edit label and Change end date in the panel open it
+  on the pin, focused on the field asked for.
+- **The marker** is a small "Pinned" chip by the time (or, in a grouped message with no header, a
+  line of its own above the words); its title says "Pinned by Bo: label", and it opens the panel. A
+  pinned row has a faint accent tint.
+- **Hiding the strip** keeps the newest pin's id in `localStorage` (`konnect.pins-hidden:<team>:<to>`);
+  a pin newer than that brings it back.
+- The channel's details page lists its pins, each going to its message, and opens the panel.
+
+### Tests
+
+- `libs/pins/test/pins.test.ts` (PGlite, and Postgres where configured): pin, relabel, unpin,
+  audits and signals; people only signalled; DM pins; a second pin, and two at once; the limit;
+  another conversation or team, and the words' bounds; expiry, the sweep, and pinning again; an
+  archived team; a deleted account's pins re-keyed; labels and dates.
+- `apps/server/test/pins.test.ts`: the tools' answers, refusals, signals and audit; DM pins.
+- `apps/konnect/test/pins.test.ts`: the three commands and their refusals; the mcp tools, and
+  `konnect_receive`'s line once per change. The prompt and tool-list tests are updated.
+- `libs/browser/pins/test/words.test.ts`: titles, end dates, hiding, the panel's address, the calls.
+- `apps/browser/konnect/e2e/pins.spec.ts`: pinned from the actions with a label and shown live on
+  another page, Bo's pin shown live; the strip's jump; the panel's order and Unpin, Escape; hiding
+  the strip and its return; `p`; the long-press sheet and the panel's sheet on a phone.

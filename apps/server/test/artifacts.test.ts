@@ -193,7 +193,7 @@ test('admins list and set the installation\'s settings, checked by their keys, a
   const { konnect, bo } = await world();
   const { mcp } = await serve(konnect);
   const list = (await tool(mcp, 'admin-token', 'konjir_admin_settings')).ok!;
-  expect(list.settings.map((s: { key: string }) => s.key)).toStrictEqual(['artifacts.max_version_bytes', 'artifacts.public_kinds', 'artifacts.script_sources', 'artifacts.team_quota_bytes', 'uploads.max_bytes', 'uploads.per_message', 'uploads.team_quota_bytes']);
+  expect(list.settings.map((s: { key: string }) => s.key)).toStrictEqual(['artifacts.max_version_bytes', 'artifacts.public_kinds', 'artifacts.script_sources', 'artifacts.team_quota_bytes', 'pins.per_conversation', 'uploads.max_bytes', 'uploads.per_message', 'uploads.team_quota_bytes']);
   expect(list.settings.find((s: { key: string }) => s.key === 'artifacts.max_version_bytes')).toMatchObject({ value: 25 * 1024 * 1024, default: 25 * 1024 * 1024, set_at: null });
 
   expect((await tool(mcp, 'admin-token', 'konjir_admin_set_setting', { key: 'artifacts.script_sources', value: ['http://insecure.example'] })).error).toMatch(/https/);

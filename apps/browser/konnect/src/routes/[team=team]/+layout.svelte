@@ -10,7 +10,9 @@
   opens the artifact made as a card does. References (@konjir/browser-items, provideItems): what
   a message points at, read with konjir_read_items, and the composer's # picker, over
   konjir_find_items; each module registers its kind on the line after it is provided, so an app
-  without one drops that line.
+  without one drops that line. Pins (@konjir/browser-pins, providePins): the Pins panel, open in
+  the address (`?pins=<conversation>`), beside what is open on a desk (where an artifact's panel
+  goes, which takes the place first) and a sheet over it on a phone; and the popover that pins.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -26,6 +28,8 @@
   import { ArtifactPanel, artifactHref, artifactItemView, artifactsApi, changed as artifactsChanged, closedHref, panelHref, panelOf, provideArtifacts } from '@konjir/browser-artifacts';
   import { provideUploads, uploadItemView, uploadsApi } from '@konjir/browser-uploads';
   import { provideItems } from '@konjir/browser-items';
+  import { PinEditor, PinsPanel, pinsApi, pinsClosedHref, pinsOf, providePins, withPins } from '@konjir/browser-pins';
+  import { call } from '@konjir/konnect-client';
   import { ask } from '#lib/ask.svelte.ts';
   import Markdown from '#lib/Markdown.svelte';
   import { displayName } from '#lib/names.ts';
@@ -103,6 +107,30 @@
     go: (href) => void goto(href, { reset: false }),
     nameOf: (actor) => displayName(actor, members.data?.members),
   });
+  // Pins: what the module needs of the app; its panel, below.
+  const pinCalls = $derived(pinsApi(async (tool, args) => call(await session.client(data.team), tool, args)));
+  const toHref = (to: string, message?: string) => {
+    const at = message ? { message } : {};
+    if (to.startsWith('#')) return conversationHref(data.team, 'channel', to.slice(1), at);
+    return /^@?[^\s#]+$/.test(to) ? conversationHref(data.team, 'dm', to.replace(/^@/, ''), at) : undefined;
+  };
+  providePins({
+    get team() { return data.team; },
+    get api() { return pinCalls; },
+    get desk() { return desk.current; },
+    nameOf: (actor) => displayName(actor, members.data?.members),
+    memberOf: (actor) => members.data?.members.find((m) => m.actor === actor),
+    conversationHref: toHref,
+    go: (href, o) => void goto(href, { reset: false, replace: o?.replace }),
+    markdown: Markdown,
+  });
+  const pinsOpen = $derived(pinsOf(page.url));
+  const closePins = () => void goto(pinsClosedHref(page.url), { reset: false, replace: true });
+  // A pinned message: on a desk, the panel stays open beside it; a phone's sheet gives way to it.
+  const jumpTo = (message: string) => {
+    const href = pinsOpen && toHref(pinsOpen, message);
+    if (href) void goto(desk.current ? withPins(href, pinsOpen) : href, { reset: false, replace: true });
+  };
   const opened = $derived(panelOf(page.url));
   let full = $state(false);
   $effect(() => { if (!opened) full = false; });
@@ -130,7 +158,10 @@
     </div>
     {#if desk.current && opened && session.cache.person}
       <ArtifactPanel id={opened.id} version={opened.version} keep={700} bind:full onVersion={panelAt} onClose={closePanel} onDeleted={closePanel} />
+    {:else if pinsOpen && session.cache.person}
+      {#key pinsOpen}<PinsPanel to={pinsOpen} sheet={!desk.current} onClose={closePins} onJump={jumpTo} />{/key}
     {/if}
+    <PinEditor />
   {/if}
 </div>
 

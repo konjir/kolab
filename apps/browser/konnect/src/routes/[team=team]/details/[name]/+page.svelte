@@ -1,7 +1,8 @@
-<!-- A channel's details, opened from its title (the Expo app's details/[name].tsx): following it (every channel is public), and what notifies you. -->
+<!-- A channel's details, opened from its title (the Expo app's details/[name].tsx): following it (every channel is public), what notifies you, and its pins (@konjir/browser-pins), each going to its message. -->
 <script lang="ts">
   import { page } from '$app/state';
   import { Icon } from '@konjir/browser-ui';
+  import { PinGlyph, livePins, pinTitle, pinsHref, pinsQuery, pinsUi } from '@konjir/browser-pins';
   import { keys } from '@konjir/konnect-client/query';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { channelsQuery } from '#lib/queries.svelte.ts';
@@ -14,6 +15,10 @@
   const qc = useQueryClient();
   const channels = channelsQuery(() => data.team);
   const channel = $derived(channels.data?.channels.find((c) => c.channel === name));
+  const pinUi = pinsUi();
+  const pinList = pinsQuery(() => (channel ? `#${name}` : undefined));
+  const pins = $derived(livePins(pinList.data?.pins ?? [], pinUi.now));
+  const here = $derived(conversationHref(data.team, 'channel', name));
   let busy = $state(false);
   let problem = $state('');
   async function follow(on: boolean) {
@@ -38,7 +43,25 @@
         <a class="k-row" href={searchHref(data.team, '', `#${name}`)}><Icon name="search" /><span class="k-row-label">Search in #{name}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
       </div>
     </section>
+    <section class="k-section" data-testid="details-pins">
+      <h2 class="k-section-title">Pins</h2>
+      <div class="k-card">
+        {#each pins as p (p.id)}
+          <a class="k-row" href={conversationHref(data.team, 'channel', name, { message: p.message_id })} data-testid="details-pin"><PinGlyph name="pin" size={20} /><span class="k-row-label">{pinTitle(p)}</span><span class="k-row-detail">{pinUi.host.nameOf(p.pinned_by)}</span></a>
+        {:else}
+          <p class="k-row none">{pinList.isPending ? 'Reading…' : 'Nothing is pinned here yet.'}</p>
+        {/each}
+        {#if pins.length}
+          <a class="k-row" href={pinsHref(new URL(here, 'http://x'), `#${name}`)}><Icon name="instructions" /><span class="k-row-label">All pins, with their messages</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+        {/if}
+      </div>
+    </section>
     <p class="k-body">Following a channel puts what's unread there on Home, bold, and in your notifications.</p>
   {/if}
   {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
 </Screen>
+
+<style>
+  .k-row :global(.kp-glyph) { color: var(--accent); }
+  .none { color: var(--ink-muted); font-size: var(--fs-sm); }
+</style>

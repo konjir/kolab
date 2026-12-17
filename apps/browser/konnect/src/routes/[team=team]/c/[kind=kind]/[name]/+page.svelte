@@ -15,6 +15,9 @@
 
   References (@konjir/browser-items): `#` in the composer picks a channel, an artifact or a file,
   this conversation's first; on a phone the attach menu's Link to… opens the same picker as a sheet.
+
+  Pins (@konjir/browser-pins): the pinned strip under the header, while there are pins; the
+  message list's marker, Pin and Unpin, and `p` (conversationPins); the panel, in the team layout.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -32,7 +35,8 @@
   import { nonce, type ShownMsg } from '#lib/thread.ts';
   import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { Glyph, NewArtifactButton, PublishDialog, artifactsHref, panelHref, type Draft } from '@konjir/browser-artifacts';
+  import { Glyph, NewArtifactButton, PublishDialog, artifactsHref, closedHref, panelHref, type Draft } from '@konjir/browser-artifacts';
+  import { PinnedStrip, conversationPins, pinsHref } from '@konjir/browser-pins';
   import { Glyph as ItemGlyph } from '@konjir/browser-items';
   import { AttachMenu, UploadDraft, UploadTray, filesDrop, filesPasted, messageBody, uploadKeys, uploadsHost, type Upload } from '@konjir/browser-uploads';
   import type { PageProps } from './$types';
@@ -87,6 +91,10 @@
   const files = new UploadDraft({ api: () => uploads.api, to: () => to });
   let trayNote = $state<string>();
   const attachFiles = (given: File[]) => { if (canPost) trayNote = files.add(given); };
+
+  // Its pins: the panel opens in the address, in place of an artifact's beside it.
+  const openPins = () => void goto(pinsHref(new URL(closedHref(page.url), page.url.href), to), { reset: false });
+  const pins = conversationPins(() => to, openPins);
   $effect(() => () => files.clear());
 
   async function send(text: string, retryOf?: ShownMsg) {
@@ -192,6 +200,7 @@
   {/snippet}
   <div class="conversation" {@attach filesDrop(attachFiles)} data-loads={data.loads} data-at={data.message ?? ''}>
     {#if disclosure}<p class="strip" data-testid="disclosure">{disclosure}</p>{/if}
+    {#if signedIn}<PinnedStrip {to} onOpen={openPins} />{/if}
     {#if opened === 'missing'}<p class="strip" role="status" data-testid="missing">The message this link is to isn't in this conversation: here is its newest.</p>{/if}
     {#if !signedIn}
       <div class="state" role="status" data-testid="signed-out">
@@ -220,6 +229,7 @@
         onReply={partnerGone ? undefined : (m) => { replyTo = m; }}
         onRetry={(m) => void send(m.message, m)}
         onSaveCode={canPost ? saveCode : undefined}
+        {pins}
         emptyState={data.kind === 'dm' && other && !convo.isError ? dmStart : undefined}
         bind:atNewest
       />

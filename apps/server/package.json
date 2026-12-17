@@ -24,6 +24,7 @@
     "@konjir/engine": "*",
     "@konjir/items": "*",
     "@konjir/log": "*",
+    "@konjir/pins": "*",
     "@konjir/types": "*",
     "@konjir/uploads": "*",
     "@modelcontextprotocol/server": "^2.3.1",

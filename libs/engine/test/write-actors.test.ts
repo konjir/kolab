@@ -156,6 +156,7 @@ test('no SQL write is outside konnect.ts, where the scan reads it; no production
     'libs/engine/src/settings.ts': ['installation_setting'],
     'libs/artifacts/src/artifacts.ts': ['artifact', 'artifact_version', 'artifact_purge'],
     'libs/uploads/src/uploads.ts': ['upload', 'upload_purge'],
+    'libs/pins/src/pins.ts': ['pin'],
   };
   expect(files.filter((f) => WRITE.test(f.text)).map((f) => f.path).sort())
     .toStrictEqual(['libs/db/src/migrate.ts', 'libs/engine/src/konnect.ts', ...Object.keys(MODULE_TABLES)].sort());

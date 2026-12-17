@@ -23,6 +23,7 @@ import { artifactStoreFromEnv, makeArtifacts, mountArtifacts, startArtifactSweep
 import { Origin } from './blob-store.js';
 import { UPLOAD_PAGE, makeUploads, mountUploads, startUploadSweep } from './uploads/index.js';
 import { mountArtifactFromUpload } from './artifact-from-upload/index.js';
+import { makePins, startPinSweep } from './pins/index.js';
 import { clientAddress } from './oauth/oauth.controller.js';
 
 export { INSTRUCTIONS } from './instructions.js';
@@ -171,9 +172,10 @@ export async function startServer(opts: {
   const stored = opts.artifactStore !== undefined ? { store: opts.artifactStore } : artifactStoreFromEnv({ publicHost: opts.publicHost, dataDir: opts.dataDir });
   const artifacts = makeArtifacts(konnect, { ...stored, origin });
   const uploads = makeUploads(konnect, { store: stored.store, origin });
+  const pins = makePins(konnect);
   const app = await NestFactory.create<NestExpressApplication>(
     KonnectServerModule.register({
-      artifacts, uploads, origin,
+      artifacts, uploads, pins, origin,
       konnect, adminToken: opts.adminToken, publicHost: opts.publicHost, legacyHosts: legacy, webVersionsPollMs: opts.webVersionsPollMs,
       identity: opts.identity, webTokenSignIn: opts.webTokenSignIn, handIssuedTokens: opts.handIssuedTokens,
       cliNpmSpec: opts.cliNpmSpec, agentStateClock: opts.agentStateClock, clientLog: opts.clientLog, trustProxy,
@@ -227,6 +229,7 @@ export async function startServer(opts: {
   // Its own konnect sweeps artifacts' and uploads' stored bytes, as it runs the outbox.
   const stopSweep = !opts.konnect && opts.worker !== false ? startArtifactSweep(artifacts, undefined, (e) => log.warn('artifact sweep failed', { event: 'artifact_sweep_failed', error: String(e) })) : () => undefined;
   const stopUploadSweep = !opts.konnect && opts.worker !== false ? startUploadSweep(uploads, undefined, (e) => log.warn('upload sweep failed', { event: 'upload_sweep_failed', error: String(e) })) : () => undefined;
+  const stopPinSweep = !opts.konnect && opts.worker !== false ? startPinSweep(pins, undefined, (e) => log.warn('pin sweep failed', { event: 'pin_sweep_failed', error: String(e) })) : () => undefined;
   let closing: Promise<void> | undefined;
   return {
     url,
@@ -236,6 +239,7 @@ export async function startServer(opts: {
       try {
         stopSweep();
         stopUploadSweep();
+        stopPinSweep();
         // Listen streams stay open until the client goes; end them so close doesn't wait on them.
         http.closeAllConnections();
         await app.close();

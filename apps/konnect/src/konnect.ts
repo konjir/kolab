@@ -7,6 +7,7 @@
  *   send, receive, history       are about messages                         (cmd-messages.ts)
  *   status, login, logout        are about you                              (cmd-messages.ts, cmd-team.ts)
  *   channel …, team …, agent …, lease …, host …, profile …, memory …, instructions …, artifact …, upload …
+ *   pins, pin, unpin             are about what a conversation keeps in view   (cmd-pins.ts)
  *                                start with what they are about, then say what to do with it
  *                                                    (cmd-team.ts, cmd-agent.ts, cmd-lease.ts, cmd-host.ts, cmd-config.ts, cmd-artifact.ts)
  *
@@ -29,6 +30,7 @@ import { admin } from './cmd-admin.js';
 import { artifact } from './cmd-artifact.js';
 import { upload } from './cmd-upload.js';
 import { find } from './cmd-find.js';
+import { pin, pins, unpin } from './cmd-pins.js';
 import { ask } from './cmd-ask.js';
 import { harness, harnessSaid } from './cmd-harness.js';
 import { waitingNow, wake } from './cmd-wake.js';
@@ -144,6 +146,8 @@ function checkOptions(a: Args, words: string[]) {
   if (a.on !== undefined && a.background) throw new UsageError('konnect agent run --on starts the agent in the background on that machine already: leave --background out');
   only(a.count !== undefined, '--count', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.forget, '--forget', cmd === 'logout', 'only konnect logout does');
+  only(a.label !== undefined, '--label', cmd === 'pin', 'only konnect pin does');
+  only(a.until !== undefined, '--until', cmd === 'pin', 'only konnect pin does');
   only(a.reply !== undefined, '--reply', cmd === 'send' || artifacts('publish') || sends, 'konnect send, konnect artifact publish and konnect upload do');
 }
 
@@ -237,6 +241,9 @@ export async function main(argv: string[], io: IO = {}) {
     case 'memory': return memory(ctx, rest[0], rest.slice(1));
     case 'artifact': return artifact(ctx, rest[0], rest.slice(1));
     case 'upload': return upload(ctx, rest);
+    case 'pins': return pins(ctx, rest);
+    case 'pin': return pin(ctx, rest);
+    case 'unpin': return unpin(ctx, rest);
     case 'admin': return admin(ctx, rest);
     case 'doctor': return doctor(ctx, rest);
     case 'update': return update(ctx, rest);

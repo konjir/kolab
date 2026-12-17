@@ -19,7 +19,7 @@ import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
 import { agentFile, allTeams, configDir } from './teams.js';
 
-const TOP = ['status', 'send', 'receive', 'history', 'search', 'find', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'doctor', 'update', 'completion'];
+const TOP = ['status', 'send', 'receive', 'history', 'search', 'find', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'pins', 'pin', 'unpin', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
   channel: ['list', 'create', 'follow', 'unfollow'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
@@ -33,7 +33,7 @@ const VERBS: Record<string, string[]> = {
 };
 const GLOBAL = ['--team', '--agent', '--json', '--help'];
 /** Options that take a value, so the word after one isn't a command or a name. */
-const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--cron', '--tz', '--every', '--words', '--clear', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--reply']);
+const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--cron', '--tz', '--every', '--words', '--clear', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--reply', '--label', '--until']);
 /** How long the team's channels and members are kept, and how long a Tab waits to ask for them again. */
 const KEPT_MS = 10 * 60_000, ASK_MS = 1_500;
 
@@ -165,6 +165,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
       : cmd === 'artifact' && verb === 'list' ? ['--in', '--made-by', '-n']
       : cmd === 'upload' && verb === 'get' ? ['-o']
       : cmd === 'upload' ? ['--to', '-m', '--reply']
+      : cmd === 'pin' ? ['--label', '--until']
       : cmd === 'lease' && (verb === 'claim' || verb === 'run') ? ['--for', '--wait'] : [];
     return [...own, ...GLOBAL];
   }
@@ -176,7 +177,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (cmd === 'agent' && ['run', 'attach', 'stop', 'remove', 'add'].includes(verb) && pos.length === 2) return agentsHere(ctx);
   if (cmd === 'agent' && verb === 'answer') return pos.length === 2 ? agentsHere(ctx) : pos.length === 4 ? ['allow', 'deny', 'always'] : [];
   if (cmd === 'agent' && verb === 'run' && pos.length === 3) return [...HARNESSES];
-  if (['send', 'receive', 'history', 'watch'].includes(cmd) && pos.length === 1) {
+  if (['send', 'receive', 'history', 'watch', 'pins'].includes(cmd) && pos.length === 1) {
     const n = await names(ctx, team);
     return [...n.channels.map((c) => `#${c}`), ...n.people.map((p) => `@${p}`), ...n.agents.map((a) => `@${a}`)];
   }

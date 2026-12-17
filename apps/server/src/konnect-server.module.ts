@@ -30,6 +30,8 @@ import { makeUploads, uploadItems, uploadProviders } from './uploads/index.js';
 import { artifactItems } from './artifacts/index.js';
 import { itemProviders, makeItems } from './items/index.js';
 import { artifactFromUploadProviders } from './artifact-from-upload/index.js';
+import type { Pins } from '@konjir/pins';
+import { makePins, pinProviders } from './pins/index.js';
 import { Origin } from './blob-store.js';
 
 /**
@@ -64,6 +66,8 @@ export interface KonnectServerModuleOptions extends ServerOptions {
   artifacts?: Artifacts;
   /** Uploads (uploads/index.ts): startServer gives them their store; without, they are off. */
   uploads?: Uploads;
+  /** Pins (pins/index.ts): startServer's, which it sweeps; without, the module's own. */
+  pins?: Pins;
   /** The installation's origin, where its links lead (blob-store.ts' Origin): startServer's, which artifacts' and uploads' links share. */
   origin?: Origin;
 }
@@ -91,7 +95,7 @@ export class KonnectServerModule implements NestModule {
   }
 
   static register(options: KonnectServerModuleOptions): DynamicModule {
-    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts: givenArtifacts, uploads: givenUploads, origin = new Origin(), ...serverOptions } = options;
+    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts: givenArtifacts, uploads: givenUploads, pins: givenPins, origin = new Origin(), ...serverOptions } = options;
     if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/konnect@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];
@@ -99,6 +103,7 @@ export class KonnectServerModule implements NestModule {
     if (new Set(ids).size !== ids.length || ids.some((i) => !/^[a-z][a-z0-9-]{0,31}$/.test(i))) throw new Error(`identity providers have distinct lowercase ids, not ${ids.join(', ')}`);
     const artifacts = givenArtifacts ?? makeArtifacts(konnect, { store: null, origin });
     const uploads = givenUploads ?? makeUploads(konnect, { store: null, origin });
+    const pins = givenPins ?? makePins(konnect);
     // The things a message can point at: channels, and each module's kind, one line each (items/index.ts).
     const items = makeItems(konnect, origin, [artifactItems(artifacts), uploadItems(uploads)]);
     return {
@@ -167,6 +172,7 @@ export class KonnectServerModule implements NestModule {
         ...uploadProviders(uploads),
         ...itemProviders(items),
         ...artifactFromUploadProviders(),
+        ...pinProviders(pins),
       ],
     };
   }

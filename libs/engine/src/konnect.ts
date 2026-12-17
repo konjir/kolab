@@ -583,6 +583,8 @@ export const ERASED_WITH_TEAM = [
   'artifact',
   // Its uploads (0074, libs/uploads), which name its channels too: each stored object queued for the module's sweep (upload_purge).
   'upload',
+  // Its pins (0075, libs/pins), which name its channels and messages.
+  'pin',
   'team_host', 'team_lease', 'team_invitation',
   'channel_mention', 'channel_read', 'channel_follow', 'channel_message', 'channel',
   'message_run', 'message_receipt', 'message', 'team_chat_agent', 'team_chat',
@@ -2122,6 +2124,50 @@ export class Konnect {
     return { read, send: false, label: read ? `@${a} and @${b}` : '', to: null };
   }
 
+  /**
+   * Messages of the session's team by id, for a module that points at them (pins, libs/pins): each
+   * with its conversation; an id the team has no message of is left out. It says nothing of who may
+   * read them: the module asks conversationAccess of each conversation.
+   */
+  async messagesById(token: string, ids: string[]): Promise<Map<string, { conversation: ConversationRef; message: ChannelMessage | Message }>> {
+    const s = await this.session(token);
+    const wanted = [...new Set((Array.isArray(ids) ? ids : []).filter((i) => typeof i === 'string' && i.length <= 100))].slice(0, 500);
+    const out = new Map<string, { conversation: ConversationRef; message: ChannelMessage | Message }>();
+    if (!wanted.length) return out;
+    const inChannels = (await this.db.query<ChannelMessageRow & { channel_id: string }>(
+      `select ${CHANNEL_MESSAGE_COLUMNS}, m.channel_id from channel_message m join channel c on c.id = m.channel_id where m.id = any($1::text[]) and m.team_id = $2`, [wanted, s.team])).rows;
+    for (const r of inChannels) out.set(r.id, { conversation: { channel_id: r.channel_id, channel: r.channel }, message: channelMessageOf(r) });
+    const direct = (await this.db.query<MessageRow>(
+      `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id where m.id = any($1::text[]) and m.team_id = $2`, [wanted, s.team])).rows;
+    for (const r of direct) {
+      const { read_at: _unread, ...message } = messageOf(r);
+      out.set(r.id, { conversation: { dm: [r.sent_by, r.sent_to].sort() as [string, string] }, message: { ...message, read_at: null } });
+    }
+    return out;
+  }
+
+  /**
+   * Tells the people who read a conversation of the session's team that something of it changed
+   * which no message carries (its pins, libs/pins): every person who is a member, for a channel; for
+   * a direct conversation, the two in it who are people and the owner of an agent in it. Their
+   * app's live stream re-reads what it shows. Agents aren't told: nothing waits for them.
+   */
+  async signalConversation(token: string, c: ConversationRef): Promise<void> {
+    const s = await this.session(token);
+    // Nothing is written: the transaction carries the signals, as konnect's own login reads who is a member (as conversationAccess does).
+    await this.inTransaction(async (tx, signal) => {
+      const members = await this.membersIn(tx, s.team);
+      const people = new Set(members.filter((h) => h.kind === 'person').map((h) => h.id));
+      let told: string[];
+      if ('channel_id' in c) told = [...people];
+      else {
+        const readers = readersOf(members);
+        told = [...c.dm, ...c.dm.map((x) => readers.get(x))].filter((x): x is string => !!x && people.has(x));
+      }
+      for (const actor of [...new Set(told)].sort()) await signal({ inbox: 'actor', team: s.team, actor });
+    });
+  }
+
   /** Writes a line of the audit log, for a module beside the engine (its actions are AUDIT_ACTIONS). */
   async recordAudit(by: string, action: ModuleAuditAction, e: { team?: string | null; subject: string; detail?: Record<string, unknown> }): Promise<void> {
     // Each action a module may record, written out, so the write-actors scan sees each.
@@ -2136,6 +2182,9 @@ export class Konnect {
       case 'setting.changed': return audit(q, doer, 'setting.changed', e);
       case 'upload.sent': return audit(q, doer, 'upload.sent', e);
       case 'upload.deleted': return audit(q, doer, 'upload.deleted', e);
+      case 'pin.added': return audit(q, doer, 'pin.added', e);
+      case 'pin.changed': return audit(q, doer, 'pin.changed', e);
+      case 'pin.removed': return audit(q, doer, 'pin.removed', e);
       default: throw new Error(`a module records only its own actions in the audit log, not ${String(action)}`);
     }
   }
@@ -8506,7 +8555,7 @@ type RateKind = 'message';
 
 /** An open session: its actor and team, and the actor's access there now. */
 /** What modules beside the engine record in the audit log (recordAudit). */
-export type ModuleAuditAction = 'artifact.made' | 'artifact.version_added' | 'artifact.edit_changed' | 'artifact.deleted' | 'artifact.published' | 'artifact.unpublished' | 'setting.changed' | 'upload.sent' | 'upload.deleted';
+export type ModuleAuditAction = 'artifact.made' | 'artifact.version_added' | 'artifact.edit_changed' | 'artifact.deleted' | 'artifact.published' | 'artifact.unpublished' | 'setting.changed' | 'upload.sent' | 'upload.deleted' | 'pin.added' | 'pin.changed' | 'pin.removed';
 /** Who a session is, for modules beside the engine (whoIs). */
 export interface SessionWho { team: string; actor: string; kind: ActorKind; owner: string | null; owns_team: boolean; admin: boolean }
 /** A conversation of a team: a channel, by id (with its name, when known), or the direct conversation between two members, in order. */

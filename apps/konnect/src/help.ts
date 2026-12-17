@@ -23,6 +23,12 @@ const MESSAGES = `  konnect status                    what is unread for you, an
                                     [title](link)). --in '#channel' or --in @member puts that
                                     conversation's first; --kinds channel,artifact,upload only
                                     those; -n <count> of each kind (5; 50 at most)
+  konnect pins <conversation>       what '#channel', or your conversation with @member, keeps in
+                                    view: its pinned messages, newest first, each with its label
+  konnect pin <message-id>          pin a message in its own conversation, for everyone there:
+                                    --label <words> says what it is; --until 2h, 1d, 1w, a date or
+                                    never ends it. One pinned already has these changed instead
+  konnect unpin <message-id>        unpin a message, whoever pinned it; the message stays
   konnect watch [<from>]            print messages as they arrive, until interrupted; changes nothing
   konnect login [<team>]            log in with GitHub, in the browser: to the team named, or to one
                                     you pick there from your invitations and teams
@@ -282,7 +288,8 @@ const OPTIONS = `  --team <name>     the team to work in: else KONNECT_TEAM, els
   --url <address>   your team's konnect installation, such as https://konnect.example.com: else
                     KONNECT_URL, else the one your logins are kept at. Give it once, to log in
   --agent <name>    act as this agent of yours instead of as you (status, send, receive, history, search,
-                    watch, channel list, team list, lease list, claim, release, run, artifact, upload): else
+                    watch, channel list, team list, lease list, claim, release, run, artifact, upload, pins,
+                    pin, unpin): else
                     KONNECT_AGENT
   --json            print JSON instead of lines
   -h, --help        help for konnect or, after a command or a noun, for that

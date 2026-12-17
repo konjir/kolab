@@ -23,11 +23,16 @@
   chip inside its sentence, a channel's `#name` too. They are read once for the page of messages
   loaded (Items.prefetch), and live: a renamed artifact shows its new title, a deleted one says so,
   and one the reader can't open is a locked chip.
+
+  Pins (@konjir/browser-pins, given as `pins`): a pinned message has a marker by its time ("Pinned
+  by Bo", which opens the Pins panel); Pin or Unpin joins its actions and its long-press sheet, and
+  `p` on a focused row pins or unpins it.
 -->
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { ItemRef, RefText, itemsContext } from '@konjir/browser-items';
+  import { PinGlyph, type ConversationPins } from '@konjir/browser-pins';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { DELETED_ACCOUNT, type Member } from '@konjir/types';
   import Markdown from './Markdown.svelte';
@@ -62,8 +67,10 @@
     emptyState?: Snippet;
     /** Saves a code block of an agent's message as an artifact. */
     onSaveCode?: (code: string, language: string) => void;
+    /** The conversation's pins: each message's marker, Pin and Unpin. */
+    pins?: ConversationPins;
   }
-  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode }: Props = $props();
+  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins }: Props = $props();
 
   const items = itemsContext();
   const qc = useQueryClient();
@@ -147,6 +154,12 @@
   }
   function rowKey(e: KeyboardEvent, index: number) {
     if (e.target !== e.currentTarget) return;
+    const m = messages[index];
+    if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey && pins?.can && m && !m.pending) {
+      e.preventDefault();
+      pins.toggle(m.id, e.currentTarget as HTMLElement);
+      return;
+    }
     const to = e.key === 'ArrowUp' ? index - 1 : e.key === 'ArrowDown' ? index + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? messages.length - 1 : undefined;
     if (to === undefined) return;
     e.preventDefault();
@@ -180,6 +193,12 @@
   const fromSheet = (f: (m: ShownMsg) => void) => { const m = sheetFor; sheetFor = undefined; if (m) f(m); };
 </script>
 
+{#snippet marker(pin: NonNullable<ReturnType<ConversationPins['of']>>)}
+  <button type="button" class="pin-mark" title={pins!.said(pin)} aria-label="{pins!.said(pin)}. Show pins" onclick={() => pins!.open()} data-testid="pin-marker">
+    <PinGlyph name="pin" size={12} /><span>Pinned</span>
+  </button>
+{/snippet}
+
 <div class="frame">
   <div class="scroller" bind:this={scroller} data-testid="message-list" data-placed={placed} data-count={messages.length}>
     {#if !messages.length}
@@ -197,10 +216,12 @@
         {@const parent = m.reply_to ? byId.get(m.reply_to) : undefined}
         {@const parts = items.message(m.message, { messageId: m.id, ownPending: m.pending ? (m.uploads ?? []) : [] })}
         {@const blocks = items.references.layout(parts.words)}
+        {@const pin = m.pending ? undefined : pins?.of(m.id)}
         <article
           class="row"
           class:head
           class:marked={m.id === at}
+          class:pinned={!!pin}
           class:pending={m.pending === 'sending'}
           data-index={row.index}
           data-id={m.id}
@@ -229,7 +250,9 @@
                   {:else}<a class="from" href={memberHref(team, m.from, sender.kind)}>{name}</a>{/if}
                   {#if agent}<span class="tag">agent</span>{/if}
                   <time datetime={m.sent_at}>{timeOf(m.sent_at)}</time>
+                  {#if pin}{@render marker(pin)}{/if}
                 </header>
+              {:else if pin}<div class="pin-line">{@render marker(pin)}</div>
               {/if}
               {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</p>{/if}
               {#each blocks as b, bi (bi)}
@@ -251,6 +274,10 @@
               <div class="actions">
                 {#if onReply}<button type="button" aria-label="Reply" title="Reply" onclick={() => onReply(m)} data-testid="reply"><Icon name="reply" size={16} /></button>{/if}
                 <button type="button" aria-label="Copy" title="Copy" onclick={() => copy(m)}><Icon name="copy" size={16} /></button>
+                {#if pins?.can}
+                  <button type="button" aria-label={pin ? 'Unpin' : 'Pin'} title="{pin ? 'Unpin' : 'Pin'} (P)" aria-pressed={!!pin}
+                    onclick={(e) => pins.toggle(m.id, e.currentTarget)} data-testid="pin-toggle"><PinGlyph name={pin ? 'unpin' : 'pin'} size={16} /></button>
+                {/if}
               </div>
             {/if}
           </div>
@@ -274,6 +301,10 @@
     <p class="sheet-quote">{quoteOf(sheetFor.message, 90)}</p>
     {#if onReply}<button type="button" class="sheet-item" onclick={() => fromSheet((m) => onReply(m))} data-testid="sheet-reply"><Icon name="reply" size={20} />Reply</button>{/if}
     <button type="button" class="sheet-item" onclick={() => fromSheet(copy)} data-testid="sheet-copy"><Icon name="copy" size={20} />Copy text</button>
+    {#if pins?.can}
+      {@const pinned = !!pins.of(sheetFor.id)}
+      <button type="button" class="sheet-item" onclick={() => fromSheet((m) => pins.toggle(m.id))} data-testid="sheet-pin"><PinGlyph name={pinned ? 'unpin' : 'pin'} size={20} />{pinned ? 'Unpin' : 'Pin'}</button>
+    {/if}
     <button type="button" class="sheet-item cancel" onclick={() => { sheetFor = undefined; }}>Cancel</button>
   {/if}
 </dialog>
@@ -291,6 +322,11 @@
   .msg:hover, .msg:focus-within { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
   .row.marked .msg { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
   .row.pending .content { opacity: 0.7; }
+  .row.pinned:not(.marked) .msg { background: color-mix(in srgb, var(--accent-soft) 35%, transparent); }
+  .row.pinned:not(.marked) .msg:hover, .row.pinned:not(.marked) .msg:focus-within { background: color-mix(in srgb, var(--accent-soft) 70%, transparent); }
+  .pin-mark { display: inline-flex; align-self: center; align-items: center; gap: 3px; min-height: 20px; padding: 0 6px; border: 0; border-radius: var(--r-full); background: var(--accent-soft); color: var(--accent); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+  .pin-mark:hover { background: var(--accent-soft-strong); }
+  .pin-line { display: flex; margin-bottom: 1px; }
   .day { display: flex; align-items: center; gap: 12px; padding: 8px 16px 6px; color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 600; }
   .day::before, .day::after { content: ''; flex: 1; height: 1px; background: var(--line); }
   .gutter { flex: none; width: 36px; }
