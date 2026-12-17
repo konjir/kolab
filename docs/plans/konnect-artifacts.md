@@ -224,6 +224,26 @@ Each step is its own commit on `konnect-pwa`, with tests, and nothing is merged.
 7. **Stack.** `ArtifactBucketName` and `ArtifactKmsKeyArn`, the bucket and policy, the docs and `deploy-branch.sh`. Then deploy to ivimdev with a stack-made bucket, and try ivimprod with a named one.
 8. **Later.** Searching artifacts' text alongside messages, and presigned downloads if traffic needs them.
 
+## As built
+
+Where the build differs from the plan above, and why (2026-12-16):
+
+- **A module of its own** (Lee: companies fork konnect and change it, so features are modules).
+  - The work is in `libs/artifacts` (`@konjir/artifacts`), which never imports the engine. It reaches the engine through one port, `ArtifactHost`, which the server's `apps/server/src/artifacts/host.ts` implements.
+  - The engine gives modules only what they need: `whoIs`, `conversationTo`, `conversationAccess`, `teamLive`, `recordAudit`, and the installation's `settings`.
+  - The artifact tables are team data like any other. They are refused while their team is archived, re-keyed when an account is deleted, and erased with their team.
+  - The engine's write check names each module's own tables (`MODULE_TABLES` in `write-actors.test.ts`).
+  - In the server, everything is in `apps/server/src/artifacts/`, which meets the rest in three places, each one line: the module's providers, `mountArtifacts` and `startArtifactSweep`.
+- **Deleting stored bytes.** When a version's row is deleted, a trigger queues its object in `artifact_purge`. That happens however the row goes, including when its team is erased. The server's sweep, every 10 minutes, removes queued objects from the store and purges deleted artifacts. No outbox job is used.
+- **Routes.**
+  - **Uploads.** These are always `application/octet-stream`, with what the bytes are in `konnect-*` headers. Then no body parser reads them, a JSON file included.
+  - **The person's cookie.** It is taken as `/mcp` takes it (`mcpCookieAuth`), from konnect's own origin only, with the team named by the path.
+  - **The public page.** It is a route of konnect's app, `/a/<token>`, over `/api/public/artifacts/<token>` (and its `/content` and `/frame`). It is not rendered on the server, so it uses the same viewers as the app.
+- **Rate limits.** Public links are limited per address, in each server process (120 a minute), rather than through `rate_event`.
+- **Settings.** Each server reads the settings again within 10 seconds of a change, rather than on a NOTIFY. Who set a setting, and when, is in the audit log (`setting.changed`, with the value before and after), not in the settings table.
+- **Links.** A card's link is `<origin>/<team>/artifacts/<id>`, with `?v=<n>` only for a version that isn't the latest. The phone's screen is at that same path, so a pasted link opens it anywhere.
+- **Local development.** A server with no public host keeps artifacts in a folder: `KONJIR_ARTIFACT_DIR`, or `artifacts/` beside its data, or a temporary one.
+
 ## Open questions
 
 None at the moment: Lee answered the first six on 2026-12-16, as listed at the top.

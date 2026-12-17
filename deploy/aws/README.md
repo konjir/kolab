@@ -153,7 +153,7 @@ schedule to a quiet time in Secrets Manager.
 The task's settings, all `KONJIR_*` variables (the server, `apps/server`, reads the rest):
 `KONJIR_PUBLIC_HOST` (the one host), `KONJIR_TRUST_PROXY=on` (clients counted by the load balancer's
 `X-Forwarded-For`), `KONJIR_INITIAL_ADMIN`, `KONJIR_GITHUB_CLIENT_ID` and `_SECRET`,
-`KONJIR_ADMIN_TOKEN`, `KONJIR_ARTIFACT_BUCKET` (the artifacts' bucket), and the database as `KONJIR_DATABASE_HOST`, `_PORT`, `_NAME`, `_USER`,
+`KONJIR_ADMIN_TOKEN`, `KONJIR_ARTIFACT_BUCKET` (the artifacts' bucket; without one, a server on a public host has artifacts off), and the database as `KONJIR_DATABASE_HOST`, `_PORT`, `_NAME`, `_USER`,
 `_PASSWORD`, `_SSLMODE` and `_SSLROOTCERT` (the image's entry makes the URL from them). The image
 sets `KONJIR_LISTEN_HOST=0.0.0.0` and `KONJIR_PORT=7420`.
 
