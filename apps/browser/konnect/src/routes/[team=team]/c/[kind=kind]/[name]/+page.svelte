@@ -9,9 +9,12 @@
   conversation or pasted in the composer go up at once and wait in its tray; Send sends one message
   with them (and the words written, if any). One that couldn't be sent keeps them, for Retry.
 
-  Artifacts (@konjir/browser-artifacts): the header's Artifacts lists this conversation's; the
-  attach menu's Post as an artifact, New artifact beside it, or a long code block's Save as
-  artifact opens PublishDialog, which posts one here (and, on a desk, opens it beside).
+  Artifacts (@konjir/browser-artifacts): the header's Library lists this conversation's artifacts
+  and files; the attach menu's Post as an artifact, New artifact beside it, or a long code block's
+  Save as artifact opens PublishDialog, which posts one here (and, on a desk, opens it beside).
+
+  References (@konjir/browser-items): `#` in the composer picks a channel, an artifact or a file,
+  this conversation's first; on a phone the attach menu's Link to… opens the same picker as a sheet.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -30,6 +33,7 @@
   import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import { Glyph, NewArtifactButton, PublishDialog, artifactsHref, panelHref, type Draft } from '@konjir/browser-artifacts';
+  import { Glyph as ItemGlyph } from '@konjir/browser-items';
   import { AttachMenu, UploadDraft, UploadTray, filesDrop, filesPasted, messageBody, uploadKeys, uploadsHost, type Upload } from '@konjir/browser-uploads';
   import type { PageProps } from './$types';
 
@@ -147,6 +151,10 @@
     else if (at) void goto(here, { replace: true });
   };
 
+  // Link to… is a phone's way to the picker, for anyone who won't think to type #.
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const linkMenu = $derived(coarse || !desk.current);
+
   // An empty DM says who it's with; one with an agent offers a few ways to start, put in the composer.
   let composer = $state<ReturnType<typeof Composer>>();
   const STARTERS = ['What can you help me with?', 'What are you working on?', 'Summarize what I missed in #general'];
@@ -179,7 +187,7 @@
     {/if}
   {/snippet}
   {#snippet bar()}
-    <a class="tool" href={artifactsHref(team, to)} aria-label="Artifacts in {title}" title="Artifacts in {title}" data-testid="conversation-artifacts"><Glyph name="artifacts" size={18} /></a>
+    <a class="tool" href={artifactsHref(team, to)} aria-label="Library of {title}" title="Library of {title}: its artifacts and files" data-testid="conversation-artifacts"><Glyph name="artifacts" size={18} /></a>
     <a class="tool" href={searchHref(team, '', data.kind === 'channel' ? `#${data.name}` : handle(data.name, memberList))} aria-label="Search in {title}" title="Search in {title}"><Icon name="search" size={18} /></a>
   {/snippet}
   <div class="conversation" {@attach filesDrop(attachFiles)} data-loads={data.loads} data-at={data.message ?? ''}>
@@ -220,7 +228,7 @@
       {#if partnerGone}
         <p class="strip foot" data-testid="deleted-note">This account was deleted, so there's no one to message. What was said here stays.</p>
       {:else}
-        <Composer bind:this={composer} {people} channels={channelNames} placeholder="Message {title}"
+        <Composer bind:this={composer} {people} channels={channelNames} placeholder="Message {title}" {to}
           replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message }}
           onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}
           files={files.busy ? 'busy' : files.ids.length ? 'ready' : 'none'}
@@ -230,6 +238,9 @@
           {#snippet attach()}
             <AttachMenu onFiles={attachFiles}>
               {#snippet more(close)}
+                {#if linkMenu}
+                  <button type="button" class="ku-item" onclick={() => { close(); composer?.linkTo(); }} data-testid="attach-link"><ItemGlyph name="link" size={18} />Link to…</button>
+                {/if}
                 <button type="button" class="ku-item" onclick={() => { close(); artifactFile?.click(); }} data-testid="attach-artifact"><Glyph name="create" />Post as an artifact</button>
               {/snippet}
             </AttachMenu>

@@ -2,7 +2,7 @@
   Home, in Slack's order (the Expo app's src/Home.tsx): the team, which opens the team menu, and a
   new message at the top; "Jump to…", which filters what's below and, on Enter or the magnifier,
   searches the team's messages; any invitation waiting for the person, to accept or decline
-  (Invitations.svelte); the team's artifacts; then two tabs (NavTabs.svelte): Chats, everyone you
+  (Invitations.svelte); the team's Library, its artifacts and files; then two tabs (NavTabs.svelte): Chats, everyone you
   can message, each person with their agents under them (people.ts), and Channels, those you follow,
   with a way to browse the others. Unread rows are bold; mentions and direct messages have a badge,
   and a tab not shown has a dot while something in it is unread. The tab chosen is kept per team
@@ -145,7 +145,7 @@
 
     {#if !searching}
       <div class="list">
-        <a class="item" class:current={path === `/${team}/artifacts`} href={artifactsHref(team)} aria-current={path === `/${team}/artifacts` ? 'page' : undefined} data-testid="team-artifacts"><span class="icon"><Glyph name="artifacts" size={18} /></span><span class="label">Artifacts</span></a>
+        <a class="item" class:current={path === `/${team}/artifacts`} href={artifactsHref(team)} aria-current={path === `/${team}/artifacts` ? 'page' : undefined} data-testid="team-artifacts"><span class="icon"><Glyph name="artifacts" size={18} /></span><span class="label">Library</span></a>
       </div>
     {/if}
 

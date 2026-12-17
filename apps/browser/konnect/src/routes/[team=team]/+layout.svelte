@@ -6,7 +6,11 @@
   Artifacts (@konjir/browser-artifacts) get what they need of the app here (provideArtifacts). On a
   desk, one open in the address (`?artifact=<id>&v=<n>`) is a panel beside whatever is open, and
   its full screen hides the rest; narrower, the address opens its own page instead. Uploads
-  (@konjir/browser-uploads) get theirs here too (provideUploads).
+  (@konjir/browser-uploads) get theirs here too (provideUploads), with Make an artifact, which
+  opens the artifact made as a card does. References (@konjir/browser-items, provideItems): what
+  a message points at, read with konjir_read_items, and the composer's # picker, over
+  konjir_find_items; each module registers its kind on the line after it is provided, so an app
+  without one drops that line.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -14,13 +18,14 @@
   import { desk } from '#lib/desk.svelte.ts';
   import Home from '#lib/Home.svelte';
   import { listenTo } from '#lib/konnect.ts';
-  import { meQuery, membersQuery } from '#lib/queries.svelte.ts';
+  import { channelsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { conversationHref, teamHome, teamHref } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
   import TabBar from '#lib/TabBar.svelte';
   import { McpHttpError } from '@konjir/konnect-client/mcp';
-  import { ArtifactPanel, artifactHref, artifactsApi, closedHref, panelHref, panelOf, provideArtifacts } from '@konjir/browser-artifacts';
-  import { provideUploads, uploadsApi } from '@konjir/browser-uploads';
+  import { ArtifactPanel, artifactHref, artifactItemView, artifactsApi, changed as artifactsChanged, closedHref, panelHref, panelOf, provideArtifacts } from '@konjir/browser-artifacts';
+  import { provideUploads, uploadItemView, uploadsApi } from '@konjir/browser-uploads';
+  import { provideItems } from '@konjir/browser-items';
   import { ask } from '#lib/ask.svelte.ts';
   import Markdown from '#lib/Markdown.svelte';
   import { displayName } from '#lib/names.ts';
@@ -77,6 +82,26 @@
       if (c.startsWith('#')) return conversationHref(data.team, 'channel', c.slice(1), at);
       return /^@[^\s]+$/.test(c) ? conversationHref(data.team, 'dm', c.slice(1), at) : undefined;
     },
+    // Made, it opens as a card's artifact does: beside what is open on a desk, at its own page on a phone.
+    makeArtifact: async (u) => {
+      const made = await uploads.makeArtifact(u.id);
+      void artifactsChanged(qc, data.team);
+      onTeamUpdate(qc, data.team)();
+      await goto(desk.current ? panelHref(page.url, made.artifact.id) : artifactHref(data.team, made.artifact.id), { reset: false });
+    },
+  });
+  // References: the core's channels, and each module's kind, registered just below where it is provided.
+  const channels = channelsQuery(() => data.team);
+  const channelNames = $derived((channels.data?.channels ?? []).map((c) => c.channel));
+  provideItems({
+    get team() { return data.team; },
+    get origin() { return page.url.origin; },
+    views: [artifactItemView(), uploadItemView()],
+    get channels() { return channelNames; },
+    read: async (links) => (await session.api(data.team)).readItems(links),
+    find: async (q) => (await session.api(data.team)).findItems(q),
+    go: (href) => void goto(href, { reset: false }),
+    nameOf: (actor) => displayName(actor, members.data?.members),
   });
   const opened = $derived(panelOf(page.url));
   let full = $state(false);

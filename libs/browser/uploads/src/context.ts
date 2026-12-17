@@ -20,6 +20,11 @@ export interface UploadsHost {
   ask(q: Question): Promise<boolean>;
   /** A conversation's page, from the name the server gives it (`#general`, or a member), at a message when given. */
   conversationHref?(conversation: string, message?: string | null): string | undefined;
+  /**
+   * Makes an artifact of it and opens it (the app's: where artifacts open is the app's to say),
+   * throwing what went wrong. Without one, as in an app without artifacts, nothing offers to.
+   */
+  makeArtifact?(upload: { id: string; file_name: string }): Promise<void>;
 }
 
 const [get, set, has] = createContext<UploadsHost>();

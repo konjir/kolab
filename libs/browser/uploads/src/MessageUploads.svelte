@@ -4,13 +4,17 @@
   downloads it. One deleted says "File deleted". Uploaded HTML, SVG and PDF are only ever chips:
   nothing but raster images, video and sound is drawn in the page.
 
-  Anyone can type a link on a line of its own, so a link shows as a file only when it holds
-  (linkHolds): it is to the installation's own origin, and the upload went with this message
-  (`messageId`), or is one of `ownPending`, the reader's own still being sent. Any other, or one
-  the reader can't see, stays as the words it was.
+  Anyone can type a link on a line of its own, so a link shows as the message's file only when it
+  holds (linkHolds): it is to the installation's own origin, and the upload went with this message
+  (`messageId`), or is one of `ownPending`, the reader's own still being sent. Any other is a
+  reference (docs/plans/konnect-references.md, "Attachments vs references"): where the app reads
+  references (@konjir/browser-items), its card, or a locked chip for one the reader can't open;
+  anything else (a relative link, another host's) stays as the words it was. A file's chip offers
+  Make an artifact, where the app has artifacts.
 -->
 <script lang="ts">
   import { linkHolds, shapeOf, sizeOf, type UploadRef } from '@konjir/uploads/links';
+  import { ItemRef, maybeItems } from '@konjir/browser-items';
   import type { Upload } from './api.ts';
   import { uploadsHost } from './context.ts';
   import Glyph from './Glyph.svelte';
@@ -26,6 +30,7 @@
   }
   let { refs, messageId, ownPending = [] }: Props = $props();
   const host = uploadsHost();
+  const items = maybeItems();
   const q = uploadsQuery(() => refs.map((r) => r.id));
   const byId = $derived(new Map((q.data ?? []).map((u) => [u.id, u])));
 
@@ -40,6 +45,14 @@
   const others = $derived(shown.filter((s) => s.shape !== 'image'));
   let lightbox = $state<number | null>(null);
   const url = (u: Upload, download = false) => host.api.contentUrl(u.id, u.file_name, download);
+  let making = $state<string>();
+  let problem = $state('');
+  async function makeArtifact(u: Upload) {
+    if (!host.makeArtifact || making) return;
+    problem = '';
+    making = u.id;
+    try { await host.makeArtifact(u); } catch (e) { problem = (e as Error).message; } finally { making = undefined; }
+  }
 </script>
 
 <div class="ku-files" data-testid="message-uploads">
@@ -65,18 +78,26 @@
         <figcaption><a href={url(s.u!, true)} download={s.u!.file_name}>{s.u!.file_name}</a> · {sizeOf(s.u!.bytes)}</figcaption>
       </figure>
     {:else if s.shape === 'file'}
-      <a class="chip" href={url(s.u!, true)} download={s.u!.file_name} data-testid="upload-file" data-upload={s.ref.id}>
-        <span class="icon"><Glyph name="file" size={20} /></span>
-        <span class="text"><span class="name">{s.u!.file_name}</span><span class="meta">{sizeOf(s.u!.bytes)} · {s.u!.content_type}</span></span>
-        <span class="icon plain"><Glyph name="download" /></span>
-      </a>
+      <div class="file">
+        <a class="chip" href={url(s.u!, true)} download={s.u!.file_name} data-testid="upload-file" data-upload={s.ref.id}>
+          <span class="icon"><Glyph name="file" size={20} /></span>
+          <span class="text"><span class="name">{s.u!.file_name}</span><span class="meta">{sizeOf(s.u!.bytes)} · {s.u!.content_type}</span></span>
+          <span class="icon plain"><Glyph name="download" /></span>
+        </a>
+        {#if host.makeArtifact}
+          <button type="button" class="act" aria-label="Make an artifact of {s.u!.file_name}" title="Make an artifact" disabled={making === s.u!.id}
+            onclick={() => makeArtifact(s.u!)} data-testid="upload-make-artifact"><Glyph name="artifact" size={18} /></button>
+        {/if}
+      </div>
     {:else if s.shape === 'gone'}
       <div class="chip gone" data-testid="upload-gone" data-upload={s.ref.id}>
         <span class="icon"><Glyph name="gone" size={20} /></span>
         <span class="text"><span class="name">File deleted</span><span class="meta">{s.u!.file_name}</span></span>
       </div>
     {:else if s.shape === 'words'}
-      <p class="words" data-testid="upload-words" data-upload={s.ref.id}>{s.ref.text}</p>
+      {@const ref = items?.references.parse(s.ref.link)}
+      {#snippet words()}<p class="words" data-testid="upload-words" data-upload={s.ref.id}>{s.ref.text}</p>{/snippet}
+      {#if ref}<div class="ref" data-testid="upload-reference" data-upload={s.ref.id}><ItemRef {ref} card fallback={words} /></div>{:else}{@render words()}{/if}
     {:else}
       <div class="chip" aria-busy="true" data-upload={s.ref.id}>
         <span class="icon"><Glyph name="file" size={20} /></span>
@@ -85,6 +106,8 @@
     {/if}
   {/each}
 </div>
+
+{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 
 {#if lightbox !== null && images.length}
   <Lightbox uploads={images.map((s) => s.u!)} bind:at={lightbox} />
@@ -108,6 +131,15 @@
   .chip { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); color: var(--ink); text-decoration: none; }
   a.chip:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-raised)); color: var(--ink); }
   a.chip:hover .icon.plain { color: var(--accent); }
+  .file { display: flex; align-items: stretch; gap: 4px; }
+  .file .chip { flex: 1; min-width: 0; }
+  .act { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--tap, 36px); padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); color: var(--ink-muted); cursor: pointer; }
+  .act:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .act:disabled { opacity: 0.5; cursor: progress; }
+  .act:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .ref { display: flex; flex-direction: column; align-items: flex-start; }
+  .ref :global(.ka-card), .ref :global(.ku-card), .ref :global(.ki-chip.block) { margin-top: 0; }
+  .problem { margin: 4px 0 0; color: var(--boundary); font-size: var(--fs-sm); }
   .words { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
   .chip.gone { border-style: dashed; color: var(--ink-muted); }
   .icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); }

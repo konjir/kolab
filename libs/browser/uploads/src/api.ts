@@ -16,6 +16,8 @@ export interface Upload {
   team: string;
   /** Its conversation, as the person names it: `#general`, or the other member of a DM. */
   conversation: string;
+  /** Where the person sends to its conversation (`#general`, a member), or null where they can't. */
+  to?: string | null;
   file_name: string;
   content_type: string;
   bytes: number;
@@ -113,6 +115,26 @@ export function uploadsApi(team: string, o: ApiOptions = {}) {
       })),
     /** Those of `ids` the person can see: one gone, or never there for them, is left out. */
     many: async (ids: string[]) => (await answer<{ uploads: Upload[] }>(await f(`${base}?ids=${ids.map(enc).join(',')}`))).uploads,
+    /**
+     * The sent uploads the person can see, newest first (a Library's Files): `in` one conversation
+     * (`#channel`, a member), whose file names have `q`; `next` is the `before` of the page after.
+     */
+    list: async (o: { in?: string; q?: string; limit?: number; before?: string } = {}) => {
+      const p = new URLSearchParams({ list: '1' });
+      if (o.in) p.set('in', o.in);
+      if (o.q) p.set('q', o.q);
+      if (o.limit) p.set('limit', String(o.limit));
+      if (o.before) p.set('before', o.before);
+      return answer<{ uploads: Upload[]; next: string | null }>(await f(`${base}?${p}`));
+    },
+    /**
+     * Copies it into a new artifact in its conversation, posted there in reply to its message
+     * (docs/plans/konnect-references.md, "Make an artifact from a file"): the upload stays as it was.
+     */
+    makeArtifact: async (id: string, title?: string) =>
+      answer<{ artifact: { id: string; title: string; kind: string }; message: unknown }>(await f(`${base}/${enc(id)}/artifact`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(title ? { title } : {}),
+      })),
     /** Its bytes' address, by its name: images, video and sound inline, anything else (or `download`) an attachment. */
     contentUrl: (id: string, name?: string, download = false) => `${base}/${enc(id)}${name ? `/${enc(name)}` : ''}${download ? '?download=1' : ''}`,
     /** Deletes it, for everyone: its message says "File deleted". A pending one goes whole. */

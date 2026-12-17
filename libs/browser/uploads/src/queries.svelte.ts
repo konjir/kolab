@@ -8,6 +8,7 @@ import { uploadsHost } from './context.ts';
 export const uploadKeys = {
   all: (team: string) => [team, 'uploads'] as const,
   many: (team: string, ids: string[]) => [team, 'uploads', 'many', ids.join(',')] as const,
+  list: (team: string, q: { in?: string; q?: string }) => [team, 'uploads', 'list', q.in ?? '', q.q ?? ''] as const,
 };
 
 /**

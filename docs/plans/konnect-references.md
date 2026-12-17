@@ -4,7 +4,7 @@ Lee asked on 2026-12-17 for a way to put a link to a channel, an artifact or an 
 message, "with UX similar to how the @-mention feature works", and to consider whether an upload
 should become an artifact, at least in how the application code treats them. This is the plan,
 with Claude's recommendations. The server's part, the agents' and the command line's are built
-(*As built (server)*, below); the app's are not yet.
+(*As built (server)*, below), and so is the app's (*As built (app)*).
 
 ## Where things stand
 
@@ -378,6 +378,125 @@ agent's); the break-glass token is refused.
   paragraph ends "To point at a channel, an artifact or a file, put its link in your message
   (konnect_find gives it).", and the server's instructions say the same of konjir_find_items.
   `konnect_upload_read` already took a link (`uploadRef`).
+
+## As built (app)
+
+Built on 2026-12-17: steps 2, 3, 4's app half and 6 of *Order of work*, against *As built
+(server)*.
+
+### `@konjir/browser-items` (`libs/browser/items`)
+
+A library of its own rather than part of `@konjir/browser-ui`, which the site shares and which has
+no TanStack Query: the registry, the chips and the picker, knowing none of the modules.
+
+- **The registry.** The team layout calls `provideItems(host)` once: the team, the page's origin,
+  the team's channels, `read` and `find` (konnect-client's new `readItems` and `findItems`, over
+  `konjir_read_items` and `konjir_find_items`), `go`, `nameOf`, and `views`, one `ItemView` a
+  module, each made by its module on the line after that module is provided:
+  `artifactItemView()` (`@konjir/browser-artifacts`) and `uploadItemView()`
+  (`@konjir/browser-uploads`). An `ItemView` is the kind's links (`@konjir/items`' `ItemKind`), its
+  picker heading, its `card`, how its chip opens (`open`: artifacts' desk panel or phone page;
+  `overlay`: an image's lightbox; else the link is followed), and, for uploads, a message's own
+  `attachments`. Channels are the core's and always there. A fork without a module drops its line:
+  its links read as words, its heading is gone from the picker, and it still builds (the modules
+  depend on `@konjir/browser-items`, never it on them).
+- **The installation's origin.** Links are only read when they start with it, but the server
+  writes them at its public address, which the page may be served under another name for (a
+  test's `localhost`, `vite dev`). So the registry learns it from the server once a team (the
+  `href` of a channel, from `konjir_find_items`) and uses the page's until then.
+- **Reading.** `References` (pure, `references.ts`) finds a text's references over `ItemKinds.scan`
+  (a markdown link's whole `[label](link)`, its label unescaped; a `#name` only when the team has
+  that channel; nothing inside a ``` fence), cuts it into words and chips (`inline`), and lays a
+  message out (`layout`): each reference on a line of its own a card, with the server's `📎`
+  caption above it left out, unless there are more than three (`MAX_CARDS`), when all are chips.
+  Every link is read through one batcher (`batchReads`): what is asked in one turn of the event
+  loop goes in one `konjir_read_items`, 200 at a time, and each answer is cached by link
+  (`[team, 'items', 'read', link]`, a minute fresh, re-read by the live stream with the team's
+  other queries, kept in the persisted cache). `MessageList` prefetches the links of every message
+  loaded, so a page of messages is one call. Channels need no read.
+- **Drawing.** `ItemRef` reads one reference: `ok` a chip (`ItemChip`: glyph, live title; an
+  image's chip shows a 160 × 120 preview while pointed at or focused) or, on its own line, the
+  kind's card (artifacts': `ArtifactCard` as it was; uploads': `UploadCard`, below); `forbidden` a
+  muted, dashed chip with a lock and only the label the message wrote, titled "You can't open
+  this" (said in full where a card would be); `gone` the label struck through and "Deleted";
+  `unknown` or a failed read, the text as written. `RefText` draws a person's plain message with
+  its chips; the app's `Markdown` takes `refs` and draws an agent's links, text, bold and italic
+  the same way (never code). The forbidden chip is drawn from the read alone: no card, so nothing
+  else is asked of the server.
+- **`MessageList`** asks the registry (`items.message`, then `references.layout`) instead of
+  calling `artifactInMessage` and `uploadsInMessage`: attachments first (uploads' `take`, which is
+  `uploadsInMessage`, and `MessageUploads` deciding by `linkHolds` as before), then the words as
+  blocks of text and cards. `artifactInMessage` stays in `links.ts`, unused by the app.
+- **Attachments vs references.** A file link on a line of its own that doesn't hold (another
+  message's file) is drawn by `MessageUploads` as a reference: `ItemRef` with a card, so an
+  `UploadCard` or a locked chip, never the grid; a relative or another host's link stays words
+  (`upload-words`), as before. Such a link is drawn where `MessageUploads` is, under the words,
+  rather than at its line: the server writes a message's own files at its end anyway.
+- **`UploadCard`** (uploads): a file referred to on a line of its own, drawn as an artifact's card
+  is (thumbnail or glyph, name, `1.2 MB · #general · bo · 3d`) so it reads as a reference, not as
+  the message's own file; an image opens the lightbox, anything else its page.
+
+### The composer
+
+- `#` with references opens `ItemPicker` above the field where the mention list was: `find` with
+  `in` the conversation written in (the composer's new `to`), up to four of each kind, searched
+  once the typing pauses (150 ms), the last answer kept while the next is read. Headings
+  Channels, Artifacts and Files; rows with a glyph or an image's thumbnail, the title, and
+  `detail · where · by · age`. The field keeps the focus: ↑/↓ move the mark (also with the
+  pointer), Enter or Tab take it, Escape closes; the field has `aria-activedescendant`. The `@`
+  list gained the same arrow keys, its first row marked as before.
+- **The hint** says who can open an item from a direct conversation other than this one: "Only you
+  and @bo can open this", or "Only @ann-claude and @cy can open this" for one the reader reads as
+  an agent's owner. An item in another channel has none: the whole team reads every channel, so
+  "Only #design can open this" would be untrue. (If channels ever become private, `hintOf` in
+  `format.ts` is the one place to change.)
+- A channel goes in as `#name `; an artifact or a file as its `ref` and a space. Backspace just
+  after a `[…](https://…)` deletes it whole (`deleteRefBefore`), and the caret, put inside an
+  address by a click or the arrows, goes on past it, or back before its `(` with the left arrow
+  (`caretOutside`).
+- **Link to…** is in the attach menu wherever there's no desk (a phone, a narrow window) or the
+  pointer is coarse. It opens the same picker as a sheet at the foot of the window with its own
+  search field; what is picked goes in where the caret was.
+- Not built: Alt-pick and the chip's "This version" (`?v=n`): an `Item` carries no version number
+  to add, and a link with `?v=n` already reads and opens at that version.
+
+### Make an artifact
+
+- `uploadsApi` gained `makeArtifact(id, title?)` (the `POST …/uploads/:id/artifact` route) and
+  `list` (the `GET …/uploads?list=1` route); `Upload` gained `to`.
+- `UploadsHost` gained an optional `makeArtifact(upload)`, which the app provides: it calls the
+  route, re-reads the team, and opens the new artifact as a card would (the desk's panel, a phone's
+  page). Without it (an app without artifacts) nothing offers the action. It is offered on a file
+  attachment's chip (a button beside it), an `UploadCard`, the lightbox's bar and the upload's
+  page; an error shows beside the button.
+
+### Library
+
+- `/<team>/artifacts` is titled **Library** (`Library of #general` with `?in=`), with tabs
+  (the app's `NavTabs`) **Artifacts** (`ArtifactList`, which gained `query`) and **Files**
+  (`UploadList`, new in uploads: the sent files, 50 a page with More, narrowed by type and by who
+  sent them; an image opens the lightbox, any other file its page), and one search field for both
+  (artifacts by title in the list loaded; files by name on the server, once the typing pauses).
+  The tab is in the address (`?tab=files`). The sidebar's row says Library (`team-artifacts`
+  still); the conversation header's button keeps its place and testid, labelled "Library of #x".
+
+### Tests
+
+- Unit (`libs/browser/items/test/references.test.ts`): references found, labels unescaped, other
+  hosts, teams, relative and nested links refused, `#name` only for a channel and never inside a
+  word or link; inline pieces; cards on their own lines up to three, captions dropped, fences and
+  channels never cards; Backspace whole, the caret kept out of an address, insertion's space; the
+  batcher's one call and its failure; a row's line and the hint.
+- End-to-end (`apps/browser/konnect/e2e/references.spec.ts`): live titles in chips over the
+  labels written, a card on its own line, a channel chip, forged, relative and unknown `#name`
+  staying words, an image chip's preview and lightbox, an artifact chip's panel, a file chip's page;
+  an artifact in Bo's DM with Cy pointed at in #general, locked for Ann, every read of it exactly
+  `{link, state: 'forbidden'}` and its title nowhere on the page; a deleted one "Deleted"; the
+  picker taking a file by the arrow keys, an artifact by Tab, a channel, the DM's hint, Backspace
+  deleting a reference whole, Escape; the `@` list's arrow keys; Make an artifact from a file
+  opening it beside the conversation; the Library's Files tab, searched; the phone's Link to…
+  sheet. `uploads.spec.ts`' test of a typed link to another's file now expects a reference card,
+  never the grid.
 
 ## Later
 

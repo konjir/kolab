@@ -3,24 +3,32 @@
   A long code block offers Save as artifact (`onSaveCode`), where the conversation can post one. A
   table scrolls sideways in its own box when it's wider than the message. An artifact's document
   is drawn by this too, in its viewer's `.doc`, which gives it a document's spacing and headings.
+  With `refs` (a message's), what it points at is drawn as chips (@konjir/browser-items): a link to
+  an artifact or a file, and a channel's `#name`; never inside code.
 -->
 <script lang="ts">
+  import { ItemRef, type References } from '@konjir/browser-items';
   import { blocksOf, spansOf } from './markdown.ts';
 
-  interface Props { source: string; onSaveCode?: (code: string, language: string) => void }
-  let { source, onSaveCode }: Props = $props();
+  interface Props { source: string; onSaveCode?: (code: string, language: string) => void; refs?: References }
+  let { source, onSaveCode, refs }: Props = $props();
   const blocks = $derived(blocksOf(source));
   /** A code block of at least this many lines is long enough to keep as an artifact. */
   const LONG = 8;
 </script>
 
+{#snippet plain(text: string)}{#if refs}{#each refs.inline(text) as p, i (i)}{#if typeof p === 'string'}{p}{:else}<ItemRef ref={p} />{/if}{/each}{:else}{text}{/if}{/snippet}
+
 {#snippet inline(text: string)}
   {#each spansOf(text) as s, i (i)}
-    {#if s.href}<a href={s.href} target="_blank" rel="noopener noreferrer">{s.text}</a>
+    {#if s.href}
+      {@const ref = refs?.parse(s.href, s.text)}
+      {#snippet link()}<a href={s.href} target="_blank" rel="noopener noreferrer">{s.text}</a>{/snippet}
+      {#if ref}<ItemRef {ref} fallback={link} />{:else}{@render link()}{/if}
     {:else if s.code}<code>{s.text}</code>
-    {:else if s.bold}<strong>{s.text}</strong>
-    {:else if s.italic}<em>{s.text}</em>
-    {:else}{s.text}{/if}
+    {:else if s.bold}<strong>{@render plain(s.text)}</strong>
+    {:else if s.italic}<em>{@render plain(s.text)}</em>
+    {:else}{@render plain(s.text)}{/if}
   {/each}
 {/snippet}
 

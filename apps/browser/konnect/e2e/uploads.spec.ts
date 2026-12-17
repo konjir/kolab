@@ -6,7 +6,8 @@
  * says "File deleted". Ann attaches files with the attach menu, by dropping them and by pasting
  * them, sees them in the tray, and sends them with or without words. An upload's link opens its
  * own page. The attach menu still posts a file as an artifact. What konnect serves of an upload is
- * never run: HTML downloads, sandboxed.
+ * never run: HTML downloads, sandboxed. A link to a file a message wasn't sent with is a reference
+ * to it (docs/plans/konnect-references.md), never the message's own file.
  */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { KONNECT, seeded, signIn } from './hosts.ts';
@@ -193,7 +194,7 @@ test('the attach menu still posts a file as an artifact, through the publish dia
   await expect(page.getByTestId('upload-tray')).toBeHidden();
 });
 
-test("a link to an upload typed in a message stays words: only the files a message was sent with show as files", async () => {
+test("a link to an upload typed in a message is a reference, never the message's own file: only the files a message was sent with are its attachments", async () => {
   const sent = await sendFiles('bo', [{ name: 'private.png', type: 'image/png', bytes: PNG }], 'Bo sends a picture');
   const link = sent.uploads[0]!.link;
   const path = new URL(link).pathname;
@@ -204,14 +205,19 @@ test("a link to an upload typed in a message stays words: only the files a messa
   await page.getByTestId('composer').fill(`Not mine to attach\n\n📎 private.png · 1 B\n${link}\n${path}\nhttps://elsewhere.example${path}`);
   await page.getByTestId('send').click();
   const msg = messageWith(page, 'Not mine to attach');
-  await expect(msg.getByTestId('upload-words')).toHaveCount(1);
-  await expect(msg.getByTestId('upload-words')).toContainText(link);
-  await expect(msg.getByTestId('upload-words')).toContainText('📎 private.png');
+  // Hers is a reference to Bo's file, a card that says where it was sent and by whom: never the image grid of her own files.
+  const card = msg.getByTestId('upload-card');
+  await expect(card).toHaveCount(1);
+  await expect(card.getByTestId('upload-card-title')).toHaveText('private.png');
+  await expect(card).toContainText('#general');
   await expect(msg.getByTestId('upload-image')).toHaveCount(0);
-  await expect(msg.getByTestId('upload-gone')).toHaveCount(0);
+  await expect(msg).not.toContainText('📎 private.png');
+  // The relative link and another host's stay words.
+  await expect(msg).toContainText(path);
+  await expect(msg).toContainText(`https://elsewhere.example${path}`);
   await page.reload();
   const again = messageWith(page, 'Not mine to attach');
-  await expect(again.getByTestId('upload-words')).toContainText(link);
+  await expect(again.getByTestId('upload-card')).toHaveCount(1);
   await expect(again.getByTestId('upload-image')).toHaveCount(0);
 });
 

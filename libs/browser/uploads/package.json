@@ -29,6 +29,7 @@
     "svelte": "^5.60.2"
   },
   "dependencies": {
+    "@konjir/browser-items": "*",
     "@konjir/types": "*",
     "@konjir/uploads": "*"
   },

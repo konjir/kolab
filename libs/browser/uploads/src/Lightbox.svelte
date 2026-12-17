@@ -1,7 +1,7 @@
 <!--
   A message's images, one at a time over the page: the arrows (or the arrow keys) go between them,
-  Escape or the close button or a click outside the image closes it. Download and Delete (for whoever
-  may delete it) are in its bar.
+  Escape or the close button or a click outside the image closes it. Download, Make an artifact
+  (where the app has artifacts) and Delete (for whoever may delete it) are in its bar.
 -->
 <script lang="ts">
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -33,6 +33,17 @@
     return () => window.removeEventListener('keydown', key);
   });
 
+  let making = $state(false);
+  async function makeArtifact() {
+    if (!host.makeArtifact || making) return;
+    problem = '';
+    making = true;
+    try {
+      await host.makeArtifact(u);
+      close();
+    } catch (e) { problem = (e as Error).message; } finally { making = false; }
+  }
+
   async function remove() {
     problem = '';
     if (!(await host.ask({ title: `Delete ${u.file_name}?`, message: 'It is deleted for everyone: its message says "File deleted".', yes: 'Delete', destructive: true }))) return;
@@ -50,6 +61,9 @@
   <div class="bar">
     <span class="title"><span class="name" data-testid="lightbox-name">{u.file_name}</span><span class="meta">{sizeOf(u.bytes)} · {host.nameOf(u.uploaded_by)}{uploads.length > 1 ? ` · ${i + 1} of ${uploads.length}` : ''}</span></span>
     <a class="tool" href={host.api.contentUrl(u.id, u.file_name, true)} download={u.file_name} aria-label="Download" title="Download" data-testid="lightbox-download"><Glyph name="download" size={20} /></a>
+    {#if host.makeArtifact}
+      <button type="button" class="tool" aria-label="Make an artifact" title="Make an artifact" onclick={makeArtifact} disabled={making} data-testid="lightbox-make-artifact"><Glyph name="artifact" size={20} /></button>
+    {/if}
     {#if u.can_delete}
       <button type="button" class="tool" aria-label="Delete" title="Delete" onclick={remove} data-testid="lightbox-delete"><Glyph name="delete" size={20} /></button>
     {/if}

@@ -1,0 +1,112 @@
+<!--
+  The composer's `#` picker (docs/plans/konnect-references.md, "In the composer"): things in the
+  team whose titles have `query`, under a heading for each kind (Channels, Artifacts, Files, each up
+  to `limit`), those of the conversation written in (`to`) first, then the newest. Nothing typed
+  yet: the channels, then this conversation's newest, then the team's. Each row has the item's
+  glyph or an image's thumbnail, its title, and `Document · #general · bo · 3d`; one from a direct
+  conversation other than this one says who can open it ("Only you and @bo can open this"), since
+  its title goes into this message whoever reads it.
+
+  The composer keeps the focus in its field and moves `active` with the arrow keys; `options` is
+  the rows in order, for it to take the active one. Searching waits for the typing to pause.
+-->
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+  import type { Item } from '@konjir/items';
+  import { itemKeys, itemsContext } from './context.svelte.ts';
+  import { hintOf, metaOf } from './format.ts';
+  import Glyph from './Glyph.svelte';
+  import { glyphOf } from './glyphs.ts';
+
+  interface Props {
+    query: string;
+    /** The conversation written in, as sending names it (`#general`, or a member). */
+    to?: string;
+    active?: number;
+    options?: Item[];
+    onpick: (item: Item) => void;
+    limit?: number;
+    /** Its id, for the field's aria-controls and aria-activedescendant. */
+    id?: string;
+  }
+  let { query, to, active = $bindable(0), options = $bindable([]), onpick, limit = 4, id = 'ki-picker' }: Props = $props();
+  const items = itemsContext();
+
+  let asked = $state(untrack(() => query));
+  $effect(() => {
+    const q = query;
+    const t = setTimeout(() => { asked = q; }, q ? 150 : 0);
+    return () => clearTimeout(t);
+  });
+  const found = createQuery(() => ({
+    queryKey: [...itemKeys.find(items.team, asked, to), limit],
+    queryFn: () => items.host.find({ query: asked, ...(to ? { in: to } : {}), limit }),
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  }));
+  const list = $derived(found.data?.items ?? []);
+  const groups = $derived.by(() => {
+    const out: { kind: string; heading: string; rows: { item: Item; i: number }[] }[] = [];
+    list.forEach((item, i) => {
+      const last = out.at(-1);
+      if (last?.kind === item.kind) last.rows.push({ item, i });
+      else out.push({ kind: item.kind, heading: items.heading(item.kind), rows: [{ item, i }] });
+    });
+    return out;
+  });
+  $effect(() => { options = list; });
+  $effect(() => { if (active >= list.length) active = Math.max(0, list.length - 1); });
+
+  let root = $state<HTMLElement>();
+  $effect(() => {
+    void active;
+    root?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  });
+  const rowId = (i: number) => `${id}-${i}`;
+</script>
+
+<div class="ki-picker" {id} bind:this={root} role="listbox" aria-label="Link to a channel, an artifact or a file" data-testid="item-picker" aria-busy={found.isFetching}>
+  {#if found.isPending}
+    <p class="ki-empty">Searching…</p>
+  {:else if found.isError && !list.length}
+    <p class="ki-empty" role="alert">Couldn't search: {found.error?.message}</p>
+  {:else if !list.length}
+    <p class="ki-empty" data-testid="item-picker-empty">{asked ? `Nothing called “${asked}”.` : 'Nothing to link to yet.'}</p>
+  {/if}
+  {#each groups as g (g.kind)}
+    <div role="group" aria-labelledby="{id}-{g.kind}">
+      <p class="ki-heading" id="{id}-{g.kind}">{g.heading}</p>
+      {#each g.rows as { item, i } (`${item.kind}:${item.id}`)}
+        {@const hint = hintOf(item, to)}
+        <button type="button" role="option" id={rowId(i)} class="ki-option" aria-selected={i === active} data-testid="item-option" data-kind={item.kind} data-item={item.id}
+          onpointerdown={(e) => e.preventDefault()} onpointermove={() => { active = i; }} onclick={() => onpick(item)}>
+          <span class="mark" class:thumb={!!item.thumb}>
+            {#if item.thumb}<img src={item.thumb} alt="" loading="lazy" />{:else}<Glyph name={glyphOf(item.glyph)} size={18} />{/if}
+          </span>
+          <span class="text">
+            <span class="title">{item.kind === 'channel' ? `#${item.title}` : item.title}</span>
+            {#if item.kind !== 'channel'}<span class="meta">{metaOf(item, items.host.nameOf)}</span>{/if}
+            {#if hint}<span class="hint" data-testid="item-hint">{hint}</span>{/if}
+          </span>
+        </button>
+      {/each}
+    </div>
+  {/each}
+</div>
+
+<style>
+  .ki-picker { display: flex; flex-direction: column; gap: 2px; max-height: min(360px, 50vh); overflow-y: auto; padding: 4px; }
+  .ki-heading { margin: 6px 8px 2px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+  .ki-empty { margin: 0; padding: 10px; font-size: var(--fs-sm); color: var(--ink-muted); }
+  .ki-option { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: var(--tap); padding: 5px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .ki-option[aria-selected='true'] { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); }
+  .mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; overflow: hidden; border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--accent); }
+  .mark.thumb { background: var(--surface-sunken); }
+  .mark img { width: 100%; height: 100%; object-fit: cover; }
+  .text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+  .title, .meta, .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title { font-size: var(--fs-sm); font-weight: 600; }
+  .meta { font-size: var(--fs-xs); color: var(--ink-muted); }
+  .hint { font-size: var(--fs-xs); color: var(--stale); font-weight: 600; }
+</style>

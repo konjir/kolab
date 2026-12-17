@@ -32,6 +32,7 @@
     "lint": "node ../../../tools/browser-lint.mjs ."
   },
   "dependencies": {
+    "@konjir/items": "*",
     "@konjir/types": "*",
     "@tanstack/svelte-query": "^6.4.10",
     "@tanstack/svelte-query-persist-client": "^6.4.10",

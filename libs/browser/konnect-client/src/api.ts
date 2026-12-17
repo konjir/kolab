@@ -9,6 +9,7 @@ import {
   type AgentConfig, type AgentNote, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
   type InvitationView, type Member, type Mention, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
 } from '@konjir/types';
+import type { Item, ItemRead } from '@konjir/items';
 
 /** The part of an MCP client the calls need, so a test can stand in for one. */
 export interface ToolCaller {
@@ -147,6 +148,13 @@ export const konnectApi = (client: ToolCaller) => ({
   version: async (t: ConfigTarget, version: number) => (await call<{ versions: ConfigVersion[] }>(client, 'konjir_list_config_versions', { ...targetArgs(t), version })).versions[0] ?? null,
   changes: async () => (await call<{ versions: ConfigVersion[] }>(client, 'konjir_list_config_versions', {})).versions,
   revert: (t: ConfigTarget, version: number) => call<{ profile?: AgentProfile; note?: AgentNoteLine }>(client, 'konjir_revert_config', { ...targetArgs(t), version }),
+
+  // References (docs/plans/konnect-references.md): what a message can point at.
+  /** The channels, artifacts and files the person can open whose titles have `query`, those in `in` (`#channel`, a member) first, up to `limit` of each kind. */
+  findItems: (q: { query: string; in?: string; kinds?: string[]; limit?: number }) =>
+    call<{ items: Item[]; kinds: string[] }>(client, 'konjir_find_items', { query: q.query, ...(q.in ? { in: q.in } : {}), ...(q.kinds?.length ? { kinds: q.kinds } : {}), ...(q.limit ? { limit: q.limit } : {}) }),
+  /** What each reference (an app link, or a channel's #name) is for the person, in the order given: up to 200. */
+  readItems: async (links: string[]) => (await call<{ results: ItemRead[] }>(client, 'konjir_read_items', { links })).results,
 
   // Web push (PROTOTYPE, the plan's part 4).
   webPushKey: () => call<{ public_key: string }>(client, 'konjir_get_web_push_key'),

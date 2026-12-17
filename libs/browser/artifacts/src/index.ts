@@ -3,7 +3,8 @@
  * provides an ArtifactsHost once, in its team layout (provideArtifacts), imports
  * `@konjir/browser-artifacts/artifacts.css` once, and places the pieces:
  *
- * - ArtifactCard, in a message that refers to an artifact (artifactInMessage);
+ * - artifactItemView, registered with the app's references (@konjir/browser-items): a message's
+ *   link to an artifact is its card (ArtifactCard) on a line of its own, else a chip;
  * - ArtifactPanel beside a conversation on a desk, from the address (panelOf); ArtifactView on an
  *   artifact's own page;
  * - NewArtifactButton in the composer's attach menu and the lists' bars, PublishDialog for what
@@ -29,3 +30,4 @@ export { default as NewArtifactButton } from './NewArtifactButton.svelte';
 export { default as PublishDialog, type Destination, type Draft } from './PublishDialog.svelte';
 export { default as PublicArtifact } from './PublicArtifact.svelte';
 export { default as Glyph } from './Glyph.svelte';
+export { artifactItemView } from './items.ts';

@@ -24,6 +24,7 @@
   "devDependencies": {
     "@konjir/brand": "*",
     "@konjir/browser-artifacts": "*",
+    "@konjir/browser-items": "*",
     "@konjir/browser-ui": "*",
     "@konjir/browser-uploads": "*",
     "@konjir/konnect-client": "*",

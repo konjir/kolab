@@ -14,17 +14,21 @@
   long press (or the system's context menu) opens them as a sheet. The rows are one stop for Tab:
   the arrow keys go between them (Home and End to either end), and Tab goes on into the one focused.
   A conversation shorter than its view sits at the bottom, by the composer, and one with no message
-  shows `emptyState` if given. A message that carries an artifact's
-  link (@konjir/browser-artifacts' artifactInMessage) shows its words and the artifact's card; one
-  that carries uploads' links (@konjir/browser-uploads' uploadsInMessage), its words and its files:
-  only those sent with it (MessageUploads, by linkHolds), or, in the local copy of one being sent,
-  the sender's own; any other link stays words.
+  shows `emptyState` if given.
+
+  What a message points at comes from the registry of references (@konjir/browser-items,
+  docs/plans/konnect-references.md): its attachments (uploads': the files sent with it, by
+  linkHolds, or, in the local copy of one being sent, the sender's own) under its words; each
+  reference on a line of its own a card (an artifact's, a file's), up to three, and every other a
+  chip inside its sentence, a channel's `#name` too. They are read once for the page of messages
+  loaded (Items.prefetch), and live: a renamed artifact shows its new title, a deleted one says so,
+  and one the reader can't open is a locked chip.
 -->
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
   import { Avatar, Icon } from '@konjir/browser-ui';
-  import { ArtifactCard, artifactInMessage } from '@konjir/browser-artifacts';
-  import { MessageUploads, uploadsInMessage } from '@konjir/browser-uploads';
+  import { ItemRef, RefText, itemsContext } from '@konjir/browser-items';
+  import { useQueryClient } from '@tanstack/svelte-query';
   import { DELETED_ACCOUNT, type Member } from '@konjir/types';
   import Markdown from './Markdown.svelte';
   import { isGone, senderName } from './names.ts';
@@ -60,6 +64,11 @@
     onSaveCode?: (code: string, language: string) => void;
   }
   let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode }: Props = $props();
+
+  const items = itemsContext();
+  const qc = useQueryClient();
+  // What the loaded messages point at, read in one batch ahead of their chips.
+  $effect(() => { items.prefetch(qc, messages.map((m) => m.message)); });
 
   let scroller = $state<HTMLElement | null>(null);
   // Whether newer pages remained at the render before: the one that brings the last of them keeps its place too.
@@ -186,9 +195,8 @@
         {@const gone = isGone(m.from, m.from_deleted)}
         {@const name = senderName(m, members)}
         {@const parent = m.reply_to ? byId.get(m.reply_to) : undefined}
-        {@const art = artifactInMessage(m.message, team)}
-        {@const files = uploadsInMessage(art ? art.words : m.message, team)}
-        {@const words = files ? files.words : art ? art.words : m.message}
+        {@const parts = items.message(m.message)}
+        {@const blocks = items.references.layout(parts.words)}
         <article
           class="row"
           class:head
@@ -224,9 +232,15 @@
                 </header>
               {/if}
               {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</p>{/if}
-              {#if words}{#if agent}<Markdown source={words} {onSaveCode} />{:else}<p class="body">{words}</p>{/if}{/if}
-              {#if art}<ArtifactCard id={art.ref.id} version={art.ref.version} />{/if}
-              {#if files}<MessageUploads refs={files.refs} messageId={m.id} ownPending={m.pending ? (m.uploads ?? []) : []} />{/if}
+              {#each blocks as b, bi (bi)}
+                {#if b.type === 'card'}<div class="ref-card"><ItemRef ref={b.ref} card /></div>
+                {:else if agent}<Markdown source={b.text} refs={items.references} {onSaveCode} />
+                {:else}<p class="body"><RefText text={b.text} /></p>{/if}
+              {/each}
+              {#each parts.attachments as a, ai (ai)}
+                {@const Attached = a.view.attachments!.component}
+                <Attached refs={a.refs} messageId={m.id} ownPending={m.pending ? (m.uploads ?? []) : []} />
+              {/each}
               {#if m.capped}<p class="note stale">Past the agent reply cap: it woke no agent.</p>{/if}
               {#if m.pending === 'sending'}<p class="note">Sending…</p>{/if}
               {#if m.pending === 'failed'}
@@ -291,6 +305,8 @@
   time { font-size: var(--fs-xs); color: var(--ink-muted); }
   /* A line of about 80 characters at most, however wide the window. */
   .body { margin: 0; max-width: 80ch; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-md); line-height: 1.45; }
+  .ref-card + :global(.md), .ref-card + .body { margin-top: 6px; }
+  .ref-card { display: flex; flex-direction: column; align-items: flex-start; max-width: 460px; }
   .content :global(.md) { max-width: 80ch; font-size: var(--fs-md); line-height: 1.45; }
   .quote { max-width: 80ch; margin: 0 0 2px; padding-left: 8px; border-left: 3px solid var(--line-strong); font-size: var(--fs-sm); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--ink-muted); }

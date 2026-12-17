@@ -1,7 +1,8 @@
 <!--
   An upload's own page in the app, where its message's link goes (`/<team>/uploads/<id>/<name>`):
   the file, an image drawn and video or sound playing, any other file offered to download; who sent
-  it and where, with a way to its message; Delete for whoever may. One deleted, or that the person
+  it and where, with a way to its message; Make an artifact of it, where the app has artifacts;
+  Delete for whoever may. One deleted, or that the person
   can't see, says so.
 -->
 <script lang="ts">
@@ -22,6 +23,14 @@
   const download = $derived(u ? host.api.contentUrl(u.id, u.file_name, true) : '');
   const where = $derived(u ? host.conversationHref?.(u.conversation, u.message_id) : undefined);
   let problem = $state('');
+
+  let making = $state(false);
+  async function makeArtifact() {
+    if (!u || !host.makeArtifact || making) return;
+    problem = '';
+    making = true;
+    try { await host.makeArtifact(u); } catch (e) { problem = (e as Error).message; } finally { making = false; }
+  }
 
   async function remove() {
     if (!u) return;
@@ -50,6 +59,7 @@
       <span class="title"><h1 data-testid="upload-name">{u.file_name}</h1>
         <span class="meta">{sizeOf(u.bytes)} · {u.content_type} · sent by {host.nameOf(u.uploaded_by)} in {#if where}<a href={where}>{u.conversation}</a>{:else}{u.conversation}{/if}</span></span>
       <a class="button" href={download} download={u.file_name} data-testid="upload-download"><Glyph name="download" />Download</a>
+      {#if host.makeArtifact}<button type="button" class="button" onclick={makeArtifact} disabled={making} data-testid="upload-make-artifact"><Glyph name="artifact" />{making ? 'Making…' : 'Make an artifact'}</button>{/if}
       {#if u.can_delete}<button type="button" class="button" onclick={remove} data-testid="upload-delete"><Glyph name="delete" />Delete</button>{/if}
     </header>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}

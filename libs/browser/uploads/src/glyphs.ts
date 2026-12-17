@@ -13,6 +13,8 @@ export const GLYPHS = {
   image: ['M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M9 8.5a1.5 1.5 0 1 0 0 .01', 'M20 15l-4.5-4.5L6 20'],
   video: ['M4 6h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z', 'M16 10.5l5-3v9l-5-3'],
   audio: ['M9 18V5l11-2v13', 'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M17 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
+  artifact: ['M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3v5h5', 'M12 11v6', 'M9 14h6'],
+  more: ['M6 12h.01', 'M12 12h.01', 'M18 12h.01'],
   gone: ['M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M9.5 12.5l5 5', 'M14.5 12.5l-5 5'],
 } as const satisfies Record<string, readonly string[]>;
 export type GlyphName = keyof typeof GLYPHS;
