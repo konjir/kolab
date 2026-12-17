@@ -96,6 +96,44 @@ test('two people in a channel: created, followed, sent with a mention, each rece
   expect(await fails(bo.run(['receive', '#nowhere']))).toMatch(/no channel #nowhere/);
 });
 
+test('konnect channel delete says what will go and asks for the name again; a team owner lists deleted channels and restores one; its maker deletes an unused one for good', async () => {
+  const { server, signIn, ann: annId, bo: boId } = await teams();
+  const ann = machine(server.url, 'ann');
+  const bo = machine(server.url, 'bo');
+  await signIn(ann, annId, 'hub');
+  await signIn(bo, boId, 'hub');
+  await bo.run(['channel', 'create', 'deploy']);
+  await bo.run(['send', '#deploy', 'shipping tonight']);
+  await ann.run(['send', '#deploy', 'good luck']);
+
+  // Bo made it, but Ann wrote there: only an owner deletes it now.
+  expect(await fails(bo.run(['channel', 'delete', 'deploy', '--yes']))).toMatch(/others have written in #deploy/);
+  // Asked, the wrong name keeps it.
+  const asked: string[] = [];
+  expect(await fails(ann.run(['channel', 'delete', '#deploy'], { answer: async (q) => { asked.push(q); return 'nope'; } }))).toBe('#deploy was not deleted: what was typed isn\'t its name');
+  expect(asked[0]).toMatch(/^Delete #deploy\? 2 messages will be deleted for everyone\. A team owner can restore it until \d{1,2} [A-Z][a-z]{2}\.\nType deploy to delete it/);
+  expect(await bo.run(['channel', 'list'])).toMatch(/#deploy/);
+  // No terminal and no --yes: refused, saying how.
+  expect(await fails(ann.run(['channel', 'delete', 'deploy']))).toMatch(/To delete it: konnect channel delete deploy --yes/);
+  expect(await ann.run(['channel', 'delete', 'deploy'], { answer: async () => 'deploy' })).toMatch(/^Deleted #deploy\. A team owner can restore it until \d{1,2} [A-Z][a-z]{2}: konnect channel restore deploy$/);
+  expect(await bo.run(['channel', 'list'])).toBe('#general  following');
+  expect(await fails(bo.run(['history', '#deploy']))).toMatch(/#deploy was deleted/);
+
+  expect(await fails(bo.run(['channel', 'deleted']))).toBe('only a team owner can do that with deleted channels: ask them');
+  expect(await ann.run(['channel', 'deleted'])).toMatch(/^#deploy {2}deleted by ann, 2 messages, purged \d{1,2} [A-Z][a-z]{2}$/);
+  expect(await fails(bo.run(['channel', 'restore', 'deploy']))).toBe('only a team owner can do that with deleted channels: ask them');
+  expect(await ann.run(['channel', 'restore', 'deploy'])).toBe('Restored #deploy, as it was, for everyone.');
+  expect(await bo.run(['history', '#deploy'])).toMatch(/shipping tonight[\s\S]*good luck/);
+  expect(await ann.run(['channel', 'deleted'])).toBe('No deleted channels.');
+
+  // Its maker's own, unused: gone at once, for good, with --yes.
+  await bo.run(['channel', 'create', 'oops']);
+  expect(await bo.run(['channel', 'delete', 'oops', '--yes'])).toBe('Deleted #oops, for good.');
+  expect(bo.err.join('\n')).toBe("Delete #oops? 0 messages will be deleted for everyone, at once: nobody else has written in it, so it can't be restored.");
+  expect(await fails(ann.run(['channel', 'delete', 'general', '--yes']))).toMatch(/#general is every team's/);
+  expect(await fails(bo.run(['channel', 'list', '--yes']))).toBe('konnect channel list takes no --yes: only konnect team delete and konnect channel delete do');
+});
+
 /** Ann signs her agent ann-reviewer in to hub, into the file konnect keeps an agent's login in. */
 async function reviewerLogin(server: { url: string }, idp: { next: (w: { subject: string; login: string }) => unknown }, annId: { subject: string; login: string }, env: Record<string, string>) {
   const file = agentFile('hub', 'reviewer', env);

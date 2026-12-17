@@ -3,8 +3,8 @@
   TeamSwitcher.tsx): the team shown and who you are in it, its people and invitations, and its
   notification settings, below the person's invitations, first so none is missed, each accepted or
   declined here; then the person's teams (konjir_list_my_teams), each with its unread and mentions,
-  the one shown ticked. On a desk it is a popover under the team's name (Escape or a click outside
-  closes it); narrower, a sheet with Done.
+  the one shown ticked. An owner has Deleted channels there too. On a desk it is a popover under
+  the team's name (Escape or a click outside closes it); narrower, a sheet with Done.
 -->
 <script lang="ts">
   import { Icon } from '@konjir/browser-ui';
@@ -85,6 +85,11 @@
         <a class="k-row" href={teamHref(team, 'notifications')} data-testid="notification-settings" onclick={() => { open = false; }}>
           <Icon name="notifications" /><span class="k-row-label">Notifications</span><span class="chev"><Icon name="chevron" size={16} /></span>
         </a>
+        {#if mine.data?.teams.find((t) => t.team === team)?.owner}
+          <a class="k-row" href={teamHref(team, 'deleted-channels')} data-testid="deleted-channels-link" onclick={() => { open = false; }}>
+            <Icon name="delete" /><span class="k-row-label">Deleted channels</span><span class="chev"><Icon name="chevron" size={16} /></span>
+          </a>
+        {/if}
       </div>
     </section>
     <section class="k-section">

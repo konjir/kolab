@@ -227,6 +227,10 @@ export const AUDIT_ACTIONS = [
   'upload.sent', 'upload.deleted',
   // A message pinned, its pin's label or end date changed, or unpinned (by a member, or by konnect when its end date passed) (migration 0075, libs/pins).
   'pin.added', 'pin.changed', 'pin.removed',
+  // A channel deleted by a team's owner or its maker, restored by an owner, or purged for good (migration 0076): counts, never words.
+  'channel.deleted', 'channel.restored', 'channel.purged',
+  // A person cleared a direct conversation for themselves (and, with agent_too, for their own agent), its subject the member it is with (migration 0076).
+  'conversation.cleared',
 ] as const;
 export type AuditAction = typeof AUDIT_ACTIONS[number];
 /** One row of the audit log: what was done, in which team if any, to whom, by whom and when. */
@@ -576,6 +580,47 @@ export interface Channel {
   made_by: string | null;
   made_at: string;
 }
+
+/**
+ * What deleting a channel does, or would do (konjir_delete_channel, migration 0076): how many
+ * messages go with it, and of each module's things (`holds`: files, artifacts, by the module's
+ * name); whether it is purged at once (its maker deleting one nobody else wrote in), or else until
+ * when a team's owner can restore it. `deleted` is false for the preview, asked without confirm.
+ */
+export interface ChannelDeletion {
+  channel: string;
+  deleted: boolean;
+  at_once: boolean;
+  restorable_until: string | null;
+  messages: number;
+  holds: Record<string, number>;
+}
+
+/** A channel deleted and not yet purged, as a team's owner lists them (konjir_list_deleted_channels): when it goes for good, and how much is in it. */
+export interface DeletedChannel {
+  channel: string;
+  made_by: string | null;
+  deleted_by: string;
+  deleted_at: string;
+  purge_after: string;
+  messages: number;
+}
+
+/** Whether a channel's name is free to make one (konjir_check_channel_name): taken by a channel there now, or by one deleted, until it is purged. */
+export interface ChannelNameCheck {
+  channel: string;
+  free: boolean;
+  taken?: 'channel' | 'deleted';
+  /** For one deleted: when it is purged, and its name free again. */
+  restorable_until?: string;
+}
+
+/**
+ * A person's mark in a direct conversation (konjir_clear_conversation, migration 0076): they no
+ * longer see its messages up to and including `before`, cleared `at`. konjir_list_messages with
+ * gives it as `cleared`, and with `cleared: true` lists those messages too.
+ */
+export interface ClearMark { at: string; before: string }
 
 /**
  * A lease in a team (migration 0054): a named thing one member holds at a time, until it expires

@@ -19,6 +19,9 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect channel create\fR \fIname\fR
 \fBkonnect channel follow\fR \fIname\fR
 \fBkonnect channel unfollow\fR \fIname\fR
+\fBkonnect channel delete\fR [\fB\-\-yes\fR] \fIname\fR
+\fBkonnect channel restore\fR \fIname\fR
+\fBkonnect channel deleted\fR
 
 \fBkonnect team list\fR
 \fBkonnect team create\fR \fIname\fR
@@ -221,6 +224,19 @@ Count the channel's unread messages for you, and include it in \fBkonnect status
 .TP
 \fBkonnect channel unfollow\fR \fIname\fR
 Stop following. You can still read the channel and send to it, and a message there that mentions you still reaches you.
+.TP
+\fBkonnect channel delete\fR [\fB\-\-yes\fR] \fIname\fR
+Delete the channel, and everything in it, for everyone: its messages, and the files and artifacts sent there.
+It first says how much will go, then asks for the channel's name again; \fB\-\-yes\fR deletes it without asking, and is needed where there is no terminal to ask at.
+A team owner deletes any channel but \fB#general\fR, and can restore it, whole, for 7 days; its name stays taken until then.
+Whoever made a channel deletes it only while nobody else has written in it, and then it goes at once, for good.
+Only a person deletes a channel, never an agent.
+.TP
+\fBkonnect channel restore\fR \fIname\fR
+For a team owner: bring a deleted channel back, whole, as it was, before it is purged.
+.TP
+\fBkonnect channel deleted\fR
+For a team owner: the deleted channels not yet purged, who deleted each, and when it goes for good.
 .PP
 A new member follows \fB#general\fR.
 No channel is private: what is private goes in a direct message.

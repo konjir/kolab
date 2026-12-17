@@ -4,6 +4,7 @@
  * thing: Backspace just after it deletes it whole, and the caret never rests inside its address.
  * Pure: the composer applies what these give back.
  */
+import type { Item } from '@konjir/items';
 
 /** A markdown link to an http(s) address: its label (with `\[`, `\]` escaped) and its address. */
 const MD_LINK = /\[(?:[^[\]\\\n]|\\.)+\]\(https?:\/\/[^\s()]+\)/g;
@@ -42,3 +43,14 @@ export function insertRef(text: string, start: number, end: number, insert: stri
   const next = text.slice(0, start) + spaced + after;
   return { text: next, cursor: start + insert.length + 1 };
 }
+
+/** A channel's name as konjir_make_channel takes it: the picker offers Create #name only for one. */
+export const NEW_CHANNEL_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** The picker's last row, Create #name: a channel's item that is not made yet. */
+export type CreateRow = Item & { creates: true };
+
+export const createRow = (name: string): CreateRow => ({ kind: 'channel', id: name, title: name, href: '', ref: `#${name}`, where: null, by: null, at: '', glyph: 'channel', creates: true });
+
+/** Whether a picked row is Create #name, whose channel the composer makes before it puts `#name` in. */
+export const isCreateRow = (item: Item): item is CreateRow => (item as Partial<CreateRow>).creates === true;

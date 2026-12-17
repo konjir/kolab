@@ -24,7 +24,8 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import { Icon } from '@konjir/browser-ui';
-  import { ItemPicker, caretOutside, deleteRefBefore, insertRef, maybeItems, type Item } from '@konjir/browser-items';
+  import { ItemPicker, caretOutside, deleteRefBefore, insertRef, isCreateRow, maybeItems, type Item } from '@konjir/browser-items';
+  import { toast } from './toast.svelte.ts';
   import { MAX_MESSAGE_TEXT, textLength } from '@konjir/types';
   import { complete, completing, enterPicks, suggestions } from './names.ts';
   import { quoteOf } from './thread.ts';
@@ -104,7 +105,13 @@
   }
   /** What a picked item puts in the message: a channel's `#name`, anything else its markdown link. */
   const refOf = (item: Item) => (item.kind === 'channel' ? `#${item.id}` : item.ref);
-  function pick(item: Item) {
+  /** The picker's Create #name: the channel made (and followed) first; refused, the toast says why and nothing goes in. */
+  async function made(item: Item) {
+    if (!isCreateRow(item)) return true;
+    try { await items?.host.makeChannel?.(item.id); return true; } catch (e) { toast.show(e instanceof Error ? e.message : String(e), { testid: 'create-channel-problem' }); return false; }
+  }
+  async function pick(item: Item) {
+    if (!at || !field || !(await made(item))) return;
     if (!at || !field) return;
     const next = insertRef(text, at.start, cursor, refOf(item));
     write(next.text);
@@ -122,12 +129,12 @@
     }
     if (picking && at && e.key === 'Tab' && !e.shiftKey && offered > 0) {
       e.preventDefault();
-      if (fresh) pick(found[Math.min(active, offered - 1)]!);
+      if (fresh) void pick(found[Math.min(active, offered - 1)]!);
       return;
     }
     if (picking && at && e.key === 'Enter' && !e.shiftKey) {
       const got = enterPicks({ query: at.query, moved, fresh, found, active, channels });
-      if (got) { e.preventDefault(); if ('item' in got) pick(got.item); else take(got.channel); return; }
+      if (got) { e.preventDefault(); if ('item' in got) void pick(got.item); else take(got.channel); return; }
       // A row marked among results for what was typed before: neither taken nor sent; Enter again once they're in.
       if (moved && !fresh) { e.preventDefault(); return; }
     }
@@ -179,7 +186,8 @@
     if (!sheetOpen && sheet.open) sheet.close();
   });
   $effect(() => { void sheetQuery; sheetActive = 0; });
-  function sheetPick(item: Item) {
+  async function sheetPick(item: Item) {
+    if (!(await made(item))) return;
     const { start, end } = sheetAt;
     // A word before it keeps a space between.
     const lead = start > 0 && !/\s/.test(text[start - 1]!) ? ' ' : '';
@@ -191,7 +199,7 @@
   function sheetKey(e: KeyboardEvent) {
     const n = sheetFound.length;
     if (n && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); sheetActive = (sheetActive + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; }
-    else if (e.key === 'Enter') { e.preventDefault(); if (n && sheetFresh) sheetPick(sheetFound[Math.min(sheetActive, n - 1)]!); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (n && sheetFresh) void sheetPick(sheetFound[Math.min(sheetActive, n - 1)]!); }
   }
   /** Puts words in the field, to be sent as they are or changed first (an empty DM's starters). */
   export function fill(words: string) {

@@ -64,6 +64,11 @@ export interface ItemsHost {
   read(links: string[]): Promise<ItemRead[]>;
   /** konjir_find_items. */
   find(q: FindQuery): Promise<{ items: Item[]; kinds: string[] }>;
+  /**
+   * Makes a channel and follows it (konjir_make_channel), for the picker's last row, Create #name,
+   * when what is typed names no channel. A host without it offers no such row.
+   */
+  makeChannel?(name: string): Promise<void>;
   /** Goes to an address of the app's, keeping the scroll where it is. */
   go(href: string): void;
   /** A member as people read them. */

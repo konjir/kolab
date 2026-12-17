@@ -90,8 +90,14 @@ export const MAX_MENTIONS = 20;
  */
 export const DEFAULT_AGENT_REPLY_CAP = 100;
 export const MAX_AGENT_REPLY_CAP = 100_000;
-/** Channels a team holds at most, `general` among them: a channel is never removed, so this bounds what every member's answers walk. */
+/** Channels a team holds at most, `general` among them, those deleted and not yet purged left out: this bounds what every member's answers walk. */
 export const MAX_CHANNELS = 200;
+/**
+ * Days a deleted channel waits, whole and hidden, before the sweep purges it (migration 0076): a
+ * team's owner restores it until then, and its name stays taken. One its maker deletes while
+ * nobody else has written in it is purged at once.
+ */
+export const CHANNEL_RESTORE_DAYS = 7;
 /**
  * The most unread messages, or mentions, konnect counts in one channel for one member: past it, the
  * count stops there and says there are more (unread_more, mentions_more), so a member who has never

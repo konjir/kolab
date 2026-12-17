@@ -442,12 +442,16 @@ export class Uploads {
     const out = new Map<string, UploadView | 'forbidden' | 'gone'>();
     if (!wanted.length) return out;
     const rows = (await this.db.query<Row>(`select * from upload where id = any($1::text[]) and team_id = $2`, [wanted, who.team])).rows;
-    const seen = new Map<string, Access | undefined>();
+    const seen = new Map<string, Access | 'gone' | undefined>();
     for (const row of rows) {
       const k = `${row.channel_id ?? `${row.dm_a}|${row.dm_b}`}|${isSent(row) ? '' : row.uploaded_by}`;
-      if (!seen.has(k)) seen.set(k, await this.visible(who, token, row));
+      if (!seen.has(k)) {
+        // A file sent in a channel deleted since (migration 0076) is gone, as if deleted.
+        const v = await this.visible(who, token, row);
+        seen.set(k, v ?? (row.channel_id && isSent(row) && row.team_id === who.team && (await this.host.conversationAccess(token, conversationOf(row), row.team_id)).gone ? 'gone' : undefined));
+      }
       const access = seen.get(k);
-      out.set(row.id, !access ? 'forbidden' : row.deleted_at ? 'gone' : this.view(who, row, access, await this.deletes(who, row)));
+      out.set(row.id, access === 'gone' ? 'gone' : !access ? 'forbidden' : row.deleted_at ? 'gone' : this.view(who, row, access, await this.deletes(who, row)));
     }
     return out;
   }
@@ -506,6 +510,20 @@ export class Uploads {
     row.message_id = marked.message_id;
     await this.host.audit({ actor: who.actor, action: 'upload.deleted', team: row.team_id, subject: row.id, detail: { file_name: row.file_name, message: row.message_id } });
     return done('sent');
+  }
+
+  /** How many files were sent in channel `channelId` of `team`, not deleted: for a channel's deletion to say (the server's channel-purge hook). */
+  async inChannel(q: Pick<Db, 'query'>, team: string, channelId: string): Promise<number> {
+    return (await q.query<{ n: number }>(`select count(*)::int as n from upload where team_id = $1 and channel_id = $2 and message_id is not null and deleted_at is null`, [team, channelId])).rows[0].n;
+  }
+
+  /**
+   * In `tx`, a channel's purge (migration 0076; the server's channel-purge hook): every upload of
+   * channel `channelId` of `team` goes, sent or pending, each one's stored object queued in
+   * upload_purge for the sweep. Returns how many went.
+   */
+  async purgeChannel(tx: Pick<Db, 'query'>, team: string, channelId: string): Promise<number> {
+    return (await tx.query(`delete from upload where team_id = $1 and channel_id = $2 returning id`, [team, channelId])).rows.length;
   }
 
   /**

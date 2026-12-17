@@ -4,6 +4,9 @@
   message, time and unread in the DMs screen. A row opens its DM, whether or not one exists yet.
   An agent under its person hangs from them on a branch; the person's own agents, under a caption
   ("Your agents") and no person's row, stand at the list's edge with no branch.
+
+  An agent's row with a conversation offers Clear conversation… (ClearConversation.svelte) on a
+  right-click, or a long press on a phone.
 -->
 <script lang="ts">
   import { Avatar, Badge, presenceOf } from '@konjir/browser-ui';
@@ -12,6 +15,8 @@
   import type { Directory, DirectoryEntry, DirectoryGroup } from './people.ts';
   import { conversationHref } from './routes.ts';
   import { quoteOf, shortWhen } from './thread.ts';
+  import ClearConversation from './ClearConversation.svelte';
+  import { at as handleOf } from './names.ts';
 
   interface Props {
     team: string;
@@ -39,6 +44,19 @@
     if (!last) return e.member?.kind === 'agent' ? 'No messages yet' : 'No messages yet: say hello';
     return `${last.from === me ? 'You: ' : ''}${quoteOf(last.message, 80)}`;
   };
+  // Clear conversation…: an agent's row with a conversation, on a right-click or a long press.
+  const clearable = (e: DirectoryEntry) => e.member?.kind === 'agent' && !!e.conversation && !isGone(e.actor);
+  let clearing = $state<DirectoryEntry>();
+  let clearOpen = $state(false);
+  const openClear = (e: DirectoryEntry) => { clearing = e; clearOpen = true; };
+  let press: ReturnType<typeof setTimeout> | undefined;
+  let pressed = false;
+  const pressStart = (ev: PointerEvent, e: DirectoryEntry) => {
+    pressed = false;
+    if (ev.pointerType !== 'touch' || !clearable(e)) return;
+    press = setTimeout(() => { pressed = true; openClear(e); }, 500);
+  };
+  const pressEnd = () => clearTimeout(press);
   const label = (e: DirectoryEntry) => `${nameOf(e)}${e.member?.kind === 'agent' ? ', agent' : ''}${e.unread ? `, ${e.unread}${e.unreadMore ? '+' : ''} unread` : ''}`;
 </script>
 
@@ -55,6 +73,9 @@
     data-kind={e.member?.kind ?? 'former'}
     aria-current={shown === e.actor ? 'page' : undefined}
     aria-label={label(e)}
+    oncontextmenu={(ev) => { if (clearable(e)) { ev.preventDefault(); pressEnd(); openClear(e); } }}
+    onpointerdown={(ev) => pressStart(ev, e)} onpointerup={pressEnd} onpointercancel={pressEnd} onpointerleave={pressEnd}
+    onclick={(ev) => { if (pressed) { ev.preventDefault(); pressed = false; } }}
   >
     {#if under}<span class="branch" aria-hidden="true"></span>{/if}
     <Avatar name={avatarName(e)} agent={e.member?.kind === 'agent'} {size} presence={presence(e)} />
@@ -89,11 +110,16 @@
   {/if}
 </div>
 
+{#if clearing}
+  <ClearConversation {team} with={clearing.actor} label={handleOf(clearing.actor, members)} own={clearing.member?.owner === me} bind:open={clearOpen} />
+{/if}
+
 <style>
   .group + .group { border-top: 1px solid var(--line); }
   .caption { margin: 0; padding: 10px 14px 2px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
   .row { position: relative; display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-height: 56px; padding: 8px 14px; color: var(--ink); text-decoration: none; }
   .row.compact { gap: 10px; min-height: 36px; padding: 6px 14px; }
+  .row[data-kind='agent'] { -webkit-touch-callout: none; }
   .row:hover { background: var(--accent-soft); color: var(--ink); }
   /* The DM open beside the list: the strong tint, the accent's edge, its name in ink. */
   .row.current { background: var(--accent-soft-strong); box-shadow: inset 3px 0 var(--accent); color: var(--ink); }

@@ -1,4 +1,4 @@
-<!-- Every channel of the team, each with a switch to follow it, and making one (the Expo app's browse.tsx). Every channel is public. The team's artifacts are a row away. -->
+<!-- Every channel of the team, each with a switch to follow it, and making one (the Expo app's browse.tsx), its name made valid as it is typed, as New channel's is. Every channel is public. The team's artifacts are a row away. -->
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { Icon } from '@konjir/browser-ui';
@@ -9,9 +9,9 @@
   import Screen from '#lib/Screen.svelte';
   import { Glyph, artifactsHref } from '@konjir/browser-artifacts';
   import { session } from '#lib/session.svelte.ts';
+  import { CHANNEL_NAME, channelFieldOf, channelNameOf } from '#lib/channel-name.ts';
 
   let { data } = $props();
-  const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
   const qc = useQueryClient();
   const channels = channelsQuery(() => data.team);
   let name = $state('');
@@ -24,8 +24,8 @@
   }
   function make(e: SubmitEvent) {
     e.preventDefault();
-    const n = name.trim().toLowerCase().replace(/^#/, '');
-    if (!NAME.test(n)) { problem = 'A channel\'s name is up to 40 lowercase letters, digits and \'-\', starting with a letter or digit.'; return; }
+    const n = channelNameOf(name);
+    if (!CHANNEL_NAME.test(n)) { problem = 'A channel\'s name is up to 40 lowercase letters, digits and \'-\', starting with a letter or digit.'; return; }
     void run('make', async () => { await (await session.api(data.team)).makeChannel(n); name = ''; await goto(conversationHref(data.team, 'channel', n)); });
   }
 </script>
@@ -33,10 +33,15 @@
 <svelte:head><title>Browse channels · {data.team} · konnect</title></svelte:head>
 
 <Screen back={teamHome(data.team)} title="Browse channels" testid="browse">
-  <form class="make" onsubmit={make}>
-    <input class="k-input" bind:value={name} placeholder="Name a new channel" aria-label="A new channel's name" data-testid="new-channel" autocomplete="off" spellcheck="false" />
-    <button type="submit" class="kb line" disabled={busy === 'make'} data-testid="make-channel">Create</button>
-  </form>
+  <section class="k-section">
+    <h2 class="k-section-title">New channel</h2>
+    <form class="make" onsubmit={make}>
+      <label class="field"><span class="hash" aria-hidden="true">#</span>
+        <input class="k-input" bind:value={() => name, (v) => { name = channelFieldOf(v); }} placeholder="Name a new channel" aria-label="A new channel's name" data-testid="new-channel"
+          autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" /></label>
+      <button type="submit" class="kb fill" disabled={busy === 'make' || !CHANNEL_NAME.test(channelNameOf(name))} data-testid="make-channel">Create</button>
+    </form>
+  </section>
   {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
   <section class="k-section">
     <h2 class="k-section-title">Channels · {channels.data?.channels.length ?? 0}</h2>
@@ -63,5 +68,9 @@
 
 <style>
   .make { display: flex; gap: 8px; align-items: center; }
-  .make .k-input { flex: 1; min-width: 0; height: 44px; font-family: var(--font-mono); }
+  .field { position: relative; flex: 1; min-width: 0; display: flex; }
+  .hash { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--ink-muted); font-family: var(--font-mono); pointer-events: none; }
+  .field .k-input { flex: 1; min-width: 0; padding-left: 26px; font-family: var(--font-mono); }
+  .make .kb { --kb-h: 40px; }
+  @media (pointer: coarse) { .make .kb { --kb-h: 44px; } }
 </style>

@@ -8,6 +8,7 @@ import {
   SEARCH_PAGE_DEFAULT,
   type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
   type InvitationView, type Member, type Mention, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
+  type ChannelDeletion, type ChannelNameCheck, type ClearMark, type DeletedChannel,
 } from '@konjir/types';
 import type { Item, ItemRead } from '@konjir/items';
 
@@ -31,13 +32,17 @@ export async function call<T>(client: ToolCaller, name: string, args: Record<str
 
 export interface Me { actor: string; team: string; kind?: string; owner?: string | null; subscribe: string[] }
 export type Page<K extends string, T> = { [k in K]: T[] } & { next?: string | null };
-/** A conversation's page: `newer` toward its newer messages, there once it was opened at one (`around`). */
-export type ConversationPage<T> = Page<'messages', T> & { newer?: string | null };
+/**
+ * A conversation's page: `newer` toward its newer messages, there once it was opened at one
+ * (`around`); a DM's `cleared` says where the person cleared it (konjir_clear_conversation), when they have.
+ */
+export type ConversationPage<T> = Page<'messages', T> & { newer?: string | null; cleared?: ClearMark | null };
 /**
  * Where a conversation's page starts: the newest (nothing), a cursor (a `next` toward older
- * messages, or a `newer` toward newer ones), or `around` a message, centred on it.
+ * messages, or a `newer` toward newer ones), or `around` a message, centred on it; with `cleared`,
+ * a DM's pages hold what the person cleared from it too.
  */
-export interface PageAt { cursor?: string; around?: string }
+export interface PageAt { cursor?: string; around?: string; cleared?: boolean }
 /** One page of a search's results (konjir_search_messages), newest first. */
 export interface SearchPage { query: string; results: SearchResult[]; next?: string | null }
 
@@ -79,7 +84,7 @@ export const konnectApi = (client: ToolCaller) => ({
   channels: () => call<Page<'channels', Channel>>(client, 'konjir_list_channels', { limit: 200 }),
   members: () => call<Page<'members', Member>>(client, 'konjir_list_members', { limit: 200 }),
   channelMessages: (channel: string, at?: PageAt) => call<ConversationPage<ChannelMessage>>(client, 'konjir_list_channel_messages', { channel, limit: CONVERSATION_PAGE, ...pageArgs(at) }),
-  directMessages: (other: string, at?: PageAt) => call<ConversationPage<Message>>(client, 'konjir_list_messages', { with: other, limit: CONVERSATION_PAGE, ...pageArgs(at) }),
+  directMessages: (other: string, at?: PageAt) => call<ConversationPage<Message>>(client, 'konjir_list_messages', { with: other, limit: CONVERSATION_PAGE, ...pageArgs(at), ...(at?.cleared ? { cleared: true } : {}) }),
   sendChannelMessage: (channel: string, message: string, opts: { mentions?: string[]; replyTo?: string; nonce?: string } = {}) =>
     call<{ sent: ChannelMessage }>(client, 'konjir_send_channel_message', {
       channel, message, ...(opts.mentions?.length ? { mentions: opts.mentions } : {}), ...(opts.replyTo ? { reply_to: opts.replyTo } : {}), ...(opts.nonce ? { nonce: opts.nonce } : {}),
@@ -106,6 +111,17 @@ export const konnectApi = (client: ToolCaller) => ({
   makeChannel: (channel: string) => call<unknown>(client, 'konjir_make_channel', { channel }),
   follow: (channel: string) => call<unknown>(client, 'konjir_follow_channel', { channel }),
   unfollow: (channel: string) => call<unknown>(client, 'konjir_unfollow_channel', { channel }),
+  /** Whether a channel's name is free to make, or taken by a channel or a deleted one (and until when). */
+  checkChannelName: (channel: string) => call<ChannelNameCheck>(client, 'konjir_check_channel_name', { channel }),
+  /** Without `confirm`, what deleting a channel would take; with its name as `confirm`, deletes it. */
+  deleteChannel: (channel: string, confirm?: string) => call<ChannelDeletion>(client, 'konjir_delete_channel', { channel, ...(confirm !== undefined ? { confirm } : {}) }),
+  restoreChannel: (channel: string) => call<{ channel: string; restored: boolean }>(client, 'konjir_restore_channel', { channel }),
+  /** For the team's owners: its deleted channels, until they are purged. */
+  deletedChannels: async () => (await call<{ channels: DeletedChannel[] }>(client, 'konjir_list_deleted_channels')).channels,
+  purgeChannel: (channel: string) => call<{ channel: string; purged: boolean }>(client, 'konjir_purge_channel', { channel }),
+  /** Hides the person's conversation with an agent up to now, for them; `agentToo`, for their own agent too. */
+  clearConversation: (other: string, agentToo = false) =>
+    call<{ with: string; cleared: ClearMark | null; agent_too: boolean }>(client, 'konjir_clear_conversation', { with: other, ...(agentToo ? { agent_too: true } : {}) }),
   /** What this team pushes to the person (konnect's app's sessions only: another is refused). */
   notificationPrefs: () => call<NotificationPrefs>(client, 'konjir_get_notification_prefs'),
   setNotificationPrefs: (p: { level?: NotificationPrefs['level']; muted_channels?: string[]; hide_preview?: boolean }) => call<NotificationPrefs>(client, 'konjir_set_notification_prefs', p),
@@ -188,19 +204,19 @@ export const toMsg = (m: ChannelMessage | Message): Msg => ({
  * was opened at came to be: `around` the message, or `missing`, konnect having refused it (no such
  * message there), so the newest instead.
  */
-export interface ConversationPageOf { messages: Msg[]; next?: string; newer?: string; opened?: 'around' | 'missing' }
+export interface ConversationPageOf { messages: Msg[]; next?: string; newer?: string; opened?: 'around' | 'missing'; cleared?: ClearMark }
 
 /** A conversation's page at `at`, from konnect: around a message if it can be, else the newest, saying why. */
 export async function conversationPage(api: KonnectApi, kind: ConversationKind, name: string, at?: PageAt): Promise<ConversationPageOf> {
   const read = async (where?: PageAt): Promise<ConversationPageOf> => {
     const page = kind === 'channel' ? await api.channelMessages(name, where) : await api.directMessages(name, where);
-    return { messages: (page.messages as (ChannelMessage | Message)[]).map(toMsg), next: page.next ?? undefined, newer: page.newer ?? undefined };
+    return { messages: (page.messages as (ChannelMessage | Message)[]).map(toMsg), next: page.next ?? undefined, newer: page.newer ?? undefined, ...(page.cleared ? { cleared: page.cleared } : {}) };
   };
   if (!at?.around) return read(at);
   try {
     return { ...(await read(at)), opened: 'around' };
   } catch (e) {
     if (!(e instanceof KonnectRefused)) throw e;
-    return { ...(await read()), opened: 'missing' };
+    return { ...(await read(at.cleared ? { cleared: true } : undefined)), opened: 'missing' };
   }
 }

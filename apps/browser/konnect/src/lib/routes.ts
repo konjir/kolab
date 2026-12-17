@@ -18,7 +18,7 @@ const seg = encodeURIComponent;
 export const teamHome = (team: string) => `/${seg(team)}`;
 
 /** One of a team's screens that has no name of its own in its address. */
-export type TeamScreen = 'dms' | 'activity' | 'mentions' | 'agents' | 'you' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles';
+export type TeamScreen = 'dms' | 'activity' | 'mentions' | 'agents' | 'you' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'deleted-channels';
 export const teamHref = (team: string, screen: TeamScreen, query?: Record<string, string>) =>
   `/${seg(team)}/${screen}${query && Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`;
 

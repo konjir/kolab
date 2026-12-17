@@ -451,14 +451,14 @@ export class Artifacts {
     const access = this.accessCache(token);
     for (const r of rows) {
       const a = await access(r);
-      out.set(r.id, !a.read ? 'forbidden' : r.deleted_at ? 'gone' : this.brief(r, a));
+      out.set(r.id, a.gone ? 'gone' : !a.read ? 'forbidden' : r.deleted_at ? 'gone' : this.brief(r, a));
     }
     return out;
   }
 
   /** What the caller may do in each artifact's conversation, asked once for each conversation. */
   private accessCache(token: string) {
-    const seen = new Map<string, Promise<{ read: boolean; send: boolean; label: string; to: string | null }>>();
+    const seen = new Map<string, Promise<{ read: boolean; send: boolean; label: string; to: string | null; gone?: boolean }>>();
     return (r: Row) => {
       const k = r.channel_id ?? `${r.dm_a}|${r.dm_b}`;
       let a = seen.get(k);
@@ -542,6 +542,20 @@ export class Artifacts {
       id: row.id, team: row.team_id, title: row.title, kind: row.kind, language: row.language, made_by: v.made_by, version: versionView(v), load,
       frame: async () => this.framed({ bytes: await load(), kind: row.kind, title: row.title }),
     };
+  }
+
+  /** How many artifacts channel `channelId` of `team` holds, deleted or not: for a channel's deletion to say (the server's channel-purge hook). */
+  async inChannel(q: Pick<Db, 'query'>, team: string, channelId: string): Promise<number> {
+    return (await q.query<{ n: number }>(`select count(*)::int as n from artifact where team_id = $1 and channel_id = $2 and deleted_at is null`, [team, channelId])).rows[0].n;
+  }
+
+  /**
+   * In `tx`, a channel's purge (migration 0076; the server's channel-purge hook): every artifact of
+   * channel `channelId` of `team` goes, row and versions, each version's stored object queued in
+   * artifact_purge for the sweep. Returns how many artifacts went.
+   */
+  async purgeChannel(tx: Pick<Db, 'query'>, team: string, channelId: string): Promise<number> {
+    return (await tx.query(`delete from artifact where team_id = $1 and channel_id = $2 returning id`, [team, channelId])).rows.length;
   }
 
   /**

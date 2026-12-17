@@ -2,6 +2,7 @@
  * The commands about channels, about the team and who is in it, and about being logged in:
  *
  *   konnect channel list | create <name> | follow <name> | unfollow <name>
+ *                   | delete <name> [--yes] | restore <name> | deleted
  *   konnect team list | create <name> | invite <github-user>... | remove <person> | leave <team>
  *               | archive <team> | delete <team> --yes
  *   konnect login [<team>]
@@ -9,13 +10,14 @@
  */
 import { leaveHosting } from './cmd-host.js';
 import { readdirSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
 import { dirname, join } from 'node:path';
 import { KeptSignIn, logout } from '@konjir/login';
 import { Refused, said, type Invitation } from './client.js';
 import { addressOf, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { helpFor } from './help.js';
-import { channelName, formatChannels, formatTeam, memberJson, printable, shownName, storedName, type Member } from './names.js';
+import { channelName, formatChannels, type ChannelDeletion, type DeletedChannel, formatTeam, memberJson, printable, shownName, storedName, type Member } from './names.js';
 import { joinTeam, signInToTeam } from './sign-in.js';
 import { agentFile, checkTeam, dropIfEmpty, teamFile, teamsAt } from './teams.js';
 
@@ -28,7 +30,7 @@ const one = (rest: string[], usage: string): string => {
 
 export async function channel(ctx: Ctx, verb: string | undefined, rest: string[]) {
   if (verb === undefined) throw new UsageError(helpFor(['channel']));
-  if (!['list', 'create', 'follow', 'unfollow'].includes(verb)) throw new UsageError(`konnect channel has no ${printable(verb)}: it is list, create, follow or unfollow`);
+  if (!['list', 'create', 'follow', 'unfollow', 'delete', 'restore', 'deleted'].includes(verb)) throw new UsageError(`konnect channel has no ${printable(verb)}: it is list, create, follow, unfollow, delete, restore or deleted`);
   if (verb === 'list') {
     if (rest.length) throw new UsageError(`konnect channel list: unknown ${printable(rest.join(' '))}`);
     const client = await ctx.open();
@@ -39,11 +41,35 @@ export async function channel(ctx: Ctx, verb: string | undefined, rest: string[]
     return;
   }
   ctx.personOnly(`channel ${verb}`);
+  if (verb === 'deleted') {
+    if (rest.length) throw new UsageError(`konnect channel deleted: unknown ${printable(rest.join(' '))}`);
+    const client = await ctx.open();
+    try {
+      const gone = await client.deletedChannels().catch((e) => { throw ownerOnlyChannel(e); });
+      ctx.print(gone, () => (gone.length ? formatDeleted(gone) : 'No deleted channels.'));
+    } finally { await client.close(); }
+    return;
+  }
   let name: string;
   try { name = channelName(one(rest, `konnect channel ${verb} <name>: name one channel`)); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
   const client = await ctx.open();
   try {
-    if (verb === 'create') {
+    if (verb === 'delete') {
+      const preview = await client.deleteChannel(name);
+      const said = deletionLine(preview);
+      if (!ctx.args.yes) {
+        const answer = await askName(ctx, `${said}\nType ${name} to delete it, or anything else to keep it: `,
+          `${said}\nTo delete it: konnect channel delete ${name} --yes`);
+        if (answer.trim().replace(/^#/, '') !== name) throw new Refused(`#${name} was not deleted: what was typed isn't its name`);
+      } else if (!ctx.json) ctx.err(said);
+      const done = await client.deleteChannel(name, name);
+      ctx.print(done, () => done.at_once
+        ? `Deleted #${done.channel}, for good.`
+        : `Deleted #${done.channel}. A team owner can restore it until ${day(done.restorable_until)}: konnect channel restore ${done.channel}`);
+    } else if (verb === 'restore') {
+      const r = await client.restoreChannel(name).catch((e) => { throw ownerOnlyChannel(e); });
+      ctx.print(r, () => `Restored #${r.channel}, as it was, for everyone.`);
+    } else if (verb === 'create') {
       const made = await client.makeChannel(name);
       ctx.print(made, () => `Created #${made.channel}. You follow it, and everyone in the team can read it and send to it.`);
     } else if (verb === 'follow') {
@@ -54,6 +80,39 @@ export async function channel(ctx: Ctx, verb: string | undefined, rest: string[]
       ctx.print(r, () => `No longer following #${r.channel}. A message there that mentions you still reaches you.`);
     }
   } finally { await client.close(); }
+}
+
+/** A date as a person reads it: `24 Dec`. */
+const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
+
+/** `312 messages, 4 files and 2 artifacts`: what a deletion takes, the modules' things by their names. */
+function holdsLine(d: ChannelDeletion): string {
+  const parts = [[d.messages, 'message'] as const, ...Object.entries(d.holds).map(([k, n]) => [n, k.replace(/s$/, '')] as const)]
+    .filter(([n], i) => i === 0 || n > 0).map(([n, one]) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+}
+
+/** What deleting a channel will take, as its question says it. */
+function deletionLine(d: ChannelDeletion): string {
+  const what = `Delete #${printable(d.channel)}? ${holdsLine(d)} will be deleted for everyone`;
+  return d.at_once ? `${what}, at once: nobody else has written in it, so it can't be restored.` : `${what}. A team owner can restore it until ${day(d.restorable_until)}.`;
+}
+
+/** The deleted channels, each with when it goes for good. */
+function formatDeleted(gone: DeletedChannel[]): string {
+  const width = Math.max(0, ...gone.map((c) => c.channel.length + 1)) + 2;
+  return gone.map((c) => `${`#${printable(c.channel)}`.padEnd(width)}deleted by ${printable(c.deleted_by)}, ${c.messages} message${c.messages === 1 ? '' : 's'}, purged ${day(c.purge_after)}`).join('\n');
+}
+
+/** The server's words for what only a team owner does with deleted channels, as konnect says them. */
+const ownerOnlyChannel = (e: unknown) => (e instanceof Refused && /only the owner of /.test(e.message) ? new Refused('only a team owner can do that with deleted channels: ask them') : e);
+
+/** The person's answer at the terminal; with no terminal, refused with `instead`, which says to pass --yes. */
+async function askName(ctx: Ctx, question: string, instead: string): Promise<string> {
+  if (ctx.io.answer) return ctx.io.answer(question);
+  if (!process.stdin.isTTY) throw new UsageError(instead);
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try { return await rl.question(question); } finally { rl.close(); }
 }
 
 // ---- the team --------------------------------------------------------------------------------

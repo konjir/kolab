@@ -221,3 +221,131 @@ konnect has always kept them.
 - **Who may delete a used channel.** Owners only, as in Slack. Letting the maker delete their own
   used channel is a one-line change to the check.
 - **Clearing only for agents.** Offering it for people is one condition in the app.
+
+## As built (2026-12-17)
+
+### Migration 0076 (`libs/db/src/migrations/0076_channel_delete_and_clear.sql`)
+
+- **`channel`** gains `deleted_at`, `deleted_by` (an actor, `on update cascade`) and `purge_after`,
+  set together or not at all (`channel_deleted`), never on `general` (`channel_general_kept`).
+  Indexes: `channel_purge_after` (the sweep's) and `channel_deleted` (a team's deleted channels,
+  which every read of its channel messages leaves out). `kj_system` may update the three columns.
+- **The purge's way past the triggers:** `kj_channel_erasing(channel)` is true while the
+  transaction's `kj.erasing_channel` names that channel and runs as konnect's own login (role
+  `none`), as `kj_erasing` (0056/0070) is for a whole team. `kj_channel_fixed` lets a DELETE of the
+  channel's rows (`channel`, `channel_message`, `channel_mention`, `channel_read`, `channel_follow`)
+  through under it, and nothing else.
+- **`dm_clear(team_id, actor_id, other_id, before_id, cleared_at)`**, one row per member and
+  conversation, with the team triggers every team table has (writable, re-keyed), RLS, and erased
+  with the team (`ERASED_WITH_TEAM`).
+- **Audit actions:** `channel.deleted`, `channel.restored`, `channel.purged` (subject the channel's
+  name; detail the counts, never words) and `conversation.cleared` (subject the other member;
+  detail `{ agent_too }`).
+- **0075 is pins'** (`0075_pins.sql`); 0076 follows it, and its `audit_event_action_check` keeps
+  pins' `pin.added`, `pin.changed` and `pin.removed` beside its own (`kj_audit_subject_is_actor`
+  needed none of pins'). A pin of a channel needs a purge hook of its own (below) or an
+  FK `on delete cascade`, owned by the pins branch.
+
+### The channel-purge hook API (engine, `libs/engine/src/konnect.ts`)
+
+```ts
+export interface ChannelPurgeHook {
+  /** Its things' name in a deletion's `holds`: `files`, `artifacts`. */
+  name: string;
+  /** How many of its things a channel holds (for the dialog's counts and the audit). */
+  count(q: Pick<Db, 'query'>, team: string, channelId: string): Promise<number>;
+  /** In the purge's transaction, before the channel's rows go: deletes its rows of the channel
+   *  (queuing stored bytes for its own sweep) and gives how many went. */
+  purge(tx: Pick<Db, 'query'>, team: string, channelId: string): Promise<number>;
+}
+konnect.onChannelPurged(hook): () => void   // registers it; gives back what unregisters it
+```
+
+The server registers the modules' hooks in `KonnectServerModule` (`artifactPurgeHook(artifacts)`
+from `apps/server/src/artifacts`, `uploadPurgeHook(uploads)` from `apps/server/src/uploads`), over
+`Artifacts.inChannel/purgeChannel` and `Uploads.inChannel/purgeChannel`. The engine knows neither
+module. A module's things in a deleted channel read `gone` meanwhile: `conversationAccess` gives
+`{ read: false, send: false, gone: true }` for a deleted channel, and each module's `resolve` says
+`gone` for it.
+
+### Engine methods and tools
+
+- `deleteChannel(session, name, confirm?)`, `restoreChannel`, `deletedChannels`, `purgeChannel`,
+  `purgeDeletedChannels(limit = 20)` (the sweep; the server's `startChannelSweep`, every 10
+  minutes, as artifacts' and uploads' run), `checkChannelName`, and
+  `clearConversation(session, with, { agentToo })`. `messagesPage` takes `cleared`.
+- Tools, people's sessions only (an agent's is refused, `AccessError`), in
+  `apps/server/src/channel-removal-tools.ts`: `konjir_delete_channel {channel, confirm?}`,
+  `konjir_restore_channel`, `konjir_list_deleted_channels`, `konjir_purge_channel`,
+  `konjir_check_channel_name`, `konjir_clear_conversation {with, agent_too?}`; and
+  `konjir_list_messages` gains `cleared`. `konnect mcp` gives agents none of them.
+- **Who may delete:** a team owner, any channel but `general`; the maker otherwise only while
+  nobody else has written in it, where the maker's side is the person who made it (or the owner of
+  the agent that made it) and that person's own agents. Such a delete purges at once. An archived
+  team deletes nothing; restore counts live channels against `MAX_CHANNELS`.
+
+### Reads that leave deleted channels out
+
+- Channel lists and counts: `teamChannels` (the picker's and references' channels),
+  `CHANNEL_COUNTS_SQL` (`list_channels`, the answers' channels and their items, unread in
+  `myTeams`, `list_my_agents_status`' channels and mentions), `makeChannel`'s `MAX_CHANNELS` count.
+- Any read or write by name: `channelIn` refuses a deleted channel ("#x was deleted: …"), which
+  covers `read_channel`, `list_channel_messages`, `send_channel_message`, follow, unfollow,
+  `mark_channel_read` and search's `in=#x`.
+- Messages across channels: `agentActivityRows` (`agent_activity`), `myAgentsStatus`' `last`,
+  `mentionsPage`'s channel side (`list_mentions`), `searchSql`'s two channel branches
+  (`search_messages`, given the team's deleted channels as `$10`).
+- Positions started for a new member or agent: `startAgentPositions`, `startFollowedPositionsIn`.
+- Notification settings: `prefsIn` (muted names), `setNotificationPrefs`.
+- Push: `messageForPush` sends nothing for a deleted channel.
+- References: `conversationAccess` (`gone`), so artifacts and uploads read `gone`; a `#name` of a
+  deleted channel reads `unknown`, words.
+
+### Reads that honour a clear mark
+
+The person's own mark always; an agent's own mark, written only by `agent_too`, the same way.
+`CLEARED(viewer)` is the SQL test, a message at or before the viewer's mark in its conversation.
+
+- `unreadMessages` (rows and count; the answers' `messages`), `wakingMessages`, `readMessages`,
+  `inboxCounts`, `unreadIn` (the unread in `myTeams`).
+- `messagesOf`/`messagesPage` (`list_messages`, `list_messages with=`: after the mark unless
+  `cleared=true`; it says `cleared: { at, before }`).
+- `conversationsOf` (`list_conversations`: `last` and `unread` after the mark; a conversation
+  stays listed, empty).
+- `myAgentsStatus` (the person's DMs with their agents; each agent's own unread with its mark).
+- `mentionsPage`'s direct side (`list_mentions`, Activity).
+- `searchSql`'s direct branches (`search_messages`, given the caller's marks as `$11`/`$12`, null
+  when none, so its plans stay as they were).
+- An owner's read of their agent's conversation (`list_agent_messages`, `agentMessagesPage`) shows
+  what the agent sees: after the agent's own mark, not the owner's. `agent_activity`, the owner's
+  timeline of everything their agents sent and received, honours no mark: it is the record.
+
+### The app and the CLI
+
+- Home's Channels tab has + (`NewChannel.svelte`: a popover by the + on a desk, a sheet on a phone;
+  the field made valid as it's typed, `channelFieldOf`; `konjir_check_channel_name` as the typing
+  pauses). Browse's field is restyled to match.
+- The `#` picker's last row is Create #name when nothing is called that and the host can make
+  channels (`ItemsHost.makeChannel`, optional: a fork without it shows no row); the composer makes
+  the channel, then puts `#name` in. A refusal shows in the toast.
+- The channel's details have Delete channel… for owners and the channel's maker side
+  (`DeleteChannel.svelte`); the toast's Undo restores (owners). The team menu has Deleted channels
+  for owners (`/<team>/deleted-channels`: Restore, Delete now). An open conversation of a deleted
+  channel says so in place of its messages and the composer.
+- A DM with an agent has a header menu (Clear conversation…) and a right-click or long press on its
+  row in Chats (`ClearConversation.svelte`, with "Also start @x fresh" for the person's own agent).
+  A cleared DM says so above it, with Show earlier messages, which loads what was before the mark,
+  greyed (`MessageList`'s `dimThrough`), for that visit.
+- `Toast.svelte` (`toast.svelte.ts`) is new: one at a time, at a phone's foot above its tab bar, at
+  the sidebar's foot on a desk.
+- CLI: `konnect channel delete <name> [--yes]` (asks for the name again on a terminal),
+  `konnect channel restore <name>`, `konnect channel deleted`. No purge verb: Deleted channels in
+  the app, or the week's sweep.
+
+### Left as decided, or for later
+
+- The e2e test of "a second person's sidebar" uses a second window of the same person: the local
+  server signs in only Ann through the app. The live signal is the same (every member's stream);
+  the engine test checks each member is signalled.
+- Clearing a person's DM is one condition in the app (`clearable`), as planned; the server allows
+  it only with an agent.

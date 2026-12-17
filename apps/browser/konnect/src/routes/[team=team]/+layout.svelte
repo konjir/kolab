@@ -24,6 +24,7 @@
   import { conversationHref, teamHome, teamHref } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
   import TabBar from '#lib/TabBar.svelte';
+  import Toast from '#lib/Toast.svelte';
   import { McpHttpError } from '@konjir/konnect-client/mcp';
   import { ArtifactPanel, artifactHref, artifactItemView, artifactsApi, changed as artifactsChanged, closedHref, panelHref, panelOf, provideArtifacts } from '@konjir/browser-artifacts';
   import { provideUploads, uploadItemView, uploadsApi } from '@konjir/browser-uploads';
@@ -33,7 +34,7 @@
   import { ask } from '#lib/ask.svelte.ts';
   import Markdown from '#lib/Markdown.svelte';
   import { displayName } from '#lib/names.ts';
-  import { onTeamUpdate } from '@konjir/konnect-client/query';
+  import { keys, onTeamUpdate } from '@konjir/konnect-client/query';
   import { useQueryClient } from '@tanstack/svelte-query';
 
   let { data, children } = $props();
@@ -104,6 +105,8 @@
     get channels() { return channelNames; },
     read: async (links) => (await session.api(data.team)).readItems(links),
     find: async (q) => (await session.api(data.team)).findItems(q),
+    // The picker's Create #name: made and followed, and the team's channels read again for it.
+    makeChannel: async (name) => { await (await session.api(data.team)).makeChannel(name); await qc.invalidateQueries({ queryKey: keys.channels(data.team) }); },
     go: (href) => void goto(href, { reset: false }),
     nameOf: (actor) => displayName(actor, members.data?.members),
   });
@@ -164,6 +167,8 @@
     <PinEditor />
   {/if}
 </div>
+
+<Toast />
 
 <style>
   /*

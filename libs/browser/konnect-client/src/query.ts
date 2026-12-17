@@ -89,8 +89,8 @@ export const keys = {
   /** A search's results: never re-read by a live update (liveKeys). */
   search: (team: string, q: string, where?: string) => [team, 'search', q, where ?? ''] as const,
   /** A conversation, read from its newest; or, with `around`, opened at that message (a query of its own). */
-  conversation: (team: string, kind: ConversationKind, name: string, around?: string) =>
-    (around ? [team, kind, name, 'around', around] : [team, kind, name]) as readonly string[],
+  conversation: (team: string, kind: ConversationKind, name: string, around?: string, cleared = false) =>
+    [team, kind, name, ...(around ? ['around', around] : []), ...(cleared ? ['cleared'] : [])] as readonly string[],
 };
 
 /** The queries a live update re-reads: a team's, but for its searches (`[team, 'search', …]`). */
@@ -104,13 +104,15 @@ export type ConversationData = InfiniteData<ConversationPageOf, PageAt>;
  * through `next`), newer ones before it (fetchPreviousPage, through `newer`), so the pages stay
  * newest first. A live update re-reads every page loaded, so what is new shows once its page is.
  */
-export function conversationQuery(api: (team: string) => Promise<KonnectApi>, team: string, kind: ConversationKind, name: string, around?: string) {
+export function conversationQuery(api: (team: string) => Promise<KonnectApi>, team: string, kind: ConversationKind, name: string, around?: string, cleared = false) {
+  // `cleared`: a DM with what the person cleared from it too (Show earlier messages), a query of its own.
+  const c = cleared ? { cleared: true } : {};
   return {
-    queryKey: keys.conversation(team, kind, name, around),
-    initialPageParam: (around ? { around } : {}) as PageAt,
+    queryKey: keys.conversation(team, kind, name, around, cleared),
+    initialPageParam: (around ? { around, ...c } : c) as PageAt,
     queryFn: async ({ pageParam }: { pageParam: PageAt }) => conversationPage(await api(team), kind, name, pageParam),
-    getNextPageParam: (last: ConversationPageOf): PageAt | undefined => (last.next ? { cursor: last.next } : undefined),
-    getPreviousPageParam: (first: ConversationPageOf): PageAt | undefined => (first.newer ? { cursor: first.newer } : undefined),
+    getNextPageParam: (last: ConversationPageOf): PageAt | undefined => (last.next ? { cursor: last.next, ...c } : undefined),
+    getPreviousPageParam: (first: ConversationPageOf): PageAt | undefined => (first.newer ? { cursor: first.newer, ...c } : undefined),
   };
 }
 

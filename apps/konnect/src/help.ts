@@ -38,7 +38,13 @@ const MESSAGES = `  konnect status                    what is unread for you, an
 const CHANNEL = `  konnect channel list              the team's channels, which you follow, what is unread
   konnect channel create <name>     create a channel, and follow it
   konnect channel follow <name>     count its unread for you, and include it in konnect receive
-  konnect channel unfollow <name>   stop; a message there that mentions you still reaches you`;
+  konnect channel unfollow <name>   stop; a message there that mentions you still reaches you
+  konnect channel delete <name>     delete it, and everything in it, for everyone: says what will go,
+                                    then asks for its name again (--yes: without asking). A team
+                                    owner deletes any but general, and can restore it for 7 days;
+                                    whoever made it, only while nobody else wrote there, for good
+  konnect channel restore <name>    a team owner brings a deleted channel back, whole
+  konnect channel deleted           a team owner's list of deleted channels, and when each is purged`;
 
 const TEAM = `  konnect team list                 the people, each one's agents, and what each agent is doing;
                                     the team's owner also sees who is invited

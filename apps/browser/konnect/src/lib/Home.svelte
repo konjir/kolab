@@ -8,6 +8,7 @@
   and a tab not shown has a dot while something in it is unread. The tab chosen is kept per team
   (localStorage, `konnect.home-tab.<team>`, gone at sign-out), Chats at first; at a desk, opening a
   conversation shows the tab that holds it, for this visit. While "Jump to…" filters, both lists show, one above the other.
+  Beside the tabs, while Channels is shown, + opens New channel (NewChannel.svelte).
 
   At a desk's width it is the sidebar (`sidebar`): the same list beside whatever is open, the
   conversation shown marked in it, with the other tabs at its foot (DMs, Activity, Agents, You), the
@@ -27,6 +28,7 @@
   import { Glyph, artifactsHref } from '@konjir/browser-artifacts';
   import TeamMenu from './TeamMenu.svelte';
   import NavTabs from './NavTabs.svelte';
+  import NewChannel from './NewChannel.svelte';
 
   interface Props { team: string; sidebar?: boolean }
   let { team, sidebar = false }: Props = $props();
@@ -38,6 +40,8 @@
   const myTeams = myTeamsQuery();
   let jump = $state('');
   let menu = $state(false);
+  let making = $state(false);
+  let plus = $state<HTMLElement>();
 
   const q = $derived(jump.trim().toLowerCase().replace(/^[@#]/, ''));
   const searching = $derived(jump.trim().length > 0);
@@ -165,7 +169,12 @@
       </section>
     {:else}
       <div class="tabbed">
-        <NavTabs id={tabsId} tabs={homeTabs} selected={homeTab} onselect={choose} label="Conversations" />
+        <div class="tabrow">
+          <NavTabs id={tabsId} tabs={homeTabs} selected={homeTab} onselect={choose} label="Conversations" />
+          {#if homeTab === 'channels'}
+            <button type="button" class="round add" bind:this={plus} onclick={() => { making = true; }} data-testid="new-channel-open-sheet" aria-label="New channel" title="New channel"><Icon name="add" size={20} /></button>
+          {/if}
+        </div>
         <div class="list" role="tabpanel" id="{tabsId}-{homeTab}-panel" aria-labelledby="{tabsId}-{homeTab}-tab" data-testid="nav-panel-{homeTab}">
           {#if homeTab === 'chats'}{@render chatList()}{:else}{@render channelList()}{/if}
         </div>
@@ -186,6 +195,7 @@
 </div>
 
 <TeamMenu {team} actor={me.data?.actor} bind:open={menu} />
+<NewChannel {team} bind:open={making} anchor={plus} />
 
 <style>
   .home { display: flex; flex-direction: column; height: 100%; min-height: 0; }
@@ -195,6 +205,9 @@
   /* The sidebar's titles, captions and rows share one left edge: 14px inside its 10px gutter. */
   .sidebar .k-section-title { padding: 0 14px; }
   .tabbed { display: flex; flex-direction: column; gap: 10px; }
+  .tabrow { display: flex; align-items: center; gap: 8px; }
+  .tabrow > :global(.tabs) { flex: 1; min-width: 0; }
+  .round.add { width: var(--tap); height: var(--tap); }
   .head { display: flex; align-items: center; gap: 12px; }
   .team { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); cursor: pointer; text-align: left; }
   .sidebar .team { padding: 0 4px; }

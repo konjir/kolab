@@ -18,6 +18,10 @@
 
   Pins (@konjir/browser-pins): the pinned strip under the header, while there are pins; the
   message list's marker, Pin and Unpin, and `p` (conversationPins); the panel, in the team layout.
+  Removal (docs/plans/konnect-channel-and-chat-removal.md): a DM with an agent has a header menu
+  with Clear conversation… (ClearConversation.svelte); one the person cleared starts after the mark,
+  saying so, and Show earlier messages loads what was before it, greyed, for this visit. A channel
+  deleted while open (or opened after) says so in place of its messages and the composer.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -28,6 +32,8 @@
   import { session } from '#lib/session.svelte.ts';
   import { desk } from '#lib/desk.svelte.ts';
   import Composer from '#lib/Composer.svelte';
+  import ClearConversation from '#lib/ClearConversation.svelte';
+  import { shortDay } from '#lib/channel-name.ts';
   import MessageList from '#lib/MessageList.svelte';
   import Screen from '#lib/Screen.svelte';
   import { at as handle, displayName, handleOf, isGone, mentionsIn, senderName } from '#lib/names.ts';
@@ -56,7 +62,14 @@
 
   // A conversation, opened at a message (`?message=`) or at its newest: a query of each.
   const at = $derived(data.message ?? undefined);
-  const convo = createInfiniteQuery(() => ({ ...conversationQuery((t) => session.api(t), team, data.kind, data.name, at), enabled: signedIn }));
+  // Show earlier messages: a DM the person cleared, with what was before the mark too, for this visit.
+  let earlier = $state(false);
+  let earlierFor = '';
+  $effect(() => { const v = `${team}/${data.kind}/${data.name}`; if (v !== earlierFor) { earlierFor = v; earlier = false; } });
+  const convo = createInfiniteQuery(() => ({ ...conversationQuery((t) => session.api(t), team, data.kind, data.name, at, data.kind === 'dm' && earlier), enabled: signedIn }));
+  const cleared = $derived(convo.data?.pages.find((p) => p.cleared)?.cleared);
+  // A channel deleted since it was opened, or before: konnect refuses it, saying so.
+  const channelDeleted = $derived(data.kind === 'channel' && convo.isError && /was deleted/.test(convo.error?.message ?? ''));
   const loaded = $derived(oldestFirst(convo.data));
   // Only the page it was opened at says how (a refetch from a newer page's cursor doesn't), so the message itself is what's looked for.
   const opened = $derived(convo.data?.pages.find((p) => p.opened)?.opened);
@@ -168,6 +181,11 @@
   const STARTERS = ['What can you help me with?', 'What are you working on?', 'Summarize what I missed in #general'];
   const starters = $derived(other?.kind === 'agent' ? STARTERS.filter((s) => !s.includes('#general') || channelNames.includes('general')) : []);
   const ownerOf = $derived(other?.kind === 'agent' ? other.owner : undefined);
+  // A DM with an agent can be cleared, from the header's menu.
+  const clearable = $derived(data.kind === 'dm' && other?.kind === 'agent' && !partnerGone && signedIn);
+  let clearing = $state(false);
+  let menuAt = $state<{ top: number; right: number }>();
+  let menu = $state<HTMLElement>();
   const empty = $derived(convo.isError ? `Couldn't read ${title}: ${convo.error?.message}` : data.kind === 'dm' && other?.kind === 'agent' ? `No messages yet. Say something to ${title}.` : 'No messages yet. Say something.');
 </script>
 
@@ -197,15 +215,37 @@
   {#snippet bar()}
     <a class="tool" href={artifactsHref(team, to)} aria-label="Library of {title}" title="Library of {title}: its artifacts and files" data-testid="conversation-artifacts"><Glyph name="artifacts" size={18} /></a>
     <a class="tool" href={searchHref(team, '', data.kind === 'channel' ? `#${data.name}` : handle(data.name, memberList))} aria-label="Search in {title}" title="Search in {title}"><Icon name="search" size={18} /></a>
+    {#if clearable}
+      <button type="button" class="tool" popovertarget="conversation-menu" aria-haspopup="menu" aria-label="More" title="More" data-testid="conversation-menu-open"
+        onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menuAt = { top: r.bottom + 6, right: Math.max(8, innerWidth - r.right) }; }}><Icon name="more" size={18} /></button>
+      <div bind:this={menu} id="conversation-menu" popover="auto" class="menu" role="menu" style:top="{menuAt?.top ?? 56}px" style:right="{menuAt?.right ?? 12}px">
+        <button type="button" role="menuitem" class="menu-item" data-testid="clear-conversation" onclick={() => { menu?.hidePopover(); clearing = true; }}><Icon name="history" size={18} />Clear conversation…</button>
+      </div>
+    {/if}
   {/snippet}
   <div class="conversation" {@attach filesDrop(attachFiles)} data-loads={data.loads} data-at={data.message ?? ''}>
     {#if disclosure}<p class="strip" data-testid="disclosure">{disclosure}</p>{/if}
     {#if signedIn}<PinnedStrip {to} onOpen={openPins} />{/if}
     {#if opened === 'missing'}<p class="strip" role="status" data-testid="missing">The message this link is to isn't in this conversation: here is its newest.</p>{/if}
+    {#if cleared && !channelDeleted}
+      <p class="strip cleared" role="status" data-testid="cleared-note">
+        {#if earlier}
+          Greyed: what you cleared on {shortDay(cleared.at)}. <button type="button" class="link" onclick={() => { earlier = false; }} data-testid="hide-earlier">Hide them</button>
+        {:else}
+          You cleared this conversation on {shortDay(cleared.at)}. <button type="button" class="link" onclick={() => { earlier = true; }} data-testid="show-earlier">Show earlier messages</button>
+        {/if}
+      </p>
+    {/if}
     {#if !signedIn}
       <div class="state" role="status" data-testid="signed-out">
         <p>You're not signed in.</p>
         <a class="kb fill" href="/sign-in?next={encodeURIComponent(page.url.pathname + page.url.search)}">Sign in</a>
+      </div>
+    {:else if channelDeleted}
+      <div class="state" role="status" data-testid="channel-deleted">
+        <p class="start-name">#{data.name} was deleted</p>
+        <p class="start-line">Nothing in it can be read or sent to. A team owner can restore it for a week, from Deleted channels in the team menu.</p>
+        <a class="kb line small" href={teamHome(team)}>Back to {team}</a>
       </div>
     {:else if convo.isError && !convo.data}
       <p class="state k-problem" role="alert" data-testid="error">Couldn't read this conversation: {convo.error?.message}</p>
@@ -231,10 +271,11 @@
         onSaveCode={canPost ? saveCode : undefined}
         {pins}
         emptyState={data.kind === 'dm' && other && !convo.isError ? dmStart : undefined}
+        dimThrough={earlier ? cleared?.before : undefined}
         bind:atNewest
       />
     {/if}
-    {#if signedIn}
+    {#if signedIn && !channelDeleted}
       {#if partnerGone}
         <p class="strip foot" data-testid="deleted-note">This account was deleted, so there's no one to message. What was said here stays.</p>
       {:else}
@@ -265,6 +306,10 @@
   </div>
 </Screen>
 
+{#if clearable}
+  <ClearConversation {team} with={data.name} label={handle(data.name, memberList)} own={other?.owner === actor} bind:open={clearing} oncleared={() => { earlier = false; }} />
+{/if}
+
 <style>
   .conversation { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   :global(.conversation[data-dropping])::after { content: 'Drop to attach it'; position: absolute; inset: 8px; z-index: 10; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--accent); font-weight: 700; font-size: var(--fs-lg); pointer-events: none; }
@@ -274,7 +319,15 @@
   a.title :global(.kj-icon) { color: var(--ink-muted); }
   .tool { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--tap); height: var(--tap); border-radius: 50%; color: var(--ink-muted); }
   .tool:hover { background: var(--accent-soft); color: var(--ink); }
+  button.tool { padding: 0; border: 0; background: none; cursor: pointer; }
+  button.tool:hover { background: var(--accent-soft); }
   .strip { margin: 0; padding: 7px 16px; border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: var(--fs-sm); color: var(--ink); }
+  .strip.cleared { color: var(--ink-muted); background: var(--surface-raised); text-align: center; }
+  .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .menu { position: fixed; inset: auto; margin: 0; min-width: 220px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--ink); box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3); }
+  .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--tap); padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 500; text-align: left; cursor: pointer; }
+  .menu-item:hover, .menu-item:focus-visible { background: var(--accent-soft); }
+  .menu-item :global(.kj-icon) { color: var(--ink-muted); }
   .strip.foot { border-bottom: 0; border-top: 1px solid var(--line); text-align: center; color: var(--ink-muted); background: var(--surface-raised); padding: 14px 16px; }
   .state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; margin: 0; padding: 24px; color: var(--ink-muted); text-align: center; }
   .state p { margin: 0; }

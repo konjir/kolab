@@ -165,6 +165,12 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   // sender. Reading an agent's answers starts its read positions, as that agent's.
   makeChannel: { recorded: ['channel.made_by', 'channel_follow.actor_id', 'channel_read.actor_id'] },
   followChannel: { recorded: ['channel_follow.actor_id', 'channel_read.actor_id'] },
+  // Deleting a channel (migration 0076): who deleted it is on its row until it is purged; the audit log keeps each step.
+  deleteChannel: { recorded: ['channel.deleted_by', 'audit_event:channel.deleted', 'audit_event:channel.purged'] },
+  restoreChannel: { recorded: ['audit_event:channel.restored'] },
+  purgeChannel: { recorded: ['audit_event:channel.purged'] },
+  purgeDeletedChannels: { recorded: ['audit_event:channel.purged'] },
+  clearConversation: { recorded: ['dm_clear.actor_id', 'audit_event:conversation.cleared'] },
   sendChannelMessage: { recorded: ['channel_message.sent_by', 'channel_read.actor_id'] },
   readChannel: { recorded: ['channel_read.actor_id'] },
   markChannelRead: { recorded: ['channel_read.actor_id'] },

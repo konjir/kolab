@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import type { Artifacts } from '@konjir/artifacts';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { Konnect } from '@konjir/engine';
+import type { ChannelPurgeHook, Konnect } from '@konjir/engine';
 import { KonjirAuth } from '../auth.js';
 import { WEB_OPTIONS, type WebOptions } from '../tokens.js';
 import { WebPeople, WebRefresher } from '../web/auth.js';
@@ -13,12 +13,19 @@ import { ARTIFACTS, ArtifactTools } from './tools.js';
  * Artifacts in konnect's server (docs/plans/konnect-artifacts.md): everything of theirs here is in
  * this folder, over the module that does the work (libs/artifacts). The server meets it in three
  * places, each one line, so a fork that doesn't want artifacts takes those out with this folder:
- * its providers and its items in KonnectServerModule (artifactProviders, artifactItems), its routes (mountArtifacts) and its
+ * its providers, its items and its channel-purge hook in KonnectServerModule (artifactProviders, artifactItems, artifactPurgeHook), its routes (mountArtifacts) and its
  * sweep (startArtifactSweep) in startServer.
  */
 export { ArtifactOrigin, artifactStoreFromEnv, engineHost, makeArtifacts } from './host.js';
 export { ARTIFACTS, ArtifactTools } from './tools.js';
 export { artifactItem, artifactItems } from './items.js';
+
+/** What artifacts keep of a channel, which go with it when it is purged (Konnect.onChannelPurged, migration 0076). */
+export const artifactPurgeHook = (artifacts: Artifacts): ChannelPurgeHook => ({
+  name: 'artifacts',
+  count: (q, team, channel) => artifacts.inChannel(q, team, channel),
+  purge: (tx, team, channel) => artifacts.purgeChannel(tx, team, channel),
+});
 
 /** Its tools, over the module given. */
 export const artifactProviders = (artifacts: Artifacts) => [{ provide: ARTIFACTS, useValue: artifacts }, ArtifactTools];

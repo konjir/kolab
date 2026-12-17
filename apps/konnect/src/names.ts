@@ -84,6 +84,12 @@ export function mentionsIn(text: string, members: Member[]): { mentions: string[
 export const counted = (n: number, more: boolean) => `${n}${more ? '+' : ''}`;
 
 /** konnect channel list's lines: each channel, whether you follow it, and its unread and mentions. */
+/** What deleting a channel takes, or would (konjir_delete_channel): messages, each module's things (holds: files, artifacts), and whether it can be restored, till when. */
+export interface ChannelDeletion { channel: string; deleted: boolean; at_once: boolean; restorable_until: string | null; messages: number; holds: Record<string, number> }
+
+/** A deleted channel not yet purged, as a team owner lists them (konjir_list_deleted_channels). */
+export interface DeletedChannel { channel: string; made_by: string | null; deleted_by: string; deleted_at: string; purge_after: string; messages: number }
+
 export function formatChannels(channels: Channel[]): string {
   const width = Math.max(0, ...channels.map((c) => c.channel.length + 1)) + 2;
   return channels.map((c) => [

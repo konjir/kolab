@@ -142,7 +142,7 @@ function checkOptions(a: Args, words: string[]) {
   only(a.background, '--background', (cmd === 'agent' || cmd === 'host') && verb === 'run', 'konnect agent run and konnect host run do');
   only(a.on !== undefined, '--on', cmd === 'agent' && (verb === 'run' || verb === 'stop' || verb === 'answer'), 'konnect agent run, konnect agent stop and konnect agent answer do');
   only(a.newCode, '--new-code', cmd === 'host' && verb === 'run', 'only konnect host run does');
-  only(a.yes, '--yes', cmd === 'team' && verb === 'delete', 'only konnect team delete does');
+  only(a.yes, '--yes', (cmd === 'team' || cmd === 'channel') && verb === 'delete', 'only konnect team delete and konnect channel delete do');
   if (a.on !== undefined && a.background) throw new UsageError('konnect agent run --on starts the agent in the background on that machine already: leave --background out');
   only(a.count !== undefined, '--count', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.forget, '--forget', cmd === 'logout', 'only konnect logout does');

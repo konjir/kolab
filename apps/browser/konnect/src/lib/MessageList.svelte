@@ -69,8 +69,10 @@
     onSaveCode?: (code: string, language: string) => void;
     /** The conversation's pins: each message's marker, Pin and Unpin. */
     pins?: ConversationPins;
+    /** Messages up to this id are greyed: those the person cleared from a DM, shown again (Show earlier messages). */
+    dimThrough?: string;
   }
-  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins }: Props = $props();
+  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, dimThrough }: Props = $props();
 
   const items = itemsContext();
   const qc = useQueryClient();
@@ -223,6 +225,7 @@
           class:marked={m.id === at}
           class:pinned={!!pin}
           class:pending={m.pending === 'sending'}
+          class:cleared={!!dimThrough && !m.pending && m.id <= dimThrough}
           data-index={row.index}
           data-id={m.id}
           data-testid="message"
@@ -327,6 +330,7 @@
   .pin-mark { display: inline-flex; align-self: center; align-items: center; gap: 3px; min-height: 20px; padding: 0 6px; border: 0; border-radius: var(--r-full); background: var(--accent-soft); color: var(--accent); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
   .pin-mark:hover { background: var(--accent-soft-strong); }
   .pin-line { display: flex; margin-bottom: 1px; }
+  .row.cleared .msg { opacity: 0.55; }
   .day { display: flex; align-items: center; gap: 12px; padding: 8px 16px 6px; color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 600; }
   .day::before, .day::after { content: ''; flex: 1; height: 1px; background: var(--line); }
   .gutter { flex: none; width: 36px; }

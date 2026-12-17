@@ -21,7 +21,7 @@ import { agentFile, allTeams, configDir } from './teams.js';
 
 const TOP = ['status', 'send', 'receive', 'history', 'search', 'find', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'pins', 'pin', 'unpin', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
-  channel: ['list', 'create', 'follow', 'unfollow'],
+  channel: ['list', 'create', 'follow', 'unfollow', 'delete', 'restore', 'deleted'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
   agent: ['list', 'add', 'run', 'attach', 'stop', 'remove', 'questions', 'answer'],
   lease: ['list', 'claim', 'release', 'break', 'run'],
@@ -153,7 +153,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
       : cmd === 'agent' && verb === 'run' ? ['--act-for', '--directed-by', '--permissions', '--profile', '--wake-on', '--system-prompt', '--background', '--count', '--on']
       : cmd === 'agent' && (verb === 'stop' || verb === 'answer') ? ['--on']
       : cmd === 'host' && verb === 'run' ? ['--background', '--new-code']
-      : cmd === 'team' && verb === 'delete' ? ['--yes']
+      : (cmd === 'team' || cmd === 'channel') && verb === 'delete' ? ['--yes']
       : cmd === 'agent' && verb === 'add' ? ['--act-for', '--directed-by', '--profile', '--wake-on', '--system-prompt']
       : cmd === 'profile' && verb === 'schedule' ? ['--cron', '--tz', '--every', '--while-idle', '--words']
       : cmd === 'profile' && verb === 'set' ? ['--purpose', '--instructions', '--instructions-file', '--act-for', '--directed-by', '--wake-on', '--permissions', '--allow', '--clear']
@@ -181,7 +181,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
     const n = await names(ctx, team);
     return [...n.channels.map((c) => `#${c}`), ...n.people.map((p) => `@${p}`), ...n.agents.map((a) => `@${a}`)];
   }
-  if (cmd === 'channel' && (verb === 'follow' || verb === 'unfollow') && pos.length === 2) return (await names(ctx, team)).channels;
+  if (cmd === 'channel' && (verb === 'follow' || verb === 'unfollow' || verb === 'delete') && pos.length === 2) return (await names(ctx, team)).channels;
   if (cmd === 'team' && verb === 'remove' && pos.length === 2) return (await names(ctx, team)).people;
   if (cmd === 'profile' && ['show', 'edit', 'set', 'remove', 'history', 'revert'].includes(verb) && pos.length === 2) return profilesOf(await names(ctx, team));
   if (cmd === 'profile' && verb === 'schedule' && pos.length === 2) return ['list', 'set', 'remove'];

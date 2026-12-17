@@ -10,7 +10,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StoredLogin, safeUrl } from '@konjir/login';
 import type { AgentConfig, ConfigVersion, Layer, Note, NoteLine, Profile, ProfileChanges, ProfileLine } from './config.js';
-import type { AgentState, Channel, ChannelMessage, Found, Member, Message } from './names.js';
+import type { AgentState, Channel, ChannelDeletion, ChannelMessage, DeletedChannel, Found, Member, Message } from './names.js';
 
 /** What a server that can't do something yet answers, said plainly. */
 export class NotYet extends Error {}
@@ -214,6 +214,17 @@ export class TeamClient {
 
   /** konjir_make_channel: made, and followed. */
   async makeChannel(channel: string): Promise<Channel> { return (await this.call<{ channel: Channel }>('konjir_make_channel', { channel })).channel; }
+
+  /** konjir_delete_channel: without `confirm`, what deleting it would take (nothing changes); with it, its name, deleted. A person's only. */
+  deleteChannel(channel: string, confirm?: string): Promise<ChannelDeletion> {
+    return this.call<ChannelDeletion>('konjir_delete_channel', { channel, ...(confirm !== undefined ? { confirm } : {}) });
+  }
+
+  /** konjir_restore_channel: a deleted channel back, whole. A team owner's only. */
+  restoreChannel(channel: string) { return this.call<{ channel: string; restored: true }>('konjir_restore_channel', { channel }); }
+
+  /** konjir_list_deleted_channels: the team's deleted channels not yet purged. A team owner's only. */
+  async deletedChannels(): Promise<DeletedChannel[]> { return (await this.call<{ channels: DeletedChannel[] }>('konjir_list_deleted_channels')).channels; }
 
   /** konjir_follow_channel. */
   follow(channel: string) { return this.call<{ channel: string; following: boolean }>('konjir_follow_channel', { channel }); }

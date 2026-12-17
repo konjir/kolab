@@ -11,6 +11,9 @@
   the rows in order, for it to take the active one. Searching waits for the typing to pause; until
   the results for what is typed now are in, the last ones stay, and `fresh` is false: a key that
   takes a row should wait, rather than take one for an older query.
+
+  When what is typed is a channel's name that no channel has, and the host makes channels, the last
+  row is Create #name (createRow): picked, the composer makes the channel, then puts `#name` in.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -20,6 +23,7 @@
   import { hintOf, metaOf } from './format.ts';
   import Glyph from './Glyph.svelte';
   import { glyphOf } from './glyphs.ts';
+  import { NEW_CHANNEL_NAME, createRow } from './composer.ts';
 
   interface Props {
     query: string;
@@ -59,9 +63,13 @@
     });
     return out;
   });
-  $effect(() => { options = list; });
+  // Create #name, last, once the results for it are in and none of them, nor any channel the team has, is it.
+  const creating = $derived(items.host.makeChannel && NEW_CHANNEL_NAME.test(asked) && asked === query && found.isSuccess && !found.isPlaceholderData
+    && !list.some((i) => i.kind === 'channel' && i.id === asked) && !items.host.channels.includes(asked) ? createRow(asked) : undefined);
+  const rows = $derived(creating ? [...list, creating] : list);
+  $effect(() => { options = rows; });
   $effect(() => { fresh = found.isSuccess && !found.isPlaceholderData && asked === query; });
-  $effect(() => { if (active >= list.length) active = Math.max(0, list.length - 1); });
+  $effect(() => { if (active >= rows.length) active = Math.max(0, rows.length - 1); });
 
   let root = $state<HTMLElement>();
   $effect(() => {
@@ -76,7 +84,7 @@
     <p class="ki-empty">Searching…</p>
   {:else if found.isError && !list.length}
     <p class="ki-empty" role="alert">Couldn't search: {found.error?.message}</p>
-  {:else if !list.length}
+  {:else if !list.length && !creating}
     <p class="ki-empty" data-testid="item-picker-empty">{asked ? `Nothing called “${asked}”.` : 'Nothing to link to yet.'}</p>
   {/if}
   {#each groups as g (g.kind)}
@@ -98,6 +106,14 @@
       {/each}
     </div>
   {/each}
+  {#if creating}
+    {@const i = list.length}
+    <button type="button" role="option" id={rowId(i)} class="ki-option create" aria-selected={i === active} data-testid="item-create-channel" data-item={creating.id}
+      onpointerdown={(e) => e.preventDefault()} onpointermove={() => { active = i; }} onclick={() => onpick(creating)}>
+      <span class="mark"><Glyph name="channel" size={18} /></span>
+      <span class="text"><span class="title">Create #{creating.id}</span><span class="meta">A new channel, followed by you</span></span>
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -114,4 +130,7 @@
   .title { font-size: var(--fs-sm); font-weight: 600; }
   .meta { font-size: var(--fs-xs); color: var(--ink-muted); }
   .hint { font-size: var(--fs-xs); color: var(--stale); font-weight: 600; }
+  .create { margin-top: 2px; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-sm) var(--r-sm); }
+  .create .mark { background: var(--accent-soft); }
+  .create .title { color: var(--accent); }
 </style>

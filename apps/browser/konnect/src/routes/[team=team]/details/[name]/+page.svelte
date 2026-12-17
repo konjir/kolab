@@ -1,11 +1,13 @@
-<!-- A channel's details, opened from its title (the Expo app's details/[name].tsx): following it (every channel is public), what notifies you, and its pins (@konjir/browser-pins), each going to its message. -->
+<!-- A channel's details, opened from its title (the Expo app's details/[name].tsx): following it (every channel is public), what notifies you, and its pins (@konjir/browser-pins), each going to its message; at its foot, Delete channel… for those who may (DeleteChannel.svelte). -->
 <script lang="ts">
   import { page } from '$app/state';
   import { Icon } from '@konjir/browser-ui';
   import { PinGlyph, livePins, pinTitle, pinsHref, pinsQuery, pinsUi } from '@konjir/browser-pins';
   import { keys } from '@konjir/konnect-client/query';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { channelsQuery } from '#lib/queries.svelte.ts';
+  import { channelsQuery, meQuery, membersQuery, myTeamsQuery } from '#lib/queries.svelte.ts';
+  import DeleteChannel from '#lib/DeleteChannel.svelte';
+  import { mayOfferDelete } from '#lib/channel-removal.ts';
   import { conversationHref, searchHref, teamHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
   import { session } from '#lib/session.svelte.ts';
@@ -19,6 +21,12 @@
   const pinList = pinsQuery(() => (channel ? `#${name}` : undefined));
   const pins = $derived(livePins(pinList.data?.pins ?? [], pinUi.now));
   const here = $derived(conversationHref(data.team, 'channel', name));
+  const me = meQuery(() => data.team);
+  const members = membersQuery(() => data.team);
+  const mine = myTeamsQuery();
+  const owns = $derived(!!members.data?.members.find((m) => m.you)?.owns_team || !!mine.data?.teams.find((t) => t.team === data.team)?.owner);
+  const offerDelete = $derived(!!channel && mayOfferDelete(channel, me.data?.actor ?? '', owns, members.data?.members));
+  let deleting = $state(false);
   let busy = $state(false);
   let problem = $state('');
   async function follow(on: boolean) {
@@ -57,6 +65,12 @@
       </div>
     </section>
     <p class="k-body">Following a channel puts what's unread there on Home, bold, and in your notifications.</p>
+    {#if offerDelete}
+      <div class="k-card">
+        <button type="button" class="k-row destructive" onclick={() => { deleting = true; }} data-testid="delete-channel"><Icon name="delete" /><span class="k-row-label">Delete channel…</span></button>
+      </div>
+      <DeleteChannel team={data.team} channel={name} bind:open={deleting} />
+    {/if}
   {/if}
   {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
 </Screen>

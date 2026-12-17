@@ -19,7 +19,8 @@ export interface Who {
 export type ConversationRef = { channel_id: string; channel?: string } | { dm: [string, string] };
 
 /** What a session may do in a conversation, and how it names it (`#general`, `@bob`) and sends to it. */
-export interface Access { read: boolean; send: boolean; label: string; to: string | null }
+/** What a session may do in a conversation; `gone` for a deleted channel, whose things are as good as deleted. */
+export interface Access { read: boolean; send: boolean; label: string; to: string | null; gone?: boolean }
 
 export interface UploadHost {
   whoIs(token: string): Promise<Who>;

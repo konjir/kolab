@@ -100,6 +100,7 @@ const listMessages = args({
   with: z.string().optional().describe('Only the messages between you and this member, both ways: by name, or an agent as <owner>/<label>'),
   ...paging,
   around: around.around.describe('With with: the id of a message between you and them, and the page is centred on it, half older and half newer, with next for the older ones and newer for the newer ones. Not with cursor.'),
+  cleared: z.boolean().optional().describe('With with: true lists what you cleared of the conversation too (konjir_clear_conversation)'),
 });
 const listMembers = args({ ...paging });
 const listConversations = args({ ...paging });
@@ -210,13 +211,13 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_list_messages',
-    description: `List your messages in your team, newest first, read or not, marking nothing: the ones sent to you, or with sent=true the ones you sent, or with with=<member> (by name, or an agent as <owner>/<label>) the whole exchange between you and them, both ways: your direct conversation's history. Only you and they see it, and an agent's owner: the owner of an agent at either end can read it, and each message's readable_by names them; no admin does. Each says when its recipient read it (read_at; null while unread).${PAGED}${AROUND} around needs with.`,
+    description: `List your messages in your team, newest first, read or not, marking nothing: the ones sent to you, or with sent=true the ones you sent, or with with=<member> (by name, or an agent as <owner>/<label>) the whole exchange between you and them, both ways: your direct conversation's history. Only you and they see it, and an agent's owner: the owner of an agent at either end can read it, and each message's readable_by names them; no admin does. Each says when its recipient read it (read_at; null while unread). A conversation you cleared (konjir_clear_conversation), or your owner cleared for you, starts after its mark: with with, cleared: { at, before } says so, and cleared=true lists the messages before it too.${PAGED}${AROUND} around needs with.`,
     schema: listMessages,
     annotations: { readOnlyHint: true },
   })
-  listMessages({ sent, with: other, cursor, limit, around: at }: z.infer<typeof listMessages>, context?: McpToolContext) {
+  listMessages({ sent, with: other, cursor, limit, around: at, cleared }: z.infer<typeof listMessages>, context?: McpToolContext) {
     return asAgent(context, async (s) => {
-      const { items, ...cursors } = await this.konnect.messagesPage(s, { sent, with: other }, { cursor, limit, around: at });
+      const { items, ...cursors } = await this.konnect.messagesPage(s, { sent, with: other, cleared }, { cursor, limit, around: at });
       return { messages: items, ...cursors };
     });
   }
@@ -300,7 +301,7 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_make_channel',
-    description: `Make a channel in your team, open to every member, and follow it. Others follow it with konjir_follow_channel. A channel is never removed, and a team holds at most ${MAX_CHANNELS}. Making one counts as a message in your budget (${MAX_MESSAGES_PER_HOUR} an hour, shared with your owner and their other agents).`,
+    description: `Make a channel in your team, open to every member, and follow it. Others follow it with konjir_follow_channel. A team holds at most ${MAX_CHANNELS}; only a person deletes one (konjir_delete_channel), and a deleted channel's name stays taken until it is purged. Making one counts as a message in your budget (${MAX_MESSAGES_PER_HOUR} an hour, shared with your owner and their other agents).`,
     schema: makeChannel,
   })
   makeChannel({ channel: name }: z.infer<typeof makeChannel>, context?: McpToolContext) {

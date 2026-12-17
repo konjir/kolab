@@ -27,6 +27,8 @@ export interface IO {
   open?: (u: URL) => void | Promise<void>;
   /** The message, when `konnect send` is given none; by default, standard input. */
   stdin?: () => Promise<string>;
+  /** The person's answer to `question`, typed at the terminal (`konnect channel delete`); by default asked on standard error and read from standard input, when it is a terminal. */
+  answer?: (question: string) => Promise<string>;
   /** Serves `konnect mcp`; by default over this process's stdio. */
   serve?: (opts: McpOptions) => Promise<void>;
   /** Starts an agent's harness (claude, codex, opencode); by default in this terminal. -1: it isn't installed. */

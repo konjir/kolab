@@ -97,7 +97,7 @@ test('the owner deletes a team, named and with --yes: everything in it goes, eve
   expect(asked).toMatch(/^konnect team delete hub deletes team hub and everything in it, for everyone, and it can't be undone: /);
   expect(asked).toContain('\nTo delete it: konnect team delete hub --yes\nTo close it and keep everything instead: konnect team archive hub');
   expect(await exitOf(ann.run(['team', 'delete', 'hub']))).toBe(2);
-  expect(await fails(ann.run(['team', 'list', '--yes']))).toBe('konnect team list takes no --yes: only konnect team delete does');
+  expect(await fails(ann.run(['team', 'list', '--yes']))).toBe('konnect team list takes no --yes: only konnect team delete and konnect channel delete do');
   expect(await fails(bo.run(['team', 'delete', 'hub', '--yes']))).toBe('only team hub\'s owner can delete it');
   expect(await fails(bo.run(['team', 'archive', 'hub']))).toBe('only team hub\'s owner can archive it');
   expect(await fails(bo.run(['--agent', 'x', 'team', 'delete', 'hub', '--yes']))).toMatch(/team delete/);

@@ -317,7 +317,7 @@ test('a search reads a bounded number of messages, whether its words are rare or
   type Plan = { 'Node Type': string; 'Relation Name'?: string; 'Actual Rows'?: number; 'Actual Loops'?: number; 'Rows Removed by Filter'?: number; 'Rows Removed by Index Recheck'?: number; 'Index Name'?: string; Plans?: Plan[] };
   const run = async (q: string, channel: string | null) => {
     const [{ 'QUERY PLAN': [{ Plan: plan }] }] = (await konnect.db.query<{ 'QUERY PLAN': [{ Plan: Plan }] }>(`explain (analyze, format json) ${searchSql(1)}`,
-      ['hub', q, true, channel, ['ann'], null, null, 6, cap + 1, 'ann'])).rows;
+      ['hub', q, true, channel, ['ann'], null, null, 6, cap + 1, null, null, null, 'ann'])).rows;
     const read: Record<string, number> = {};
     const indexes = new Set<string>();
     const walk = (n: Plan) => {
