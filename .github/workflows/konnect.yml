@@ -103,11 +103,15 @@ jobs:
 
       # The published konnect talks to the hosted server by default, checked without connecting to it:
       # its help names it, and with nothing signed in it says so before any request.
-      - name: The published build defaults to the hosted server
+      - name: The published build names no installation of its own
         run: |
           cd "$RUNNER_TEMP"
-          env -u KONNECT_URL node "$GITHUB_WORKSPACE/apps/konnect/dist-npm/konnect.mjs" help | grep -F 'https://konnect.konjir.com/mcp'
-          if out=$(env -u KONNECT_URL KONNECT_CONFIG_DIR="$RUNNER_TEMP/none" node "$GITHUB_WORKSPACE/apps/konnect/dist-npm/konnect.mjs" status 2>&1); then echo "::error::konnect status succeeded with nothing logged in"; exit 1; fi
+          if env -u KONNECT_URL node "$GITHUB_WORKSPACE/apps/konnect/dist-npm/konnect.mjs" help | grep -F 'https://konnect.konjir.com'; then echo "::error::konnect's help names the hosted service"; exit 1; fi
+          set +e
+          out=$(env -u KONNECT_URL KONNECT_CONFIG_DIR="$RUNNER_TEMP/none" node "$GITHUB_WORKSPACE/apps/konnect/dist-npm/konnect.mjs" status 2>&1)
+          code=$?
+          set -e
+          if [ "$code" != 3 ]; then echo "::error::konnect status with no installation exited $code, not 3: $out"; exit 1; fi
           echo "$out" | grep -F "you aren't logged in to a team: run konnect login, or konnect team create <name>"
 
       - name: konnect against a local server, as the bundle and as the installed package

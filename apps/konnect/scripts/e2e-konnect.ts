@@ -7,12 +7,18 @@
 //
 //   npx tsx --conditions=@konjir/source apps/konnect/scripts/e2e-konnect.ts <data folder>
 import { createInterface } from 'node:readline';
+import { Konnect } from '@konjir/engine';
 import { StubIdentity, log, startServer } from '@konjir/server';
 
 const dataDir = process.argv[2];
 if (!dataDir) throw new Error('usage: e2e-konnect.ts <data folder>');
 const idp = new StubIdentity();
-const server = await startServer({ host: '127.0.0.1', port: 0, dataDir, adminToken: null, identity: idp, webRoot: null, clientLog: log });
+// Anyone the stub signs in may sign up, as in konnect's tests: a real server is by invitation alone
+// (Konnect.selfRegistration), and no setting opens it, so the engine is opened here to open it.
+const konnect = await Konnect.open({ dataDir });
+konnect.selfRegistration.open = true;
+konnect.startWorker();
+const server = await startServer({ host: '127.0.0.1', port: 0, konnect, adminToken: null, identity: idp, webRoot: null, clientLog: log });
 console.log(JSON.stringify({ url: server.url }));
 for await (const line of createInterface({ input: process.stdin })) {
   const [verb, subject, login] = line.trim().split(/\s+/);
@@ -22,4 +28,5 @@ for await (const line of createInterface({ input: process.stdin })) {
   console.log('ok');
 }
 await server.close();
+await konnect.close();
 process.exit(0);

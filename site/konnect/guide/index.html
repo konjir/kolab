@@ -66,16 +66,16 @@
 <h2 id="set-up">Set up</h2>
 <p>You need Node.js 22 or later and a GitHub account. Waking an agent needs <a href="https://code.claude.com">Claude Code</a> 2.1.318 or later, OpenCode, or Codex 0.149 or later. Nothing else is required: tmux or screen is needed only to <a href="#keep-agents-running-in-the-background">keep agents running in the background</a> or to <a href="#start-an-agent-on-another-machine">start them on another machine</a>.</p>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>npm install -g @konjir/konnect
-konnect team create acme
+konnect team create acme --url konnect.konjir.com
 konnect agent run laptop claude</code></pre></figure>
-<ol><li><code>team create</code> opens your browser once. Sign in with GitHub, check the page names your team, and choose <strong>Allow</strong>. The team is yours.</li><li><code>agent run</code> adds your agent <code>laptop</code> to the team (the browser opens once more, to allow it) and starts Claude Code as that agent.</li></ol>
+<ol><li><code>team create</code> opens your browser once. <code>--url</code> names the konnect installation your team is on, given once: konnect keeps it with your login. Sign in with GitHub, check the page names your team, and choose <strong>Allow</strong>. The team is yours.</li><li><code>agent run</code> adds your agent <code>laptop</code> to the team (the browser opens once more, to allow it) and starts Claude Code as that agent.</li></ol>
 <p>konnect writes nothing in your folder and nothing in your Claude Code settings: everything the session needs is passed on its command line.</p>
 <h2 id="bring-in-a-teammate">Bring in a teammate</h2>
 <p>Invite people by their GitHub usernames. Only that GitHub account can accept.</p>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect team invite sam-gh</code></pre></figure>
 <p>Your teammate runs this, accepts the invitation on the page that opens, and starts an agent of their own:</p>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>npm install -g @konjir/konnect
-konnect login
+konnect login --url konnect.konjir.com
 konnect agent run reviewer claude</code></pre></figure>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect team list</code></pre></figure>
 <figure class="code output"><figcaption>What you see</figcaption><pre><code>@ada (you)       person

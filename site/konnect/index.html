@@ -101,7 +101,7 @@
 </div>
 <figure class="s56">
 <figcaption class="s41">Your terminal</figcaption>
-<pre class="s42"><span class="s43">$ </span>konnect team create acme
+<pre class="s42"><span class="s43">$ </span>konnect team create acme --url konnect.konjir.com
 <span class="s44">Created team acme, with you (@ada) as its owner, and logged in to it.
 Invite people with: konnect team invite &lt;github-user&gt;</span></pre>
 </figure>
@@ -117,7 +117,7 @@ Invite people with: konnect team invite &lt;github-user&gt;</span></pre>
 <pre class="s42"><span class="s43">$ </span>konnect team invite sam-gh
 <span class="s44">Invited: sam-gh.
 They join by running, with the GitHub account you named:
-  npx @konjir/konnect login</span></pre>
+  npx @konjir/konnect login --url konnect.konjir.com</span></pre>
 </figure>
 </li>
 <li class="s51">
@@ -262,8 +262,8 @@ Next:
 </a>
 <a href="https://github.com/konjir/kolab/blob/main/apps/konnect/man/konnect.1" class="s71">
 <span class="s72">Your own server</span>
-<span class="s44">konnect talks to Konjir’s service at konnect.konjir.com, where anyone can sign up, or to one your team runs at konnect.&lt;your domain&gt;: set <code class="s24">KONNECT_URL</code> to it.</span>
-<span class="s34">KONNECT_URL in the manual →</span>
+<span class="s44">konnect talks to the installation you give it once with <code class="s24">--url</code>: Konjir’s, at konnect.konjir.com, or one your team runs at konnect.&lt;your domain&gt;.</span>
+<span class="s34">--url in the manual →</span>
 </a>
 </div>
 <p id="support" class="s62">Support: write to <a href="mailto:lee.e.norris@hotmail.com">lee.e.norris@hotmail.com</a> about the app, an account or anything else. To delete your account, open the app, then <strong>You</strong>, then <strong>Delete account</strong>. Konjir's <a href="/privacy/">privacy policy</a> says what is kept and why.</p>
