@@ -180,6 +180,6 @@
   .pad p { margin: 0 0 8px; }
   ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
   .tick { color: var(--accent); }
-  .about { font-size: 13px; color: var(--ink-muted); }
+  .about { font-size: var(--fs-sm); color: var(--ink-muted); }
   .about summary { cursor: pointer; }
 </style>

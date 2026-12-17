@@ -71,11 +71,13 @@
   .title { display: flex; flex: 1; flex-direction: column; min-width: 0; }
   .name, .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name { font-weight: 600; }
-  .meta { font-size: 12.5px; opacity: 0.75; }
-  .tool { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer; }
+  .meta { font-size: var(--fs-xs); color: rgba(255, 255, 255, 0.78); }
+  .tool { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: inherit; cursor: pointer; }
   .tool:hover { background: rgba(255, 255, 255, 0.14); }
+  /* On the dark stage whatever the theme: a light ring. */
+  .tool:focus-visible { outline: 2px solid #fef6bf; outline-offset: 2px; }
   .stage { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-height: 0; padding: 0 8px 16px; }
   .stage img { max-width: calc(100% - 112px); max-height: 100%; object-fit: contain; }
-  .problem { margin: 0 12px; color: #ffb4a8; font-size: 13px; }
-  @media (max-width: 600px) { .stage img { max-width: 100%; } .nav { position: absolute; bottom: 16px; background: rgba(0, 0, 0, 0.5); } .nav:first-child { left: 16px; } .nav:last-child { right: 16px; } }
+  .problem { margin: 0 12px; color: #ffb4a8; font-size: var(--fs-sm); }
+  @media (max-width: 600px) { .stage img { max-width: 100%; } .nav { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: rgba(0, 0, 0, 0.5); } .nav:first-child { left: 16px; } .nav:last-child { right: 16px; } }
 </style>

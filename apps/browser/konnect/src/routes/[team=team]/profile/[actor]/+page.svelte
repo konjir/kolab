@@ -47,7 +47,7 @@
 
 <style>
   .who { display: flex; align-items: center; gap: 16px; }
-  .who .k-title { font-size: 28px; }
+  .who .k-title { font-size: var(--fs-3xl); }
   .who p { margin: 0; }
   .kb { align-self: flex-start; }
 </style>

@@ -244,9 +244,9 @@
 </Screen>
 
 <style>
-  .sub { display: block; font-size: 14px; font-weight: 400; color: var(--ink-muted); }
-  .small { font-size: 14px; }
+  .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
+  .small { font-size: var(--fs-sm); }
   .ours { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .actions { display: flex; gap: 12px; }
-  code { font-family: var(--font-mono); font-size: 14px; }
+  code { font-family: var(--font-mono); font-size: var(--fs-sm); }
 </style>

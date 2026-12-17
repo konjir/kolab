@@ -63,9 +63,9 @@
 
 <style>
   .who { display: flex; align-items: center; gap: 16px; }
-  .who .k-title { font-size: 28px; }
+  .who .k-title { font-size: var(--fs-3xl); }
   .who p { margin: 0; }
   .kb { align-self: flex-start; }
-  .small { font-size: 14px; }
-  code { font-family: var(--font-mono); font-size: 14px; }
+  .small { font-size: var(--fs-sm); }
+  code { font-family: var(--font-mono); font-size: var(--fs-sm); }
 </style>

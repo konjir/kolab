@@ -10,17 +10,20 @@ export const esc = escapeHtml;
 /**
  * The pages' one style sheet, inline, allowed by its hash: the pages load nothing, and run no script.
  * It is Konjir's standalone page (@konjir/brand: the tokens of both themes, the wordmark, the
- * horizon), which the CLI's sign-in page is built on too, and the forms these pages add to it.
+ * horizon), which the CLI's sign-in page is built on too, and the forms these pages add to it. Its
+ * buttons are konnect's app's (.kb in @konjir/browser-ui's base.css): 44px tall, the brand's leaf
+ * shape, the primary filled in the accent, so signing in and the app look the same.
  */
 const STYLE = [
   standalonePageCss(),
   'fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600;margin-bottom:6px}',
   'label.opt{display:flex;gap:8px;align-items:flex-start;padding:6px 0}label.opt small{display:block;color:var(--ink-muted)}',
   'input[type=radio],input[type=checkbox]{accent-color:var(--accent);margin-top:5px}',
-  'input[type=text]{width:100%;padding:8px 10px;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--surface-sunken);color:var(--ink);font:inherit;margin-top:4px}',
-  '.row{display:flex;gap:8px;margin-top:20px}',
-  'button{font:inherit;min-height:40px;padding:8px 18px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:transparent;color:var(--ink);cursor:pointer}',
-  'button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}',
+  'input[type=text]{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--surface-raised);color:var(--ink);font:inherit;margin-top:4px}',
+  '.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}',
+  'button{font:inherit;font-weight:600;min-height:44px;padding:8px 22px;border-radius:22px 6px 18px 22px;border:1px solid var(--line-strong);background:transparent;color:var(--ink);cursor:pointer}',
+  'button:hover{border-color:var(--ink-muted)}',
+  'button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}button.primary:hover{filter:brightness(1.07)}',
   '.err{color:var(--boundary);font-weight:600}',
   'dl.locked{margin:16px 0}dl.locked dt{font-weight:600;margin-top:10px}dl.locked dd{margin:2px 0 0}dl.locked small{display:block;color:var(--ink-muted)}',
   'ul.choices{list-style:none;padding:0;margin:8px 0}ul.choices li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line-strong)}',
@@ -29,7 +32,7 @@ const STYLE = [
   'button.link{min-height:0;padding:0;border:0;background:none;color:var(--accent);text-decoration:underline;font-size:.9em}',
   // The sign-in page's buttons, one per identity provider (signInPage).
   '.idps{display:flex;flex-direction:column;gap:12px;margin:20px 0 8px}',
-  'a.idp{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 18px;border-radius:var(--r-md);border:1px solid var(--line-strong);color:var(--ink);font-weight:600;text-decoration:none}',
+  'a.idp{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 22px;border-radius:24px 7px 19px 24px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600;text-decoration:none}a.idp:hover{filter:brightness(1.07)}',
 ].join('\n');
 const STYLE_HASH = createHash('sha256').update(STYLE).digest('base64');
 const csp = (formTargets: string[]) =>

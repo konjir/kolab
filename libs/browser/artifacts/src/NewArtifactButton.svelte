@@ -20,6 +20,6 @@
 </button>
 
 <style>
-  .ka-new:not(.words) { width: 36px; height: 36px; padding: 0; }
+  .ka-new:not(.words) { width: var(--tap, 36px); height: var(--tap, 36px); padding: 0; }
   .ka-new.words { color: var(--ink); }
 </style>

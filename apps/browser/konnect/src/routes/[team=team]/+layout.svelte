@@ -110,13 +110,15 @@
 </div>
 
 <style>
-  .shell { box-sizing: border-box; display: flex; justify-content: center; height: 100%; padding-bottom: 11px; }
-  .shell.desk { max-width: 1240px; margin: 0 auto; }
-  .side { flex: none; width: 320px; min-height: 0; border-right: 1px solid var(--line); }
-  .shell.desk { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
-  .shell.desk.wide { max-width: none; }
+  /*
+   * Full-bleed at every width: each screen caps its own measure. The foot clears the horizon and,
+   * on a phone with a home indicator, the safe area under it (the tab bar doesn't add it again);
+   * a phone held sideways keeps clear of its notch.
+   */
+  .shell { box-sizing: border-box; display: flex; height: 100%; padding-bottom: calc(var(--kj-horizon-h, 11px) + env(safe-area-inset-bottom, 0px)); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+  .side { flex: none; width: 300px; min-height: 0; border-right: 1px solid var(--line); background: var(--surface-raised); }
   .shell.full .side, .shell.full .pane { display: none; }
   .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
   .screen { flex: 1; min-height: 0; }
-  .refused { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; height: 100%; padding: 24px; text-align: center; font-size: 17px; }
+  .refused { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 16px; height: 100%; padding: 24px; text-align: center; font-size: var(--fs-lg); }
 </style>

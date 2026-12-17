@@ -6,7 +6,8 @@
   when); Preview / Code for the kinds whose preview isn't their text; Wrap for code; Copy for text;
   Download; Share, a popover with the public link's switch, the link, Copy link, and the system's
   share sheet where there is one; Full screen and ✕ in the panel; and ⋯: Copy as new, Upload a new
-  version, Who can edit, Open in new tab, and Delete. On a phone, Copy and Download move into ⋯.
+  version, Who can edit, Open in new tab, and Delete. On a phone, and in a panel narrower than
+  520px, Copy and Download move into ⋯. With only one version, there's no switcher.
   What the person may not do (can_edit, can_manage) is not offered.
 -->
 <script lang="ts">
@@ -134,7 +135,7 @@
         </span>
       {/if}
       <div class="tools">
-        <span class="versions">
+        {#if latest > 1}<span class="versions">
           <button type="button" class="ka-tool" aria-label="Older version" title="Older version" disabled={n <= 1} onclick={() => go(n - 1)} data-testid="artifact-older"><Glyph name="prev" /></button>
           <Menu label="Versions" testid="artifact-versions" align={panel ? 'end' : 'start'}>
             {#snippet button()}<span data-testid="artifact-version">v{n} of {latest}</span>{/snippet}
@@ -148,7 +149,7 @@
             {/snippet}
           </Menu>
           <button type="button" class="ka-tool" aria-label="Newer version" title="Newer version" disabled={n >= latest} onclick={() => go(n + 1)} data-testid="artifact-newer"><Glyph name="next" /></button>
-        </span>
+        </span>{/if}
         {#if previewed}
           <span class="switch" role="group" aria-label="Show">
             <button type="button" class="ka-tool" aria-pressed={mode === 'preview'} onclick={() => { mode = 'preview'; }} data-testid="artifact-preview">Preview</button>
@@ -160,10 +161,10 @@
         {/if}
         <span class="grow"></span>
         {#if panel && textual}
-          <button type="button" class="ka-tool" aria-label="Copy" title="Copy" disabled={busy === 'copy'} onclick={() => copyText(a)} data-testid="artifact-copy"><Glyph name="copy" /></button>
+          <button type="button" class="ka-tool roomy" aria-label="Copy" title="Copy" disabled={busy === 'copy'} onclick={() => copyText(a)} data-testid="artifact-copy"><Glyph name="copy" /></button>
         {/if}
         {#if panel}
-          <a class="ka-tool" href={source.downloadUrl} download={a.version.file_name ?? ''} aria-label="Download" title="Download" data-testid="artifact-download"><Glyph name="download" /></a>
+          <a class="ka-tool roomy" href={source.downloadUrl} download={a.version.file_name ?? ''} aria-label="Download" title="Download" data-testid="artifact-download"><Glyph name="download" /></a>
         {/if}
         <Menu label="Share" testid="artifact-share" bind:open={shareOpen}>
           {#snippet button()}<Glyph name="share" />{#if panel}<span>Share</span>{/if}{/snippet}
@@ -199,12 +200,10 @@
         <Menu label="More" testid="artifact-more">
           {#snippet button()}<Glyph name="more" />{/snippet}
           {#snippet children(close)}
-            {#if !panel && textual}
-              <button type="button" class="ka-item" onclick={() => { close(); void copyText(a); }}><Glyph name="copy" />Copy</button>
+            {#if textual}
+              <button type="button" class="ka-item cramped" onclick={() => { close(); void copyText(a); }}><Glyph name="copy" />Copy</button>
             {/if}
-            {#if !panel}
-              <a class="ka-item" href={source.downloadUrl} download={a.version.file_name ?? ''} onclick={close}><Glyph name="download" />Download</a>
-            {/if}
+            <a class="ka-item cramped" href={source.downloadUrl} download={a.version.file_name ?? ''} onclick={close}><Glyph name="download" />Download</a>
             <button type="button" class="ka-item" disabled={busy === 'copy-new'} onclick={() => { close(); void copyAsNew(a); }} data-testid="artifact-copy-new"><Glyph name="copy" />Copy as new</button>
             {#if a.can_edit}
               <button type="button" class="ka-item" disabled={busy === 'upload'} onclick={() => { close(); upload?.click(); }} data-testid="artifact-upload"><Glyph name="upload" />Upload a new version</button>
@@ -243,26 +242,38 @@
 </section>
 
 <style>
-  .ka-view { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--surface); }
+  /* A container, so a narrow panel moves Copy and Download into ⋯ (.roomy and .cramped). */
+  .ka-view { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--surface); container-type: inline-size; }
   .head { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 8px; border-bottom: 1px solid var(--line); }
-  .screen .head { padding: 6px 8px; }
+  .screen .head { padding: 6px 12px; }
+  .ka-view :global(.cramped) { display: none; }
+  .screen :global(.cramped) { display: flex; }
+  .screen .roomy { display: none; }
+  @container (max-width: 520px) {
+    .roomy { display: none; }
+    .ka-view :global(.cramped) { display: flex; }
+  }
   .title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .kind { display: inline-flex; color: var(--accent); }
-  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 700; }
-  .tools { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-lg); font-weight: 700; }
+  /* The tools' icons line up with the title's: each button's own padding hangs into the inset. */
+  .tools { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin-right: -8px; }
+  .versions { margin-left: -8px; }
   .versions { display: inline-flex; align-items: center; }
-  .switch { display: inline-flex; margin-left: 6px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; }
-  .switch .ka-tool { height: 28px; }
+  .versions + .switch { margin-left: 6px; }
+  .switch { display: inline-flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-md); }
+  .switch .ka-tool { height: calc(var(--tap, 36px) - 6px); border-radius: var(--r-sm); }
+  @media (pointer: coarse) { .switch { padding: 0; } .switch .ka-tool { height: calc(var(--tap, 44px) - 2px); } }
   .grow { flex: 1; }
-  .about { margin: 0; padding: 0 4px; font-size: 12.5px; color: var(--ink-muted); }
+  .about { margin: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
   .about a { color: var(--accent); }
   .is-public { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); }
   .state { margin: 0; padding: 32px 16px; color: var(--ink-muted); text-align: center; }
   .share { display: flex; flex-direction: column; gap: 8px; width: 300px; max-width: 100%; padding: 6px; }
   .public { display: flex; align-items: center; gap: 12px; cursor: pointer; }
-  .public-words { flex: 1; display: flex; flex-direction: column; font-size: 13px; color: var(--ink-muted); }
-  .public-words strong { color: var(--ink); font-size: 14px; }
+  .public-words { flex: 1; display: flex; flex-direction: column; font-size: var(--fs-sm); color: var(--ink-muted); }
+  .public-words strong { color: var(--ink); font-size: var(--fs-md); }
   .link { display: flex; gap: 6px; }
-  .link .k-input { flex: 1; min-width: 0; height: 34px; font-size: 13px; }
+  .link .k-input { flex: 1; min-width: 0; height: 36px; font-size: var(--fs-sm); }
   .hidden { display: none; }
 </style>

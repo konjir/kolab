@@ -80,7 +80,7 @@
 
 <style>
   .account { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); }
-  .name { margin: 0; font-size: 18px; font-weight: 700; }
-  .sub { margin: 0; font-size: 14px; color: var(--ink-muted); }
-  .small { font-size: 13px; margin-top: -12px; }
+  .name { margin: 0; font-size: var(--fs-xl); font-weight: 700; }
+  .sub { margin: 0; font-size: var(--fs-sm); color: var(--ink-muted); }
+  .small { font-size: var(--fs-sm); margin-top: -12px; }
 </style>

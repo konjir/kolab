@@ -196,5 +196,5 @@
 </Screen>
 
 <style>
-  .small { font-size: 14px; }
+  .small { font-size: var(--fs-sm); }
 </style>

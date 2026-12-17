@@ -68,16 +68,16 @@
 
 <style>
   .ka-public { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  .banner { flex: none; margin: 0; padding: 8px 16px; background: var(--accent-soft); border-bottom: 1px solid var(--line); font-size: 13px; text-align: center; }
+  .banner { flex: none; margin: 0; padding: 8px 16px; background: var(--accent-soft); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); text-align: center; }
   .head { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-  h1 { flex: 1; min-width: 0; font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .about { color: var(--ink-muted); font-size: 13px; }
-  .switch { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 10px; }
+  h1 { flex: 1; min-width: 0; font-family: var(--font-display); font-weight: 600; font-size: var(--fs-xl); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .about { color: var(--ink-muted); font-size: var(--fs-sm); }
+  .switch { display: inline-flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-md); }
   .head .kb { display: inline-flex; align-items: center; gap: 6px; }
   .body { flex: 1; min-height: 0; display: flex; }
   .state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 32px 16px; color: var(--ink-muted); text-align: center; }
   .state h1 { flex: none; color: var(--ink); }
   .state p { margin: 0; }
-  .foot { flex: none; padding: 10px; border-top: 1px solid var(--line); text-align: center; font-size: 13px; }
+  .foot { flex: none; padding: 10px; border-top: 1px solid var(--line); text-align: center; font-size: var(--fs-sm); }
   .foot a { color: var(--ink-muted); }
 </style>

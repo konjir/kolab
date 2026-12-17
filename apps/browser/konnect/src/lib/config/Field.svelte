@@ -36,8 +36,8 @@
   .field { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; }
   .k-input { width: 100%; }
   .box { height: auto; min-height: 88px; padding: 10px 12px; line-height: 1.45; resize: vertical; font-family: inherit; }
-  .mono { font-family: var(--font-mono); font-size: 14px; }
+  .mono { font-family: var(--font-mono); font-size: var(--fs-sm); }
   .k-input:disabled { opacity: 0.7; }
-  .count { align-self: flex-end; font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); }
+  .count { align-self: flex-end; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-muted); }
   .count.over { color: var(--boundary); }
 </style>

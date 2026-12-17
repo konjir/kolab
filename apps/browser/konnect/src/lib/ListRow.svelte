@@ -41,13 +41,15 @@
 </svelte:element>
 
 <style>
-  .lr { display: flex; align-items: center; gap: 12px; padding: 10px 14px; color: var(--ink); text-decoration: none; }
-  a.lr:hover, .lr.current { background: var(--accent-soft); color: var(--ink); }
+  .lr { display: flex; align-items: center; gap: 12px; min-height: 56px; box-sizing: border-box; padding: 8px 14px; color: var(--ink); text-decoration: none; }
+  a.lr:hover { background: var(--accent-soft); color: var(--ink); }
+  .lr.current { background: var(--accent-soft-strong); box-shadow: inset 3px 0 var(--accent); color: var(--ink); }
+  .lr.current .title { color: var(--ink); font-weight: 600; }
   .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 500; color: var(--ink-muted); }
+  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); font-weight: 500; color: var(--ink-muted); }
   .unread .title { font-weight: 700; color: var(--ink); }
-  .time { font-size: 12px; color: var(--ink-muted); flex: none; }
-  .sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--ink-muted); }
+  .time { font-size: var(--fs-xs); color: var(--ink-muted); flex: none; }
+  .sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-muted); }
   .sub.alert { color: var(--boundary); font-weight: 600; }
 </style>

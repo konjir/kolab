@@ -22,7 +22,7 @@
   };
 </script>
 
-<Menu label="Attach" testid="attach" align="start" class="ka-attach" {disabled}>
+<Menu label="Attach" testid="attach" align="start" placement="up" class="ka-attach" {disabled}>
   {#snippet button()}<Glyph name="attach" size={20} />{/snippet}
   {#snippet children(close)}
     <button type="button" class="ka-item" onclick={() => { close(); chooser?.click(); }} data-testid="attach-file"><Glyph name="upload" />Choose file</button>
@@ -36,5 +36,5 @@
 
 <style>
   .ka-hidden { display: none; }
-  :global(.ka-attach) { width: 36px; height: 36px; border-radius: 8px; }
+  :global(.ka-attach) { width: var(--tap, 36px); height: var(--tap, 36px); border-radius: var(--r-md); }
 </style>

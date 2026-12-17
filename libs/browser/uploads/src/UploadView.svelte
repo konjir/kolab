@@ -72,16 +72,16 @@
   .ku-view { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; height: 100%; padding: 16px; overflow: auto; color: var(--ink); }
   header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .title { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-  h1 { margin: 0; overflow-wrap: anywhere; font-size: 18px; }
-  .meta, .note { font-size: 13px; color: var(--ink-muted); }
+  h1 { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-xl); }
+  .meta, .note { font-size: var(--fs-sm); color: var(--ink-muted); }
   .meta a { color: inherit; }
-  .button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-raised); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; }
+  .button { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: var(--tap, 36px); padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 600; text-decoration: none; cursor: pointer; }
   .button:hover { border-color: var(--accent); }
   .body { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 0; }
-  .body img, .body video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-md, 8px); }
+  .body img, .body video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-md); }
   .body audio { width: min(100%, 480px); }
   .file, .gone { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--ink-muted); text-align: center; }
   .gone { margin: auto; }
   .gone h1 { color: var(--ink); }
-  .problem { margin: 0; color: var(--boundary); font-size: 13px; }
+  .problem { margin: 0; color: var(--boundary); font-size: var(--fs-sm); }
 </style>

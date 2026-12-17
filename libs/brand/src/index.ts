@@ -28,7 +28,8 @@ export interface Palette {
   surface: string; 'surface-raised': string; 'surface-sunken': string;
   line: string; 'line-strong': string;
   ink: string; 'ink-muted': string; secondary: string;
-  accent: string; 'on-accent': string; 'accent-soft': string; focus: string;
+  /** The accent's tints: `accent-soft` for a hover, `accent-soft-strong` for what is selected. */
+  accent: string; 'on-accent': string; 'accent-soft': string; 'accent-soft-strong': string; focus: string;
   /** The four states of a mark: in step, stale, a question, a boundary crossed. */
   clean: string; stale: string; question: string; boundary: string;
   /** The wordmark's two lights. */
@@ -43,8 +44,8 @@ export interface Palette {
 const PREDAWN: Palette = {
   surface: '#16140f', 'surface-raised': '#211e18', 'surface-sunken': '#0e0d09',
   line: '#3a352c', 'line-strong': '#776f5f',
-  ink: '#f2ebd3', 'ink-muted': '#aeadb3', secondary: '#9ea4ba',
-  accent: '#e9ba7b', 'on-accent': '#16140f', 'accent-soft': '#2e2618', focus: '#fef6bf',
+  ink: '#f2ebd3', 'ink-muted': '#b3ab98', secondary: '#bdb5a2',
+  accent: '#e9ba7b', 'on-accent': '#16140f', 'accent-soft': '#2e2618', 'accent-soft-strong': '#3d3220', focus: '#fef6bf',
   clean: '#8fb7c9', stale: '#e9ba7b', question: '#b9b3d6', boundary: '#f08a5d',
   sun: '#e9ba7b', moon: '#fef6bf',
   'sky-zenith': '#656c82', 'sky-veil': '#aeadb3', 'sky-glow': '#fef6bf', 'sky-horizon': '#e9ba7b', 'sky-field': '#77695d',
@@ -55,8 +56,8 @@ const PREDAWN: Palette = {
 const DAYBREAK: Palette = {
   surface: '#f8f2d6', 'surface-raised': '#fdf9e8', 'surface-sunken': '#efe8cc',
   line: '#d9d1b4', 'line-strong': '#8c8470',
-  ink: '#1e1b15', 'ink-muted': '#57586a', secondary: '#4a5166',
-  accent: '#8a5410', 'on-accent': '#fff8e6', 'accent-soft': '#f3e3bf', focus: '#8a5410',
+  ink: '#1e1b15', 'ink-muted': '#5c5646', secondary: '#4f4a3c',
+  accent: '#8a5410', 'on-accent': '#fff8e6', 'accent-soft': '#f3e3bf', 'accent-soft-strong': '#ead9b0', focus: '#8a5410',
   clean: '#2c6378', stale: '#8a5410', question: '#5a4f8c', boundary: '#a8401c',
   sun: '#b5741f', moon: '#3a3f52',
   'sky-zenith': PREDAWN['sky-zenith'], 'sky-veil': PREDAWN['sky-veil'], 'sky-glow': '#f0d79b', 'sky-horizon': '#d9a15c', 'sky-field': '#16140f',
@@ -72,8 +73,15 @@ export const FONTS = {
   mono: '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
 } as const;
 
-/** The corner radii: `--r-hair`, `--r-md`, `--r-full`. */
-export const RADII = { hair: '2px', md: '6px', full: '999px' } as const;
+/**
+ * The corner radii, `--r-<name>`: `sm` for chips and code, `md` for fields, cards and menus, `lg`
+ * for the composer and dialogs, `xl` for sheets, `full` for pills and round buttons. The leaf (the
+ * brand's button, .kb) is for a primary action alone.
+ */
+export const RADII = { hair: '2px', sm: '4px', md: '8px', lg: '12px', xl: '16px', full: '999px' } as const;
+
+/** The type scale, `--fs-<name>`: every size a page sets is one of these. */
+export const FONT_SIZES = { xs: '12px', sm: '13px', md: '15px', lg: '17px', xl: '20px', '2xl': '24px', '3xl': '32px' } as const;
 
 /** The horizon bands in order, top to bottom, by token. */
 export const SKY = ['sky-zenith', 'sky-veil', 'sky-glow', 'sky-horizon', 'sky-field'] as const;
@@ -85,11 +93,12 @@ export function paletteCss(theme: Theme): string {
   return [...tokens(PALETTES[theme]), `color-scheme:${theme}`].join(';');
 }
 
-/** The declarations no theme changes: the faces and the radii. */
+/** The declarations no theme changes: the faces, the radii and the type scale. */
 export function constantsCss(): string {
   return [
     ...(Object.keys(FONTS) as (keyof typeof FONTS)[]).map((k) => `--font-${k}:${FONTS[k]}`),
     ...(Object.keys(RADII) as (keyof typeof RADII)[]).map((k) => `--r-${k}:${RADII[k]}`),
+    ...(Object.keys(FONT_SIZES) as (keyof typeof FONT_SIZES)[]).map((k) => `--fs-${k}:${FONT_SIZES[k]}`),
   ].join(';');
 }
 

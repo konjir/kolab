@@ -114,6 +114,6 @@
 </Screen>
 
 <style>
-  .sub { display: block; font-size: 14px; font-weight: 400; color: var(--ink-muted); }
-  code { font-family: var(--font-mono); font-size: 14px; }
+  .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
+  code { font-family: var(--font-mono); font-size: var(--fs-sm); }
 </style>

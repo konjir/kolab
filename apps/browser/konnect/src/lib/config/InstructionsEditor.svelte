@@ -74,5 +74,5 @@
 
 <style>
   .actions { display: flex; align-items: center; gap: 12px; }
-  .small { font-size: 13px; }
+  .small { font-size: var(--fs-sm); }
 </style>

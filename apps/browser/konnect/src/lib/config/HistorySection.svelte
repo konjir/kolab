@@ -35,5 +35,5 @@
 {/if}
 
 <style>
-  .sub { display: block; font-size: 14px; font-weight: 400; color: var(--ink-muted); }
+  .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
 </style>

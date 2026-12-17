@@ -3,7 +3,8 @@
   TeamSwitcher.tsx): the team shown and who you are in it, its people and invitations, and its
   notification settings, below the person's invitations, first so none is missed, each accepted or
   declined here; then the person's teams (konjir_list_my_teams), each with its unread and mentions,
-  the one shown ticked.
+  the one shown ticked. On a desk it is a popover under the team's name (Escape or a click outside
+  closes it); narrower, a sheet with Done.
 -->
 <script lang="ts">
   import { Icon } from '@konjir/browser-ui';
@@ -11,6 +12,7 @@
   import { goto } from '$app/navigation';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { keys } from '@konjir/konnect-client/query';
+  import { desk } from './desk.svelte.ts';
   import { myTeamsQuery } from './queries.svelte.ts';
   import { session } from './session.svelte.ts';
   import { teamHome, teamHref } from './routes.ts';
@@ -46,10 +48,10 @@
   }
 </script>
 
-<dialog bind:this={dialog} class="sheet" data-testid="team-switcher-sheet" aria-label="Teams" onclose={() => { open = false; }}
+<dialog bind:this={dialog} class="sheet" class:pop={desk.current} data-testid="team-switcher-sheet" aria-label="Teams" onclose={() => { open = false; }}
   onclick={(e) => { if (e.target === dialog) open = false; }}>
   <div class="inner">
-    <div class="head">
+    <div class="head" class:hidden={desk.current}>
       <button type="button" class="done" data-testid="team-menu-done" onclick={() => { open = false; }}>Done</button>
     </div>
     <div class="current">
@@ -106,22 +108,27 @@
 </dialog>
 
 <style>
-  .sheet { box-sizing: border-box; width: min(440px, 100vw); max-height: min(720px, calc(100dvh - 32px)); margin: auto; padding: 0; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
+  .sheet { box-sizing: border-box; width: min(440px, 100vw); max-height: min(720px, calc(100dvh - 32px)); margin: auto; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
   .sheet::backdrop { background: rgba(10, 9, 6, 0.55); }
+  .sheet.pop { position: fixed; inset: 64px auto auto 12px; width: 340px; max-height: calc(100dvh - 88px); margin: 0; border-radius: var(--r-md); box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3); }
+  .sheet.pop::backdrop { background: transparent; }
+  .pop .inner { gap: 14px; padding: 14px; }
+  .pop h2 { font-size: var(--fs-xl); }
+  .hidden { display: none; }
   .inner { display: flex; flex-direction: column; gap: 18px; padding: 16px; }
   .head { display: flex; }
-  .done { padding: 4px 0; border: 0; background: none; color: var(--accent); font-weight: 600; font-size: 16px; cursor: pointer; }
+  .done { min-height: var(--tap); padding: 0 4px; border: 0; background: none; color: var(--accent); font-weight: 600; font-size: var(--fs-md); cursor: pointer; }
   .current { display: flex; align-items: center; gap: 14px; }
-  h2 { font-size: 28px; font-weight: 700; }
-  .who { margin: 0; color: var(--ink-muted); font-size: 14px; }
-  .tile { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--surface-sunken); color: var(--ink); font-weight: 700; font-size: 13px; }
+  h2 { font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -0.01em; }
+  .who { margin: 0; color: var(--ink-muted); font-size: var(--fs-sm); }
+  .tile { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--surface-sunken); color: var(--ink); font-weight: 700; font-size: var(--fs-sm); }
   .tile.here, .tile.big { background: var(--accent); color: var(--on-accent); }
-  .tile.big { width: 52px; height: 52px; font-size: 20px; }
+  .tile.big { width: 52px; height: 52px; font-size: var(--fs-xl); }
   .dot { position: absolute; right: -3px; top: -3px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--surface-raised); background: var(--ink); }
   .bold { font-weight: 700; }
-  .count { min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: var(--boundary); color: var(--on-accent); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+  .count { min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: var(--r-full); background: var(--boundary); color: var(--on-accent); font-size: var(--fs-xs); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
   .tick { color: var(--accent); }
   @media (max-width: 520px) {
-    .sheet { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 14px 14px 0 0; border-bottom: 0; }
+    .sheet { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; }
   }
 </style>

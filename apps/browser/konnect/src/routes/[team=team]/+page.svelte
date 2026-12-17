@@ -25,5 +25,5 @@
 
 <style>
   .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; height: 100%; padding: 24px; box-sizing: border-box; }
-  p { margin: 0; color: var(--ink-muted); font-size: 16px; }
+  p { margin: 0; color: var(--ink-muted); font-size: var(--fs-md); }
 </style>

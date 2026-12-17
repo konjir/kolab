@@ -16,7 +16,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { Icon } from '@konjir/browser-ui';
+  import { Avatar, Icon } from '@konjir/browser-ui';
   import { DELETED_ACCOUNT } from '@konjir/types';
   import { conversationHref, detailsHref, memberHref, searchHref, teamHome } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
@@ -144,10 +144,28 @@
     else if (at) void goto(here, { replace: true });
   };
 
+  // An empty DM says who it's with; one with an agent offers a few ways to start, put in the composer.
+  let composer = $state<ReturnType<typeof Composer>>();
+  const STARTERS = ['What can you help me with?', 'What are you working on?', 'Summarize what I missed in #general'];
+  const starters = $derived(other?.kind === 'agent' ? STARTERS.filter((s) => !s.includes('#general') || channelNames.includes('general')) : []);
+  const ownerOf = $derived(other?.kind === 'agent' ? other.owner : undefined);
   const empty = $derived(convo.isError ? `Couldn't read ${title}: ${convo.error?.message}` : data.kind === 'dm' && other?.kind === 'agent' ? `No messages yet. Say something to ${title}.` : 'No messages yet. Say something.');
 </script>
 
 <svelte:head><title>{title} · konnect</title></svelte:head>
+
+{#snippet dmStart()}
+  <Avatar name={other?.kind === 'agent' ? (ownerOf ?? data.name) : data.name} agent={other?.kind === 'agent'} size={64} />
+  <p class="start-name">{title}</p>
+  <p class="start-line">{other?.kind === 'agent'
+    ? `${ownerOf === actor ? 'Your agent' : ownerOf ? `${displayName(ownerOf, memberList)}'s agent` : 'An agent'}. Ask it something, or give it a task.`
+    : `This is the start of your conversation with ${title}.`}</p>
+  {#if starters.length && canPost}
+    <div class="starters">
+      {#each starters as s (s)}<button type="button" class="starter" onclick={() => composer?.fill(s)} data-testid="starter">{s}</button>{/each}
+    </div>
+  {/if}
+{/snippet}
 
 <Screen back={teamHome(team)} hideBack={desk.current} bare testid="conversation">
   {#snippet heading()}
@@ -191,6 +209,7 @@
         onReply={partnerGone ? undefined : (m) => { replyTo = m; }}
         onRetry={(m) => void send(m.message, m)}
         onSaveCode={canPost ? saveCode : undefined}
+        emptyState={data.kind === 'dm' && other && !convo.isError ? dmStart : undefined}
         bind:atNewest
       />
     {/if}
@@ -198,7 +217,7 @@
       {#if partnerGone}
         <p class="strip foot" data-testid="deleted-note">This account was deleted, so there's no one to message. What was said here stays.</p>
       {:else}
-        <Composer {people} channels={channelNames} placeholder="Message {title}"
+        <Composer bind:this={composer} {people} channels={channelNames} placeholder="Message {title}"
           replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message }}
           onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}
           files={files.busy ? 'busy' : files.ready ? 'ready' : 'none'}
@@ -223,15 +242,20 @@
 
 <style>
   .conversation { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  :global(.conversation[data-dropping])::after { content: 'Drop to attach it'; position: absolute; inset: 8px; z-index: 10; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--accent); font-weight: 700; font-size: 17px; pointer-events: none; }
-  .title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--ink); text-decoration: none; }
-  .title h1, h1.title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 700; }
+  :global(.conversation[data-dropping])::after { content: 'Drop to attach it'; position: absolute; inset: 8px; z-index: 10; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--accent); font-weight: 700; font-size: var(--fs-lg); pointer-events: none; }
+  .title { flex: 0 1 auto; min-width: 0; min-height: var(--tap); display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; margin: 0 auto 0 -6px; border-radius: var(--r-md); color: var(--ink); text-decoration: none; }
+  a.title:hover { background: var(--accent-soft); }
+  .title h1, h1.title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-lg); font-weight: 700; }
   a.title :global(.kj-icon) { color: var(--ink-muted); }
-  a.title:hover h1 { text-decoration: underline; }
-  .tool { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; color: var(--ink-muted); }
+  .tool { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--tap); height: var(--tap); border-radius: 50%; color: var(--ink-muted); }
   .tool:hover { background: var(--accent-soft); color: var(--ink); }
-  .strip { margin: 0; padding: 7px 16px; border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: 13px; color: var(--ink); }
+  .strip { margin: 0; padding: 7px 16px; border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: var(--fs-sm); color: var(--ink); }
   .strip.foot { border-bottom: 0; border-top: 1px solid var(--line); text-align: center; color: var(--ink-muted); background: var(--surface-raised); padding: 14px 16px; }
   .state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; margin: 0; padding: 24px; color: var(--ink-muted); text-align: center; }
   .state p { margin: 0; }
+  .start-name { margin: 4px 0 0; color: var(--ink); font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 600; }
+  .start-line { max-width: 36ch; margin: 0; font-size: var(--fs-sm); }
+  .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 520px; margin-top: 8px; }
+  .starter { min-height: var(--tap); padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: var(--surface-raised); color: var(--ink); font-size: var(--fs-sm); cursor: pointer; }
+  .starter:hover { border-color: var(--accent); background: var(--accent-soft); }
 </style>

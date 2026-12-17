@@ -88,6 +88,8 @@
 <style>
   .ka-panel { position: relative; flex: none; min-width: 0; height: 100%; border-left: 1px solid var(--line); background: var(--surface); }
   .ka-panel.full { flex: 1; border-left: 0; }
+  @keyframes slide { from { opacity: 0; transform: translateX(16px); } }
+  @media (prefers-reduced-motion: no-preference) { .ka-panel { animation: slide 180ms cubic-bezier(0.2, 0, 0, 1); } }
   .edge { position: absolute; top: 0; bottom: 0; left: -4px; z-index: 6; width: 8px; cursor: col-resize; touch-action: none; }
   .edge:hover, .edge:focus-visible, .dragging .edge { background: color-mix(in srgb, var(--accent) 35%, transparent); outline: none; }
   /* A frame under the pointer would take its moves: none while the edge is dragged. */

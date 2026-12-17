@@ -2,7 +2,8 @@
   Home, in Slack's order (the Expo app's src/Home.tsx): the team, which opens the team menu, and a
   new message at the top; "Jump to…", which filters what's below and, on Enter or the magnifier,
   searches the team's messages; any invitation waiting for the person, to accept or decline
-  (Invitations.svelte); then Channels you follow, and Direct messages: everyone you can
+  (Invitations.svelte); the team's artifacts; then Channels you follow, with a way to browse the
+  others, and Direct messages: everyone you can
   message, each person with their agents under them (people.ts). Unread rows are bold; mentions and
   direct messages have a badge.
 
@@ -78,6 +79,12 @@
     {/if}
     {#if problem}<p class="k-problem" role="alert">{problem.message}</p>{/if}
 
+    {#if !searching}
+      <div class="list">
+        <a class="item" class:current={path === `/${team}/artifacts`} href={artifactsHref(team)} aria-current={path === `/${team}/artifacts` ? 'page' : undefined} data-testid="team-artifacts"><span class="icon"><Glyph name="artifacts" size={18} /></span><span class="label">Artifacts</span></a>
+      </div>
+    {/if}
+
     <section class="k-section">
       <h2 class="k-section-title">Channels</h2>
       <div class="list">
@@ -90,8 +97,7 @@
         {/each}
         {#if channels.data && shownChannels.length === 0}<p class="k-hint">{searching ? 'No channel matches.' : 'You follow no channel.'}</p>{/if}
         {#if !searching}
-          <a class="item" href={teamHref(team, 'browse')} data-testid="browse-channels"><span class="icon"><Icon name="add" size={18} /></span><span class="label">Browse channels</span></a>
-          <a class="item" class:current={path === `/${team}/artifacts`} href={artifactsHref(team)} data-testid="team-artifacts"><span class="icon"><Glyph name="artifacts" size={18} /></span><span class="label">Artifacts</span></a>
+          <a class="item" class:current={path === `/${team}/browse`} href={teamHref(team, 'browse')} aria-current={path === `/${team}/browse` ? 'page' : undefined} data-testid="browse-channels"><span class="icon"><Icon name="compass" size={18} /></span><span class="label">Browse channels</span></a>
         {/if}
       </div>
     </section>
@@ -128,15 +134,18 @@
   .scroll { flex: 1; min-height: 0; overflow-y: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; padding: 16px 16px 24px; }
   .home:not(.sidebar) .scroll { max-width: 760px; width: 100%; margin: 0 auto; }
   .sidebar .scroll { padding: 14px 10px 20px; gap: 16px; }
-  .sidebar .k-section-title { padding: 0 6px; }
+  /* The sidebar's titles, captions and rows share one left edge: 14px inside its 10px gutter. */
+  .sidebar .k-section-title { padding: 0 14px; }
   .head { display: flex; align-items: center; gap: 12px; }
-  .team { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; text-align: left; }
-  .tile { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 14px; }
+  .team { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); cursor: pointer; text-align: left; }
+  .sidebar .team { padding: 0 4px; }
+  .team:hover .caret { color: var(--ink); }
+  .tile { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: var(--fs-sm); }
   .elsewhere { position: absolute; right: -3px; top: -3px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--surface); background: var(--boundary); }
-  .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 30px; font-weight: 700; }
-  .sidebar .name { font-size: 24px; }
+  .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: 600; letter-spacing: -0.01em; line-height: 1.15; }
+  .sidebar .name { font-size: var(--fs-2xl); }
   .caret { color: var(--ink-muted); }
-  .round { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-raised); color: var(--accent); }
+  .round { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface-raised); color: var(--accent); }
   .round:hover { background: var(--accent-soft); color: var(--accent); }
   .find { display: flex; align-items: center; gap: 8px; }
   .find .k-input { flex: 1; min-width: 0; }
@@ -144,16 +153,20 @@
   .search-row span { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .list { display: flex; flex-direction: column; }
   .home:not(.sidebar) .list { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); overflow: hidden; }
+  .home:not(.sidebar) .list > * + * { border-top: 1px solid var(--line); }
+  .sidebar .list { gap: 1px; }
   .sidebar .list :global(.row), .sidebar .item { border-radius: var(--r-md); }
   .sidebar .list :global(.group + .group) { border-top: 0; }
-  .item { display: flex; align-items: center; gap: 12px; padding: 9px 14px; color: var(--ink-muted); text-decoration: none; }
-  .sidebar .item { padding: 7px 14px; gap: 10px; }
-  .item:hover, .item.current { background: var(--accent-soft); color: var(--ink); }
+  .item { display: flex; align-items: center; gap: 12px; min-height: 44px; box-sizing: border-box; padding: 9px 14px; color: var(--ink-muted); text-decoration: none; }
+  .sidebar .item { min-height: 36px; padding: 7px 14px; gap: 10px; }
+  .item:hover { background: var(--accent-soft); color: var(--ink); }
+  /* What is open beside the sidebar: the strong tint, the accent's edge, and its name in ink. */
+  .item.current { background: var(--accent-soft-strong); box-shadow: inset 3px 0 var(--accent); color: var(--ink); font-weight: 600; }
   .item.bold { color: var(--ink); font-weight: 700; }
-  .icon { display: inline-flex; width: 24px; justify-content: center; }
-  .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
-  .sidebar .label { font-size: 15px; }
-  .foot { display: flex; border-top: 1px solid var(--line); background: var(--surface-raised); padding: 6px 0 4px; }
-  .foot a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; color: var(--ink-muted); font-size: 11px; font-weight: 600; text-decoration: none; }
+  .icon { display: inline-flex; width: 20px; justify-content: center; }
+  .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); }
+  .foot { display: flex; border-top: 1px solid var(--line); background: var(--surface-raised); padding: 4px 0 2px; }
+  .foot a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 600; text-decoration: none; }
   .foot a.here, .foot a:hover { color: var(--accent); }
+  @media (pointer: coarse) { .sidebar .item { min-height: 44px; } .round { width: 44px; height: 44px; } }
 </style>

@@ -54,8 +54,8 @@
 <style>
   .invitations { display: flex; flex-direction: column; gap: 10px; }
   .card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--r-md); background: var(--accent-soft); }
-  .what { display: flex; align-items: flex-start; gap: 10px; margin: 0; color: var(--ink); font-size: 15px; }
+  .what { display: flex; align-items: flex-start; gap: 10px; margin: 0; color: var(--ink); font-size: var(--fs-md); }
   .icon { display: inline-flex; color: var(--accent); padding-top: 1px; }
-  .why { margin: 0; color: var(--ink-muted); font-size: 13px; }
+  .why { margin: 0; color: var(--ink-muted); font-size: var(--fs-sm); }
   .row { display: flex; gap: 8px; justify-content: flex-end; }
 </style>

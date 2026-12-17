@@ -9,12 +9,12 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { Icon } from '@konjir/browser-ui';
+  import { Avatar, Icon } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import { senderName } from '#lib/names.ts';
   import { membersQuery } from '#lib/queries.svelte.ts';
-  import { searchHref, teamHome } from '#lib/routes.ts';
+  import { conversationHref, searchHref, teamHome } from '#lib/routes.ts';
   import { conversationTitle, excerptParts, groupPages, resultHref, SEARCH_AS_YOU_TYPE_MS, searchable, searchBudget } from '#lib/search.ts';
   import Screen from '#lib/Screen.svelte';
   import { session } from '#lib/session.svelte.ts';
@@ -68,6 +68,8 @@
     else searchFor(next);
   }
 
+  const byActor = $derived(new Map((members.data?.members ?? []).map((m) => [m.actor, m])));
+  const groupHref = (c: (typeof groups)[number]['conversation']) => (c.kind === 'channel' ? conversationHref(data.team, 'channel', c.name) : conversationHref(data.team, 'dm', c.name, c.as ? { as: c.as } : {}));
   const groups = $derived(groupPages(search.data?.pages.map((p) => p.results) ?? []));
   const count = $derived(groups.reduce((n, g) => n + g.results.length, 0));
   const status = $derived(waiting ? 'Waiting a moment before searching again…' : !q
@@ -88,15 +90,28 @@
   {#if search.isError}<p class="k-problem" role="alert">{search.error?.message}</p>{/if}
   {#if status}<p class="k-body" data-testid={q && count === 0 && !search.isPending ? 'search-empty' : 'search-status'}>{status}</p>{/if}
   {#if q && count > 0}<p class="sr-only" data-testid="searched">Results for “{q}”</p>{/if}
+  <!-- Each conversation's results, a card of rows under its name, with a way into it. -->
   <div class="results" data-testid="search-results">
     {#each groups as g, i (`${i}-${g.key}`)}
-      <h2 class="group" data-testid="group-{conversationTitle(g.conversation, members.data?.members)}">{conversationTitle(g.conversation, members.data?.members)}</h2>
-      {#each g.results as r (r.id)}
-        <a class="result" href={resultHref(data.team, r)} data-testid="result-{r.id}">
-          <span class="meta"><strong>{senderName(r, members.data?.members)}</strong><time>{shortWhen(r.sent_at)}</time></span>
-          <span class="excerpt" data-testid="excerpt-{r.id}">{#each excerptParts(r.excerpt, r.marks) as p, j (j)}{#if p.mark}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>
-        </a>
-      {/each}
+      {@const where = conversationTitle(g.conversation, members.data?.members)}
+      <section class="k-section">
+        <div class="group-head">
+          <h2 class="k-section-title" data-testid="group-{where}">{where}</h2>
+          <a class="open" href={groupHref(g.conversation)}>Open {where}</a>
+        </div>
+        <div class="k-card">
+          {#each g.results as r (r.id)}
+            {@const who = byActor.get(r.from)}
+            <a class="result" href={resultHref(data.team, r)} data-testid="result-{r.id}">
+              <Avatar name={who?.kind === 'agent' ? (who.owner ?? r.from) : r.from} agent={who?.kind === 'agent'} size={24} />
+              <span class="text">
+                <span class="meta"><strong>{senderName(r, members.data?.members)}</strong><time>{shortWhen(r.sent_at)}</time></span>
+                <span class="excerpt" data-testid="excerpt-{r.id}">{#each excerptParts(r.excerpt, r.marks) as p, j (j)}{#if p.mark}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>
+              </span>
+            </a>
+          {/each}
+        </div>
+      </section>
     {/each}
   </div>
   {#if search.hasNextPage}
@@ -105,19 +120,23 @@
 </Screen>
 
 <style>
-  .field { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); color: var(--ink-muted); }
+  .field { display: flex; align-items: center; gap: 8px; height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); color: var(--ink-muted); }
   .field:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .field input { flex: 1; min-width: 0; height: 40px; border: 0; outline: none; background: none; font-size: 15px; color: var(--ink); }
-  .chip { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px 4px 12px 15px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 13px; margin-top: -8px; }
+  .field input { flex: 1; min-width: 0; height: 40px; border: 0; outline: none; background: none; font-size: var(--fs-md); color: var(--ink); }
+  .chip { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: var(--r-full); background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: var(--fs-sm); margin-top: -8px; }
   .chip:hover { color: var(--on-accent); filter: brightness(1.07); }
-  .results { display: flex; flex-direction: column; gap: 6px; margin-top: -8px; }
-  .group { padding-top: 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.03em; color: var(--ink-muted); }
-  .result { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); color: var(--ink); }
+  .results { display: flex; flex-direction: column; gap: 20px; }
+  .group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .open { flex: none; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); }
+  .open:hover { text-decoration: underline; }
+  .result { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; color: var(--ink); }
   .result:hover { background: var(--accent-soft); color: var(--ink); }
+  .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .meta { display: flex; align-items: baseline; gap: 8px; }
-  .meta strong { font-size: 15px; }
-  time { font-size: 12px; color: var(--ink-muted); }
-  .excerpt { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
-  mark { background: none; color: inherit; font-weight: 700; }
+  .meta strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+  time { flex: none; font-size: var(--fs-xs); color: var(--ink-muted); }
+  .excerpt { font-size: var(--fs-md); line-height: 1.4; overflow-wrap: anywhere; }
+  mark { background: var(--accent-soft-strong); color: inherit; font-weight: 700; border-radius: 2px; }
   .more { align-self: center; }
+  @media (pointer: coarse) { .field input { font-size: 16px; } }
 </style>

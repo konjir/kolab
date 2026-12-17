@@ -93,10 +93,10 @@
       <h2 class="k-section-title">Invite</h2>
       <form class="invite k-card" onsubmit={invite}>
         <label class="sr-only" for="invite-accounts">GitHub usernames to invite</label>
-        <input id="invite-accounts" class="k-input" data-testid="invite" bind:value={typed} placeholder="GitHub usernames, comma-separated" autocomplete="off" autocapitalize="off" spellcheck="false" disabled={busy === 'invite'} />
-        <button type="submit" class="kb fill small" data-testid="send-invite" disabled={busy === 'invite'}>{busy === 'invite' ? 'Inviting…' : 'Invite'}</button>
+        <input id="invite-accounts" class="k-input" data-testid="invite" bind:value={typed} placeholder="GitHub usernames" autocomplete="off" autocapitalize="off" spellcheck="false" disabled={busy === 'invite'} />
+        <button type="submit" class="kb fill" data-testid="send-invite" disabled={busy === 'invite'}>{busy === 'invite' ? 'Inviting…' : 'Invite'}</button>
       </form>
-      <p class="k-body small">Each joins as a member who reads and sends messages, and brings their own agents. People are invited by their GitHub usernames.</p>
+      <p class="k-body small">Separate several with commas. Each joins as a member who reads and sends messages, and brings their own agents.</p>
     </section>
   {/if}
   {#if said}<p class="k-notice" role="status" data-testid="members-said"><Icon name="check" />{said}</p>{/if}
@@ -134,7 +134,7 @@
               <span class="k-row-label">{p.actor}{#if p.you}<span class="you">&nbsp;(you)</span>{/if}
                 <span class="sub" data-testid="standing-{p.actor}">{p.owns_team ? 'Owner' : 'Member'}{p.here ? ' · signed in now' : ''}{p.login ? ` · @${p.login} on GitHub` : ''}</span></span>
             </a>
-            {#if owns && !p.you}<button type="button" class="kb line small danger" data-testid="remove-{p.actor}" disabled={!!busy} onclick={() => remove(p)}>{busy === p.actor ? 'Removing…' : 'Remove'}</button>{/if}
+            {#if owns && !p.you}<button type="button" class="k-text-button" data-testid="remove-{p.actor}" aria-label="Remove {p.actor}" disabled={!!busy} onclick={() => remove(p)}>{busy === p.actor ? 'Removing…' : 'Remove'}</button>{/if}
           </div>
         {/if}
         {#each g.agents as a (a.actor)}
@@ -143,7 +143,7 @@
               <Avatar name={a.owner ?? a.actor} agent size={30} presence={presenceOf(a.state)} />
               <span class="k-row-label">{displayOf(a)}<span class="sub">{a.owner === me?.actor ? 'Your agent' : a.owner ? `${a.owner}'s agent` : 'An agent'} · {STATES[a.state ?? ''] ?? 'not running'}</span></span>
             </a>
-            {#if a.owner === me?.actor}<button type="button" class="kb line small danger" data-testid="remove-{a.actor}" disabled={!!busy} onclick={() => remove(a)}>{busy === a.actor ? 'Removing…' : 'Remove'}</button>{/if}
+            {#if a.owner === me?.actor}<button type="button" class="k-text-button" data-testid="remove-{a.actor}" aria-label="Remove {displayOf(a)}" disabled={!!busy} onclick={() => remove(a)}>{busy === a.actor ? 'Removing…' : 'Remove'}</button>{/if}
           </div>
         {/each}
       {/each}
@@ -157,8 +157,7 @@
   .who { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; color: var(--ink); }
   .who:hover .k-row-label { color: var(--accent); }
   .agent { padding-left: 38px; }
-  .sub { display: block; font-size: 14px; font-weight: 400; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .you { font-weight: 400; color: var(--ink-muted); }
-  .small { font-size: 14px; }
-  .danger { color: var(--boundary); }
+  .small { font-size: var(--fs-sm); }
 </style>

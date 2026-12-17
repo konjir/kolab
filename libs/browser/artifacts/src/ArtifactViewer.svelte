@@ -90,9 +90,17 @@
   .ka-viewer { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; background: var(--surface); }
   .state { margin: 0; padding: 24px; color: var(--ink-muted); text-align: center; }
   .state.problem { color: var(--boundary); }
-  .doc { box-sizing: border-box; width: 100%; max-width: 760px; margin: 0 auto; padding: 20px 24px 40px; font-size: 15px; line-height: 1.55; }
+  .doc { box-sizing: border-box; width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 28px 48px; font-size: var(--fs-md); line-height: 1.6; }
+  /* A document, not a message: more room between blocks, and headings in the display face. */
+  .doc :global(.md) { gap: 12px; }
+  .doc :global(.h) { margin-top: 0.6em; line-height: 1.25; }
+  .doc :global(.h:first-child) { margin-top: 0; }
+  .doc :global(.li + .li) { margin-top: -6px; }
+  .doc :global(.h1) { font-family: var(--font-display); font-size: 1.6em; font-weight: 600; letter-spacing: -0.01em; }
+  .doc :global(.h2) { font-size: 1.25em; }
+  .doc :global(.h3) { font-size: 1.08em; }
   .doc.plain { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; }
-  .code { box-sizing: border-box; min-width: 100%; width: max-content; margin: 0; padding: 12px 0 24px; font-family: var(--font-mono, monospace); font-size: 13px; line-height: 1.55; tab-size: 2; }
+  .code { box-sizing: border-box; min-width: 100%; width: max-content; margin: 0; padding: 12px 0 24px; font-family: var(--font-mono, monospace); font-size: var(--fs-sm); line-height: 1.55; tab-size: 2; }
   .code.wrap { width: 100%; }
   .code code { display: block; }
   .l { display: flex; }
@@ -103,8 +111,8 @@
   .picture { flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; touch-action: pinch-zoom; }
   .picture img { max-width: 100%; height: auto; }
   .file { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 32px 16px; text-align: center; }
-  .file .icon { display: inline-flex; padding: 14px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+  .file .icon { display: inline-flex; padding: 14px; border-radius: var(--r-lg); background: var(--accent-soft); color: var(--accent); }
   .file p { margin: 0; }
-  .name { font-weight: 700; font-size: 17px; overflow-wrap: anywhere; }
+  .name { font-weight: 700; font-size: var(--fs-lg); overflow-wrap: anywhere; }
   .about { color: var(--ink-muted); margin-bottom: 8px !important; }
 </style>

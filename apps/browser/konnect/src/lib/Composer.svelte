@@ -79,6 +79,12 @@
     send();
   }
   const track = () => { cursor = field?.selectionStart ?? text.length; };
+  /** Puts words in the field, to be sent as they are or changed first (an empty DM's starters). */
+  export function fill(words: string) {
+    write(words);
+    cursor = words.length;
+    queueMicrotask(() => { field?.focus(); field?.setSelectionRange(words.length, words.length); });
+  }
 </script>
 
 <div class="composer">
@@ -121,19 +127,24 @@
 </div>
 
 <style>
-  .composer { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid var(--line); background: var(--surface); }
-  .box { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-raised); }
-  .box:focus-within { border-color: var(--ink-muted); }
-  .box.attaching { padding-left: 6px; }
-  textarea { flex: 1; min-width: 0; min-height: 24px; max-height: 180px; padding: 5px 0; border: 0; outline: none; resize: none; background: none; color: var(--ink); font-size: 16px; line-height: 1.4; }
-  .send { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+  /* The field's line is 22px, padded to the buttons' height (--tap), so one line of words sits on their centre. */
+  .composer { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 16px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+  .box { display: flex; align-items: flex-end; gap: 4px; padding: 4px 4px 4px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface-raised); }
+  .box:focus-within { border-color: var(--focus); outline: 2px solid var(--focus); outline-offset: 0; }
+  .box.attaching { padding-left: 4px; }
+  textarea { box-sizing: border-box; flex: 1; min-width: 0; min-height: var(--tap); max-height: 180px; padding: calc((var(--tap) - 22px) / 2) 4px; border: 0; outline: none; resize: none; background: none; color: var(--ink); font-size: var(--fs-md); line-height: 22px; }
+  textarea:focus-visible { outline: none; }
+  .send { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: var(--r-md); background: var(--accent); color: var(--on-accent); cursor: pointer; }
   .send:disabled { background: var(--surface-sunken); color: var(--ink-muted); cursor: default; }
-  .suggestions { position: absolute; left: 14px; right: 14px; bottom: calc(100% - 4px); display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); z-index: 5; }
-  .suggestions button { padding: 8px 10px; border: 0; border-radius: 4px; background: none; text-align: left; font-family: var(--font-mono); font-size: 14px; cursor: pointer; }
+  .suggestions { position: absolute; left: 16px; right: 16px; bottom: calc(100% - 4px); display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); z-index: 5; }
+  .suggestions button { min-height: var(--tap); padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; font-family: var(--font-mono); font-size: var(--fs-sm); cursor: pointer; }
   .suggestions button:hover, .suggestions button.first { background: var(--accent-soft); }
-  .reply { display: flex; align-items: center; gap: 6px; padding: 0 4px; color: var(--ink-muted); font-size: 13px; }
+  .reply { display: flex; align-items: center; gap: 6px; padding: 0 4px; color: var(--ink-muted); font-size: var(--fs-sm); }
   .reply span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .reply button { display: inline-flex; padding: 4px; border: 0; background: none; color: var(--accent); cursor: pointer; }
-  .count { align-self: flex-end; margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); }
+  .reply button { display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); margin: calc((var(--tap) - 22px) / -2) 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--accent); cursor: pointer; }
+  .reply button:hover { background: var(--accent-soft); }
+  .count { align-self: flex-end; margin: 0; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-muted); }
   .count.over { color: var(--boundary); }
+  @media (pointer: coarse) { textarea { font-size: 16px; } }
+  @media (prefers-reduced-motion: no-preference) { .suggestions { animation: k-rise 120ms var(--ease); } }
 </style>

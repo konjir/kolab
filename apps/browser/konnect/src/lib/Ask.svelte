@@ -23,9 +23,9 @@
 </dialog>
 
 <style>
-  .ask { box-sizing: border-box; width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
+  .ask { box-sizing: border-box; width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
   .ask::backdrop { background: rgba(10, 9, 6, 0.55); }
-  h2 { font-size: 19px; font-weight: 700; }
+  h2 { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.01em; }
   p { margin: 10px 0 18px; color: var(--ink-muted); }
   .buttons { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
   .destructive { --kb-fill: var(--boundary); --kb-line: var(--boundary); }

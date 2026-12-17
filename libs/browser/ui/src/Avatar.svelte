@@ -20,7 +20,7 @@
      * picture from another site (their Content-Security-Policy), so GitHub's avatars aren't shown.
      */
     name: string;
-    /** An agent: its owner's initials with an agent's mark. */
+    /** An agent: its owner's initials in a rounded square, in the brand's "question" violet, with an agent's mark. */
     agent?: boolean;
     size?: number;
     presence?: Presence;
@@ -34,8 +34,8 @@
 <span class="kj-avatar" style:width="{size}px" style:height="{size}px" aria-hidden="true">
   <span class="face" class:agent style:font-size="{Math.round(size * (initials.length > 1 ? 0.38 : 0.45))}px">{initials}</span>
   {#if agent}
-    <span class="mark" style:width="{Math.round(size * 0.5)}px" style:height="{Math.round(size * 0.5)}px">
-      <Icon name="agent" size={Math.max(9, Math.round(size * 0.34))} weight={2.2} />
+    <span class="mark" style:width="{Math.max(14, Math.round(size * 0.5))}px" style:height="{Math.max(14, Math.round(size * 0.5))}px">
+      <Icon name="agent" size={Math.max(10, Math.round(size * 0.36))} weight={2.2} />
     </span>
   {/if}
   {#if presence}
@@ -45,9 +45,10 @@
 
 <style>
   .kj-avatar { position: relative; display: inline-block; flex: none; }
-  .face { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-family: var(--font-sans); font-weight: 700; letter-spacing: 0.02em; user-select: none; }
-  .face.agent { background: var(--surface-sunken); color: var(--secondary); border: 1px solid var(--line); box-sizing: border-box; }
-  .mark { position: absolute; right: -3px; bottom: -3px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface); color: var(--accent); }
+  .face { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; height: 100%; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-family: var(--font-sans); font-weight: 700; letter-spacing: 0.02em; user-select: none; }
+  /* An agent is told from a person by its shape and its color, not only by its mark. */
+  .face.agent { border-radius: 30%; background: color-mix(in srgb, var(--question) 16%, var(--surface)); color: var(--question); border: 1px solid color-mix(in srgb, var(--question) 35%, var(--surface)); }
+  .mark { position: absolute; right: -4px; bottom: -4px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface); color: var(--question); box-shadow: 0 0 0 1px color-mix(in srgb, var(--question) 35%, var(--surface)); }
   .dot { position: absolute; right: -2px; top: -2px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--surface); background: var(--clean); }
   .dot.working { background: var(--accent); }
   .dot.needs { background: var(--boundary); }

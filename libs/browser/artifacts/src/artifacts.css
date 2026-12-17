@@ -1,18 +1,19 @@
 /*
  * The module's shared rules (@konjir/browser-artifacts/artifacts.css), on konnect's tokens
  * (@konjir/browser-ui's brand.css): a toolbar's buttons and a menu's items. The app imports it once.
+ * A control's size is the app's --tap (36px, or 44px under a phone's pointer) where it sets one.
  */
-.ka-tool { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; min-width: 34px; height: 34px; padding: 0 8px; box-sizing: border-box; border: 0; border-radius: 8px; background: none; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; }
+.ka-tool { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; min-width: var(--tap, 36px); height: var(--tap, 36px); padding: 0 8px; box-sizing: border-box; border: 0; border-radius: var(--r-md); background: none; color: var(--ink-muted); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; text-decoration: none; }
 .ka-tool:hover:not(:disabled), .ka-tool[aria-expanded='true'], .ka-tool[aria-pressed='true'] { background: var(--accent-soft); color: var(--ink); }
 .ka-tool:disabled { opacity: 0.4; cursor: default; }
 .ka-tool.ka-on { color: var(--accent); }
 
-.ka-item { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
+.ka-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--tap, 36px); box-sizing: border-box; padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; text-decoration: none; cursor: pointer; }
 .ka-item:hover:not(:disabled), .ka-item[aria-checked='true'] { background: var(--accent-soft); }
 .ka-item:disabled { opacity: 0.5; cursor: default; }
 .ka-item.ka-danger { color: var(--boundary); }
-.ka-item .ka-sub { margin-left: auto; color: var(--ink-muted); font-size: 12px; white-space: nowrap; }
+.ka-item .ka-sub { margin-left: auto; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
 .ka-sep { height: 1px; margin: 4px 2px; background: var(--line); }
-.ka-label { padding: 6px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
-.ka-note { margin: 0; padding: 4px 10px 8px; font-size: 13px; color: var(--ink-muted); }
-.ka-problem { margin: 0; color: var(--boundary); font-size: 13px; }
+.ka-label { padding: 6px 10px 2px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+.ka-note { margin: 0; padding: 4px 10px 8px; font-size: var(--fs-sm); color: var(--ink-muted); }
+.ka-problem { margin: 0; color: var(--boundary); font-size: var(--fs-sm); }

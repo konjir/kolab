@@ -25,8 +25,9 @@
 </nav>
 
 <style>
-  .tabbar { display: flex; flex: none; border-top: 1px solid var(--line); background: var(--surface-raised); padding: 6px 0 calc(4px + env(safe-area-inset-bottom)); }
-  a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px 0; color: var(--ink-muted); font-size: 11px; font-weight: 600; text-decoration: none; }
+  /* The safe area under it is the shell's (the team's layout), above the horizon. */
+  .tabbar { display: flex; flex: none; border-top: 1px solid var(--line); background: var(--surface-raised); padding: 4px 0 2px; }
+  a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; padding: 2px 0; color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 600; text-decoration: none; }
   a.here, a:hover { color: var(--accent); }
   .ic { position: relative; }
   .dot { position: absolute; top: -1px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--boundary); }

@@ -2,6 +2,8 @@
   Everyone the person can message in a team, each person with their agents under them
   (people.ts's directoryOf): compact in Home's list (`compact`), and with each conversation's last
   message, time and unread in the DMs screen. A row opens its DM, whether or not one exists yet.
+  An agent under its person hangs from them on a branch; the person's own agents, under a caption
+  ("Your agents") and no person's row, stand at the list's edge with no branch.
 -->
 <script lang="ts">
   import { Avatar, Badge, presenceOf } from '@konjir/browser-ui';
@@ -40,11 +42,11 @@
   const label = (e: DirectoryEntry) => `${nameOf(e)}${e.member?.kind === 'agent' ? ', agent' : ''}${e.unread ? `, ${e.unread}${e.unreadMore ? '+' : ''} unread` : ''}`;
 </script>
 
-{#snippet row(e: DirectoryEntry, agent: boolean)}
+{#snippet row(e: DirectoryEntry, agent: boolean, under = agent)}
   {@const size = compact ? 24 : agent ? 34 : 40}
   <a
     class="row"
-    class:agent
+    class:agent={under}
     class:compact
     class:unread={e.unread > 0}
     class:current={shown === e.actor}
@@ -54,7 +56,7 @@
     aria-current={shown === e.actor ? 'page' : undefined}
     aria-label={label(e)}
   >
-    {#if agent}<span class="branch" aria-hidden="true"></span>{/if}
+    {#if under}<span class="branch" aria-hidden="true"></span>{/if}
     <Avatar name={avatarName(e)} agent={e.member?.kind === 'agent'} {size} presence={presence(e)} />
     <span class="text">
       <span class="top">
@@ -76,7 +78,7 @@
   {#each directory.groups as g (g.owner)}
     <div class="group" data-testid="dm-group-{g.owner}" data-owner={g.owner}>
       {#if g.person}{@render row(g.person, false)}{:else}<p class="caption">{caption(g)}</p>{/if}
-      {#each g.agents as a (a.actor)}{@render row(a, true)}{/each}
+      {#each g.agents as a (a.actor)}{@render row(a, true, !!g.person)}{/each}
     </div>
   {/each}
   {#if directory.former.length}
@@ -89,22 +91,25 @@
 
 <style>
   .group + .group { border-top: 1px solid var(--line); }
-  .caption { margin: 0; padding: 10px 14px 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-muted); }
-  .row { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 14px; color: var(--ink); text-decoration: none; }
-  .row.compact { gap: 10px; padding: 7px 14px; }
-  .row:hover, .row.current { background: var(--accent-soft); color: var(--ink); }
+  .caption { margin: 0; padding: 10px 14px 2px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+  .row { position: relative; display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-height: 56px; padding: 8px 14px; color: var(--ink); text-decoration: none; }
+  .row.compact { gap: 10px; min-height: 36px; padding: 6px 14px; }
+  .row:hover { background: var(--accent-soft); color: var(--ink); }
+  /* The DM open beside the list: the strong tint, the accent's edge, its name in ink. */
+  .row.current { background: var(--accent-soft-strong); box-shadow: inset 3px 0 var(--accent); color: var(--ink); }
+  .row.current .name { color: var(--ink); font-weight: 600; }
   .row.agent { padding-left: 46px; }
   .row.agent.compact { padding-left: 38px; }
   /* The line from the person down to each of their agents. */
   .branch { position: absolute; left: 33px; top: 0; bottom: 50%; width: 9px; border-left: 1.5px solid var(--line-strong); border-bottom: 1.5px solid var(--line-strong); border-bottom-left-radius: 6px; }
   .compact .branch { left: 25px; width: 8px; }
-  .caption + .row.agent .branch { top: 6px; }
   .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 500; color: var(--ink-muted); }
-  .compact .name { font-size: 15px; font-weight: 400; }
+  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); font-weight: 500; color: var(--ink-muted); }
+  .compact .name { font-weight: 400; }
   .unread .name { font-weight: 700; color: var(--ink); }
-  .time { flex: none; font-size: 12px; color: var(--ink-muted); }
-  .sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--ink-muted); }
-  .sub.none { font-style: italic; opacity: 0.8; }
+  .time { flex: none; font-size: var(--fs-xs); color: var(--ink-muted); }
+  .sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-muted); }
+  .sub.none { font-style: italic; }
+  @media (pointer: coarse) { .row.compact { min-height: 44px; } }
 </style>

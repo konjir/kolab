@@ -5,7 +5,7 @@
   import '../app.css';
   import { onMount } from 'svelte';
   import { afterNavigate } from '$app/navigation';
-  import { updated } from '$app/state';
+  import { page, updated } from '$app/state';
   import { Horizon, theme } from '@konjir/browser-ui';
   import { PERSIST } from '@konjir/konnect-client/query';
   import { QueryClientProvider, createQuery } from '@tanstack/svelte-query';
@@ -26,8 +26,14 @@
     enabled: !!session.me,
   }), () => session.cache.client);
   $effect(() => badge.unread(session.me && teams.data ? badgeOf(teams.data) : undefined));
-  // The theme chosen here, or the system's, on <html> from the start.
-  $effect(() => { document.documentElement.dataset.theme = theme.current; });
+  // The theme chosen here, or the system's, on <html> from the start; the browser's own chrome (an
+  // installed app's title bar, a phone's status bar) takes the page's surface in it.
+  $effect(() => {
+    document.documentElement.dataset.theme = theme.current;
+    const surface = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();
+    if (!surface) return;
+    for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) { m.content = surface; m.removeAttribute('media'); }
+  });
   afterNavigate(({ from }) => navigated(from?.url));
   onMount(() => {
     void session.check();
@@ -63,7 +69,8 @@
   {/key}
 </div>
 <Ask />
-<Horizon />
+<!-- The horizon at full height where konnect is looked at (signing in), a slim one under a team's screens. -->
+<Horizon slim={!!page.params.team} />
 
 <style>
   .frame { display: flex; flex-direction: column; height: 100%; }

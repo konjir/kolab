@@ -99,7 +99,9 @@ test('someone uninvited is refused at sign-in; invited to den, he joins it, and 
     const sheet = gus.getByTestId('team-switcher-sheet');
     await expect(sheet.locator('.k-section-title')).toHaveText(['Invitations', 'den', 'Switch teams']);
     await expect(sheet.getByTestId('invitation-hub')).toContainText('ann invited you to hub');
-    await sheet.getByTestId('team-menu-done').click();
+    // At a desk's width the menu is a popover, with no Done: Escape closes it.
+    await gus.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
     await card.getByTestId('invitation-accept-hub').click();
     await expect(gus).toHaveURL(`${KONNECT}/hub`);
     await expect(gus.getByTestId('shell')).toHaveAttribute('data-team', 'hub');

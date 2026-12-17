@@ -71,6 +71,6 @@
   .filters select { width: 100%; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .meta { display: block; font-size: 13px; font-weight: 400; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pub { color: var(--accent); }
 </style>

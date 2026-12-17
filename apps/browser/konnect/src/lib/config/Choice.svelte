@@ -12,7 +12,7 @@
 </button>
 
 <style>
-  .detail { display: block; font-size: 14px; font-weight: 400; color: var(--ink-muted); }
+  .detail { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
   .tick { color: var(--accent); }
   .k-row:disabled { cursor: default; opacity: 0.6; }
 </style>
