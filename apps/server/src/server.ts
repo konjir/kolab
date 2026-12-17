@@ -21,6 +21,7 @@ import type { PushOptions } from './tokens.js';
 import type { ArtifactStore } from '@konjir/artifacts';
 import { ArtifactOrigin, artifactStoreFromEnv, makeArtifacts, mountArtifacts, startArtifactSweep } from './artifacts/index.js';
 import { UPLOAD_PAGE, makeUploads, mountUploads, startUploadSweep } from './uploads/index.js';
+import { mountArtifactFromUpload } from './artifact-from-upload/index.js';
 import { clientAddress } from './oauth/oauth.controller.js';
 
 export { INSTRUCTIONS } from './instructions.js';
@@ -171,7 +172,7 @@ export async function startServer(opts: {
   const uploads = makeUploads(konnect, { store: stored.store, origin });
   const app = await NestFactory.create<NestExpressApplication>(
     KonnectServerModule.register({
-      artifacts, uploads,
+      artifacts, uploads, origin,
       konnect, adminToken: opts.adminToken, publicHost: opts.publicHost, legacyHosts: legacy, webVersionsPollMs: opts.webVersionsPollMs,
       identity: opts.identity, webTokenSignIn: opts.webTokenSignIn, handIssuedTokens: opts.handIssuedTokens,
       cliNpmSpec: opts.cliNpmSpec, agentStateClock: opts.agentStateClock, clientLog: opts.clientLog, trustProxy,
@@ -194,6 +195,7 @@ export async function startServer(opts: {
   // Artifacts' and uploads' routes, before any body parser: each reads its bytes by its own limit (artifacts/http.ts, uploads/http.ts).
   mountArtifacts(app, konnect, (req) => clientAddress(req, { publicHost: opts.publicHost, trustProxy }));
   mountUploads(app, konnect);
+  mountArtifactFromUpload(app);
   const small = [json({ limit: MAX_SMALL_REQUEST_BYTES }), urlencoded({ limit: MAX_SMALL_REQUEST_BYTES, extended: true })];
   const large = [json({ limit: MAX_REQUEST_BYTES }), urlencoded({ limit: MAX_REQUEST_BYTES, extended: true })];
   app.use('/api/session', ...small);

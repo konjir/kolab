@@ -11,6 +11,7 @@ import type { KonjirAuth } from '../auth.js';
  * - `POST   /api/teams/:team/uploads`              a file's bytes, pending; what they are in headers
  * - `POST   /api/teams/:team/uploads/send`         {to, message?, uploads: [ids], reply_to?, mentions?, nonce?}: one message with them
  * - `GET    /api/teams/:team/uploads?ids=a,b`      those of them the caller can see, as JSON
+ * - `GET    /api/teams/:team/uploads?list=1`       the sent ones the caller can see, newest first (in, q, limit, before): {uploads, next}
  * - `GET    /api/teams/:team/uploads/limits`       {max_bytes, per_message}: what a client checks before it sends
  * - `GET    /api/teams/:team/uploads/:id[/:name]`  its bytes (download=1: as an attachment)
  * - `DELETE /api/teams/:team/uploads/:id`
@@ -48,6 +49,12 @@ export function uploadRoutes(uploads: Uploads, auth: KonjirAuth): Router {
   }));
   r.get(at, handle(async (req, res) => {
     const token = await sessionFor(req, auth, uploads);
+    res.setHeader('cache-control', 'private, no-cache');
+    if (req.query.list === '1') {
+      const q = req.query;
+      res.json(await uploads.list(token, { in: str(q.in), query: str(q.q), limit: q.limit ? Number(q.limit) : undefined, before: str(q.before) }));
+      return;
+    }
     const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',').filter(Boolean) : [];
     res.setHeader('cache-control', 'private, no-cache');
     res.json({ uploads: await uploads.many(token, ids) });

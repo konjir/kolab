@@ -2140,6 +2140,23 @@ export class Konnect {
     }
   }
 
+  /**
+   * The channels of the session's team, every member's to read, for a reference to one
+   * (docs/plans/konnect-references.md): with `names`, those so named; else those whose names have
+   * `query` (all, without), those that start with it first, then by name, up to `limit` (50; 500 at most).
+   */
+  async teamChannels(token: string, opts: { query?: string | null; names?: string[] | null; limit?: number | null } = {}): Promise<{ team: string; channels: { name: string; made_by: string | null; made_at: string }[] }> {
+    const s = await this.session(token);
+    const limit = Math.min(Math.max(Math.trunc(Number(opts.limit ?? 50)) || 50, 1), 500);
+    const rows = Array.isArray(opts.names)
+      ? (await this.db.query<{ name: string; made_by: string | null; made_at: Date | string }>(
+        `select name, made_by, made_at from channel where team_id = $1 and name = any($2::text[]) order by name limit $3`, [s.team, opts.names.filter((n) => typeof n === 'string').slice(0, 500), limit])).rows
+      : (await this.db.query<{ name: string; made_by: string | null; made_at: Date | string }>(
+        `select name, made_by, made_at from channel where team_id = $1 and ($2 = '' or strpos(name, $2) > 0) order by strpos(name, $2) = 1 desc, name limit $3`,
+        [s.team, typeof opts.query === 'string' ? opts.query.trim().toLowerCase().replace(/^#/, '').slice(0, 100) : '', limit])).rows;
+    return { team: s.team, channels: rows.map((r) => ({ name: r.name, made_by: r.made_by, made_at: iso(r.made_at)! })) };
+  }
+
   /** Whether a team is there and not archived: a public link of its shows nothing otherwise. */
   async teamLive(team: string): Promise<boolean> {
     return !!(await this.teamRow(team));

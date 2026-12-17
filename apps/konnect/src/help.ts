@@ -17,6 +17,12 @@ const MESSAGES = `  konnect status                    what is unread for you, an
                                     many (20; 50 at most); --in '#channel' or --in @member searches
                                     only there (with @member, your messages with them). Text inside
                                     <…> tags (<script>…</script>, Map<…>) may not be found
+  konnect find [<words>]            what a message can point at: the team's channels, and the
+                                    artifacts and files you can open, whose names have the words,
+                                    each with what to write to point at it (#channel, or
+                                    [title](link)). --in '#channel' or --in @member puts that
+                                    conversation's first; --kinds channel,artifact,upload only
+                                    those; -n <count> of each kind (5; 50 at most)
   konnect watch [<from>]            print messages as they arrive, until interrupted; changes nothing
   konnect login [<team>]            log in with GitHub, in the browser: to the team named, or to one
                                     you pick there from your invitations and teams

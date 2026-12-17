@@ -26,7 +26,11 @@ import { WebService } from './web/web.service.js';
 import type { Artifacts } from '@konjir/artifacts';
 import { ArtifactOrigin, artifactProviders, makeArtifacts } from './artifacts/index.js';
 import type { Uploads } from '@konjir/uploads';
-import { makeUploads, uploadProviders } from './uploads/index.js';
+import { makeUploads, uploadItems, uploadProviders } from './uploads/index.js';
+import { artifactItems } from './artifacts/index.js';
+import { itemProviders, makeItems } from './items/index.js';
+import { artifactFromUploadProviders } from './artifact-from-upload/index.js';
+import { Origin } from './blob-store.js';
 
 /**
  * Whether `spec` names an npm package at one exact version (`@konjir/konnect@1.2.3`, `team@1.2.3-rc.1`):
@@ -60,6 +64,8 @@ export interface KonnectServerModuleOptions extends ServerOptions {
   artifacts?: Artifacts;
   /** Uploads (uploads/index.ts): startServer gives them their store; without, they are off. */
   uploads?: Uploads;
+  /** The installation's origin, where its links lead (blob-store.ts' Origin): startServer's, which artifacts' and uploads' links share. */
+  origin?: Origin;
 }
 
 /**
@@ -85,12 +91,16 @@ export class KonnectServerModule implements NestModule {
   }
 
   static register(options: KonnectServerModuleOptions): DynamicModule {
-    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts, uploads, ...serverOptions } = options;
+    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts: givenArtifacts, uploads: givenUploads, origin = new ArtifactOrigin(), ...serverOptions } = options;
     if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/konnect@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];
     const ids = identities.map((i) => i.id);
     if (new Set(ids).size !== ids.length || ids.some((i) => !/^[a-z][a-z0-9-]{0,31}$/.test(i))) throw new Error(`identity providers have distinct lowercase ids, not ${ids.join(', ')}`);
+    const artifacts = givenArtifacts ?? makeArtifacts(konnect, { store: null, origin });
+    const uploads = givenUploads ?? makeUploads(konnect, { store: null, origin });
+    // The things a message can point at: channels, and each module's kind, one line each (items/index.ts).
+    const items = makeItems(konnect, origin, [artifactItems(artifacts), uploadItems(uploads)]);
     return {
       module: KonnectServerModule,
       imports: [
@@ -153,8 +163,10 @@ export class KonnectServerModule implements NestModule {
         ListenScope,
         McpClients,
         OlderArguments,
-        ...artifactProviders(artifacts ?? makeArtifacts(konnect, { store: null, origin: new ArtifactOrigin() })),
-        ...uploadProviders(uploads ?? makeUploads(konnect, { store: null, origin: { origin: '' } })),
+        ...artifactProviders(artifacts),
+        ...uploadProviders(uploads),
+        ...itemProviders(items),
+        ...artifactFromUploadProviders(),
       ],
     };
   }

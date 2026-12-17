@@ -22,6 +22,7 @@
     "@konjir/blob-store": "*",
     "@konjir/brand": "*",
     "@konjir/engine": "*",
+    "@konjir/items": "*",
     "@konjir/log": "*",
     "@konjir/types": "*",
     "@konjir/uploads": "*",

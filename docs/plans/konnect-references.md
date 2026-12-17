@@ -3,7 +3,8 @@
 Lee asked on 2026-12-17 for a way to put a link to a channel, an artifact or an upload into a
 message, "with UX similar to how the @-mention feature works", and to consider whether an upload
 should become an artifact, at least in how the application code treats them. This is the plan,
-with Claude's recommendations. Nothing in it is built yet.
+with Claude's recommendations. The server's part, the agents' and the command line's are built
+(*As built (server)*, below); the app's are not yet.
 
 ## Where things stand
 
@@ -238,6 +239,145 @@ On an upload's chip, tile and page, a **Make an artifact** action (and `konjir_a
 No new tables: references are text, and their meaning comes from what they point at. The searches
 may want indexes on `lower(artifact.title)` and `lower(upload.file_name)` per team, in a small
 migration, if the plain query is slow on a big team.
+
+## As built (server)
+
+Built on 2026-12-17: steps 1, 4's server half and 5 of *Order of work*. What konnect's app builds
+against is here, exactly.
+
+### `@konjir/items` (`libs/items`)
+
+Pure, no dependencies, one entry point (`@konjir/items`): the app imports it as it is.
+
+- `Item`, the JSON every tool below answers with:
+
+  ```ts
+  interface Item {
+    kind: string;            // 'channel' | 'artifact' | 'upload' | a fork's own
+    id: string;              // a channel's name; an artifact's or an upload's ULID
+    title: string;           // live: a channel's name (no #), an artifact's title, an upload's file name
+    href: string;            // its app link, full origin: <origin>/<team>/c/channel/<name>,
+                             //   <origin>/<team>/artifacts/<id>, <origin>/<team>/uploads/<id>/<link name>
+    ref: string;             // what a message carries to point at it: '#deploy', or '[title](href)'
+                             //   (title on one line, [ ] \ escaped: markdownRef)
+    where: { label: string; to: string | null } | null;
+                             // its conversation as the reader names it ('#general', '@bo', '@ann-claude and @cy'),
+                             //   and where the reader sends to it (null where they can't); null for a channel
+    by: string | null;       // maker / sender; null for a channel the team was made with (general)
+    at: string;              // ISO: made (artifact, channel), sent (upload; made while pending)
+    glyph: string;           // 'channel'; an artifact's kind (markdown, code, html, svg, mermaid, image, pdf, file);
+                             //   an upload's shape (image, video, audio, file)
+    thumb?: string;          // images only: a same-origin path the session's cookie opens:
+                             //   /api/teams/<team>/uploads/<id>, /api/teams/<team>/artifacts/<id>/content
+    detail?: string;         // artifact: 'Document · v3' (Document, Code, Page, SVG, Diagram, Image, PDF, File);
+                             //   upload: its size, '1.2 MB'; none for a channel
+    pending?: true;          // an upload not yet sent: only its sender is ever given it
+  }
+  ```
+
+- `ItemRead = {link, state: 'ok', item} | {link, state: 'forbidden' | 'gone' | 'unknown'}`.
+  `forbidden` and the others carry the link given and nothing else.
+- `ItemKind {kind, link: RegExp, tag?: RegExp}`: a kind as links name it. `link` matches one app
+  link, group 1 its team, group 2 its id, an optional group 3 a version (artifacts' `?v=n`);
+  `tag` a whole bare name (channels' `#deploy`). `CHANNEL_KIND` is the core's; artifacts' is
+  `{kind: 'artifact', link: ARTIFACT_LINK}` (`@konjir/artifacts/kinds`), uploads'
+  `{kind: 'upload', link: UPLOAD_LINK}` (`@konjir/uploads/links`).
+- `new ItemKinds([CHANNEL_KIND, artifactKind, uploadKind])`, in the order headings show:
+  - `.parse(ref, {origin, team})`: what one reference names, `{kind, team, id, version, link,
+    index}`, or undefined;
+  - `.scan(text, {origin, team})`: every reference in a message's text, in order. Only links to
+    `origin` (the installation's, as the server writes links) in `team` count: a relative link,
+    another host's (`https://konnect.example.com.evil/…` too), another team's, or one inside another
+    address (`https://x/?u=<link>`) isn't one. A markdown link's `)` and trailing punctuation are
+    left out of the link. With no origin, nothing counts.
+- `channelTagsIn(text)`: each `#name` in a text, once, never inside a word or link (`a#b`, `/x#y`,
+  `&#35;`), for the app to turn the team's channels into chips. `channelPath(team, name)`,
+  `CHANNEL_LINK`, `CHANNEL_TAG`, `markdownRef`, `labelOf`.
+- The server's side: `ItemProvider` (an `ItemKind` with `search` and `resolve`) and `Items`, which
+  dispatches to them. `READ_MAX` 200, `FIND_MAX` 50.
+
+### Tools
+
+Both for any session of the team's (a person's from the app, over `/mcp` with the cookie, or an
+agent's); the break-glass token is refused.
+
+- **`konjir_find_items {query, in?, kinds?, limit?}`** → `{items: Item[], kinds: string[]}`.
+  - `query`: words the title has, any case, matched anywhere (`strpos`), up to 200; a leading `#`
+    is dropped; empty gives the newest.
+  - `in`: a conversation as sending names it, `'#channel'` or a member (the DM with them). Its
+    items come first, then everyone else's, each newest first. A channel it names that isn't there
+    is an error (`AccessError: team hub has no channel #x…`).
+  - `kinds`: only these; a kind the installation hasn't is ignored.
+  - `limit`: of each kind, 1–50, 5 by default.
+  - `items`: kind after kind in `kinds`' order (channel, artifact, upload), each up to `limit`.
+    Channels: those whose names have the words, those that start with them first, then by name,
+    with the `in` channel first. Artifacts: by title. Uploads: by file name, **sent ones only**
+    (a pending upload is its sender's tray), never deleted ones. Only what the session can open:
+    a DM's only to the two in it and an agent's owner.
+  - `kinds` (the answer's): the kinds this installation has, for the picker's headings.
+- **`konjir_read_items {links}`** → `{results: ItemRead[]}`, one per link, in the order given, up
+  to 200 (more is refused). A link is an app link as above, with or without `?v=n`, or a channel's
+  `#name`. One query per kind, whatever the count.
+  - `ok`: the item, read live (an artifact renamed since shows its new title; the version a link
+    names isn't reflected in `item`, which is the artifact's latest).
+  - `forbidden`: it is there, but in a conversation the reader can't read, or it is another's
+    pending upload. Nothing else: no title, size, conversation, maker or time (the test checks).
+    Asked before deletion, so a deleted thing the reader couldn't read is `forbidden`, not `gone`.
+  - `gone`: deleted (an artifact or an upload); its conversation was the reader's.
+  - `unknown`: malformed, relative, another host's, another team's, or never there.
+  - Caching is the app's: the server keeps nothing between calls.
+- **`konjir_artifact_from_upload {upload, title?}`** → `{artifact: ArtifactView, message}`, as
+  `konjir_publish_artifact` answers. `upload` is the upload's id or its link (the 📎 line before
+  it may come too).
+  - The bytes are copied into a new artifact, version 1, made by the caller, in the upload's
+    conversation; its card is posted there as publishing posts one, in reply to the upload's
+    message (without the reply if that message is gone). The upload is unchanged.
+  - Kind, by name and content type as publishing reads them (`detect`): markdown; code with its
+    language (`.py` python; `.txt` and `.log` text); html; svg; mermaid (`.mmd`); image (PNG, JPEG,
+    GIF, WebP); pdf; else file. Text that isn't UTF-8, or an image or PDF whose bytes aren't one,
+    becomes a file. Title: as given, else the file's name without its extension.
+  - Refused (each as its module's error, and over HTTP its status): an upload the caller can't see
+    (`UploadError` missing, 404); one in a conversation they read but can't send in, such as an
+    owner reading their agent's DM (`ArtifactError` refused, 403); past
+    `artifacts.max_version_bytes`, checked before the bytes are read, or the team's artifact quota
+    (`too_large`, 413); artifacts or uploads off (503).
+  - Audited as `artifact.made`, its detail with `from_upload: <upload id>`.
+
+### HTTP
+
+- **`POST /api/teams/:team/uploads/:id/artifact`** `{title?}` → 201 `{artifact, message}`: the
+  same as `konjir_artifact_from_upload`, beside uploads' routes, for the app's uploads API
+  (`libs/browser/uploads/src/api.ts`), with the cookie as those take it. Errors as uploads' routes
+  answer them: `{error, message}`, 400 / 401 / 403 / 404 / 413 / 503.
+- **`GET /api/teams/:team/uploads?list=1`** (`in`, `q`, `limit` up to 200, `before`) →
+  `{uploads: Upload[], next}`: the sent uploads the session can see, newest first, for a Files
+  list (*Library*). `next` is the id to give as `before`, or null.
+- An upload as the routes give it (`UploadView`) gains `to`: where the caller sends to its
+  conversation, or null.
+
+### Where it lives
+
+- `apps/server/src/items/`: the tools, the channel provider (over the engine's new
+  `teamChannels(token, {query?, names?, limit?})`), and `makeItems`. `KonnectServerModule` builds
+  the items from `channelItems` and one line per module (`artifactItems(artifacts)`,
+  `uploadItems(uploads)`): a fork without a module drops its line, and its kind is gone from the
+  picker and from reads (its links read `unknown`). The module takes the installation's `origin`
+  (startServer's, which links share).
+- `apps/server/src/artifacts/items.ts` over `Artifacts.search` and `Artifacts.resolve`
+  (`ArtifactBrief`); `apps/server/src/uploads/items.ts` over `Uploads.search`, `Uploads.list` and
+  `Uploads.resolve`. Each looks at up to 2,000 rows past those the caller can't see.
+- `apps/server/src/artifact-from-upload/`: the one place the two modules meet (the tool and the
+  route), over `Uploads.forCopy` and `Artifacts.publish` (which now takes `from`, for the audit).
+  A fork without either module leaves this folder out with its two lines.
+- No migration: the searches are plain queries on the team's rows. If a big team makes them slow,
+  indexes on `lower(artifact.title)` and `lower(upload.file_name)` by team come in one.
+- Agents and the command line: `konnect find [<words>] [--kinds channel,artifact,upload] [--in
+  '#ch'|@member] [-n count]` prints each kind under a heading (Channels, Artifacts, Files), each
+  item its `ref` and a few words (`(Document · v1 · #general · @ann)`), `--json` the items;
+  `konnect_find {query, kinds?, in?, limit?}` gives an agent the same. The system prompt's artifacts
+  paragraph ends "To point at a channel, an artifact or a file, put its link in your message
+  (konnect_find gives it).", and the server's instructions say the same of konjir_find_items.
+  `konnect_upload_read` already took a link (`uploadRef`).
 
 ## Later
 

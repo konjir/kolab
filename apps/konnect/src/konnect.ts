@@ -28,6 +28,7 @@ import { channel, logOut, login, team } from './cmd-team.js';
 import { admin } from './cmd-admin.js';
 import { artifact } from './cmd-artifact.js';
 import { upload } from './cmd-upload.js';
+import { find } from './cmd-find.js';
 import { ask } from './cmd-ask.js';
 import { harness, harnessSaid } from './cmd-harness.js';
 import { waitingNow, wake } from './cmd-wake.js';
@@ -107,8 +108,9 @@ function checkOptions(a: Args, words: string[]) {
   const artifacts = (...verbs: string[]) => cmd === 'artifact' && verbs.includes(verb);
   // konnect upload <file>… sends; konnect upload get <link> saves one.
   const sends = cmd === 'upload' && verb !== 'get';
-  only(a.limit !== undefined, '-n', cmd === 'receive' || cmd === 'history' || cmd === 'search' || artifacts('list'), 'konnect receive, konnect history, konnect search and konnect artifact list do');
-  only(a.in !== undefined, '--in', cmd === 'search' || artifacts('list'), 'konnect search and konnect artifact list do');
+  only(a.limit !== undefined, '-n', cmd === 'receive' || cmd === 'history' || cmd === 'search' || cmd === 'find' || artifacts('list'), 'konnect receive, konnect history, konnect search, konnect find and konnect artifact list do');
+  only(a.in !== undefined, '--in', cmd === 'search' || cmd === 'find' || artifacts('list'), 'konnect search, konnect find and konnect artifact list do');
+  only(a.kinds !== undefined, '--kinds', cmd === 'find', 'only konnect find does');
   only(a.madeBy !== undefined, '--made-by', artifacts('list'), 'only konnect artifact list does');
   only(a.to !== undefined, '--to', artifacts('publish') || sends, 'konnect artifact publish and konnect upload do');
   for (const [given, option] of [[a.title, '--title'], [a.kind, '--kind'], [a.language, '--language'], [a.edit, '--edit']] as const) only(given !== undefined, option, artifacts('publish'), 'only konnect artifact publish does');
@@ -221,6 +223,7 @@ export async function main(argv: string[], io: IO = {}) {
     case 'receive': return receive(ctx, rest);
     case 'history': return history(ctx, rest);
     case 'search': return search(ctx, rest);
+    case 'find': return find(ctx, rest);
     case 'watch': return watch(ctx, rest);
     case 'login': return login(ctx, rest);
     case 'logout': return logOut(ctx, rest);

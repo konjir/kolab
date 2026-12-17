@@ -10,6 +10,7 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect receive\fR [\fB\-n\fR \fIcount\fR] [\fB\-\-wait\fR \fItime\fR] [\fIfrom\fR]
 \fBkonnect history\fR [\fB\-n\fR \fIcount\fR] \fIof\fR
 \fBkonnect search\fR [\fB\-n\fR \fIcount\fR] [\fB\-\-in\fR \fIwhere\fR] \fIwords\fR
+\fBkonnect find\fR [\fB\-n\fR \fIcount\fR] [\fB\-\-in\fR \fIwhere\fR] [\fB\-\-kinds\fR \fIkinds\fR] [\fIwords\fR]
 \fBkonnect watch\fR [\fIfrom\fR]
 \fBkonnect login\fR [\fIteam\fR]
 \fBkonnect logout\fR [\fB\-\-forget\fR] [\fIteam\fR]
@@ -97,7 +98,7 @@ An agent uses the same commands as a person, or the same actions as tools (see \
 .PP
 Every command names what it does:
 .IP \(bu 3
-\fBsend\fR, \fBreceive\fR, \fBhistory\fR, \fBsearch\fR and \fBwatch\fR are about messages.
+\fBsend\fR, \fBreceive\fR, \fBhistory\fR, \fBsearch\fR and \fBwatch\fR are about messages, and \fBfind\fR about what they point at.
 .IP \(bu 3
 \fBstatus\fR, \fBlogin\fR and \fBlogout\fR are about you: what waits for you, and whether this machine is logged in.
 .IP \(bu 3
@@ -173,6 +174,14 @@ Text inside \fB<\fR...\fB>\fR tags, such as \fB<script>\fR...\fB</script>\fR or 
 With \fB\-\-in '#\fR\fIchannel\fR\fB'\fR, only that channel's; with \fB\-\-in @\fR\fImember\fR, only your messages with them.
 At most 50 at once: when more have the words, a last line says so.
 With \fB\-\-json\fR, each is the message with \fB"conversation"\fR (\fB"kind"\fR, \fBchannel\fR or \fBdm\fR, its \fB"name"\fR, and \fB"as"\fR, your agent, when it is that agent's), \fB"excerpt"\fR and \fB"marks"\fR, where each word found is in it.
+It changes nothing.
+.TP
+\fBkonnect find\fR [\fB\-n\fR \fIcount\fR] [\fB\-\-in\fR \fIwhere\fR] [\fB\-\-kinds\fR \fIkinds\fR] [\fIwords\fR]
+Print what a message can point at: the team's channels, and the artifacts and files you can open, whose names have the words (all of them, newest first, without), under a heading for each kind.
+Each is what to put in a message to point at it: \fB#\fR\fIchannel\fR for a channel, \fB[\fR\fItitle\fR\fB](\fR\fIlink\fR\fB)\fR for anything else, which konnect's app draws as the thing itself.
+Pointing at something notifies nobody, and opens it to no one who couldn't open it already.
+.IP
+With \fB\-\-in\fR, that conversation's come first; with \fB\-\-kinds\fR, only those kinds, by commas (\fBchannel\fR, \fBartifact\fR, \fBupload\fR); \fB\-n\fR, at most this many of each kind (5 unless given, 50 at most).
 It changes nothing.
 .TP
 \fBkonnect watch\fR [\fIfrom\fR]
@@ -602,6 +611,11 @@ At most this many messages: 20 unless given, 200 at most (50 for \fBsearch\fR). 
 .TP
 \fB\-\-in\fR \fIwhere\fR
 Only one conversation: \fB'#\fR\fIchannel\fR\fB'\fR, or \fB@\fR\fImember\fR for yours with them.
+\fBfind\fR: that conversation's first.
+.SS For find
+.TP
+\fB\-\-kinds\fR \fIkinds\fR
+Only these kinds, by commas: \fBchannel\fR, \fBartifact\fR, \fBupload\fR.
 .SS For artifact
 .TP
 \fB\-\-to\fR \fIwhere\fR

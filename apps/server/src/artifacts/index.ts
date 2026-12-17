@@ -13,11 +13,12 @@ import { ARTIFACTS, ArtifactTools } from './tools.js';
  * Artifacts in konnect's server (docs/plans/konnect-artifacts.md): everything of theirs here is in
  * this folder, over the module that does the work (libs/artifacts). The server meets it in three
  * places, each one line, so a fork that doesn't want artifacts takes those out with this folder:
- * its providers in KonnectServerModule (artifactProviders), its routes (mountArtifacts) and its
+ * its providers and its items in KonnectServerModule (artifactProviders, artifactItems), its routes (mountArtifacts) and its
  * sweep (startArtifactSweep) in startServer.
  */
 export { ArtifactOrigin, artifactStoreFromEnv, engineHost, makeArtifacts } from './host.js';
 export { ARTIFACTS, ArtifactTools } from './tools.js';
+export { artifactItem, artifactItems } from './items.js';
 
 /** Its tools, over the module given. */
 export const artifactProviders = (artifacts: Artifacts) => [{ provide: ARTIFACTS, useValue: artifacts }, ArtifactTools];

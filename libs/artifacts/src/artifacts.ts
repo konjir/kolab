@@ -73,6 +73,8 @@ export interface PublishInput {
   message?: string | null;
   replyTo?: string | null;
   edit?: Edit | null;
+  /** What it was made from, for its line in the audit log: an upload's id (konjir_artifact_from_upload). */
+  from?: { upload: string } | null;
 }
 
 export interface VersionInput {
@@ -98,6 +100,26 @@ const KIND_WORDS: Record<ArtifactKind, string> = { markdown: 'document', code: '
 
 /** Up to this many artifacts in one list. */
 export const LIST_MAX = 200;
+/** A search looks at up to this many artifacts, past those the caller can't see. */
+export const SEARCH_SCAN = 2000;
+
+/**
+ * An artifact in brief, as a search or a message's reference reads it: what it is, where, by whom,
+ * and its latest version's size and type, without every version's details.
+ */
+export interface ArtifactBrief {
+  id: string; team: string; title: string; kind: ArtifactKind; language: string | null;
+  /** Its conversation, as the caller names it (`#general`, `@bob`), and where the caller would send to it (null where they can't). */
+  conversation: string; to: string | null;
+  made_by: string; made_at: string; latest_version: number;
+  /** The latest version's size and type (null once its bytes are swept). */
+  bytes: number | null; content_type: string | null;
+  /** Where it opens in konnect's app, at its latest version. */
+  link: string;
+}
+
+interface BriefRow extends Row { v_bytes: string | number | null; v_type: string | null }
+const BRIEF_SQL = `select a.*, v.bytes as v_bytes, v.content_type as v_type from artifact a left join artifact_version v on v.artifact_id = a.id and v.n = a.latest_version`;
 
 export class Artifacts {
   private readonly db: Db;
@@ -235,7 +257,7 @@ export class Artifacts {
       throw e;
     }
     await this.db.query(`update artifact_version set message_id = $2 where artifact_id = $1 and n = 1`, [id, message]);
-    await this.host.audit({ actor: who.actor, action: 'artifact.made', team: who.team, subject: id, detail: { title, kind, bytes: input.bytes.length, ...('channel_id' in conv ? { channel: conv.channel_id } : { dm: true }) } });
+    await this.host.audit({ actor: who.actor, action: 'artifact.made', team: who.team, subject: id, detail: { title, kind, bytes: input.bytes.length, ...('channel_id' in conv ? { channel: conv.channel_id } : { dm: true }), ...(input.from?.upload ? { from_upload: input.from.upload } : {}) } });
     return { artifact: await this.view(who, token, id), message };
   }
 
@@ -374,6 +396,80 @@ export class Artifacts {
       }
       if (rows.length <= limit) return { artifacts: out, next: null };
     }
+  }
+
+  /**
+   * Up to `limit` (20) of the team's artifacts the caller can see whose titles have `query` (any
+   * case; none: every one), those of the conversation `in` names first, then the rest, each newest
+   * first (docs/plans/konnect-references.md). At most SEARCH_SCAN artifacts are looked at past
+   * those the caller can't see.
+   */
+  async search(token: string, opts: { query?: string | null; in?: string | null; limit?: number | null } = {}): Promise<ArtifactBrief[]> {
+    const who = await this.host.whoIs(token);
+    const limit = Math.min(Math.max(Math.trunc(Number(opts.limit ?? 20)) || 20, 1), LIST_MAX);
+    const words = typeof opts.query === 'string' ? opts.query.trim().toLowerCase().slice(0, 200) : '';
+    const conv = opts.in ? await this.host.conversationTo(token, opts.in) : undefined;
+    const access = this.accessCache(token);
+    const out: ArtifactBrief[] = [];
+    let scanned = 0;
+    // The conversation's own first, then everywhere else; with no conversation, everywhere.
+    for (const inside of conv ? [true, false] : [null]) {
+      let before: string | null = null;
+      while (out.length < limit && scanned < SEARCH_SCAN) {
+        const rows: BriefRow[] = (await this.db.query<BriefRow>(
+          `${BRIEF_SQL} where a.team_id = $1 and a.deleted_at is null and ($2 = '' or strpos(lower(a.title), $2) > 0) and ($3::text is null or a.id < $3)
+             and ($7::boolean is null or (coalesce(a.channel_id = $4::text, false) or coalesce(a.dm_a = $5::text and a.dm_b = $6::text, false)) = $7::boolean)
+           order by a.id desc limit 100`,
+          [who.team, words, before, conv && 'channel_id' in conv ? conv.channel_id : null, conv && 'dm' in conv ? conv.dm[0] : null, conv && 'dm' in conv ? conv.dm[1] : null, inside])).rows;
+        for (const r of rows) {
+          scanned++;
+          const a = await access(r);
+          if (a.read) out.push(this.brief(r, a));
+          if (out.length === limit) break;
+        }
+        if (rows.length < 100) break;
+        before = rows[rows.length - 1]!.id;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * What each of `ids` is for the caller, as a message's reference reads it: the artifact, or
+   * `forbidden` (in a conversation the caller can't read: nothing more is said of it) or `gone`
+   * (deleted). An id that isn't one of the team's artifacts is left out.
+   */
+  async resolve(token: string, ids: string[]): Promise<Map<string, ArtifactBrief | 'forbidden' | 'gone'>> {
+    const who = await this.host.whoIs(token);
+    const wanted = [...new Set((Array.isArray(ids) ? ids : []).filter((i) => typeof i === 'string' && /^[0-9A-Z]{26}$/.test(i)))].slice(0, 500);
+    const out = new Map<string, ArtifactBrief | 'forbidden' | 'gone'>();
+    if (!wanted.length) return out;
+    const rows = (await this.db.query<BriefRow>(`${BRIEF_SQL} where a.id = any($1::text[]) and a.team_id = $2`, [wanted, who.team])).rows;
+    const access = this.accessCache(token);
+    for (const r of rows) {
+      const a = await access(r);
+      out.set(r.id, !a.read ? 'forbidden' : r.deleted_at ? 'gone' : this.brief(r, a));
+    }
+    return out;
+  }
+
+  /** What the caller may do in each artifact's conversation, asked once for each conversation. */
+  private accessCache(token: string) {
+    const seen = new Map<string, Promise<{ read: boolean; send: boolean; label: string; to: string | null }>>();
+    return (r: Row) => {
+      const k = r.channel_id ?? `${r.dm_a}|${r.dm_b}`;
+      let a = seen.get(k);
+      if (!a) { a = this.host.conversationAccess(token, conversationOf(r), r.team_id); seen.set(k, a); }
+      return a;
+    };
+  }
+
+  private brief(r: BriefRow, a: { label: string; to: string | null }): ArtifactBrief {
+    return {
+      id: r.id, team: r.team_id, title: r.title, kind: r.kind, language: r.language, conversation: a.label, to: a.to,
+      made_by: r.made_by, made_at: iso(r.made_at), latest_version: r.latest_version, bytes: r.v_bytes === null ? null : Number(r.v_bytes),
+      content_type: r.v_type, link: this.host.appLink(r.team_id, r.id),
+    };
   }
 
   /** Who may add a version: its maker (and their owner, and the team's owner), or whoever can send in its conversation. */

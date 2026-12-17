@@ -482,6 +482,13 @@ export class TeamClient {
     return this.artifactHttp<{ deleted: string; title: string }>(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
+  // ---- items: what a message can point at (docs/plans/konnect-references.md) ----
+
+  /** konjir_find_items: the channels, artifacts and files the session can open whose titles have `query`, those in `in` first. */
+  findItems(o: { query: string; in?: string; kinds?: string[]; limit?: number }) {
+    return this.newer<{ items: TeamItem[]; kinds: string[] }>('konjir_find_items', o, ITEMS);
+  }
+
   // ---- uploads: files attached to a message (docs/plans/konnect-uploads.md) ----
 
   /** One of the service's upload tools (konjir_read_upload). */
@@ -587,6 +594,19 @@ export class TeamClient {
 
 /** What a service older than artifacts can't do yet. */
 const ARTIFACTS = 'keep artifacts';
+/** What a service older than references can't do yet. */
+const ITEMS = 'find channels, artifacts and files to point at';
+
+/**
+ * Something a message can point at, as the service gives it (Item in @konjir/items): `ref` is
+ * what a message carries to point at it, `#channel` or `[title](link)`.
+ */
+export interface TeamItem {
+  kind: string; id: string; title: string; href: string; ref: string;
+  where: { label: string; to: string | null } | null;
+  by: string | null; at: string; glyph: string; thumb?: string; detail?: string; pending?: true;
+}
+
 /** What a service older than uploads can't do yet. */
 const UPLOADS = 'keep files sent with messages';
 

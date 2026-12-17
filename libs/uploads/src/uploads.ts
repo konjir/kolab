@@ -42,6 +42,8 @@ export interface UploadView {
   id: string; team: string;
   /** Its conversation, as the caller names it: `#general`, `@bob`. */
   conversation: string;
+  /** Where the caller sends to its conversation ('#general', or the other member), or null where they can't. */
+  to: string | null;
   file_name: string; content_type: string; bytes: number;
   uploaded_by: string; made_at: string;
   /** The message it was sent with, and when; null while it is pending. */
@@ -87,6 +89,13 @@ export const PENDING_MAX = 100;
 export const TEXT_MAX = 1024 * 1024;
 /** One member uploads at most this many files a minute, in each server process. */
 export const UPLOADS_PER_MINUTE = 60;
+/** Up to this many uploads in one list. */
+export const LIST_MAX = 200;
+/** A list or a search looks at up to this many uploads, past those the caller can't see. */
+export const SEARCH_SCAN = 2000;
+
+/** A search's words, as file names are matched: lowercased, at most 200 characters. */
+const wordsOf = (q: string | null | undefined) => (typeof q === 'string' ? q.trim().toLowerCase().slice(0, 200) : '');
 
 const iso = (d: Date | string | null) => (d === null ? null : new Date(d).toISOString());
 const conversationOf = (r: Row): ConversationRef => (r.channel_id ? { channel_id: r.channel_id } : { dm: [r.dm_a!, r.dm_b!] });
@@ -193,7 +202,7 @@ export class Uploads {
 
   private view(who: Who, row: Row, access: Access, canDelete: boolean): UploadView {
     return {
-      id: row.id, team: row.team_id, conversation: access.label, file_name: row.file_name, content_type: row.content_type, bytes: Number(row.bytes),
+      id: row.id, team: row.team_id, conversation: access.label, to: access.send ? access.to : null, file_name: row.file_name, content_type: row.content_type, bytes: Number(row.bytes),
       uploaded_by: row.uploaded_by, made_at: iso(row.made_at)!, message_id: isSent(row) ? row.message_id : null, sent_at: isSent(row) ? iso(row.sent_at) : null,
       deleted: row.deleted_at !== null, link: this.host.appLink(row.team_id, row.id, row.file_name), can_delete: canDelete && row.deleted_at === null,
     };
@@ -345,6 +354,99 @@ export class Uploads {
       if (access) out.push(this.view(who, row, access, await this.deletes(who, row)));
     }
     return out;
+  }
+
+  /**
+   * The team's sent uploads the caller can see, newest first: with `in`, one conversation's
+   * ('#name', or a member); with `query`, those whose file names have it (any case). `before` is
+   * the last id of the page before. A pending upload is never listed: it is its sender's tray, not
+   * yet the conversation's. Deleted ones aren't either. At most SEARCH_SCAN uploads are looked at
+   * past those the caller can't see.
+   */
+  async list(token: string, opts: { in?: string | null; query?: string | null; limit?: number | null; before?: string | null } = {}): Promise<{ uploads: UploadView[]; next: string | null }> {
+    const who = await this.host.whoIs(token);
+    const limit = Math.min(Math.max(Math.trunc(Number(opts.limit ?? 50)) || 50, 1), LIST_MAX);
+    const conv = opts.in ? await this.host.conversationTo(token, opts.in) : undefined;
+    const before = typeof opts.before === 'string' && ID.test(opts.before) ? opts.before : null;
+    const got = await this.scan(who, token, { words: wordsOf(opts.query), conv, inside: conv ? true : null, before, limit, budget: { scanned: 0 } });
+    return { uploads: got.views, next: got.more ? got.views.at(-1)?.id ?? null : null };
+  }
+
+  /**
+   * Up to `limit` (20) sent uploads the caller can see whose file names have `query` (none: every
+   * one), those of the conversation `in` names first, then the rest, each newest first
+   * (docs/plans/konnect-references.md).
+   */
+  async search(token: string, opts: { query?: string | null; in?: string | null; limit?: number | null } = {}): Promise<UploadView[]> {
+    const who = await this.host.whoIs(token);
+    const limit = Math.min(Math.max(Math.trunc(Number(opts.limit ?? 20)) || 20, 1), LIST_MAX);
+    const conv = opts.in ? await this.host.conversationTo(token, opts.in) : undefined;
+    const budget = { scanned: 0 };
+    const words = wordsOf(opts.query);
+    const first = conv ? (await this.scan(who, token, { words, conv, inside: true, before: null, limit, budget })).views : [];
+    const rest = first.length < limit ? (await this.scan(who, token, { words, conv, inside: conv ? false : null, before: null, limit: limit - first.length, budget })).views : [];
+    return [...first, ...rest];
+  }
+
+  /** Sent uploads the caller can see, newest first, a hundred rows at a time, until `limit` or the scan's budget. */
+  private async scan(who: Who, token: string, o: { words: string; conv: ConversationRef | undefined; inside: boolean | null; before: string | null; limit: number; budget: { scanned: number } }): Promise<{ views: UploadView[]; more: boolean }> {
+    const views: UploadView[] = [];
+    const access = new Map<string, Access | undefined>();
+    let before = o.before;
+    for (;;) {
+      const rows = (await this.db.query<Row>(
+        `select * from upload where team_id = $1 and message_id is not null and deleted_at is null and ($2 = '' or strpos(lower(file_name), $2) > 0) and ($3::text is null or id < $3)
+           and ($7::boolean is null or (coalesce(channel_id = $4::text, false) or coalesce(dm_a = $5::text and dm_b = $6::text, false)) = $7::boolean)
+         order by id desc limit 100`,
+        [who.team, o.words, before, o.conv && 'channel_id' in o.conv ? o.conv.channel_id : null, o.conv && 'dm' in o.conv ? o.conv.dm[0] : null, o.conv && 'dm' in o.conv ? o.conv.dm[1] : null, o.inside])).rows;
+      for (const [i, r] of rows.entries()) {
+        o.budget.scanned++;
+        const k = r.channel_id ?? `${r.dm_a}|${r.dm_b}`;
+        if (!access.has(k)) access.set(k, await this.visible(who, token, r));
+        const a = access.get(k);
+        if (a) views.push(this.view(who, r, a, await this.deletes(who, r)));
+        if (views.length === o.limit) return { views, more: i < rows.length - 1 || rows.length === 100 };
+        if (o.budget.scanned >= SEARCH_SCAN) return { views, more: false };
+      }
+      if (rows.length < 100) return { views, more: false };
+      before = rows[rows.length - 1]!.id;
+    }
+  }
+
+  /**
+   * What each of `ids` is for the caller, as a message's reference reads it: the upload (a pending
+   * one only to its sender), or `forbidden` (another's pending one, or one in a conversation the
+   * caller can't read: nothing more is said of it) or `gone` (deleted). An id that isn't one of
+   * the team's uploads is left out.
+   */
+  async resolve(token: string, ids: string[]): Promise<Map<string, UploadView | 'forbidden' | 'gone'>> {
+    const who = await this.host.whoIs(token);
+    const wanted = [...new Set((Array.isArray(ids) ? ids : []).filter((i) => typeof i === 'string' && ID.test(i)))].slice(0, 500);
+    const out = new Map<string, UploadView | 'forbidden' | 'gone'>();
+    if (!wanted.length) return out;
+    const rows = (await this.db.query<Row>(`select * from upload where id = any($1::text[]) and team_id = $2`, [wanted, who.team])).rows;
+    const seen = new Map<string, Access | undefined>();
+    for (const row of rows) {
+      const k = `${row.channel_id ?? `${row.dm_a}|${row.dm_b}`}|${isSent(row) ? '' : row.uploaded_by}`;
+      if (!seen.has(k)) seen.set(k, await this.visible(who, token, row));
+      const access = seen.get(k);
+      out.set(row.id, !access ? 'forbidden' : row.deleted_at ? 'gone' : this.view(who, row, access, await this.deletes(who, row)));
+    }
+    return out;
+  }
+
+  /**
+   * An upload, for another module to copy (an artifact made from it): what it is, where the caller
+   * would send to its conversation (null where they can't), and `read`, its bytes. Only for whoever
+   * may see it, and never a deleted one.
+   */
+  async forCopy(token: string, id: string): Promise<{ upload: UploadView; to: string | null; read(): Promise<Uint8Array> }> {
+    const store = this.needStore();
+    const who = await this.host.whoIs(token);
+    const { row, access } = await this.row(who, token, id);
+    if (row.deleted_at) throw new UploadError('missing', `${row.file_name} was deleted`);
+    const key = uploadKey(row.storage_key);
+    return { upload: this.view(who, row, access, await this.deletes(who, row)), to: access.send ? access.to : null, read: () => store.get(key) };
   }
 
   /**

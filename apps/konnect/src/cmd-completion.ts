@@ -19,7 +19,7 @@ import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
 import { agentFile, allTeams, configDir } from './teams.js';
 
-const TOP = ['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'doctor', 'update', 'completion'];
+const TOP = ['status', 'send', 'receive', 'history', 'search', 'find', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
   channel: ['list', 'create', 'follow', 'unfollow'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
@@ -149,7 +149,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (prev && VALUED.has(prev)) return [];
 
   if (cur.startsWith('-')) {
-    const own = cmd === 'receive' ? ['-n', '--wait'] : cmd === 'history' ? ['-n'] : cmd === 'search' ? ['-n', '--in']
+    const own = cmd === 'receive' ? ['-n', '--wait'] : cmd === 'history' ? ['-n'] : cmd === 'search' ? ['-n', '--in'] : cmd === 'find' ? ['-n', '--in', '--kinds']
       : cmd === 'agent' && verb === 'run' ? ['--act-for', '--directed-by', '--permissions', '--profile', '--wake-on', '--system-prompt', '--background', '--count', '--on']
       : cmd === 'agent' && (verb === 'stop' || verb === 'answer') ? ['--on']
       : cmd === 'host' && verb === 'run' ? ['--background', '--new-code']

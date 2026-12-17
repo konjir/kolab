@@ -13,11 +13,12 @@ import { UPLOADS, UploadTools } from './tools.js';
  * Uploads in konnect's server (docs/plans/konnect-uploads.md): everything of theirs here is in this
  * folder, over the module that does the work (libs/uploads). The server meets it in a few places,
  * each one line, so a fork that doesn't want uploads takes those out with this folder: its module
- * (makeUploads) and its providers in KonnectServerModule (uploadProviders), and its routes
+ * (makeUploads), its providers and its items in KonnectServerModule (uploadProviders, uploadItems), and its routes
  * (mountUploads) and its sweep (startUploadSweep) in startServer.
  */
 export { engineHost, makeUploads } from './host.js';
 export { UPLOADS, UploadTools } from './tools.js';
+export { uploadItem, uploadItems } from './items.js';
 
 /** Its tools, over the module given. */
 /** An upload's page in konnect's app, where its message's link goes: the app's although it ends in the file's name. */

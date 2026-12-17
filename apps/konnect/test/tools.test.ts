@@ -73,7 +73,7 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await fails(ann.run(['completion', 'tcsh']))).toMatch(/^konnect completion <shell>: bash, zsh or fish\./);
 
   // Commands, verbs and options: what konnect itself knows.
-  expect(await next('')).toStrictEqual(['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'doctor', 'update', 'completion']);
+  expect(await next('')).toStrictEqual(['status', 'send', 'receive', 'history', 'search', 'find', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'doctor', 'update', 'completion']);
   expect(await next('re')).toStrictEqual(['receive']);
   expect(await next('agent', '')).toStrictEqual(['list', 'add', 'run', 'attach', 'stop', 'remove', 'questions', 'answer']);
   expect(await next('agent', 'answer', 'x', 'abcdef12', '')).toStrictEqual(['allow', 'deny', 'always']);

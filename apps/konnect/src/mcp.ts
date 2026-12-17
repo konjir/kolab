@@ -41,6 +41,10 @@
  *   konnect_upload_send {to, paths, message?, reply_to?}   konnect upload
  *   konnect_upload_read {upload}            a text file's text; any other saved on this machine
  *
+ * and one for what a message can point at (cmd-find.ts), over the service's konjir_find_items:
+ *
+ *   konnect_find {query, kinds?, in?, limit?}   konnect find: each with the ref to put in a message
+ *
  * and three for the schedules of the profile it runs with (schedule.ts):
  *
  *   konnect_schedule_list {}                its schedules, each with its next time and last run
@@ -77,6 +81,7 @@ import * as z from 'zod';
 import type { ActFor } from './args.js';
 import { spawn } from 'node:child_process';
 import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient, type ArtifactPosted, type ArtifactView } from './client.js';
+import { itemLines } from './cmd-find.js';
 import { ARTIFACT_KINDS, artifactDetail, artifactLines, artifactRef, conversationOf, lean, postedLine, readLocal, sizeOf } from './cmd-artifact.js';
 import { saveUpload, sendFiles, sentLines, uploadRef } from './cmd-upload.js';
 import type { UploadView } from './client.js';
@@ -699,6 +704,20 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     const file = joinPath(dir, v.file_name.replace(/[\\/]/g, '_').replace(/^\.+$/, '_') || 'upload');
     await saveUpload(c, v.id, file, 'wx');
     return { text: `${about}: saved on this machine at ${file}`, data: { ...v, saved: file } as unknown as Record<string, unknown> };
+  }));
+
+  // What a message can point at: a reference is its link in the message's text (docs/plans/konnect-references.md).
+  server.registerTool('konnect_find', {
+    description: 'Find what to point at in a message: the team\'s channels, and the artifacts and files you can open, whose names have query (empty: the newest), those in `in` first. Each comes with ref, what to put in your message to point at it: #channel, or [title](link). Pointing at something notifies nobody, and opens it to no one who couldn\'t open it already.',
+    inputSchema: z.object({
+      query: z.string().max(200).describe('Words its name has, any case; empty for the newest'),
+      kinds: z.array(z.enum(['channel', 'artifact', 'upload'])).optional().describe('Only these kinds; every kind by default'),
+      in: z.string().optional().describe('The conversation whose come first: #channel, or @name for your direct conversation with them'),
+      limit: z.number().int().min(1).max(50).optional().describe('How many of each kind: 5 by default'),
+    }),
+  }, tool(async (c, a: { query: string; kinds?: string[]; in?: string; limit?: number }) => {
+    const r = await c.findItems({ query: a.query, ...(a.in !== undefined ? { in: conversationOf(a.in) } : {}), ...(a.kinds?.length ? { kinds: a.kinds } : {}), ...(a.limit ? { limit: a.limit } : {}) });
+    return { text: r.items.length ? itemLines(r.items) : 'Nothing you can open has that in its name.', data: r as unknown as Record<string, unknown> };
   }));
 
   // What the agent is told and remembers. A service that keeps none of it has said so by now, and is
