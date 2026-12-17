@@ -256,8 +256,12 @@ test('sending is one transaction: the message and its uploads commit together, o
   const { uploads, sent, konnect } = await setUp();
   const a = await uploads.upload('bo', { to: '#general', bytes: enc('a'), fileName: 'a.txt' });
   const [one, two] = await Promise.allSettled([uploads.send('bo', { to: '#general', uploads: [a.id] }), uploads.send('bo', { to: '#general', uploads: [a.id] })]);
-  expect([one.status, two.status].sort()).toStrictEqual(['fulfilled', 'rejected']);
+  // One message goes, whichever way they meet: the later one is refused while the first is being
+  // sent, or, reading the uploads once it's been sent, answers with that same message, as a retry.
   expect(sent).toHaveLength(1);
+  const done = [one, two].filter((r) => r.status === 'fulfilled').map((r) => r.value.message);
+  expect(done.length).toBeGreaterThanOrEqual(1);
+  expect(new Set(done)).toStrictEqual(new Set(['m1']));
   // Read at once after: sent, with the message it went with; nothing is ever left half-claimed.
   expect((await uploads.get('ann', a.id)).message_id).toBe('m1');
   expect((await konnect.db.query(`select count(*)::int as n from upload where message_id like 'sending:%'`)).rows[0]).toStrictEqual({ n: 0 });
