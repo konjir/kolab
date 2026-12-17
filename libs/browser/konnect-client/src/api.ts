@@ -6,7 +6,7 @@
  */
 import {
   SEARCH_PAGE_DEFAULT,
-  type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
+  type ActivityRow, type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
   type InvitationView, type Member, type Mention, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
   type ChannelDeletion, type ChannelNameCheck, type ClearMark, type DeletedChannel,
 } from '@konjir/types';
@@ -76,6 +76,10 @@ const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}
 /** How many mentions a page of them holds. */
 export const MENTIONS_PAGE = 50;
 
+/** How many rows a page of Activity holds, and the messages each row's window holds on either side of its mention. */
+export const ACTIVITY_PAGE = 20;
+export const ACTIVITY_CONTEXT = { newer: 6, older: 6 } as const;
+
 /** How many messages a conversation's page holds. */
 export const CONVERSATION_PAGE = 50;
 
@@ -105,6 +109,12 @@ export const konnectApi = (client: ToolCaller) => ({
   }),
   /** What mentions the person, newest first, read or not: channel messages that mention them, and direct messages to them; MENTIONS_PAGE a page. */
   mentions: (cursor?: string) => call<Page<'mentions', Mention>>(client, 'konjir_list_mentions', { limit: MENTIONS_PAGE, ...(cursor ? { cursor } : {}) }),
+  /**
+   * The person's Activity, newest first: a row for each moment they were addressed (a mention, a
+   * reply, a direct conversation's turn), each with `context` messages around it; ACTIVITY_PAGE rows a page. Marks nothing read.
+   */
+  activity: (cursor?: string, context: { newer: number; older: number } = ACTIVITY_CONTEXT) =>
+    call<{ rows: ActivityRow[]; next: string | null }>(client, 'konjir_list_activity', { limit: ACTIVITY_PAGE, context, ...(cursor ? { cursor } : {}) }),
   /** "Read up to here": a channel's read position, or a DM's messages to the person, up to `upTo` (never back). */
   markChannelRead: (channel: string, upTo: string) => call<{ channel: string; read_to: string; moved: boolean }>(client, 'konjir_mark_channel_read', { channel, up_to: upTo }),
   markMessagesRead: (other: string, upTo: string) => call<{ with: string; up_to: string; marked: number }>(client, 'konjir_mark_messages_read', { with: other, up_to: upTo }),

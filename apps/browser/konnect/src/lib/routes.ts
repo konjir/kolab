@@ -25,14 +25,16 @@ export const teamHref = (team: string, screen: TeamScreen, query?: Record<string
 /** The tabs, at a phone's foot and the sidebar's: each a screen of its own but Home. */
 export type Tab = 'home' | 'dms' | 'activity' | 'agents' | 'you';
 
-/** Each tab's screens under it, besides its own: what the person's agents are told under Agents; the team's people and notifications under You. */
+/** Each tab's screens under it, besides its own: Activity's list view under Activity; what the person's agents are told under Agents; the team's people and notifications under You. */
 const UNDER: Partial<Record<Tab, readonly string[]>> = {
+  activity: ['mentions'],
   agents: ['instructions', 'profiles', 'note', 'version'],
   you: ['members', 'notifications'],
 };
 
 /**
  * The tab an address is under, which shows as current: a tab's own screen, or one opened from it.
+ * Activity's grid, its list (Mentions) and its capped messages are all under Activity.
  * An agent's page is under Agents when the agent is the person's own (`ownAgent`), and under none otherwise.
  */
 export function tabOf(team: string, pathname: string, ownAgent?: (actor: string) => boolean): Tab | undefined {
@@ -41,6 +43,7 @@ export function tabOf(team: string, pathname: string, ownAgent?: (actor: string)
   const [screen, rest] = [parts[1], parts[2]];
   if (screen === undefined) return 'home';
   if ((screen === 'dms' || screen === 'activity' || screen === 'agents' || screen === 'you') && rest === undefined) return screen;
+  if (screen === 'activity' && rest === 'capped') return 'activity';
   if (screen === 'agent' && rest !== undefined) return ownAgent?.(rest) ? 'agents' : undefined;
   for (const [tab, screens] of Object.entries(UNDER) as [Tab, readonly string[]][]) if (screens.includes(screen)) return tab;
   return undefined;
@@ -53,6 +56,9 @@ export function conversationHref(team: string, kind: Kind, name: string, extra: 
   const s = q.toString();
   return `/${seg(team)}/c/${kind}/${seg(name)}${s ? `?${s}` : ''}`;
 }
+
+/** Activity's list of channel messages past an agent's reply cap. */
+export const cappedHref = (team: string) => `/${seg(team)}/activity/capped`;
 
 export const memberHref = (team: string, actor: string, kind: string | undefined) =>
   `/${seg(team)}/${kind === 'agent' ? 'agent' : 'profile'}/${seg(actor)}`;

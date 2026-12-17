@@ -8,7 +8,7 @@
  * - `@konjir/konnect-client/query`: TanStack Query's cache, persisted to IndexedDB, and the queries.
  */
 export {
-  CONVERSATION_PAGE, KonnectRefused, MENTIONS_PAGE, call, conversationPage, konnectApi, toMsg,
+  ACTIVITY_CONTEXT, ACTIVITY_PAGE, CONVERSATION_PAGE, KonnectRefused, MENTIONS_PAGE, call, conversationPage, konnectApi, toMsg,
   type AnswerChannelItem, type AnswerMessage, type ConfigTarget, type Invited, type ProfileChanges, type Answers, type ConversationKind, type ConversationPage, type ConversationPageOf, type KonnectApi, type Me, type Msg, type Page, type PageAt, type SearchPage, type ToolCaller,
 } from './api.ts';
 export { SignedOut, present, sessionFetch, signInHref, signOut, type Fetch } from './session.ts';

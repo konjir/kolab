@@ -1,8 +1,8 @@
 /**
  * Mentions (src/routes/[team=team]/mentions), against the local konnect of playwright.config.ts:
  * Ann is in ops, Ed's team. Ed mentions Ann in a channel of its own, so no other test's channel
- * changes, and sends her direct messages between them, each an implied mention; the list, from
- * Activity, holds them all, newest first, a page at a time, virtualized, and a row opens its
+ * changes, and sends her direct messages between them, each an implied mention; the list, Activity's
+ * list view, holds them all, newest first, a page at a time, virtualized, and a row opens its
  * conversation at the message.
  */
 import { expect, test } from '@playwright/test';
@@ -24,7 +24,7 @@ test('every mention of you and direct message to you, read or not, newest first,
   }
 
   await signIn(page, '/ops/activity');
-  await page.getByTestId('all-mentions').click();
+  await page.getByTestId('view-list').click();
   await expect(page).toHaveURL(`${KONNECT}/ops/mentions`);
   const list = page.getByTestId('mentions-list');
   await expect(page.getByTestId(`mention-${sent[69]}`)).toContainText('mention 70');

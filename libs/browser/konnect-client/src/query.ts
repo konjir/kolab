@@ -86,6 +86,8 @@ export const keys = {
   config: (team: string, ...what: (string | number)[]) => [team, 'config', ...what] as const,
   /** What mentions the person, channel messages and direct messages to them, newest first (an infinite query: a live update re-reads its pages). */
   mentions: (team: string) => [team, 'mentions'] as const,
+  /** The person's Activity, newest first, each row with its window (an infinite query: a live update re-reads its pages). */
+  activity: (team: string) => [team, 'activity'] as const,
   /** A search's results: never re-read by a live update (liveKeys). */
   search: (team: string, q: string, where?: string) => [team, 'search', q, where ?? ''] as const,
   /** A conversation, read from its newest; or, with `around`, opened at that message (a query of its own). */

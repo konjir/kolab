@@ -165,6 +165,27 @@ export async function pageBothWays<R extends { id: string }>(
   return { rows, next };
 }
 
+/**
+ * A conversation's messages around the one `at` (which `read` must find): it, up to `newer` newer
+ * and `older` older, newest first, with the cursors pageBothWays gives under `list`: `next` toward
+ * the older ones, `newer` toward the newer ones, each null when there are none. So a client reads on
+ * from a window with the conversation's own list, as from a page opened `around` the message
+ * (konjir_list_activity's windows).
+ */
+export async function windowAround<R extends { id: string }>(
+  read: ReadToward<R>, list: string, at: R, newer: number, older: number,
+): Promise<{ rows: R[]; next: string | null; newer: string | null }> {
+  // One more each way than shown, to say whether there are more.
+  const before = await read('<', at.id, older + 1);
+  const after = await read('>', at.id, newer + 1);
+  const rows = [...after.slice(0, newer).reverse(), at, ...before.slice(0, older)];
+  return {
+    rows,
+    next: before.length > older ? cursorFor(list, [rows[rows.length - 1].id]) : null,
+    newer: after.length > newer ? cursorFor(newerList(list), [rows[0].id]) : null,
+  };
+}
+
 /** The id a conversation's cursor carries, and whether it pages toward newer messages (pageBothWays); undefined for the first page. */
 function directedKeyOf(list: string, cursor: string | null | undefined): { id: string; newer: boolean } | undefined {
   if (cursor === undefined || cursor === null || cursor === '') return undefined;

@@ -694,6 +694,27 @@ export interface ChannelMessage {
 export type Mention = (ChannelMessage & { kind: 'channel'; unread: boolean }) | (Message & { kind: 'dm'; unread: boolean });
 
 /**
+ * One row of a person's Activity (konjir_list_activity; docs/plans/konnect-activity-grid.md): a
+ * moment they were addressed, anchored on its first message. `mention`, a channel message that
+ * mentions them; `reply`, one answering a message of theirs; `turn`, the other member's messages to
+ * them in a direct conversation since they last wrote there. A burst (one sender's messages in a row,
+ * each addressed to them) is one row, its messages `marked`, the anchor first. `message` is the
+ * anchor as its conversation's list gives it; `window`, when asked for, the messages around it, newest
+ * first, with that list's cursors: `next` toward older (cursor=next), `newer` toward newer.
+ */
+export interface ActivityRow {
+  id: string;
+  kind: 'mention' | 'reply' | 'turn';
+  conversation: { kind: 'channel'; name: string } | { kind: 'dm'; with: string };
+  anchor: string;
+  marked: string[];
+  by: string;
+  at: string;
+  message: ChannelMessage | Message;
+  window?: { messages: (ChannelMessage | Message)[]; next: string | null; newer: string | null };
+}
+
+/**
  * What a search found it in (konjir_search_messages): a channel, by its name, or a direct
  * conversation, by the member at its other end. `as` is one of the caller's own agents when the
  * conversation is that agent's, which the caller reads as its owner (konjir_list_agent_messages).

@@ -31,11 +31,11 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
   import { Avatar, Icon } from '@konjir/browser-ui';
-  import { ItemRef, RefText, itemsContext } from '@konjir/browser-items';
+  import { itemsContext } from '@konjir/browser-items';
   import { PinGlyph, type ConversationPins } from '@konjir/browser-pins';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { DELETED_ACCOUNT, type Member } from '@konjir/types';
-  import Markdown from './Markdown.svelte';
+  import MessageBody from './MessageBody.svelte';
   import { isGone, senderName } from './names.ts';
   import { memberHref } from './routes.ts';
   import { dayLabel, quoteOf, startsDay, startsGroup, timeOf, type ShownMsg } from './thread.ts';
@@ -216,8 +216,6 @@
         {@const gone = isGone(m.from, m.from_deleted)}
         {@const name = senderName(m, members)}
         {@const parent = m.reply_to ? byId.get(m.reply_to) : undefined}
-        {@const parts = items.message(m.message, { messageId: m.id, ownPending: m.pending ? (m.uploads ?? []) : [] })}
-        {@const blocks = items.references.layout(parts.words)}
         {@const pin = m.pending ? undefined : pins?.of(m.id)}
         <article
           class="row"
@@ -258,15 +256,7 @@
               {:else if pin}<div class="pin-line">{@render marker(pin)}</div>
               {/if}
               {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</p>{/if}
-              {#each blocks as b, bi (bi)}
-                {#if b.type === 'card'}<div class="ref-card"><ItemRef ref={b.ref} card /></div>
-                {:else if agent}<Markdown source={b.text} refs={items.references} {onSaveCode} />
-                {:else}<p class="body"><RefText text={b.text} /></p>{/if}
-              {/each}
-              {#each parts.attachments as a, ai (ai)}
-                {@const Attached = a.view.attachments!.component}
-                <Attached refs={a.refs} messageId={m.id} ownPending={m.pending ? (m.uploads ?? []) : []} />
-              {/each}
+              <MessageBody {m} {agent} {onSaveCode} />
               {#if m.capped}<p class="note stale">Past the agent reply cap: it woke no agent.</p>{/if}
               {#if m.pending === 'sending'}<p class="note">Sending…</p>{/if}
               {#if m.pending === 'failed'}
@@ -337,17 +327,13 @@
   .gutter a { display: block; }
   .side-time { display: flex; justify-content: flex-end; visibility: hidden; padding-top: 3px; font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; }
   .msg:hover .side-time, .msg:focus-within .side-time { visibility: visible; }
-  .content { flex: 1; min-width: 0; }
+  /* A line of about 80 characters at most, however wide the window (MessageBody's measure). */
+  .content { flex: 1; min-width: 0; --msg-measure: 80ch; }
   header { display: flex; align-items: baseline; gap: 6px; margin-bottom: 1px; }
   .from { font-weight: 700; font-size: var(--fs-md); color: var(--ink); text-decoration: none; }
   a.from:hover { text-decoration: underline; color: var(--ink); }
   .tag { align-self: center; padding: 0 6px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--question) 16%, transparent); color: var(--question); font-size: var(--fs-xs); font-weight: 600; line-height: 18px; }
   time { font-size: var(--fs-xs); color: var(--ink-muted); }
-  /* A line of about 80 characters at most, however wide the window. */
-  .body { margin: 0; max-width: 80ch; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-md); line-height: 1.45; }
-  .ref-card + :global(.md), .ref-card + .body { margin-top: 6px; }
-  .ref-card { display: flex; flex-direction: column; align-items: flex-start; max-width: 460px; }
-  .content :global(.md) { max-width: 80ch; font-size: var(--fs-md); line-height: 1.45; }
   .quote { max-width: 80ch; margin: 0 0 2px; padding-left: 8px; border-left: 3px solid var(--line-strong); font-size: var(--fs-sm); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--ink-muted); }
   .note.stale { color: var(--stale); }

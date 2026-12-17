@@ -9,7 +9,7 @@ Lee asked on 2026-12-17 for an Activity feed in two dimensions:
   through time around the mention.
 - Whether something has been read **plays no part**.
 
-This is the plan, with Claude's decisions where the request leaves room. Nothing in it is built yet.
+This is the plan, with Claude's decisions where the request leaves room. It is built: see *As built* at the end.
 
 ## Where things stand
 
@@ -219,3 +219,85 @@ What counts as a mention, from the person's side:
 - **Newest on the left.** That's the request's "reverse chronological" read left to right. It's
   the opposite of how the conversation itself reads (newest at the bottom). If it feels backwards in
   use, flipping a row is a CSS change (`flex-direction`) plus the anchor's side.
+
+## As built
+
+Built on 2026-12-17, in the order above, all three steps.
+
+**The server.** `konjir_list_activity {cursor?, limit?, context?: {newer, older}}` (agent-tools.ts) is
+`Konnect.activityPage` in the engine. Rows are worked out in one query, `ACTIVITY_SQL`, with three arms,
+each an index range read newest first that keeps only the messages that *start* a row and stops at
+`limit + 1`. So a page is never short and a burst is never split:
+
+- **mention:** `channel_mention` (`channel_mention_in`, 0059);
+- **reply:** the person's own channel messages (`channel_message_by`, 0059) joined to their answers
+  through a new index, `channel_message_replies` on `channel_message(reply_to)`, migration **0077**.
+  A message that both mentions and answers the person is one row, a mention;
+- **turn:** `message` to the person (`message_to`, 0050). A message starts a turn unless the other
+  member's message before it is newer than the person's own last message there (two `max(id)` probes
+  on 0057's indexes).
+
+A channel message starts a row unless the message before it in its channel is the same sender's and
+also addressed to the person (`CHANNEL_ROW_START`, one step back on `channel_message_in`). A row's
+`marked` is then read forward from its anchor, up to `ACTIVITY_MARKED_MAX` (50). Rows carry `message`
+(the anchor as its list gives it) beside the plan's fields. `window` comes from `windowAround` (page.ts),
+with cursors those lists accept. Defaults: 20 rows a page, at most 50; `context` 0 to 50 each side.
+
+Where a conversation stops being readable plugs in in one place per arm:
+
+- `ACTIVITY_CHANNEL_READABLE(c)`, used by both channel arms; today `c.team_id = $1`, always true;
+- `ACTIVITY_DM_FLOOR(other)`, used by the turn arm both for the messages it lists and for the message
+  before them, so a cleared stretch neither makes a row nor starts one late; today `''`.
+
+Every member reads every channel today, so "a channel the person left" has nothing to test yet.
+
+**The app.**
+
+- `ActivityGrid.svelte`, `ActivityRow.svelte` and `MessageCard.svelte` as planned.
+- `MessageBody.svelte` is the message rendering (words, reference cards and chips, attachments)
+  factored out of `MessageList.svelte`, which now uses it too.
+- `activity-store.svelte.ts` keeps each team's loaded messages by id. Each conversation's loaded
+  *stretches* (`activity-grid.ts`'s `Piece`) are contiguous runs with an edge each way: a cursor,
+  `around` a message, or the end. Rows of one conversation whose windows overlap share one stretch, so
+  a card is read once and loaded once for all of them. The store also keeps each row's span (at most
+  `ROW_CAP` 200 cards, the far end let go) and where each row was scrolled (the card at its left edge
+  and the offset into it). These survive virtualization and going to a conversation and back, as does
+  the grid's own scroll.
+- **Where a row starts:** the anchor sits at `min(width / 3, (width - card) / 2)`. That is a third in on
+  a desk; on a phone it centres the 82%-wide card so both neighbours peek. `scroll-padding-inline-start`
+  is set to the same inset, so every snap puts a card there.
+- **Live updates** come from the existing invalidation of the team's queries: the Activity query
+  re-reads its pages, and each fresh window merges into its stretch. A stretch that was at its
+  conversation's newest end and got no fresh window reaching there is marked stale (`around` its
+  newest). A row showing that end reads it again when it is near it.
+  - Cards added at the left keep the card at the row's left edge where it was. At the newest end they
+    slide in, unless the person asked for reduced motion.
+  - New rows wait behind the "N new mentions ↑" pill while the grid is scrolled down.
+- **The list view** is `/<team>/mentions`, headed "Activity" with the same Grid/List switch.
+  - The choice is kept in `localStorage` per person (`activity-view.ts`). Activity opens the list
+    instead while that's the choice.
+  - The tab bar and the desk sidebar mark Activity current on either.
+- **Capped messages** are a line under the header ("N messages went past an agent's reply cap"),
+  leading to `/<team>/activity/capped`, a list from the answers resource.
+- **A new icon,** `cards`, in @konjir/browser-ui for the Grid switch.
+
+**Not as planned, or left for later.**
+
+- **A conversation the person neither follows nor was mentioned in** sends their sessions no signal.
+  So a new message there (a reply thread's channel, say) reaches its row at the next re-read: a
+  mention, a DM, focus, or 30 seconds' staleness. The e2e test has Ann follow the channel.
+- **Over 50 new messages arriving** in a conversation between re-reads are read in by the `around`
+  edge, a page at a time, as the row's newest end is scrolled to.
+- **Faint marks** lead to another row only when that row is loaded. A channel message mentioning the
+  person whose row hasn't loaded yet is marked faintly without the link.
+- **The `konnect activity` CLI command** isn't built (it wasn't required).
+
+**Tests.**
+
+- `libs/engine/test/activity.test.ts`: rows and grouping, the ends of a burst, windows at both ends
+  of a conversation with their cursors read on, stable paging while messages arrive, and nothing marked
+  read.
+- `apps/server/test/activity.test.ts`: the tool over MCP.
+- `apps/browser/konnect/test/activity-grid.test.ts`: stretches, spans and labels.
+- `apps/browser/konnect/e2e/activity.spec.ts`, covering every e2e case the plan lists.
+- `e2e/mentions.spec.ts` reaches the list through the switch now.

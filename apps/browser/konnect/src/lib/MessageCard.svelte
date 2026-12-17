@@ -1,0 +1,106 @@
+<!--
+  One message at a card's size, in a row of Activity's grid (docs/plans/konnect-activity-grid.md):
+  the sender's picture, name and time, then the message as its conversation renders it (MessageBody:
+  its words, references and files). A card is a fixed width and height; a longer message fades at
+  its foot, and Show all opens it whole in place, growing the row for that card alone. The row's own
+  mention (and the rest of its burst or turn) is `marked`, with the accent's edge and tint; another
+  mention of the person here is marked faintly, and when it has a row of its own, its marker goes
+  there (`toRow`).
+
+  The card is the row's stop for the keyboard (ActivityGrid moves between cards); what is inside it,
+  links and Show all, comes after it with Tab.
+-->
+<script lang="ts">
+  import { Avatar } from '@konjir/browser-ui';
+  import { DELETED_ACCOUNT, type Member } from '@konjir/types';
+  import MessageBody from './MessageBody.svelte';
+  import { isGone, senderName } from './names.ts';
+  import { quoteOf, timeOf, type ShownMsg } from './thread.ts';
+
+  interface Props {
+    m: ShownMsg;
+    members: readonly Member[] | undefined;
+    /** What this message answers, if loaded. */
+    parent?: ShownMsg;
+    mark?: 'mention' | 'faint';
+    /** Another row's: its marker goes there. */
+    toRow?: () => void;
+    open: boolean;
+    onToggle: () => void;
+    tabindex: number;
+    rowId: string;
+    onfocus: () => void;
+  }
+  let { m, members, parent, mark, toRow, open, onToggle, tabindex, rowId, onfocus }: Props = $props();
+
+  const sender = $derived(members?.find((x) => x.actor === m.from));
+  const agent = $derived(sender?.kind === 'agent');
+  const gone = $derived(isGone(m.from, m.from_deleted));
+  const name = $derived(senderName(m, members));
+  const fullDate = $derived(new Date(m.sent_at).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+
+  // Whether the message is longer than the card: it fades at the foot, and Show all opens it.
+  let over = $state(false);
+  const watch = (el: HTMLElement) => {
+    const check = () => { over = el.scrollHeight > el.clientHeight + 2; };
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    check();
+    return () => ro.disconnect();
+  };
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div class="card" class:mention={mark === 'mention'} class:faint={mark === 'faint'} class:open class:over={over && !open}
+  {tabindex} role="group" data-card={m.id} data-row={rowId} data-testid="card"
+  aria-label="{gone ? DELETED_ACCOUNT : name}, {fullDate}{mark === 'mention' ? ', addressed to you' : ''}" {onfocus}>
+  <header>
+    <Avatar name={gone ? '?' : agent ? (sender?.owner ?? m.from) : m.from} agent={agent} size={22} />
+    <span class="from">{gone ? DELETED_ACCOUNT : name}</span>
+    {#if agent}<span class="tag">agent</span>{/if}
+    <time datetime={m.sent_at} title={fullDate}>{timeOf(m.sent_at)}</time>
+    {#if mark === 'faint'}
+      {#if toRow}<button type="button" class="other" onclick={toRow} title="Go to this mention's own row" data-testid="to-row">Its row</button>
+      {:else}<span class="other" aria-hidden="true">@</span>{/if}
+    {/if}
+  </header>
+  {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message, 60)}` : 'Replying to an earlier message'}</p>{/if}
+  <div class="content" {@attach watch}>
+    <MessageBody {m} agent={agent} />
+  </div>
+  {#if over || open}
+    <button type="button" class="more" onclick={onToggle} aria-expanded={open} data-testid="show-all">{open ? 'Show less' : 'Show all'}</button>
+  {/if}
+</div>
+
+<style>
+  .card {
+    position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px;
+    width: var(--card-w, 300px); height: var(--card-h, 176px); padding: 10px 12px 8px;
+    border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); color: var(--ink);
+    scroll-snap-align: start; outline: none;
+    --msg-measure: 100%;
+  }
+  .card.open { height: auto; min-height: var(--card-h, 176px); }
+  .card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .card.mention { border-color: var(--accent); background: var(--accent-soft-strong); box-shadow: inset 3px 0 var(--accent); }
+  /* Another mention of the person: the accent's edge, faintly, on the card's own surface. */
+  .card.faint { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: inset 3px 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+  header { display: flex; align-items: center; gap: 6px; min-width: 0; flex: none; }
+  .from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: var(--fs-sm); }
+  .tag { flex: none; padding: 0 5px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--question) 16%, transparent); color: var(--question); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; }
+  time { flex: none; margin-left: auto; font-size: var(--fs-xs); color: var(--ink-muted); }
+  .other { flex: none; display: inline-flex; align-items: center; min-height: 22px; padding: 0 7px; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: var(--r-full); background: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+  button.other:hover { background: var(--accent-soft); }
+  button.other:focus-visible, .more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .quote { flex: none; margin: 0; padding-left: 7px; border-left: 3px solid var(--line-strong); font-size: var(--fs-xs); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .content { flex: 1; min-height: 0; overflow: hidden; font-size: var(--fs-sm); }
+  .content :global(.body), .content :global(.md) { font-size: var(--fs-sm); line-height: 1.4; }
+  .card.open .content { overflow: visible; }
+  .card.over .content { mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); }
+  .more { flex: none; align-self: flex-start; min-height: 24px; margin: 0; padding: 0 2px; border: 0; background: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 700; cursor: pointer; }
+  .more:hover { text-decoration: underline; }
+  /* A phone's finger gets --tap's reach without the card giving up its words: a larger hit area around each. */
+  @media (pointer: coarse) { .more, button.other { position: relative; } .more::after, button.other::after { content: ''; position: absolute; inset: -10px -8px; } }
+</style>

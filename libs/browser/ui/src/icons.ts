@@ -42,6 +42,8 @@ export const ICONS = {
   note: ['M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3v5h5', 'M9 13h6', 'M9 17h6'],
   history: ['M3.5 12a8.5 8.5 0 1 0 2.5-6', 'M3 4v4h4', 'M12 8v4.5l3 2'],
   instructions: ['M9 6h11', 'M9 12h11', 'M9 18h11', 'M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01'],
+  /** Rows of cards running on past the right edge: Activity's grid. */
+  cards: ['M3 5h5v5H3z', 'M10.5 5h5v5h-5z', 'M18 5h3', 'M18 10h3', 'M3 14h5v5H3z', 'M10.5 14h5v5h-5z', 'M18 14h3', 'M18 19h3'],
   profiles: ['M4 7h9', 'M17 7h3', 'M15 5v4', 'M4 17h3', 'M11 17h9', 'M9 15v4'],
 } as const satisfies Record<string, readonly string[]>;
 

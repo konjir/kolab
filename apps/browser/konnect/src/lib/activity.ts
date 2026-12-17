@@ -1,8 +1,10 @@
 /**
- * The Activity tab, from what waits for the person (the answers resource), as konnect's Expo app
- * had it (src/team/unread.ts): mentions of you in channels, replies to you (a message answering
- * one of `mine`, the ids of messages you sent), and channel messages past an agent's reply cap,
- * which woke no one; newest first. A direct message unread is in DMs, with its badge.
+ * What waits for the person (the answers resource), as konnect's Expo app listed it
+ * (src/team/unread.ts): mentions of you in channels, replies to you (a message answering one of
+ * `mine`, the ids of messages you sent), and channel messages past an agent's reply cap, which woke
+ * no one; newest first. Activity's grid reads its rows from konjir_list_activity instead
+ * (docs/plans/konnect-activity-grid.md); what it takes from here is the capped messages, a line
+ * under its header and their own list (activity/capped).
  */
 import type { AnswerChannelItem, AnswerMessage, Answers } from '@konjir/konnect-client';
 import { isGone } from './names.ts';

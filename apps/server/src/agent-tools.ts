@@ -5,6 +5,7 @@ import { args } from './args.js';
 import { Konnect, MAX_OWN_SESSIONS } from '@konjir/engine';
 import {
   MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_MENTIONS, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, MAX_AGENT_REPLY_CAP,
+  ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX,
   DEFAULT_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, SAID_STATES,
   AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATE_NOTE, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KINDS, HOST_REQUESTS_AT_ONCE, HOST_FORGOTTEN_DAYS, MAX_HOSTS_PER_PERSON,
   MAX_HOST_REQUESTS_WAITING, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, MAX_HOST_BODY, MAX_HOST_RESULT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, MAX_MESSAGE_TEXT, MAX_AGENT_STATES,
@@ -53,6 +54,14 @@ const searchMessages = args({
   limit: z.number().int().optional().describe(`How many to return: ${SEARCH_PAGE_DEFAULT} by default, at most ${SEARCH_PAGE_MAX}.`),
 });
 const listMentions = args({ cursor: paging.cursor, limit: paging.limit });
+const listActivity = args({
+  cursor: paging.cursor,
+  limit: z.number().int().optional().describe(`How many rows to return: ${ACTIVITY_PAGE_DEFAULT} by default, at most ${ACTIVITY_PAGE_MAX}.`),
+  context: z.object({
+    newer: z.number().int().optional().describe(`How many newer messages, 0 to ${ACTIVITY_CONTEXT_MAX}`),
+    older: z.number().int().optional().describe(`How many older messages, 0 to ${ACTIVITY_CONTEXT_MAX}`),
+  }).optional().describe('With it, each row carries window: its conversation\'s messages around the row\'s first, this many newer and older. Left out, no window'),
+});
 const markChannelRead = args({ channel, up_to: z.string().describe('The id of a message of that channel: your read position moves to it, never back') });
 const setAgentReplyCap = args({ agent_reply_cap: z.number().int().describe(`How many messages one agent may send in your team that could wake an agent (channel messages, and direct messages to an agent), with none from a person anywhere in it, before its further ones wake no agent: 1 to ${MAX_AGENT_REPLY_CAP}; ${DEFAULT_AGENT_REPLY_CAP} by default`) });
 const leaseName = z.string().describe('The thing it is on, as your team names it: 1 to 200 letters, digits and . _ / @ : - (testdb, port-3000, apps/server/src/x.ts), compared exactly as given');
@@ -382,6 +391,16 @@ export class AgentTools {
       const { items, next } = await this.konnect.mentionsPage(s, { cursor, limit });
       return { mentions: items, next };
     });
+  }
+
+  @McpTool({
+    name: 'konjir_list_activity',
+    description: `List your Activity in your team, newest first, read or not, without marking anything read: one row for each moment you were addressed. kind mention, a channel message that mentions you; reply, a channel message answering one of yours; turn, a member's direct messages to you since you last wrote to them. One sender's messages in a row, each addressed to you, are one row, anchored on the first, all of them in marked. For members only. Returns { rows, next }: each row with id (its anchor's id), kind, conversation ({ kind: channel, name } or { kind: dm, with }), anchor, marked, by, at, and message, the anchor as konjir_list_channel_messages or konjir_list_messages gives it. With context { newer, older }, each row has window { messages, next, newer }: its conversation's messages around the anchor, newest first, as those lists give them; read on with that list, cursor=next for older and cursor=newer for newer. Paged: returns at most limit rows (${ACTIVITY_PAGE_DEFAULT} by default, at most ${ACTIVITY_PAGE_MAX}) and next. While next isn't null there are more: call again with cursor=next to read them.`,
+    schema: listActivity,
+    annotations: { readOnlyHint: true },
+  })
+  listActivity({ cursor, limit, context: ctx }: z.infer<typeof listActivity>, context?: McpToolContext) {
+    return asAgent(context, async (s) => this.konnect.activityPage(s, { cursor, limit }, ctx));
   }
 
   // ---- searching messages (migration 0064) ---------------------------------------

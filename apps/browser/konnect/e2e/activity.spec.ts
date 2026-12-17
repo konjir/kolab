@@ -1,0 +1,223 @@
+/**
+ * Activity's grid (src/routes/[team=team]/activity, docs/plans/konnect-activity-grid.md), against the
+ * local konnect of playwright.config.ts: Bo, Cy and Di address Ann in channels of the tests' own, so
+ * no other test's channel changes. A row for each mention, newest first, a channel mentioned twice
+ * twice; each row a strip of its conversation, newest on the left, opened at its mention with a newer
+ * card peeking; more loads at either end; the keyboard on both axes; Back to mention and Open; live
+ * messages and mentions; a phone's page scrolling both ways; and nothing read by looking.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { konnectApi, type KonnectApi } from '@konjir/konnect-client';
+import { teamClient } from '@konjir/konnect-client/mcp';
+import { fixedToken } from '@konjir/konnect-client/testing';
+import { KONNECT, MCP_FROM_NODE, seeded, signIn } from './hosts.ts';
+
+const as = async (who: 'ann' | 'bo' | 'cy' | 'di'): Promise<KonnectApi> => konnectApi(await teamClient(MCP_FROM_NODE, fixedToken(seeded().tokens[who]!)));
+const row = (page: Page, id: string) => page.locator(`[data-testid="activity-row"][data-row-id="${id}"]`);
+const strip = (r: Locator) => r.getByTestId('row-scroller');
+const card = (r: Locator, id: string) => r.locator(`[data-card="${id}"]`);
+/** Where a card's left edge is, in its row's own coordinates (0 at the row's left). */
+const leftIn = (r: Locator, id: string) => card(r, id).evaluate((c) => c.getBoundingClientRect().left - c.closest('[data-testid=row-scroller]')!.getBoundingClientRect().left);
+const scrollLeft = (r: Locator) => strip(r).evaluate((s) => s.scrollLeft);
+
+/** A channel of `n` messages from Cy and Di in turn, with Bo's mention of Ann at `at` (counted from the oldest): the mention's id and every id, oldest first. */
+async function channelWith(name: string, n: number, at: number) {
+  const [bo, cy, di] = await Promise.all([as('bo'), as('cy'), as('di')]);
+  await bo.makeChannel(name);
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    ids.push(i === at
+      ? (await bo.sendChannelMessage(name, `@ann look at ${name} ${i}`, { mentions: ['ann'] })).sent.id
+      : (await (i % 2 ? cy : di).sendChannelMessage(name, `${name} message ${i}`)).sent.id);
+  }
+  return { mention: ids[at]!, ids };
+}
+
+test('a row for each mention, newest first, a channel twice; each opens at its mention with a newer card peeking; Back to mention and Open; nothing is read by looking', async ({ page }) => {
+  const ann = await as('ann');
+  const { mention: early, ids } = await channelWith('grid-e2e', 20, 8);
+  const bo = await as('bo');
+  const late = (await bo.sendChannelMessage('grid-e2e', '@ann and once more', { mentions: ['ann'] })).sent.id;
+  const unread = async () => (await ann.channels()).channels.find((c) => c.channel === 'grid-e2e');
+  const before = await unread();
+  expect(before).toMatchObject({ unread: 21, mentions: 2 });
+
+  await signIn(page, '/hub/activity');
+  const grid = page.getByTestId('activity-grid');
+  await expect(row(page, late)).toBeVisible();
+  // Newest first: the later mention's row above the earlier one's, both #grid-e2e.
+  const order = await grid.locator('[data-testid="activity-row"]').evaluateAll((rows) => rows.map((r) => [(r as HTMLElement).dataset.rowId, r.getBoundingClientRect().top] as const).toSorted((a, b) => a[1] - b[1]).map((x) => x[0]));
+  expect(order.indexOf(late)).toBeLessThan(order.indexOf(early));
+  await expect(row(page, late).getByRole('heading')).toHaveText('#grid-e2e');
+  await expect(row(page, early).getByRole('heading')).toHaveText('#grid-e2e');
+
+  // The earlier row: its mention a third in, marked, the newer card peeking at its left, newer on the left.
+  const r = row(page, early);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  await expect(card(r, early)).toHaveClass(/mention/);
+  const width = await strip(r).evaluate((s) => s.clientWidth);
+  const at = await leftIn(r, early);
+  expect(at).toBeGreaterThan(width / 4);
+  expect(at).toBeLessThan(width / 2);
+  const newer = await leftIn(r, ids[9]!);
+  expect(newer).toBeLessThan(at);
+  expect(newer + 300).toBeGreaterThan(0);
+  await expect(r.getByTestId('back-to-mention')).toHaveCount(0);
+
+  // Scrolled away: Back to mention, which comes back to it.
+  await strip(r).evaluate((s) => { s.scrollLeft += 900; });
+  await expect(r.getByTestId('back-to-mention')).toBeVisible();
+  await r.getByTestId('back-to-mention').click();
+  await expect.poll(() => leftIn(r, early)).toBeCloseTo(at, -1);
+  await expect(r.getByTestId('back-to-mention')).toHaveCount(0);
+
+  // Nothing read by looking: the channel's unread and mentions as they were.
+  expect(await unread()).toMatchObject({ unread: before!.unread, mentions: before!.mentions });
+
+  // Open: the conversation at the mention.
+  await r.getByTestId('open').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/grid-e2e?message=${early}`);
+});
+
+test('scrolling a row right loads older cards and left newer ones, from its conversation, and coming back keeps where it was', async ({ page }) => {
+  const { mention, ids } = await channelWith('pages-e2e', 70, 35);
+  await signIn(page, '/hub/activity');
+  const r = row(page, mention);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  // Its window: six either side.
+  await expect(r.locator('[data-card]')).toHaveCount(13);
+  // To the right, older: the oldest comes in a page later.
+  await expect(async () => {
+    await strip(r).evaluate((s) => { s.scrollLeft = s.scrollWidth; });
+    await expect(card(r, ids[0]!)).toBeAttached({ timeout: 500 });
+  }).toPass();
+  // To the left, newer: the newest, likewise.
+  await expect(async () => {
+    await strip(r).evaluate((s) => { s.scrollLeft = 0; });
+    await expect(card(r, ids[69]!)).toBeAttached({ timeout: 500 });
+  }).toPass();
+  // Newest on the left, in order.
+  const shown = await r.locator('[data-card]').evaluateAll((cs) => cs.map((c) => (c as HTMLElement).dataset.card));
+  expect(shown).toStrictEqual(ids.toReversed());
+
+  // Scrolled somewhere, away to a conversation and back: where it was.
+  await strip(r).evaluate((s) => { s.scrollLeft = 2000; });
+  await page.waitForTimeout(200);
+  const was = await scrollLeft(r);
+  await r.getByTestId('open').click();
+  await expect(page).toHaveURL(new RegExp(`/hub/c/channel/pages-e2e\\?message=${mention}$`));
+  await page.goBack();
+  await expect(strip(row(page, mention))).toHaveAttribute('data-placed', 'true');
+  expect(Math.abs(await scrollLeft(row(page, mention)) - was)).toBeLessThan(20);
+});
+
+test('the keyboard: one Tab stop, ← and → between cards, ↑ ↓ J K between rows, Home, End, Escape, and Enter opens at the card', async ({ page }) => {
+  const { mention: first } = await channelWith('keys-a-e2e', 12, 5);
+  const { mention: second, ids } = await channelWith('keys-b-e2e', 12, 5);
+  await signIn(page, '/hub/activity');
+  const top = row(page, second);
+  await expect(strip(top)).toHaveAttribute('data-placed', 'true');
+  // The first row's mention takes Tab.
+  await card(top, second).focus();
+  await expect(card(top, second)).toBeFocused();
+  await expect(page.locator('[data-card][tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press('ArrowLeft');
+  await expect(card(top, ids[6]!)).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(card(top, ids[4]!)).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(card(top, ids[11]!)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(card(top, ids[0]!)).toBeFocused();
+  await expect(top.getByTestId('back-to-mention')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(card(top, second)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(row(page, first).locator('[data-card]:focus')).toHaveCount(1);
+  await page.keyboard.press('k');
+  await expect(top.locator('[data-card]:focus')).toHaveCount(1);
+  await page.keyboard.press('j');
+  await expect(row(page, first).locator('[data-card]:focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(card(row(page, first), first)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/keys-a-e2e?message=${first}`);
+});
+
+test('live: a new message comes in at the left of its row without moving a scrolled one, and a new mention waits behind a pill while scrolled down', async ({ page }) => {
+  const { mention, ids } = await channelWith('live-e2e', 8, 6);
+  // Ann follows it: a message there tells her sessions, as a mention does.
+  await (await as('ann')).follow('live-e2e');
+  // Rows above it, so it can be scrolled away from the top.
+  const { mention: lower } = await channelWith('live-low-e2e', 4, 1);
+  await signIn(page, '/hub/activity');
+  const r = row(page, mention);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  await expect(r.locator('[data-card]')).toHaveCount(8);
+  // Scrolled to its oldest, away from its newest: a new message doesn't move what is seen.
+  await strip(r).evaluate((s) => { s.scrollLeft = s.scrollWidth; });
+  await page.waitForTimeout(200);
+  const seen = await leftIn(r, ids[0]!);
+  const cy = await as('cy');
+  const fresh = (await cy.sendChannelMessage('live-e2e', 'a live one')).sent.id;
+  await expect(card(r, fresh)).toBeAttached();
+  await page.waitForTimeout(300);
+  expect(Math.abs(await leftIn(r, ids[0]!) - seen)).toBeLessThan(2);
+  // At its newest end, the next one comes in at the left.
+  await strip(r).evaluate((s) => { s.scrollLeft = 0; });
+  const next = (await cy.sendChannelMessage('live-e2e', 'and another')).sent.id;
+  await expect(card(r, next)).toBeVisible();
+  expect(await leftIn(r, next)).toBeLessThan(await leftIn(r, fresh));
+
+  // Scrolled down: a new mention waits behind the pill, and the view doesn't jump.
+  const grid = page.getByTestId('activity-grid');
+  await expect(row(page, lower)).toBeAttached();
+  await grid.evaluate((g) => { g.scrollTop = 300; });
+  await page.waitForTimeout(200);
+  const top = await grid.evaluate((g) => g.scrollTop);
+  const di = await as('di');
+  const newest = (await di.sendChannelMessage('live-low-e2e', '@ann a new one', { mentions: ['ann'] })).sent.id;
+  await expect(page.getByTestId('new-mentions')).toHaveText('1 new mention ↑');
+  expect(await grid.evaluate((g) => g.scrollTop)).toBe(top);
+  await page.getByTestId('new-mentions').click();
+  await expect(row(page, newest)).toBeVisible();
+  await expect(page.getByTestId('new-mentions')).toHaveCount(0);
+});
+
+test('a phone-sized page scrolls on both axes: down through the rows, and sideways along each', async ({ page }) => {
+  const { mention } = await channelWith('phone-e2e', 16, 8);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, '/hub/activity');
+  const r = row(page, mention);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  // A card is most of the screen's width, with its neighbours peeking in.
+  const w = await card(r, mention).evaluate((c) => c.getBoundingClientRect().width);
+  expect(w).toBeGreaterThan(390 * 0.7);
+  expect(w).toBeLessThan(390 * 0.9);
+  // Sideways, by a swipe's worth of wheel with Shift.
+  const box = (await strip(r).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const x0 = await scrollLeft(r);
+  await page.mouse.wheel(400, 0);
+  await expect.poll(() => scrollLeft(r)).toBeGreaterThan(x0);
+  // Down, through the rows.
+  const grid = page.getByTestId('activity-grid');
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => grid.evaluate((g) => g.scrollTop)).toBeGreaterThan(0);
+  // Its tab bar, with Activity current.
+  await expect(page.getByTestId('tab-activity')).toHaveAttribute('aria-current', 'page');
+});
+
+test('the list view: Activity\'s header switches to it, and it is remembered for the person', async ({ page }) => {
+  await signIn(page, '/hub/activity');
+  await page.getByTestId('view-list').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/mentions`);
+  await expect(page.getByTestId('view-list')).toHaveAttribute('aria-current', 'page');
+  await page.goto(`${KONNECT}/hub/activity`);
+  await expect(page).toHaveURL(`${KONNECT}/hub/mentions`);
+  await page.getByTestId('view-grid').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/activity`);
+  await page.goto(`${KONNECT}/hub/activity`);
+  await expect(page.getByTestId('activity-grid')).toBeVisible();
+});

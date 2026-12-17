@@ -113,6 +113,16 @@ export const UNREAD_COUNT_CEILING = 1000;
  */
 export const SEARCH_PAGE_DEFAULT = 20;
 export const SEARCH_PAGE_MAX = 50;
+// ---- activity (docs/plans/konnect-activity-grid.md) ----
+
+/** Rows of Activity a page holds when no limit is asked for, and the most one returns (konjir_list_activity): each may carry a window of messages. */
+export const ACTIVITY_PAGE_DEFAULT = 20;
+export const ACTIVITY_PAGE_MAX = 50;
+/** The most messages a row's window holds on either side of its mention (konjir_list_activity's context.newer and context.older). */
+export const ACTIVITY_CONTEXT_MAX = 50;
+/** The most messages one row marks as its burst or turn: past it, the rest are its conversation's, unmarked. */
+export const ACTIVITY_MARKED_MAX = 50;
+
 /** Characters a search's query runs to at most: a few words, or a phrase, not a message. */
 export const MAX_SEARCH_QUERY = 200;
 /**

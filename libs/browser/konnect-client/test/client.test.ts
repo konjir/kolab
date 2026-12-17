@@ -18,6 +18,17 @@ describe('calls', () => {
     await expect(k.channelMessages('nope', { around: 'm1' })).rejects.toThrow(new KonnectRefused('no channel named nope'));
     expect(calls[1]).toStrictEqual({ name: 'konjir_list_channel_messages', arguments: { channel: 'nope', limit: 50, around: 'm1' } });
   });
+
+  test('Activity asks for a page of rows with their windows, from a cursor', async () => {
+    const calls: unknown[] = [];
+    const k = konnectApi({ callTool: async (req) => { calls.push(req); return { structuredContent: { rows: [], next: null } }; } });
+    await k.activity();
+    await k.activity('c1', { newer: 1, older: 2 });
+    expect(calls).toStrictEqual([
+      { name: 'konjir_list_activity', arguments: { limit: 20, context: { newer: 6, older: 6 } } },
+      { name: 'konjir_list_activity', arguments: { limit: 20, context: { newer: 1, older: 2 }, cursor: 'c1' } },
+    ]);
+  });
 });
 
 describe('authedFetch', () => {

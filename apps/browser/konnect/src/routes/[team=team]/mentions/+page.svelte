@@ -1,25 +1,27 @@
 <!--
-  Mentions (`/<team>/mentions`): everything that mentions you, read or not, newest first, from
-  konjir_list_mentions: channel messages that mention you, and direct messages to you, each an
-  implied mention. A page at a time as you scroll; a long list, so it is virtualized
-  (virtualizer.svelte.ts): only the rows on screen are in the page. Each opens its conversation at
-  the message; one still unread is bold. Activity leads here.
+  Mentions (`/<team>/mentions`), Activity's list view (docs/plans/konnect-activity-grid.md):
+  everything that mentions you, read or not, newest first, from konjir_list_mentions: channel
+  messages that mention you, and direct messages to you, each an implied mention. A page at a time
+  as you scroll; a long list, so it is virtualized (virtualizer.svelte.ts): only the rows on screen
+  are in the page. Each opens its conversation at the message; one still unread is bold. Activity's
+  header switches between the grid and this, and the choice is remembered (activity-view.ts).
 -->
 <script lang="ts">
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
   import { createInfiniteQuery } from '@tanstack/svelte-query';
+  import ActivityViews from '#lib/ActivityViews.svelte';
   import ListRow from '#lib/ListRow.svelte';
   import { isGone, senderName } from '#lib/names.ts';
-  import { membersQuery } from '#lib/queries.svelte.ts';
-  import { conversationHref, teamHref } from '#lib/routes.ts';
-  import Screen from '#lib/Screen.svelte';
+  import { meQuery, membersQuery } from '#lib/queries.svelte.ts';
+  import { conversationHref } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
   import { quoteOf, shortWhen } from '#lib/thread.ts';
   import { createVirtualizer } from '#lib/virtualizer.svelte.ts';
 
   let { data } = $props();
   const members = membersQuery(() => data.team);
+  const me = meQuery(() => data.team);
   const mentions = createInfiniteQuery(() => ({
     queryKey: keys.mentions(data.team),
     enabled: !!session.cache.person,
@@ -46,7 +48,11 @@
 
 <svelte:head><title>Mentions · {data.team} · konnect</title></svelte:head>
 
-<Screen back={teamHref(data.team, 'activity')} title="Mentions" testid="mentions" bare>
+<section class="k-screen bare" data-testid="mentions">
+  <header class="head">
+    <h1 class="k-title">Activity</h1>
+    <ActivityViews team={data.team} actor={me.data?.actor ?? session.me?.actor} here="list" />
+  </header>
   <div class="scroller" bind:this={scroller} data-testid="mentions-list" data-count={items.length}>
     <div class="body">
       {#if mentions.error}<p class="k-problem" role="alert">{mentions.error.message}</p>{/if}
@@ -75,9 +81,11 @@
       {#if mentions.isFetchingNextPage}<p class="k-hint">Reading more…</p>{/if}
     </div>
   </div>
-</Screen>
+</section>
 
 <style>
+  .k-screen.bare { display: flex; flex-direction: column; overflow: hidden; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 8px; border-bottom: 1px solid var(--line); }
   .scroller { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
   .body { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 8px 16px 40px; }
   .sizer { position: relative; width: 100%; }
