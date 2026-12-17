@@ -54,6 +54,7 @@ test('one sign-in, two teams: the home lists them, and /hub/… and /ops/… eac
   // Within the app (Kit's router, no reload): ops's #general, then hub's through the team menu, then back.
   await page.getByTestId('teams').getByRole('link', { name: 'ops' }).click();
   await expect(page).toHaveURL(`${KONNECT}/ops`);
+  await page.getByTestId('nav-tab-channels').click();
   await page.getByTestId('channel-row-general').click();
   await expect(page).toHaveURL(`${KONNECT}/ops/c/channel/general`);
   await expect(row(page, opsNewest)).toBeVisible();
@@ -64,6 +65,9 @@ test('one sign-in, two teams: the home lists them, and /hub/… and /ops/… eac
   await page.getByTestId('team-hub').click();
   await expect(page).toHaveURL(`${KONNECT}/hub`);
   await expect(page.getByTestId('team-switcher-sheet')).not.toBeVisible();
+  // Each team keeps its own tab: hub's is Chats still.
+  await expect(page.getByTestId('nav-tab-chats')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('nav-tab-channels').click();
   await page.getByTestId('channel-row-general').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general`);
   await expect(row(page, hubNewest)).toBeVisible();

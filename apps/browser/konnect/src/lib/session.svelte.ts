@@ -107,6 +107,8 @@ class Session {
     localStorage.removeItem(LAST_PERSON);
     // The team konnect last opened was theirs (the [team] layout keeps it, for konnect's start).
     localStorage.removeItem('konnect.team');
+    // And the tab Home showed in each of their teams (Home.svelte).
+    for (const key of Object.keys(localStorage)) if (key.startsWith('konnect.home-tab.')) localStorage.removeItem(key);
     if (!this.cache.person) return;
     const old = this.cache;
     this.cache = cacheOf(null);

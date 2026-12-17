@@ -2,25 +2,29 @@
   Home, in Slack's order (the Expo app's src/Home.tsx): the team, which opens the team menu, and a
   new message at the top; "Jump to…", which filters what's below and, on Enter or the magnifier,
   searches the team's messages; any invitation waiting for the person, to accept or decline
-  (Invitations.svelte); the team's artifacts; then Channels you follow, with a way to browse the
-  others, and Direct messages: everyone you can
-  message, each person with their agents under them (people.ts). Unread rows are bold; mentions and
-  direct messages have a badge.
+  (Invitations.svelte); the team's artifacts; then two tabs (NavTabs.svelte): Chats, everyone you
+  can message, each person with their agents under them (people.ts), and Channels, those you follow,
+  with a way to browse the others. Unread rows are bold; mentions and direct messages have a badge,
+  and a tab not shown has a dot while something in it is unread. The tab chosen is kept per team
+  (localStorage, `konnect.home-tab.<team>`, gone at sign-out), Chats at first; at a desk, opening a
+  conversation shows the tab that holds it, for this visit. While "Jump to…" filters, both lists show, one above the other.
 
   At a desk's width it is the sidebar (`sidebar`): the same list beside whatever is open, the
   conversation shown marked in it, with the other tabs at its foot.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { Badge, Icon } from '@konjir/browser-ui';
   import DirectoryList from './DirectoryList.svelte';
   import Invitations from './Invitations.svelte';
-  import { directoryOf } from './people.ts';
+  import { directoryOf, entriesOf } from './people.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery, myTeamsQuery } from './queries.svelte.ts';
   import { conversationHref, searchHref, teamHref } from './routes.ts';
   import { Glyph, artifactsHref } from '@konjir/browser-artifacts';
   import TeamMenu from './TeamMenu.svelte';
+  import NavTabs from './NavTabs.svelte';
 
   interface Props { team: string; sidebar?: boolean }
   let { team, sidebar = false }: Props = $props();
@@ -48,6 +52,43 @@
   const shownDm = $derived(sidebar && !page.url.searchParams.get('as') && path.startsWith(`/${team}/c/dm/`) ? path.slice(`/${team}/c/dm/`.length) : undefined);
   const shownChannel = $derived(sidebar && path.startsWith(`/${team}/c/channel/`) ? path.slice(`/${team}/c/channel/`.length) : undefined);
 
+  // Chats or Channels: what was chosen here this time, else what was last chosen in this team, else Chats.
+  type HomeTab = 'chats' | 'channels';
+  const tabKey = (t: string) => `konnect.home-tab.${t}`;
+  const storedTab = (t: string): HomeTab | undefined => {
+    try { const v = globalThis.localStorage?.getItem(tabKey(t)); return v === 'chats' || v === 'channels' ? v : undefined; } catch { return undefined; }
+  };
+  const chosen: Record<string, HomeTab> = $state({});
+  const homeTab = $derived<HomeTab>(chosen[team] ?? storedTab(team) ?? 'chats');
+  const choose = (t: HomeTab) => {
+    chosen[team] = t;
+    try { globalThis.localStorage?.setItem(tabKey(team), t); } catch { /* private mode: kept for this visit */ }
+  };
+  // Shown for what is open, not chosen: kept for this visit only.
+  const follow = (t: HomeTab) => { chosen[team] = t; };
+  // What is open beside the sidebar decides the tab each time it changes, however it was reached (a
+  // link, search, Back); choosing the other tab while it stays open is left alone.
+  $effect(() => {
+    const t: HomeTab | undefined = shownChannel !== undefined || path === `/${team}/browse` ? 'channels' : shownDm !== undefined ? 'chats' : undefined;
+    void path;
+    if (t) untrack(() => { if (homeTab !== t) follow(t); });
+  });
+  // The dots on the tabs: a direct message unread, or a mention, is for you; a channel's other unread is not.
+  // (The tabs show only while nothing filters, so `directory` is everyone then.)
+  const dmUnread = $derived(entriesOf(directory).reduce((n, e) => n + e.unread, 0));
+  const listedChannels = $derived((channels.data?.channels ?? []).filter((c) => c.following || c.mentions > 0));
+  const channelMentions = $derived(listedChannels.reduce((n, c) => n + c.mentions, 0));
+  const channelUnread = $derived(listedChannels.reduce((n, c) => n + c.unread, 0));
+  const tabsId = $props.id();
+  const homeTabs = $derived([
+    { id: 'chats' as const, title: 'Chats', unread: dmUnread ? 'alert' as const : undefined, unreadLabel: `${dmUnread} unread` },
+    {
+      id: 'channels' as const, title: 'Channels',
+      unread: channelMentions ? 'alert' as const : channelUnread ? 'plain' as const : undefined,
+      unreadLabel: channelMentions ? `${channelMentions} mention${channelMentions === 1 ? '' : 's'}` : 'unread',
+    },
+  ]);
+
   const searchMessages = () => goto(searchHref(team, jump.trim()));
   const tabs = [
     { tab: 'dms', title: 'DMs', icon: 'dms' },
@@ -55,6 +96,29 @@
     { tab: 'you', title: 'You', icon: 'you' },
   ] as const;
 </script>
+
+{#snippet channelList()}
+  {#each shownChannels as c (c.channel)}
+    {@const bold = c.unread > 0}
+    <a class="item" class:bold class:current={shownChannel === c.channel} href={conversationHref(team, 'channel', c.channel)}
+      aria-current={shownChannel === c.channel ? 'page' : undefined} aria-label="#{c.channel}{bold ? `, ${c.unread}${c.unread_more ? '+' : ''} unread` : ''}" data-testid="channel-row-{c.channel}">
+      <span class="icon"><Icon name="channel" size={18} /></span><span class="label">{c.channel}</span><Badge count={c.mentions} more={c.mentions_more} />
+    </a>
+  {/each}
+  {#if channels.data && shownChannels.length === 0}<p class="k-hint">{searching ? 'No channel matches.' : 'You follow no channel.'}</p>{/if}
+  {#if !searching}
+    <a class="item" class:current={path === `/${team}/browse`} href={teamHref(team, 'browse')} aria-current={path === `/${team}/browse` ? 'page' : undefined} data-testid="browse-channels"><span class="icon"><Icon name="compass" size={18} /></span><span class="label">Browse channels</span></a>
+  {/if}
+{/snippet}
+
+{#snippet chatList()}
+  {#if members.data}
+    <DirectoryList {team} me={actor} {directory} members={members.data.members} compact shown={shownDm} />
+    {#if !directory.groups.length && !directory.former.length}<p class="k-hint">{searching ? 'Nobody matches.' : `Nobody else is in ${team} yet.`}</p>{/if}
+  {:else if members.isPending}
+    <p class="k-hint">Reading…</p>
+  {/if}
+{/snippet}
 
 <div class="home" class:sidebar data-testid={sidebar ? 'sidebar' : 'home'}>
   <div class="scroll">
@@ -85,34 +149,23 @@
       </div>
     {/if}
 
-    <section class="k-section">
-      <h2 class="k-section-title">Channels</h2>
-      <div class="list">
-        {#each shownChannels as c (c.channel)}
-          {@const bold = c.unread > 0}
-          <a class="item" class:bold class:current={shownChannel === c.channel} href={conversationHref(team, 'channel', c.channel)}
-            aria-current={shownChannel === c.channel ? 'page' : undefined} aria-label="#{c.channel}{bold ? `, ${c.unread}${c.unread_more ? '+' : ''} unread` : ''}" data-testid="channel-row-{c.channel}">
-            <span class="icon"><Icon name="channel" size={18} /></span><span class="label">{c.channel}</span><Badge count={c.mentions} more={c.mentions_more} />
-          </a>
-        {/each}
-        {#if channels.data && shownChannels.length === 0}<p class="k-hint">{searching ? 'No channel matches.' : 'You follow no channel.'}</p>{/if}
-        {#if !searching}
-          <a class="item" class:current={path === `/${team}/browse`} href={teamHref(team, 'browse')} aria-current={path === `/${team}/browse` ? 'page' : undefined} data-testid="browse-channels"><span class="icon"><Icon name="compass" size={18} /></span><span class="label">Browse channels</span></a>
-        {/if}
+    {#if searching}
+      <section class="k-section">
+        <h2 class="k-section-title">Channels</h2>
+        <div class="list">{@render channelList()}</div>
+      </section>
+      <section class="k-section">
+        <h2 class="k-section-title">Chats</h2>
+        <div class="list">{@render chatList()}</div>
+      </section>
+    {:else}
+      <div class="tabbed">
+        <NavTabs id={tabsId} tabs={homeTabs} selected={homeTab} onselect={choose} label="Conversations" />
+        <div class="list" role="tabpanel" id="{tabsId}-{homeTab}-panel" aria-labelledby="{tabsId}-{homeTab}-tab" data-testid="nav-panel-{homeTab}">
+          {#if homeTab === 'chats'}{@render chatList()}{:else}{@render channelList()}{/if}
+        </div>
       </div>
-    </section>
-
-    <section class="k-section">
-      <h2 class="k-section-title">Direct messages</h2>
-      <div class="list">
-        {#if members.data}
-          <DirectoryList {team} me={actor} {directory} members={members.data.members} compact shown={shownDm} />
-          {#if !directory.groups.length && !directory.former.length}<p class="k-hint">{searching ? 'Nobody matches.' : `Nobody else is in ${team} yet.`}</p>{/if}
-        {:else if members.isPending}
-          <p class="k-hint">Reading…</p>
-        {/if}
-      </div>
-    </section>
+    {/if}
   </div>
 
   {#if sidebar}
@@ -136,6 +189,7 @@
   .sidebar .scroll { padding: 14px 10px 20px; gap: 16px; }
   /* The sidebar's titles, captions and rows share one left edge: 14px inside its 10px gutter. */
   .sidebar .k-section-title { padding: 0 14px; }
+  .tabbed { display: flex; flex-direction: column; gap: 10px; }
   .head { display: flex; align-items: center; gap: 12px; }
   .team { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); cursor: pointer; text-align: left; }
   .sidebar .team { padding: 0 4px; }
