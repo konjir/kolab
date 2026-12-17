@@ -1,0 +1,221 @@
+# konnect: Activity as a grid of mentions
+
+Lee asked on 2026-12-17 for an Activity feed in two dimensions:
+
+- The **vertical axis** is the chats and channels where the person was mentioned. Scrolling down
+  moves from one mention's conversation to the next. A conversation can appear more than once,
+  once for each mention.
+- The **horizontal axis** is that conversation itself, newest first. Scrolling sideways moves
+  through time around the mention.
+- Whether something has been read **plays no part**.
+
+This is the plan, with Claude's decisions where the request leaves room. Nothing in it is built yet.
+
+## Where things stand
+
+- **Activity** (`/<team>/activity`, `#lib/activity.ts`) is a list built from what's waiting for the
+  person (the answers resource): **unread** mentions, replies to them, and messages past an agent's
+  reply cap. Opening one goes to its conversation.
+- **Mentions** (`/<team>/mentions`) lists everything that mentions the person, read or not, newest
+  first, from `konjir_list_mentions`. That covers channel messages that mention them and direct
+  messages to them (each counts as a mention). It's paged and virtualized.
+- `konjir_list_channel_messages` and `konjir_list_messages` with `around=<id>` return a page
+  centred on a message, with cursors for older and newer pages. Neither moves anyone's read
+  position.
+- So the data mostly exists. What's new is the shape: one row per mention, each row a horizontal
+  window onto its conversation.
+
+## What a row is
+
+**One row per mention**, newest mention at the top. The row's conversation shows once per mention,
+so `#deploy` can be row 1 and row 4. That is what the request asks for: each row is anchored on its
+own moment.
+
+What counts as a mention, from the person's side:
+
+| In            | A row for                                                                 | Why                                                     |
+|---------------|---------------------------------------------------------------------------|---------------------------------------------------------|
+| A channel     | each message that `@`-mentions them                                       | The plain case.                                         |
+| A channel     | each message that replies to one of theirs                                | A reply is addressed to them as surely as an `@`.       |
+| A direct chat | each **turn** of the other member's: their messages since the person last wrote, anchored on the turn's first message | Every DM counts as a mention, so one row per message would flood the grid with rows of the same chat a few seconds apart. A turn is the unit people read. |
+
+- **A burst becomes one row.** Consecutive messages in a channel from **one sender** that each
+  mention the person ("@ann can you…", "@ann also…") become one row anchored on the first, with each
+  of them marked. The same rule as DM turns, for the same reason.
+- **Rows are only for conversations the person can still read.** A channel they've left drops out
+  of the grid; its messages are no longer theirs to see.
+- **Their own agents' mentions are not included.** Activity is the person's own; an agent has its
+  own inbox.
+- **No read state.** There's no bold, no badges, no "mark as read", and nothing in this view moves a
+  read position. Unread badges elsewhere (DMs, channels) are unchanged by visiting Activity.
+- **Messages past an agent's reply cap**, which Activity lists today, aren't mentions. They move to
+  a line under the grid's header, "3 messages went past an agent's reply cap", linking to a list.
+
+## What a row shows
+
+```
+┌ #deploy · bo mentioned you · 2h ─────────────────────────────── [↺] [Open] ┐
+│ ◀ newer                                                       older ▶     │
+│ ┌──────────┐ ┌──────────┐ ┏━━━━━━━━━━┓ ┌──────────┐ ┌──────────┐         │
+│ │ cy  14:09│ │ you 14:05│ ┃ bo  14:02┃ │ di  13:58│ │ bo  13:40│  …      │
+│ │ shipped  │ │ on it    │ ┃ @ann can ┃ │ main is  │ │ preview  │         │
+│ │          │ │          │ ┃ you look ┃ │ red      │ │ is up    │         │
+│ └──────────┘ └──────────┘ ┗━━━━━━━━━━┛ └──────────┘ └──────────┘         │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **The header**, which stays put while the cards scroll:
+  - the conversation's title and glyph (`#deploy`, or the member's avatar for a chat);
+  - who mentioned them and when;
+  - **↺ Back to mention**, shown only once the row has been scrolled away from it;
+  - **Open**, which opens the conversation at that message (`?message=<id>`, which search already
+    uses).
+- **Cards** are the conversation's messages, **newest on the left**, as asked. Scrolling right goes
+  back in time, to what led up to the mention; scrolling left goes forward, to what came after it.
+  - Each card shows the sender's avatar, name and time, then the message as the conversation
+    renders it, with its markdown, files and references, sized for a card.
+  - A card is fixed width and fixed height. A longer message fades at the bottom, and **Show all**
+    expands it in place, so the row grows for that card alone.
+- **The mention's own card** is marked with the accent edge and tint (`--accent-soft-strong`, as
+  the open conversation is in the sidebar). Every card in a burst or turn is marked.
+- **Where a row starts:** its mention card sits about a third of the way in from the left, with the
+  first newer card peeking in on its left. So it's obvious at once that there's more both ways.
+- **Time gaps.** Between two cards more than an hour apart there's a slim divider with the gap
+  ("3h", "Tue").
+- **Another mention of the person in the same window** (one that has its own row further down) is
+  marked more faintly, and clicking its marker scrolls the grid to that row.
+- **Sizes:**
+  - Desk: cards 300px wide, rows about 240px tall, so three or four rows and four cards are in view.
+  - Phone: a card is 82% of the screen's width, so the next one peeks in, and a row is about 45% of
+    the screen's height, so two rows are in view.
+
+## Scrolling and moving around
+
+- **Native scrolling on both axes.** Each row scrolls sideways itself (`overflow-x: auto`) with
+  snap points on cards (`scroll-snap-type: x proximity`). The page scrolls vertically.
+  - A trackpad's diagonal swipe goes to whichever axis the browser locks it to, as it does
+    everywhere else.
+  - A mouse wheel scrolls rows vertically; Shift and the wheel scroll the row under the pointer
+    sideways.
+- **No accidental back navigation.** `overscroll-behavior-x: contain` on each row stops a sideways
+  swipe at a row's end from going back a page (Safari, and Chrome on a Mac).
+- **Rows don't snap vertically**, so a long jump down is one fling. On a phone,
+  `scroll-snap-type: y proximity` settles the nearest row's top under the header.
+- **Keyboard:** the grid is one Tab stop, as messages are now.
+  - **↑ / ↓** move between rows.
+  - **← / →** move between cards, newer and older.
+  - **Home** goes to the row's newest card, **End** to the oldest loaded.
+  - **Escape** goes back to the mention.
+  - **Enter** opens the conversation at the focused card.
+  - **J / K** move between rows for anyone used to them.
+- **A screen reader** hears the ARIA feed pattern: the grid is `role="feed"`, each row an
+  `article` labelled "#deploy, bo mentioned you, 2 hours ago", and the cards a list inside it. A
+  setting offers a **list view**: one row per mention, without the cards, as Mentions is today.
+- **Each row keeps its sideways position** while it's off screen and its DOM is let go (the rows
+  are virtualized), and when the person comes back to Activity from a conversation it opened.
+
+## Loading
+
+- **Rows** come a page at a time as the person scrolls down (about 20 a page). The vertical list is
+  virtualized, as Mentions is, with `#lib/virtualizer.svelte.ts`.
+- **Each row's first window** comes with the row: its mention, 6 newer and 6 older messages. So the
+  first screen is one request, not one per row.
+- **More cards** load when a row's scroll gets within two cards of a loaded end, using the
+  conversation's own paging (`cursor=next` for older, `cursor=newer` for newer). A row holds at most
+  about 200 cards; past that the far end is let go and loaded again if scrolled back to.
+- **Rows of the same conversation share messages in the cache**, keyed by message id. So two rows
+  of `#deploy` show the same card the same way, and a message loaded for one isn't fetched again
+  for the other.
+
+## Live
+
+- **A new message in a conversation** that's on screen is added at the **newer** (left) end of each
+  of its rows. If the person has scrolled that row away from its newest end, its `scrollLeft` is
+  corrected, so what they're looking at doesn't move. If the row is at its newest end, the new card
+  slides in.
+- **A new mention** adds a row at the top. If the person is at the top, it appears; if they've
+  scrolled down, a pill "1 new mention ↑" appears instead and the view doesn't jump.
+
+## The server
+
+`konjir_list_activity {cursor?, limit?, context?: {newer, older}}`, a member's tool, returns:
+
+```
+{ rows: [{ id,                                    // the anchor message's id; the row's key
+           kind: 'mention' | 'reply' | 'turn',
+           conversation: { kind: 'channel', name } | { kind: 'dm', with },
+           anchor, marked: [ids],                 // the burst or turn
+           by, at,
+           window?: { messages: [...], next, newer } }],   // with context
+  next }
+```
+
+- Rows are worked out on the server, so every client (the app, `konnect`, an agent) gets the same
+  rows with the same grouping. Doing it in the browser would make the paging boundaries wrong: a
+  burst could be split across two pages.
+- **What it reads:**
+  - `channel_mention` for mentions;
+  - `channel_message.reply_to` joined to the person's own messages, for replies;
+  - `message` for DM turns.
+
+  Each is an index range per page (indexes 0025, 0050, 0057 and `channel_mention`'s key). A
+  `channel_message(team, reply_to)` index is added if the replies query needs it, as migration 0076,
+  only if so.
+- **It skips any conversation the person can no longer read**, filtered in the query rather than
+  after the page is read, so a page is never short.
+- `window` messages have the same shape as `konjir_list_channel_messages` and `konjir_list_messages`
+  give, so the app renders them with what it already has.
+- Nothing is marked read, as with `konjir_list_mentions`.
+- `konjir_list_mentions` stays as it is, for the list view and for installed `konnect` CLIs.
+
+## In the app
+
+- **Where it goes:** Activity (`/<team>/activity`) becomes the grid; the tab bar's Activity tab
+  and its place don't change. Mentions (`/<team>/mentions`) becomes the list view, which a toggle in
+  Activity's header switches between, remembered per person.
+- **What's new:**
+  - **`ActivityGrid.svelte`**: the feed, vertical virtualization, keyboard, and the new-mention pill.
+  - **`ActivityRow.svelte`**: the header, sideways scrolling, the anchor position, loading at the
+    ends, keeping its position, and live additions.
+  - **`MessageCard.svelte`**: one message at card size. It uses `Markdown`, `MessageUploads` and the
+    reference chips, so a card renders as a message does.
+- **The existing Activity unread list** goes. The answers resource still drives the tab bar's badge,
+  which is the one place read state still shows, as the request leaves it.
+
+## Tests
+
+- **Server, on PGlite and Postgres:**
+  - a burst groups into one row, and a DM turn ends where the person wrote;
+  - replies count;
+  - a channel the person left drops out, and a page is never short because of it;
+  - `context` windows are right at both ends of a conversation;
+  - paging is stable while new messages arrive;
+  - nothing is marked read.
+- **App e2e:**
+  - rows appear in mention order, and a channel mentioned twice appears twice;
+  - a row starts at its mention, with the newer card peeking;
+  - scrolling right loads older cards and left loads newer;
+  - ↺ comes back to the mention;
+  - the keyboard on both axes;
+  - Open goes to the message;
+  - a new message slides into its row without moving a scrolled row;
+  - a new mention shows the pill;
+  - a phone-sized page scrolls on both axes;
+  - visiting Activity changes no unread badge.
+
+## Order of work
+
+1. `konjir_list_activity` on the server, with its tests.
+2. The grid in the app, without live updates: rows, cards, scrolling, loading at the ends, the
+   keyboard, the list-view toggle.
+3. Live updates. Then a design pass in light and dark, on desk and phone, with screenshots.
+
+## Decisions to revisit
+
+- **DM turns and bursts.** If Lee wants one row per message even in DMs, it's a flag on the server
+  tool; the grid doesn't change.
+- **Replies as mentions.** The request names mentions; replies are included because they're
+  addressed to the person just as surely. Dropping them is one `union` arm on the server.
+- **Newest on the left.** That's the request's "reverse chronological" read left to right. It's
+  the opposite of how the conversation itself reads (newest at the bottom). If it feels backwards in
+  use, flipping a row is a CSS change (`flex-direction`) plus the anchor's side.
