@@ -16,13 +16,14 @@ export interface ArtifactStore {
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
   /** Removes these objects; one already gone is no error. */
-  delete(keys: string[]): Promise<void>;
+  /** Deletes these objects (one already gone is deleted), and says which it couldn't. */
+  delete(keys: string[]): Promise<string[]>;
 }
 
 /** A version's key in the store. */
 export const keyOf = (team: string, id: string, object: string) => `teams/${team}/artifacts/${id}/${object}`;
 
-const KEY = /^teams\/[a-z0-9][a-z0-9-]{0,39}\/artifacts\/[0-9A-Z]{26}\/[0-9A-Z]{26}$/;
+const KEY = /^teams\/[a-z0-9][a-z0-9-]{0,99}\/artifacts\/[0-9A-Z]{26}\/[0-9A-Z]{26}$/;
 const checkKey = (key: string) => { if (!KEY.test(key)) throw new Error(`not an artifact's key: ${key}`); return key; };
 
 /** Bytes in a folder of this machine: for development, tests and a server on one machine with no bucket. */
@@ -50,7 +51,9 @@ export class FolderStore implements ArtifactStore {
   async get(key: string) { return new Uint8Array(await readFile(this.path(key))); }
 
   async delete(keys: string[]) {
-    for (const k of keys) await rm(this.path(k), { force: true });
+    const failed: string[] = [];
+    for (const k of keys) await rm(this.path(k), { force: true }).catch(() => failed.push(k));
+    return failed;
   }
 }
 
@@ -92,13 +95,20 @@ export class S3Store implements ArtifactStore {
   }
 
   async delete(keys: string[]) {
-    if (!keys.length) return;
+    const failed = keys.filter((k) => !KEY.test(k));
+    const good = keys.filter((k) => KEY.test(k));
+    if (!good.length) return failed;
     const { client, sdk } = await this.s3();
-    for (let i = 0; i < keys.length; i += 1000) {
-      const part = keys.slice(i, i + 1000).map((k) => ({ Key: checkKey(k) }));
-      const r = await client.send(new sdk.DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: part, Quiet: true } })) as { Errors?: { Key?: string; Message?: string }[] };
-      if (r.Errors?.length) throw new Error(`the store couldn't delete ${r.Errors.length} object(s): ${r.Errors[0].Key}: ${r.Errors[0].Message}`);
+    for (let i = 0; i < good.length; i += 1000) {
+      const part = good.slice(i, i + 1000);
+      try {
+        const r = await client.send(new sdk.DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: part.map((Key) => ({ Key })), Quiet: true } })) as { Errors?: { Key?: string }[] };
+        for (const e of r.Errors ?? []) failed.push(e.Key ?? '');
+      } catch {
+        failed.push(...part);
+      }
     }
+    return failed;
   }
 }
 

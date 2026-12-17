@@ -69,7 +69,9 @@ export function artifactRoutes(artifacts: Artifacts, auth: KonjirAuth): Router {
   r.get(`${at}/:id/frame`, handle(async (req, res) => {
     const token = await sessionFor(req, auth, artifacts);
     const v = version(req);
-    sendFrame(res, await artifacts.frame(token, param(req, 'id'), v), v ? 'private, max-age=31536000, immutable' : 'private, no-cache');
+    if (!framed(req)) throw new ArtifactError('missing', 'a frame opens only inside konnect\'s pages');
+    // Never kept long: its policy is the installation's script sources as they are now.
+    sendFrame(res, await artifacts.frame(token, param(req, 'id'), v), 'private, no-cache');
   }));
   r.post(`${at}/:id/share`, small, handle(async (req, res) => {
     const token = await sessionFor(req, auth, artifacts);
@@ -114,6 +116,7 @@ export function publicArtifactRoutes(artifacts: Artifacts, addressOf: (req: Requ
     sendBytes(res, { bytes: await p.load(), kind: p.kind, content_type: p.version.content_type, file_name: p.version.file_name, title: p.title, n: p.version.n }, { download: req.query.download === '1', cache: 'no-cache' });
   }));
   r.get('/:token/frame', handle(async (req, res) => {
+    if (!framed(req)) throw new ArtifactError('missing', 'there is nothing at this link');
     const p = await artifacts.published(param(req, 'token'));
     sendFrame(res, await p.frame(), 'no-cache');
   }));
@@ -131,6 +134,7 @@ function sendBytes(res: Response, c: { bytes: Uint8Array; kind: string; content_
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('content-security-policy', CONTENT_POLICY);
   res.setHeader('cross-origin-resource-policy', 'same-origin');
+  res.setHeader('x-robots-tag', 'noindex');
   res.setHeader('cache-control', o.cache);
   const name = c.file_name ?? `${c.title.replace(/[^\w .-]+/g, '').trim().slice(0, 80) || 'artifact'}${extensionOf(c.content_type)}`;
   const disposition = !o.download && INLINE.test(c.content_type) ? 'inline' : 'attachment';
@@ -138,12 +142,19 @@ function sendBytes(res: Response, c: { bytes: Uint8Array; kind: string; content_
   res.send(Buffer.from(c.bytes));
 }
 
+/**
+ * Whether the browser is loading a frame into an <iframe>: a live artifact's page is never opened
+ * on its own, at konnect's address, without the page around it that says whose it is.
+ */
+const framed = (req: Request) => req.headers['sec-fetch-dest'] === 'iframe';
+
 function sendFrame(res: Response, f: { html: string; policy: string }, cache: string) {
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.setHeader('x-content-type-options', 'nosniff');
   // Framed only by konnect's own pages, which put it in an <iframe sandbox>; the header sandboxes it even opened alone.
   res.setHeader('content-security-policy', `${f.policy}; frame-ancestors 'self'`);
   res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('x-robots-tag', 'noindex');
   res.setHeader('cache-control', cache);
   res.send(f.html);
 }
@@ -178,7 +189,7 @@ function body(req: Request, max: number): Promise<Uint8Array> {
     return Promise.reject(new ArtifactError('limit', 'send the bytes as application/octet-stream, what they are in konnect-content-type'));
   }
   const declared = Number(req.headers['content-length']);
-  if (Number.isFinite(declared) && declared > max) return Promise.reject(new ArtifactError('limit', `a version holds at most ${max} bytes; this is ${declared}`));
+  if (Number.isFinite(declared) && declared > max) return Promise.reject(new ArtifactError('too_large', `a version holds at most ${max} bytes; this is ${declared}`));
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = [];
     let size = 0;
@@ -187,7 +198,7 @@ function body(req: Request, max: number): Promise<Uint8Array> {
       if (size > max) {
         req.removeAllListeners('data');
         req.resume();
-        reject(new ArtifactError('limit', `a version holds at most ${max} bytes`));
+        reject(new ArtifactError('too_large', `a version holds at most ${max} bytes`));
         return;
       }
       parts.push(b);
@@ -220,7 +231,7 @@ function handle(fn: (req: Request, res: Response) => Promise<void>) {
       if (res.headersSent) return next(e);
       const [status, error] =
         e instanceof Unauthorized ? [401, 'unauthorized']
-        : e instanceof ArtifactError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [e.message.includes('at most') ? 413 : 400, 'refused'], off: [503, 'artifacts_off'] } as const)[e.why]
+        : e instanceof ArtifactError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [400, 'refused'], too_large: [413, 'too_large'], off: [503, 'artifacts_off'] } as const)[e.why]
         : e instanceof AccessError || e instanceof RoleError ? [403, 'forbidden']
         : e instanceof LimitError || e instanceof TenancyError ? [400, 'refused']
         : [0, ''];
@@ -230,14 +241,16 @@ function handle(fn: (req: Request, res: Response) => Promise<void>) {
   };
 }
 
-/** At most `n` a minute for each key, in this process. */
+/** At most `n` a minute for each key (an address, an IPv6 one by its /64: clientAddress), in this process. */
 function rateLimit(n: number) {
-  const seen = new Map<string, { at: number; count: number }>();
+  let seen = new Map<string, number>();
+  let window = Date.now();
   return (key: string) => {
+    // Counted in fixed minutes: each minute starts a new map, so nothing is ever walked.
     const now = Date.now();
-    if (seen.size > 10_000) for (const [k, v] of seen) if (now - v.at > 60_000) seen.delete(k);
-    const s = seen.get(key);
-    if (!s || now - s.at > 60_000) { seen.set(key, { at: now, count: 1 }); return true; }
-    return ++s.count <= n;
+    if (now - window >= 60_000) { seen = new Map(); window = now; }
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    return count <= n;
   };
 }

@@ -138,6 +138,11 @@ test('what is published is checked: its kind, its size, its text, its bytes; a t
   await settings.set('artifacts.team_quota_bytes', 1024 * 1024);
   await artifacts.publish('bo', { to: '#general', bytes: new Uint8Array(700 * 1024).fill(65), kind: 'file' });
   await expect(artifacts.publish('bo', { to: '#general', bytes: new Uint8Array(400 * 1024).fill(65), kind: 'file' })).rejects.toThrow(/team hub's artifacts may take 1.0 MB on this installation, and 700 KB is used/);
+  // Uploads at once are counted one after another: of three that each fit alone, only one does.
+  await settings.set('artifacts.team_quota_bytes', 2 * 1024 * 1024);
+  const at = await Promise.allSettled([1, 2, 3].map(() => artifacts.publish('bo', { to: '#general', bytes: new Uint8Array(1000 * 1024).fill(65), kind: 'file' })));
+  expect(at.map((r) => r.status).sort()).toStrictEqual(['fulfilled', 'rejected', 'rejected']);
+  expect(at.filter((r) => r.status === 'rejected').every((r) => (r as PromiseRejectedResult).reason.why === 'too_large')).toBe(true);
 });
 
 test('a public link shows the version published, until it is published again; taken down, it shows nothing; an admin setting limits its kinds', async () => {
@@ -202,6 +207,21 @@ test('deleted, an artifact is gone for everyone at once, and its bytes with the 
   expect((await konnect.db.query(`select id from artifact where id = $1`, [b.artifact.id])).rows).toStrictEqual([]);
 });
 
+test('an object the store can\'t delete waits at the back of the queue, and never holds up the rest', async () => {
+  const { konnect } = await setUp();
+  const bad = 'teams/hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ0/01JABCDEFGHJKMNPQRSTVWXYZ1';
+  const good = 'teams/hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ2/01JABCDEFGHJKMNPQRSTVWXYZ3';
+  await konnect.db.query(`insert into artifact_purge(storage_key, queued_at) values ($1, now() - interval '1 hour'), ($2, now())`, [bad, good]);
+  const deleted: string[] = [];
+  const store = { where: 'test', put: async () => undefined, get: async () => new Uint8Array(), delete: async (k: string[]) => { deleted.push(...k.filter((x) => x !== bad)); return k.filter((x) => x === bad); } };
+  const s = new Settings(konnect.db);
+  const artifacts = new Artifacts({ db: konnect.db, store, host: world('x').host, settings: { registry: s, keys: defineArtifactSettings(s) } });
+  expect(await artifacts.sweep()).toBe(1);
+  expect(deleted).toStrictEqual([good]);
+  const left = (await konnect.db.query<{ storage_key: string; recent: boolean }>(`select storage_key, queued_at > now() - interval '1 minute' as recent from artifact_purge`)).rows;
+  expect(left).toStrictEqual([{ storage_key: bad, recent: true }]);
+});
+
 test('with no store, artifacts are off and every verb that needs one says so', async () => {
   const { artifacts } = await setUp({ store: 'none' });
   expect(artifacts.on).toBe(false);
@@ -234,7 +254,7 @@ test('the S3 store puts each object once, reads it, and deletes in batches; its 
   const key = 'teams/hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ0/01JABCDEFGHJKMNPQRSTVWXYZ1';
   await store.put(key, enc('hi'), 'text/plain');
   expect(new TextDecoder().decode(await store.get(key))).toBe('hi');
-  await store.delete([key]);
+  expect(await store.delete([key, '../etc/passwd'])).toStrictEqual(['../etc/passwd']);
   expect(calls.map((c) => c.name)).toStrictEqual(['PutObjectCommand', 'GetObjectCommand', 'DeleteObjectsCommand']);
   expect(calls[0].input).toMatchObject({ Bucket: 'konnect-artifacts', Key: key, ContentType: 'text/plain', IfNoneMatch: '*' });
   await expect(store.get('../etc/passwd')).rejects.toThrow(/not an artifact's key/);

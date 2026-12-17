@@ -15,7 +15,8 @@ export function artifactFail(e: unknown) {
   const hint = {
     missing: ' konjir_list_artifacts lists the artifacts you can see.',
     refused: ' Do not retry unchanged.',
-    limit: ' Nothing was written: send less.',
+    limit: ' Nothing was written: read the message and change the request.',
+    too_large: ' Nothing was written: send less.',
     off: ' An admin of this installation turns them on.',
   }[e.why];
   return { content: [{ type: 'text' as const, text: `ArtifactError: ${e.message.replace(/[.!?]?$/, '.')}${hint}` }], isError: true };

@@ -26,7 +26,8 @@ import type { ArtifactSettings } from './settings.js';
 import { keyOf, type ArtifactStore } from './store.js';
 
 /** Why a verb refused: the server answers each as its own (404, 403, 413, 503). */
-export type ArtifactRefusal = 'missing' | 'refused' | 'limit' | 'off';
+/** missing, refused, limit (a request to change), too_large (more bytes than a version or the team's quota takes), off. */
+export type ArtifactRefusal = 'missing' | 'refused' | 'limit' | 'too_large' | 'off';
 
 export class ArtifactError extends Error {
   override name = 'ArtifactError';
@@ -158,18 +159,25 @@ export class Artifacts {
     if (!(bytes instanceof Uint8Array)) throw new ArtifactError('limit', 'give the artifact\'s content');
     if (!bytes.length) throw new ArtifactError('limit', 'an artifact needs some content: this is empty');
     const max = await this.setting<number>('maxVersionBytes');
-    if (bytes.length > max) throw new ArtifactError('limit', `a version of an artifact is at most ${sizeOf(max)} on this installation, and this is ${sizeOf(bytes.length)}`);
+    if (bytes.length > max) throw new ArtifactError('too_large', `a version of an artifact is at most ${sizeOf(max)} on this installation, and this is ${sizeOf(bytes.length)}`);
     if (isText(kind)) {
       try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw new ArtifactError('limit', `a ${kind} artifact is UTF-8 text, and this isn't: publish it as a file`); }
     }
     if (!looksLike(kind, bytes)) throw new ArtifactError('limit', `this isn't a ${kind === 'image' ? 'PNG, JPEG, GIF or WebP image' : 'PDF'}: publish it as a file`);
-    const quota = await this.setting<number | null>('teamQuotaBytes');
-    if (quota !== null) {
-      const used = Number((await this.db.query<{ n: string | number }>(
-        `select coalesce(sum(v.bytes), 0) as n from artifact_version v join artifact a on a.id = v.artifact_id where a.team_id = $1 and a.purged_at is null`, [team])).rows[0].n);
-      if (used + bytes.length > quota) throw new ArtifactError('limit', `team ${team}'s artifacts may take ${sizeOf(quota)} on this installation, and ${sizeOf(used)} is used: delete some, or ask an admin to raise artifacts.team_quota_bytes`);
-    }
     return { sha256: createHash('sha256').update(bytes).digest('hex') };
+  }
+
+  /**
+   * Refuses bytes past the team's quota (artifacts.team_quota_bytes), inside the transaction that
+   * adds them, under a lock of the team's own, so uploads at once are counted one after another.
+   */
+  private async withinQuota(tx: Db, team: string, adding: number): Promise<void> {
+    const quota = await this.setting<number | null>('teamQuotaBytes');
+    if (quota === null) return;
+    await tx.query(`select pg_advisory_xact_lock(hashtextextended('konnect.artifact_quota:' || $1, 0))`, [team]);
+    const used = Number((await tx.query<{ n: string | number }>(
+      `select coalesce(sum(v.bytes), 0) as n from artifact_version v join artifact a on a.id = v.artifact_id where a.team_id = $1 and a.purged_at is null`, [team])).rows[0].n);
+    if (used + adding > quota) throw new ArtifactError('too_large', `team ${team}'s artifacts may take ${sizeOf(quota)} on this installation, and ${sizeOf(used)} is used: delete some, or ask an admin to raise artifacts.team_quota_bytes`);
   }
 
   private static title(given: string | null | undefined, fileName: string | null | undefined, kind: ArtifactKind): string {
@@ -208,6 +216,7 @@ export class Artifacts {
     await store.put(key, input.bytes, contentType);
     try {
       await this.db.transaction(async (tx) => {
+        await this.withinQuota(tx, who.team, input.bytes.length);
         await tx.query(
           `insert into artifact(id, team_id, channel_id, dm_a, dm_b, title, kind, language, edit, made_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
           [id, who.team, 'channel_id' in conv ? conv.channel_id : null, 'dm' in conv ? conv.dm[0] : null, 'dm' in conv ? conv.dm[1] : null, title, kind, language, edit, who.actor]);
@@ -226,7 +235,7 @@ export class Artifacts {
       throw e;
     }
     await this.db.query(`update artifact_version set message_id = $2 where artifact_id = $1 and n = 1`, [id, message]);
-    await this.host.audit({ actor: who.actor, action: 'artifact.made', team: who.team, subject: id, detail: { title, kind, bytes: input.bytes.length, conversation: access.label } });
+    await this.host.audit({ actor: who.actor, action: 'artifact.made', team: who.team, subject: id, detail: { title, kind, bytes: input.bytes.length, ...('channel_id' in conv ? { channel: conv.channel_id } : { dm: true }) } });
     return { artifact: await this.view(who, token, id), message };
   }
 
@@ -249,6 +258,7 @@ export class Artifacts {
       n = await this.db.transaction(async (tx) => {
         const now = (await tx.query<{ latest_version: number }>(`select latest_version from artifact where id = $1 and deleted_at is null for update`, [row.id])).rows[0];
         if (!now) throw new ArtifactError('missing', `${row.title} was deleted`);
+        await this.withinQuota(tx, row.team_id, input.bytes.length);
         const next = now.latest_version + 1;
         await tx.query(`insert into artifact_version(artifact_id, n, bytes, sha256, content_type, file_name, storage_key, made_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
           [row.id, next, input.bytes.length, sha256, contentType, fileName, key, who.actor]);
@@ -456,9 +466,12 @@ export class Artifacts {
     }
     const queued = (await this.db.query<{ storage_key: string }>(`select storage_key from artifact_purge order by queued_at limit $1`, [batch * 10])).rows.map((r) => r.storage_key);
     if (!queued.length) return 0;
-    await this.store.delete(queued);
-    await this.db.query(`delete from artifact_purge where storage_key = any($1::text[])`, [queued]);
-    return queued.length;
+    // What the store couldn't delete waits at the back of the queue, so it never holds up the rest.
+    const failed = new Set(await this.store.delete(queued).catch(() => queued));
+    const gone = queued.filter((k) => !failed.has(k));
+    if (gone.length) await this.db.query(`delete from artifact_purge where storage_key = any($1::text[])`, [gone]);
+    if (failed.size) await this.db.query(`update artifact_purge set queued_at = now() where storage_key = any($1::text[])`, [[...failed]]);
+    return gone.length;
   }
 }
 

@@ -111,7 +111,10 @@ test('uploads take raw bytes with what they are in headers, by the version limit
   const page = (await html.json() as { artifact: { id: string } }).artifact;
   const raw = await fetch(`${base}/api/teams/hub/artifacts/${page.id}/content`, { headers: { authorization: `Bearer ${ann}` } });
   expect(raw.headers.get('content-disposition')).toMatch(/^attachment; filename="Page.html"/);
-  const frame = await fetch(`${base}/api/teams/hub/artifacts/${page.id}/frame`, { headers: { authorization: `Bearer ${ann}` } });
+  // Opened on its own, at konnect's address, a frame is nothing: only an <iframe> loads it.
+  expect((await fetch(`${base}/api/teams/hub/artifacts/${page.id}/frame`, { headers: { authorization: `Bearer ${ann}` } })).status).toBe(404);
+  const frame = await fetch(`${base}/api/teams/hub/artifacts/${page.id}/frame`, { headers: { authorization: `Bearer ${ann}`, 'sec-fetch-dest': 'iframe' } });
+  expect(frame.headers.get('cache-control')).toBe('private, no-cache');
   expect(frame.status).toBe(200);
   const policy = frame.headers.get('content-security-policy')!;
   expect(policy).toMatch(/^sandbox allow-scripts /);
@@ -120,13 +123,15 @@ test('uploads take raw bytes with what they are in headers, by the version limit
   expect(policy).toMatch(/frame-ancestors 'self'$/);
   expect(await frame.text()).toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none';/);
   // A PNG has no frame.
-  expect((await fetch(`${base}/api/teams/hub/artifacts/${artifact.id}/frame`, { headers: { authorization: `Bearer ${ann}` } })).status).toBe(404);
+  expect((await fetch(`${base}/api/teams/hub/artifacts/${artifact.id}/frame`, { headers: { authorization: `Bearer ${ann}`, 'sec-fetch-dest': 'iframe' } })).status).toBe(404);
 
   // A version over the limit is refused, as declared and as read; the admin sets the limit.
   expect((await tool(mcp, 'admin-token', 'konjir_admin_set_setting', { key: 'artifacts.max_version_bytes', value: 1024 })).ok).toMatchObject({ key: 'artifacts.max_version_bytes', value: 1024 });
   const big = await upload(bo, new Uint8Array(2048), { 'konnect-to': encodeURIComponent('#general'), 'konnect-title': 'Big', 'konnect-kind': 'file' });
   expect(big.status).toBe(413);
   expect((await big.json() as { message: string }).message).toMatch(/at most 1024 bytes/);
+  // A title too long is a refusal, not too large.
+  expect((await upload(bo, new Uint8Array(8), { 'konnect-to': encodeURIComponent('#general'), 'konnect-title': 'x'.repeat(201), 'konnect-kind': 'file' })).status).toBe(400);
 
   // Bytes sent as anything but octet-stream are refused, as are a missing token, a stranger's and another team's.
   expect((await fetch(`${base}/api/teams/hub/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${bo}`, 'content-type': 'application/json' }, body: '{}' })).status).toBe(400);
