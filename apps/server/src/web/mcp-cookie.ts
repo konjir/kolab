@@ -39,15 +39,15 @@ export const LEGACY_TEAM_HEADER = 'konjir-kolab';
  * any session's is. Without the header, the team the person signed in to. A team they aren't a
  * member of is refused, 403 (mcpTeamRefused), and the session stays signed in.
  */
-export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher: WebRefresher, konnect: Pick<Konnect, 'teamSession'>) {
+export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher: WebRefresher, konnect: Pick<Konnect, 'teamSession'>, o: CookieRoutes = {}) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (req.method === 'OPTIONS' || req.headers.authorization) return next();
     const token = tokenOf(req, options);
     const refresh = tokenOf(req, options, refreshCookieName(options));
     if (!token && !refresh) return next();
     if (!fromTheApps(req, options)) return next();
-    if (req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return next();
-    const team = req.headers[TEAM_HEADER] ?? req.headers[LEGACY_TEAM_HEADER];
+    if (!o.anyBody && req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return next();
+    const team = o.teamOf ? o.teamOf(req) : req.headers[TEAM_HEADER] ?? req.headers[LEGACY_TEAM_HEADER];
     session(token, refresh, people, refresher, res, options).then(async (t) => {
       if (t && typeof team === 'string' && team) {
         try {
@@ -62,6 +62,17 @@ export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher:
       next();
     }).catch(next);
   };
+}
+
+/**
+ * Routes beside /mcp that take the cookie as it does (artifacts' uploads, artifacts/index.ts):
+ * `anyBody`, a POST of any type, which needs a preflight from another origin all the same, since
+ * it is the same origin's alone that is let through; `teamOf`, the team the request names, by its
+ * path, in place of TEAM_HEADER.
+ */
+export interface CookieRoutes {
+  anyBody?: boolean;
+  teamOf?: (req: Request) => string | undefined;
 }
 
 type Refused = Request & { konjirTeamRefused?: string };

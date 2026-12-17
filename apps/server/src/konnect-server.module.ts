@@ -23,6 +23,8 @@ import { OAuthController } from './oauth/oauth.controller.js';
 import { WebPeople, WebRefresher, WebSessionGuard } from './web/auth.js';
 import { WebSessionController } from './web/web.controller.js';
 import { WebService } from './web/web.service.js';
+import type { Artifacts } from '@konjir/artifacts';
+import { ArtifactOrigin, artifactProviders, makeArtifacts } from './artifacts/index.js';
 
 /**
  * Whether `spec` names an npm package at one exact version (`@konjir/konnect@1.2.3`, `team@1.2.3-rc.1`):
@@ -52,6 +54,8 @@ export interface KonnectServerModuleOptions extends ServerOptions {
   push?: PushOptions;
   /** As OAuthOptions.trustProxy (KONJIR_TRUST_PROXY). */
   trustProxy?: boolean;
+  /** Artifacts (artifacts/index.ts): startServer gives them their store; without, they are off. */
+  artifacts?: Artifacts;
 }
 
 /**
@@ -77,7 +81,7 @@ export class KonnectServerModule implements NestModule {
   }
 
   static register(options: KonnectServerModuleOptions): DynamicModule {
-    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, ...serverOptions } = options;
+    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts, ...serverOptions } = options;
     if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/konnect@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];
@@ -145,6 +149,7 @@ export class KonnectServerModule implements NestModule {
         ListenScope,
         McpClients,
         OlderArguments,
+        ...artifactProviders(artifacts ?? makeArtifacts(konnect, { store: null, origin: new ArtifactOrigin() })),
       ],
     };
   }

@@ -18,6 +18,7 @@
     "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
   },
   "dependencies": {
+    "@konjir/artifacts": "*",
     "@konjir/brand": "*",
     "@konjir/engine": "*",
     "@konjir/log": "*",

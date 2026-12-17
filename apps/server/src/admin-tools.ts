@@ -147,6 +147,11 @@ function oneTarget(a: { team?: string; organization?: string; actor?: string }):
 const breakGlassOn = (options: ServerOptions) => !!options.adminToken;
 
 /** Admin verbs: for a Konjir admin's own session or the break-glass token; the scope guard refuses every other session. */
+const setSetting = args({
+  key: z.string().describe('The setting, as konjir_admin_settings names it'),
+  value: z.unknown().describe('Its new value, as JSON (a number, a list of strings…); null restores its default'),
+});
+
 @Injectable()
 export class AdminTools {
   constructor(
@@ -177,6 +182,34 @@ export class AdminTools {
     try {
       if (!(await this.konnect.removeAdmin(actor, { ...admin(context), breakGlass: breakGlassOn(this.options) }))) throw new Error(`${actor} is not a Konjir admin`);
       return ok({ actor, admin: false });
+    } catch (e) { return fail(e); }
+  }
+
+  @McpTool({
+    name: 'konjir_admin_settings',
+    description: "Admin: this installation's settings, which its modules define (artifacts.max_version_bytes, artifacts.script_sources…): each with what it is, its value, its default, and when it was set (who set it is in the audit log, setting.changed).",
+    schema: args({}),
+  })
+  @AdminOnly()
+  async settings(_a: object, context?: McpToolContext) {
+    try {
+      admin(context);
+      return ok({ settings: await this.konnect.settings.list() });
+    } catch (e) { return fail(e); }
+  }
+
+  @McpTool({
+    name: 'konjir_admin_set_setting',
+    description: "Admin: set one of this installation's settings (konjir_admin_settings lists them) to a JSON value, checked as its key says; null restores its default. It applies on every server within seconds. Recorded in the audit log as setting.changed, by you, with the value before and after.",
+    schema: setSetting,
+  })
+  @AdminOnly()
+  async setSetting({ key, value }: z.infer<typeof setSetting>, context?: McpToolContext) {
+    try {
+      const { by } = admin(context);
+      const out = await this.konnect.settings.set(key, value ?? null);
+      await this.konnect.recordAudit(by, 'setting.changed', { subject: key, detail: { value: out.value, was: out.was } });
+      return ok(out);
     } catch (e) { return fail(e); }
   }
 

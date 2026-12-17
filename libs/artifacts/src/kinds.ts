@@ -56,7 +56,7 @@ const extOf = (name?: string | null) => {
  * The kind (and language, for code) of what is published: the kind given, else from the file's
  * name, else from its content type, else a file. A given language is kept for code alone.
  */
-export function detect(o: { kind?: string | null; fileName?: string | null; contentType?: string | null; language?: string | null }): { kind: ArtifactKind; language: string | null } {
+export function detect(o: { kind?: string | null; fileName?: string | null; contentType?: string | null; language?: string | null; bytes?: Uint8Array }): { kind: ArtifactKind; language: string | null } {
   const ext = extOf(o.fileName);
   const type = (o.contentType ?? '').split(';')[0].trim().toLowerCase();
   let kind: ArtifactKind;
@@ -70,7 +70,8 @@ export function detect(o: { kind?: string | null; fileName?: string | null; cont
   else if (ext === 'pdf' || type === 'application/pdf') kind = 'pdf';
   else if (IMAGE_TYPES[ext] || Object.values(IMAGE_TYPES).includes(type)) kind = 'image';
   else if (LANGUAGES[ext] || type.startsWith('text/') || type === 'application/json') kind = 'code';
-  else kind = 'file';
+  // Nothing says: its bytes do, when there is no name or type to go by (text given to a tool).
+  else kind = o.bytes && !ext && !type ? sniff(o.bytes) : 'file';
   const language = kind !== 'code' ? null
     : (typeof o.language === 'string' && /^[a-z0-9+#.-]{1,40}$/i.test(o.language) ? o.language.toLowerCase() : LANGUAGES[ext] ?? (type === 'application/json' ? 'json' : null));
   return { kind, language };
@@ -87,10 +88,27 @@ export function looksLike(kind: ArtifactKind, bytes: Uint8Array): boolean {
   }
 }
 
-/** A short title from a file's name, when none is given. */
+/** A short title from a file's name, when none is given: its name without its extension (notes.md: notes). */
 export function titleFrom(fileName?: string | null): string | undefined {
   const base = fileName?.split(/[\\/]/).pop()?.trim();
-  return base ? base.slice(0, 200) : undefined;
+  if (!base) return undefined;
+  const bare = base.replace(/\.[A-Za-z0-9]{1,10}$/, '').trim();
+  return (bare || base).slice(0, 200);
+}
+
+/**
+ * What bytes nothing else says the kind of are, by their text: an HTML page, an SVG, a Mermaid
+ * diagram, or else, as text, markdown. Bytes that aren't text (a NUL, or not UTF-8): a file.
+ */
+export function sniff(bytes: Uint8Array): ArtifactKind {
+  if (bytes.includes(0)) return 'file';
+  let text: string;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, 4096)); } catch { return 'file'; }
+  const head = text.replace(/^\uFEFF/, '').trimStart();
+  if (/^(<!doctype html|<html[\s>])/i.test(head)) return 'html';
+  if (/^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(head)) return 'svg';
+  if (/^(graph|flowchart)\s+(TB|TD|BT|RL|LR)\b|^(sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|gantt|pie|journey|gitGraph|mindmap|timeline|quadrantChart)\b/.test(head)) return 'mermaid';
+  return 'markdown';
 }
 
 /** A byte count as people read it: 812 B, 14 KB, 3.2 MB. */

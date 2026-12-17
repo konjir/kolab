@@ -41,10 +41,16 @@ export class Settings {
 
   constructor(private readonly db: Db, private readonly now: () => number = Date.now) {}
 
-  /** Defines a key: once, by the module that reads it. */
+  /**
+   * Defines a key, by the module that reads it. The same module defining it again (a second server
+   * over one konnect, as tests start) gets the first definition back; another default or meaning
+   * under a key already taken is refused, so two modules never share one by accident.
+   */
   define<T>(d: SettingDefinition<T>): SettingDefinition<T> {
     if (!KEY.test(d.key)) throw new Error(`a setting's key is dotted lowercase words, such as artifacts.max_version_bytes, not ${d.key}`);
-    if (this.defined.has(d.key)) throw new Error(`setting ${d.key} is defined twice`);
+    const had = this.defined.get(d.key);
+    if (had && had.about === d.about && JSON.stringify(had.default) === JSON.stringify(d.default)) return had as SettingDefinition<T>;
+    if (had) throw new Error(`setting ${d.key} is defined twice, differently`);
     d.check(d.default);
     this.defined.set(d.key, d as SettingDefinition);
     return d;

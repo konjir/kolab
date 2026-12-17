@@ -117,6 +117,12 @@ export class Artifacts {
   /** Whether this installation keeps artifacts. */
   get on() { return this.store !== null; }
 
+  /** The team a session works in: a route checks it is the one its path names. */
+  async sessionTeam(token: string): Promise<string> { return (await this.host.whoIs(token)).team; }
+
+  /** The most bytes one version may hold (artifacts.max_version_bytes): an upload stops reading past it. */
+  maxVersionBytes(): Promise<number> { return this.setting<number>('maxVersionBytes'); }
+
   private setting<T>(k: keyof ArtifactSettings) { return this.settings.registry.get(this.settings.keys[k] as never) as Promise<T>; }
 
   private needStore(): ArtifactStore {
@@ -189,7 +195,7 @@ export class Artifacts {
     const access = await this.host.conversationAccess(token, conv, who.team);
     if (!access.send || !access.to) throw new ArtifactError('refused', `you can't send in ${access.label || input.to}, so you can't publish there`);
     let found;
-    try { found = detect({ kind: input.kind, fileName: input.fileName, contentType: input.contentType, language: input.language }); } catch (e) { throw new ArtifactError('limit', (e as Error).message); }
+    try { found = detect({ kind: input.kind, fileName: input.fileName, contentType: input.contentType, language: input.language, bytes: input.bytes }); } catch (e) { throw new ArtifactError('limit', (e as Error).message); }
     const { kind, language } = found;
     const edit = input.edit ?? 'maker';
     if (!EDITS.includes(edit)) throw new ArtifactError('limit', 'edit is maker or members');

@@ -77,10 +77,10 @@ async function setUp(o: { store?: 'none' } = {}) {
 test('an agent publishes a page in #general: one message carries its card, and everyone in the team sees it', async () => {
   const { artifacts, sent, audit } = await setUp();
   const { artifact, message } = await artifacts.publish('ann-rev', { to: '#general', bytes: enc('<h1>Pricing</h1>'), fileName: 'pricing.html', message: 'Here is the page' });
-  expect(artifact).toMatchObject({ title: 'pricing.html', kind: 'html', edit: 'maker', conversation: '#general', made_by: 'ann-rev', latest_version: 1, can_edit: true, can_manage: true, public: null });
+  expect(artifact).toMatchObject({ title: 'pricing', kind: 'html', edit: 'maker', conversation: '#general', made_by: 'ann-rev', latest_version: 1, can_edit: true, can_manage: true, public: null });
   expect(artifact.version).toMatchObject({ n: 1, bytes: 16, content_type: 'text/html; charset=utf-8', file_name: 'pricing.html' });
   expect(message).toBe('m1');
-  expect(sent[0]).toStrictEqual({ as: 'ann-rev', to: '#general', body: `Here is the page\n\n📎 pricing.html · page\n${artifact.link}` });
+  expect(sent[0]).toStrictEqual({ as: 'ann-rev', to: '#general', body: `Here is the page\n\n📎 pricing · page\n${artifact.link}` });
   expect(artifactLinkIn(sent[0].body)).toStrictEqual({ team: 'hub', id: artifact.id, version: null });
   expect(audit).toStrictEqual([`ann-rev artifact.made ${artifact.id}`]);
   // bo sees it, can't edit or manage it; zed, in another team, doesn't know it is there.

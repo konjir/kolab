@@ -49,7 +49,8 @@ test('settings: a module defines a key; unset it has its default; an admin sets 
   const { k } = await hub();
   const settings = new Settings(k.db);
   const size = settings.define({ key: 'demo.size', about: 'A size', default: 5, check: (v) => { if (typeof v !== 'number' || v < 1) throw new Error('a number from 1'); return v; } });
-  expect(() => settings.define({ ...size })).toThrow(/defined twice/);
+  expect(settings.define({ ...size })).toBe(settings.define(size));
+  expect(() => settings.define({ ...size, default: 6 })).toThrow(/defined twice, differently/);
   expect(() => settings.define({ key: 'Bad', about: '', default: 1, check: (v) => v })).toThrow(/dotted lowercase words/);
   expect(await settings.get(size)).toBe(5);
   await expect(settings.set('demo.size', 0)).rejects.toThrow(SettingError);
