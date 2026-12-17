@@ -16,7 +16,9 @@
   A conversation shorter than its view sits at the bottom, by the composer, and one with no message
   shows `emptyState` if given. A message that carries an artifact's
   link (@konjir/browser-artifacts' artifactInMessage) shows its words and the artifact's card; one
-  that carries uploads' links (@konjir/browser-uploads' uploadsInMessage), its words and its files.
+  that carries uploads' links (@konjir/browser-uploads' uploadsInMessage), its words and its files:
+  only those sent with it (MessageUploads, by linkHolds), or, in the local copy of one being sent,
+  the sender's own; any other link stays words.
 -->
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
@@ -224,7 +226,7 @@
               {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</p>{/if}
               {#if words}{#if agent}<Markdown source={words} {onSaveCode} />{:else}<p class="body">{words}</p>{/if}{/if}
               {#if art}<ArtifactCard id={art.ref.id} version={art.ref.version} />{/if}
-              {#if files}<MessageUploads refs={files.refs} />{/if}
+              {#if files}<MessageUploads refs={files.refs} messageId={m.id} ownPending={m.pending ? (m.uploads ?? []) : []} />{/if}
               {#if m.capped}<p class="note stale">Past the agent reply cap: it woke no agent.</p>{/if}
               {#if m.pending === 'sending'}<p class="note">Sending…</p>{/if}
               {#if m.pending === 'failed'}

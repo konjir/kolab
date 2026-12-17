@@ -8,10 +8,10 @@
  * - UploadView on an upload's own page, where its link goes.
  */
 export * from './api.ts';
-export { messageBody, uploadsInMessage, uploadPath, sizeOf, shapeOf, type UploadRef } from '@konjir/uploads/links';
+export { messageBody, uploadsInMessage, linkHolds, uploadPath, sizeOf, shapeOf, type UploadRef } from '@konjir/uploads/links';
 export { provideUploads, uploadsHost, type UploadsHost, type Question } from './context.ts';
 export { UploadDraft, PER_MESSAGE, type DraftItem, type DraftState } from './draft.svelte.ts';
-export { uploadKeys, changed } from './queries.svelte.ts';
+export { uploadKeys, uploadsQuery, changed } from './queries.svelte.ts';
 export { filesDrop, filesPasted } from './drop.ts';
 export { default as AttachMenu } from './AttachMenu.svelte';
 export { default as UploadTray } from './UploadTray.svelte';

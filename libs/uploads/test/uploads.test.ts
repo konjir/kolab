@@ -11,7 +11,7 @@ import type { Db } from '@konjir/db';
 import { Settings } from '@konjir/engine';
 import { openKonnect } from '@konjir/engine/testing';
 import {
-  MAX_UPLOAD_BYTES, PENDING_MS, TEXT_MAX, UploadError, linkName, nameLine, uploadLinesBudget, wordsRoom, Uploads, contentTypeFor, defineUploadSettings, fileNameOf, messageBody, shapeOf, sizeOf, uploadKey, uploadLinkIn, uploadsInMessage,
+  MAX_UPLOAD_BYTES, linkHolds, PENDING_MS, TEXT_MAX, UploadError, linkName, nameLine, uploadLinesBudget, wordsRoom, Uploads, contentTypeFor, defineUploadSettings, fileNameOf, messageBody, shapeOf, sizeOf, uploadKey, uploadLinkIn, uploadsInMessage,
   type ConversationRef, type UploadHost, type Who,
 } from '../src/index.js';
 
@@ -118,7 +118,10 @@ test('a file is uploaded pending, seen by its sender alone, then sent with one m
   await expect(uploads.get('zed', shot.id)).rejects.toThrow(/team other has no upload/);
   // The message's links read back as its uploads, its words without their lines.
   expect(uploadsInMessage(sent[0].body, 'hub')).toStrictEqual({
-    refs: [{ team: 'hub', id: shot.id, name: 'shot.png' }, { team: 'hub', id: log.id, name: 'build log.txt' }], words: 'the failing build',
+    refs: [
+      { team: 'hub', id: shot.id, name: 'shot.png', link: shot.link, text: `📎 shot.png · 11 B\n${shot.link}` },
+      { team: 'hub', id: log.id, name: 'build log.txt', link: log.link, text: `📎 build log.txt · 14 B\n${log.link}` },
+    ], words: 'the failing build',
   });
   // Sent again (a retry whose answer was lost): the same message, nothing sent twice.
   expect((await uploads.send('bo', { to: '#general', uploads: [shot.id, log.id] })).message).toBe('m1');
@@ -223,12 +226,22 @@ test('links, bodies, sizes, shapes and keys, as the module reads and writes them
   const link = 'https://k.example/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0/a%20b.png';
   expect(messageBody('hi', [{ file_name: 'a b.png', bytes: 2048, link }])).toBe(`hi\n\n📎 a b.png · 2 KB\n${link}`);
   expect(messageBody(null, [{ file_name: 'x\ny', bytes: 3 * 1024 * 1024, link }])).toBe(`📎 x y · 3.0 MB\n${link}`);
-  expect(uploadLinkIn(`see ${link} there`)).toStrictEqual({ team: 'hub', id: '01JABCDEFGHJKMNPQRSTVWXYZ0', name: 'a b.png' });
+  expect(uploadLinkIn(`see ${link} there`)).toStrictEqual({ team: 'hub', id: '01JABCDEFGHJKMNPQRSTVWXYZ0', name: 'a b.png', link, text: link });
   // A link inside a sentence, or to another team, or another origin, is not one of the message's uploads.
   expect(uploadsInMessage(`see ${link} there`, 'hub')).toBeUndefined();
   expect(uploadsInMessage(`📎 a\n${link}`, 'other')).toBeUndefined();
   expect(uploadsInMessage(`📎 a\n${link}`, 'hub', 'https://elsewhere.example')).toBeUndefined();
-  expect(uploadsInMessage(`words\n\n📎 a\n${link}\n${link}`, 'hub')).toStrictEqual({ refs: [{ team: 'hub', id: '01JABCDEFGHJKMNPQRSTVWXYZ0', name: 'a b.png' }], words: 'words' });
+  expect(uploadsInMessage('/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0/x.txt', 'hub', 'https://k.example')).toBeUndefined();
+  expect(uploadsInMessage(`words\n\n📎 a\n${link}\n${link}`, 'hub')).toStrictEqual({ refs: [{ team: 'hub', id: '01JABCDEFGHJKMNPQRSTVWXYZ0', name: 'a b.png', link, text: `📎 a\n${link}` }], words: `words\n\n${link}` });
+  // A link holds only to the installation's origin, for the upload sent with this very message (or one of the reader's own, still being sent).
+  const [ref] = uploadsInMessage(`📎 a\n${link}`, 'hub')!.refs;
+  const up = { id: ref.id, link: 'https://k.example/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0/a-b.png', message_id: 'm1' };
+  expect(linkHolds(ref, up, 'm1')).toBe(true);
+  expect(linkHolds(ref, up, 'm2')).toBe(false);
+  expect(linkHolds(ref, { ...up, message_id: null }, 'nonce', [ref.id])).toBe(true);
+  expect(linkHolds(ref, { ...up, link: 'https://elsewhere.example/hub/uploads/x/y' }, 'm1')).toBe(false);
+  const [relative] = uploadsInMessage('/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0/x.txt', 'hub')!.refs;
+  expect(linkHolds(relative, up, 'm1')).toBe(false);
   expect(uploadsInMessage('/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0/x.txt', 'hub')?.words).toBe('');
   expect([sizeOf(12), sizeOf(340 * 1024), sizeOf(25 * 1024 * 1024)]).toStrictEqual(['12 B', '340 KB', '25 MB']);
   expect(['image/png', 'image/svg+xml', 'video/mp4', 'audio/mpeg', 'text/html', 'application/pdf'].map(shapeOf)).toStrictEqual(['image', 'file', 'video', 'audio', 'file', 'file']);

@@ -7,7 +7,9 @@
   `attach`, before the field: the conversation's attach button (uploads, artifacts). `tray`, above
   the field: the files attached to the message (uploads), and `files`, how they stand: a message
   with files ready goes without words, and none goes while a file is still going up. A paste goes
-  to `onPaste` first, which may take its files.
+  to `onPaste` first, which may take its files. `room`: the most characters the words may have
+  beside the files' lines (each file's two lines count against the message's limit); without
+  files, the limit itself.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -26,9 +28,10 @@
     attach?: Snippet;
     tray?: Snippet;
     files?: 'none' | 'ready' | 'busy';
+    room?: number;
     onPaste?: (e: ClipboardEvent) => void;
   }
-  let { people, channels, placeholder, replyTo, onCancelReply, onSend, attach, tray, files = 'none', onPaste }: Props = $props();
+  let { people, channels, placeholder, replyTo, onCancelReply, onSend, attach, tray, files = 'none', onPaste, room = MAX_MESSAGE_TEXT }: Props = $props();
 
   /** The count shows once the message is within this many characters of the limit. */
   const NEAR = 2_000;
@@ -41,7 +44,10 @@
   const at = $derived(completing(text, cursor));
   const options = $derived(at && !dismissed ? suggestions(at.query, at.kind === '@' ? people : channels) : []);
   const length = $derived(textLength(text));
-  const over = $derived(length > MAX_MESSAGE_TEXT);
+  const limit = $derived(Math.max(0, Math.min(room, MAX_MESSAGE_TEXT)));
+  const over = $derived(length > limit);
+  /** Files take some of the message's room. */
+  const shared = $derived(limit < MAX_MESSAGE_TEXT);
   const canSend = $derived((text.trim().length > 0 || files === 'ready') && files !== 'busy' && !over);
 
   // The field grows with what is written, up to its maximum, then scrolls.
@@ -121,8 +127,10 @@
     ></textarea>
     <button type="submit" class="send" data-testid="send" aria-label={files === 'busy' ? 'Send, once the files are up' : 'Send'} disabled={!canSend}><Icon name="send" size={20} weight={2} /></button>
   </form>
-  {#if length > MAX_MESSAGE_TEXT - NEAR}
-    <p class="count" class:over data-testid="count">{length.toLocaleString()} / {MAX_MESSAGE_TEXT.toLocaleString()}</p>
+  {#if over && shared}
+    <p class="count over" role="status" data-testid="count">Too long for the files attached: with them, the words may have {limit.toLocaleString()} characters, and these have {length.toLocaleString()}.</p>
+  {:else if length > limit - NEAR}
+    <p class="count" class:over data-testid="count">{length.toLocaleString()} / {limit.toLocaleString()}</p>
   {/if}
 </div>
 

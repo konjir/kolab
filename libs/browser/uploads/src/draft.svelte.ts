@@ -5,7 +5,9 @@
  * (the app calls `api.send` with `ids`); removing one deletes it from the server, where it was
  * pending and seen by no one else.
  */
-import type { Upload, UploadsApi } from './api.ts';
+import { MAX_MESSAGE_TEXT } from '@konjir/types';
+import { uploadLinesBudget, wordsRoom } from '@konjir/uploads/links';
+import { UploadHttpError, type Upload, type UploadsApi } from './api.ts';
 
 export type DraftState = 'uploading' | 'ready' | 'failed';
 
@@ -52,6 +54,29 @@ export class UploadDraft {
   /** A file couldn't go up: remove it, or try again. */
   get failed() { return this.items.some((i) => i.state === 'failed'); }
 
+  /**
+   * The most characters the message's words may have beside these files' lines: exact for the
+   * files up, and for one still going up the most its lines could take (uploadLinesBudget, with
+   * `origin`, where links lead), so the composer never lets through words that won't fit.
+   */
+  room(origin: string): number {
+    const up = this.items.flatMap((i) => (i.upload ? [i.upload] : []));
+    const going = this.items.filter((i) => i.state === 'uploading').length;
+    if (!up.length && !going) return MAX_MESSAGE_TEXT;
+    return (up.length ? wordsRoom(up) : MAX_MESSAGE_TEXT - 2) - going * (uploadLinesBudget(origin) + 1);
+  }
+
+  /**
+   * The files up, taken out of the tray to go with a message: they stay on the server, now the
+   * message's. Any that couldn't go up stay in the tray, with their error, to try again or remove.
+   */
+  take(): Upload[] {
+    const taken = this.items.filter((i) => i.state === 'ready' && i.upload);
+    for (const it of taken) this.let(it);
+    this.items = this.items.filter((i) => !taken.includes(i));
+    return taken.map((i) => i.upload!);
+  }
+
   /** Attaches files, each uploaded at once. Gives back why some weren't, past the most a message carries. */
   add(files: Iterable<File>): string | undefined {
     const max = this.o.max ?? PER_MESSAGE;
@@ -93,7 +118,7 @@ export class UploadDraft {
       const now = this.item(key);
       if (!now || (e instanceof DOMException && e.name === 'AbortError')) return;
       now.state = 'failed';
-      now.error = (e as Error).message;
+      now.error = e instanceof UploadHttpError && e.code === 'rate_limited' ? 'Too many uploads; try again in a moment' : (e as Error).message;
     } finally {
       this.aborts.delete(key);
     }
@@ -116,13 +141,13 @@ export class UploadDraft {
   }
 
   /**
-   * Empties the tray. `sent`: its files went with a message, so they stay on the server; else
-   * (another conversation opened, the page left) they are deleted from it.
+   * Empties the tray, another conversation opened or the page left: what went up is deleted from
+   * the server. (Files that go with a message leave it by take.)
    */
-  clear(o: { sent?: boolean } = {}) {
+  clear() {
     for (const it of this.items) {
       this.aborts.get(it.key)?.abort();
-      if (!o.sent && it.upload) void this.o.api().remove(it.upload.id).catch(() => undefined);
+      if (it.upload) void this.o.api().remove(it.upload.id).catch(() => undefined);
       this.let(it);
     }
     this.items = [];

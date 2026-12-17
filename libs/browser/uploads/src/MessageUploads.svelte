@@ -1,29 +1,40 @@
 <!--
   A message's files (docs/plans/konnect-uploads.md, "The app"), under its words: images in a grid,
   each opening the lightbox; video and sound that play in place; any other file a chip that
-  downloads it. One deleted, or that the person can't see, says "File deleted". Uploaded HTML, SVG
-  and PDF are only ever chips: nothing but raster images, video and sound is drawn in the page.
+  downloads it. One deleted says "File deleted". Uploaded HTML, SVG and PDF are only ever chips:
+  nothing but raster images, video and sound is drawn in the page.
+
+  Anyone can type a link on a line of its own, so a link shows as a file only when it holds
+  (linkHolds): it is to the installation's own origin, and the upload went with this message
+  (`messageId`), or is one of `ownPending`, the reader's own still being sent. Any other, or one
+  the reader can't see, stays as the words it was.
 -->
 <script lang="ts">
-  import { shapeOf, sizeOf, type UploadRef } from '@konjir/uploads/links';
+  import { linkHolds, shapeOf, sizeOf, type UploadRef } from '@konjir/uploads/links';
   import type { Upload } from './api.ts';
   import { uploadsHost } from './context.ts';
   import Glyph from './Glyph.svelte';
   import Lightbox from './Lightbox.svelte';
   import { uploadsQuery } from './queries.svelte.ts';
 
-  interface Props { refs: UploadRef[] }
-  let { refs }: Props = $props();
+  interface Props {
+    refs: UploadRef[];
+    /** The message they are in. */
+    messageId: string;
+    /** The reader's own uploads that this message, a local copy of one being sent, carries. */
+    ownPending?: readonly string[];
+  }
+  let { refs, messageId, ownPending = [] }: Props = $props();
   const host = uploadsHost();
   const q = uploadsQuery(() => refs.map((r) => r.id));
   const byId = $derived(new Map((q.data ?? []).map((u) => [u.id, u])));
 
-  type Shown = { ref: UploadRef; u?: Upload; shape: 'image' | 'video' | 'audio' | 'file' | 'gone' | 'reading' };
+  type Shown = { ref: UploadRef; u?: Upload; shape: 'image' | 'video' | 'audio' | 'file' | 'gone' | 'reading' | 'words' };
   const shown = $derived<Shown[]>(refs.map((ref) => {
     const u = byId.get(ref.id);
-    if (u) return { ref, u, shape: u.deleted ? 'gone' : shapeOf(u.content_type) };
-    // Read, and not among them: deleted, or not the person's to see.
-    return { ref, shape: q.isSuccess ? 'gone' : 'reading' };
+    if (u && linkHolds(ref, u, messageId, ownPending)) return { ref, u, shape: u.deleted ? 'gone' : shapeOf(u.content_type) };
+    // Read, and it doesn't hold, or isn't among them (not the reader's to see, or no upload at all): words.
+    return { ref, shape: q.isSuccess || u ? 'words' : 'reading' };
   }));
   const images = $derived(shown.filter((s) => s.shape === 'image'));
   const others = $derived(shown.filter((s) => s.shape !== 'image'));
@@ -62,8 +73,10 @@
     {:else if s.shape === 'gone'}
       <div class="chip gone" data-testid="upload-gone" data-upload={s.ref.id}>
         <span class="icon"><Glyph name="gone" size={20} /></span>
-        <span class="text"><span class="name">File deleted</span><span class="meta">{s.ref.name}</span></span>
+        <span class="text"><span class="name">File deleted</span><span class="meta">{s.u!.file_name}</span></span>
       </div>
+    {:else if s.shape === 'words'}
+      <p class="words" data-testid="upload-words" data-upload={s.ref.id}>{s.ref.text}</p>
     {:else}
       <div class="chip" aria-busy="true" data-upload={s.ref.id}>
         <span class="icon"><Glyph name="file" size={20} /></span>
@@ -95,6 +108,7 @@
   .chip { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); color: var(--ink); text-decoration: none; }
   a.chip:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-raised)); color: var(--ink); }
   a.chip:hover .icon.plain { color: var(--accent); }
+  .words { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
   .chip.gone { border-style: dashed; color: var(--ink-muted); }
   .icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); }
   .icon.plain { width: auto; background: none; color: var(--ink-muted); }

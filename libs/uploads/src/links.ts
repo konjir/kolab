@@ -17,8 +17,12 @@ import { MAX_MESSAGE_TEXT, textLength } from '@konjir/types';
 /** A link to an upload, as a message carries it: its team, its id and its name. */
 export const UPLOAD_LINK = /(?:https?:\/\/[^\s/]+)?\/([a-z0-9][a-z0-9-]{0,39})\/uploads\/([0-9A-HJKMNP-TV-Z]{26})\/([^\s?#]+)/;
 
-/** An upload a message refers to. */
-export interface UploadRef { team: string; id: string; name: string }
+/**
+ * An upload a message refers to: its team, id and name as the link says them, the link itself, and
+ * `text`, its lines as the message has them, for a client to show as words should the link not
+ * hold up (an upload of another message's, or one the reader can't see: linkHolds).
+ */
+export interface UploadRef { team: string; id: string; name: string; link: string; text: string }
 
 /** A size as people read it: 12 B, 340 KB, 2.5 MB. */
 export function sizeOf(bytes: number): string {
@@ -93,17 +97,34 @@ export function uploadLinkIn(text: string): UploadRef | undefined {
   return m ? refOf(m) : undefined;
 }
 
-function refOf(m: RegExpMatchArray): UploadRef {
+function refOf(m: RegExpMatchArray, text = m[0]): UploadRef {
   let name = m[3]!;
   try { name = decodeURIComponent(name); } catch { /* as written */ }
-  return { team: m[1]!, id: m[2]!, name };
+  return { team: m[1]!, id: m[2]!, name, link: m[0], text };
+}
+
+/**
+ * Whether a message's link to an upload holds, now that the upload is read: the link is to the
+ * origin its own link has (the installation's, as the server writes it; never a relative one or
+ * another host's), and the upload went with this message. Anyone can type a link on a line of its
+ * own, so a message shows only the uploads it was sent with. `ownPending`: the ids a client sent
+ * with a message of its own that the server hasn't listed yet, whose local copy shows them.
+ */
+export function linkHolds(ref: UploadRef, upload: { id: string; link: string; message_id: string | null }, messageId: string, ownPending: readonly string[] = []): boolean {
+  if (upload.id !== ref.id) return false;
+  let origin: string;
+  try { origin = new URL(upload.link).origin; } catch { return false; }
+  if (!ref.link.startsWith(`${origin}/`)) return false;
+  return upload.message_id === messageId || ownPending.includes(upload.id);
 }
 
 /**
  * The uploads a message carries in `team`, and its words without their lines: each link on a line
  * of its own (with the `📎` line above it, when there is one) is an upload, and its lines are taken
- * out. A link inside a sentence stays in it, and isn't one. Undefined when it carries none. With
- * `origin`, only links to that origin (or with none) count.
+ * out. A link inside a sentence stays in it, and isn't one, as does a second link to the same
+ * upload. Undefined when it carries none. With `origin`, only links to that origin count: a
+ * relative one, or another host's, stays words. (Even so, a link counts as the message's file only
+ * once it holds: linkHolds.)
  */
 export function uploadsInMessage(text: string, team: string, origin?: string): { refs: UploadRef[]; words: string } | undefined {
   const lines = text.split('\n');
@@ -113,11 +134,11 @@ export function uploadsInMessage(text: string, team: string, origin?: string): {
   for (const line of lines) {
     const m = whole.exec(line.trim());
     const link = m?.[0] ?? '';
-    const foreign = /^https?:\/\//.test(link) && origin !== undefined && !link.startsWith(`${origin}/`);
-    if (!m || m[1] !== team || foreign) { keep.push(line); continue; }
-    if (refs.some((r) => r.id === m[2])) continue;
-    refs.push(refOf(m));
-    if (keep.length && keep.at(-1)!.trimStart().startsWith('📎')) keep.pop();
+    const foreign = origin !== undefined && !link.startsWith(`${origin}/`);
+    // Another host's, a relative one or (with `origin`) one already read: words, as written.
+    if (!m || m[1] !== team || foreign || refs.some((r) => r.id === m[2])) { keep.push(line); continue; }
+    const above = keep.length && keep.at(-1)!.trimStart().startsWith('📎') ? keep.pop()! : undefined;
+    refs.push(refOf(m, above === undefined ? line : `${above}\n${line}`));
   }
   if (!refs.length) return undefined;
   return { refs, words: keep.join('\n').trim() };

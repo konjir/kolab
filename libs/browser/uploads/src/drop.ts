@@ -36,16 +36,18 @@ export function filesDrop(onFiles: (files: File[]) => void) {
 
 /**
  * The files a paste carries (a screenshot copied, files copied in a file manager), for a text
- * field's onpaste: when there are some, the paste is taken for them and its text, if any, is left
- * out; with none, the paste is left to the field.
+ * field's onpaste: when there are some, and `taking` (the files will be attached), the paste is
+ * taken for them and its text, if any, is left out; otherwise it is left to the field.
  */
-export function filesPasted(e: ClipboardEvent): File[] {
+export function filesPasted(e: ClipboardEvent, taking = true): File[] {
   const items = e.clipboardData ? [...e.clipboardData.items] : [];
   const files = items.flatMap((i) => {
     if (i.kind !== 'file') return [];
     const f = i.getAsFile();
     return f ? [f] : [];
   });
+  // Taken only when they will be attached: else the paste is left to the field as it was.
+  if (!taking) return [];
   if (files.length) e.preventDefault();
   return files.map((f, n) => (f.name && f.name !== 'image.png' ? f : new File([f], pastedName(f.type, n), { type: f.type })));
 }

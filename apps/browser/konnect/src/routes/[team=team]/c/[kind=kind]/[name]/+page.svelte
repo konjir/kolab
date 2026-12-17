@@ -30,7 +30,7 @@
   import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import { Glyph, NewArtifactButton, PublishDialog, artifactsHref, panelHref, type Draft } from '@konjir/browser-artifacts';
-  import { AttachMenu, UploadDraft, UploadTray, filesDrop, filesPasted, messageBody, uploadsHost, type Upload } from '@konjir/browser-uploads';
+  import { AttachMenu, UploadDraft, UploadTray, filesDrop, filesPasted, messageBody, uploadKeys, uploadsHost, type Upload } from '@konjir/browser-uploads';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -87,8 +87,9 @@
 
   async function send(text: string, retryOf?: ShownMsg) {
     // The files ready in the tray go with it: shown at once by their links, as konnect will write them.
-    const attached: Upload[] = retryOf ? [] : files.items.flatMap((i) => (i.upload ? [i.upload] : []));
-    if (attached.length) { files.clear({ sent: true }); trayNote = undefined; }
+    // Those that couldn't go up stay in the tray, with their error.
+    const attached: Upload[] = retryOf ? [] : files.take();
+    if (attached.length) trayNote = undefined;
     // Its id is its nonce: a Retry sends the same one (and the same files), so konnect keeps the message once.
     const local: ShownMsg = retryOf ?? {
       id: nonce(), from: actor, message: attached.length ? messageBody(text, attached) : text, sent_at: new Date().toISOString(), reply_to: replyTo?.id ?? null, pending: 'sending',
@@ -104,6 +105,8 @@
       if (local.uploads) await uploads.api.send({ to, uploads: local.uploads, message: words || undefined, replyTo: local.reply_to ?? undefined, mentions: data.kind === 'channel' ? mentionsIn(words, memberList ?? []) : undefined, nonce: local.id });
       else if (data.kind === 'channel') await k.sendChannelMessage(data.name, local.message, { mentions: mentionsIn(local.message, memberList ?? []), replyTo: local.reply_to ?? undefined, nonce: local.id });
       else await k.sendMessage(data.name, local.message, { replyTo: local.reply_to ?? undefined, nonce: local.id });
+      // Its files, read while it was being sent, are now the message's (MessageUploads shows them by that).
+      if (local.uploads) await qc.invalidateQueries({ queryKey: uploadKeys.all(team) });
       await qc.invalidateQueries({ queryKey: keys.conversation(team, data.kind, data.name) });
       if (data.kind === 'dm') void qc.invalidateQueries({ queryKey: keys.conversations(team) });
       pending = pending.filter((x) => x.id !== local.id);
@@ -220,8 +223,9 @@
         <Composer bind:this={composer} {people} channels={channelNames} placeholder="Message {title}"
           replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message }}
           onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}
-          files={files.busy ? 'busy' : files.ready ? 'ready' : 'none'}
-          onPaste={(e) => { const pasted = filesPasted(e); if (pasted.length) attachFiles(pasted); }}>
+          files={files.busy ? 'busy' : files.ids.length ? 'ready' : 'none'}
+          room={files.room(page.url.origin)}
+          onPaste={(e) => { const pasted = filesPasted(e, canPost); if (pasted.length) attachFiles(pasted); }}>
           {#snippet tray()}<UploadTray draft={files} note={trayNote} />{/snippet}
           {#snippet attach()}
             <AttachMenu onFiles={attachFiles}>

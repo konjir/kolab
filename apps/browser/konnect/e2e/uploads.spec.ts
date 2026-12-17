@@ -192,3 +192,72 @@ test('the attach menu still posts a file as an artifact, through the publish dia
   await expect(page.getByTestId('publish-dialog')).toBeVisible();
   await expect(page.getByTestId('upload-tray')).toBeHidden();
 });
+
+test("a link to an upload typed in a message stays words: only the files a message was sent with show as files", async () => {
+  const sent = await sendFiles('bo', [{ name: 'private.png', type: 'image/png', bytes: PNG }], 'Bo sends a picture');
+  const link = sent.uploads[0]!.link;
+  const path = new URL(link).pathname;
+  const page = await open(GENERAL);
+  // Bo's own message shows it.
+  await expect(messageWith(page, 'Bo sends a picture').getByTestId('upload-image')).toBeVisible();
+  // Ann types its link, as konnect would write it, on lines of their own; then a relative one, and one to another host.
+  await page.getByTestId('composer').fill(`Not mine to attach\n\n📎 private.png · 1 B\n${link}\n${path}\nhttps://elsewhere.example${path}`);
+  await page.getByTestId('send').click();
+  const msg = messageWith(page, 'Not mine to attach');
+  await expect(msg.getByTestId('upload-words')).toHaveCount(1);
+  await expect(msg.getByTestId('upload-words')).toContainText(link);
+  await expect(msg.getByTestId('upload-words')).toContainText('📎 private.png');
+  await expect(msg.getByTestId('upload-image')).toHaveCount(0);
+  await expect(msg.getByTestId('upload-gone')).toHaveCount(0);
+  await page.reload();
+  const again = messageWith(page, 'Not mine to attach');
+  await expect(again.getByTestId('upload-words')).toContainText(link);
+  await expect(again.getByTestId('upload-image')).toHaveCount(0);
+});
+
+test("an upload's page takes its title from the file's name, not from its link's short form", async () => {
+  const sent = await sendFiles('bo', [{ name: 'résumé – final.txt', type: 'text/plain', bytes: 'cv\n' }], 'A name not in ASCII');
+  const up = sent.uploads[0]!;
+  expect(new URL(up.link).pathname).not.toContain('%');
+  const page = await open(new URL(up.link).pathname);
+  await expect(page.getByTestId('upload-name')).toHaveText('résumé – final.txt');
+  await expect(page).toHaveTitle(/^résumé – final\.txt · hub · konnect$/);
+});
+
+test('words too long for the files attached say so, and Send waits', async () => {
+  const page = await open(GENERAL);
+  await page.getByTestId('attach-input').setInputFiles([{ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('a\n') }]);
+  await expect(page.getByTestId('upload-tray').getByTestId('upload-chip')).toHaveAttribute('data-state', 'ready');
+  await page.getByTestId('composer').fill('x'.repeat(31_990));
+  await expect(page.getByTestId('count')).toContainText('Too long for the files attached');
+  await expect(page.getByTestId('send')).toBeDisabled();
+  await page.getByTestId('composer').fill('short now');
+  await expect(page.getByTestId('count')).toBeHidden();
+  await expect(page.getByTestId('send')).toBeEnabled();
+  await page.getByTestId('upload-tray').getByTestId('upload-remove').click();
+});
+
+test("too many uploads: the file says so and can be tried again; sending leaves a failed one in the tray", async () => {
+  const page = await open(GENERAL);
+  let refuse = true;
+  await page.route('**/api/teams/hub/uploads', (route) => (refuse && route.request().method() === 'POST'
+    ? route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'rate_limited', message: 'at most 60 uploads a minute' }) })
+    : route.fallback()));
+  await page.getByTestId('attach-input').setInputFiles([{ name: 'slow.txt', mimeType: 'text/plain', buffer: Buffer.from('slow\n') }]);
+  const chips = page.getByTestId('upload-tray').getByTestId('upload-chip');
+  await expect(chips).toHaveAttribute('data-state', 'failed');
+  await expect(chips).toContainText('Too many uploads; try again in a moment');
+  refuse = false;
+  await page.getByTestId('attach-input').setInputFiles([{ name: 'fine.txt', mimeType: 'text/plain', buffer: Buffer.from('fine\n') }]);
+  await expect(chips.nth(1)).toHaveAttribute('data-state', 'ready');
+  await page.getByTestId('composer').fill('One of two');
+  await page.getByTestId('send').click();
+  await expect(messageWith(page, 'One of two').getByTestId('upload-file')).toContainText('fine.txt');
+  // The one that failed stays, with its error, and goes up when tried again.
+  await expect(chips).toHaveCount(1);
+  await expect(chips).toContainText('slow.txt');
+  await chips.getByTestId('upload-retry').click();
+  await expect(chips).toHaveAttribute('data-state', 'ready');
+  await chips.getByTestId('upload-remove').click();
+  await expect(page.getByTestId('upload-tray')).toBeHidden();
+});
