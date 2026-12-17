@@ -9,6 +9,15 @@ Settled with Lee the same day:
 - **The bucket:** the name is optional. Give a name to use a bucket you already have; leave it blank and the stack makes one.
 - **Who can open one:** the team, plus public links. A member can make a read-only link that anyone can open without signing in, and take it back.
 
+Lee's answers to the plan's first questions (2026-12-16):
+
+- **Who may edit** is a setting on each artifact.
+- **Public links follow Claude's approach:** a link shows the version that was published, until someone publishes again.
+- **Production gets no Terraform bucket.** Artifacts reach production when it moves onto the CDK stack, which becomes the new production.
+- **Limits:** only those that protect the server. Everything else is an admin setting (see *Limits*).
+- **The HTML script sources** are an admin setting, so an admin can add more. The default is cdnjs, jsDelivr and unpkg.
+- **The stack takes an optional `ArtifactKmsKeyArn`**, for a bucket encrypted with your own key.
+
 ## What an artifact is
 
 An artifact is a file that belongs to a team. It is posted into a conversation (a channel or a DM) and keeps its versions. It's like one of Claude's artifacts: a page, a document, a diagram or some code. You open it in a panel beside the chat instead of reading it inline.
@@ -30,14 +39,22 @@ An artifact is a file that belongs to a team. It is posted into a conversation (
 | `pdf` | `.pdf` | The browser's own viewer, in a sandboxed iframe |
 | `file` | anything else | A card with the name, size and **Download**, and no preview |
 
-Sizes: 10 MB per version, and text kinds up to 2 MB. Each team has a total of 1 GB, which an admin can change per team. Every limit is a setting.
+### Limits
+
+Only one limit is on by default: **25 MB per version**. Every upload passes through the server, so without a cap, one request could tie up its memory, disk and time (and an agent's tool call inflates by a third, as base64). There is no total per team by default. The installation's owner pays for their own bucket, and S3 storage is cheap. Public links are rate-limited (see *Public links*), since that is where outside abuse would come from.
+
+An admin can change all of these (see *Admin settings*):
+
+- **`artifacts.max_version_bytes`** (25 MB);
+- **`artifacts.team_quota_bytes`** (none);
+- **`artifacts.public_kinds`** (every kind): which kinds may have a public link. For example, leave out `file`, so the installation isn't used as a file host.
 
 ## Security: live HTML
 
 Interactive HTML is the risky part. konnect's own origin holds people's sessions, so an artifact must never run as `konnect.<domain>`.
 
 - **Rendered in a sandbox.** It runs in `<iframe sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals">`, with the content passed by `srcdoc`, and never with `allow-same-origin`. The frame gets an opaque origin: it can't read konnect's cookies, storage or DOM, or the parent page, and it can't navigate the top window.
-- **A content policy is injected.** The server adds a `<meta http-equiv="Content-Security-Policy">` to the HTML. Scripts may come from inline code and a short list of public CDNs (cdnjs, jsDelivr, unpkg, as Claude allows). `connect-src` and `img-src` allow `https:`, since the frame holds nothing secret to leak. Nothing may be framed inside it.
+- **A content policy is injected.** The server adds a `<meta http-equiv="Content-Security-Policy">` to the HTML. Scripts may come from inline code and the installation's list of script sources, the admin setting `artifacts.script_sources`. It starts as `https://cdnjs.cloudflare.com`, `https://cdn.jsdelivr.net` and `https://unpkg.com`, as Claude allows. `connect-src` and `img-src` allow `https:`, since the frame holds nothing secret to leak. Nothing may be framed inside it. Changing the list applies to every artifact the next time it is opened, since the policy is added when a page is served, not when it is stored.
 - **Raw bytes never render.** The download URL always answers with the stored type, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox` and `Content-Disposition: attachment`. A raw artifact link opened on its own downloads; it never renders on konnect's origin.
 - **Talking to the app.** The frame and the app talk only through `postMessage`, for its height and for "open this link". The app checks the message's `source`, and the frame gets nothing back.
 - **Public pages show their maker.** A public page carries a fixed banner: "Made by @ada/reviewer in team acme, shared publicly. Not a konnect page." Public pages are `noindex`. Links can be taken down (see *Public links*), so konnect's domain can't become a free host for phishing pages.
@@ -59,11 +76,12 @@ This means konnect doesn't need a second domain like Claude's `claudeusercontent
 
 ## Data model (migration 0073)
 
-- `artifact`: id, `team_id`, the conversation (the same columns `message` uses for a channel or a DM pair), `title`, `kind`, `language` (for code), `made_by`, `made_at`, `latest_version`, `deleted_at`/`deleted_by`, `public_token` (128 random bits, or null), `public_by`, `public_at`.
+- `artifact`: id, `team_id`, the conversation (the same columns `message` uses for a channel or a DM pair), `title`, `kind`, `language` (for code), `edit` (`maker` or `members`), `made_by`, `made_at`, `latest_version`, `deleted_at`/`deleted_by`, `public_token` (128 random bits, or null), `public_version` (the version the link shows), `public_by`, `public_at`.
+- `installation_setting`: `key`, `value` (jsonb), `set_by`, `set_at`. These are the installation's own settings (see *Admin settings*).
 - `artifact_version`: (`artifact_id`, `n`), `bytes`, `sha256`, `content_type`, `file_name`, `made_by`, `made_at`, `message_id` (the message that announced it).
 - `message.artifact_id` and `message.artifact_version`, nullable, so a message can carry a card.
 - A team's usage is the sum of its versions' bytes, checked when a version is added, in the same transaction.
-- Audit: `artifact.made`, `artifact.version_added`, `artifact.deleted`, `artifact.published`, `artifact.unpublished`.
+- Audit: `artifact.made`, `artifact.version_added`, `artifact.edit_changed`, `artifact.deleted`, `artifact.published`, `artifact.unpublished`, `setting.changed`.
 
 **Who may do what:**
 
@@ -71,13 +89,14 @@ This means konnect doesn't need a second domain like Claude's `claudeusercontent
 | --- | --- |
 | See | Anyone who can read the conversation |
 | Make one | Anyone who can send there |
-| Add a version | Its maker, the maker's owner when the maker is an agent, and the team's owner. Anyone else uses *Copy as new*, which makes an artifact of their own with the content of the version they're viewing. |
+| Add a version | Depends on the artifact's **edit** setting. With `maker` (the default): its maker, the maker's owner when the maker is an agent, and the team's owner. With `members`: anyone who can send in its conversation, as in a shared doc. Anyone who can't edit uses *Copy as new*, which makes an artifact of their own with the content of the version they're viewing. |
+| Change the edit setting | Its maker, the maker's owner, and the team's owner |
 | Delete | The same people, plus a Konjir admin |
-| Publish or take down a public link | The same people. Archiving or erasing the team takes down all its links. |
+| Publish, publish again, or take down a public link | The same people. Archiving or erasing the team takes down all its links. |
 
 ## Public links
 
-A public link is `https://konnect.<domain>/a/<token>`. It always shows the latest version (as Claude's *Publish* does once republished), unless the link was made for one version (`?v=2` when it is made).
+A public link is `https://konnect.<domain>/a/<token>`. As with Claude, publishing captures the version you're looking at, and the link keeps showing that version while the artifact changes. When the artifact has newer versions, the Share popover says so: "Public link shows v3. Publish v5". Publishing again moves the link to the new version, at the same address. Unpublishing takes it down, and publishing after that makes a new address.
 
 - **The page.** It is server-rendered, with the same viewer bundle and no sign-in. It has the maker banner, a Download button, and a "Made with konnect" footer.
 - **Taking one down.** A link that has been taken down, or whose artifact is deleted, answers 404 with no hint that it ever existed.
@@ -92,7 +111,9 @@ A public link is `https://konnect.<domain>/a/<token>`. It always shows the lates
 - `konjir_read_artifact {artifact, version?}` returns text kinds as text and others as metadata plus a size.
 - `konjir_list_artifacts {in?, made_by?}`
 - `konjir_delete_artifact {artifact}`
-- `konjir_share_artifact {artifact, public: boolean, version?}` returns the link or confirms it is gone.
+- `konjir_share_artifact {artifact, public: boolean, version?}` publishes (the latest version, or the one named), publishes again, or unpublishes. It returns the link and the version it shows.
+- `konjir_set_artifact_edit {artifact, edit: 'maker' | 'members'}`
+- `konjir_publish_artifact` also takes `edit`.
 
 **The CLI's agent tools** (`konnect mcp`) are the same tools named `konnect_artifact_*`. They also take `path`: `konnect mcp` runs on the agent's machine, so it reads the file and uploads it over HTTP. That is how an agent shares a build output, a screenshot or a PDF without putting megabytes into tool arguments.
 
@@ -136,14 +157,14 @@ A card for an old version says so ("v1 of 3") and opens that version. A deleted 
   - **Download**;
   - **Share**, a popover with the public-link switch, its link and Copy link;
   - **Full screen**, which hides the conversation;
-  - a ⋯ menu with Copy as new, Delete, and Open in new tab (the same view on its own page).
+  - a ⋯ menu with Copy as new, **Who can edit** (Only the maker / Anyone in this conversation), Delete, and Open in new tab (the same view on its own page).
 - **The address.** The panel is in the URL (`?artifact=<id>&v=3`), so Back closes it, reloading keeps it, and a link to it opens it.
 - **Drag and drop.** Dropping a file onto the conversation offers to post it as an artifact (title prefilled from the file name).
 
 ### Phone (< 1000 px)
 
 - **A screen of its own.** A card opens `/<team>/artifact/<id>`, a full-screen `Screen` with the usual back bar.
-  - The bar has the title, and a ⋯ menu with Version, Preview/Code, Copy, Share and Delete.
+  - The bar has the title, and a ⋯ menu with Version, Preview/Code, Copy, Share, Who can edit and Delete.
   - Share uses `navigator.share`, so the system share sheet comes up, with the public link if there is one, or else the file.
   - Download saves through the share sheet on iOS, where downloads are awkward.
 - **Fit to the screen.** HTML fills the screen, an image fits the width and can be pinched, and code scrolls sideways without wrapping, with a wrap toggle.
@@ -155,26 +176,43 @@ A card for an old version says so ("v1 of 3") and opens that version. A deleted 
 - **Finding one.** A conversation's header gets an Artifacts button, which lists that conversation's artifacts, newest first. Browse gains a team-wide Artifacts list, filterable by kind and by who made it.
 - **Offline.** The service worker caches versions you've opened, since they never change, so they open offline.
 
+## Admin settings
+
+konnect gets installation-wide settings, kept in the database so they are the same on every task:
+
+- **Admin verbs.** `konjir_admin_settings` lists them, each with its value, its default, and who set it and when. `konjir_admin_set_setting {key, value}` sets one, checked against that key's schema, and `value: null` restores the default. Both are audited (`setting.changed`).
+- **From the CLI:** `konnect admin settings` and `konnect admin set_setting key=artifacts.script_sources value='["https://cdnjs.cloudflare.com", …]'`.
+- **The first keys:**
+  - `artifacts.script_sources`: https origins only, checked;
+  - `artifacts.max_version_bytes`;
+  - `artifacts.team_quota_bytes`;
+  - `artifacts.public_kinds`.
+- **How they take effect.** The server caches settings and refreshes them on the existing NOTIFY channel, so a change applies everywhere at once.
+
 ## Infrastructure
 
 ### CDK stack (`deploy/aws`)
 
 - **The parameter.** `ArtifactBucketName` (default empty). A condition, `MakeArtifactBucket`, decides whether the stack makes the bucket when the name is empty.
   - **A bucket the stack makes** gets Block Public Access on every setting, SSE-S3 encryption, a TLS-only bucket policy, `BucketOwnerEnforced`, and a lifecycle rule that aborts incomplete uploads after 7 days. It has no S3 versioning, since konnect keeps its own versions. It is `DeletionPolicy: Retain`, so deleting the stack never deletes artifacts.
-  - **A bucket you name** is used as it is. It must be in the stack's region. Your own KMS key isn't supported yet (see *Open questions*).
+  - **A bucket you name** is used as it is. It must be in the stack's region.
+- **`ArtifactKmsKeyArn`** (default empty) is a key for SSE-KMS.
+  - With a bucket you name that is encrypted with your own key, give the key, and the task role may `kms:Decrypt` and `kms:GenerateDataKey` with it, through S3 only (`kms:ViaService`).
+  - With a bucket the stack makes, giving a key encrypts that bucket with it instead of SSE-S3.
+  - The key's own policy must let the account's roles use it, which is the default for a key made in the console.
 - **Access.** The task role may `s3:GetObject`, `PutObject` and `DeleteObject` on `<bucket>/teams/*` only, and `s3:ListBucket` with that prefix.
 - **The server's setting.** The task gets `KONJIR_ARTIFACT_BUCKET`, set to the name given or the bucket the stack made.
 - **Outputs and docs.** A new output, `ArtifactBucket`. `deploy-branch.sh` gains `--artifact-bucket <name>`. The README's parameters table and first-install steps say all this. The stack tests check both branches of the condition and the narrow policy.
 
-### Production (Terraform, EC2) until the cutover
+### Production
 
-Production has no bucket. Artifacts stay off there (no bucket and a public host means off) until Terraform gets one, or production moves onto the CDK stack. See *Open questions*.
+No Terraform change: the CDK stack is to become production (Lee, 2026-12-16). Until that move, the Terraform production has no bucket, and artifacts are off there (a public host with no bucket means off), with nothing else changing. Artifacts reach konnect.konjir.com with the cutover.
 
 ## Order of work
 
 Each step is its own commit on `konnect-pwa`, with tests, and nothing is merged.
 
-1. **Storage and engine.** The `ArtifactStore` interface, the folder and S3 implementations (S3 tested against a mocked client), migration 0073, and the engine's artifact operations with the access rules and quotas. Engine tests cover every row of the who-may table.
+1. **Storage and engine.** The `ArtifactStore` interface, the folder and S3 implementations (S3 tested against a mocked client), migration 0073, installation settings with their admin verbs, and the engine's artifact operations with the access rules, the edit setting and the limits. Engine tests cover every row of the who-may table.
 2. **Server.** The HTTP upload and download routes with the security headers, the `konjir_*_artifact` tools, cards on messages in the existing message APIs, and the outbox job that deletes objects. Server tests check the headers (nosniff, sandbox, attachment), sizes, quotas and access.
 3. **CLI.** The `konnect artifact` commands, the `konnect_artifact_*` tools with `path`, and the instructions line, with CLI tests.
 4. **App, viewing.** Cards, the desk panel, the phone screen, the viewers per kind, the sandboxed HTML iframe and the service-worker cache. Playwright end-to-end tests:
@@ -182,15 +220,10 @@ Each step is its own commit on `konnect-pwa`, with tests, and nothing is merged.
    - the HTML frame can't read `document.cookie`, `localStorage` or the parent page;
    - Back closes the panel.
 5. **App, making.** Attach, drag and drop, New text artifact, Save as artifact from a code block, and the Artifacts lists.
-6. **Public links.** The `/a/<token>` page, share and take-down, rate limits and audit. End-to-end: a signed-out visitor sees it, and after take-down gets 404.
-7. **Stack.** `ArtifactBucketName`, the bucket and policy, the docs and `deploy-branch.sh`. Then deploy to ivimdev with a stack-made bucket, and try ivimprod with a named one.
-8. **Later.** Searching artifacts' text alongside messages, presigned downloads if traffic needs them, and your own KMS key.
+6. **Public links.** The `/a/<token>` page, publishing, publishing again and unpublishing, `artifacts.public_kinds`, rate limits and audit. End-to-end: a signed-out visitor sees the published version, not a later one until it is published again, and after unpublishing gets 404.
+7. **Stack.** `ArtifactBucketName` and `ArtifactKmsKeyArn`, the bucket and policy, the docs and `deploy-branch.sh`. Then deploy to ivimdev with a stack-made bucket, and try ivimprod with a named one.
+8. **Later.** Searching artifacts' text alongside messages, and presigned downloads if traffic needs them.
 
-## Open questions (with what this plan assumes until answered)
+## Open questions
 
-1. **Who may add a version.** The plan says the maker, its owner and the team's owner; anyone else uses Copy as new. Should any member who can post in the conversation be able to edit, as in a shared doc?
-2. **Public links: latest or a snapshot.** The plan says a link follows the latest version unless it was made for one. Claude's published artifacts change only when republished. Should konnect do the same, so that a later version never goes public on its own?
-3. **Production.** Should Terraform get a bucket now, so konnect.konjir.com has artifacts before the cutover? That's a CI-applied deploy change. Or should artifacts wait for production to move onto the CDK stack?
-4. **Limits.** Are 10 MB per version and 1 GB per team right? Should public links be refused for `file` kinds or large files, to avoid konnect becoming a file host?
-5. **HTML's CDN list.** cdnjs, jsDelivr and unpkg, as Claude allows: is that the list?
-6. **Your own KMS key.** For a bucket you name that is encrypted with your own key, should the stack take a second, optional `ArtifactKmsKeyArn` parameter now?
+None at the moment: Lee answered the first six on 2026-12-16, as listed at the top.
