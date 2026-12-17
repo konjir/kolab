@@ -71,6 +71,13 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   removeAdmin: { recorded: ['audit_event:admin.revoked'] },
   recordBreakGlass: { recorded: ['audit_event:break_glass.used'] },
 
+  // ---- modules beside the engine (0073): what they did, by whom, in the audit log; their own tables
+  // record their writers themselves (write-actors.test.ts, MODULE_TABLES) ----
+  recordAudit: { recorded: [
+    'audit_event:artifact.made', 'audit_event:artifact.version_added', 'audit_event:artifact.edit_changed', 'audit_event:artifact.deleted',
+    'audit_event:artifact.published', 'audit_event:artifact.unpublished', 'audit_event:setting.changed',
+  ] },
+
   // ---- actors, sessions and sign-in ----
   addActor: { recorded: ['actor.created_by', 'account.created_by'] },
   openSession: { recorded: ['session.opened_by', 'session.ended_by'] },

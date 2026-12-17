@@ -148,8 +148,22 @@ test('no SQL write is outside konnect.ts, where the scan reads it; no production
     return statSync(p).isDirectory() ? sources(p) : /\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(f) ? [p] : [];
   });
   const files = ['apps', 'libs'].flatMap((d) => sources(join(repo, d))).map((p) => ({ path: p.slice(repo.length), text: readFileSync(p, 'utf8') }));
-  // The migration runner writes only its own bookkeeping.
-  expect(files.filter((f) => WRITE.test(f.text)).map((f) => f.path).sort()).toStrictEqual(['libs/db/src/migrate.ts', 'libs/engine/src/konnect.ts']);
+  // The migration runner writes only its own bookkeeping. A module beside the engine (Lee, 2026-12-16:
+  // konnect is forked and changed, so its features are modules of their own) writes its own tables
+  // alone, each named here, whose rows record who wrote them (made_by, deleted_by and the like) with
+  // what they did in the audit log (Konnect.recordAudit); konnect.ts writes everything else.
+  const MODULE_TABLES: Record<string, string[]> = {
+    'libs/engine/src/settings.ts': ['installation_setting'],
+    'libs/artifacts/src/artifacts.ts': ['artifact', 'artifact_version', 'artifact_purge'],
+  };
+  expect(files.filter((f) => WRITE.test(f.text)).map((f) => f.path).sort())
+    .toStrictEqual(['libs/db/src/migrate.ts', 'libs/engine/src/konnect.ts', ...Object.keys(MODULE_TABLES)].sort());
+  for (const [path, tables] of Object.entries(MODULE_TABLES)) {
+    const text = files.find((f) => f.path === path)!.text;
+    const written = [...text.matchAll(/\b(?:insert\s+into|delete\s+from|update|merge\s+into|truncate(?:\s+table)?)\s+(?:only\s+)?([\w."]+|\$\{[^}]+\})(?=\s*(?:\(|set\b|where\b|values\b|using\b|as\b|\w+\s+set\b|`|$))/gim)]
+      .map((m) => m[1].replace(/^public\./, '').replace(/"/g, ''));
+    expect([path, [...new Set(written)].filter((t) => !tables.includes(t))]).toStrictEqual([path, []]);
+  }
   // TestKonnect acts as the admin token when a write names no one: only tests and scripts may use it,
   // and nothing else may give konnect defaults of its own by extending it.
   expect(files.filter((f) => /['"]@konjir\/engine\/testing['"]|['"][./]*testing(\.js)?['"]/.test(f.text)).map((f) => f.path)

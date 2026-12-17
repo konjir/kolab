@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, ran
 import { resolve as resolvePath } from 'node:path';
 import { decodeTime, monotonicFactory, ulid } from 'ulid';
 import { checkMigrations, migrate, openDb, type Db, type Listening } from '@konjir/db';
+import { Settings } from './settings.js';
 import { log, maskTokens } from '@konjir/log';
 import { checkText, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
 import {
@@ -578,6 +579,8 @@ const DELETED_FOR_GOOD = (person: string) => `${person} deleted their account, w
  * memory for it go too (0065), with their history.
  */
 export const ERASED_WITH_TEAM = [
+  // Its artifacts (0073, libs/artifacts) first, since they name its channels: their versions go with them, each stored object queued for the module's sweep (artifact_purge).
+  'artifact',
   'team_host', 'team_lease', 'team_invitation',
   'channel_mention', 'channel_read', 'channel_follow', 'channel_message', 'channel',
   'message_run', 'message_receipt', 'message', 'team_chat_agent', 'team_chat',
@@ -2043,6 +2046,91 @@ export class Konnect {
   /** The team a session works in, which its actor can still reach (TEN12). */
   async sessionTeam(sessionId: string): Promise<string> {
     return (await this.session(sessionId)).team;
+  }
+
+  // ---- For modules beside the engine (artifacts, libs/artifacts): who a session is, and what it may
+  // read and send to, without their knowing the engine's tables. Each takes a session token, as
+  // every verb does, and checks it as they do.
+
+  /** The installation's own settings (migration 0073): its modules define their keys here. */
+  get settings(): Settings { return this.settingsMade ??= new Settings(this.db); }
+  private settingsMade?: Settings;
+
+  /** Who a session is, in its team: its actor, kind and owner, whether it owns the team and whether it is a Konjir admin. */
+  async whoIs(token: string): Promise<SessionWho> {
+    const s = await this.session(token);
+    return {
+      team: s.team, actor: s.actor_id, kind: s.kind, owner: s.owner,
+      owns_team: s.kind === 'person' && await ownsTeam(this.db, s.actor_id, s.team),
+      admin: await this.isAdmin(s.actor_id),
+    };
+  }
+
+  /**
+   * The conversation `to` names from the session's side: '#name' a channel of its team, else a
+   * member (`@name` or `name`), the direct conversation between them. Refused as sending is: a
+   * channel the team doesn't have, or someone who isn't a member.
+   */
+  async conversationTo(token: string, to: string): Promise<ConversationRef> {
+    const s = await this.session(token);
+    const given = typeof to === 'string' ? to.trim() : '';
+    if (given.startsWith('#')) {
+      const c = await this.channelIn(this.db, s.team, given.slice(1));
+      return { channel_id: c.id, channel: c.name };
+    }
+    const id = memberName(given);
+    const members = await this.membersIn(this.db, s.team);
+    if (!members.some((h) => h.id === id) || id === s.actor_id) {
+      throw new AccessError(id === s.actor_id ? `${id} is you: a direct conversation is with another member of team ${s.team}` : `${given} is not a member of team ${s.team}: konjir_list_members lists who is`);
+    }
+    const [a, b] = [s.actor_id, id].sort();
+    return { dm: [a, b] };
+  }
+
+  /**
+   * Whether the session may read a conversation of its team: any channel of it, a direct
+   * conversation it is in, or one its own agent is in (its owner reads its direct messages). With
+   * `send`, whether it may send there: a channel of its team, or a direct conversation it is in.
+   * The conversation as the session names it (`#general`, or the other member) comes with it.
+   */
+  async conversationAccess(token: string, c: ConversationRef, team?: string): Promise<{ read: boolean; send: boolean; label: string; to: string | null }> {
+    const s = await this.session(token);
+    if (team !== undefined && team !== s.team) return { read: false, send: false, label: '', to: null };
+    if ('channel_id' in c) {
+      const r = (await this.db.query<{ name: string }>(`select name from channel where id = $1 and team_id = $2`, [c.channel_id, s.team])).rows[0];
+      if (!r) return { read: false, send: false, label: '', to: null };
+      return { read: true, send: true, label: `#${r.name}`, to: `#${r.name}` };
+    }
+    const [a, b] = c.dm;
+    if (s.actor_id === a || s.actor_id === b) {
+      const other = s.actor_id === a ? b : a;
+      return { read: true, send: true, label: `@${other}`, to: other };
+    }
+    if (s.kind !== 'person') return { read: false, send: false, label: '', to: null };
+    const readers = readersOf(await this.membersIn(this.db, s.team));
+    const read = readers.get(a) === s.actor_id || readers.get(b) === s.actor_id;
+    return { read, send: false, label: read ? `@${a} and @${b}` : '', to: null };
+  }
+
+  /** Writes a line of the audit log, for a module beside the engine (its actions are AUDIT_ACTIONS). */
+  async recordAudit(by: string, action: ModuleAuditAction, e: { team?: string | null; subject: string; detail?: Record<string, unknown> }): Promise<void> {
+    // Each action a module may record, written out, so the write-actors scan sees each.
+    const q = this.db; const doer = by as Doer;
+    switch (action) {
+      case 'artifact.made': return audit(q, doer, 'artifact.made', e);
+      case 'artifact.version_added': return audit(q, doer, 'artifact.version_added', e);
+      case 'artifact.edit_changed': return audit(q, doer, 'artifact.edit_changed', e);
+      case 'artifact.deleted': return audit(q, doer, 'artifact.deleted', e);
+      case 'artifact.published': return audit(q, doer, 'artifact.published', e);
+      case 'artifact.unpublished': return audit(q, doer, 'artifact.unpublished', e);
+      case 'setting.changed': return audit(q, doer, 'setting.changed', e);
+      default: throw new Error(`a module records only its own actions in the audit log, not ${String(action)}`);
+    }
+  }
+
+  /** Whether a team is there and not archived: a public link of its shows nothing otherwise. */
+  async teamLive(team: string): Promise<boolean> {
+    return !!(await this.teamRow(team));
   }
 
   /**
@@ -8386,6 +8474,13 @@ async function insertSession(tx: Q, token: string, s: { actor: string; team: str
 type RateKind = 'message';
 
 /** An open session: its actor and team, and the actor's access there now. */
+/** What modules beside the engine record in the audit log (recordAudit). */
+export type ModuleAuditAction = 'artifact.made' | 'artifact.version_added' | 'artifact.edit_changed' | 'artifact.deleted' | 'artifact.published' | 'artifact.unpublished' | 'setting.changed';
+/** Who a session is, for modules beside the engine (whoIs). */
+export interface SessionWho { team: string; actor: string; kind: ActorKind; owner: string | null; owns_team: boolean; admin: boolean }
+/** A conversation of a team: a channel, by id (with its name, when known), or the direct conversation between two members, in order. */
+export type ConversationRef = { channel_id: string; channel?: string } | { dm: [string, string] };
+
 interface Session {
   /** The session's id: its key, which whoami and events name it by. */
   id: string;

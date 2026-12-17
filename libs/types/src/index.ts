@@ -218,6 +218,10 @@ export const AUDIT_ACTIONS = [
   'account.deleted',
   // A person's web push subscription unregistered by them (migration 0067, prototype): its row goes, and this says so.
   'web_push.unregistered',
+  // An artifact made, given a version, its edit setting changed, deleted, published or unpublished (migration 0073, libs/artifacts).
+  'artifact.made', 'artifact.version_added', 'artifact.edit_changed', 'artifact.deleted', 'artifact.published', 'artifact.unpublished',
+  // An installation setting set or restored to its default by an admin (migration 0073).
+  'setting.changed',
 ] as const;
 export type AuditAction = typeof AUDIT_ACTIONS[number];
 /** One row of the audit log: what was done, in which team if any, to whom, by whom and when. */

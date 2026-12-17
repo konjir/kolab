@@ -468,6 +468,7 @@ test('every column that names an actor is carried by a foreign key or re-keyed b
     ['oauth_setup.agents', 'a setup\'s agents, deleted with the person (oauth_setup.person_id)'],
     ['oauth_setup.grants', 'a setup\'s grants, deleted with the person (oauth_setup.person_id)'],
     ['oauth_client.redirect_uris', 'URIs'],
+    ['installation_setting.value', 'an installation setting\'s value (0073): numbers, kinds of artifact and URLs, never an actor'],
   ]);
   // Every column whose name reads as an actor's, and every array and JSON column, whatever its
   // name: each is a foreign key's, re-keyed by konnect (ACTOR_ID_COLUMNS), or reviewed above.

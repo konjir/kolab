@@ -1,0 +1,242 @@
+// The artifacts module on its own: a fake host stands in for the engine (who a session is, what it
+// may read and send to), so these tests say what the module decides; the server's tests run it
+// against the engine. The database is a real one, at the newest migration.
+import { mkdtempSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test } from '@jest/globals';
+import { Settings } from '@konjir/engine';
+import { openKonnect } from '@konjir/engine/testing';
+import {
+  ArtifactError, Artifacts, FolderStore, S3Store, checkScriptSources, defineArtifactSettings, detect, framePolicy, framedHtml, artifactLinkIn,
+  type ArtifactHost, type ConversationRef, type Who,
+} from '../src/index.js';
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+/**
+ * Team hub: ann (owns it), bo, ann's agent ann-rev; team other: zed. Tokens are the actors' names.
+ * Channels: #general (c1) in hub. Everyone in hub reads and sends in #general; a DM is read by the
+ * two in it and the owner of an agent in it.
+ */
+function world(general: string) {
+  const who: Record<string, Who> = {
+    ann: { team: 'hub', actor: 'ann', kind: 'person', owner: null, owns_team: true, admin: false },
+    bo: { team: 'hub', actor: 'bo', kind: 'person', owner: null, owns_team: false, admin: false },
+    'ann-rev': { team: 'hub', actor: 'ann-rev', kind: 'agent', owner: 'ann', owns_team: false, admin: false },
+    cy: { team: 'hub', actor: 'cy', kind: 'person', owner: null, owns_team: false, admin: true },
+    zed: { team: 'other', actor: 'zed', kind: 'person', owner: null, owns_team: true, admin: false },
+  };
+  const sent: { as: string; to: string; body: string; replyTo?: string }[] = [];
+  const audit: string[] = [];
+  const gone = new Set<string>();
+  const host: ArtifactHost = {
+    async whoIs(t) { if (!who[t]) throw new Error('no session'); return who[t]; },
+    async conversationTo(t, to) {
+      if (to === '#general') return { channel_id: general, channel: 'general' };
+      const other = to.replace(/^@/, '');
+      if (!who[other] || who[other].team !== who[t].team || other === t) throw new Error(`${to} is not a member`);
+      return { dm: [t, other].sort() as [string, string] };
+    },
+    async conversationAccess(t, c: ConversationRef, team) {
+      const me = who[t];
+      if (me.team !== team) return { read: false, send: false, label: '', to: null };
+      if ('channel_id' in c) return c.channel_id === general ? { read: true, send: true, label: '#general', to: '#general' } : { read: false, send: false, label: '', to: null };
+      const [a, b] = c.dm;
+      if (t === a || t === b) { const o = t === a ? b : a; return { read: true, send: true, label: `@${o}`, to: o }; }
+      const read = [a, b].some((x) => who[x]?.owner === t);
+      return { read, send: false, label: read ? `@${a} and @${b}` : '', to: null };
+    },
+    async send(t, to, body, opts) { sent.push({ as: t, to, body, ...opts }); return { id: `m${sent.length}` }; },
+    async ownerOf(a) { return who[a]?.owner ?? null; },
+    async teamLive(team) { return !gone.has(team) && team !== 'archived'; },
+    async audit(e) { audit.push(`${e.actor} ${e.action} ${e.subject}`); },
+    appLink: (team, id, v) => `https://konnect.example.com/${team}/artifacts/${id}${v ? `?v=${v}` : ''}`,
+    publicLink: (token) => `https://konnect.example.com/a/${token}`,
+  };
+  return { host, sent, audit, gone };
+}
+
+async function setUp(o: { store?: 'none' } = {}) {
+  const konnect = await openKonnect();
+  // The rows the module's tables refer to: actors, teams and #general.
+  for (const id of ['ann', 'bo', 'cy', 'zed']) await konnect.addActor(id);
+  await konnect.addActor('ann-rev', { owner: 'ann' });
+  await konnect.createTeam('hub', { owner: 'ann' });
+  await konnect.createTeam('other', { owner: 'zed' });
+  const general = (await konnect.db.query<{ id: string }>(`select id from channel where team_id = 'hub' and name = 'general'`)).rows[0].id;
+  const settings = new Settings(konnect.db);
+  const keys = defineArtifactSettings(settings);
+  const dir = mkdtempSync(join(tmpdir(), 'konnect-artifacts-'));
+  const w = world(general);
+  const artifacts = new Artifacts({ db: konnect.db, store: o.store === 'none' ? null : new FolderStore(dir), host: w.host, settings: { registry: settings, keys } });
+  return { ...w, artifacts, settings, dir, konnect };
+}
+
+test('an agent publishes a page in #general: one message carries its card, and everyone in the team sees it', async () => {
+  const { artifacts, sent, audit } = await setUp();
+  const { artifact, message } = await artifacts.publish('ann-rev', { to: '#general', bytes: enc('<h1>Pricing</h1>'), fileName: 'pricing.html', message: 'Here is the page' });
+  expect(artifact).toMatchObject({ title: 'pricing.html', kind: 'html', edit: 'maker', conversation: '#general', made_by: 'ann-rev', latest_version: 1, can_edit: true, can_manage: true, public: null });
+  expect(artifact.version).toMatchObject({ n: 1, bytes: 16, content_type: 'text/html; charset=utf-8', file_name: 'pricing.html' });
+  expect(message).toBe('m1');
+  expect(sent[0]).toStrictEqual({ as: 'ann-rev', to: '#general', body: `Here is the page\n\n📎 pricing.html · page\n${artifact.link}` });
+  expect(artifactLinkIn(sent[0].body)).toStrictEqual({ team: 'hub', id: artifact.id, version: null });
+  expect(audit).toStrictEqual([`ann-rev artifact.made ${artifact.id}`]);
+  // bo sees it, can't edit or manage it; zed, in another team, doesn't know it is there.
+  expect(await artifacts.get('bo', artifact.id, { text: true })).toMatchObject({ text: '<h1>Pricing</h1>', can_edit: false, can_manage: false, versions: [expect.objectContaining({ n: 1 })] });
+  await expect(artifacts.get('zed', artifact.id)).rejects.toThrow(/team other has no artifact .* you can see/);
+  // Its owner and the team's owner manage it.
+  expect((await artifacts.get('ann', artifact.id)).can_manage).toBe(true);
+});
+
+test('versions: only who may edit adds one, as a reply to its first message; edit members lets anyone who can send; Copy as new is the way otherwise', async () => {
+  const { artifacts, sent } = await setUp();
+  const { artifact } = await artifacts.publish('bo', { to: '#general', bytes: enc('# Plan'), title: 'The plan', kind: 'markdown' });
+  await expect(artifacts.addVersion('ann-rev', artifact.id, { bytes: enc('# Plan 2') })).rejects.toThrow(/only bo, its owner and the team's owner add versions of The plan/);
+  // The team's owner may.
+  const two = await artifacts.addVersion('ann', artifact.id, { bytes: enc('# Plan 2'), message: 'tightened' });
+  expect(two.artifact).toMatchObject({ latest_version: 2, version: { n: 2, made_by: 'ann' } });
+  expect(sent[1]).toStrictEqual({ as: 'ann', to: '#general', body: `tightened\n\n📎 Updated The plan to v2\n${two.artifact.link}`, replyTo: 'm1' });
+  // bo opens it to anyone who can send there.
+  await expect(artifacts.setEdit('ann-rev', artifact.id, 'members')).rejects.toThrow(/only bo, its owner and the team's owner change who edits/);
+  expect((await artifacts.setEdit('bo', artifact.id, 'members')).edit).toBe('members');
+  expect((await artifacts.addVersion('ann-rev', artifact.id, { bytes: enc('# Plan 3') })).artifact.latest_version).toBe(3);
+  // Each version is kept, and read at its number.
+  expect((await artifacts.get('bo', artifact.id, { version: 1, text: true })).text).toBe('# Plan');
+  expect((await artifacts.get('bo', artifact.id, { text: true })).text).toBe('# Plan 3');
+  await expect(artifacts.get('bo', artifact.id, { version: 9 })).rejects.toThrow(/has no version 9: it has 3/);
+});
+
+test('a direct conversation\'s artifact: the two in it see it, and an agent\'s owner too, who adds no message there', async () => {
+  const { artifacts, sent } = await setUp();
+  const { artifact } = await artifacts.publish('ann-rev', { to: 'bo', bytes: PNG, fileName: 'shot.png' });
+  expect(artifact).toMatchObject({ kind: 'image', conversation: '@bo' });
+  expect((await artifacts.get('bo', artifact.id)).conversation).toBe('@ann-rev');
+  expect((await artifacts.get('ann', artifact.id)).conversation).toBe('@ann-rev and @bo');
+  await expect(artifacts.get('cy', artifact.id)).rejects.toThrow(/no artifact/);
+  // ann adds a version as its owner; she can't send in that conversation, so no message says so.
+  const v2 = await artifacts.addVersion('ann', artifact.id, { bytes: PNG });
+  expect(v2.message).toBeNull();
+  expect(sent).toHaveLength(1);
+  // cy lists none of it; bo lists it; listing in a conversation.
+  expect((await artifacts.list('cy')).artifacts).toStrictEqual([]);
+  expect((await artifacts.list('bo', { in: 'ann-rev' })).artifacts.map((a) => a.id)).toStrictEqual([artifact.id]);
+  expect((await artifacts.list('bo', { in: '#general' })).artifacts).toStrictEqual([]);
+});
+
+test('what is published is checked: its kind, its size, its text, its bytes; a team\'s quota when an admin sets one', async () => {
+  const { artifacts, settings } = await setUp();
+  await expect(artifacts.publish('bo', { to: '#general', bytes: enc('') })).rejects.toThrow(/needs some content/);
+  await expect(artifacts.publish('bo', { to: '#general', bytes: new Uint8Array([0xff, 0xfe]), kind: 'markdown' })).rejects.toThrow(/is UTF-8 text, and this isn't: publish it as a file/);
+  await expect(artifacts.publish('bo', { to: '#general', bytes: enc('<html>'), fileName: 'x.png' })).rejects.toThrow(/isn't a PNG, JPEG, GIF or WebP image/);
+  await expect(artifacts.publish('bo', { to: '#general', bytes: enc('x'), kind: 'zip' })).rejects.toThrow(/kind is one of/);
+  await expect(artifacts.publish('bo', { to: '#nope', bytes: enc('x') })).rejects.toThrow(/not a member/);
+  await settings.set('artifacts.max_version_bytes', 2048);
+  await expect(artifacts.publish('bo', { to: '#general', bytes: new Uint8Array(3000).fill(65), kind: 'code' })).rejects.toThrow(/at most 2 KB on this installation, and this is 3 KB/);
+  await settings.set('artifacts.max_version_bytes', null);
+  await settings.set('artifacts.team_quota_bytes', 1024 * 1024);
+  await artifacts.publish('bo', { to: '#general', bytes: new Uint8Array(700 * 1024).fill(65), kind: 'file' });
+  await expect(artifacts.publish('bo', { to: '#general', bytes: new Uint8Array(400 * 1024).fill(65), kind: 'file' })).rejects.toThrow(/team hub's artifacts may take 1.0 MB on this installation, and 700 KB is used/);
+});
+
+test('a public link shows the version published, until it is published again; taken down, it shows nothing; an admin setting limits its kinds', async () => {
+  const { artifacts, settings } = await setUp();
+  const { artifact } = await artifacts.publish('bo', { to: '#general', bytes: enc('v1'), kind: 'markdown', title: 'Doc' });
+  await expect(artifacts.share('ann-rev', artifact.id, { public: true })).rejects.toThrow(/only bo, its owner and the team's owner publish Doc/);
+  const shared = await artifacts.share('bo', artifact.id, { public: true });
+  const token = shared.public!.url.split('/').pop()!;
+  expect(shared.public).toStrictEqual({ url: `https://konnect.example.com/a/${token}`, version: 1 });
+  await artifacts.addVersion('bo', artifact.id, { bytes: enc('v2') });
+  const seen = await artifacts.published(token);
+  expect(seen).toMatchObject({ title: 'Doc', team: 'hub', made_by: 'bo', version: { n: 1 } });
+  expect(new TextDecoder().decode(await seen.load())).toBe('v1');
+  // Published again: the same link, now v2.
+  expect((await artifacts.share('bo', artifact.id, { public: true })).public).toStrictEqual({ url: shared.public!.url, version: 2 });
+  expect((await artifacts.published(token)).version.n).toBe(2);
+  // Taken down: nothing there; published after, a new link.
+  await artifacts.share('ann', artifact.id, { public: false });
+  await expect(artifacts.published(token)).rejects.toThrow(/nothing at this link/);
+  const again = await artifacts.share('bo', artifact.id, { public: true });
+  expect(again.public!.url).not.toBe(shared.public!.url);
+  // An admin leaves markdown out of the kinds that may be public: the link shows nothing, and none is made.
+  await settings.set('artifacts.public_kinds', ['html', 'image']);
+  await expect(artifacts.published(again.public!.url.split('/').pop()!)).rejects.toThrow(/nothing at this link/);
+  await expect(artifacts.share('bo', artifact.id, { public: true })).rejects.toThrow(/a markdown artifact can't have a public link on this installation/);
+});
+
+test('a live page is served in its frame with the installation\'s script sources; an admin adds one', async () => {
+  const { artifacts, settings } = await setUp();
+  const { artifact } = await artifacts.publish('bo', { to: '#general', bytes: enc('<!DOCTYPE html><html><body>hi</body></html>'), kind: 'html' });
+  const f = await artifacts.frame('bo', artifact.id);
+  expect(f.policy).toMatch(/^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https:\/\/cdnjs\.cloudflare\.com https:\/\/cdn\.jsdelivr\.net https:\/\/unpkg\.com;/);
+  expect(f.policy).not.toMatch(/allow-same-origin/);
+  expect(f.html.startsWith('<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="default-src \'none\';')).toBe(true);
+  await expect(settings.set('artifacts.script_sources', ['http://cdn.example.com'])).rejects.toThrow(/artifacts.script_sources: http:\/\/cdn.example.com isn't an https origin/);
+  await settings.set('artifacts.script_sources', ['https://cdn.jsdelivr.net', 'https://esm.sh']);
+  expect((await artifacts.frame('bo', artifact.id)).policy).toMatch(/script-src 'unsafe-inline' 'unsafe-eval' blob: https:\/\/cdn\.jsdelivr\.net https:\/\/esm\.sh;/);
+  // A diagram loads Mermaid whatever the list says; a document has no frame.
+  await settings.set('artifacts.script_sources', []);
+  const d = await artifacts.publish('bo', { to: '#general', bytes: enc('graph TD; A-->B'), fileName: 'flow.mmd' });
+  expect((await artifacts.frame('bo', d.artifact.id)).policy).toMatch(/script-src 'unsafe-inline' 'unsafe-eval' blob: https:\/\/cdn\.jsdelivr\.net\/npm\/mermaid@11\/dist\/mermaid\.esm\.min\.mjs;/);
+  const m = await artifacts.publish('bo', { to: '#general', bytes: enc('# hi'), kind: 'markdown' });
+  await expect(artifacts.frame('bo', m.artifact.id)).rejects.toThrow(/a markdown artifact has no frame/);
+});
+
+test('deleted, an artifact is gone for everyone at once, and its bytes with the sweep; an erased team\'s go with their rows', async () => {
+  const { artifacts, dir, konnect } = await setUp();
+  const files = () => readdirSync(dir, { recursive: true }).filter((f) => /[0-9A-Z]{26}$/.test(String(f)) && String(f).split(/[\\/]/).length === 5);
+  const a = await artifacts.publish('bo', { to: '#general', bytes: enc('a'), kind: 'code' });
+  const b = await artifacts.publish('bo', { to: '#general', bytes: enc('b'), kind: 'code' });
+  expect(files()).toHaveLength(2);
+  await expect(artifacts.remove('ann-rev', a.artifact.id)).rejects.toThrow(/only bo, its owner, the team's owner and a Konjir admin delete/);
+  await artifacts.remove('cy', a.artifact.id);
+  await expect(artifacts.get('bo', a.artifact.id)).rejects.toThrow(/no artifact/);
+  expect(await artifacts.sweep()).toBe(1);
+  expect(files()).toHaveLength(1);
+  // The team erased (the engine deletes its rows, ERASED_WITH_TEAM): its objects go with the next sweep.
+  await konnect.db.query(`delete from artifact where team_id = 'hub'`);
+  expect(files()).toHaveLength(1);
+  expect(await artifacts.sweep()).toBe(1);
+  expect(files()).toHaveLength(0);
+  expect((await konnect.db.query(`select id from artifact where id = $1`, [b.artifact.id])).rows).toStrictEqual([]);
+});
+
+test('with no store, artifacts are off and every verb that needs one says so', async () => {
+  const { artifacts } = await setUp({ store: 'none' });
+  expect(artifacts.on).toBe(false);
+  const off = artifacts.publish('bo', { to: '#general', bytes: enc('x') });
+  await expect(off).rejects.toBeInstanceOf(ArtifactError);
+  await expect(off).rejects.toThrow(/artifacts are off on this installation/);
+  expect((await artifacts.list('bo')).artifacts).toStrictEqual([]);
+});
+
+test('kinds, links and sources, as the module reads them', () => {
+  expect(detect({ fileName: 'a.ts' })).toStrictEqual({ kind: 'code', language: 'typescript' });
+  expect(detect({ fileName: 'Dockerfile' })).toStrictEqual({ kind: 'code', language: 'dockerfile' });
+  expect(detect({ contentType: 'text/markdown' })).toStrictEqual({ kind: 'markdown', language: null });
+  expect(detect({ fileName: 'x.bin' })).toStrictEqual({ kind: 'file', language: null });
+  expect(detect({ kind: 'code', language: 'Rust' })).toStrictEqual({ kind: 'code', language: 'rust' });
+  expect(artifactLinkIn('see /hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ0?v=3 there')).toStrictEqual({ team: 'hub', id: '01JABCDEFGHJKMNPQRSTVWXYZ0', version: 3 });
+  expect(checkScriptSources(['https://a.example', 'https://a.example', 'https://b.example/lib/'])).toStrictEqual(['https://a.example', 'https://b.example/lib/']);
+  expect(() => checkScriptSources(['https://a.example/x?y'])).toThrow(/isn't an https origin/);
+  expect(framedHtml('<p>x</p>', framePolicy([]))).toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src/);
+});
+
+test('the S3 store puts each object once, reads it, and deletes in batches; its keys are only artifacts\'', async () => {
+  const calls: { name: string; input: Record<string, unknown> }[] = [];
+  const client = { async send(c: { constructor: { name: string }; input: Record<string, unknown> }) {
+    calls.push({ name: c.constructor.name, input: c.input });
+    if (c.constructor.name === 'GetObjectCommand') return { Body: { transformToByteArray: async () => enc('hi') } };
+    return {};
+  } };
+  const store = new S3Store('konnect-artifacts', { client: client as never });
+  const key = 'teams/hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ0/01JABCDEFGHJKMNPQRSTVWXYZ1';
+  await store.put(key, enc('hi'), 'text/plain');
+  expect(new TextDecoder().decode(await store.get(key))).toBe('hi');
+  await store.delete([key]);
+  expect(calls.map((c) => c.name)).toStrictEqual(['PutObjectCommand', 'GetObjectCommand', 'DeleteObjectsCommand']);
+  expect(calls[0].input).toMatchObject({ Bucket: 'konnect-artifacts', Key: key, ContentType: 'text/plain', IfNoneMatch: '*' });
+  await expect(store.get('../etc/passwd')).rejects.toThrow(/not an artifact's key/);
+  expect(() => new S3Store('Bad_Bucket')).toThrow(/KONJIR_ARTIFACT_BUCKET is an S3 bucket's name/);
+});
