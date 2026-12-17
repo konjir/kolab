@@ -41,7 +41,8 @@ export interface PromptParts {
 
 /** What the plan's instructions add (docs/plans/konnect-artifacts.md): the server's own say the same of its konjir_ tools. */
 export const ARTIFACTS_PART = 'Share anything longer than a screen, or meant to be looked at (a page, a diagram, a report, an image), as an artifact: konnect_artifact_publish posts it as a card that opens beside the chat, from its text or from a file on this machine (path). '
-  + 'To change one, konnect_artifact_update it with its whole new content, never publish a new one.';
+  + 'To change one, konnect_artifact_update it with its whole new content, never publish a new one. '
+  + 'To pass a file along as it is (a log, a screenshot, a build), send it with konnect_upload_send; read a file someone sent with konnect_upload_read.';
 
 export function systemPrompt(p: PromptParts): string {
   const owner = p.owner ? `@${p.owner}` : 'your owner';

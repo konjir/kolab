@@ -20,7 +20,7 @@
 //   5. lead adds an agent: konnect agent add helper (konnect's setup page, Allow); the entry it prints
 //      names no token, and konnect writes nothing in the folder
 //   6. lead writes instructions and a profile named as the agent is; the entry is started as Claude
-//      Code starts it (stdio MCP): its nineteen tools, the channel capability, the system prompt as
+//      Code starts it (stdio MCP): its tools, the channel capability, the system prompt as
 //      its instructions, with lead's instructions and the profile's in it, and when peer mentions @lead/helper in #general, a
 //      notifications/claude/channel event that says a message waits, never its words; konnect_receive
 //      then gives the message, once
