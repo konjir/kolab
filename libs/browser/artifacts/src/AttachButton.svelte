@@ -1,6 +1,7 @@
 <!--
-  The composer's attach button (docs/plans/konnect-artifacts.md, "Making one"): Choose file, Take
-  photo (on a phone), and New text artifact. What is chosen goes to PublishDialog, through the app.
+  The composer's attach button (docs/plans/konnect-artifacts.md, "Making one"): Choose file, and
+  Take photo on a phone. What is chosen goes to PublishDialog, through the app. Making one from
+  nothing is NewArtifactButton's, beside it.
 -->
 <script lang="ts">
   import Glyph from './Glyph.svelte';
@@ -8,10 +9,9 @@
 
   interface Props {
     onFile: (file: File) => void;
-    onNewText: () => void;
     disabled?: boolean;
   }
-  let { onFile, onNewText, disabled = false }: Props = $props();
+  let { onFile, disabled = false }: Props = $props();
   let chooser = $state<HTMLInputElement>();
   let camera = $state<HTMLInputElement>();
   const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -29,7 +29,6 @@
     {#if phone}
       <button type="button" class="ka-item" onclick={() => { close(); camera?.click(); }} data-testid="attach-photo"><Glyph name="camera" />Take photo</button>
     {/if}
-    <button type="button" class="ka-item" onclick={() => { close(); onNewText(); }} data-testid="attach-text"><Glyph name="text" />New text artifact</button>
   {/snippet}
 </Menu>
 <input bind:this={chooser} type="file" class="ka-hidden" tabindex="-1" aria-hidden="true" onchange={picked} data-testid="attach-input" />

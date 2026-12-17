@@ -35,9 +35,14 @@ test.beforeAll(async ({ browser }) => {
   await signIn(await ann.newPage(), GENERAL);
 });
 test.afterAll(async () => { await ann.close(); });
+// Each test's pages close after it: each keeps a live stream open, and a browser holds only six
+// connections to a host, so pages left open would hold up a later test's requests.
+const opened: Page[] = [];
+test.afterEach(async () => { await Promise.all(opened.splice(0).map((p) => p.close())); });
 /** A page of Ann's, signed in, at `path`. */
 async function open(path: string, size?: { width: number; height: number }) {
   const page = await ann.newPage();
+  opened.push(page);
   if (size) await page.setViewportSize(size);
   await page.goto(`${KONNECT}${path}`);
   await expect(page.getByTestId('shell')).toBeVisible();
@@ -99,10 +104,9 @@ test('a live page runs in its sandboxed frame, with no reach to konnect\'s cooki
   expect(reach).toStrictEqual({ cookie: 'refused', storage: 'refused', parent: 'refused', origin: 'null' });
 });
 
-test('Ann posts a text artifact from the composer, and it opens beside the conversation', async () => {
+test('Ann makes a new artifact from the composer, and it opens beside the conversation', async () => {
   const page = await open(GENERAL);
-  await page.getByTestId('attach').click();
-  await page.getByTestId('attach-text').click();
+  await page.getByTestId('new-artifact').click();
   const dialog = page.getByTestId('publish-dialog');
   await dialog.getByTestId('publish-title').fill('Standup notes');
   await dialog.getByTestId('publish-text').fill('- shipped the card\n- next: the panel');
@@ -110,6 +114,20 @@ test('Ann posts a text artifact from the composer, and it opens beside the conve
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId('artifact-panel').getByTestId('artifact-title')).toHaveText('Standup notes');
   await expect(page.getByTestId('message-list').getByTestId('artifact-card-title').filter({ hasText: 'Standup notes' })).toBeVisible();
+});
+
+test("Ann makes a new artifact from the team's Artifacts, picking the channel it goes in", async () => {
+  const page = await open('/hub/artifacts');
+  await page.getByTestId('artifacts').getByTestId('new-artifact').click();
+  const dialog = page.getByTestId('publish-dialog');
+  await dialog.getByTestId('publish-to').selectOption('#general');
+  await dialog.getByTestId('publish-title').fill('Made from the list');
+  await dialog.getByTestId('publish-kind').selectOption('html');
+  await dialog.getByTestId('publish-text').fill('<h1>Hello</h1>');
+  await dialog.getByTestId('publish-post').click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId('artifact-panel').getByTestId('artifact-title')).toHaveText('Made from the list');
+  await expect(page.getByTestId('artifact-list').getByTestId('artifact-row').filter({ hasText: 'Made from the list' })).toBeVisible();
 });
 
 test('a public link: a signed-out visitor sees the version published, not a later one until it is published again, and nothing once it is taken down', async ({ browser }) => {

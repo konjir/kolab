@@ -172,7 +172,7 @@ A card for an old version says so ("v1 of 3") and opens that version. A deleted 
 
 ### Making and finding artifacts in the app
 
-- **Making one.** The Composer gets an attach button (📎): Choose file, Take photo on a phone, and New text artifact, which opens a title plus a plain editor. A long code block in a message has a ⋯ with Save as artifact.
+- **Making one.** The Composer gets an attach button (📎): Choose file, and Take photo on a phone. Beside it, New artifact makes one from nothing: a title, a kind and a plain editor. The Artifacts lists have New artifact in their bar too: a conversation's posts there, the team's asks which channel or direct message it goes in. A long code block in a message has a ⋯ with Save as artifact.
 - **Finding one.** A conversation's header gets an Artifacts button, which lists that conversation's artifacts, newest first. Browse gains a team-wide Artifacts list, filterable by kind and by who made it.
 - **Offline.** The service worker caches versions you've opened, since they never change, so they open offline.
 
@@ -219,7 +219,7 @@ Each step is its own commit on `konnect-pwa`, with tests, and nothing is merged.
    - an agent publishes through the CLI, and a person opens it at desk and phone widths;
    - the HTML frame can't read `document.cookie`, `localStorage` or the parent page;
    - Back closes the panel.
-5. **App, making.** Attach, drag and drop, New text artifact, Save as artifact from a code block, and the Artifacts lists.
+5. **App, making.** Attach, drag and drop, New artifact (the composer's, and the lists'), Save as artifact from a code block, and the Artifacts lists.
 6. **Public links.** The `/a/<token>` page, publishing, publishing again and unpublishing, `artifacts.public_kinds`, rate limits and audit. End-to-end: a signed-out visitor sees the published version, not a later one until it is published again, and after unpublishing gets 404.
 7. **Stack.** `ArtifactBucketName` and `ArtifactKmsKeyArn`, the bucket and policy, the docs and `deploy-branch.sh`. Then deploy to ivimdev with a stack-made bucket, and try ivimprod with a named one.
 8. **Later.** Searching artifacts' text alongside messages, and presigned downloads if traffic needs them.

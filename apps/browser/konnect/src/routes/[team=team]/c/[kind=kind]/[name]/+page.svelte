@@ -6,8 +6,8 @@
   fails stays, with Retry. At the newest end, what is unread here is marked read.
 
   Artifacts (@konjir/browser-artifacts): the header's Artifacts lists this conversation's; the
-  composer's attach button, a file dropped on the conversation, or a long code block's Save as
-  artifact opens PublishDialog, which posts one here (and, on a desk, opens it beside).
+  composer's attach button and New artifact, a file dropped on the conversation, or a long code
+  block's Save as artifact opens PublishDialog, which posts one here (and, on a desk, opens it beside).
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -25,7 +25,7 @@
   import { nonce, type ShownMsg } from '#lib/thread.ts';
   import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { AttachButton, Glyph, PublishDialog, artifactsHref, fileDrop, panelHref, type Draft } from '@konjir/browser-artifacts';
+  import { AttachButton, Glyph, NewArtifactButton, PublishDialog, artifactsHref, fileDrop, panelHref, type Draft } from '@konjir/browser-artifacts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -180,7 +180,7 @@
         <Composer {people} channels={channelNames} placeholder="Message {title}"
           replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message }}
           onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}>
-          {#snippet attach()}<AttachButton onFile={(file) => { draft = { file }; }} onNewText={() => { draft = {}; }} />{/snippet}
+          {#snippet attach()}<AttachButton onFile={(file) => { draft = { file }; }} /><NewArtifactButton onclick={() => { draft = {}; }} />{/snippet}
         </Composer>
         <PublishDialog {draft} {to} toLabel={title} replyTo={replyTo?.id} onClose={() => { draft = undefined; }} onPosted={(a) => posted(a.id)} />
       {/if}
