@@ -433,6 +433,132 @@ export class TeamClient {
 
   /** konjir_revert_config: puts a version of a profile back (a person). */
   revertProfile(profile: string, version: number, layer?: Layer) { return this.newer<{ profile: Profile }>('konjir_revert_config', { profile, version, ...(layer ? { layer } : {}) }, KEEPS); }
+
+  // ---- artifacts: team files with versions, posted in a conversation (docs/plans/konnect-artifacts.md) ----
+
+  /** One of the service's artifact tools (konjir_publish_artifact, konjir_read_artifact…), for what needs no upload. */
+  artifactTool<T>(tool: string, args: Record<string, unknown>) { return this.newer<T>(tool, args, ARTIFACTS); }
+
+  /** POST /api/teams/:team/artifacts: publishes `bytes`, what they are in headers, and posts its card. */
+  publishArtifact(bytes: Uint8Array, meta: ArtifactMeta & { to: string }) {
+    return this.artifactHttp<ArtifactPosted>('', { method: 'POST', bytes, meta });
+  }
+
+  /** POST /api/teams/:team/artifacts/:id/versions: `bytes` as its next version. */
+  addArtifactVersion(id: string, bytes: Uint8Array, meta: Pick<ArtifactMeta, 'file_name' | 'content_type' | 'message'> = {}) {
+    return this.artifactHttp<ArtifactPosted>(`/${encodeURIComponent(id)}/versions`, { method: 'POST', bytes, meta });
+  }
+
+  /** GET /api/teams/:team/artifacts: those the session can see, newest first. */
+  artifacts(o: { in?: string; made_by?: string; limit?: number; before?: string } = {}) {
+    const q = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
+    return this.artifactHttp<{ artifacts: ArtifactView[]; next: string | null }>(q.size ? `?${q}` : '');
+  }
+
+  /** GET /api/teams/:team/artifacts/:id: one, with every version, at `version` (else the latest); with `text`, a text kind's text. */
+  artifact(id: string, o: { version?: number; text?: boolean } = {}) {
+    const q = new URLSearchParams({ ...(o.version ? { v: String(o.version) } : {}), ...(o.text ? { text: '1' } : {}) });
+    return this.artifactHttp<ArtifactView>(`/${encodeURIComponent(id)}${q.size ? `?${q}` : ''}`);
+  }
+
+  /** GET /api/teams/:team/artifacts/:id/content: a version's bytes, as a download. */
+  async artifactContent(id: string, version?: number): Promise<{ bytes: Uint8Array; contentType: string }> {
+    const res = await this.artifactFetch(`/${encodeURIComponent(id)}/content?download=1${version ? `&v=${version}` : ''}`);
+    return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? 'application/octet-stream' };
+  }
+
+  /** POST …/:id/share: a public link to the version given (else the latest), or, with `public` false, none. */
+  shareArtifact(id: string, isPublic: boolean, version?: number) {
+    return this.artifactHttp<ArtifactView>(`/${encodeURIComponent(id)}/share`, { method: 'POST', json: { public: isPublic, ...(version ? { version } : {}) } });
+  }
+
+  /** POST …/:id/edit: who may add versions. */
+  setArtifactEdit(id: string, edit: 'maker' | 'members') {
+    return this.artifactHttp<ArtifactView>(`/${encodeURIComponent(id)}/edit`, { method: 'POST', json: { edit } });
+  }
+
+  /** DELETE …/:id: every version of it, for everyone. */
+  deleteArtifact(id: string) {
+    return this.artifactHttp<{ deleted: string; title: string }>(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  /** Where the installation's artifact routes are for this team: its address without /mcp. */
+  private get artifactBase(): string {
+    const u = new URL(this.url);
+    u.pathname = `${u.pathname.replace(/\/mcp\/?$/, '')}/api/teams/${encodeURIComponent(this.team)}/artifacts`;
+    return u.toString().replace(/\/$/, '');
+  }
+
+  private async artifactHttp<T>(path: string, o: { method?: string; bytes?: Uint8Array; meta?: ArtifactMeta & { to?: string }; json?: unknown } = {}): Promise<T> {
+    return (await (await this.artifactFetch(path, o)).json()) as T;
+  }
+
+  /**
+   * One request to the artifact routes, with this sign-in's bearer token: an upload over HTTP, not
+   * MCP, so a file up to the installation's limit needn't fit in a tool's arguments. The routes
+   * aren't MCP, so they don't renew a lapsed token: a 401 is followed by one MCP call, which does,
+   * and the request is sent once more. A refusal comes back as Refused in the service's words.
+   */
+  private async artifactFetch(path: string, o: { method?: string; bytes?: Uint8Array; meta?: ArtifactMeta & { to?: string }; json?: unknown } = {}): Promise<Response> {
+    const headers: Record<string, string> = {};
+    let body: BodyInit | undefined;
+    if (o.bytes) {
+      headers['content-type'] = 'application/octet-stream';
+      // Each header URI-encoded, so any title or message survives as HTTP's headers carry only Latin-1.
+      for (const [k, v] of Object.entries(o.meta ?? {})) if (v !== undefined && v !== '') headers[`konnect-${k.replace(/_/g, '-')}`] = encodeURIComponent(String(v));
+      body = o.bytes as Uint8Array<ArrayBuffer>;
+    } else if (o.json !== undefined) {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(o.json);
+    }
+    const send = async () => {
+      const token = (await this.login.tokens())?.access_token;
+      if (!token) throw new SignInError(`your login to team ${this.team} has ended: ${renewAdvice(this.team, this.as)}`);
+      return this.login.fetch(`${this.artifactBase}${path}`, { method: o.method ?? 'GET', headers: { ...headers, authorization: `Bearer ${token}` }, ...(body !== undefined ? { body } : {}) });
+    };
+    let res: Response;
+    try {
+      res = await send();
+      if (res.status === 401) {
+        await res.body?.cancel();
+        await this.whoami();
+        res = await send();
+      }
+    } catch (e) {
+      throw said(e, this.team, this.url, this.as);
+    } finally {
+      this.login.releaseIdleLock();
+    }
+    if (res.ok) return res;
+    const text = await res.text();
+    let answer: { error?: string; message?: string } | undefined;
+    try { answer = JSON.parse(text) as typeof answer; } catch { /* not the routes' own answer */ }
+    // Not the routes' answer at all: a service from before artifacts, which has no such path.
+    if (!answer?.error && (res.status === 404 || res.status === 405)) throw new NotYet(`the service at ${safeUrl(this.url)} can't ${ARTIFACTS} yet`);
+    if (res.status === 401) throw new SignInError(`your login to team ${this.team} has ended or was revoked: ${renewAdvice(this.team, this.as)}`);
+    const words = answer?.message ?? (text.trim().slice(0, 200) || `the service answered ${res.status}`);
+    if (res.status >= 500 && res.status !== 503) throw new Error(words);
+    throw new Refused(words);
+  }
+}
+
+/** What a service older than artifacts can't do yet. */
+const ARTIFACTS = 'keep artifacts';
+
+/** An artifact as the service gives one (ArtifactView in @konjir/artifacts): konnect keeps no copy of that library. */
+export interface ArtifactView {
+  id: string; team: string; title: string; kind: string; language: string | null; edit: 'maker' | 'members';
+  conversation: string; made_by: string; made_at: string; latest_version: number;
+  version: ArtifactVersion; versions?: ArtifactVersion[];
+  link: string; public: { url: string; version: number } | null;
+  can_edit: boolean; can_manage: boolean; text?: string;
+}
+export interface ArtifactVersion { n: number; bytes: number; content_type: string; file_name: string | null; sha256: string; made_by: string; made_at: string }
+/** What publishing and a new version give back: the artifact, and the message that told its conversation. */
+export interface ArtifactPosted { artifact: ArtifactView; message: string | null }
+/** What an upload says of its bytes, each in a konnect-<name> header. */
+export interface ArtifactMeta {
+  title?: string; kind?: string; language?: string; file_name?: string; content_type?: string; message?: string; reply_to?: string; edit?: 'maker' | 'members';
 }
 
 /** What a service older than instructions, profiles and memory can't do yet. */

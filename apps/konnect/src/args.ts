@@ -54,6 +54,12 @@ export interface Args {
   on?: string;
   /** --yes: team delete, which can't be undone. */
   yes: boolean;
+  /** artifact publish: --to, --title, --kind, --language, --edit; publish and update: -m (--message). */
+  to?: string; title?: string; kind?: string; language?: string; edit?: 'maker' | 'members'; message?: string;
+  /** artifact get, link: --version <n> (anywhere else, --version is konnect's own); get: -o (--output), a file or - for standard output. */
+  artifactVersion?: number; output?: string;
+  /** artifact list: --made-by. */
+  madeBy?: string;
   /** Plumbing: konnect logout --forget. */
   forget: boolean;
   /** Names from 0.1.0, still read (aliases in konnect.ts). */
@@ -68,7 +74,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -101,6 +107,12 @@ export function parseArgs(argv: string[]): Args {
     if (a.words[0] === 'search' && /^-[^-]/.test(w) && !OPTIONS.has(w)) { a.words.push(w); continue; }
     if (w === '--json') { a.json = true; continue; }
     if (w === '--help' || w === '-h') { a.help = true; continue; }
+    // After `artifact`, --version names one of an artifact's versions; anywhere else it asks for konnect's own.
+    if (w === '--version' && a.words[0] === 'artifact') {
+      const v = value(i, 'a version\'s number');
+      if (!/^[1-9]\d{0,8}$/.test(v)) throw new UsageError(`--version is an artifact's version, a whole number from 1 (${v} isn't one)`);
+      a.artifactVersion = Number(v); i++; continue;
+    }
     if (w === '--version' || w === '-V') { a.version = true; continue; }
     if (w === '--team') { a.team = value(i, 'a team\'s name'); i++; continue; }
     if (w === '--agent') { a.agent = value(i, 'an agent\'s name'); i++; continue; }
@@ -159,6 +171,22 @@ export function parseArgs(argv: string[]): Args {
     if (w === '--on') { a.on = value(i, 'the name of a machine of yours that is hosting'); i++; continue; }
     if (w === '--new-code') { a.newCode = true; continue; }
     if (w === '--yes') { a.yes = true; continue; }
+    if (w === '--to') { a.to = value(i, 'where to post it: \'#channel\' or @member'); i++; continue; }
+    if (w === '--kind') { a.kind = value(i, 'a kind: markdown, code, html, svg, mermaid, image, pdf or file'); i++; continue; }
+    if (w === '--language') { a.language = value(i, 'a code artifact\'s language, such as ts or python'); i++; continue; }
+    if (w === '--edit') {
+      const v = value(i, 'maker or members');
+      if (v !== 'maker' && v !== 'members') throw new UsageError(`--edit is maker or members (${v} isn't one)`);
+      a.edit = v; i++; continue;
+    }
+    if (w === '--made-by') { a.madeBy = value(i, 'a member, such as @ann or @ann/reviewer'); i++; continue; }
+    if (w === '--output' || w === '-o') { if (argv[i + 1] === undefined) throw new UsageError(`${w} needs a file to save it to, or - for standard output`); a.output = argv[i + 1]; i++; continue; }
+    if (w === '--title' || w === '--message' || w === '-m') {
+      // A person's own words: they may start with dashes.
+      if (argv[i + 1] === undefined) throw new UsageError(`${w} needs the words`);
+      if (w === '--title') a.title = argv[i + 1]; else a.message = argv[i + 1];
+      i++; continue;
+    }
     if (w === '--forget') { a.forget = true; continue; }
     // 0.1.0's options.
     if (w === '--history') { a.history = true; continue; }

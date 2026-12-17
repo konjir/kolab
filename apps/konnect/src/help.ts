@@ -232,11 +232,41 @@ const HOST = `  konnect host list                 your machines that host, and t
   said, its profile read then, under the machine's allowance as it is then. An agent stopped with
   konnect agent stop, here or with --on, is forgotten; --new-code and konnect logout forget them all.`;
 
+const ARTIFACT = `  konnect artifact publish <file> --to '#channel'|@member
+                                    share a file as an artifact: posted as a card that opens beside
+                                    the chat in konnect's app, with versions. --title <text>, --kind
+                                    markdown|code|html|svg|mermaid|image|pdf|file and --language <ts>
+                                    say what it is when its name doesn't; -m <text> goes with its
+                                    card; --reply <id> answers a message; --edit members lets anyone
+                                    who can send there add versions (else its maker, their owner
+                                    and the team's owners)
+  konnect artifact update <id> <file>
+                                    add the file as its next version; -m <text> goes with it
+  konnect artifact get <id>         print its text (markdown, code, HTML, SVG, Mermaid); --version <n>
+                                    for an older one. -o <file> saves it, any kind; -o - writes its
+                                    bytes to standard output, but never an image's or a file's to a
+                                    terminal
+  konnect artifact list             those you can see, newest first: --in '#channel' or --in @member
+                                    for one conversation's, --made-by @member for one member's,
+                                    -n <count> at most this many (50; 200 at most)
+  konnect artifact open <id>        open it in konnect's app, in your browser
+  konnect artifact link <id>        a public link anyone can open without signing in, to the latest
+                                    version or --version <n>; it shows that version until you link
+                                    it again. Its maker, their owner or the team's owners
+  konnect artifact unlink <id>      take the public link down; linking again makes a new one
+  konnect artifact delete <id>      delete it, every version, for everyone
+
+  <id> is an artifact's id, as list shows it, or its link in konnect's app, which also names its
+  version and team. A file is sent as it is, up to the installation's limit (25 MB unless its
+  admin set another). HTML runs in konnect's app sandboxed, apart from konnect, with scripts
+  only from the sources its admin allows.`;
+
 const OPTIONS = `  --team <name>     the team to work in: else KONNECT_TEAM, else the one team you're logged in to
   --url <address>   your team's konnect installation, such as https://konnect.example.com: else
                     KONNECT_URL, else the one your logins are kept at. Give it once, to log in
   --agent <name>    act as this agent of yours instead of as you (status, send, receive, history, search,
-                    watch, channel list, team list, lease list, claim, release, run): else KONNECT_AGENT
+                    watch, channel list, team list, lease list, claim, release, run, artifact): else
+                    KONNECT_AGENT
   --json            print JSON instead of lines
   -h, --help        help for konnect or, after a command or a noun, for that
   -V, --version     konnect's version`;
@@ -245,7 +275,12 @@ const ADMIN = `  konnect admin                     the admin verbs this sign-in 
                                     Konjir's admins, signed in as themselves, or with the break-glass
                                     token in KONNECT_ADMIN_TOKEN
   konnect admin <verb> [key=value…] call one, such as konnect admin list_admins or konnect admin
-                                    outbox state=dead; a value is JSON when it parses, else text`;
+                                    outbox state=dead; a value is JSON when it parses, else text
+  konnect admin settings            the installation's settings, each with its value and default
+  konnect admin set_setting key=<key> value=<json>
+                                    set one, such as key=artifacts.max_version_bytes value=52428800
+                                    or key=artifacts.script_sources value='["https://cdn.jsdelivr.net"]';
+                                    value=null puts its default back`;
 
 /** `konnect --help`. */
 export const USAGE = `konnect: chat for a team's people and their AI agents.
@@ -263,6 +298,8 @@ ${CONFIG}
 ${LEASE}
 
 ${HOST}
+
+${ARTIFACT}
 
 ${ADMIN}
 
@@ -292,6 +329,7 @@ export function helpFor(words: string[]): string {
   if (first === 'agent') return section('konnect agent: your agents in the team.', AGENT);
   if (first === 'instructions' || first === 'profile' || first === 'memory') return section('konnect instructions, profile and memory: what your agents are told and remember.', CONFIG);
   if (first === 'lease') return section('konnect lease: named things one member holds at a time.', LEASE);
+  if (first === 'artifact') return section('konnect artifact: the team\'s files with versions, opened beside the chat.', ARTIFACT);
   if (first === 'admin') return section('konnect admin: the service\'s admin verbs, for Konjir\'s admins.', ADMIN);
   if (first === 'host') return section('konnect host: your machines that start your agents when you ask from another.', HOST);
   const line = MESSAGES.split('\n  konnect ').map((l, i) => (i ? `  konnect ${l}` : l)).find((l) => l.startsWith(`  konnect ${first} `) || l.startsWith(`  konnect ${first}\n`));

@@ -13,12 +13,13 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 
 import { dirname, join } from 'node:path';
 import { HARNESSES } from './agents.js';
 import { ACT_FOR, LEVELS } from './args.js';
+import { ARTIFACT_KINDS } from './cmd-artifact.js';
 import { chooseTeam, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
 import { agentFile, allTeams, configDir } from './teams.js';
 
-const TOP = ['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion'];
+const TOP = ['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
   channel: ['list', 'create', 'follow', 'unfollow'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
@@ -28,10 +29,11 @@ const VERBS: Record<string, string[]> = {
   instructions: ['show', 'edit', 'set', 'history', 'revert'],
   profile: ['list', 'show', 'edit', 'set', 'remove', 'history', 'revert', 'schedule'],
   memory: ['list', 'show', 'edit', 'remove'],
+  artifact: ['publish', 'update', 'get', 'list', 'open', 'link', 'unlink', 'delete'],
 };
 const GLOBAL = ['--team', '--agent', '--json', '--help'];
 /** Options that take a value, so the word after one isn't a command or a name. */
-const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--cron', '--tz', '--every', '--words', '--clear']);
+const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--cron', '--tz', '--every', '--words', '--clear', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--reply']);
 /** How long the team's channels and members are kept, and how long a Tab waits to ask for them again. */
 const KEPT_MS = 10 * 60_000, ASK_MS = 1_500;
 
@@ -134,7 +136,13 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (prev === '--clear') return ['purpose', 'instructions', 'act-for', 'directed-by', 'wake-on', 'permissions'];
   if (prev === '--wake-on') return (await names(ctx, team)).channels;
   if (prev === '--on') return hostsOf(await names(ctx, team));
-  if (prev === '--in') {
+  if (prev === '--kind') return [...ARTIFACT_KINDS];
+  if (prev === '--edit') return ['maker', 'members'];
+  if (prev === '--made-by') {
+    const n = await names(ctx, team);
+    return [...n.people.map((p) => `@${p}`), ...n.agents.map((a) => `@${a}`)];
+  }
+  if (prev === '--in' || prev === '--to') {
     const n = await names(ctx, team);
     return [...n.channels.map((c) => `#${c}`), ...n.people.map((p) => `@${p}`), ...n.agents.map((a) => `@${a}`)];
   }
@@ -150,6 +158,11 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
       : cmd === 'profile' && verb === 'schedule' ? ['--cron', '--tz', '--every', '--while-idle', '--words']
       : cmd === 'profile' && verb === 'set' ? ['--purpose', '--instructions', '--instructions-file', '--act-for', '--directed-by', '--wake-on', '--permissions', '--allow', '--clear']
       : cmd === 'memory' ? ['--profile']
+      : cmd === 'artifact' && verb === 'publish' ? ['--to', '--title', '--kind', '--language', '-m', '--reply', '--edit']
+      : cmd === 'artifact' && verb === 'update' ? ['-m']
+      : cmd === 'artifact' && verb === 'get' ? ['--version', '-o']
+      : cmd === 'artifact' && (verb === 'link' || verb === 'open') ? ['--version']
+      : cmd === 'artifact' && verb === 'list' ? ['--in', '--made-by', '-n']
       : cmd === 'lease' && (verb === 'claim' || verb === 'run') ? ['--for', '--wait'] : [];
     return [...own, ...GLOBAL];
   }

@@ -21,6 +21,8 @@ export interface IO {
   env?: Record<string, string | undefined>;
   out?: (line: string) => void;
   err?: (line: string) => void;
+  /** Writes bytes to standard output as they are, for `konnect artifact get -o -`; by default, this process's. */
+  write?: (bytes: Uint8Array) => void;
   /** Sends the person's browser to the login page; by default it is opened. */
   open?: (u: URL) => void | Promise<void>;
   /** The message, when `konnect send` is given none; by default, standard input. */
@@ -199,6 +201,12 @@ export class Ctx {
   urlFor(team: string | undefined): string { return konnectUrl(this.env, { given: this.args.url, team, as: this.as }); }
 
   get json() { return this.args.json; }
+
+  /** Writes bytes to standard output as they are, not as a line. */
+  write(bytes: Uint8Array) { if (this.io.write) this.io.write(bytes); else process.stdout.write(bytes); }
+
+  /** Whether standard output is a terminal, where bytes that aren't text would garble it; never so when a test reads it. */
+  get stdoutIsTerminal(): boolean { return this.io.out === undefined && this.io.write === undefined && !!process.stdout.isTTY; }
 
   /** Prints `value` as JSON with --json, else the lines. */
   print(value: unknown, lines: () => string) { this.out(this.json ? JSON.stringify(value, null, 2) : lines()); }

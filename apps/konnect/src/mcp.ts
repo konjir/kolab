@@ -23,6 +23,18 @@
  *   konnect_memory_write {name, profile?, version?, summary, text}
  *   konnect_memory_remove {name, profile?}  konnect memory remove
  *
+ * and seven for artifacts, the team's files with versions (cmd-artifact.ts), each the service's own
+ * konjir_*_artifact tool, but that publish and update also take `path`, a file on this machine,
+ * which they upload over HTTP:
+ *
+ *   konnect_artifact_publish {to, title?, kind?, language?, content? | content_base64? | path?, file_name?, message?, reply_to?, edit?}
+ *   konnect_artifact_update {artifact, content? | content_base64? | path?, file_name?, message?}
+ *   konnect_artifact_read {artifact, version?}
+ *   konnect_artifact_list {in?, made_by?, limit?, before?}
+ *   konnect_artifact_delete {artifact}
+ *   konnect_artifact_share {artifact, public, version?}
+ *   konnect_artifact_set_edit {artifact, edit}
+ *
  * and three for the schedules of the profile it runs with (schedule.ts):
  *
  *   konnect_schedule_list {}                its schedules, each with its next time and last run
@@ -58,12 +70,13 @@ import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
 import type { ActFor } from './args.js';
 import { spawn } from 'node:child_process';
-import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient } from './client.js';
+import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient, type ArtifactPosted, type ArtifactView } from './client.js';
+import { ARTIFACT_KINDS, artifactDetail, artifactLines, artifactRef, conversationOf, lean, postedLine, readLocal } from './cmd-artifact.js';
 import { readAll, readOne, send, targetOf, type Block } from './chat.js';
 import { formatLeases, until } from './cmd-lease.js';
 import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, inTeamLayer, keepConfig, layerFor, lookNow, readKept, sameBody, saidChange, worded, writer, type AgentConfig, type Profile } from './config.js';
 import { MAX_SCHEDULES, MAX_SCHEDULE_WORDS, ScheduleTimer, cronLine, localZone, schedFile, scheduleFault, schedulesOf, startCounting, timeSays, unrunnableSays, writable, type ProfileSchedule } from './schedule.js';
-import { formatChannels, formatTeam, memberJson, shownActor, type AgentState, type Member } from './names.js';
+import { formatChannels, formatTeam, memberJson, printable, shownActor, storedName, type AgentState, type Member } from './names.js';
 import { systemPrompt } from './system-prompt.js';
 
 export { framed } from './frame.js';
@@ -534,6 +547,115 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   }, tool(async (c, a: { name: string }) => {
     const r = await c.releaseLease(a.name);
     return { text: r.released ? `Released ${a.name}.` : `You weren't holding ${a.name}.`, data: r };
+  }));
+
+  // Artifacts: the service's own tools (konjir_*_artifact), named as the agent's commands are, and
+  // with `path`, a file on this machine, which is uploaded over HTTP: a build's output, a screenshot
+  // or a PDF reaches the team without its bytes in the tool's arguments, up to the installation's
+  // limit. An artifact is named by its id or its link, read here (artifactRef).
+  const ref = (given: string) => artifactRef(given);
+  /** The bytes a call gives: content, content_base64 or path, one of them; with path, its file's name too. */
+  const given = (a: { content?: string; content_base64?: string; path?: string }) => {
+    const n = [a.content, a.content_base64, a.path].filter((x) => x !== undefined).length;
+    if (n !== 1) throw new Error('give one of content (text), content_base64 (any bytes) or path (a file on this machine)');
+    return a.path !== undefined ? readLocal(process.cwd(), a.path) : undefined;
+  };
+  const posted = (r: ArtifactPosted, verb: 'Published' | 'Updated') => ({ text: postedLine(r.artifact, verb), data: { artifact: lean(r.artifact), message: r.message } });
+  const bytesArgs = {
+    content: z.string().optional().describe('Its text: markdown, code, HTML, SVG, a Mermaid diagram'),
+    content_base64: z.string().optional().describe('Its bytes, base64: an image, a PDF, any file (small ones; give path for anything large)'),
+    path: z.string().optional().describe('A file on this machine, absolute or from your working folder: its bytes are uploaded as they are, up to the installation\'s limit (25 MB unless its admin set another)'),
+    file_name: z.string().max(200).optional().describe('Its file name, which says its kind when kind doesn\'t; by default path\'s'),
+  };
+  const artifactId = z.string().describe('The artifact\'s id, as publishing or konnect_artifact_list gave it, or its link');
+
+  server.registerTool('konnect_artifact_publish', {
+    description: 'Share something made to be read or looked at as an artifact: a document, code, a live HTML page, an SVG, a Mermaid diagram, an image, a PDF or any file. It is posted to `to` as a card that opens beside the chat in konnect\'s app, and keeps versions: change it with konnect_artifact_update rather than publishing it again. Give its text in content, a file on this machine in path, or small bytes in content_base64. HTML runs sandboxed, apart from konnect, and loads scripts only from the installation\'s allowed sources.',
+    inputSchema: z.object({
+      to: z.string().describe('Where to post it: #channel, or @name / @owner/name for your direct conversation with them'),
+      title: z.string().max(200).optional().describe('Its title; by default from its file name, or its first heading'),
+      kind: z.enum(ARTIFACT_KINDS).optional().describe('What it is; by default from its file name or content'),
+      language: z.string().max(40).optional().describe('A code artifact\'s language (ts, python…)'),
+      ...bytesArgs,
+      message: z.string().optional().describe('Words to go with its card in the conversation'),
+      reply_to: z.string().optional().describe('The id of the message this answers'),
+      edit: z.enum(['maker', 'members']).optional().describe('Who may add versions: maker (you, your owner and the team\'s owners; the default) or members (anyone who can send in its conversation)'),
+    }),
+  }, tool(async (c, a: { to: string; title?: string; kind?: string; language?: string; content?: string; content_base64?: string; path?: string; file_name?: string; message?: string; reply_to?: string; edit?: 'maker' | 'members' }) => {
+    const to = conversationOf(a.to);
+    const file = given(a);
+    const meta = { title: a.title, kind: a.kind, language: a.language, message: a.message, reply_to: a.reply_to, edit: a.edit };
+    if (file) return posted(await c.publishArtifact(file.bytes, { to, file_name: a.file_name ?? file.name, ...meta }), 'Published');
+    const { path: _p, ...args } = a;
+    return posted(await c.artifactTool<ArtifactPosted>('konjir_publish_artifact', { ...args, to }), 'Published');
+  }));
+
+  server.registerTool('konnect_artifact_update', {
+    description: 'Add a version to an artifact: its whole new content, as text (content), a file on this machine (path) or bytes (content_base64). Its card shows the new version and its conversation hears of it. Who may is its edit setting.',
+    inputSchema: z.object({ artifact: artifactId, ...bytesArgs, message: z.string().optional().describe('Words to go with the new version\'s note in the conversation') }),
+  }, tool(async (c, a: { artifact: string; content?: string; content_base64?: string; path?: string; file_name?: string; message?: string }) => {
+    const { id } = ref(a.artifact);
+    const file = given(a);
+    if (file) return posted(await c.addArtifactVersion(id, file.bytes, { file_name: a.file_name ?? file.name, message: a.message }), 'Updated');
+    const { path: _p, ...args } = a;
+    return posted(await c.artifactTool<ArtifactPosted>('konjir_update_artifact', { ...args, artifact: id }), 'Updated');
+  }));
+
+  server.registerTool('konnect_artifact_read', {
+    description: 'An artifact, at its latest version or the one given: what it is, its versions, and a text kind\'s text. For an image, a PDF or another file, its size alone: `konnect artifact get <id> -o <file>` saves its bytes on this machine.',
+    inputSchema: z.object({ artifact: artifactId, version: z.number().int().min(1).optional().describe('A version; the latest by default, or the one its link names') }),
+  }, tool(async (c, a: { artifact: string; version?: number }) => {
+    const r = ref(a.artifact);
+    const version = a.version ?? r.version;
+    const v = await c.artifactTool<ArtifactView>('konjir_read_artifact', { artifact: r.id, ...(version ? { version } : {}) });
+    return { text: v.text !== undefined ? `${artifactDetail(v)}\n\n${v.text}` : artifactDetail(v), data: v as unknown as Record<string, unknown> };
+  }));
+
+  server.registerTool('konnect_artifact_list', {
+    description: 'The team\'s artifacts you can see, newest first: those of one conversation (in), or one member\'s (made_by).',
+    inputSchema: z.object({
+      in: z.string().optional().describe('One conversation\'s: #channel, or @name for your direct conversation with them'),
+      made_by: z.string().optional().describe('One member\'s: @name or @owner/name'),
+      limit: z.number().int().min(1).max(200).optional().describe('How many: 50 by default'),
+      before: z.string().optional().describe('The last id of the page before, from next'),
+    }),
+  }, tool(async (c, a: { in?: string; made_by?: string; limit?: number; before?: string }) => {
+    const r = await c.artifactTool<{ artifacts: ArtifactView[]; next: string | null }>('konjir_list_artifacts', {
+      ...(a.in !== undefined ? { in: conversationOf(a.in) } : {}), ...(a.made_by !== undefined ? { made_by: storedName(a.made_by) } : {}),
+      ...(a.limit ? { limit: a.limit } : {}), ...(a.before ? { before: a.before } : {}),
+    });
+    const more = r.next ? `\n(more: call again with before=${r.next})` : '';
+    return { text: r.artifacts.length ? `${artifactLines(r.artifacts)}${more}` : 'No artifacts that you can see here.', data: r };
+  }));
+
+  server.registerTool('konnect_artifact_delete', {
+    description: 'Delete an artifact, every version of it, for everyone: its cards say so. Its maker, their owner, or an owner of the team.',
+    inputSchema: z.object({ artifact: artifactId }),
+  }, tool(async (c, a: { artifact: string }) => {
+    const r = await c.artifactTool<{ deleted: string; title: string }>('konjir_delete_artifact', { artifact: ref(a.artifact).id });
+    return { text: `Deleted ${printable(r.title)}, every version of it.`, data: r };
+  }));
+
+  server.registerTool('konnect_artifact_share', {
+    description: 'Publish an artifact at a public link anyone can open without signing in, or take the link down. The link shows the version published until it is published again; taken down, it is gone, and publishing again makes a new one. Its maker, their owner, or an owner of the team.',
+    inputSchema: z.object({
+      artifact: artifactId,
+      public: z.boolean().describe('true: a public link to the version given or the latest (again, to move it to that version); false: take it down'),
+      version: z.number().int().min(1).optional(),
+    }),
+  }, tool(async (c, a: { artifact: string; public: boolean; version?: number }) => {
+    const r = ref(a.artifact);
+    const version = a.public ? a.version ?? r.version : undefined;
+    const s = await c.artifactTool<{ artifact: string; public: { url: string; version: number } | null; latest_version: number }>('konjir_share_artifact', { artifact: r.id, public: a.public, ...(version ? { version } : {}) });
+    return { text: s.public ? `Public, showing v${s.public.version}: ${s.public.url}` : 'It has no public link now.', data: s };
+  }));
+
+  server.registerTool('konnect_artifact_set_edit', {
+    description: 'Who may add versions to an artifact: maker (its maker, their owner and the team\'s owners) or members (anyone who can send in its conversation).',
+    inputSchema: z.object({ artifact: artifactId, edit: z.enum(['maker', 'members']) }),
+  }, tool(async (c, a: { artifact: string; edit: 'maker' | 'members' }) => {
+    const s = await c.artifactTool<{ artifact: string; edit: string }>('konjir_set_artifact_edit', { artifact: ref(a.artifact).id, edit: a.edit });
+    return { text: s.edit === 'members' ? 'Anyone who can send in its conversation may add versions now.' : 'Only its maker, their owner and the team\'s owners may add versions now.', data: s };
   }));
 
   // What the agent is told and remembers. A service that keeps none of it has said so by now, and is
