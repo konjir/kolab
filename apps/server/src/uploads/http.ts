@@ -1,3 +1,4 @@
+import { pipeline } from 'node:stream/promises';
 import { Router, json, type NextFunction, type Request, type Response } from 'express';
 import { UploadError, isInline, type Uploads } from '@konjir/uploads';
 import { AccessError, LimitError, RoleError, TenancyError } from '@konjir/engine';
@@ -10,6 +11,7 @@ import type { KonjirAuth } from '../auth.js';
  * - `POST   /api/teams/:team/uploads`              a file's bytes, pending; what they are in headers
  * - `POST   /api/teams/:team/uploads/send`         {to, message?, uploads: [ids], reply_to?, mentions?, nonce?}: one message with them
  * - `GET    /api/teams/:team/uploads?ids=a,b`      those of them the caller can see, as JSON
+ * - `GET    /api/teams/:team/uploads/limits`       {max_bytes, per_message}: what a client checks before it sends
  * - `GET    /api/teams/:team/uploads/:id[/:name]`  its bytes (download=1: as an attachment)
  * - `DELETE /api/teams/:team/uploads/:id`
  *
@@ -39,6 +41,11 @@ export function uploadRoutes(uploads: Uploads, auth: KonjirAuth): Router {
       replyTo: str(b.reply_to), mentions: Array.isArray(b.mentions) ? b.mentions.filter((m): m is string => typeof m === 'string') : undefined, nonce: str(b.nonce),
     }));
   }));
+  r.get(`${at}/limits`, handle(async (req, res) => {
+    const token = await sessionFor(req, auth, uploads);
+    res.setHeader('cache-control', 'private, no-cache');
+    res.json(await uploads.limits(token));
+  }));
   r.get(at, handle(async (req, res) => {
     const token = await sessionFor(req, auth, uploads);
     const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',').filter(Boolean) : [];
@@ -47,7 +54,7 @@ export function uploadRoutes(uploads: Uploads, auth: KonjirAuth): Router {
   }));
   const bytes = handle(async (req, res) => {
     const token = await sessionFor(req, auth, uploads);
-    sendBytes(req, res, await uploads.content(token, param(req, 'id')), req.query.download === '1');
+    await sendBytes(req, res, await uploads.content(token, param(req, 'id')), req.query.download === '1');
   });
   r.get(`${at}/:id`, bytes);
   r.get(`${at}/:id/:name`, bytes);
@@ -63,8 +70,27 @@ export function uploadRoutes(uploads: Uploads, auth: KonjirAuth): Router {
 /** What every upload's bytes are served with: never sniffed, and sandboxed should they be opened as a page. */
 const CONTENT_POLICY = "sandbox; default-src 'none'; img-src data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
-/** The bytes, whole or the range asked for (a video seeks, and Safari plays only what answers a range). */
-function sendBytes(req: Request, res: Response, c: { bytes: Uint8Array; content_type: string; file_name: string }, download: boolean) {
+/**
+ * The bytes, whole or the range asked for (a video seeks, and Safari plays only what answers a
+ * range), streamed from the store as they are sent: only the range is read, and none of it is held.
+ */
+async function sendBytes(req: Request, res: Response, c: { bytes: number; content_type: string; file_name: string; open(range?: { start: number; end: number }): Promise<NodeJS.ReadableStream & import('node:stream').Readable> }, download: boolean) {
+  const size = c.bytes;
+  let range: { start: number; end: number } | undefined;
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? '').trim());
+  if (asked && (asked[1] || asked[2])) {
+    const start = asked[1] ? Number(asked[1]) : Math.max(0, size - Number(asked[2]));
+    const end = asked[1] && asked[2] ? Math.min(Number(asked[2]), size - 1) : size - 1;
+    if (!Number.isSafeInteger(start) || start >= size || start > end) {
+      res.setHeader('x-content-type-options', 'nosniff');
+      res.setHeader('content-range', `bytes */${size}`);
+      res.status(416).end();
+      return;
+    }
+    range = { start, end };
+  }
+  // Opened before anything is sent, so a store that can't give it answers as an error, not half a file.
+  const stream = await c.open(range);
   res.setHeader('content-type', c.content_type);
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('content-security-policy', CONTENT_POLICY);
@@ -74,23 +100,14 @@ function sendBytes(req: Request, res: Response, c: { bytes: Uint8Array; content_
   res.setHeader('accept-ranges', 'bytes');
   const disposition = !download && isInline(c.content_type) ? 'inline' : 'attachment';
   res.setHeader('content-disposition', `${disposition}; filename="${c.file_name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(c.file_name)}`);
-  const all = Buffer.from(c.bytes);
-  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? '').trim());
-  if (range && (range[1] || range[2])) {
-    const size = all.length;
-    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
-    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-    if (start >= size || start > end) {
-      res.setHeader('content-range', `bytes */${size}`);
-      res.status(416).end();
-      return;
-    }
+  if (range) {
     res.status(206);
-    res.setHeader('content-range', `bytes ${start}-${end}/${size}`);
-    res.send(all.subarray(start, end + 1));
-    return;
+    res.setHeader('content-range', `bytes ${range.start}-${range.end}/${size}`);
   }
-  res.send(all);
+  res.setHeader('content-length', String(range ? range.end - range.start + 1 : size));
+  if (req.method === 'HEAD') { stream.destroy(); res.end(); return; }
+  // A reader that goes away (a video seeking elsewhere) ends the stream from the store too.
+  await pipeline(stream, res).catch(() => { stream.destroy(); res.destroy(); });
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
@@ -123,7 +140,8 @@ function body(req: Request, max: number): Promise<Uint8Array> {
       }
       parts.push(b);
     });
-    req.on('end', () => resolve(new Uint8Array(Buffer.concat(parts))));
+    // One copy, the joined Buffer (a Uint8Array itself), handed on as it is.
+    req.on('end', () => resolve(Buffer.concat(parts, size)));
     req.on('error', reject);
   });
 }
@@ -144,6 +162,9 @@ async function sessionFor(req: Request, auth: KonjirAuth, uploads: Uploads): Pro
 
 class Unauthorized extends Error {}
 
+/** What a team's archived refusals say: the engine's (TenancyError) and its triggers' (kj_team_writable). */
+const ARCHIVED = /\bteam \S+ is archived\b/;
+
 /** A route's errors as answers: what was refused and why, never a stack. */
 function handle(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -151,11 +172,14 @@ function handle(fn: (req: Request, res: Response) => Promise<void>) {
       if (res.headersSent) return next(e);
       const [status, error] =
         e instanceof Unauthorized ? [401, 'unauthorized']
-        : e instanceof UploadError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [400, 'refused'], too_large: [413, 'too_large'], off: [503, 'uploads_off'] } as const)[e.why]
+        : e instanceof UploadError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [400, 'refused'], too_large: [413, 'too_large'], rate: [429, 'rate_limited'], off: [503, 'uploads_off'] } as const)[e.why]
+        // A team archived: the engine's refusal, or its triggers' (a write that reached the database).
+        : ARCHIVED.test(String((e as Error)?.message ?? '')) ? [403, 'forbidden']
         : e instanceof AccessError || e instanceof RoleError ? [403, 'forbidden']
         : e instanceof LimitError || e instanceof TenancyError ? [400, 'refused']
         : [0, ''];
       if (!status) return next(e);
+      res.setHeader('x-content-type-options', 'nosniff');
       res.status(status).json({ error, message: e instanceof Unauthorized ? 'sign in' : (e as Error).message });
     });
   };

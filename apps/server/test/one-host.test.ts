@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@jest/globals';
+import { FolderStore } from '@konjir/blob-store';
 import { APP_WEB_REDIRECT_URI } from '@konjir/engine';
 import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { StubIdentity, startServer } from '../src/server.js';
@@ -51,7 +52,7 @@ function build(name: string): { root: string; script: string } {
 
 const freePort = () => new Promise<number>((resolve) => { const t = createServer().listen(0, '127.0.0.1', () => { const p = (t.address() as AddressInfo).port; t.close(() => resolve(p)); }); });
 
-async function serve(extra: { publicHost?: string; legacyHosts?: string[] } = {}) {
+async function serve(extra: { publicHost?: string; legacyHosts?: string[]; artifactStore?: FolderStore } = {}) {
   const konnect = await openKonnect();
   await konnect.signInWith({ provider: 'stub', subject: '11', login: 'ann' });
   await konnect.createTeam('hub', { owner: 'ann', by: 'admin' });
@@ -118,7 +119,7 @@ test('/mcp takes the person\'s web session cookie from the server\'s own origin,
 });
 
 test('a legacy host answers what installed clients call, as itself, and sends everything else to the public host', async () => {
-  const { konnect, port } = await serve({ publicHost: 'konnect.konjir.com', legacyHosts: ['kolab.konjir.com'] });
+  const { konnect, port } = await serve({ publicHost: 'konnect.konjir.com', legacyHosts: ['kolab.konjir.com'], artifactStore: new FolderStore(mkdtempSync(join(tmpdir(), 'one-host-store-'))) });
   const legacy = 'kolab.konjir.com';
   for (const path of ['/', '/hub', '/oauth/authorize?client_id=x&resource=https%3A%2F%2Fkolab.konjir.com%2Fmcp', '/api/session/present', '/oauth/callback/github?code=c']) {
     const a = await page(port, legacy, path);
@@ -138,6 +139,15 @@ test('a legacy host answers what installed clients call, as itself, and sends ev
     const got = await whoami(port, access, h);
     expect([h, got.status, got.body.includes('ann')]).toStrictEqual([h, 200, true]);
   }
+  // Artifacts' and uploads' routes, asked with a token as an installed CLI asks: answered on the
+  // legacy host itself, since a redirect would drop the token. Without one, redirected as a page is.
+  const up = await send(port, 'POST', '/api/teams/hub/uploads', { host: legacy, authorization: `Bearer ${access}`, 'content-type': 'application/octet-stream', 'konnect-to': encodeURIComponent('#general'), 'konnect-file-name': 'a.txt' }, 'hello');
+  expect(up.status).toBe(201);
+  const id = (JSON.parse(up.body) as { id: string }).id;
+  expect((await send(port, 'GET', `/api/teams/hub/uploads/${id}`, { host: legacy, authorization: `Bearer ${access}` })).body).toBe('hello');
+  expect((await send(port, 'GET', '/api/teams/hub/artifacts', { host: legacy, authorization: `Bearer ${access}` })).status).toBe(200);
+  const cookie = await send(port, 'GET', `/api/teams/hub/uploads/${id}`, { host: legacy, cookie: 'kj_session=x' });
+  expect([cookie.status, cookie.headers.location]).toStrictEqual([308, `https://konnect.konjir.com/api/teams/hub/uploads/${id}`]);
   // The public host serves the app; another host nothing.
   expect((await page(port, 'konnect.konjir.com', '/hub')).body.includes('<title>konnect</title>')).toBe(true);
   expect((await whoami(port, access, 'other.konjir.com')).status).toBe(403);

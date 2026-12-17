@@ -17,16 +17,21 @@
  *
  * One the caller can't see is answered as one that isn't there, so nothing says it exists.
  */
-import type { BlobStore } from '@konjir/blob-store';
+import type { Readable } from 'node:stream';
+import type { BlobStore, ByteRange } from '@konjir/blob-store';
 import type { Db } from '@konjir/db';
 import { ulid } from 'ulid';
 import type { Access, ConversationRef, UploadHost, Who } from './host.js';
-import { messageBody, nameLine, sizeOf } from './links.js';
+import { MAX_MESSAGE_TEXT, textLength } from '@konjir/types';
+import { messageBody, nameLine, sizeOf, wordsRoom } from './links.js';
 import type { UploadSettings } from './settings.js';
 import { contentTypeFor, isTextType } from './types.js';
 
-/** missing, refused, limit (a request to change), too_large (more bytes than a file or the team's quota takes), off. */
-export type UploadRefusal = 'missing' | 'refused' | 'limit' | 'too_large' | 'off';
+/**
+ * missing, refused (not the caller's to do, or the team is archived), limit (a request to change),
+ * too_large (more bytes than a file or the team's quota takes), rate (too many at once), off.
+ */
+export type UploadRefusal = 'missing' | 'refused' | 'limit' | 'too_large' | 'rate' | 'off';
 
 export class UploadError extends Error {
   override name = 'UploadError';
@@ -74,19 +79,19 @@ interface Row {
 }
 
 const ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
-/** A message being sent claims its uploads with this before its id is known (send). */
-const CLAIM = 'sending:';
 /** A pending upload is kept this long unsent, then swept. */
 export const PENDING_MS = 24 * 60 * 60_000;
 /** One session holds at most this many pending uploads in a team: more waits for these to be sent or swept. */
 export const PENDING_MAX = 100;
 /** konjir_read_upload gives at most this much of a text file. */
 export const TEXT_MAX = 1024 * 1024;
+/** One member uploads at most this many files a minute, in each server process. */
+export const UPLOADS_PER_MINUTE = 60;
 
 const iso = (d: Date | string | null) => (d === null ? null : new Date(d).toISOString());
 const conversationOf = (r: Row): ConversationRef => (r.channel_id ? { channel_id: r.channel_id } : { dm: [r.dm_a!, r.dm_b!] });
 const sameConversation = (r: Row, c: ConversationRef) => ('channel_id' in c ? r.channel_id === c.channel_id : r.dm_a === c.dm[0] && r.dm_b === c.dm[1]);
-const isSent = (r: Row) => r.message_id !== null && !r.message_id.startsWith(CLAIM);
+const isSent = (r: Row) => r.message_id !== null;
 
 /** An upload's key in the store. */
 export const uploadKeyOf = (team: string, id: string) => `teams/${team}/uploads/${id}`;
@@ -108,13 +113,16 @@ export class Uploads {
   private readonly settings: { registry: { get<T>(d: { key: string; default: T; check(v: unknown): T; about: string }): Promise<T> }; keys: UploadSettings };
   private readonly offWhy: string;
   private readonly now: () => number;
+  private readonly perMinute: number;
+  private window = { at: 0, counts: new Map<string, number>() };
 
   /**
    * `store` null: uploads are off on this installation (a public host with no bucket), and every
    * verb that needs bytes says so; what is kept can still be listed and deleted.
    */
-  constructor(o: { db: Db; store: BlobStore | null; host: UploadHost; settings: { registry: { get<T>(d: { key: string; default: T; check(v: unknown): T; about: string }): Promise<T> }; keys: UploadSettings }; offWhy?: string; now?: () => number }) {
+  constructor(o: { db: Db; store: BlobStore | null; host: UploadHost; settings: { registry: { get<T>(d: { key: string; default: T; check(v: unknown): T; about: string }): Promise<T> }; keys: UploadSettings }; offWhy?: string; now?: () => number; perMinute?: number }) {
     this.db = o.db; this.store = o.store; this.host = o.host; this.settings = o.settings;
+    this.perMinute = o.perMinute ?? UPLOADS_PER_MINUTE;
     this.offWhy = o.offWhy ?? 'uploads are off on this installation: it has no store for them (KONJIR_ARTIFACT_BUCKET)';
     this.now = o.now ?? Date.now;
   }
@@ -125,6 +133,12 @@ export class Uploads {
   /** The team a session works in: a route checks it is the one its path names. */
   async sessionTeam(token: string): Promise<string> { return (await this.host.whoIs(token)).team; }
 
+  /** What the installation takes, for a client to check before it sends anything: the largest file, and the most a message carries. */
+  async limits(token: string): Promise<{ max_bytes: number; per_message: number }> {
+    await this.host.whoIs(token);
+    return { max_bytes: await this.setting<number>('maxBytes'), per_message: await this.setting<number>('perMessage') };
+  }
+
   /** The largest file (uploads.max_bytes): an upload stops reading past it. */
   maxBytes(): Promise<number> { return this.setting<number>('maxBytes'); }
 
@@ -133,6 +147,23 @@ export class Uploads {
   private needStore(): BlobStore {
     if (!this.store) throw new UploadError('off', this.offWhy);
     return this.store;
+  }
+
+  /** Counts an upload of `actor`'s in this minute, refusing past perMinute (a fixed window, in this process). */
+  private rate(actor: string) {
+    const now = this.now();
+    if (now - this.window.at >= 60_000) this.window = { at: now, counts: new Map() };
+    const n = (this.window.counts.get(actor) ?? 0) + 1;
+    if (n > this.perMinute) throw new UploadError('rate', `at most ${this.perMinute} files a minute: wait a minute, then send the rest`);
+    this.window.counts.set(actor, n);
+  }
+
+  /** A write the database refused because the team is archived (its triggers), as a refusal. */
+  private async archived<T>(team: string, fn: () => Promise<T>): Promise<T> {
+    try { return await fn(); } catch (e) {
+      if (/\bteam \S+ is archived\b/.test(String((e as Error)?.message ?? ''))) throw new UploadError('refused', `team ${team} is archived, so it takes no new files and none are deleted`);
+      throw e;
+    }
   }
 
   // ---- What a caller may do
@@ -169,14 +200,18 @@ export class Uploads {
   }
 
   /**
-   * Refuses bytes past the team's quota (uploads.team_quota_bytes), inside the transaction that
-   * adds them, under a lock of the team's own, so uploads at once are counted one after another.
-   * Pending uploads count; deleted ones, whose bytes are gone, don't.
+   * Refuses bytes past the team's quota (uploads.team_quota_bytes), and a file past the uploader's
+   * PENDING_MAX, inside the transaction that adds it, under a lock of the team's own, so uploads at
+   * once are counted one after another. Pending uploads count; deleted ones, whose bytes are gone, don't.
    */
-  private async withinQuota(tx: Db, team: string, adding: number): Promise<void> {
+  private async withinQuota(tx: Db, team: string, actor: string, adding: number): Promise<void> {
     const quota = await this.setting<number | null>('teamQuotaBytes');
-    if (quota === null) return;
     await tx.query(`select pg_advisory_xact_lock(hashtextextended('konnect.upload_quota:' || $1, 0))`, [team]);
+    // Counted under the lock too, so uploads at once can't all pass the cap.
+    const pending = Number((await tx.query<{ n: string | number }>(
+      `select count(*) as n from upload where team_id = $1 and uploaded_by = $2 and message_id is null`, [team, actor])).rows[0].n);
+    if (pending >= PENDING_MAX) throw new UploadError('limit', `you have ${pending} files waiting to be sent: send them, or wait for them to be cleared, before you upload more`);
+    if (quota === null) return;
     const used = Number((await tx.query<{ n: string | number }>(
       `select coalesce(sum(bytes), 0) as n from upload where team_id = $1 and deleted_at is null`, [team])).rows[0].n);
     if (used + adding > quota) throw new UploadError('too_large', `team ${team}'s uploads may take ${sizeOf(quota)} on this installation, and ${sizeOf(used)} is used: delete some, or ask an admin to raise uploads.team_quota_bytes`);
@@ -196,21 +231,19 @@ export class Uploads {
     if (!input.bytes.length) throw new UploadError('limit', `${fileName} is empty: there is nothing to send`);
     const max = await this.setting<number>('maxBytes');
     if (input.bytes.length > max) throw new UploadError('too_large', `a file is at most ${sizeOf(max)} on this installation, and ${fileName} is ${sizeOf(input.bytes.length)}`);
-    const pending = Number((await this.db.query<{ n: string | number }>(
-      `select count(*) as n from upload where team_id = $1 and uploaded_by = $2 and message_id is null`, [who.team, who.actor])).rows[0].n);
-    if (pending >= PENDING_MAX) throw new UploadError('limit', `you have ${pending} files waiting to be sent: send them, or wait for them to be cleared, before you upload more`);
+    this.rate(who.actor);
     const contentType = contentTypeFor({ fileName, given: input.contentType, bytes: input.bytes });
     const id = ulid();
     const key = uploadKey(uploadKeyOf(who.team, id));
     await store.put(key, input.bytes, contentType);
     try {
-      await this.db.transaction(async (tx) => {
-        await this.withinQuota(tx, who.team, input.bytes.length);
+      await this.archived(who.team, () => this.db.transaction(async (tx) => {
+        await this.withinQuota(tx, who.team, who.actor, input.bytes.length);
         await tx.query(
           `insert into upload(id, team_id, channel_id, dm_a, dm_b, uploaded_by, file_name, content_type, bytes, storage_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
           [id, who.team, 'channel_id' in conv ? conv.channel_id : null, 'dm' in conv ? conv.dm[0] : null, 'dm' in conv ? conv.dm[1] : null,
             who.actor, fileName, contentType, input.bytes.length, key]);
-      });
+      }));
     } catch (e) { await store.delete([key]).catch(() => undefined); throw e; }
     const row = (await this.db.query<Row>(`select * from upload where id = $1`, [id])).rows[0];
     return this.view(who, row, access, true);
@@ -244,29 +277,32 @@ export class Uploads {
     if (sentWith.size === 1 && !sentWith.has(null)) return { message: mine[0].message_id!, uploads: mine.map((r) => this.view(who, r, access, true)) };
     if (mine.some((r) => r.message_id !== null)) throw new UploadError('refused', 'some of these uploads were sent already, with another message');
 
-    // Claimed for this message, so two sends at once can't both take them.
-    const claim = `${CLAIM}${ulid()}`;
-    const claimed = (await this.db.query<{ id: string }>(
-      `update upload set message_id = $2, sent_at = now() where id = any($1::text[]) and message_id is null and deleted_at is null returning id`, [ids, claim])).rows;
-    if (claimed.length !== ids.length) {
-      await this.db.query(`update upload set message_id = null, sent_at = null where message_id = $1`, [claim]);
-      throw new UploadError('refused', 'these uploads are being sent already');
+    const lines = mine.map((r) => ({ file_name: r.file_name, bytes: Number(r.bytes), link: this.host.appLink(r.team_id, r.id, r.file_name) }));
+    const words = typeof input.message === 'string' ? input.message.trim() : '';
+    const room = wordsRoom(lines);
+    if (textLength(words) > room) {
+      throw new UploadError('limit', `a message is at most ${MAX_MESSAGE_TEXT} characters, and these files' lines take ${MAX_MESSAGE_TEXT - room} of them: its words may have ${Math.max(0, room)}, and these have ${textLength(words)}`);
     }
-    const body = messageBody(input.message, mine.map((r) => ({ file_name: r.file_name, bytes: Number(r.bytes), link: this.host.appLink(r.team_id, r.id, r.file_name) })));
-    let message: string;
-    try {
-      message = (await this.host.send(token, access.to, body, {
-        ...(input.replyTo ? { replyTo: input.replyTo } : {}),
-        ...(Array.isArray(input.mentions) && input.mentions.length ? { mentions: input.mentions } : {}),
-        ...(input.nonce ? { nonce: input.nonce } : {}),
-      })).id;
-    } catch (e) {
-      await this.db.query(`update upload set message_id = null, sent_at = null where message_id = $1`, [claim]);
-      throw e;
-    }
-    await this.db.query(`update upload set message_id = $2 where message_id = $1`, [claim, message]);
-    await this.host.audit({ actor: who.actor, action: 'upload.sent', team: who.team, subject: message, detail: { uploads: ids, bytes: mine.reduce((n, r) => n + Number(r.bytes), 0) } });
+    const body = messageBody(words, lines);
+    // The uploads are attached in the transaction that inserts the message: both commit, or neither
+    // does. Two sends of the same uploads at once: the later waits on their rows, finds them taken,
+    // and its message is never sent.
+    const attach = async (tx: Pick<Db, 'query'>, messageId: string) => {
+      const got = (await tx.query<{ id: string }>(
+        `update upload set message_id = $2, sent_at = now() where id = any($1::text[]) and team_id = $3 and uploaded_by = $4 and message_id is null and deleted_at is null returning id`,
+        [ids, messageId, who.team, who.actor])).rows;
+      if (got.length !== ids.length) throw new UploadError('refused', 'these uploads were sent with another message, or deleted, while this one was being sent');
+    };
+    const message = (await this.archived(who.team, () => this.host.send(token, access.to!, body, {
+      ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+      ...(Array.isArray(input.mentions) && input.mentions.length ? { mentions: input.mentions } : {}),
+      ...(input.nonce ? { nonce: input.nonce } : {}),
+      attach,
+    }))).id;
     const now = (await this.db.query<Row>(`select * from upload where id = any($1::text[])`, [ids])).rows;
+    // A nonce that names an earlier message (sent again, with nothing inserted) didn't attach them.
+    if (now.some((r) => r.message_id !== message)) throw new UploadError('refused', `nonce ${input.nonce ?? ''} names another message you sent: give a new nonce for a new message`);
+    await this.host.audit({ actor: who.actor, action: 'upload.sent', team: who.team, subject: message, detail: { uploads: ids, bytes: mine.reduce((n, r) => n + Number(r.bytes), 0) } });
     const shown = new Map(now.map((r) => [r.id, r]));
     return { message, uploads: ids.map((i) => this.view(who, shown.get(i)!, access, true)) };
   }
@@ -277,10 +313,16 @@ export class Uploads {
     const { row, access } = await this.row(who, token, id);
     const v = this.view(who, row, access, await this.deletes(who, row));
     if (opts.text && !v.deleted && isTextType(row.content_type)) {
-      const bytes = await this.needStore().get(uploadKey(row.storage_key));
+      // Only what is given is read: the first TEXT_MAX bytes, never the whole file.
+      const size = Number(row.bytes);
+      const cut = size > TEXT_MAX;
+      const stream = await this.needStore().read(uploadKey(row.storage_key), { start: 0, end: Math.min(size, TEXT_MAX) - 1 });
+      const parts: Buffer[] = [];
+      for await (const b of stream) parts.push(Buffer.from(b as Uint8Array));
       try {
-        v.text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, TEXT_MAX));
-        if (bytes.length > TEXT_MAX) v.text_cut = true;
+        // Cut, it may end inside a character: that one is left out (stream), not refused.
+        v.text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts), { stream: cut });
+        if (cut) v.text_cut = true;
       } catch { /* not UTF-8 after all: its details alone */ }
     }
     return v;
@@ -305,35 +347,45 @@ export class Uploads {
     return out;
   }
 
-  /** An upload's bytes, and what they are, for whoever may see it. */
-  async content(token: string, id: string): Promise<{ bytes: Uint8Array; content_type: string; file_name: string }> {
+  /**
+   * An upload's size and what it is, for whoever may see it, and `open`, which streams its bytes
+   * (all of them, or a range the caller has checked against `bytes`) from the store as they are sent.
+   */
+  async content(token: string, id: string): Promise<{ bytes: number; content_type: string; file_name: string; open(range?: ByteRange): Promise<Readable> }> {
     const store = this.needStore();
     const who = await this.host.whoIs(token);
     const { row } = await this.row(who, token, id);
     if (row.deleted_at) throw new UploadError('missing', `${row.file_name} was deleted`);
-    return { bytes: await store.get(uploadKey(row.storage_key)), content_type: row.content_type, file_name: row.file_name };
+    const key = uploadKey(row.storage_key);
+    return { bytes: Number(row.bytes), content_type: row.content_type, file_name: row.file_name, open: (range) => store.read(key, range) };
   }
 
   /**
    * Deletes it, for everyone: its bytes go with the next sweep, and its message says "File
    * deleted". A pending one goes whole.
    */
-  async remove(token: string, id: string): Promise<{ deleted: string; file_name: string }> {
+  async remove(token: string, id: string): Promise<{ deleted: string; file_name: string; was?: 'pending' | 'sent' | 'deleted already' }> {
     const who = await this.host.whoIs(token);
     const { row } = await this.row(who, token, id);
     if (!(await this.deletes(who, row))) throw new UploadError('refused', `only ${row.uploaded_by}, their owner and the team's owner delete ${row.file_name}`);
-    if (row.deleted_at) return { deleted: row.id, file_name: row.file_name };
+    const done = (was: 'pending' | 'sent' | 'deleted already') => ({ deleted: row.id, file_name: row.file_name, was });
+    if (row.deleted_at) return done('deleted already');
     if (!isSent(row)) {
-      // Its row deleted queues its bytes (upload_gone).
-      await this.db.query(`delete from upload where id = $1 and message_id is null`, [row.id]);
-      return { deleted: row.id, file_name: row.file_name };
+      // Its row deleted queues its bytes (upload_gone). None deleted: it was sent meanwhile, and is
+      // deleted as a sent one is, below.
+      const gone = (await this.archived(row.team_id, () => this.db.query<{ id: string }>(`delete from upload where id = $1 and message_id is null returning id`, [row.id]))).rows;
+      if (gone.length) return done('pending');
     }
-    await this.db.transaction(async (tx) => {
-      await tx.query(`update upload set deleted_at = now(), deleted_by = $2, purged_at = now() where id = $1`, [row.id, who.actor]);
-      await tx.query(`insert into upload_purge(storage_key) values ($1) on conflict do nothing`, [row.storage_key]);
-    });
+    const marked = await this.archived(row.team_id, () => this.db.transaction(async (tx) => {
+      const hit = (await tx.query<{ message_id: string | null }>(
+        `update upload set deleted_at = now(), deleted_by = $2, purged_at = now() where id = $1 and deleted_at is null returning message_id`, [row.id, who.actor])).rows[0];
+      if (hit) await tx.query(`insert into upload_purge(storage_key) values ($1) on conflict do nothing`, [row.storage_key]);
+      return hit;
+    }));
+    if (!marked) return done('deleted already');
+    row.message_id = marked.message_id;
     await this.host.audit({ actor: who.actor, action: 'upload.deleted', team: row.team_id, subject: row.id, detail: { file_name: row.file_name, message: row.message_id } });
-    return { deleted: row.id, file_name: row.file_name };
+    return done('sent');
   }
 
   /**
@@ -344,19 +396,21 @@ export class Uploads {
   async sweep(batch = 500): Promise<number> {
     if (!this.store) return 0;
     const stale = new Date(this.now() - PENDING_MS);
-    // A pending upload in an archived team waits, as its team's writes do, for it to be unarchived or erased.
+    // A pending upload in an archived team waits, as its team's writes do, for it to be unarchived or
+    // erased. The outer delete asks again whether each is pending, so one sent meanwhile stays.
     await this.db.query(
-      `delete from upload where id in (select id from upload u where message_id is null and made_at < $1 and not kj_team_archived(u.team_id) order by made_at limit $2)`,
+      `delete from upload where message_id is null and made_at < $1 and id in (select id from upload u where message_id is null and made_at < $1 and not kj_team_archived(u.team_id) order by made_at limit $2)`,
       [stale, batch]);
     const queued = (await this.db.query<{ storage_key: string }>(`select storage_key from upload_purge order by queued_at limit $1`, [batch])).rows.map((r) => r.storage_key);
     if (!queued.length) return 0;
     // What the store couldn't delete waits at the back of the queue, so it never holds up the rest.
+    // Only uploads' own keys go to the store, which other modules share: any other leaves the queue having deleted nothing.
     const ours = queued.filter((k) => KEY.test(k));
-    const failed = new Set(await this.store.delete(ours).catch(() => ours));
+    const failed = new Set(ours.length ? await this.store.delete(ours).catch(() => ours) : []);
     const gone = queued.filter((k) => !failed.has(k));
     if (gone.length) await this.db.query(`delete from upload_purge where storage_key = any($1::text[])`, [gone]);
     if (failed.size) await this.db.query(`update upload_purge set queued_at = now() where storage_key = any($1::text[])`, [[...failed]]);
-    return gone.length;
+    return ours.length - failed.size;
   }
 }
 

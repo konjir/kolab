@@ -224,6 +224,9 @@ async function sessionFor(req: Request, auth: KonjirAuth, artifacts: Artifacts):
 
 class Unauthorized extends Error {}
 
+/** What a team's archived refusals say: the engine's (TenancyError) and its triggers' (kj_team_writable). */
+const ARCHIVED = /\bteam \S+ is archived\b/;
+
 /** A route's errors as answers: what was refused and why, never a stack. */
 function handle(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -232,10 +235,13 @@ function handle(fn: (req: Request, res: Response) => Promise<void>) {
       const [status, error] =
         e instanceof Unauthorized ? [401, 'unauthorized']
         : e instanceof ArtifactError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [400, 'refused'], too_large: [413, 'too_large'], off: [503, 'artifacts_off'] } as const)[e.why]
+        // A team archived: the engine's refusal, or its triggers' (a write that reached the database).
+        : ARCHIVED.test(String((e as Error)?.message ?? '')) ? [403, 'forbidden']
         : e instanceof AccessError || e instanceof RoleError ? [403, 'forbidden']
         : e instanceof LimitError || e instanceof TenancyError ? [400, 'refused']
         : [0, ''];
       if (!status) return next(e);
+      res.setHeader('x-content-type-options', 'nosniff');
       res.status(status).json({ error, message: e instanceof Unauthorized ? 'sign in' : (e as Error).message });
     });
   };

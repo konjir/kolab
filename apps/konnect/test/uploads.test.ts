@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { uploadRef } from '../src/cmd-upload.js';
+import { terminalSafe, uploadRef } from '../src/cmd-upload.js';
 import { serveMcp } from '../src/konnect.js';
 import { browse, exitOf, fails, machine, pressing, teams } from './team.js';
 
@@ -101,4 +101,30 @@ test('the agent\'s upload tools: send files from its machine with a message, rea
     expect(await call('konnect_upload_send', { to: '#general', paths: [join(ann.cwd, 'gone.png')] })).toMatchObject({ error: true, text: expect.stringMatching(/^there is no file /) });
     expect(await call('konnect_upload_read', { upload: 'nonsense' })).toMatchObject({ error: true, text: expect.stringMatching(/^nonsense isn't an upload/) });
   } finally { await c.close(); await s.close(); }
+});
+
+test('what the installation takes is checked before anything goes up: the count and each size; a file already up is deleted when a later one fails', async () => {
+  const { server, signIn, konnect, ann: annId } = await teams();
+  const ops = machine(server.url, 'ops');
+  const token = { ...ops.env, KONNECT_ADMIN_TOKEN: 'konnect-admin' };
+  const ann = machine(server.url, 'ann');
+  await signIn(ann, annId, 'hub');
+  writeFileSync(join(ann.cwd, 'a.txt'), 'a');
+  writeFileSync(join(ann.cwd, 'b.txt'), 'b');
+  writeFileSync(join(ann.cwd, 'big.bin'), new Uint8Array(2048));
+  writeFileSync(join(ann.cwd, 'empty.txt'), '');
+  await ops.run(['admin', 'set_setting', 'key=uploads.per_message', 'value=1'], { env: token });
+  expect(await fails(ann.run(['upload', 'a.txt', 'b.txt', '--to', '#general']))).toBe('a message carries at most 1 files on this installation, and these are 2: send them in more than one');
+  await ops.run(['admin', 'set_setting', 'key=uploads.per_message', 'value=null'], { env: token });
+  await ops.run(['admin', 'set_setting', 'key=uploads.max_bytes', 'value=1024'], { env: token });
+  expect(await fails(ann.run(['upload', 'a.txt', 'big.bin', '--to', '#general']))).toBe('a file is at most 1.0 KB on this installation, and big.bin is 2.0 KB');
+  expect(await exitOf(ann.run(['upload', 'empty.txt', '--to', '#general']))).toBe(4);
+  // A send refused after its files went up (a reply to no message): they are deleted, not left pending.
+  expect(await fails(ann.run(['upload', 'a.txt', '--to', '#general', '--reply', '01JABCDEFGHJKMNPQRSTVWXYZ0']))).toMatch(/^reply_to names no message/);
+  expect((await konnect.db.query(`select count(*)::int as n from upload where message_id is null`)).rows).toStrictEqual([{ n: 0 }]);
+  expect(await ann.run(['upload', 'a.txt', '--to', '#general'])).toMatch(/^Sent a file to #general/);
+});
+
+test('text for a terminal: what could drive it is shown, escaped; line breaks and tabs stay', () => {
+  expect(terminalSafe('ok\tline\n\u001b[31mred\u0007 \u202Eevil')).toBe('ok\tline\n\\u{1b}[31mred\\u{7} \\u{202e}evil');
 });

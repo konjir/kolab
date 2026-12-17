@@ -4,12 +4,14 @@
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { expect, test } from '@jest/globals';
 import { FolderStore } from '@konjir/blob-store';
+import type { Db } from '@konjir/db';
 import { Settings } from '@konjir/engine';
 import { openKonnect } from '@konjir/engine/testing';
 import {
-  PENDING_MS, UploadError, Uploads, contentTypeFor, defineUploadSettings, fileNameOf, messageBody, shapeOf, sizeOf, uploadKey, uploadLinkIn, uploadsInMessage,
+  MAX_UPLOAD_BYTES, PENDING_MS, TEXT_MAX, UploadError, linkName, nameLine, uploadLinesBudget, wordsRoom, Uploads, contentTypeFor, defineUploadSettings, fileNameOf, messageBody, shapeOf, sizeOf, uploadKey, uploadLinkIn, uploadsInMessage,
   type ConversationRef, type UploadHost, type Who,
 } from '../src/index.js';
 
@@ -21,7 +23,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2
  * names. Everyone in hub reads and sends in #general; a DM is read by the two in it and the owner
  * of an agent in it.
  */
-function world(general: string) {
+function world(general: string, db: Db) {
   const who: Record<string, Who> = {
     ann: { team: 'hub', actor: 'ann', kind: 'person', owner: null, owns_team: true, admin: false },
     bo: { team: 'hub', actor: 'bo', kind: 'person', owner: null, owns_team: false, admin: false },
@@ -49,10 +51,13 @@ function world(general: string) {
       const read = [a, b].some((x) => who[x]?.owner === t);
       return { read, send: false, label: read ? `@${a} and @${b}` : '', to: null };
     },
-    async send(t, to, body, opts) {
+    async send(t, to, body, { attach, ...opts }) {
       if (failSend) throw new Error('the message was refused');
+      // As the engine does: the module's rows in the message's own transaction.
+      const id = `m${sent.length + 1}`;
+      await db.transaction(async (tx) => { await attach?.(tx, id); });
       sent.push({ as: t, to, body, ...opts });
-      return { id: `m${sent.length}` };
+      return { id };
     },
     async ownerOf(a) { return who[a]?.owner ?? null; },
     async audit(e) { audit.push(`${e.actor} ${e.action} ${e.subject}`); },
@@ -71,7 +76,7 @@ async function setUp(o: { store?: 'none'; now?: () => number } = {}) {
   const settings = new Settings(konnect.db);
   const keys = defineUploadSettings(settings);
   const dir = mkdtempSync(join(tmpdir(), 'konnect-uploads-'));
-  const w = world(general);
+  const w = world(general, konnect.db);
   const uploads = new Uploads({ db: konnect.db, store: o.store === 'none' ? null : new FolderStore(dir), host: w.host, settings: { registry: settings, keys }, now: o.now });
   return { ...w, uploads, settings, dir, konnect };
 }
@@ -106,7 +111,10 @@ test('a file is uploaded pending, seen by its sender alone, then sent with one m
   expect(await uploads.get('ann-rev', shot.id, { text: true })).toMatchObject({ can_delete: false });
   expect((await uploads.get('ann-rev', shot.id, { text: true })).text).toBeUndefined();
   expect((await uploads.many('cy', [log.id, shot.id, 'nonsense'])).map((u) => u.id)).toStrictEqual([log.id, shot.id]);
-  expect((await uploads.content('cy', shot.id)).bytes).toStrictEqual(PNG);
+  const c = await uploads.content('cy', shot.id);
+  expect([c.bytes, c.content_type, c.file_name]).toStrictEqual([PNG.length, 'image/png', 'shot.png']);
+  expect(new Uint8Array(await buffer(await c.open()))).toStrictEqual(PNG);
+  expect(new Uint8Array(await buffer(await c.open({ start: 1, end: 3 })))).toStrictEqual(PNG.subarray(1, 4));
   await expect(uploads.get('zed', shot.id)).rejects.toThrow(/team other has no upload/);
   // The message's links read back as its uploads, its words without their lines.
   expect(uploadsInMessage(sent[0].body, 'hub')).toStrictEqual({
@@ -171,7 +179,8 @@ test('deleting: its sender, their owner or the team\'s owner; its bytes go with 
   const a = await uploads.upload('ann-rev', { to: '#general', bytes: enc('a'), fileName: 'a.txt' });
   const { message } = await uploads.send('ann-rev', { to: '#general', uploads: [a.id] });
   await expect(uploads.remove('bo', a.id)).rejects.toThrow(/only ann-rev, their owner and the team's owner delete a\.txt/);
-  expect(await uploads.remove('ann', a.id)).toStrictEqual({ deleted: a.id, file_name: 'a.txt' });
+  expect(await uploads.remove('ann', a.id)).toStrictEqual({ deleted: a.id, file_name: 'a.txt', was: 'sent' });
+  expect(await uploads.remove('ann', a.id)).toStrictEqual({ deleted: a.id, file_name: 'a.txt', was: 'deleted already' });
   expect(audit).toStrictEqual([`ann-rev upload.sent ${message}`, `ann upload.deleted ${a.id}`]);
   // Deleted: it says so, its bytes can't be read, and the sweep takes them from the store.
   expect(await uploads.many('bo', [a.id])).toMatchObject([{ id: a.id, deleted: true, can_delete: false }]);
@@ -228,4 +237,73 @@ test('links, bodies, sizes, shapes and keys, as the module reads and writes them
   expect(contentTypeFor({ fileName: 'a.weird', given: 'not a type', bytes: enc('x') })).toBe('application/octet-stream');
   expect(uploadKey('teams/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0')).toBe('teams/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0');
   expect(() => uploadKey('teams/hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ0/01JABCDEFGHJKMNPQRSTVWXYZ0')).toThrow(/not an upload's key/);
+});
+
+test('sending is one transaction: the message and its uploads commit together, or neither; two sends at once, one goes', async () => {
+  const { uploads, sent, konnect } = await setUp();
+  const a = await uploads.upload('bo', { to: '#general', bytes: enc('a'), fileName: 'a.txt' });
+  const [one, two] = await Promise.allSettled([uploads.send('bo', { to: '#general', uploads: [a.id] }), uploads.send('bo', { to: '#general', uploads: [a.id] })]);
+  expect([one.status, two.status].sort()).toStrictEqual(['fulfilled', 'rejected']);
+  expect(sent).toHaveLength(1);
+  // Read at once after: sent, with the message it went with; nothing is ever left half-claimed.
+  expect((await uploads.get('ann', a.id)).message_id).toBe('m1');
+  expect((await konnect.db.query(`select count(*)::int as n from upload where message_id like 'sending:%'`)).rows[0]).toStrictEqual({ n: 0 });
+});
+
+test('a message\'s words and its files\' lines stay within the message limit, said up front; a link carries a short name', async () => {
+  const { uploads, sent } = await setUp();
+  const name = '東京の四半期報告書'.repeat(20) + '.pdf';
+  const a = await uploads.upload('bo', { to: '#general', bytes: enc('%PDF'), fileName: name });
+  expect(a.file_name).toBe(name);
+  expect(a.link).toBe(`https://konnect.example.com/hub/uploads/${a.id}/${encodeURIComponent(name)}`);
+  // The server's own links carry linkName (apps/server/src/uploads/host.ts); here, its rule.
+  expect(linkName(name)).toBe('file.pdf');
+  expect(linkName('Résumé (final) v2.PDF')).toBe('Resume-final-v2.PDF');
+  expect(linkName('.env')).toBe('env');
+  expect(linkName('a'.repeat(100) + '.tar.gz').length).toBeLessThanOrEqual(51);
+  const room = wordsRoom([{ file_name: a.file_name, bytes: 4, link: a.link }]);
+  await expect(uploads.send('bo', { to: '#general', uploads: [a.id], message: 'x'.repeat(room + 1) })).rejects.toThrow(new RegExp(`at most 32000 characters, and these files' lines take ${32000 - room} of them: its words may have ${room}, and these have ${room + 1}`));
+  expect(sent).toHaveLength(0);
+  await uploads.send('bo', { to: '#general', uploads: [a.id], message: 'x'.repeat(room) });
+  expect([...sent[0].body].length).toBe(32000);
+  expect(uploadLinesBudget('https://konnect.example.com')).toBeGreaterThanOrEqual([...`📎 ${'n'.repeat(200)} · 1023.9 MB\nhttps://konnect.example.com/${'t'.repeat(40)}/uploads/${a.id}/${'s'.repeat(51)}`].length);
+});
+
+test('names lose control, line and format characters, the bidirectional ones among them; the largest file is 100 MB', async () => {
+  const { settings } = await setUp();
+  expect(nameLine('invoice\u202Efdp.exe')).toBe('invoicefdp.exe');
+  expect(nameLine('a\u200Eb\u2066c\u2069\u200Bd\ne')).toBe('abcd e');
+  expect(fileNameOf('\u202E\u202Dx.txt')).toBe('x.txt');
+  expect(MAX_UPLOAD_BYTES).toBe(100 * 1024 * 1024);
+  await expect(settings.set('uploads.max_bytes', 101 * 1024 * 1024)).rejects.toThrow();
+});
+
+test('a member uploads at most so many files a minute, and holds at most so many pending; the limits are counted under the team\'s lock', async () => {
+  let now = Date.now();
+  const { uploads } = await setUp({ now: () => now });
+  for (let i = 0; i < 60; i++) await uploads.upload('bo', { to: '#general', bytes: enc('x'), fileName: `f${i}.txt` });
+  await expect(uploads.upload('bo', { to: '#general', bytes: enc('x'), fileName: 'more.txt' })).rejects.toMatchObject({ why: 'rate' });
+  // Another member isn't held up; a minute later, the member isn't either.
+  await uploads.upload('ann', { to: '#general', bytes: enc('x'), fileName: 'a.txt' });
+  now += 60_000;
+  await uploads.upload('bo', { to: '#general', bytes: enc('x'), fileName: 'later.txt' });
+});
+
+test('a text file\'s text is read only as far as is given, cut on a character, not inside one', async () => {
+  const { uploads } = await setUp();
+  const big = enc('a'.repeat(TEXT_MAX - 1) + 'é' + 'b'.repeat(10));
+  const t = await uploads.upload('bo', { to: '#general', bytes: big, fileName: 'big.txt' });
+  await uploads.send('bo', { to: '#general', uploads: [t.id] });
+  const read = await uploads.get('ann', t.id, { text: true });
+  expect(read.text_cut).toBe(true);
+  expect(read.text).toBe('a'.repeat(TEXT_MAX - 1));
+});
+
+test('in an archived team, an upload, a send and a delete are refused as such, not as a failure', async () => {
+  const { uploads, konnect } = await setUp();
+  const a = await uploads.upload('bo', { to: '#general', bytes: enc('a'), fileName: 'a.txt' });
+  await konnect.archive({ team: 'hub' });
+  await expect(uploads.upload('bo', { to: '#general', bytes: enc('b'), fileName: 'b.txt' })).rejects.toMatchObject({ why: 'refused', message: expect.stringMatching(/team hub is archived/) });
+  await expect(uploads.remove('bo', a.id)).rejects.toMatchObject({ why: 'refused' });
+  expect((await uploads.get('bo', a.id)).id).toBe(a.id);
 });

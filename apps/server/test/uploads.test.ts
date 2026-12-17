@@ -165,7 +165,7 @@ test('deleting: its sender, their owner or the team\'s owner; then the message\'
   await c.send(agent, { to: '#general', uploads: [a.id] });
   expect((await fetch(`${base}/api/teams/hub/uploads/${a.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${bo}` } })).status).toBe(403);
   const del = await fetch(`${base}/api/teams/hub/uploads/${a.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${ann}` } });
-  expect(await del.json()).toStrictEqual({ deleted: a.id, file_name: 'notes.md' });
+  expect(await del.json()).toStrictEqual({ deleted: a.id, file_name: 'notes.md', was: 'sent' });
   expect((await c.get(bo, `/${a.id}`)).status).toBe(404);
   expect((await (await c.get(bo, `?ids=${a.id}`)).json() as { uploads: { deleted: boolean }[] }).uploads).toMatchObject([{ id: a.id, deleted: true }]);
   expect((await konnect.db.query(`select action, subject from audit_event where action = 'upload.deleted'`)).rows).toStrictEqual([{ action: 'upload.deleted', subject: a.id }]);
@@ -218,4 +218,28 @@ test('with no store, uploads are off: every verb that needs one says so', async 
   const { base } = await serve(konnect, { off: true });
   const res = await client(base).upload(bo, enc('y'), 'y.txt');
   expect([res.status, (await res.json() as { error: string }).error]).toStrictEqual([503, 'uploads_off']);
+});
+
+test('what the review asked of the routes: limits to check first, refusals nosniff, a rate per member, the words\' room said, a message and its files at once', async () => {
+  const { konnect, ann, bo } = await world();
+  const { base } = await serve(konnect);
+  const c = client(base);
+  expect(await (await c.get(bo, '/limits')).json()).toStrictEqual({ max_bytes: 25 * 1024 * 1024, per_message: 10 });
+  // A refusal is never sniffed as anything but what it says.
+  const missing = await c.get(bo, '/01JABCDEFGHJKMNPQRSTVWXYZ0');
+  expect([missing.status, missing.headers.get('x-content-type-options')]).toStrictEqual([404, 'nosniff']);
+  // Words that, with the files' lines, would pass the message's limit: said before anything is sent.
+  const a = await (await c.upload(bo, enc('a'), '報告書.txt')).json() as { id: string; link: string };
+  expect(a.link).toBe(`${base}/hub/uploads/${a.id}/file.txt`);
+  const long = await c.send(bo, { to: '#general', uploads: [a.id], message: 'x'.repeat(32_000) });
+  expect(long.status).toBe(400);
+  expect((await long.json() as { message: string }).message).toMatch(/^a message is at most 32000 characters, and these files' lines take \d+ of them: its words may have \d+, and these have 32000$/);
+  // Sent: the message and its files are one write, so a reader sees them sent at once.
+  const sent = await (await c.send(bo, { to: '#general', uploads: [a.id], message: 'here' })).json() as { message: string };
+  expect((await (await c.get(ann, `?ids=${a.id}`)).json() as { uploads: { message_id: string }[] }).uploads).toMatchObject([{ message_id: sent.message }]);
+  // At most 60 files a minute from one member.
+  for (let i = 0; i < 60; i++) expect((await c.upload(ann, enc('x'), `f${i}.txt`)).status).toBe(201);
+  const over = await c.upload(ann, enc('x'), 'one-more.txt');
+  expect([over.status, (await over.json() as { error: string }).error]).toStrictEqual([429, 'rate_limited']);
+  expect((await c.upload(ann, enc('x'), 'f.txt', { to: '@bo' })).status).toBe(429);
 });

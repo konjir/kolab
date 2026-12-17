@@ -78,9 +78,9 @@ import type { ActFor } from './args.js';
 import { spawn } from 'node:child_process';
 import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient, type ArtifactPosted, type ArtifactView } from './client.js';
 import { ARTIFACT_KINDS, artifactDetail, artifactLines, artifactRef, conversationOf, lean, postedLine, readLocal, sizeOf } from './cmd-artifact.js';
-import { sendFiles, sentLines, uploadRef } from './cmd-upload.js';
+import { saveUpload, sendFiles, sentLines, uploadRef } from './cmd-upload.js';
 import type { UploadView } from './client.js';
-import { mkdirSync, writeFileSync as writeFile } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as joinPath } from 'node:path';
 import { readAll, readOne, send, targetOf, type Block } from './chat.js';
@@ -693,10 +693,11 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     const about = `${printable(v.file_name)} (${v.content_type}, ${sizeOf(v.bytes)}), sent by @${v.uploaded_by} in ${v.conversation}`;
     if (v.deleted) return { text: `${about}: it was deleted.`, data: v as unknown as Record<string, unknown> };
     if (v.text !== undefined) return { text: `${about}:\n\n${v.text}${v.text_cut ? '\n\n(cut at 1 MB)' : ''}`, data: v as unknown as Record<string, unknown> };
-    const dir = joinPath(tmpdir(), 'konnect-uploads', v.id);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const file = joinPath(dir, v.file_name.replace(/[\\/]/g, '_'));
-    writeFile(file, (await c.uploadContent(v.id)).bytes, { mode: 0o600 });
+    // A folder of its own, made new with a name no one could guess, and only this user's (0700):
+    // nobody else on the machine can put a link where the file goes, or read it.
+    const dir = mkdtempSync(joinPath(tmpdir(), 'konnect-upload-'));
+    const file = joinPath(dir, v.file_name.replace(/[\\/]/g, '_').replace(/^\.+$/, '_') || 'upload');
+    await saveUpload(c, v.id, file, 'wx');
     return { text: `${about}: saved on this machine at ${file}`, data: { ...v, saved: file } as unknown as Record<string, unknown> };
   }));
 

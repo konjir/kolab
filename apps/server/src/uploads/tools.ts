@@ -17,6 +17,7 @@ export function uploadFail(e: unknown) {
     refused: ' Do not retry unchanged.',
     limit: ' Nothing was written: read the message and change the request.',
     too_large: ' Nothing was written: send less.',
+    rate: ' Wait a minute, then try again.',
     off: ' An admin of this installation turns them on.',
   }[e.why];
   return { content: [{ type: 'text' as const, text: `UploadError: ${e.message.replace(/[.!?]?$/, '.')}${hint}` }], isError: true };

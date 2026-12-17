@@ -4,6 +4,7 @@
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { expect, test } from '@jest/globals';
 import { Settings } from '@konjir/engine';
 import { openKonnect } from '@konjir/engine/testing';
@@ -211,13 +212,18 @@ test('an object the store can\'t delete waits at the back of the queue, and neve
   const { konnect } = await setUp();
   const bad = 'teams/hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ0/01JABCDEFGHJKMNPQRSTVWXYZ1';
   const good = 'teams/hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ2/01JABCDEFGHJKMNPQRSTVWXYZ3';
-  await konnect.db.query(`insert into artifact_purge(storage_key, queued_at) values ($1, now() - interval '1 hour'), ($2, now())`, [bad, good]);
+  // Another module's key, queued here by mistake: never given to the shared store, and let go.
+  const upload = 'teams/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ4';
+  await konnect.db.query(`insert into artifact_purge(storage_key, queued_at) values ($1, now() - interval '1 hour'), ($2, now()), ($3, now())`, [bad, good, upload]);
   const deleted: string[] = [];
-  const store = { where: 'test', put: async () => undefined, get: async () => new Uint8Array(), delete: async (k: string[]) => { deleted.push(...k.filter((x) => x !== bad)); return k.filter((x) => x === bad); } };
+  const asked: string[] = [];
+  const store = { where: 'test', put: async () => undefined, get: async () => new Uint8Array(), read: async () => Readable.from([]),
+    delete: async (k: string[]) => { asked.push(...k); deleted.push(...k.filter((x) => x !== bad)); return k.filter((x) => x === bad); } };
   const s = new Settings(konnect.db);
   const artifacts = new Artifacts({ db: konnect.db, store, host: world('x').host, settings: { registry: s, keys: defineArtifactSettings(s) } });
   expect(await artifacts.sweep()).toBe(1);
   expect(deleted).toStrictEqual([good]);
+  expect(asked).not.toContain(upload);
   const left = (await konnect.db.query<{ storage_key: string; recent: boolean }>(`select storage_key, queued_at > now() - interval '1 minute' as recent from artifact_purge`)).rows;
   expect(left).toStrictEqual([{ storage_key: bad, recent: true }]);
 });

@@ -7,8 +7,12 @@
  * A message with uploads is its text, then a blank line, then two lines for each upload:
  *
  *   📎 <name> · <size>
- *   <origin>/<team>/uploads/<id>/<name, URI-encoded>
+ *   <origin>/<team>/uploads/<id>/<the name's letters, digits, dots and dashes>
+ *
+ * The 📎 line carries the name as it is; the link carries a short ASCII form of it (linkName), so a
+ * name in another script, URI-encoded, never makes the message many times longer than its words.
  */
+import { MAX_MESSAGE_TEXT, textLength } from '@konjir/types';
 
 /** A link to an upload, as a message carries it: its team, its id and its name. */
 export const UPLOAD_LINK = /(?:https?:\/\/[^\s/]+)?\/([a-z0-9][a-z0-9-]{0,39})\/uploads\/([0-9A-HJKMNP-TV-Z]{26})\/([^\s?#]+)/;
@@ -24,12 +28,55 @@ export function sizeOf(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 
-/** A file's name on one line, as a message's 📎 line says it. */
-export const nameLine = (name: string) => name.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+/**
+ * A file's name on one line, as a message's 📎 line says it: no control characters or line breaks,
+ * and no format characters (\p{Cf}: the bidirectional overrides and isolates, U+200E and U+200F,
+ * zero-width joiners), which could make a name read as another (`invoice‮fdp.exe`).
+ */
+export const nameLine = (name: string) => name.replace(/[\p{Cf}]+/gu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+
+/** The longest name a link carries (linkName): a stem of up to 40 characters, a dot and an extension of up to 10. */
+export const LINK_NAME_MAX = 51;
+
+/**
+ * The name an upload's link carries: its letters and digits in ASCII (accents dropped), dots,
+ * dashes and underscores, the rest a dash, shortened, with its extension kept; `file` when nothing
+ * is left. Only for the link: the 📎 line and the upload itself keep the name as it was given.
+ */
+export function linkName(name: string): string {
+  const n = nameLine(name);
+  const dot = n.lastIndexOf('.');
+  const ext = dot > 0 ? n.slice(dot + 1).replace(/[^A-Za-z0-9]/g, '').slice(0, 10) : '';
+  const stem = (dot > 0 ? n.slice(0, dot) : n).normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[-._]+|[-._]+$/g, '').slice(0, 40).replace(/[-._]+$/, '') || 'file';
+  return ext ? `${stem}.${ext}` : stem;
+}
 
 /** An upload's app path: `/<team>/uploads/<id>/<name>`, which its link in a message has. */
 export const uploadPath = (team: string, id: string, fileName: string) =>
   `/${encodeURIComponent(team)}/uploads/${encodeURIComponent(id)}/${encodeURIComponent(fileName)}`;
+
+/** The path a message's link has: uploadPath with the name's short form (linkName). */
+export const uploadLinkPath = (team: string, id: string, fileName: string) => uploadPath(team, id, linkName(fileName));
+
+/**
+ * The most characters one upload's two lines take in a message whose links start with `origin`
+ * (`https://konnect.example.com`): what a composer keeps free of the message's limit for each file.
+ */
+export function uploadLinesBudget(origin: string): number {
+  // 📎, a space, a name of at most 200, " · ", a size of at most 9 ("1023.9 MB"), a line break;
+  // then the link: the origin, /<team of at most 40>/uploads/<26>/<name>.
+  return 2 + 200 + 3 + 9 + 1 + textLength(origin) + 1 + 40 + 9 + 26 + 1 + LINK_NAME_MAX;
+}
+
+/**
+ * The most characters a message's words may have beside these uploads' lines, for the message to
+ * stay within MAX_MESSAGE_TEXT (the blank line between them counted).
+ */
+export function wordsRoom(uploads: { file_name: string; bytes: number; link: string }[]): number {
+  if (!uploads.length) return MAX_MESSAGE_TEXT;
+  return MAX_MESSAGE_TEXT - textLength(uploads.map(uploadLines).join('\n')) - 2;
+}
 
 /** The two lines of an upload in a message. */
 export const uploadLines = (u: { file_name: string; bytes: number; link: string }) => `📎 ${nameLine(u.file_name)} · ${sizeOf(u.bytes)}\n${u.link}`;

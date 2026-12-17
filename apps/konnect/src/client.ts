@@ -502,10 +502,19 @@ export class TeamClient {
     return (await this.moduleHttp<{ uploads: UploadView[] }>('uploads', `?ids=${ids.map(encodeURIComponent).join(',')}`)).uploads;
   }
 
-  /** GET /api/teams/:team/uploads/:id: its bytes, as a download. */
-  async uploadContent(id: string): Promise<{ bytes: Uint8Array; contentType: string }> {
-    const res = await this.moduleFetch('uploads', `/${encodeURIComponent(id)}?download=1`);
-    return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? 'application/octet-stream' };
+  /** GET /api/teams/:team/uploads/limits: the largest file the installation takes, and the most a message carries. */
+  uploadLimits() {
+    return this.moduleHttp<{ max_bytes: number; per_message: number }>('uploads', '/limits');
+  }
+
+  /** DELETE /api/teams/:team/uploads/:id: a pending one goes whole; a sent one says "File deleted". */
+  deleteUpload(id: string) {
+    return this.moduleHttp<{ deleted: string; file_name: string; was?: string }>('uploads', `/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  /** GET /api/teams/:team/uploads/:id: its bytes, as a download, to read as a stream (`body`), never whole. */
+  uploadContent(id: string): Promise<Response> {
+    return this.moduleFetch('uploads', `/${encodeURIComponent(id)}?download=1`);
   }
 
   /** Where the installation's routes of a module are for this team: its address without /mcp. */

@@ -4,6 +4,7 @@
  * the engine to it (apps/server/src/uploads/host.ts); a test, or a fork's own konnect, can give its
  * own. The module never imports the engine, nor any other module of konnect's.
  */
+import type { Db } from '@konjir/db';
 
 /** Who a session is, in its team. */
 export interface Who {
@@ -26,8 +27,13 @@ export interface UploadHost {
   conversationTo(token: string, to: string): Promise<ConversationRef>;
   /** What the session may do in a conversation of `team`. */
   conversationAccess(token: string, c: ConversationRef, team: string): Promise<Access>;
-  /** Sends a message as the session, to '#channel' or a member, as konnect's tools do. */
-  send(token: string, to: string, body: string, opts: { replyTo?: string; mentions?: string[]; nonce?: string }): Promise<{ id: string }>;
+  /**
+   * Sends a message as the session, to '#channel' or a member, as konnect's tools do. `attach` runs
+   * in the transaction that inserts the message, once its id is known, so the uploads it attaches
+   * and the message commit together, or neither does (when it throws, which refuses the send). A
+   * send repeated by its nonce, which inserts nothing, doesn't run it.
+   */
+  send(token: string, to: string, body: string, opts: { replyTo?: string; mentions?: string[]; nonce?: string; attach?: (tx: { query: Db['query'] }, messageId: string) => Promise<void> }): Promise<{ id: string }>;
   /** An actor's owner (an agent's person), or null. */
   ownerOf(actor: string): Promise<string | null>;
   /** Writes a line of the installation's audit log. */

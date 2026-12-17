@@ -3,6 +3,8 @@
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { text as streamText } from 'node:stream/consumers';
 import { afterAll, expect, test } from '@jest/globals';
 import { FolderStore, S3Store, folderBeside, isStoreKey } from '../src/index.js';
 
@@ -28,6 +30,11 @@ test('a folder keeps each module\'s objects under its keys, reads them, and dele
   expect(new TextDecoder().decode(await store.get(ARTIFACT))).toBe('one');
   expect(new TextDecoder().decode(await store.get(UPLOAD))).toBe('two');
   expect(readdirSync(join(root, 'teams', 'hub')).sort()).toStrictEqual(['artifacts', 'uploads']);
+  // Streamed, whole or a range of it (both ends included), without reading the rest.
+  expect(await streamText(await store.read(ARTIFACT))).toBe('one');
+  expect(await streamText(await store.read(ARTIFACT, { start: 1, end: 1 }))).toBe('n');
+  await expect(store.read('teams/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ9')).rejects.toThrow(/ENOENT/);
+  await expect(store.read(ARTIFACT, { start: 2, end: 1 })).rejects.toThrow(/not a range of bytes/);
   await expect(store.get('../etc/passwd')).rejects.toThrow(/not a key this store keeps/);
   await expect(store.put('a/../../x', enc('x'), 'text/plain')).rejects.toThrow(/not a key this store keeps/);
   // Deleting: one already gone is deleted; a bad key is one it couldn't.
@@ -40,13 +47,16 @@ test('S3 puts each object once, reads it, and deletes in batches; a bad key is r
   const calls: { name: string; input: Record<string, unknown> }[] = [];
   const client = { async send(c: { constructor: { name: string }; input: Record<string, unknown> }) {
     calls.push({ name: c.constructor.name, input: c.input });
-    if (c.constructor.name === 'GetObjectCommand') return { Body: { transformToByteArray: async () => enc('hi') } };
+    if (c.constructor.name === 'GetObjectCommand') return { Body: c.input.Range ? Readable.from([Buffer.from('i')]) : { transformToByteArray: async () => enc('hi') } };
     return {};
   } };
   const store = new S3Store('konnect-artifacts', { client: client as never });
   expect(store.where).toBe('s3://konnect-artifacts');
   await store.put(UPLOAD, enc('hi'), 'text/plain');
   expect(new TextDecoder().decode(await store.get(UPLOAD))).toBe('hi');
+  expect(await streamText(await store.read(UPLOAD, { start: 1, end: 1 }))).toBe('i');
+  expect(calls[2].input).toMatchObject({ Key: UPLOAD, Range: 'bytes=1-1' });
+  calls.splice(2, 1);
   expect(await store.delete([UPLOAD, ARTIFACT, '../etc/passwd'])).toStrictEqual(['../etc/passwd']);
   expect(calls.map((c) => c.name)).toStrictEqual(['PutObjectCommand', 'GetObjectCommand', 'DeleteObjectsCommand']);
   expect(calls[0].input).toMatchObject({ Bucket: 'konnect-artifacts', Key: UPLOAD, ContentType: 'text/plain', IfNoneMatch: '*' });

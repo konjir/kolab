@@ -466,12 +466,15 @@ export class Artifacts {
     }
     const queued = (await this.db.query<{ storage_key: string }>(`select storage_key from artifact_purge order by queued_at limit $1`, [batch * 10])).rows.map((r) => r.storage_key);
     if (!queued.length) return 0;
-    // What the store couldn't delete waits at the back of the queue, so it never holds up the rest.
-    const failed = new Set(await this.store.delete(queued).catch(() => queued));
+    // Only artifacts' own keys go to the store, which other modules share: any other leaves the
+    // queue having deleted nothing. What the store couldn't delete waits at the back of the queue,
+    // so it never holds up the rest.
+    const ours = queued.filter((k) => { try { return artifactKey(k) === k; } catch { return false; } });
+    const failed = new Set(ours.length ? await this.store.delete(ours).catch(() => ours) : []);
     const gone = queued.filter((k) => !failed.has(k));
     if (gone.length) await this.db.query(`delete from artifact_purge where storage_key = any($1::text[])`, [gone]);
     if (failed.size) await this.db.query(`update artifact_purge set queued_at = now() where storage_key = any($1::text[])`, [[...failed]]);
-    return gone.length;
+    return ours.length - failed.size;
   }
 }
 

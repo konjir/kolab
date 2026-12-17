@@ -671,6 +671,14 @@ export const SESSION_KEY = /^[A-Za-z0-9_-]{43}$/;
 
 type Q = Pick<Db, 'query' | 'exec'>;
 
+/**
+ * A module's own rows that go with a message (uploads' files, say), written in the transaction
+ * that inserts it, as konnect's own login (kj_system), once its id is known: the message and they
+ * commit together, or neither does, as when this throws. A send repeated by its nonce, which
+ * inserts nothing, doesn't call it.
+ */
+export type AttachToMessage = (tx: Pick<Db, 'query'>, messageId: string) => Promise<void>;
+
 /** Tells every listener in every process about `e`, once the transaction it's called in commits. */
 type Signal = (e: KonnectEvent) => Promise<void>;
 
@@ -5317,7 +5325,7 @@ export class Konnect {
    * checked under the access lock; one from the sender's owner's budget of messages is held for it
    * and marked used as it commits (W2.21). An archived team takes none.
    */
-  async sendMessage(sessionId: string, to: string, body: string, opts: { replyTo?: string; nonce?: string } = {}): Promise<Message> {
+  async sendMessage(sessionId: string, to: string, body: string, opts: { replyTo?: string; nonce?: string; attach?: AttachToMessage } = {}): Promise<Message> {
     if (typeof body !== 'string' || !body.trim()) throw new LimitError('a message needs some words: give message');
     checkText('the message', body, MAX_MESSAGE_TEXT);
     const nonce = nonceOf(opts.nonce);
@@ -5368,6 +5376,7 @@ export class Konnect {
       const sent = (await tx.query<{ sent_at: Date | string }>(
         `insert into message(id, team_id, sent_by, sent_to, body, reply_to, nonce) values ($1,$2,$3,$4,$5,$6,$7) returning sent_at`,
         [id, s.team, s.actor_id, to, body, opts.replyTo ?? null, nonce])).rows[0];
+      if (opts.attach) await opts.attach(tx, id);
       if (run) await tx.query(`insert into message_run(message_id, team_id, agent_run) values ($1, $2, $3)`, [id, s.team, run]);
       await signal({ inbox: 'actor', team: s.team, actor: to });
       // The owner of an agent at either end reads it (agentMessagesPage): their answers are signalled
@@ -5980,7 +5989,7 @@ export class Konnect {
    * from the sender's owner's budget of messages is held for it, as for a message. An archived team
    * takes none.
    */
-  async sendChannelMessage(sessionId: string, channel: string, body: string, opts: { replyTo?: string; mentions?: string[]; nonce?: string } = {}): Promise<ChannelMessage> {
+  async sendChannelMessage(sessionId: string, channel: string, body: string, opts: { replyTo?: string; mentions?: string[]; nonce?: string; attach?: AttachToMessage } = {}): Promise<ChannelMessage> {
     if (typeof body !== 'string' || !body.trim()) throw new LimitError('a message needs some words: give message');
     checkText('the message', body, MAX_MESSAGE_TEXT);
     const nonce = nonceOf(opts.nonce);
@@ -6031,6 +6040,7 @@ export class Konnect {
       const sent = (await tx.query<{ sent_at: Date | string }>(
         `insert into channel_message(id, team_id, channel_id, sent_by, body, reply_to, agent_run, nonce) values ($1, $2, $3, $4, $5, $6, $7, $8) returning sent_at`,
         [id, s.team, c.id, s.actor_id, body, opts.replyTo ?? null, run, nonce])).rows[0];
+      if (opts.attach) await opts.attach(tx, id);
       if (mentions.length) {
         await tx.query(`insert into channel_mention(message_id, channel_id, team_id, actor_id) select $1, $2, $3, unnest($4::text[])`, [id, c.id, s.team, mentions]);
       }

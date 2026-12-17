@@ -17,14 +17,17 @@ export interface UploadSettings {
   perMessage: SettingDefinition<number>;
 }
 
+/** The most uploads.max_bytes may be: an upload is held whole in memory between its request and the store. */
+export const MAX_UPLOAD_BYTES = 100 * MB;
+
 /** Defines the module's keys in the installation's settings, once, and gives them back to read. */
 export function defineUploadSettings(settings: SettingsRegistry): UploadSettings {
   return {
     maxBytes: settings.define({
       key: 'uploads.max_bytes',
-      about: 'The largest file a message may carry, in bytes: every upload passes through the server, so this bounds what one request holds (25 MB).',
+      about: 'The largest file a message may carry, in bytes: an upload is held in the server\'s memory until it is stored, so this bounds what one request holds (25 MB; 100 MB at most).',
       default: 25 * MB,
-      check: whole(1024, 1024 * MB, 'bytes'),
+      check: whole(1024, MAX_UPLOAD_BYTES, 'bytes'),
     }),
     teamQuotaBytes: settings.define<number | null>({
       key: 'uploads.team_quota_bytes',

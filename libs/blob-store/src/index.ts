@@ -10,7 +10,8 @@
  * Objects are written once and never changed. A fork that keeps its bytes elsewhere (another
  * cloud's store, a database) implements BlobStore and gives it to the server; nothing else changes.
  */
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { dirname, join, resolve, sep } from 'node:path';
 
 export interface BlobStore {
@@ -18,9 +19,23 @@ export interface BlobStore {
   readonly where: string;
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
+  /**
+   * An object's bytes as a stream, read as they are sent: all of it, or `range`, from `start` to
+   * `end`, both counted from 0 and included (as HTTP's Range says them), which the caller has checked
+   * against the object's size. For a file served whole or seeked in, never held in memory.
+   */
+  read(key: string, range?: ByteRange): Promise<Readable>;
   /** Deletes these objects (one already gone is deleted), and says which it couldn't. */
   delete(keys: string[]): Promise<string[]>;
 }
+
+/** Bytes `start` to `end` of an object, both included. */
+export interface ByteRange { start: number; end: number }
+
+const checkRange = (r: ByteRange | undefined) => {
+  if (r && !(Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end) && r.start >= 0 && r.end >= r.start)) throw new Error(`not a range of bytes: ${JSON.stringify(r)}`);
+  return r;
+};
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,199}){0,15}$/;
 
@@ -51,6 +66,13 @@ export class FolderStore implements BlobStore {
   }
 
   async get(key: string) { return new Uint8Array(await readFile(this.path(key))); }
+
+  async read(key: string, range?: ByteRange) {
+    const r = checkRange(range);
+    // Opened first, so a missing object is refused here, before anything is sent.
+    const file = await open(this.path(key), 'r');
+    return file.createReadStream(r ? { start: r.start, end: r.end } : {});
+  }
 
   async delete(keys: string[]) {
     const failed: string[] = [];
@@ -96,6 +118,18 @@ export class S3Store implements BlobStore {
     const r = await client.send(new sdk.GetObjectCommand({ Bucket: this.bucket, Key: checkKey(key) })) as { Body?: { transformToByteArray(): Promise<Uint8Array> } };
     if (!r.Body) throw new Error(`the store has nothing at ${key}`);
     return r.Body.transformToByteArray();
+  }
+
+  async read(key: string, range?: ByteRange) {
+    const r = checkRange(range);
+    const { client, sdk } = await this.s3();
+    const got = await client.send(new sdk.GetObjectCommand({ Bucket: this.bucket, Key: checkKey(key), ...(r ? { Range: `bytes=${r.start}-${r.end}` } : {}) })) as { Body?: unknown };
+    if (!got.Body) throw new Error(`the store has nothing at ${key}`);
+    // In Node the SDK's body is a Readable already (an IncomingMessage); a web stream is adapted.
+    if (got.Body instanceof Readable) return got.Body;
+    const body = got.Body as { transformToWebStream?: () => ReadableStream<Uint8Array> };
+    if (typeof body.transformToWebStream === 'function') return Readable.fromWeb(body.transformToWebStream() as never);
+    throw new Error(`the store's answer for ${key} isn't a stream`);
   }
 
   async delete(keys: string[]) {

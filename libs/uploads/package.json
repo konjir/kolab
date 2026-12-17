@@ -25,6 +25,7 @@
   "dependencies": {
     "@konjir/blob-store": "*",
     "@konjir/db": "*",
+    "@konjir/types": "*",
     "ulid": "^3.0.2"
   },
   "devDependencies": {

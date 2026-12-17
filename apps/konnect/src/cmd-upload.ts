@@ -10,9 +10,11 @@
  * Wherever an upload is named, its link in a message (https://…/<team>/uploads/<id>/<name>) is
  * taken as well as its id: the id and its team are read from it.
  */
-import { existsSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { conversationOf, readLocal, sizeOf } from './cmd-artifact.js';
+import { createWriteStream, lstatSync, readFileSync, statSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { conversationOf, sizeOf } from './cmd-artifact.js';
 import type { TeamClient, UploadView, UploadsSent } from './client.js';
 import type { Ctx } from './context.js';
 import { Refused } from './client.js';
@@ -46,12 +48,56 @@ export function sentLines(r: UploadsSent, to: string): string {
     ...r.uploads.map((u) => `  ${printable(u.file_name)} (${sizeOf(u.bytes)}): ${u.link}`)].join('\n');
 }
 
-/** Uploads each of these local files for `to`, then sends one message with them all: what konnect upload and konnect_upload_send do. */
+/** A local file to send: where it is, its name and its size, from stat alone (nothing read yet). */
+export function localFile(cwd: string, path: string): { full: string; name: string; bytes: number } {
+  const full = resolve(cwd, path);
+  let st;
+  try { st = statSync(full); } catch { throw new UsageError(`there is no file ${printable(path)}`); }
+  if (!st.isFile()) throw new UsageError(`${printable(path)} isn't a file`);
+  return { full, name: basename(full), bytes: st.size };
+}
+
+/**
+ * Uploads each of these local files for `to`, then sends one message with them all: what konnect
+ * upload and konnect_upload_send do. Before anything is sent, each file is found, and their count
+ * and sizes checked against what the installation takes (its limits); each is then read only as it
+ * goes up. Should a later step fail, the files already up, still pending, are deleted again.
+ */
 export async function sendFiles(c: TeamClient, cwd: string, o: { to: string; paths: string[]; message?: string; reply_to?: string }): Promise<UploadsSent> {
-  const files = o.paths.map((p) => readLocal(cwd, p));
+  const files = o.paths.map((p) => localFile(cwd, p));
+  const limits = await c.uploadLimits();
+  if (files.length > limits.per_message) throw new Refused(`a message carries at most ${limits.per_message} files on this installation, and these are ${files.length}: send them in more than one`);
+  for (const f of files) {
+    if (!f.bytes) throw new Refused(`${printable(f.name)} is empty: there is nothing to send`);
+    if (f.bytes > limits.max_bytes) throw new Refused(`a file is at most ${sizeOf(limits.max_bytes)} on this installation, and ${printable(f.name)} is ${sizeOf(f.bytes)}`);
+  }
   const ids: string[] = [];
-  for (const f of files) ids.push((await c.uploadFile(f.bytes, { to: o.to, file_name: f.name })).id);
-  return c.sendUploads({ to: o.to, uploads: ids, ...(o.message !== undefined ? { message: o.message } : {}), ...(o.reply_to ? { reply_to: o.reply_to } : {}) });
+  try {
+    for (const f of files) ids.push((await c.uploadFile(new Uint8Array(readFileSync(f.full)), { to: o.to, file_name: f.name })).id);
+    return await c.sendUploads({ to: o.to, uploads: ids, ...(o.message !== undefined ? { message: o.message } : {}), ...(o.reply_to ? { reply_to: o.reply_to } : {}) });
+  } catch (e) {
+    // Only those still pending: a message that went though its answer was lost keeps its files.
+    const pending = ids.length ? await c.uploadsInfo(ids).catch(() => []) : [];
+    for (const u of pending) if (u.message_id === null) await c.deleteUpload(u.id).catch(() => undefined);
+    throw e;
+  }
+}
+
+/**
+ * Text for a terminal: control characters (but line breaks and tabs) and format characters (the
+ * bidirectional overrides among them), which could move the cursor or disguise what is shown, as
+ * visible escapes, `\u{1b}`.
+ */
+export const terminalSafe = (text: string) => text.replace(/[\p{Cc}\p{Cf}]/gu, (ch) => (ch === '\n' || ch === '\t' ? ch : `\\u{${ch.codePointAt(0)!.toString(16)}}`));
+
+/** An upload's bytes, streamed from the service into `path`, never held whole; `flags` 'wx' refuses a file already there. */
+export async function saveUpload(c: TeamClient, id: string, path: string, flags: 'w' | 'wx'): Promise<number> {
+  const res = await c.uploadContent(id);
+  if (!res.body) throw new Error('the service sent no bytes');
+  let n = 0;
+  const counted = Readable.fromWeb(res.body as never).on('data', (b: Buffer) => { n += b.length; });
+  await pipeline(counted, createWriteStream(path, { flags, mode: 0o600 }));
+  return n;
 }
 
 /** One upload's details, or a refusal that says why there are none. */
@@ -61,6 +107,12 @@ export async function uploadInfo(c: TeamClient, id: string): Promise<UploadView>
   if (u.deleted) throw new Refused(`${u.file_name} was deleted`);
   return u;
 }
+
+/** A name the service gave, as a file here: its last part alone, never `.` or `..`. */
+const safeName = (name: string) => {
+  const n = basename(name.replace(/\\/g, '/'));
+  return n && n !== '.' && n !== '..' ? n : 'upload';
+};
 
 export async function upload(ctx: Ctx, rest: string[]) {
   if (!rest.length) throw new UsageError(helpFor(['upload']));
@@ -77,16 +129,29 @@ export async function upload(ctx: Ctx, rest: string[]) {
     try {
       const u = await uploadInfo(c, ref.id);
       if (a.output === '-') {
-        if (!/^text\//.test(u.content_type) && ctx.stdoutIsTerminal) throw new UsageError(`${printable(u.file_name)} is ${u.content_type} (${sizeOf(u.bytes)}), and standard output is a terminal: save it with -o <file>`);
-        ctx.write((await c.uploadContent(u.id)).bytes);
+        const text = /^text\//.test(u.content_type);
+        if (!text && ctx.stdoutIsTerminal) throw new UsageError(`${printable(u.file_name)} is ${u.content_type} (${sizeOf(u.bytes)}), and standard output is a terminal: save it with -o <file>`);
+        const res = await c.uploadContent(u.id);
+        if (!res.body) return;
+        // To a terminal, text with what could drive it escaped; to a pipe or a file, its bytes as they are.
+        const tty = ctx.stdoutIsTerminal;
+        const decoder = new TextDecoder();
+        for await (const b of Readable.fromWeb(res.body as never) as AsyncIterable<Buffer>) ctx.write(tty ? new TextEncoder().encode(terminalSafe(decoder.decode(b, { stream: true }))) : b);
+        if (tty) ctx.write(new TextEncoder().encode(terminalSafe(decoder.decode())));
         return;
       }
-      const out = a.output ?? u.file_name;
+      const out = a.output ?? safeName(u.file_name);
       const path = resolve(ctx.cwd, out);
-      if (a.output === undefined && existsSync(path)) throw new UsageError(`${printable(out)} is here already: save it elsewhere with -o <file>`);
-      const { bytes } = await c.uploadContent(u.id);
-      writeFileSync(path, bytes);
-      ctx.print({ upload: u.id, file: path, bytes: bytes.length }, () => `Saved ${printable(u.file_name)} (${sizeOf(bytes.length)}) to ${out}.`);
+      // A name of the service's choosing never replaces a file here; one given with -o may, but never through a link.
+      let linked = false;
+      try { linked = lstatSync(path).isSymbolicLink(); } catch { /* not there */ }
+      if (linked) throw new UsageError(`${printable(out)} is a link: save it elsewhere with -o <file>`);
+      let bytes: number;
+      try { bytes = await saveUpload(c, u.id, path, a.output === undefined ? 'wx' : 'w'); } catch (e) {
+        if ((e as NodeJS.ErrnoException)?.code === 'EEXIST') throw new UsageError(`${printable(out)} is here already: save it elsewhere with -o <file>`);
+        throw e;
+      }
+      ctx.print({ upload: u.id, file: path, bytes }, () => `Saved ${printable(u.file_name)} (${sizeOf(bytes)}) to ${out}.`);
     } finally { await c.close(); }
     return;
   }
@@ -94,8 +159,8 @@ export async function upload(ctx: Ctx, rest: string[]) {
   if (a.to === undefined) throw new UsageError(`konnect upload ${printable(rest.join(' '))}: say where to send ${rest.length === 1 ? 'it' : 'them'}, with --to '#channel' or --to @member`);
   let to: string;
   try { to = conversationOf(a.to); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
-  // Every file read before anything is sent, so a wrong name sends nothing.
-  for (const p of rest) readLocal(ctx.cwd, p);
+  // Every file found before anything is sent, so a wrong name sends nothing.
+  for (const p of rest) localFile(ctx.cwd, p);
   const c = await ctx.open(ctx.team());
   try {
     const r = await sendFiles(c, ctx.cwd, { to, paths: rest, message: a.message, reply_to: a.reply });

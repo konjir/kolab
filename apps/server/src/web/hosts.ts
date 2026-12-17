@@ -5,8 +5,8 @@ import type { NextFunction, Request, Response } from 'express';
  * /mcp, /api and push all answer there. KONJIR_LEGACY_HOSTS names hosts a deployment answered on
  * before (production's kolab.konjir.com), which installed konnect CLIs still call: there /mcp, the
  * OAuth endpoints a client calls by itself (token, register, revoke), their metadata and /healthz
- * answer as they did, with that host's own origin, and everything else, sign-in included, is sent
- * to the public host.
+ * answer as they did, with that host's own origin, as do artifacts' and uploads' routes asked with
+ * a bearer token (LEGACY_API); everything else, sign-in included, is sent to the public host.
  */
 
 /** A host name as a setting may give it: lowercase labels of letters, digits and -, no port. */
@@ -29,6 +29,13 @@ export const hostNameOf = (host: string | undefined): string => {
 
 /** What a legacy host still answers itself: what an installed client calls, never a page. */
 const LEGACY_OWN = /^\/(mcp|healthz|\.well-known|oauth\/(token|register|revoke))(\/|$)/i;
+/**
+ * The modules' routes an installed CLI calls with its token (konnect artifact, konnect upload):
+ * answered on a legacy host too, but only with a bearer token, since a redirect to another host
+ * drops it (fetch leaves Authorization off a cross-origin redirect). Anything else there, a
+ * browser's request with a cookie say, is redirected as a page is.
+ */
+const LEGACY_API = /^\/api\/teams\/[^/]+\/(uploads|artifacts)(\/|$)/i;
 
 /**
  * On a legacy host, anything but what an installed client calls (LEGACY_OWN) is redirected to the
@@ -40,7 +47,8 @@ export function legacyHosts(hosts: readonly string[], publicHost: string) {
   return (req: Request, res: Response, next: NextFunction) => {
     const name = hostNameOf(req.headers.host);
     if (!hosts.includes(name)) return next();
-    if (!LEGACY_OWN.test(req.path)) return res.redirect(308, `https://${publicHost}${req.originalUrl}`);
+    const own = LEGACY_OWN.test(req.path) || (LEGACY_API.test(req.path) && /^Bearer\s+\S/i.test(req.headers.authorization ?? ''));
+    if (!own) return res.redirect(308, `https://${publicHost}${req.originalUrl}`);
     if (/^\/mcp(\/|$)/i.test(req.path)) {
       // The endpoint's challenge names the public host's metadata (requireBearerAuth): here, this host's.
       const writeHead = res.writeHead.bind(res) as (...a: unknown[]) => Response;
