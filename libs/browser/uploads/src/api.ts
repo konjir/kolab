@@ -10,6 +10,9 @@
  */
 import { uploadPath } from '@konjir/uploads/links';
 
+/** Whether the person may make an artifact of it: sent, not deleted, in a conversation they can send in (the server refuses any other). */
+export const canMakeArtifact = (u: { to?: string | null; message_id: string | null; deleted?: boolean }) => u.to !== null && u.message_id !== null && !u.deleted;
+
 /** An upload as the server shows it to the person asking (libs/uploads' UploadView, as JSON). */
 export interface Upload {
   id: string;

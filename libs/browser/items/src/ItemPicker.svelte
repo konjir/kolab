@@ -8,7 +8,9 @@
   its title goes into this message whoever reads it.
 
   The composer keeps the focus in its field and moves `active` with the arrow keys; `options` is
-  the rows in order, for it to take the active one. Searching waits for the typing to pause.
+  the rows in order, for it to take the active one. Searching waits for the typing to pause; until
+  the results for what is typed now are in, the last ones stay, and `fresh` is false: a key that
+  takes a row should wait, rather than take one for an older query.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -25,12 +27,14 @@
     to?: string;
     active?: number;
     options?: Item[];
+    /** Whether `options` are the results for `query` as it is now. */
+    fresh?: boolean;
     onpick: (item: Item) => void;
     limit?: number;
     /** Its id, for the field's aria-controls and aria-activedescendant. */
     id?: string;
   }
-  let { query, to, active = $bindable(0), options = $bindable([]), onpick, limit = 4, id = 'ki-picker' }: Props = $props();
+  let { query, to, active = $bindable(0), options = $bindable([]), fresh = $bindable(false), onpick, limit = 4, id = 'ki-picker' }: Props = $props();
   const items = itemsContext();
 
   let asked = $state(untrack(() => query));
@@ -56,6 +60,7 @@
     return out;
   });
   $effect(() => { options = list; });
+  $effect(() => { fresh = found.isSuccess && !found.isPlaceholderData && asked === query; });
   $effect(() => { if (active >= list.length) active = Math.max(0, list.length - 1); });
 
   let root = $state<HTMLElement>();
@@ -66,7 +71,7 @@
   const rowId = (i: number) => `${id}-${i}`;
 </script>
 
-<div class="ki-picker" {id} bind:this={root} role="listbox" aria-label="Link to a channel, an artifact or a file" data-testid="item-picker" aria-busy={found.isFetching}>
+<div class="ki-picker" {id} bind:this={root} role="listbox" aria-label="Link to a channel, an artifact or a file" data-testid="item-picker" data-fresh={fresh} aria-busy={found.isFetching}>
   {#if found.isPending}
     <p class="ki-empty">Searching…</p>
   {:else if found.isError && !list.length}

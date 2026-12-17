@@ -66,7 +66,7 @@ function world(general: string, db: Db) {
   return { host, sent, audit, failing: (on: boolean) => { failSend = on; } };
 }
 
-async function setUp(o: { store?: 'none'; now?: () => number } = {}) {
+async function setUp(o: { store?: 'none'; now?: () => number; scanBudget?: number } = {}) {
   const konnect = await openKonnect();
   for (const id of ['ann', 'bo', 'cy', 'zed']) await konnect.addActor(id);
   await konnect.addActor('ann-rev', { owner: 'ann' });
@@ -77,7 +77,7 @@ async function setUp(o: { store?: 'none'; now?: () => number } = {}) {
   const keys = defineUploadSettings(settings);
   const dir = mkdtempSync(join(tmpdir(), 'konnect-uploads-'));
   const w = world(general, konnect.db);
-  const uploads = new Uploads({ db: konnect.db, store: o.store === 'none' ? null : new FolderStore(dir), host: w.host, settings: { registry: settings, keys }, now: o.now });
+  const uploads = new Uploads({ db: konnect.db, store: o.store === 'none' ? null : new FolderStore(dir), host: w.host, settings: { registry: settings, keys }, now: o.now, scanBudget: o.scanBudget });
   return { ...w, uploads, settings, dir, konnect };
 }
 
@@ -233,6 +233,14 @@ test('links, bodies, sizes, shapes and keys, as the module reads and writes them
   expect(uploadsInMessage(`📎 a\n${link}`, 'hub', 'https://elsewhere.example')).toBeUndefined();
   expect(uploadsInMessage('/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0/x.txt', 'hub', 'https://k.example')).toBeUndefined();
   expect(uploadsInMessage(`words\n\n📎 a\n${link}\n${link}`, 'hub')).toStrictEqual({ refs: [{ team: 'hub', id: '01JABCDEFGHJKMNPQRSTVWXYZ0', name: 'a b.png', link, text: `📎 a\n${link}` }], words: `words\n\n${link}` });
+  // Nothing inside a ``` fence is an upload.
+  expect(uploadsInMessage(`\`\`\`\n📎 a\n${link}\n\`\`\``, 'hub')).toBeUndefined();
+  // `only` takes some: the rest stay words where they were, their 📎 lines with them.
+  const other = 'https://k.example/hub/uploads/01JBBBBBBBBBBBBBBBBBBBBBB2/c.txt';
+  expect(uploadsInMessage(`see\n${other}\nthen\n\n📎 a\n${link}`, 'hub', undefined, (r) => r.id !== '01JBBBBBBBBBBBBBBBBBBBBBB2')).toStrictEqual({
+    refs: [{ team: 'hub', id: '01JABCDEFGHJKMNPQRSTVWXYZ0', name: 'a b.png', link, text: `📎 a\n${link}` }], words: `see\n${other}\nthen`,
+  });
+  expect(uploadsInMessage(`hi\n📎 c · 1 B\n${other}`, 'hub', undefined, () => false)).toBeUndefined();
   // A link holds only to the installation's origin, for the upload sent with this very message (or one of the reader's own, still being sent).
   const [ref] = uploadsInMessage(`📎 a\n${link}`, 'hub')!.refs;
   const up = { id: ref.id, link: 'https://k.example/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0/a-b.png', message_id: 'm1' };
@@ -250,6 +258,42 @@ test('links, bodies, sizes, shapes and keys, as the module reads and writes them
   expect(contentTypeFor({ fileName: 'a.weird', given: 'not a type', bytes: enc('x') })).toBe('application/octet-stream');
   expect(uploadKey('teams/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0')).toBe('teams/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0');
   expect(() => uploadKey('teams/hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ0/01JABCDEFGHJKMNPQRSTVWXYZ0')).toThrow(/not an upload's key/);
+});
+
+test('a list pages on past what the caller can\'t see: a page the scan\'s budget ran out on says where to go on; the end says it is the end', async () => {
+  const sendOne = async (u: Uploads, as: string, to: string, name: string) => {
+    const f = await u.upload(as, { to, bytes: enc(name), fileName: name });
+    await u.send(as, { to, uploads: [f.id] });
+    return f.id;
+  };
+  {
+    const { uploads } = await setUp({ scanBudget: 3 });
+    const old = [await sendOne(uploads, 'bo', '#general', 'v1.txt'), await sendOne(uploads, 'bo', '#general', 'v2.txt')];
+    // Seven newer, in ann's DM with cy, which bo can't read: more than two budgets' worth.
+    for (let i = 0; i < 7; i++) await sendOne(uploads, 'ann', 'cy', `x${i}.txt`);
+    const seen: string[] = [];
+    let before: string | null = null;
+    let pages = 0;
+    do {
+      const page: { uploads: { id: string }[]; next: string | null } = await uploads.list('bo', { limit: 50, before });
+      seen.push(...page.uploads.map((u) => u.id));
+      before = page.next;
+      pages++;
+    } while (before && pages < 10);
+    expect(seen).toStrictEqual([...old].reverse());
+    expect(pages).toBe(3);
+  }
+  {
+    // A full page whose batch has only rows the caller can't see left is the end.
+    const { uploads } = await setUp();
+    await sendOne(uploads, 'ann', 'cy', 'x1.txt');
+    await sendOne(uploads, 'ann', 'cy', 'x2.txt');
+    const v = await sendOne(uploads, 'bo', '#general', 'v.txt');
+    expect(await uploads.list('bo', { limit: 1 })).toMatchObject({ uploads: [{ id: v }], next: null });
+    const w = await sendOne(uploads, 'bo', '#general', 'w.txt');
+    expect(await uploads.list('bo', { limit: 1 })).toMatchObject({ uploads: [{ id: w }], next: w });
+    expect(await uploads.list('bo', { limit: 1, before: w })).toMatchObject({ uploads: [{ id: v }], next: null });
+  }
 });
 
 test('sending is one transaction: the message and its uploads commit together, or neither; two sends at once, one goes', async () => {

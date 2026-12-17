@@ -13,13 +13,17 @@ import { References, type Ref } from './references.ts';
 /** What a card is given: the item, read live, and the reference as the message wrote it. */
 export interface ItemCardProps { item: Item; ref: Ref }
 
+/** The message a text is, for its attachments: its id, and the reader's own uploads its local copy carries while it is being sent. */
+export interface MessageAt { messageId: string; ownPending: readonly string[] }
+
 /**
  * What a message's own attachments are, for a kind whose items a message can carry (uploads': the
  * files sent with it): `take` finds them in the text and gives back the words without their lines,
- * and `component` draws them under the words.
+ * and `component` draws them under the words. Given the message (`at`), it takes only what that
+ * message carries: a link to another message's item stays in the words, a reference drawn in place.
  */
 export interface Attachments<T = any> {
-  take(text: string): { words: string; refs: T } | undefined;
+  take(text: string, at?: MessageAt): { words: string; refs: T } | undefined;
   component: Component<{ refs: T; messageId: string; ownPending: readonly string[] }>;
 }
 
@@ -82,6 +86,12 @@ const CHANNELS: ItemView = { kind: CHANNEL_KIND, heading: 'Channels' };
  * Reads links in batches: every link asked for in one turn of the event loop goes in one
  * konjir_read_items (READ_MAX at a time), so a page of messages is one call however many chips it
  * draws. Each link's answer is its own, for the cache to keep by link.
+ *
+ * One bad link never fails the rest: a batch that fails is read again in halves, and a half that
+ * fails again in its halves, down to the link itself, which is unknown (the server won't read it).
+ * When both halves fail too, the server is taken to be failing, not a link: each waiter is given
+ * the error, for its query to retry as it does. So one bad link costs a few calls, and an
+ * unreachable server three.
  */
 export function batchReads(read: (links: string[]) => Promise<ItemRead[]>): (link: string) => Promise<ItemRead> {
   type Waiter = { resolve: (r: ItemRead) => void; reject: (e: unknown) => void };
@@ -92,15 +102,22 @@ export function batchReads(read: (links: string[]) => Promise<ItemRead[]>): (lin
     const now = waiting;
     waiting = new Map();
     const links = [...now.keys()];
+    const answer = (l: string, r: ItemRead) => { for (const w of now.get(l)!) w.resolve(r); };
+    const fail = (l: string, e: unknown) => { for (const w of now.get(l)!) w.reject(e); };
+    const done = (chunk: string[], results: ItemRead[]) =>
+      chunk.forEach((l, j) => answer(l, results[j]?.link === l ? results[j]! : results.find((x) => x.link === l) ?? { link: l, state: 'unknown' }));
+    // A part that failed while another read: its halves, until the link that fails.
+    const split = async (chunk: string[], e: unknown): Promise<void> => {
+      if (chunk.length === 1) { answer(chunk[0]!, { link: chunk[0]!, state: 'unknown' }); return; }
+      const half = Math.ceil(chunk.length / 2);
+      const parts = [chunk.slice(0, half), chunk.slice(half)];
+      const got = await Promise.allSettled(parts.map((p) => read(p)));
+      if (got.every((g) => g.status === 'rejected')) { for (const l of chunk) fail(l, e); return; }
+      await Promise.all(got.map((g, k) => (g.status === 'fulfilled' ? done(parts[k]!, g.value) : split(parts[k]!, g.reason))));
+    };
     for (let i = 0; i < links.length; i += READ_MAX) {
       const chunk = links.slice(i, i + READ_MAX);
-      read(chunk).then(
-        (results) => chunk.forEach((l, j) => {
-          const r = results[j]?.link === l ? results[j]! : results.find((x) => x.link === l) ?? { link: l, state: 'unknown' as const };
-          for (const w of now.get(l)!) w.resolve(r);
-        }),
-        (e) => chunk.forEach((l) => { for (const w of now.get(l)!) w.reject(e); }),
-      );
+      read(chunk).then((results) => done(chunk, results), (e) => (chunk.length === 1 ? fail(chunk[0]!, e) : split(chunk, e)));
     }
   };
   return (link) => new Promise<ItemRead>((resolve, reject) => {
@@ -169,12 +186,15 @@ export class Items {
     try { const u = new URL(item.href); return `${u.pathname}${u.search}`; } catch { return item.href; }
   }
 
-  /** A message's words without its attachments' lines, and the attachments, by the kinds that have them. */
-  message(text: string): { words: string; attachments: { view: ItemView; refs: unknown }[] } {
+  /**
+   * A message's words without its attachments' lines, and the attachments, by the kinds that have
+   * them. Given the message (`at`), only what it carries is taken; any other link stays in the words.
+   */
+  message(text: string, at?: MessageAt): { words: string; attachments: { view: ItemView; refs: unknown }[] } {
     let words = text;
     const attachments: { view: ItemView; refs: unknown }[] = [];
     for (const view of this.host.views) {
-      const got = view.attachments?.take(words);
+      const got = view.attachments?.take(words, at);
       if (!got) continue;
       words = got.words;
       attachments.push({ view, refs: got.refs });

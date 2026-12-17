@@ -71,6 +71,13 @@ describe('cards and chips', () => {
     expect(refs.layout(fenced)).toStrictEqual([{ type: 'text', text: fenced }]);
   });
 
+  test('nothing inside code is a reference: a fence, or inline code; what is outside still is', () => {
+    const text = `\`\`\`\n#general ${art()}\n\`\`\`\nrun \`curl ${art(B)}\` in #deploy, or \`\`#general\`\`, then [X](${art()})`;
+    expect(refs.find(text).map((r) => r.kind === 'channel' ? `#${r.id}` : r.id)).toStrictEqual(['#deploy', A]);
+    expect(refs.inline('see `#general` and #general').filter((p) => typeof p !== 'string')).toHaveLength(1);
+    expect(refs.links(`\`${art()}\``)).toStrictEqual([]);
+  });
+
   test('a message that is only a card has no words', () => {
     expect(refs.layout(`📎 X · document\n${art()}`)).toStrictEqual([{ type: 'card', ref: expect.objectContaining({ id: A }) }]);
   });
@@ -110,9 +117,26 @@ describe('reading', () => {
     expect(got.map((r) => r.link)).toStrictEqual(['a', 'b', 'a']);
   });
 
-  test('a failed read fails each link in it', async () => {
-    const load = batchReads(async () => { throw new Error('offline'); });
+  test('a server that fails every read fails each link, in a few calls', async () => {
+    let calls = 0;
+    const load = batchReads(async () => { calls++; throw new Error('offline'); });
     await expect(load('a')).rejects.toThrow('offline');
+    const many = Array.from({ length: 50 }, (_, i) => load(`l${i}`));
+    for (const p of many) await expect(p).rejects.toThrow('offline');
+    expect(calls).toBe(1 + 3);
+  });
+
+  test('one link the server refuses fails no other: it is unknown, the rest are read', async () => {
+    const calls: string[][] = [];
+    const load = batchReads(async (links) => {
+      calls.push(links);
+      if (links.includes('bad')) throw new Error('links[3]: too long');
+      return links.map((link) => ({ link, state: 'gone' as const }));
+    });
+    const names = ['a', 'b', 'c', 'bad', 'd', 'e', 'f', 'g'];
+    const got = await Promise.all(names.map((l) => load(l)));
+    expect(got.map((r) => `${r.link}:${r.state}`)).toStrictEqual(names.map((l) => `${l}:${l === 'bad' ? 'unknown' : 'gone'}`));
+    expect(calls.length).toBeLessThanOrEqual(1 + 2 * Math.ceil(Math.log2(names.length)));
   });
 });
 

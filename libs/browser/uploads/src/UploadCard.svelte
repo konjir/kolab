@@ -42,7 +42,7 @@
       <span class="meta">{metaOf(item, host.nameOf)}</span>
     </span>
   </a>
-  {#if host.makeArtifact}
+  {#if host.makeArtifact && item.where?.to !== null && !item.pending}
     <button type="button" class="act" aria-label="Make an artifact of {item.title}" title="Make an artifact" disabled={making} onclick={makeArtifact} data-testid="upload-make-artifact"><Glyph name="artifact" size={18} /></button>
   {/if}
 </div>

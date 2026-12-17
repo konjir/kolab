@@ -9,7 +9,7 @@ import type { KonjirAuth } from '../auth.js';
  *
  * - `POST   /api/teams/:team/artifacts`               publish: the raw bytes, what they are in headers
  * - `POST   /api/teams/:team/artifacts/:id/versions`  a new version, the same way
- * - `GET    /api/teams/:team/artifacts`               list (?in, made_by, limit, before)
+ * - `GET    /api/teams/:team/artifacts`               list (?in, made_by, q, limit, before)
  * - `GET    /api/teams/:team/artifacts/:id`           one (?v, text=1)
  * - `GET    /api/teams/:team/artifacts/:id/content`   its bytes (?v, download=1)
  * - `GET    /api/teams/:team/artifacts/:id/frame`     a live one's sandboxed page (?v)
@@ -52,7 +52,7 @@ export function artifactRoutes(artifacts: Artifacts, auth: KonjirAuth): Router {
   r.get(at, handle(async (req, res) => {
     const token = await sessionFor(req, auth, artifacts);
     const q = req.query;
-    res.json(await artifacts.list(token, { in: str(q.in), madeBy: str(q.made_by), limit: q.limit ? Number(q.limit) : undefined, before: str(q.before) }));
+    res.json(await artifacts.list(token, { in: str(q.in), madeBy: str(q.made_by), query: str(q.q), limit: q.limit ? Number(q.limit) : undefined, before: str(q.before) }));
   }));
   r.get(`${at}/:id`, handle(async (req, res) => {
     const token = await sessionFor(req, auth, artifacts);

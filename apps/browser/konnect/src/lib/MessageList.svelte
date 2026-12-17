@@ -195,7 +195,7 @@
         {@const gone = isGone(m.from, m.from_deleted)}
         {@const name = senderName(m, members)}
         {@const parent = m.reply_to ? byId.get(m.reply_to) : undefined}
-        {@const parts = items.message(m.message)}
+        {@const parts = items.message(m.message, { messageId: m.id, ownPending: m.pending ? (m.uploads ?? []) : [] })}
         {@const blocks = items.references.layout(parts.words)}
         <article
           class="row"

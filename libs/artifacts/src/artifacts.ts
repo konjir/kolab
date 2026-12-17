@@ -370,12 +370,14 @@ export class Artifacts {
 
   /**
    * The team's artifacts the caller can see, newest first: with `in`, one conversation's ('#name',
-   * or a member); with `madeBy`, one member's. `before` is the last id of the page before.
+   * or a member); with `madeBy`, one member's; with `query`, those whose titles have it (any
+   * case). `before` is the last id of the page before.
    */
-  async list(token: string, opts: { in?: string | null; madeBy?: string | null; limit?: number | null; before?: string | null } = {}): Promise<{ artifacts: ArtifactView[]; next: string | null }> {
+  async list(token: string, opts: { in?: string | null; madeBy?: string | null; query?: string | null; limit?: number | null; before?: string | null } = {}): Promise<{ artifacts: ArtifactView[]; next: string | null }> {
     const who = await this.host.whoIs(token);
     const limit = Math.min(Math.max(Math.trunc(Number(opts.limit ?? 50)) || 50, 1), LIST_MAX);
     const conv = opts.in ? await this.host.conversationTo(token, opts.in) : undefined;
+    const words = typeof opts.query === 'string' ? opts.query.trim().toLowerCase().slice(0, 200) : '';
     const out: ArtifactView[] = [];
     const seen = new Map<string, { read: boolean; send: boolean; label: string; to: string | null }>();
     let before = typeof opts.before === 'string' && /^[0-9A-Z]{26}$/.test(opts.before) ? opts.before : null;
@@ -383,9 +385,10 @@ export class Artifacts {
       const rows = (await this.db.query<Row>(
         `select * from artifact where team_id = $1 and deleted_at is null and ($2::text is null or id < $2)
            and ($3::text is null or channel_id = $3) and ($4::text is null or (dm_a = $4 and dm_b = $5)) and ($6::text is null or made_by = $6)
+           and ($8 = '' or strpos(lower(title), $8) > 0)
          order by id desc limit $7`,
         [who.team, before, conv && 'channel_id' in conv ? conv.channel_id : null, conv && 'dm' in conv ? conv.dm[0] : null, conv && 'dm' in conv ? conv.dm[1] : null,
-          opts.madeBy ? String(opts.madeBy).replace(/^@/, '') : null, limit + 1])).rows;
+          opts.madeBy ? String(opts.madeBy).replace(/^@/, '') : null, limit + 1, words])).rows;
       for (const r of rows.slice(0, limit)) {
         const k = r.channel_id ?? `${r.dm_a}|${r.dm_b}`;
         let access = seen.get(k);

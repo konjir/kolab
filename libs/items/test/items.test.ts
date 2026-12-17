@@ -3,7 +3,7 @@
 // searches and reads dispatched to each kind's provider. The providers here are fakes; the
 // server's tests run the real ones.
 import { expect, test } from '@jest/globals';
-import { CHANNEL_KIND, channelTagsIn, Items, ItemKinds, markdownRef, type Item, type ItemProvider } from '../src/index.js';
+import { CHANNEL_KIND, channelTagsIn, Items, ItemKinds, LINK_MAX, markdownRef, type Item, type ItemProvider } from '../src/index.js';
 
 // As @konjir/artifacts/kinds and @konjir/uploads/links have them.
 const ARTIFACT = { kind: 'artifact', link: /(?:https?:\/\/[^\s/]+)?\/([a-z0-9][a-z0-9-]{0,39})\/artifacts\/([0-9A-HJKMNP-TV-Z]{26})(?:\?v=(\d{1,6}))?/ };
@@ -102,4 +102,23 @@ test('Items dispatches a search to each kind asked for, in their order, and read
     { link: links[6], state: 'unknown' },
   ]);
   expect(calls).toStrictEqual([`artifact resolve ${A},${B},${G}`, `upload resolve ${U}`]);
+  calls.splice(0);
+
+  // A link too long to be a reference is unknown, and the others in the same read are read as ever.
+  const long = `${O}/hub/uploads/${U}/${'x'.repeat(3000)}.log`;
+  expect((await items.read('t', [long, links[0]!])).results).toStrictEqual([
+    { link: long, state: 'unknown' },
+    { link: links[0], state: 'ok', item: item('artifact', A, 'Runbook') },
+  ]);
+  expect(calls).toStrictEqual([`artifact resolve ${A}`]);
+});
+
+test('a link longer than LINK_MAX is no reference: scanning leaves it as words, and parsing it gives nothing', () => {
+  const long = `${O}/hub/uploads/${U}/${'x'.repeat(LINK_MAX)}.log`;
+  const short = `${O}/hub/artifacts/${A}`;
+  expect(kinds().scan(`see ${long} and ${short}`, at).map((r) => r.link)).toStrictEqual([short]);
+  expect(kinds().parse(long, at)).toBeUndefined();
+  const justFits = `${O}/hub/uploads/${U}/${'x'.repeat(LINK_MAX - `${O}/hub/uploads/${U}/`.length)}`;
+  expect(justFits).toHaveLength(LINK_MAX);
+  expect(kinds().scan(justFits, at)).toHaveLength(1);
 });

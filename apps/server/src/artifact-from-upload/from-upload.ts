@@ -43,8 +43,12 @@ export async function artifactFromUpload(artifacts: Artifacts, uploads: Uploads,
   try {
     return await artifacts.publish(token, { ...input, ...(u.message_id ? { replyTo: u.message_id } : {}) });
   } catch (e) {
-    // The upload's message may be gone (its sender's account deleted): then its card is posted without the reply.
-    if (e instanceof ArtifactError || !u.message_id) throw e;
+    // The upload's message may be gone (its sender's account deleted): then its card is posted
+    // without the reply. Only then: any other failure may have come after the card was posted.
+    if (!u.message_id || !replyMissing(e)) throw e;
     return artifacts.publish(token, input);
   }
 }
+
+/** Whether sending failed because the message it replies to isn't there (the engine's LimitError for reply_to). */
+export const replyMissing = (e: unknown) => e instanceof Error && !(e instanceof ArtifactError) && /\breply_to names no message\b/.test(e.message);

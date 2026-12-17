@@ -4,6 +4,7 @@
   which can be narrowed by kind, by who made it, and by words in the title (`query`).
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { KINDS, type ArtifactKind } from '@konjir/artifacts/kinds';
   import { artifactsHost } from './context.ts';
   import { KIND_GLYPHS, KIND_WORDS, ago, versionWords } from './format.ts';
@@ -23,10 +24,16 @@
   let kind = $state<ArtifactKind | ''>('');
   let madeBy = $state('');
   $effect(() => { madeBy = firstMaker; });
-  const q = artifactsQuery(() => ({ in: where, madeBy: madeBy || undefined }));
+  // The words go to the server, once typing pauses, so an artifact older than the first page is found too.
+  let words = $state(untrack(() => query.trim().toLowerCase()));
+  $effect(() => {
+    const w = query.trim().toLowerCase();
+    const t = setTimeout(() => { words = w; }, w ? 200 : 0);
+    return () => clearTimeout(t);
+  });
+  const q = artifactsQuery(() => ({ in: where, madeBy: madeBy || undefined, query: words || undefined }));
   const all = $derived(q.data?.artifacts ?? []);
-  const words = $derived(query.trim().toLowerCase());
-  const shown = $derived(all.filter((a) => (!kind || a.kind === kind) && (!words || a.title.toLowerCase().includes(words))));
+  const shown = $derived(all.filter((a) => (!kind || a.kind === kind)));
   const makers = $derived([...new Set([...all.map((a) => a.made_by), ...(madeBy ? [madeBy] : [])])].sort());
 
   function open(e: MouseEvent, href: string) {
@@ -54,7 +61,7 @@
   <div class="k-card">
     {#if q.isPending}<p class="k-hint">Reading…</p>
     {:else if q.isError}<p class="k-hint k-problem" role="alert">Couldn't read them: {q.error?.message}</p>
-    {:else if !shown.length}<p class="k-hint" data-testid="artifact-list-empty">{words && all.length ? `No artifact called “${query.trim()}”.` : all.length ? 'None of that kind.' : where ? `Nothing has been posted as an artifact in ${where} yet.` : 'No artifacts yet.'}</p>{/if}
+    {:else if !shown.length}<p class="k-hint" data-testid="artifact-list-empty">{words && !all.length ? `No artifact called “${query.trim()}”.` : all.length ? 'None of that kind.' : where ? `Nothing has been posted as an artifact in ${where} yet.` : 'No artifacts yet.'}</p>{/if}
     {#each shown as a (a.id)}
       {@const href = host.openHref(a.id)}
       <a class="k-row" {href} onclick={(e) => open(e, href)} data-testid="artifact-row" data-artifact={a.id}>

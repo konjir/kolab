@@ -1,13 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { McpTool, type McpToolContext } from '@onivoro/server-mcp';
 import * as z from 'zod/v4';
-import { FIND_MAX, READ_MAX, type Items } from '@konjir/items';
+import { FIND_MAX, LINK_MAX, READ_MAX, type Items } from '@konjir/items';
 import { RoleError } from '@konjir/engine';
 import { args } from '../args.js';
 import { fail, ok, sessionOf } from '../results.js';
 
 /** The team's items, as the server's tools reach them (items/index.ts). */
 export const ITEMS = Symbol('ITEMS');
+
+/** The most characters one read's links have in all: READ_MAX links of the longest a reference is, twice over. */
+const READ_TOTAL = READ_MAX * LINK_MAX * 2;
 
 const find = args({
   query: z.string().max(200).describe('Words its title has (any case); empty for the newest. A leading # is dropped, as the composer\'s picker types it'),
@@ -16,7 +19,8 @@ const find = args({
   limit: z.number().int().min(1).max(FIND_MAX).optional().describe('How many of each kind: 5 by default'),
 });
 const read = args({
-  links: z.array(z.string().max(2048)).max(READ_MAX).describe(`References, as messages carry them: app links (…/<team>/artifacts/<id>, …/<team>/uploads/<id>/<name>, …/<team>/c/channel/<name>) or a channel's #name; up to ${READ_MAX}`),
+  // A link too long to be one is answered unknown, never failing the rest; only the whole is bounded.
+  links: z.array(z.string()).max(READ_MAX).refine((ls) => ls.reduce((n, l) => n + l.length, 0) <= READ_TOTAL, { message: `links are at most ${READ_TOTAL} characters in all` }).describe(`References, as messages carry them: app links (…/<team>/artifacts/<id>, …/<team>/uploads/<id>/<name>, …/<team>/c/channel/<name>) or a channel's #name; up to ${READ_MAX}`),
 });
 
 /**

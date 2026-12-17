@@ -124,6 +124,11 @@ test('a direct conversation\'s artifact: the two in it see it, and an agent\'s o
   expect((await artifacts.list('cy')).artifacts).toStrictEqual([]);
   expect((await artifacts.list('bo', { in: 'ann-rev' })).artifacts.map((a) => a.id)).toStrictEqual([artifact.id]);
   expect((await artifacts.list('bo', { in: '#general' })).artifacts).toStrictEqual([]);
+  // Listing by words in the title, any case, past the newest that don't have them.
+  const { artifact: plan } = await artifacts.publish('bo', { to: '#general', bytes: enc('# Old plan'), fileName: 'plan.md', title: 'The Old Plan' });
+  for (let i = 0; i < 3; i++) await artifacts.publish('bo', { to: '#general', bytes: enc(`# n${i}`), fileName: `n${i}.md` });
+  expect((await artifacts.list('bo', { query: ' old PLAN ', limit: 1 })).artifacts.map((a) => a.id)).toStrictEqual([plan.id]);
+  expect((await artifacts.list('bo', { query: 'nothing like it' })).artifacts).toStrictEqual([]);
 });
 
 test('what is published is checked: its kind, its size, its text, its bytes; a team\'s quota when an admin sets one', async () => {

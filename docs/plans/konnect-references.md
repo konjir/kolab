@@ -288,8 +288,9 @@ Pure, no dependencies, one entry point (`@konjir/items`): the app imports it as 
   - `.scan(text, {origin, team})`: every reference in a message's text, in order. Only links to
     `origin` (the installation's, as the server writes links) in `team` count: a relative link,
     another host's (`https://konnect.example.com.evil/…` too), another team's, or one inside another
-    address (`https://x/?u=<link>`) isn't one. A markdown link's `)` and trailing punctuation are
-    left out of the link. With no origin, nothing counts.
+    address (`https://x/?u=<link>`) isn't one, nor is one longer than `LINK_MAX` (2,048
+    characters: no link konnect writes comes near it). A markdown link's `)` and trailing
+    punctuation are left out of the link. With no origin, nothing counts.
 - `channelTagsIn(text)`: each `#name` in a text, once, never inside a word or link (`a#b`, `/x#y`,
   `&#35;`), for the app to turn the team's channels into chips. `channelPath(team, name)`,
   `CHANNEL_LINK`, `CHANNEL_TAG`, `markdownRef`, `labelOf`.
@@ -305,8 +306,9 @@ agent's); the break-glass token is refused.
   - `query`: words the title has, any case, matched anywhere (`strpos`), up to 200; a leading `#`
     is dropped; empty gives the newest.
   - `in`: a conversation as sending names it, `'#channel'` or a member (the DM with them). Its
-    items come first, then everyone else's, each newest first. A channel it names that isn't there
-    is an error (`AccessError: team hub has no channel #x…`).
+    items come first, then everyone else's, each newest first. One the session hasn't (a channel
+    that isn't there, a member who has left: the composer passes a DM's other member) is let go:
+    nothing comes first, and the search is as without it.
   - `kinds`: only these; a kind the installation hasn't is ignored.
   - `limit`: of each kind, 1–50, 5 by default.
   - `items`: kind after kind in `kinds`' order (channel, artifact, upload), each up to `limit`.
@@ -316,8 +318,9 @@ agent's); the break-glass token is refused.
     a DM's only to the two in it and an agent's owner.
   - `kinds` (the answer's): the kinds this installation has, for the picker's headings.
 - **`konjir_read_items {links}`** → `{results: ItemRead[]}`, one per link, in the order given, up
-  to 200 (more is refused). A link is an app link as above, with or without `?v=n`, or a channel's
-  `#name`. One query per kind, whatever the count.
+  to 200 (more is refused, as are links of more than 819,200 characters in all). A link is an app
+  link as above, with or without `?v=n`, or a channel's `#name`. A link too long to be a reference
+  is `unknown`, never failing the rest. One query per kind, whatever the count.
   - `ok`: the item, read live (an artifact renamed since shows its new title; the version a link
     names isn't reflected in `item`, which is the artifact's latest).
   - `forbidden`: it is there, but in a conversation the reader can't read, or it is another's
@@ -365,9 +368,14 @@ agent's); the break-glass token is refused.
   (startServer's, which links share).
 - `apps/server/src/artifacts/items.ts` over `Artifacts.search` and `Artifacts.resolve`
   (`ArtifactBrief`); `apps/server/src/uploads/items.ts` over `Uploads.search`, `Uploads.list` and
-  `Uploads.resolve`. Each looks at up to 2,000 rows past those the caller can't see.
+  `Uploads.resolve`. Each looks at up to 2,000 rows past those the caller can't see. A list page
+  that runs out of those first is short, even empty, with `next` the last row looked at, so the
+  next page goes on from there; `next` is null only at the end.
 - `apps/server/src/artifact-from-upload/`: the one place the two modules meet (the tool and the
   route), over `Uploads.forCopy` and `Artifacts.publish` (which now takes `from`, for the audit).
+  A pending upload is refused (`isn't sent yet`). The card is posted in reply to the file's
+  message; only if that message is gone (`reply_to names no message`) is it posted again without
+  the reply, since any other failure may have come after it was posted.
   A fork without either module leaves this folder out with its two lines.
 - No migration: the searches are plain queries on the team's rows. If a big team makes them slow,
   indexes on `lower(artifact.title)` and `lower(upload.file_name)` by team come in one.
@@ -406,14 +414,16 @@ no TanStack Query: the registry, the chips and the picker, knowing none of the m
   `href` of a channel, from `konjir_find_items`) and uses the page's until then.
 - **Reading.** `References` (pure, `references.ts`) finds a text's references over `ItemKinds.scan`
   (a markdown link's whole `[label](link)`, its label unescaped; a `#name` only when the team has
-  that channel; nothing inside a ``` fence), cuts it into words and chips (`inline`), and lays a
+  that channel; nothing inside code, a ``` fence or `inline code`), cuts it into words and chips (`inline`), and lays a
   message out (`layout`): each reference on a line of its own a card, with the server's `📎`
   caption above it left out, unless there are more than three (`MAX_CARDS`), when all are chips.
   Every link is read through one batcher (`batchReads`): what is asked in one turn of the event
   loop goes in one `konjir_read_items`, 200 at a time, and each answer is cached by link
   (`[team, 'items', 'read', link]`, a minute fresh, re-read by the live stream with the team's
   other queries, kept in the persisted cache). `MessageList` prefetches the links of every message
-  loaded, so a page of messages is one call. Channels need no read.
+  loaded, so a page of messages is one call. Channels need no read. A batch the server fails is
+  read again in halves, down to the link that fails, which is `unknown`; when both halves fail
+  too, the server is failing, and each read gets the error to retry as its query does.
 - **Drawing.** `ItemRef` reads one reference: `ok` a chip (`ItemChip`: glyph, live title; an
   image's chip shows a 160 × 120 preview while pointed at or focused) or, on its own line, the
   kind's card (artifacts': `ArtifactCard` as it was; uploads': `UploadCard`, below); `forbidden` a
@@ -424,14 +434,16 @@ no TanStack Query: the registry, the chips and the picker, knowing none of the m
   the same way (never code). The forbidden chip is drawn from the read alone: no card, so nothing
   else is asked of the server.
 - **`MessageList`** asks the registry (`items.message`, then `references.layout`) instead of
-  calling `artifactInMessage` and `uploadsInMessage`: attachments first (uploads' `take`, which is
-  `uploadsInMessage`, and `MessageUploads` deciding by `linkHolds` as before), then the words as
-  blocks of text and cards. `artifactInMessage` stays in `links.ts`, unused by the app.
+  calling `artifactInMessage` and `uploadsInMessage`: attachments first (uploads' `take`, given
+  the message, which takes only the files it carries: by `linkHolds` once the upload is read, and
+  until then a link with a `📎` line above it, as the server writes a message's files), then the
+  words as blocks of text and cards. `artifactInMessage` stays in `links.ts`, unused by the app.
 - **Attachments vs references.** A file link on a line of its own that doesn't hold (another
-  message's file) is drawn by `MessageUploads` as a reference: `ItemRef` with a card, so an
-  `UploadCard` or a locked chip, never the grid; a relative or another host's link stays words
-  (`upload-words`), as before. Such a link is drawn where `MessageUploads` is, under the words,
-  rather than at its line: the server writes a message's own files at its end anyway.
+  message's file) stays in the words, its `📎` line with it, and `layout` draws it where it
+  stands, a card (`UploadCard`) or a locked chip, up to three cards like any other reference;
+  never the grid. Should one taken before its upload was read turn out not to hold,
+  `MessageUploads` still draws it as a reference. "Make an artifact" is offered only where the
+  server would make one: a sent file in a conversation the reader can send in (`to`).
 - **`UploadCard`** (uploads): a file referred to on a line of its own, drawn as an artifact's card
   is (thumbnail or glyph, name, `1.2 MB · #general · bo · 3d`) so it reads as a reference, not as
   the message's own file; an image opens the lightbox, anything else its page.
@@ -443,8 +455,12 @@ no TanStack Query: the registry, the chips and the picker, knowing none of the m
   once the typing pauses (150 ms), the last answer kept while the next is read. Headings
   Channels, Artifacts and Files; rows with a glyph or an image's thumbnail, the title, and
   `detail · where · by · age`. The field keeps the focus: ↑/↓ move the mark (also with the
-  pointer), Enter or Tab take it, Escape closes; the field has `aria-activedescendant`. The `@`
-  list gained the same arrow keys, its first row marked as before.
+  pointer), Tab takes it, Escape closes; the field has `aria-activedescendant`. Enter takes a row
+  only when the arrow keys marked it, or when the first is a channel whose name starts with what
+  is typed (`enterPicks`); otherwise it sends, so `fixed in #1` goes as written. No key takes a
+  row from results for an older query (`fresh`): Enter then completes one of the team's channels
+  so named, or sends. A `#` word may have dots and underscores (`#report.pdf`). The `@` list
+  gained the same arrow keys, its first row marked as before.
 - **The hint** says who can open an item from a direct conversation other than this one: "Only you
   and @bo can open this", or "Only @ann-claude and @cy can open this" for one the reader reads as
   an agent's owner. An item in another channel has none: the whole team reads every channel, so
@@ -476,7 +492,8 @@ no TanStack Query: the registry, the chips and the picker, knowing none of the m
   (the app's `NavTabs`) **Artifacts** (`ArtifactList`, which gained `query`) and **Files**
   (`UploadList`, new in uploads: the sent files, 50 a page with More, narrowed by type and by who
   sent them; an image opens the lightbox, any other file its page), and one search field for both
-  (artifacts by title in the list loaded; files by name on the server, once the typing pauses).
+  (each searched by the server once the typing pauses, so older ones are found too: artifacts by
+  title, `konjir_list_artifacts`' `query`, `GET …/artifacts?q=`; files by name).
   The tab is in the address (`?tab=files`). The sidebar's row says Library (`team-artifacts`
   still); the conversation header's button keeps its place and testid, labelled "Library of #x".
 

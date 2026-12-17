@@ -62,9 +62,10 @@ export class References {
     return { kind: r.kind, id: r.id, version: r.version, link: r.link, ...(label !== undefined ? { label } : {}), raw: link, start: 0, end: link.length };
   }
 
-  /** Every reference in `text`, in order, none inside another. */
+  /** Every reference in `text`, in order, none inside another; none inside code (a ``` fence, or `inline code`), which stays as written. */
   find(text: string): Ref[] {
     if (typeof text !== 'string' || !text) return [];
+    const code = codeIn(text);
     const found: Ref[] = [];
     for (const r of this.kinds.scan(text, this.scope)) {
       if (r.kind === 'channel' && !this.channels.has(r.id)) continue;
@@ -76,7 +77,10 @@ export class References {
     }
     found.sort((a, b) => a.start - b.start || b.end - a.end);
     const out: Ref[] = [];
-    for (const r of found) if (!out.length || r.start >= out.at(-1)!.end) out.push(r);
+    for (const r of found) {
+      if (code.some(([a, b]) => r.start < b && r.end > a)) continue;
+      if (!out.length || r.start >= out.at(-1)!.end) out.push(r);
+    }
     return out;
   }
 
@@ -151,6 +155,17 @@ function fenced(text: string): [number, number][] {
     at += line.length + 1;
   }
   if (open >= 0) out.push([open, text.length]);
+  return out;
+}
+
+/** Where code is in a text: its ``` fences, and its `inline code` outside them, as [start, end). */
+function codeIn(text: string): [number, number][] {
+  const fences = fenced(text);
+  const out = [...fences];
+  for (const m of text.matchAll(/(`+)[^\n]*?[^`\n]\1(?!`)/g)) {
+    const at = m.index!;
+    if (!fences.some(([a, b]) => at >= a && at < b)) out.push([at, at + m[0].length]);
+  }
   return out;
 }
 

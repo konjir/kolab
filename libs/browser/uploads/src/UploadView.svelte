@@ -8,6 +8,7 @@
 <script lang="ts">
   import { useQueryClient } from '@tanstack/svelte-query';
   import { shapeOf, sizeOf } from '@konjir/uploads/links';
+  import { canMakeArtifact } from './api.ts';
   import { uploadsHost } from './context.ts';
   import Glyph from './Glyph.svelte';
   import { changed, uploadsQuery } from './queries.svelte.ts';
@@ -59,7 +60,7 @@
       <span class="title"><h1 data-testid="upload-name">{u.file_name}</h1>
         <span class="meta">{sizeOf(u.bytes)} · {u.content_type} · sent by {host.nameOf(u.uploaded_by)} in {#if where}<a href={where}>{u.conversation}</a>{:else}{u.conversation}{/if}</span></span>
       <a class="button" href={download} download={u.file_name} data-testid="upload-download"><Glyph name="download" />Download</a>
-      {#if host.makeArtifact}<button type="button" class="button" onclick={makeArtifact} disabled={making} data-testid="upload-make-artifact"><Glyph name="artifact" />{making ? 'Making…' : 'Make an artifact'}</button>{/if}
+      {#if host.makeArtifact && canMakeArtifact(u)}<button type="button" class="button" onclick={makeArtifact} disabled={making} data-testid="upload-make-artifact"><Glyph name="artifact" />{making ? 'Making…' : 'Make an artifact'}</button>{/if}
       {#if u.can_delete}<button type="button" class="button" onclick={remove} data-testid="upload-delete"><Glyph name="delete" />Delete</button>{/if}
     </header>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}

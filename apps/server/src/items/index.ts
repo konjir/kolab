@@ -15,7 +15,9 @@ export { ITEMS, ItemTools } from './tools.js';
 /** The items of these kinds, channels first, read against the installation's origin and each session's team. */
 export function makeItems(konnect: Konnect, at: { readonly origin: string }, providers: ItemProvider[]): Items {
   const kinds = new ItemKinds<ItemProvider>([channelItems(konnect, at), ...providers]);
-  return new Items(kinds, async (token) => ({ origin: at.origin, team: (await konnect.whoIs(token)).team }));
+  return new Items(kinds, async (token) => ({ origin: at.origin, team: (await konnect.whoIs(token)).team }),
+    // A search `in` a channel there isn't, or with someone who has left, puts nothing first: never a failure.
+    (token, where) => konnect.conversationTo(token, where).then(() => true, () => false));
 }
 
 export const itemProviders = (items: Items) => [{ provide: ITEMS, useValue: items }, ItemTools];

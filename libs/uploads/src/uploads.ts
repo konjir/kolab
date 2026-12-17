@@ -123,15 +123,17 @@ export class Uploads {
   private readonly offWhy: string;
   private readonly now: () => number;
   private readonly perMinute: number;
+  private readonly scanBudget: number;
   private window = { at: 0, counts: new Map<string, number>() };
 
   /**
    * `store` null: uploads are off on this installation (a public host with no bucket), and every
    * verb that needs bytes says so; what is kept can still be listed and deleted.
    */
-  constructor(o: { db: Db; store: BlobStore | null; host: UploadHost; settings: { registry: { get<T>(d: { key: string; default: T; check(v: unknown): T; about: string }): Promise<T> }; keys: UploadSettings }; offWhy?: string; now?: () => number; perMinute?: number }) {
+  constructor(o: { db: Db; store: BlobStore | null; host: UploadHost; settings: { registry: { get<T>(d: { key: string; default: T; check(v: unknown): T; about: string }): Promise<T> }; keys: UploadSettings }; offWhy?: string; now?: () => number; perMinute?: number; scanBudget?: number }) {
     this.db = o.db; this.store = o.store; this.host = o.host; this.settings = o.settings;
     this.perMinute = o.perMinute ?? UPLOADS_PER_MINUTE;
+    this.scanBudget = o.scanBudget ?? SEARCH_SCAN;
     this.offWhy = o.offWhy ?? 'uploads are off on this installation: it has no store for them (KONJIR_ARTIFACT_BUCKET)';
     this.now = o.now ?? Date.now;
   }
@@ -361,7 +363,8 @@ export class Uploads {
    * ('#name', or a member); with `query`, those whose file names have it (any case). `before` is
    * the last id of the page before. A pending upload is never listed: it is its sender's tray, not
    * yet the conversation's. Deleted ones aren't either. At most SEARCH_SCAN uploads are looked at
-   * past those the caller can't see.
+   * a page: when that runs out first, the page may be short, even empty, and `next` is the last one
+   * looked at, for the next page to go on from. `next` is null only at the end.
    */
   async list(token: string, opts: { in?: string | null; query?: string | null; limit?: number | null; before?: string | null } = {}): Promise<{ uploads: UploadView[]; next: string | null }> {
     const who = await this.host.whoIs(token);
@@ -369,7 +372,7 @@ export class Uploads {
     const conv = opts.in ? await this.host.conversationTo(token, opts.in) : undefined;
     const before = typeof opts.before === 'string' && ID.test(opts.before) ? opts.before : null;
     const got = await this.scan(who, token, { words: wordsOf(opts.query), conv, inside: conv ? true : null, before, limit, budget: { scanned: 0 } });
-    return { uploads: got.views, next: got.more ? got.views.at(-1)?.id ?? null : null };
+    return { uploads: got.views, next: got.more ? got.next : null };
   }
 
   /**
@@ -388,10 +391,19 @@ export class Uploads {
     return [...first, ...rest];
   }
 
-  /** Sent uploads the caller can see, newest first, a hundred rows at a time, until `limit` or the scan's budget. */
-  private async scan(who: Who, token: string, o: { words: string; conv: ConversationRef | undefined; inside: boolean | null; before: string | null; limit: number; budget: { scanned: number } }): Promise<{ views: UploadView[]; more: boolean }> {
+  /**
+   * Sent uploads the caller can see, newest first, a hundred rows at a time, until `limit` or the
+   * scan's budget. `more`: there may be more past `next`, where the next page starts (the last one
+   * given, or, when the budget ran out first, the last one looked at).
+   */
+  private async scan(who: Who, token: string, o: { words: string; conv: ConversationRef | undefined; inside: boolean | null; before: string | null; limit: number; budget: { scanned: number } }): Promise<{ views: UploadView[]; more: boolean; next: string | null }> {
     const views: UploadView[] = [];
     const access = new Map<string, Access | undefined>();
+    const seen = async (r: Row) => {
+      const k = r.channel_id ?? `${r.dm_a}|${r.dm_b}`;
+      if (!access.has(k)) access.set(k, await this.visible(who, token, r));
+      return access.get(k);
+    };
     let before = o.before;
     for (;;) {
       const rows = (await this.db.query<Row>(
@@ -399,16 +411,21 @@ export class Uploads {
            and ($7::boolean is null or (coalesce(channel_id = $4::text, false) or coalesce(dm_a = $5::text and dm_b = $6::text, false)) = $7::boolean)
          order by id desc limit 100`,
         [who.team, o.words, before, o.conv && 'channel_id' in o.conv ? o.conv.channel_id : null, o.conv && 'dm' in o.conv ? o.conv.dm[0] : null, o.conv && 'dm' in o.conv ? o.conv.dm[1] : null, o.inside])).rows;
+      const full = rows.length === 100;
       for (const [i, r] of rows.entries()) {
         o.budget.scanned++;
-        const k = r.channel_id ?? `${r.dm_a}|${r.dm_b}`;
-        if (!access.has(k)) access.set(k, await this.visible(who, token, r));
-        const a = access.get(k);
+        const a = await seen(r);
         if (a) views.push(this.view(who, r, a, await this.deletes(who, r)));
-        if (views.length === o.limit) return { views, more: i < rows.length - 1 || rows.length === 100 };
-        if (o.budget.scanned >= SEARCH_SCAN) return { views, more: false };
+        if (views.length === o.limit) {
+          // More: past this batch, or one the caller can see left in it.
+          let more = full;
+          for (const rest of rows.slice(i + 1)) { if (more) break; more = !!(await seen(rest)); }
+          return { views, more, next: r.id };
+        }
+        const last = i === rows.length - 1 && !full;
+        if (o.budget.scanned >= this.scanBudget) return { views, more: !last, next: last ? null : r.id };
       }
-      if (rows.length < 100) return { views, more: false };
+      if (!full) return { views, more: false, next: null };
       before = rows[rows.length - 1]!.id;
     }
   }
@@ -438,13 +455,14 @@ export class Uploads {
   /**
    * An upload, for another module to copy (an artifact made from it): what it is, where the caller
    * would send to its conversation (null where they can't), and `read`, its bytes. Only for whoever
-   * may see it, and never a deleted one.
+   * may see it, and never a deleted one or one not yet sent.
    */
   async forCopy(token: string, id: string): Promise<{ upload: UploadView; to: string | null; read(): Promise<Uint8Array> }> {
     const store = this.needStore();
     const who = await this.host.whoIs(token);
     const { row, access } = await this.row(who, token, id);
     if (row.deleted_at) throw new UploadError('missing', `${row.file_name} was deleted`);
+    if (!isSent(row)) throw new UploadError('refused', `${row.file_name} isn't sent yet: send it, then make an artifact of it`);
     const key = uploadKey(row.storage_key);
     return { upload: this.view(who, row, access, await this.deletes(who, row)), to: access.send ? access.to : null, read: () => store.get(key) };
   }

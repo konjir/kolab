@@ -6,7 +6,7 @@
 <script lang="ts">
   import { useQueryClient } from '@tanstack/svelte-query';
   import { sizeOf } from '@konjir/uploads/links';
-  import type { Upload } from './api.ts';
+  import { canMakeArtifact, type Upload } from './api.ts';
   import { uploadsHost } from './context.ts';
   import Glyph from './Glyph.svelte';
   import { changed } from './queries.svelte.ts';
@@ -61,7 +61,7 @@
   <div class="bar">
     <span class="title"><span class="name" data-testid="lightbox-name">{u.file_name}</span><span class="meta">{sizeOf(u.bytes)} · {host.nameOf(u.uploaded_by)}{uploads.length > 1 ? ` · ${i + 1} of ${uploads.length}` : ''}</span></span>
     <a class="tool" href={host.api.contentUrl(u.id, u.file_name, true)} download={u.file_name} aria-label="Download" title="Download" data-testid="lightbox-download"><Glyph name="download" size={20} /></a>
-    {#if host.makeArtifact}
+    {#if host.makeArtifact && canMakeArtifact(u)}
       <button type="button" class="tool" aria-label="Make an artifact" title="Make an artifact" onclick={makeArtifact} disabled={making} data-testid="lightbox-make-artifact"><Glyph name="artifact" size={20} /></button>
     {/if}
     {#if u.can_delete}

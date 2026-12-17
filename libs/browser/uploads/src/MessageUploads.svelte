@@ -15,7 +15,7 @@
 <script lang="ts">
   import { linkHolds, shapeOf, sizeOf, type UploadRef } from '@konjir/uploads/links';
   import { ItemRef, maybeItems } from '@konjir/browser-items';
-  import type { Upload } from './api.ts';
+  import { canMakeArtifact, type Upload } from './api.ts';
   import { uploadsHost } from './context.ts';
   import Glyph from './Glyph.svelte';
   import Lightbox from './Lightbox.svelte';
@@ -84,7 +84,7 @@
           <span class="text"><span class="name">{s.u!.file_name}</span><span class="meta">{sizeOf(s.u!.bytes)} · {s.u!.content_type}</span></span>
           <span class="icon plain"><Glyph name="download" /></span>
         </a>
-        {#if host.makeArtifact}
+        {#if host.makeArtifact && canMakeArtifact(s.u!)}
           <button type="button" class="act" aria-label="Make an artifact of {s.u!.file_name}" title="Make an artifact" disabled={making === s.u!.id}
             onclick={() => makeArtifact(s.u!)} data-testid="upload-make-artifact"><Glyph name="artifact" size={18} /></button>
         {/if}

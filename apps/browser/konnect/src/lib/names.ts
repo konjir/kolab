@@ -59,12 +59,35 @@ export function mentionsIn(text: string, members: Pick<Member, 'actor' | 'owner'
   return out;
 }
 
-/** The `@` or `#` word the cursor is in, if any: what to complete, and where it starts. */
+/**
+ * The `@` or `#` word the cursor is in, if any: what to complete, and where it starts. A `#` word
+ * may have dots and underscores too, as file names do (`#report.pdf`); a space ends either.
+ */
 export function completing(text: string, cursor: number): { kind: '@' | '#'; query: string; start: number } | undefined {
   const before = text.slice(0, cursor);
-  const m = /(^|\s)([@#])([a-z0-9/-]*)$/i.exec(before);
+  const m = /(^|\s)(?:(@)([a-z0-9/-]*)|(#)([a-z0-9/._-]*))$/i.exec(before);
   if (!m) return undefined;
-  return { kind: m[2] as '@' | '#', query: m[3]!.toLowerCase(), start: before.length - m[3]!.length - 1 };
+  const query = m[3] ?? m[5]!;
+  return { kind: (m[2] ?? m[4]) as '@' | '#', query: query.toLowerCase(), start: before.length - query.length - 1 };
+}
+
+/**
+ * What Enter takes from the `#` picker, if anything; otherwise Enter sends (or breaks the line).
+ * The row marked, once the arrow keys have moved the mark (`moved`) over results for what is typed
+ * now (`fresh`); else a channel whose name starts with what is typed: the first result, when it is
+ * one, or, while the results are for something typed before, the first of the team's channels so
+ * named. Never a file or an artifact unasked: `fixed in #1` and Enter sends, rather than putting in
+ * some `IMG_1234.jpg`.
+ */
+export function enterPicks<T extends { kind: string; id: string }>(o: { query: string; moved: boolean; fresh: boolean; found: readonly T[]; active: number; channels: readonly string[] }): { item: T } | { channel: string } | undefined {
+  if (o.fresh && o.moved && o.found.length) return { item: o.found[Math.min(o.active, o.found.length - 1)]! };
+  if (!o.query) return undefined;
+  if (o.fresh) {
+    const first = o.found[0];
+    return first?.kind === 'channel' && first.id.startsWith(o.query) ? { item: first } : undefined;
+  }
+  const channel = o.channels.find((c) => c.toLowerCase().startsWith(o.query));
+  return channel ? { channel } : undefined;
 }
 
 /** Candidates for the word being completed: names that start with it first, then those that contain it. */

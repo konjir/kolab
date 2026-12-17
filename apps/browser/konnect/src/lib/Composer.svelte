@@ -5,8 +5,10 @@
   app has no references, completes channels. A count shows near the 32,000-character limit; Send is
   off when there is nothing to send or too much. A reply shows what it answers, with a way to drop
   it. With a keyboard of the machine's own, Enter sends and Shift+Enter breaks the line; while
-  names or things are offered, the arrow keys move through them, Enter or Tab takes the one marked
-  and Escape puts them away. A phone's keyboard has no Enter to spare: its Enter breaks the line.
+  names are offered, the arrow keys move through them, Enter or Tab takes the one marked and Escape
+  puts them away. In the `#` picker Tab takes the row marked, but Enter only one the arrow keys
+  marked, or a channel whose name starts with what is typed (enterPicks): otherwise it sends, so
+  `fixed in #1` goes as written. A phone's keyboard has no Enter to spare: its Enter breaks the line.
 
   A channel picked goes in as `#name`; an artifact or a file as its markdown link, `[title](link)`,
   which Backspace just after deletes whole, and whose address the caret never rests in. `linkTo()`
@@ -20,11 +22,11 @@
   files, the limit itself.
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { Icon } from '@konjir/browser-ui';
   import { ItemPicker, caretOutside, deleteRefBefore, insertRef, maybeItems, type Item } from '@konjir/browser-items';
   import { MAX_MESSAGE_TEXT, textLength } from '@konjir/types';
-  import { complete, completing, suggestions } from './names.ts';
+  import { complete, completing, enterPicks, suggestions } from './names.ts';
   import { quoteOf } from './thread.ts';
 
   interface Props {
@@ -58,8 +60,13 @@
   const picking = $derived(!!at && !dismissed && at.kind === '#' && !!items);
   const options = $derived(at && !dismissed && !picking ? suggestions(at.query, at.kind === '@' ? people : channels) : []);
   let found = $state<Item[]>([]);
+  let fresh = $state(false);
   let active = $state(0);
-  $effect(() => { void at?.kind; void at?.query; active = 0; });
+  /** Whether the arrow keys have moved the picker's mark since this word was typed. */
+  let moved = $state(false);
+  $effect(() => { void at?.kind; void at?.query; active = 0; moved = false; });
+  // New results: the mark starts again at the first, as the rows under it have changed.
+  $effect(() => { void found; untrack(() => { active = 0; moved = false; }); });
   const length = $derived(textLength(text));
   const limit = $derived(Math.max(0, Math.min(room, MAX_MESSAGE_TEXT)));
   const over = $derived(length > limit);
@@ -110,12 +117,23 @@
     if (offered > 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       active = (active + (e.key === 'ArrowDown' ? 1 : -1) + offered) % offered;
+      moved = true;
       return;
     }
-    if (offered > 0 && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+    if (picking && at && e.key === 'Tab' && !e.shiftKey && offered > 0) {
       e.preventDefault();
-      if (picking) pick(found[Math.min(active, offered - 1)]!);
-      else take(options[Math.min(active, offered - 1)]!);
+      if (fresh) pick(found[Math.min(active, offered - 1)]!);
+      return;
+    }
+    if (picking && at && e.key === 'Enter' && !e.shiftKey) {
+      const got = enterPicks({ query: at.query, moved, fresh, found, active, channels });
+      if (got) { e.preventDefault(); if ('item' in got) pick(got.item); else take(got.channel); return; }
+      // A row marked among results for what was typed before: neither taken nor sent; Enter again once they're in.
+      if (moved && !fresh) { e.preventDefault(); return; }
+    }
+    if (!picking && offered > 0 && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+      e.preventDefault();
+      take(options[Math.min(active, offered - 1)]!);
       return;
     }
     if ((picking || offered > 0) && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismissed = true; return; }
@@ -146,6 +164,7 @@
   let sheetOpen = $state(false);
   let sheetQuery = $state('');
   let sheetFound = $state<Item[]>([]);
+  let sheetFresh = $state(false);
   let sheetActive = $state(0);
   let sheetAt = { start: 0, end: 0 };
   export function linkTo() {
@@ -172,7 +191,7 @@
   function sheetKey(e: KeyboardEvent) {
     const n = sheetFound.length;
     if (n && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); sheetActive = (sheetActive + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; }
-    else if (n && e.key === 'Enter') { e.preventDefault(); sheetPick(sheetFound[Math.min(sheetActive, n - 1)]!); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (n && sheetFresh) sheetPick(sheetFound[Math.min(sheetActive, n - 1)]!); }
   }
   /** Puts words in the field, to be sent as they are or changed first (an empty DM's starters). */
   export function fill(words: string) {
@@ -184,7 +203,7 @@
 
 <div class="composer">
   {#if picking && at}
-    <div class="suggestions picker"><ItemPicker query={at.query} {to} bind:active bind:options={found} onpick={pick} id="composer-picker" /></div>
+    <div class="suggestions picker"><ItemPicker query={at.query} {to} bind:active bind:options={found} bind:fresh onpick={pick} id="composer-picker" /></div>
   {:else if options.length > 0 && at}
     <div class="suggestions" id="composer-names" data-testid="suggestions" role="listbox" aria-label="Names">
       {#each options as name, i (name)}
@@ -231,7 +250,7 @@
       <input class="k-input" bind:value={sheetQuery} placeholder="Channels, artifacts and files" aria-label="Search channels, artifacts and files"
         autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" onkeydown={sheetKey} data-testid="link-search"
         aria-controls="link-sheet-picker" aria-activedescendant={sheetFound.length ? `link-sheet-picker-${sheetActive}` : undefined} />
-      <ItemPicker query={sheetQuery} {to} bind:active={sheetActive} bind:options={sheetFound} onpick={sheetPick} id="link-sheet-picker" />
+      <ItemPicker query={sheetQuery} {to} bind:active={sheetActive} bind:options={sheetFound} bind:fresh={sheetFresh} onpick={sheetPick} id="link-sheet-picker" />
     {/if}
   </dialog>
   {#if over && shared}

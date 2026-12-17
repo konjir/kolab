@@ -122,23 +122,30 @@ export function linkHolds(ref: UploadRef, upload: { id: string; link: string; me
  * The uploads a message carries in `team`, and its words without their lines: each link on a line
  * of its own (with the `📎` line above it, when there is one) is an upload, and its lines are taken
  * out. A link inside a sentence stays in it, and isn't one, as does a second link to the same
- * upload. Undefined when it carries none. With `origin`, only links to that origin count: a
- * relative one, or another host's, stays words. (Even so, a link counts as the message's file only
- * once it holds: linkHolds.)
+ * upload, and anything inside a ``` fence. Undefined when it carries none. With `origin`, only
+ * links to that origin count: a relative one, or another host's, stays words. With `only`, only the
+ * links it says yes to are taken: the rest stay words, their `📎` lines with them (a link to
+ * another message's file, which the message refers to rather than carries). (Even so, a link
+ * counts as the message's file only once it holds: linkHolds.)
  */
-export function uploadsInMessage(text: string, team: string, origin?: string): { refs: UploadRef[]; words: string } | undefined {
+export function uploadsInMessage(text: string, team: string, origin?: string, only?: (ref: UploadRef, line: { captioned: boolean }) => boolean): { refs: UploadRef[]; words: string } | undefined {
   const lines = text.split('\n');
   const keep: string[] = [];
   const refs: UploadRef[] = [];
   const whole = new RegExp(`^${UPLOAD_LINK.source}$`);
+  let fence = false;
   for (const line of lines) {
-    const m = whole.exec(line.trim());
+    if (/^\s*```/.test(line)) { fence = !fence; keep.push(line); continue; }
+    const m = fence ? null : whole.exec(line.trim());
     const link = m?.[0] ?? '';
     const foreign = origin !== undefined && !link.startsWith(`${origin}/`);
     // Another host's, a relative one or (with `origin`) one already read: words, as written.
     if (!m || m[1] !== team || foreign || refs.some((r) => r.id === m[2])) { keep.push(line); continue; }
-    const above = keep.length && keep.at(-1)!.trimStart().startsWith('📎') ? keep.pop()! : undefined;
-    refs.push(refOf(m, above === undefined ? line : `${above}\n${line}`));
+    const captioned = keep.length > 0 && keep.at(-1)!.trimStart().startsWith('📎');
+    const ref = refOf(m, captioned ? `${keep.at(-1)!}\n${line}` : line);
+    if (only && !only(ref, { captioned })) { keep.push(line); continue; }
+    if (captioned) keep.pop();
+    refs.push(ref);
   }
   if (!refs.length) return undefined;
   return { refs, words: keep.join('\n').trim() };

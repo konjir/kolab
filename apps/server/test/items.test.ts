@@ -6,10 +6,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from '@jest/globals';
-import type { Konnect } from '@konjir/engine';
+import { LimitError, type Konnect } from '@konjir/engine';
+import type { Artifacts } from '@konjir/artifacts';
+import type { Uploads } from '@konjir/uploads';
 import { FolderStore } from '@konjir/blob-store';
 import { closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { startServer } from '../src/server.js';
+import { artifactFromUpload } from '../src/artifact-from-upload/from-upload.js';
 
 const PROTOCOL = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
@@ -121,7 +124,10 @@ test('konjir_find_items finds what the session can open whose titles have the wo
   expect([page.uploads.map((u) => u.file_name), page.next]).toStrictEqual([['deploy-1214.log'], null]);
   expect(await list(`before=${log.id}`)).toStrictEqual({ uploads: [], next: null });
   expect((await list('q=KEYS&in=bo')).uploads).toStrictEqual([]);
-  expect((await tool(mcp, ann, 'konjir_find_items', { query: 'x', in: '#nowhere' })).error).toMatch(/no channel #nowhere/);
+  // `in` a conversation the session hasn't (no such channel, someone not a member): nothing first, no failure.
+  const anywhere = (await tool(mcp, ann, 'konjir_find_items', { query: 'deploy', kinds: ['artifact'] })).ok!.items;
+  expect((await tool(mcp, ann, 'konjir_find_items', { query: 'deploy', in: '#nowhere', kinds: ['artifact'] })).ok!.items).toStrictEqual(anywhere);
+  expect((await tool(mcp, ann, 'konjir_find_items', { query: 'deploy', in: 'gone-member', kinds: ['artifact'] })).ok!.items).toStrictEqual(anywhere);
   expect((await tool(mcp, 'admin-token', 'konjir_find_items', { query: 'x' })).error).toMatch(/session of your own/);
 });
 
@@ -170,6 +176,9 @@ test('konjir_read_items reads every reference at once: ok with the live item, fo
   const viaAgent = await publish(mcp, cy, 'ann-claude', 'For the agent');
   expect((await tool(mcp, ann, 'konjir_read_items', { links: [viaAgent.link] })).ok!.results[0].item.where).toStrictEqual({ label: '@ann-claude and @cy', to: null });
   expect((await tool(mcp, ann, 'konjir_read_items', { links: Array(201).fill('x') })).error).toBeTruthy();
+  // One link too long to be a reference is unknown; the rest of the read is answered as ever.
+  const long = `${base}/hub/uploads/01JABCDEFGHJKMNPQRSTVWXYZ0/${'x'.repeat(3000)}.log`;
+  expect((await tool(mcp, ann, 'konjir_read_items', { links: [long, viaAgent.link] })).ok!.results.map((r: { state: string }) => r.state)).toStrictEqual(['unknown', 'ok']);
 });
 
 test('konjir_artifact_from_upload copies a file into a new artifact in its conversation, posted in reply to its message; the upload stays; only whoever can read it and send there', async () => {
@@ -204,6 +213,33 @@ test('konjir_artifact_from_upload copies a file into a new artifact in its conve
   expect((await tool(mcp, 'admin-token', 'konjir_admin_set_setting', { key: 'artifacts.max_version_bytes', value: 1024 })).ok).toMatchObject({ value: 1024 });
   const big = await sendFile(base, bo, '#general', 'big.log', enc('x'.repeat(2048)));
   expect((await tool(mcp, bo, 'konjir_artifact_from_upload', { upload: big.id })).error).toMatch(/^ArtifactError: a version of an artifact is at most 1 KB on this installation, and big\.log is 2 KB\. Nothing was written/);
+});
+
+test('an upload not yet sent is refused, not copied; publishing is tried again without the reply only when the reply\'s message is gone', async () => {
+  const { konnect, bo } = await world();
+  const { mcp, base } = await serve(konnect);
+  const pending = await sendFile(base, bo, '#general', 'draft.md', enc('# draft\n'), { send: false });
+  expect((await tool(mcp, bo, 'konjir_artifact_from_upload', { upload: pending.id })).error).toMatch(/^UploadError: draft\.md isn't sent yet/);
+
+  const tries: Record<string, unknown>[] = [];
+  const fakeUploads = {
+    forCopy: async () => ({ upload: { id: 'u1', file_name: 'a.md', content_type: 'text/markdown', bytes: 3, message_id: 'm1', conversation: '#general' }, to: '#general', read: async () => enc('# a') }),
+  } as unknown as Uploads;
+  const artifactsFailing = (first: Error) => ({
+    maxVersionBytes: async () => 1024,
+    publish: async (_t: string, input: Record<string, unknown>) => {
+      tries.push(input);
+      if (tries.length === 1) throw first;
+      return { artifact: { id: 'a1' }, message: 'm2' };
+    },
+  }) as unknown as Artifacts;
+  // Another failure (one that may have come after the card was posted) isn't tried again.
+  await expect(artifactFromUpload(artifactsFailing(new Error('the database went away')), fakeUploads, 't', { upload: 'u1' })).rejects.toThrow('the database went away');
+  expect(tries).toHaveLength(1);
+  tries.length = 0;
+  const made = await artifactFromUpload(artifactsFailing(new LimitError('reply_to names no message of #general in team hub: give the id of one, or leave it out')), fakeUploads, 't', { upload: 'u1' });
+  expect(made.message).toBe('m2');
+  expect(tries.map((t) => t.replyTo)).toStrictEqual(['m1', undefined]);
 });
 
 test('the app makes an artifact of a file at POST /api/teams/:team/uploads/:id/artifact', async () => {

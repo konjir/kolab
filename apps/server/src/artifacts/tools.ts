@@ -62,6 +62,7 @@ const read = args({ artifact: artifactId, version: z.number().int().min(1).optio
 const list = args({
   in: z.string().optional().describe("One conversation's: '#channel', or a member for your direct conversation with them"),
   made_by: z.string().optional().describe("One member's"),
+  query: z.string().max(200).optional().describe('Only those whose titles have these words (any case)'),
   limit: z.number().int().min(1).max(LIST_MAX).optional(),
   before: z.string().optional().describe('The last id of the page before, from next'),
 });
@@ -109,10 +110,10 @@ export class ArtifactTools {
     return asSession(context, (s) => this.artifacts.get(s, idOf(a.artifact), { version: a.version, text: true }));
   }
 
-  @McpTool({ name: 'konjir_list_artifacts', description: "The team's artifacts you can see, newest first: those of a conversation (in), or one member's (made_by).", schema: list })
+  @McpTool({ name: 'konjir_list_artifacts', description: "The team's artifacts you can see, newest first: those of a conversation (in), one member's (made_by), or those whose titles have query.", schema: list })
   async list(a: z.infer<typeof list>, context?: McpToolContext) {
     return asSession(context, async (s) => {
-      const r = await this.artifacts.list(s, { in: a.in, madeBy: a.made_by, limit: a.limit, before: a.before });
+      const r = await this.artifacts.list(s, { in: a.in, madeBy: a.made_by, query: a.query, limit: a.limit, before: a.before });
       return { artifacts: r.artifacts.map(brief), next: r.next };
     });
   }

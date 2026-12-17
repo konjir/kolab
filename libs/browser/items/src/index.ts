@@ -10,7 +10,7 @@
  */
 export * from './references.ts';
 export * from './composer.ts';
-export { Items, batchReads, itemKeys, itemsContext, maybeItems, provideItems, READ_STALE_MS, type Attachments, type FindQuery, type ItemCardProps, type ItemView, type ItemsHost } from './context.svelte.ts';
+export { Items, batchReads, itemKeys, itemsContext, maybeItems, provideItems, READ_STALE_MS, type Attachments, type FindQuery, type ItemCardProps, type ItemView, type ItemsHost, type MessageAt } from './context.svelte.ts';
 export { agoShort, hintOf, kindWord, metaOf } from './format.ts';
 export { GLYPHS, glyphOf, type GlyphName } from './glyphs.ts';
 export type { Item, ItemKind, ItemRead } from '@konjir/items';

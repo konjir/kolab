@@ -24,7 +24,7 @@ import { WebPeople, WebRefresher, WebSessionGuard } from './web/auth.js';
 import { WebSessionController } from './web/web.controller.js';
 import { WebService } from './web/web.service.js';
 import type { Artifacts } from '@konjir/artifacts';
-import { ArtifactOrigin, artifactProviders, makeArtifacts } from './artifacts/index.js';
+import { artifactProviders, makeArtifacts } from './artifacts/index.js';
 import type { Uploads } from '@konjir/uploads';
 import { makeUploads, uploadItems, uploadProviders } from './uploads/index.js';
 import { artifactItems } from './artifacts/index.js';
@@ -91,7 +91,7 @@ export class KonnectServerModule implements NestModule {
   }
 
   static register(options: KonnectServerModuleOptions): DynamicModule {
-    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts: givenArtifacts, uploads: givenUploads, origin = new ArtifactOrigin(), ...serverOptions } = options;
+    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts: givenArtifacts, uploads: givenUploads, origin = new Origin(), ...serverOptions } = options;
     if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/konnect@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];

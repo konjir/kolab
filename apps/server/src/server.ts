@@ -19,7 +19,8 @@ export { legacyHostsFromEnv } from './web/hosts.js';
 import { pushOptionsFromEnv } from './push.js';
 import type { PushOptions } from './tokens.js';
 import type { ArtifactStore } from '@konjir/artifacts';
-import { ArtifactOrigin, artifactStoreFromEnv, makeArtifacts, mountArtifacts, startArtifactSweep } from './artifacts/index.js';
+import { artifactStoreFromEnv, makeArtifacts, mountArtifacts, startArtifactSweep } from './artifacts/index.js';
+import { Origin } from './blob-store.js';
 import { UPLOAD_PAGE, makeUploads, mountUploads, startUploadSweep } from './uploads/index.js';
 import { mountArtifactFromUpload } from './artifact-from-upload/index.js';
 import { clientAddress } from './oauth/oauth.controller.js';
@@ -166,7 +167,7 @@ export async function startServer(opts: {
   const push = opts.push ?? { ...pushOptionsFromEnv(), ...(opts.clientLog ? { log } : {}) };
   // Web push's VAPID subject, unless given: who runs this server, by its host (Apple refuses a push without one).
   if (push.web && !push.web.subject) push.web = { ...push.web, subject: `https://${opts.publicHost ?? 'localhost'}` };
-  const origin = new ArtifactOrigin(opts.publicHost ? `https://${opts.publicHost}` : '');
+  const origin = new Origin(opts.publicHost ? `https://${opts.publicHost}` : '');
   const stored = opts.artifactStore !== undefined ? { store: opts.artifactStore } : artifactStoreFromEnv({ publicHost: opts.publicHost, dataDir: opts.dataDir });
   const artifacts = makeArtifacts(konnect, { ...stored, origin });
   const uploads = makeUploads(konnect, { store: stored.store, origin });

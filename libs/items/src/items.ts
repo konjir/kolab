@@ -122,6 +122,12 @@ export const labelOf = (title: string) => title.replace(/[\r\n]+/g, ' ').replace
 /** What a message carries to point at an item: `[title](href)`. */
 export const markdownRef = (title: string, href: string) => `[${labelOf(title)}](${href})`;
 
+/**
+ * The longest link that is a reference: longer, it is words (scan) and unknown (parse, and so a
+ * read). No link konnect writes comes near it.
+ */
+export const LINK_MAX = 2048;
+
 /** What may stand just before a link in a text: nothing, a space, or the punctuation a link is put in. */
 const BEFORE = /[\s(<[\]"'*_`>]/;
 /** What a link in a text doesn't end with: the punctuation after it, and a markdown link's `)`. */
@@ -153,8 +159,9 @@ export class ItemKinds<K extends ItemKind = ItemKind> {
    * `at.origin` (or a kind's bare tag, `#deploy`); else undefined.
    */
   parse(ref: string, at: LinkScope): ItemRef | undefined {
-    if (typeof ref !== 'string') return undefined;
+    if (typeof ref !== 'string' || ref.length > LINK_MAX * 2) return undefined;
     const given = ref.trim();
+    if (given.length > LINK_MAX) return undefined;
     for (const k of this.byKind.values()) {
       const t = k.tag ? new RegExp(`^(?:${k.tag.source.replace(/^\^/, '').replace(/\$$/, '')})$`, k.tag.flags.replace('g', '')).exec(given) : null;
       if (t) return { kind: k.kind, team: at.team, id: t[1]!, version: null, link: given, index: 0 };
@@ -167,7 +174,7 @@ export class ItemKinds<K extends ItemKind = ItemKind> {
   /**
    * Every link in `text` to an item of these kinds in `at.team` on `at.origin`, in order: inside
    * a sentence, on a line of its own, or as a markdown link's address. A relative link, another
-   * host's or another team's, or one inside another address, isn't one.
+   * host's or another team's, one inside another address, or one longer than LINK_MAX, isn't one.
    */
   scan(text: string, at: LinkScope): ItemRef[] {
     const found: ItemRef[] = [];
@@ -178,6 +185,7 @@ export class ItemKinds<K extends ItemKind = ItemKind> {
         const index = m.index!;
         if (index > 0 && !BEFORE.test(text[index - 1]!)) continue;
         const link = m[0].replace(TRAILING, '');
+        if (link.length > LINK_MAX) continue;
         const again = new RegExp(`^${k.link.source}`, k.link.flags.replace('g', '')).exec(link);
         if (!again) continue;
         const ref = this.held(k, again, link, index, at);
@@ -206,27 +214,37 @@ export const FIND_MAX = 50;
  * session, which origin and team its links are read against.
  */
 export class Items {
-  constructor(readonly kinds: ItemKinds<ItemProvider>, private readonly scope: (token: string) => Promise<LinkScope>) {}
+  /**
+   * `has`, when given, says whether `in` names a conversation the session has (a channel of its
+   * team, or a member to talk with): a search `in` one it hasn't puts nothing first, as if no `in`
+   * were given, rather than failing (a DM's other member may have left the team).
+   */
+  constructor(readonly kinds: ItemKinds<ItemProvider>, private readonly scope: (token: string) => Promise<LinkScope>, private readonly has?: (token: string, where: string) => Promise<boolean>) {}
 
   /**
    * Up to `limit` (5) items of each kind asked for (every kind, by default) whose titles have
    * `query`, kind after kind in the order they were registered. A kind this installation hasn't
-   * (a fork's without it) gives none.
+   * (a fork's without it) gives none. An `in` the session hasn't (see `has`) is let go.
    */
   async find(token: string, q: { query?: string | null; in?: string | null; kinds?: string[] | null; limit?: number | null }): Promise<{ items: Item[]; kinds: string[] }> {
     const limit = Math.min(Math.max(Math.trunc(Number(q.limit ?? 5)) || 5, 1), FIND_MAX);
     const query = typeof q.query === 'string' ? q.query.trim().replace(/^#/, '').slice(0, 200) : '';
     const wanted = Array.isArray(q.kinds) && q.kinds.length ? new Set(q.kinds) : undefined;
+    const where = typeof q.in === 'string' && q.in.trim() && (!this.has || await this.has(token, q.in)) ? q.in : undefined;
     const items: Item[] = [];
     for (const k of this.kinds.list) {
       if (wanted && !wanted.has(k.kind)) continue;
-      const got = await k.search(token, { query, ...(q.in ? { in: q.in } : {}), limit });
+      const got = await k.search(token, { query, ...(where ? { in: where } : {}), limit });
       items.push(...got.slice(0, limit));
     }
     return { items, kinds: this.kinds.names };
   }
 
-  /** What each link is for the session, in the order given: one read of each kind for all of its links. */
+  /**
+   * What each link is for the session, in the order given: one read of each kind for all of its
+   * links. One that isn't a reference (too long, malformed, another team's) is unknown: it never
+   * fails the others.
+   */
   async read(token: string, links: string[]): Promise<{ results: ItemRead[] }> {
     if (!Array.isArray(links)) return { results: [] };
     const at = await this.scope(token);

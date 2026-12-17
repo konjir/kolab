@@ -145,9 +145,9 @@ export function artifactsApi(team: string, o: ApiOptions = {}) {
   const json = (method: string, url: string, b: unknown) => f(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
   return {
     team,
-    /** The team's artifacts the person can see, newest first: `in` one conversation (`#name`, a member), `madeBy` one member's. */
-    list: async (q: { in?: string; madeBy?: string; limit?: number; before?: string } = {}) =>
-      answer<{ artifacts: Artifact[]; next: string | null }>(await f(`${base}${query({ in: q.in, made_by: q.madeBy, limit: q.limit, before: q.before })}`)),
+    /** The team's artifacts the person can see, newest first: `in` one conversation (`#name`, a member), `madeBy` one member's, `query` those whose titles have it. */
+    list: async (q: { in?: string; madeBy?: string; query?: string; limit?: number; before?: string } = {}) =>
+      answer<{ artifacts: Artifact[]; next: string | null }>(await f(`${base}${query({ in: q.in, made_by: q.madeBy, q: q.query || undefined, limit: q.limit, before: q.before })}`)),
     /** One, with all its versions, at `version` (else the latest); `text`, with its text, for a text kind. */
     get: async (id: string, q: { version?: number | null; text?: boolean } = {}) =>
       answer<Artifact>(await f(`${one(id)}${query({ v: q.version, text: q.text })}`)),

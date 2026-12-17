@@ -170,7 +170,8 @@ test('# in the composer: channels, artifacts and files, by the arrow keys; each 
   await expect(picker.getByText('Files', { exact: true })).toBeVisible();
   // Bo's DM with Ann: its title would go into #refs, so it says who can open it.
   await expect(picker.getByTestId('item-option').filter({ hasText: `Picker private ${RUN}` }).getByTestId('item-hint')).toHaveText('Only you and @bo can open this');
-  // The rows in order: the first is marked; the arrow keys move the mark, and Enter takes it.
+  // The rows in order: the first is marked; the arrow keys move the mark, and Enter takes it, once the results are for what is typed.
+  await expect(picker).toHaveAttribute('data-fresh', 'true');
   const options = picker.getByTestId('item-option');
   await expect(options.first()).toHaveAttribute('aria-selected', 'true');
   const fileRow = options.filter({ hasText: `picker-notes-${RUN}.txt` });
@@ -184,6 +185,7 @@ test('# in the composer: channels, artifacts and files, by the arrow keys; each 
   await expect(box).toHaveValue(new RegExp(`^Picked ${RUN}: \\[picker-notes-${RUN}\\.txt\\]\\(http[^)]+/hub/uploads/[0-9A-Z]{26}/picker-notes-${RUN}\\.txt\\) $`));
   // Tab takes the first: the artifact.
   await box.pressSequentially(`and #${RUN}`);
+  await expect(picker).toHaveAttribute('data-fresh', 'true');
   await expect(options.first()).toContainText(`Picker runbook ${RUN}`);
   await page.keyboard.press('Tab');
   await expect(box).toHaveValue(new RegExp(`and \\[Picker runbook ${RUN}\\]\\(http[^)]+/hub/artifacts/[0-9A-Z]{26}\\) $`));
@@ -192,8 +194,9 @@ test('# in the composer: channels, artifacts and files, by the arrow keys; each 
   await page.keyboard.press('Backspace');
   await expect(box).toHaveValue(/ and $/);
   await box.pressSequentially(`#${RUN}`);
+  await expect(picker).toHaveAttribute('data-fresh', 'true');
   await expect(options.first()).toContainText(`Picker runbook ${RUN}`);
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
   // A channel goes in by its name. Escape puts the picker away.
   await box.pressSequentially('in #gen');
   await expect(options.first()).toContainText('#general');
@@ -209,6 +212,27 @@ test('# in the composer: channels, artifacts and files, by the arrow keys; each 
   await expect(chip(sent.last(), 'upload')).toHaveText(`picker-notes-${RUN}.txt`);
   await expect(chip(sent.last(), 'artifact')).toHaveText(`Picker runbook ${RUN}`);
   await expect(chip(sent.last(), 'channel')).toHaveText('general');
+});
+
+test('Enter in the # picker sends what is written, unless the arrow keys marked a row or a channel is so named; a # word may have dots', async () => {
+  await sendFile('bo', `report-${RUN}.pdf`, 'application/pdf', '%PDF-1.4\n', 'A report');
+  const page = await open(ROOM);
+  const box = page.getByTestId('composer');
+  const picker = page.getByTestId('item-picker');
+  await box.click();
+  // A file's name, dot and all, is searched for; Tab takes it.
+  await box.pressSequentially(`#report-${RUN}.p`);
+  await expect(picker).toHaveAttribute('data-fresh', 'true');
+  await expect(picker.getByTestId('item-option').first()).toContainText(`report-${RUN}.pdf`);
+  await page.keyboard.press('Tab');
+  await expect(box).toHaveValue(new RegExp(`^\\[report-${RUN}\\.pdf\\]\\(http[^)]+\\) $`));
+  await box.fill('');
+  // Whatever the picker offers, Enter sends the words as they are.
+  await box.pressSequentially(`Fixed ${RUN} in #1`);
+  await expect(picker).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveValue('');
+  await expect(messageWith(page, `Fixed ${RUN} in #1`)).toHaveCount(1);
 });
 
 test('the @ list takes the arrow keys too', async () => {

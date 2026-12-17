@@ -3,7 +3,7 @@
  * app's live updates (which re-read a team's queries) re-read them too, and a change here
  * re-reads them all (`changed`).
  */
-import { createQuery, type QueryClient } from '@tanstack/svelte-query';
+import { createQuery, keepPreviousData, type QueryClient } from '@tanstack/svelte-query';
 import { ArtifactHttpError } from './api.ts';
 import { artifactsHost } from './context.ts';
 
@@ -11,7 +11,7 @@ export const artifactKeys = {
   /** Every artifact query of a team's. */
   all: (team: string) => [team, 'artifacts'] as const,
   one: (team: string, id: string, version: number | null) => [team, 'artifacts', 'one', id, version ?? 'latest'] as const,
-  list: (team: string, q: { in?: string; madeBy?: string }) => [team, 'artifacts', 'list', q.in ?? '', q.madeBy ?? ''] as const,
+  list: (team: string, q: { in?: string; madeBy?: string; query?: string }) => [team, 'artifacts', 'list', q.in ?? '', q.madeBy ?? '', q.query ?? ''] as const,
 };
 
 /** Asked again once, unless it is gone (or never there for this person). */
@@ -31,15 +31,16 @@ export function artifactQuery(of: () => { id: string; version: number | null }) 
   });
 }
 
-/** A team's artifacts, newest first: in one conversation, or made by one member. */
-export function artifactsQuery(of: () => { in?: string; madeBy?: string }) {
+/** A team's artifacts, newest first: in one conversation, made by one member, or whose titles have `query` (searched by the server, so older ones are found too). */
+export function artifactsQuery(of: () => { in?: string; madeBy?: string; query?: string }) {
   const host = artifactsHost();
   return createQuery(() => {
     const q = of();
     return {
       queryKey: artifactKeys.list(host.team, q),
-      queryFn: () => host.api.list({ in: q.in, madeBy: q.madeBy, limit: 200 }),
+      queryFn: () => host.api.list({ in: q.in, madeBy: q.madeBy, query: q.query, limit: 200 }),
       retry,
+      placeholderData: keepPreviousData,
     };
   });
 }
