@@ -1,6 +1,7 @@
 <script lang="ts">
   import '@konjir/browser-ui/brand.css';
   import '@konjir/browser-ui/base.css';
+  import '@konjir/browser-artifacts/artifacts.css';
   import '../app.css';
   import { onMount } from 'svelte';
   import { afterNavigate } from '$app/navigation';

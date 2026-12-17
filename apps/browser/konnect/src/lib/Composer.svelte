@@ -4,8 +4,10 @@
   much. A reply shows what it answers, with a way to drop it. With a keyboard of the machine's own,
   Enter sends and Shift+Enter breaks the line; while names are offered, Enter or Tab takes the first
   and Escape puts them away. A phone's keyboard has no Enter to spare: its Enter breaks the line.
+  `attach`, before the field: the conversation's attach button (artifacts).
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { Icon } from '@konjir/browser-ui';
   import { MAX_MESSAGE_TEXT, textLength } from '@konjir/types';
   import { complete, completing, suggestions } from './names.ts';
@@ -18,8 +20,9 @@
     replyTo?: { from: string; message: string };
     onCancelReply: () => void;
     onSend: (text: string) => void;
+    attach?: Snippet;
   }
-  let { people, channels, placeholder, replyTo, onCancelReply, onSend }: Props = $props();
+  let { people, channels, placeholder, replyTo, onCancelReply, onSend, attach }: Props = $props();
 
   /** The count shows once the message is within this many characters of the limit. */
   const NEAR = 2_000;
@@ -87,7 +90,8 @@
       <button type="button" aria-label="Don't reply" onclick={onCancelReply}><Icon name="close" size={14} /></button>
     </div>
   {/if}
-  <form class="box" onsubmit={(e) => { e.preventDefault(); send(); }}>
+  <form class="box" class:attaching={!!attach} onsubmit={(e) => { e.preventDefault(); send(); }}>
+    {@render attach?.()}
     <textarea
       bind:this={field}
       bind:value={() => text, (v) => write(v)}
@@ -112,6 +116,7 @@
   .composer { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid var(--line); background: var(--surface); }
   .box { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-raised); }
   .box:focus-within { border-color: var(--ink-muted); }
+  .box.attaching { padding-left: 6px; }
   textarea { flex: 1; min-width: 0; min-height: 24px; max-height: 180px; padding: 5px 0; border: 0; outline: none; resize: none; background: none; color: var(--ink); font-size: 16px; line-height: 1.4; }
   .send { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
   .send:disabled { background: var(--surface-sunken); color: var(--ink-muted); cursor: default; }

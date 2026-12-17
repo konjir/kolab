@@ -2,6 +2,10 @@
   A team's screens, in the Expo app's layout: at a desk's width the sidebar (Home's list) beside the
   screen open; narrower, one screen at a time, the tabs along the bottom of a tab's screen. The live
   stream is open while a team's screens are, and each update re-reads the team's queries.
+
+  Artifacts (@konjir/browser-artifacts) get what they need of the app here (provideArtifacts). On a
+  desk, one open in the address (`?artifact=<id>&v=<n>`) is a panel beside whatever is open, and
+  its full screen hides the rest; narrower, the address opens its own page instead.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -9,11 +13,15 @@
   import { desk } from '#lib/desk.svelte.ts';
   import Home from '#lib/Home.svelte';
   import { listenTo } from '#lib/konnect.ts';
-  import { meQuery } from '#lib/queries.svelte.ts';
-  import { teamHome, teamHref } from '#lib/routes.ts';
+  import { meQuery, membersQuery } from '#lib/queries.svelte.ts';
+  import { conversationHref, teamHome, teamHref } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
   import TabBar from '#lib/TabBar.svelte';
   import { McpHttpError } from '@konjir/konnect-client/mcp';
+  import { ArtifactPanel, artifactHref, artifactsApi, closedHref, panelHref, panelOf, provideArtifacts } from '@konjir/browser-artifacts';
+  import { ask } from '#lib/ask.svelte.ts';
+  import Markdown from '#lib/Markdown.svelte';
+  import { displayName } from '#lib/names.ts';
   import { onTeamUpdate } from '@konjir/konnect-client/query';
   import { useQueryClient } from '@tanstack/svelte-query';
 
@@ -40,10 +48,32 @@
     if (session.me !== null || session.ended) return;
     void goto(`/sign-in?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replace: true });
   });
+  // Artifacts: what the module needs of the app, and the desk's panel.
+  const members = membersQuery(() => data.team);
+  const artifacts = $derived(artifactsApi(data.team));
+  provideArtifacts({
+    get team() { return data.team; },
+    get api() { return artifacts; },
+    openHref: (id, v) => (desk.current ? panelHref(page.url, id, v) : artifactHref(data.team, id, v)),
+    pageHref: (id, v) => artifactHref(data.team, id, v),
+    conversationHref: (c) => (c.startsWith('#') ? conversationHref(data.team, 'channel', c.slice(1)) : c ? conversationHref(data.team, 'dm', c) : undefined),
+    go: (href, o) => void goto(href, { reset: false, replace: o?.replace }),
+    ask,
+    nameOf: (actor) => displayName(actor, members.data?.members),
+    markdown: Markdown,
+  });
+  const opened = $derived(panelOf(page.url));
+  let full = $state(false);
+  $effect(() => { if (!opened) full = false; });
+  // A phone opens an artifact's own page; an address with the panel (a desk's, shared) goes there.
+  $effect(() => { if (opened && !desk.current) void goto(artifactHref(data.team, opened.id, opened.version), { replace: true }); });
+  const closePanel = () => void goto(closedHref(page.url), { reset: false, replace: true });
+  const panelAt = (v: number | null) => void goto(panelHref(page.url, opened!.id, v), { reset: false, replace: true });
+
   const tab = $derived([teamHome(data.team), ...(['dms', 'activity', 'you'] as const).map((t) => teamHref(data.team, t))].includes(page.url.pathname));
 </script>
 
-<div class="shell" class:desk={desk.current} data-testid="shell" data-team={data.team} data-live={live}>
+<div class="shell" class:desk={desk.current} class:wide={desk.current && !!opened} class:full={desk.current && full} data-testid="shell" data-team={data.team} data-live={live}>
   {#if refused}
     <div class="refused" role="alert" data-testid="not-member">
       <p>You aren't a member of {data.team}.</p>
@@ -57,6 +87,9 @@
       <div class="screen">{@render children()}</div>
       {#if !desk.current && tab}<TabBar team={data.team} />{/if}
     </div>
+    {#if desk.current && opened && session.cache.person}
+      <ArtifactPanel id={opened.id} version={opened.version} keep={700} bind:full onVersion={panelAt} onClose={closePanel} onDeleted={closePanel} />
+    {/if}
   {/if}
 </div>
 
@@ -65,6 +98,8 @@
   .shell.desk { max-width: 1240px; margin: 0 auto; }
   .side { flex: none; width: 320px; min-height: 0; border-right: 1px solid var(--line); }
   .shell.desk { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  .shell.desk.wide { max-width: none; }
+  .shell.full .side, .shell.full .pane { display: none; }
   .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
   .screen { flex: 1; min-height: 0; }
   .refused { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; height: 100%; padding: 24px; text-align: center; font-size: 17px; }

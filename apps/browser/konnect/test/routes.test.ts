@@ -15,7 +15,7 @@ describe('konnect\'s addresses', () => {
   });
 
   test('a team is never one of the root\'s own addresses', () => {
-    for (const root of ['sign-in', 'oauth', 'about', 'assets', '_app', '+x']) expect(isTeamName(root)).toBe(false);
+    for (const root of ['sign-in', 'oauth', 'about', 'assets', 'a', '_app', '+x']) expect(isTeamName(root)).toBe(false);
     expect(isTeamName('hub')).toBe(true);
   });
 

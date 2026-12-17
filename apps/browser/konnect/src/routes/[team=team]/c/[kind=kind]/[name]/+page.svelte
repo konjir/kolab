@@ -4,6 +4,10 @@
   opens what it names: a channel's details, or the person or agent of a DM. Newest at the bottom,
   the composer under it. What is sent shows at once, and is reconciled with konnect's answer; one that
   fails stays, with Retry. At the newest end, what is unread here is marked read.
+
+  Artifacts (@konjir/browser-artifacts): the header's Artifacts lists this conversation's; the
+  composer's attach button, a file dropped on the conversation, or a long code block's Save as
+  artifact opens PublishDialog, which posts one here (and, on a desk, opens it beside).
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -21,6 +25,7 @@
   import { nonce, type ShownMsg } from '#lib/thread.ts';
   import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { AttachButton, Glyph, PublishDialog, artifactsHref, fileDrop, panelHref, type Draft } from '@konjir/browser-artifacts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -102,6 +107,22 @@
     })();
   });
 
+  // Posting an artifact here.
+  const to = $derived(data.kind === 'channel' ? `#${data.name}` : data.name);
+  let draft = $state<Draft>();
+  const canPost = $derived(signedIn && !partnerGone);
+  const SAVED_KINDS: Record<string, Draft['kind']> = { mermaid: 'mermaid', html: 'html', svg: 'svg', markdown: 'markdown', md: 'markdown' };
+  const saveCode = (code: string, lang: string) => {
+    const kind = SAVED_KINDS[lang.toLowerCase()] ?? 'code';
+    draft = { text: code, kind, language: kind === 'code' ? lang : undefined };
+  };
+  const posted = (id: string) => {
+    replyTo = undefined;
+    void qc.invalidateQueries({ queryKey: keys.conversation(team, data.kind, data.name) });
+    if (desk.current) void goto(panelHref(new URL(here, page.url.href), id), { reset: false });
+    else if (at) void goto(here, { replace: true });
+  };
+
   const empty = $derived(convo.isError ? `Couldn't read ${title}: ${convo.error?.message}` : data.kind === 'dm' && other?.kind === 'agent' ? `No messages yet. Say something to ${title}.` : 'No messages yet. Say something.');
 </script>
 
@@ -116,9 +137,10 @@
     {/if}
   {/snippet}
   {#snippet bar()}
+    <a class="tool" href={artifactsHref(team, to)} aria-label="Artifacts in {title}" title="Artifacts in {title}" data-testid="conversation-artifacts"><Glyph name="artifacts" size={18} /></a>
     <a class="tool" href={searchHref(team, '', data.kind === 'channel' ? `#${data.name}` : handle(data.name, memberList))} aria-label="Search in {title}" title="Search in {title}"><Icon name="search" size={18} /></a>
   {/snippet}
-  <div class="conversation" data-loads={data.loads} data-at={data.message ?? ''}>
+  <div class="conversation" {@attach fileDrop((file) => { if (canPost) draft = { file }; })} data-loads={data.loads} data-at={data.message ?? ''}>
     {#if disclosure}<p class="strip" data-testid="disclosure">{disclosure}</p>{/if}
     {#if opened === 'missing'}<p class="strip" role="status" data-testid="missing">The message this link is to isn't in this conversation: here is its newest.</p>{/if}
     {#if !signedIn}
@@ -147,6 +169,7 @@
         jumpToNewest={() => goto(here, { replace: true })}
         onReply={partnerGone ? undefined : (m) => { replyTo = m; }}
         onRetry={(m) => void send(m.message, m)}
+        onSaveCode={canPost ? saveCode : undefined}
         bind:atNewest
       />
     {/if}
@@ -156,14 +179,18 @@
       {:else}
         <Composer {people} channels={channelNames} placeholder="Message {title}"
           replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message }}
-          onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)} />
+          onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}>
+          {#snippet attach()}<AttachButton onFile={(file) => { draft = { file }; }} onNewText={() => { draft = {}; }} />{/snippet}
+        </Composer>
+        <PublishDialog {draft} {to} toLabel={title} replyTo={replyTo?.id} onClose={() => { draft = undefined; }} onPosted={(a) => posted(a.id)} />
       {/if}
     {/if}
   </div>
 </Screen>
 
 <style>
-  .conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .conversation { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  :global(.conversation[data-dropping])::after { content: 'Drop to post it as an artifact'; position: absolute; inset: 8px; z-index: 10; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--accent); font-weight: 700; font-size: 17px; pointer-events: none; }
   .title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--ink); text-decoration: none; }
   .title h1, h1.title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 700; }
   a.title :global(.kj-icon) { color: var(--ink-muted); }

@@ -18,6 +18,7 @@
   import { directoryOf } from './people.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery, myTeamsQuery } from './queries.svelte.ts';
   import { conversationHref, searchHref, teamHref } from './routes.ts';
+  import { Glyph, artifactsHref } from '@konjir/browser-artifacts';
   import TeamMenu from './TeamMenu.svelte';
 
   interface Props { team: string; sidebar?: boolean }
@@ -90,6 +91,7 @@
         {#if channels.data && shownChannels.length === 0}<p class="k-hint">{searching ? 'No channel matches.' : 'You follow no channel.'}</p>{/if}
         {#if !searching}
           <a class="item" href={teamHref(team, 'browse')} data-testid="browse-channels"><span class="icon"><Icon name="add" size={18} /></span><span class="label">Browse channels</span></a>
+          <a class="item" class:current={path === `/${team}/artifacts`} href={artifactsHref(team)} data-testid="team-artifacts"><span class="icon"><Glyph name="artifacts" size={18} /></span><span class="label">Artifacts</span></a>
         {/if}
       </div>
     </section>

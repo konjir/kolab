@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@konjir/brand": "*",
+    "@konjir/browser-artifacts": "*",
     "@konjir/browser-ui": "*",
     "@konjir/konnect-client": "*",
     "@konjir/types": "*",

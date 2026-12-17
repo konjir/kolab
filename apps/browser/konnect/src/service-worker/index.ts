@@ -7,6 +7,9 @@
  * - a built file or asset comes from the cache;
  * - a page (a navigation) from the network, so a new deployment is seen at once, and from the
  *   cached shell when the network is away, so konnect starts offline;
+ * - an artifact's version (`/api/teams/…/artifacts/<id>/content?v=<n>`, which never changes) from
+ *   its own cache once read, so it opens offline (@konjir/browser-artifacts/offline); a live
+ *   artifact's frame, a navigation of its <iframe>'s, always from the network, never the shell;
  * - anything else, another origin's or not a GET, is never touched.
  *
  * Updates: a new deployment's worker installs beside the running one and waits. The page offers to
@@ -23,6 +26,7 @@ import { version } from '$app/env';
 import { immutable, assets } from '$app/manifest';
 import { asset, resolve } from '$app/paths';
 import { isConversation, parsePush, pushHref } from '#lib/push.ts';
+import { ARTIFACT_CACHE, cachedVersion, isFrame, isVersioned } from '@konjir/browser-artifacts/offline';
 
 const CACHE = `konnect-${version}`;
 const SHELL = resolve('/');
@@ -39,7 +43,8 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) if (key !== CACHE) await caches.delete(key);
+    // Artifacts' versions outlast a deployment: they never change.
+    for (const key of await caches.keys()) if (key !== CACHE && key !== ARTIFACT_CACHE) await caches.delete(key);
     await self.clients.claim();
   })());
 });
@@ -52,6 +57,11 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (isVersioned(url)) {
+    event.respondWith(cachedVersion(req));
+    return;
+  }
+  if (isFrame(url)) return;
   if (FILES.includes(url.pathname)) {
     event.respondWith(caches.match(url.pathname, { cacheName: CACHE }).then((hit) => hit ?? fetch(req)));
     return;

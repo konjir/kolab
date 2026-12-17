@@ -19,6 +19,7 @@ import { signInHref, type KonnectApi, type Me } from '@konjir/konnect-client';
 import { konnectSession, type KonnectSession } from '@konjir/konnect-client/mcp';
 import { QUERY_CLIENT, idbPersister } from '@konjir/konnect-client/query';
 import { QueryClient } from '@tanstack/svelte-query';
+import { forgetOfflineArtifacts } from '@konjir/browser-artifacts/offline';
 import { dropPush } from './pwa.ts';
 
 /** The server: the origin that served this page. */
@@ -112,8 +113,10 @@ class Session {
     await this.retire(old);
   }
 
+  /** Another person's, or nobody's: the cache goes, and the artifacts kept offline (the service worker can't tell whose they were). */
   private async retire(c: Cache) {
     c.client.clear();
+    await forgetOfflineArtifacts();
     await c.persister?.retire();
   }
 }

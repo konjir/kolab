@@ -1,4 +1,4 @@
-<!-- Every channel of the team, each with a switch to follow it, and making one (the Expo app's browse.tsx). Every channel is public. -->
+<!-- Every channel of the team, each with a switch to follow it, and making one (the Expo app's browse.tsx). Every channel is public. The team's artifacts are a row away. -->
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { Icon } from '@konjir/browser-ui';
@@ -7,6 +7,7 @@
   import { channelsQuery } from '#lib/queries.svelte.ts';
   import { conversationHref, teamHome } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
+  import { Glyph, artifactsHref } from '@konjir/browser-artifacts';
   import { session } from '#lib/session.svelte.ts';
 
   let { data } = $props();
@@ -50,6 +51,12 @@
             onchange={(e) => { const on = e.currentTarget.checked; void run(c.channel, async () => { const k = await session.api(data.team); await (on ? k.follow(c.channel) : k.unfollow(c.channel)); }); }} />
         </div>
       {/each}
+    </div>
+  </section>
+  <section class="k-section">
+    <h2 class="k-section-title">Artifacts</h2>
+    <div class="k-card">
+      <a class="k-row" href={artifactsHref(data.team)} data-testid="browse-artifacts"><Glyph name="artifacts" size={20} /><span class="k-row-label">Every artifact in {data.team}</span><Icon name="chevron" size={16} /></a>
     </div>
   </section>
 </Screen>

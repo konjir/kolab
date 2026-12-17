@@ -104,9 +104,10 @@ export interface TeamSwitched { team: string }
  * konnect's addresses (apps/browser/konnect/src/lib/routes.ts) start with a team's name, `/<team>/…`.
  * These are the first parts of the addresses that never reach a team's: the app's screens that
  * belong to no team, and what a browser is served as files at konnect.konjir.com. A team of one of
- * these names couldn't be opened by its address, so no new team may take one.
+ * these names couldn't be opened by its address, so no new team may take one. `a` is a public
+ * artifact link's (`/a/<token>`, docs/plans/konnect-artifacts.md).
  */
-export const KONNECT_ROOT_ADDRESSES = ['sign-in', 'server', 'oauth', 'about', 'delete-account', 'dev', 'assets', 'index'] as const;
+export const KONNECT_ROOT_ADDRESSES = ['sign-in', 'server', 'oauth', 'about', 'delete-account', 'dev', 'assets', 'index', 'a'] as const;
 /**
  * How an app names whoever sent a message from an account since deleted (`from_deleted`, Lee's
  * decision of 2026-11-23): the person, or one of their agents. Their id is opaque by then,

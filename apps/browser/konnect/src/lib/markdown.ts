@@ -6,7 +6,7 @@
  */
 
 export type Block =
-  | { type: 'p'; text: string } | { type: 'h'; level: number; text: string } | { type: 'code'; text: string }
+  | { type: 'p'; text: string } | { type: 'h'; level: number; text: string } | { type: 'code'; text: string; lang: string }
   | { type: 'li'; ordered: boolean; n: number; text: string } | { type: 'quote'; text: string };
 
 /** Markdown into blocks, line by line. */
@@ -19,9 +19,10 @@ export function blocksOf(src: string): Block[] {
     const line = lines[i]!;
     if (/^```/.test(line)) {
       flush();
+      const lang = line.slice(3).trim().split(/\s+/)[0] ?? '';
       const code: string[] = [];
       for (i++; i < lines.length && !/^```/.test(lines[i]!); i++) code.push(lines[i]!);
-      out.push({ type: 'code', text: code.join('\n') });
+      out.push({ type: 'code', text: code.join('\n'), lang });
       continue;
     }
     let m: RegExpExecArray | null;
