@@ -33,7 +33,7 @@
 </div>
 
 <style>
-  .field { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; }
+  .field { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; }
   .k-input { width: 100%; }
   .box { height: auto; min-height: 88px; padding: 10px 12px; line-height: 1.45; resize: vertical; font-family: inherit; }
   .mono { font-family: var(--font-mono); font-size: var(--fs-sm); }
