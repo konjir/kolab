@@ -6713,14 +6713,19 @@ export class Konnect {
     return row;
   }
 
-  /** An Activity row of a direct conversation (activityPage): the other member's turn from `id`, up to the actor's next message there, and its window. */
+  /**
+   * An Activity row of a direct conversation (activityPage): the other member's turn from `id`, up to
+   * the actor's next message there, and its window. Read after the actor's mark there, if they
+   * cleared it (migration 0076), as konjir_list_messages reads it: the window stops at the mark.
+   */
   private async turnRow(s: Session, id: string, ctx?: { newer: number; older: number }): Promise<ActivityRow> {
     const other = (await this.db.query<{ sent_by: string }>(`select sent_by from message where id = $1`, [id])).rows[0].sent_by;
+    const floor = (await this.clearMarkOf(this.db, s.team, s.actor_id, other))?.before ?? null;
     const read: ReadToward<MessageRow> = async (toward, from, n) => (await this.db.query<MessageRow>(
       `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id
         where m.team_id = $1 and ((m.sent_by = $2 and m.sent_to = $3) or (m.sent_by = $3 and m.sent_to = $2))
-          and ($4::text is null or m.id ${toward} $4) order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $5`,
-      [s.team, s.actor_id, other, from, n])).rows;
+          and ($4::text is null or m.id ${toward} $4) and ($6::text is null or m.id > $6) order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $5`,
+      [s.team, s.actor_id, other, from, n, floor])).rows;
     const [at] = await read('=', id, 1);
     const marked = [id];
     for (const m of await read('>', id, ACTIVITY_MARKED_MAX - 1)) { if (m.sent_by !== other) break; marked.push(m.id); }
@@ -9173,17 +9178,20 @@ const channelMessageOf = (m: ChannelMessageRow): ChannelMessage => ({
 const ADDRESSED = (p: string) => `(exists (select 1 from channel_mention y where y.message_id = ${p}.id and y.actor_id = $2)
   or exists (select 1 from channel_message q where q.id = ${p}.reply_to and q.sent_by = $2))`;
 /**
- * Whether $2 still reads channel `c` (joined as that alias): every member reads every channel today.
- * The one place both channel arms of ACTIVITY_SQL ask it, so a channel that stops being readable
- * (deleted) drops out of Activity there, in the query, and a page is never short of it.
+ * Whether $2 still reads channel `c` (joined as that alias): every member reads every channel that
+ * isn't deleted (migration 0076). The one place both channel arms of ACTIVITY_SQL ask it, so a
+ * deleted channel drops out of Activity there, in the query, and a page is never short of it; it
+ * comes back when the channel is restored. The channel is joined already, so this is a test of its
+ * row, as LIVE_CHANNEL's list of the team's deleted channels would be for a read without it.
  */
-const ACTIVITY_CHANNEL_READABLE = (c: string) => `${c}.team_id = $1`;
+const ACTIVITY_CHANNEL_READABLE = (c: string) => `${c}.team_id = $1 and ${c}.deleted_at is null`;
 /**
- * The id after which $2 reads its direct conversation with `other` (an SQL expression): '' (all of
- * it) today. The one place ACTIVITY_SQL's direct arm asks it, so what $2 has cleared there neither
- * makes a row nor starts one late.
+ * The id after which $2 reads its direct conversation with `other` (an SQL expression): $2's mark
+ * there if they cleared it (dm_clear, migration 0076), else '' (all of it). A lookup on dm_clear's
+ * key, as CLEARED is in konjir_list_mentions. The one place ACTIVITY_SQL's direct arm asks it, so
+ * what $2 has cleared there neither makes a row nor starts one late; turnRow reads after it too.
  */
-const ACTIVITY_DM_FLOOR = (_other: string) => `''::text`;
+const ACTIVITY_DM_FLOOR = (other: string) => `coalesce((select k.before_id from dm_clear k where k.team_id = $1 and k.actor_id = $2 and k.other_id = ${other}), '')`;
 /**
  * Whether channel message `m` starts a row: the message before it in its channel isn't its sender's
  * addressed to $2 too (else it continues that one's burst). One step back on channel_message_in.

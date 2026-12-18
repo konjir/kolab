@@ -177,3 +177,54 @@ test('nothing is marked read, and an agent\'s Activity is its own', async () => 
   // An agent's Activity is its own: Ann's are none of its.
   expect((await konnect.activityPage(claude)).rows).toStrictEqual([]);
 });
+
+test('a deleted channel\'s mentions and replies leave Activity, at once and from every page, and come back when it is restored', async () => {
+  const { konnect, ann, bo, cy } = await hub();
+  await konnect.makeChannel(bo, 'deploy');
+  const words = new Map<string, string>();
+  const mine = await konnect.sendChannelMessage(ann, 'deploy', 'on it');
+  const said: [string, string, string, { mentions?: string[]; replyTo?: string }][] = [
+    [bo, 'general', 'ann, general', { mentions: ['ann'] }],
+    [bo, 'deploy', 'ann, deploy', { mentions: ['ann'] }],
+    [cy, 'deploy', 'thanks', { replyTo: mine.id }],
+    [cy, 'general', 'ann, general again', { mentions: ['ann'] }],
+  ];
+  for (const [s, channel, text, opts] of said) words.set((await konnect.sendChannelMessage(s, channel, text, opts)).id, text);
+  const all = ['mention #general cy: ann, general again', 'reply #deploy cy: thanks', 'mention #deploy bo: ann, deploy', 'mention #general bo: ann, general'];
+  expect(shown((await konnect.activityPage(ann)).rows, words)).toStrictEqual(all);
+
+  await konnect.deleteChannel(ann, 'deploy', 'deploy');
+  expect(shown((await konnect.activityPage(ann)).rows, words)).toStrictEqual([all[0], all[3]]);
+  // Pages are never short of it: a page of one, then the next, is the two left.
+  const first = await konnect.activityPage(ann, { limit: 1 }, { newer: 2, older: 2 });
+  expect(shown(first.rows, words)).toStrictEqual([all[0]]);
+  expect(shown((await konnect.activityPage(ann, { limit: 1, cursor: first.next })).rows, words)).toStrictEqual([all[3]]);
+
+  await konnect.restoreChannel(ann, 'deploy');
+  expect(shown((await konnect.activityPage(ann)).rows, words)).toStrictEqual(all);
+});
+
+test('a conversation the person cleared: its earlier turns leave Activity, a turn after the mark starts a row of its own, and windows stop at the mark', async () => {
+  const { konnect, ann, claude } = await hub();
+  const words = new Map<string, string>();
+  const dm = async (s: string, to: string, text: string) => { words.set((await konnect.sendMessage(s, to, text)).id, text); };
+  await dm(claude, 'ann', 'a1');
+  await dm(claude, 'ann', 'a2');
+  await dm(ann, 'ann-claude', 'ok');
+  await dm(claude, 'ann', 'a3');
+  expect(shown((await konnect.activityPage(ann)).rows, words)).toStrictEqual(['turn @ann-claude ann-claude: a3', 'turn @ann-claude ann-claude: a1 | a2']);
+
+  await konnect.clearConversation(ann, 'ann-claude');
+  expect((await konnect.activityPage(ann)).rows).toStrictEqual([]);
+  // b1 follows a3, Claude's own, with nothing of Ann's between: it would continue a3's turn, but a3 is cleared.
+  await dm(claude, 'ann', 'b1');
+  await dm(claude, 'ann', 'b2');
+  const { rows } = await konnect.activityPage(ann, {}, { newer: 5, older: 5 });
+  expect(shown(rows, words)).toStrictEqual(['turn @ann-claude ann-claude: b1 | b2']);
+  expect(rows[0].window!.messages.map((m) => m.message)).toStrictEqual(['b2', 'b1']);
+  expect(rows[0].window!.next).toBeNull();
+  // As konjir_list_messages reads it after the mark.
+  expect((await konnect.messagesPage(ann, { with: 'ann-claude' })).items.map((m) => m.message)).toStrictEqual(['b2', 'b1']);
+  // Ann's agent never cleared its side: its Activity still has Ann's turn.
+  expect(shown((await konnect.activityPage(claude)).rows, words)).toStrictEqual(['turn @ann ann: ok']);
+});

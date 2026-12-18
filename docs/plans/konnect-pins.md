@@ -228,6 +228,19 @@ from the plan above, this says so and why.
 - **Expiry:** the server's sweep runs every minute and removes ended pins, audited as `system`;
   lists never show an ended pin, and the app hides one whose end has passed without waiting.
 
+- **Deleted channels and cleared conversations**
+  (docs/plans/konnect-channel-and-chat-removal.md, migration 0076). A deleted channel's pins are
+  neither listed nor changed while it waits: `konjir_list_pins` names it through the engine's
+  `conversationTo`, which refuses a deleted channel, and pinning, changing and unpinning ask
+  `conversationAccess`, which reads nothing of one. A restore brings them back as they were. A
+  purge removes them: the server registers `pinPurgeHook` (`Pins.inChannel` counts the live ones as
+  `pins` in what Delete channel… says; `Pins.purgeChannel` deletes them in the purge's transaction,
+  counted in its `channel.purged` audit, not one `pin.removed` each), and the foreign keys cascade
+  besides, so a purge without the hook leaves none either. Clearing a conversation leaves its pins
+  alone: pins are the conversation's, shared by both ends, and a person clearing their view of a DM
+  with an agent shouldn't unpin what the agent (or its owner) keeps in view. They stay listed, a
+  pinned message from before the mark included.
+
 ### Server
 
 - **Four tools, not three:** `konjir_list_pins {to, version_only?}`, `konjir_pin_message {message,

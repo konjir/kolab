@@ -243,8 +243,8 @@ konnect has always kept them.
   detail `{ agent_too }`).
 - **0075 is pins'** (`0075_pins.sql`); 0076 follows it, and its `audit_event_action_check` keeps
   pins' `pin.added`, `pin.changed` and `pin.removed` beside its own (`kj_audit_subject_is_actor`
-  needed none of pins'). A pin of a channel needs a purge hook of its own (below) or an
-  FK `on delete cascade`, owned by the pins branch.
+  needed none of pins'). A channel's pins have a purge hook of their own (`pinPurgeHook`, counted
+  as `pins`), and their foreign keys cascade besides (docs/plans/konnect-pins.md, "As built").
 
 ### The channel-purge hook API (engine, `libs/engine/src/konnect.ts`)
 
@@ -262,8 +262,9 @@ konnect.onChannelPurged(hook): () => void   // registers it; gives back what unr
 ```
 
 The server registers the modules' hooks in `KonnectServerModule` (`artifactPurgeHook(artifacts)`
-from `apps/server/src/artifacts`, `uploadPurgeHook(uploads)` from `apps/server/src/uploads`), over
-`Artifacts.inChannel/purgeChannel` and `Uploads.inChannel/purgeChannel`. The engine knows neither
+from `apps/server/src/artifacts`, `uploadPurgeHook(uploads)` from `apps/server/src/uploads`,
+`pinPurgeHook(pins)` from `apps/server/src/pins`), over `Artifacts.inChannel/purgeChannel`,
+`Uploads.inChannel/purgeChannel` and `Pins.inChannel/purgeChannel`. The engine knows neither
 module. A module's things in a deleted channel read `gone` meanwhile: `conversationAccess` gives
 `{ read: false, send: false, gone: true }` for a deleted channel, and each module's `resolve` says
 `gone` for it.
@@ -294,7 +295,11 @@ module. A module's things in a deleted channel read `gone` meanwhile: `conversat
   `mark_channel_read` and search's `in=#x`.
 - Messages across channels: `agentActivityRows` (`agent_activity`), `myAgentsStatus`' `last`,
   `mentionsPage`'s channel side (`list_mentions`), `searchSql`'s two channel branches
-  (`search_messages`, given the team's deleted channels as `$10`).
+  (`search_messages`, given the team's deleted channels as `$10`), and Activity's two channel arms
+  (`ACTIVITY_SQL`'s `ACTIVITY_CHANNEL_READABLE`, `list_activity`: the channel is joined there, so its
+  own `deleted_at`).
+- A channel's pins: listed and changed through `channelIn` and `conversationAccess`, so not at all,
+  and counted and purged by their own hook (`pins`).
 - Positions started for a new member or agent: `startAgentPositions`, `startFollowedPositionsIn`.
 - Notification settings: `prefsIn` (muted names), `setNotificationPrefs`.
 - Push: `messageForPush` sends nothing for a deleted channel.
@@ -313,7 +318,12 @@ The person's own mark always; an agent's own mark, written only by `agent_too`, 
 - `conversationsOf` (`list_conversations`: `last` and `unread` after the mark; a conversation
   stays listed, empty).
 - `myAgentsStatus` (the person's DMs with their agents; each agent's own unread with its mark).
-- `mentionsPage`'s direct side (`list_mentions`, Activity).
+- `mentionsPage`'s direct side (`list_mentions`).
+- Activity (`list_activity`): the turn arm reads after the person's mark (`ACTIVITY_DM_FLOOR`), so a
+  cleared stretch neither makes a row nor starts one late, and a turn's marked messages and window
+  (`turnRow`) stop at it.
+- Pins are left alone: a DM's pins are both ends', so a pinned message from before the mark stays
+  listed (docs/plans/konnect-pins.md).
 - `searchSql`'s direct branches (`search_messages`, given the caller's marks as `$11`/`$12`, null
   when none, so its plans stay as they were).
 - An owner's read of their agent's conversation (`list_agent_messages`, `agentMessagesPage`) shows

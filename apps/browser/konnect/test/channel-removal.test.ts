@@ -36,6 +36,7 @@ test('deletionCounts says the messages always, and each module\'s things only wh
   expect(deletionCounts(312, { files: 4, artifacts: 2 })).toBe('312 messages, 4 files and 2 artifacts');
   expect(deletionCounts(1, { files: 0, artifacts: 1 })).toBe('1 message and 1 artifact');
   expect(deletionCounts(0, {})).toBe('0 messages');
+  expect(deletionCounts(3, { artifacts: 0, files: 0, pins: 2 })).toBe('3 messages and 2 pins');
 });
 
 test('shortDay gives the year only for another year', () => {

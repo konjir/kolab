@@ -240,6 +240,21 @@ export class Pins {
     };
   }
 
+  /** How many pins channel `channelId` of `team` holds, still live: for a channel's deletion to say (the server's channel-purge hook). */
+  async inChannel(q: Pick<Db, 'query'>, team: string, channelId: string): Promise<number> {
+    return (await q.query<{ n: number }>(`select count(*)::int as n from pin where team_id = $1 and channel_id = $2 and ${LIVE(3)}`, [team, channelId, new Date(this.now())])).rows[0]!.n;
+  }
+
+  /**
+   * In `tx`, a channel's purge (migration 0076; the server's channel-purge hook): every pin of
+   * channel `channelId` of `team` goes, ended or not, audited with the channel's purge (its count),
+   * not one by one. Its foreign keys cascade too, so a purge without this hook leaves none either.
+   * Returns how many went.
+   */
+  async purgeChannel(tx: Pick<Db, 'query'>, team: string, channelId: string): Promise<number> {
+    return (await tx.query(`delete from pin where team_id = $1 and channel_id = $2 returning id`, [team, channelId])).rows.length;
+  }
+
   /**
    * Deletes pins whose end date has passed, at most `batch` at a time, each audited as removed by
    * konnect; says how many. A pin in an archived team waits, as its team's writes do. Run now and then.

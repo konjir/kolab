@@ -31,7 +31,7 @@ import { artifactItems } from './artifacts/index.js';
 import { itemProviders, makeItems } from './items/index.js';
 import { artifactFromUploadProviders } from './artifact-from-upload/index.js';
 import type { Pins } from '@konjir/pins';
-import { makePins, pinProviders } from './pins/index.js';
+import { makePins, pinPurgeHook, pinProviders } from './pins/index.js';
 import { ChannelRemovalTools } from './channel-removal-tools.js';
 import { artifactPurgeHook } from './artifacts/index.js';
 import { uploadPurgeHook } from './uploads/index.js';
@@ -110,7 +110,7 @@ export class KonnectServerModule implements NestModule {
     // The things a message can point at: channels, and each module's kind, one line each (items/index.ts).
     const items = makeItems(konnect, origin, [artifactItems(artifacts), uploadItems(uploads)]);
     // What each module keeps of a channel goes with it when the channel is purged (migration 0076), one line each.
-    for (const hook of [artifactPurgeHook(artifacts), uploadPurgeHook(uploads)]) konnect.onChannelPurged(hook);
+    for (const hook of [artifactPurgeHook(artifacts), uploadPurgeHook(uploads), pinPurgeHook(pins)]) konnect.onChannelPurged(hook);
     return {
       module: KonnectServerModule,
       imports: [

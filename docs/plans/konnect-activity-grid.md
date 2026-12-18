@@ -245,11 +245,20 @@ with cursors those lists accept. Defaults: 20 rows a page, at most 50; `context`
 
 Where a conversation stops being readable plugs in in one place per arm:
 
-- `ACTIVITY_CHANNEL_READABLE(c)`, used by both channel arms; today `c.team_id = $1`, always true;
+- `ACTIVITY_CHANNEL_READABLE(c)`, used by both channel arms: `c.team_id = $1 and c.deleted_at is
+  null`, so a deleted channel's mentions and replies leave Activity at once, from the query, and come
+  back when an owner restores it (docs/plans/konnect-channel-and-chat-removal.md). The channel is
+  joined in both arms already, so this tests its row rather than taking the team's deleted channels
+  as a parameter, as reads without the join do;
 - `ACTIVITY_DM_FLOOR(other)`, used by the turn arm both for the messages it lists and for the message
-  before them, so a cleared stretch neither makes a row nor starts one late; today `''`.
+  before them, so a cleared stretch neither makes a row nor starts one late: the person's `dm_clear`
+  mark for that member (a lookup on its key, as `konjir_list_mentions`'s `CLEARED` is), else `''`.
+  A turn's row (`turnRow`) reads after the mark too, its marked messages and its window, so a window
+  stops at the mark as `konjir_list_messages` does.
 
-Every member reads every channel today, so "a channel the person left" has nothing to test yet.
+Every member reads every channel that isn't deleted, so "a channel the person left" has nothing to
+test yet. `libs/engine/test/activity.test.ts` covers a deleted channel leaving and coming back, and a
+cleared conversation's turns and windows.
 
 **The app.**
 

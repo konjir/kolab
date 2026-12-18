@@ -62,6 +62,9 @@ test('an owner deletes a channel with its artifacts and files: counted first, go
   })).json() as { id: string; link: string };
   expect((await fetch(`${base}/api/teams/hub/uploads/send`, { method: 'POST', headers: { authorization: `Bearer ${bo}`, 'content-type': 'application/json' }, body: JSON.stringify({ to: '#deploy', uploads: [up.id], message: 'the log' }) })).status).toBe(201);
   const artLink = (art.artifact as { link: string }).link;
+  // A pin in it, as anything else of a module's there.
+  const runbook = (await konnect.channelMessagesPage(bo, 'deploy')).items.find((m) => m.message.includes('the runbook'))!;
+  expect((await tool(mcp, bo, 'konjir_pin_message', { message: runbook.id, label: 'Runbook' })).ok).toMatchObject({ conversation: '#deploy' });
   expect((await tool(mcp, ann, 'konjir_read_items', { links: [artLink, up.link, '#deploy'] })).ok!.results.map((r: { state: string }) => r.state)).toStrictEqual(['ok', 'ok', 'ok']);
 
   // An agent has no part in it, whatever it holds.
@@ -72,8 +75,13 @@ test('an owner deletes a channel with its artifacts and files: counted first, go
   expect((await tool(mcp, bo, 'konjir_delete_channel', { channel: 'deploy' })).error).toMatch(/AccessError: others have written in #deploy/);
 
   const preview = (await tool(mcp, ann, 'konjir_delete_channel', { channel: '#deploy' })).ok!;
-  expect(preview).toMatchObject({ channel: 'deploy', deleted: false, at_once: false, messages: 2, holds: { artifacts: 1, files: 1 } });
-  expect((await tool(mcp, ann, 'konjir_delete_channel', { channel: 'deploy', confirm: 'deploy' })).ok).toMatchObject({ deleted: true, holds: { artifacts: 1, files: 1 } });
+  expect(preview).toMatchObject({ channel: 'deploy', deleted: false, at_once: false, messages: 2, holds: { artifacts: 1, files: 1, pins: 1 } });
+  expect((await tool(mcp, ann, 'konjir_delete_channel', { channel: 'deploy', confirm: 'deploy' })).ok).toMatchObject({ deleted: true, holds: { artifacts: 1, files: 1, pins: 1 } });
+  // Its pins are neither listed nor changed while it is deleted.
+  expect((await tool(mcp, bo, 'konjir_list_pins', { to: '#deploy' })).error).toMatch(/#deploy was deleted/);
+  expect((await tool(mcp, bo, 'konjir_change_pin', { message: runbook.id, label: 'Steps' })).error).toMatch(/isn't pinned in a conversation you can read/);
+  expect((await tool(mcp, ann, 'konjir_unpin_message', { message: runbook.id })).error).toMatch(/isn't pinned in a conversation you can read/);
+  expect((await tool(mcp, ann, 'konjir_pin_message', { message: runbook.id })).error).toMatch(/has no message .* you can read/);
   expect((await tool(mcp, ann, 'konjir_read_items', { links: [artLink, up.link, '#deploy'] })).ok!.results.map((r: { state: string }) => r.state)).toStrictEqual(['gone', 'gone', 'unknown']);
   expect((await tool(mcp, bo, 'konjir_list_channels')).ok!.channels.map((c: { channel: string }) => c.channel)).toStrictEqual(['general']);
   expect((await tool(mcp, bo, 'konjir_send_channel_message', { channel: 'deploy', message: 'hi' })).error).toMatch(/#deploy was deleted/);
@@ -84,14 +92,15 @@ test('an owner deletes a channel with its artifacts and files: counted first, go
   // Restored, whole.
   expect((await tool(mcp, ann, 'konjir_restore_channel', { channel: 'deploy' })).ok).toStrictEqual({ channel: 'deploy', restored: true });
   expect((await tool(mcp, ann, 'konjir_read_items', { links: [artLink, up.link] })).ok!.results.map((r: { state: string }) => r.state)).toStrictEqual(['ok', 'ok']);
+  expect((await tool(mcp, bo, 'konjir_list_pins', { to: '#deploy' })).ok!.pins.map((p: { label: string }) => p.label)).toStrictEqual(['Runbook']);
 
   // Deleted again, and purged now: the modules' rows go, their bytes queued for their sweeps.
   await tool(mcp, ann, 'konjir_delete_channel', { channel: 'deploy', confirm: 'deploy' });
-  expect((await tool(mcp, ann, 'konjir_purge_channel', { channel: 'deploy' })).ok).toStrictEqual({ channel: 'deploy', purged: true, messages: 2, holds: { artifacts: 1, files: 1 } });
-  const left = (await konnect.db.query<{ a: number; u: number; ap: number; up: number }>(
+  expect((await tool(mcp, ann, 'konjir_purge_channel', { channel: 'deploy' })).ok).toStrictEqual({ channel: 'deploy', purged: true, messages: 2, holds: { artifacts: 1, files: 1, pins: 1 } });
+  const left = (await konnect.db.query<{ a: number; u: number; ap: number; up: number; p: number }>(
     `select (select count(*)::int from artifact) as a, (select count(*)::int from upload) as u,
-            (select count(*)::int from artifact_purge) as ap, (select count(*)::int from upload_purge) as up`)).rows[0];
-  expect(left).toStrictEqual({ a: 0, u: 0, ap: 1, up: 1 });
+            (select count(*)::int from artifact_purge) as ap, (select count(*)::int from upload_purge) as up, (select count(*)::int from pin) as p`)).rows[0];
+  expect(left).toStrictEqual({ a: 0, u: 0, ap: 1, up: 1, p: 0 });
   expect((await tool(mcp, ann, 'konjir_read_items', { links: [artLink, up.link] })).ok!.results.map((r: { state: string }) => r.state)).toStrictEqual(['unknown', 'unknown']);
   expect((await tool(mcp, bo, 'konjir_check_channel_name', { channel: 'deploy' })).ok).toStrictEqual({ channel: 'deploy', free: true });
 });

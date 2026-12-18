@@ -195,6 +195,20 @@ test('Delete now and the week\'s sweep purge every row, the modules\' rows throu
   expect((await k.channelsPage(s.ann)).items.map((c) => c.channel)).toStrictEqual(['general']);
 });
 
+test('a pin (migration 0075) goes with its channel by its cascading foreign keys, even with no hook of the pins module\'s, while a pin elsewhere stays', async () => {
+  const { k, s } = await hub();
+  await k.makeChannel(s.bo, 'gone');
+  const there = await k.sendChannelMessage(s.bo, 'gone', 'pin me');
+  const kept = await k.sendChannelMessage(s.bo, 'general', 'and me');
+  const pin = (id: string, channel: string, message: string) => k.db.query(
+    `insert into pin(id, team_id, channel_id, channel_message_id, pinned_by) values ($1, 'hub', $2, $3, 'bo')`, [id, channel, message]);
+  await pin('01JPIN0000000000000000000A', (await channelId(k, 'gone'))!, there.id);
+  await pin('01JPIN0000000000000000000B', (await channelId(k, 'general'))!, kept.id);
+  await k.deleteChannel(s.ann, 'gone', 'gone');
+  expect(await k.purgeChannel(s.ann, 'gone')).toStrictEqual({ channel: 'gone', purged: true, messages: 1, holds: {} });
+  expect((await k.db.query<{ id: string }>(`select id from pin order by id`)).rows.map((r) => r.id)).toStrictEqual(['01JPIN0000000000000000000B']);
+});
+
 test('no channel row is deleted without the purge\'s setting for that very channel, set by konnect\'s own login', async () => {
   const { k, s } = await hub();
   await k.makeChannel(s.bo, 'a');
