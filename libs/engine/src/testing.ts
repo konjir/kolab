@@ -94,15 +94,31 @@ async function onServer(sql: string) {
   try { await client.query(sql); } finally { await client.end(); }
 }
 
+/** How many statements every konnect openKonnect opened has run: statements reads it. */
+let counted = 0;
+
+/**
+ * How many statements the konnects a test opened (openKonnect) ran on their databases while `fn`
+ * did: queries and execs, in transactions or not, but not a transaction's begin and commit. For
+ * the statement budgets (docs/plans/konnect-streamline.md, 1.9): a test that fails when one is
+ * passed. Whatever else runs meanwhile (an outbox worker, a sweep) is counted too, so a budget's
+ * test runs with neither.
+ */
+export async function statements(fn: () => Promise<unknown>): Promise<number> {
+  const before = counted;
+  await fn();
+  return counted - before;
+}
+
 /**
  * Opens a server for a test. `closeOpened` closes the ones a test opened after it, and every one
  * after the file. Its outbox worker isn't started: a test drains the outbox (drainOutbox) or
  * starts the worker as it needs.
  */
 export async function openKonnect(options: Parameters<typeof Konnect.open>[0] & { appDevSchemes?: boolean; selfRegistration?: boolean } = {}): Promise<TestKonnect> {
-  const { appDevSchemes, selfRegistration, ...rest } = options;
+  const { appDevSchemes, selfRegistration, onStatement, ...rest } = options;
   const store = rest.dataDir || rest.databaseUrl ? {} : await testStore();
-  const konnect = await TestKonnect.open({ ...rest, ...store });
+  const konnect = await TestKonnect.open({ ...rest, ...store, onStatement: (sql) => { counted += 1; onStatement?.(sql); } });
   // konnect's development builds' schemes are redirect URIs in tests, as in local-konnect (KONJIR_APP_DEV_SCHEMES=on); never in production.
   konnect.appRedirects.devSchemes = appDevSchemes ?? true;
   // Anyone signs up and makes teams, as before konnect was by invitation, unless a test says not:

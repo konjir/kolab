@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { resolve as resolvePath } from 'node:path';
 import { decodeTime, monotonicFactory, ulid } from 'ulid';
-import { checkMigrations, migrate, openDb, type Db, type Listening } from '@konjir/db';
+import { checkMigrations, migrate, openDb, type Db, type Listening, type OnStatement } from '@konjir/db';
 import { Settings } from './settings.js';
 import { log, maskTokens } from '@konjir/log';
 import { checkText, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, windowOf, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
@@ -1042,6 +1042,8 @@ export class Konnect {
      * and write nothing on opening. For a restore's smoke check (W2.24). True by default.
      */
     migrate?: boolean;
+    /** Told of each statement konnect runs on its database, for counting them (testing.ts's `statements`). */
+    onStatement?: OnStatement;
   } = {}): Promise<Konnect> {
     const db = openDb(opts);
     const dataDir = !opts.databaseUrl && opts.dataDir ? resolvePath(opts.dataDir) : undefined;

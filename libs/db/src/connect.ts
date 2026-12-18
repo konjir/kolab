@@ -83,13 +83,24 @@ export interface Listening {
   close(): Promise<void>;
 }
 
-/** Postgres when `databaseUrl` is given; otherwise PGlite, persisted to `dataDir` or in memory. */
-export function openDb(opts: { databaseUrl?: string; dataDir?: string } = {}): Db {
+/**
+ * Told of each statement a Db runs (`query`, `exec`, and so `notify`), on it or in one of its
+ * transactions, before it runs: for counting them (the statement budgets of
+ * docs/plans/konnect-streamline.md, 1.9). Never given the statement's parameters. A transaction's
+ * own begin and commit aren't counted.
+ */
+export type OnStatement = (sql: string) => void;
+
+/**
+ * Postgres when `databaseUrl` is given; otherwise PGlite, persisted to `dataDir` or in memory.
+ * With `onStatement`, each statement it runs is counted by it.
+ */
+export function openDb(opts: { databaseUrl?: string; dataDir?: string; onStatement?: OnStatement } = {}): Db {
   if (opts.databaseUrl) {
-    return new KyselyDb(new Kysely<unknown>({ dialect: new PostgresDialect({ pool: pool(opts.databaseUrl) }) }), opts.databaseUrl);
+    return new KyselyDb(new Kysely<unknown>({ dialect: new PostgresDialect({ pool: pool(opts.databaseUrl) }) }), opts.onStatement, opts.databaseUrl);
   }
   const pglite = opts.dataDir ? new PGlite(opts.dataDir) : new PGlite();
-  return new KyselyDb(new Kysely<unknown>({ dialect: new PGliteDialect(pglite) }), undefined, pglite);
+  return new KyselyDb(new Kysely<unknown>({ dialect: new PGliteDialect(pglite) }), opts.onStatement, undefined, pglite);
 }
 
 // Loaded on first use, on Postgres only: its listener brings in pg-listen, which PGlite and the
@@ -121,20 +132,22 @@ class KyselyDb implements Db {
    * `databaseUrl` is Postgres's; without it, this is PGlite. `pglite` is given only to the Db
    * that owns it, not to its transactions, so only that one closes it.
    */
-  constructor(private readonly k: Kysely<unknown>, private readonly databaseUrl?: string, private readonly pglite?: PGlite) {}
+  constructor(private readonly k: Kysely<unknown>, private readonly onStatement?: OnStatement, private readonly databaseUrl?: string, private readonly pglite?: PGlite) {}
 
   async query<R>(text: string, params: unknown[] = []) {
+    this.onStatement?.(text);
     const r = await this.k.executeQuery<R>(CompiledQuery.raw(text, params));
     return { rows: r.rows ?? [] };
   }
 
   async exec(text: string) {
     // With no parameters, pg and PGlite both use the simple protocol, which allows several statements.
+    this.onStatement?.(text);
     await this.k.executeQuery(CompiledQuery.raw(text, []));
   }
 
   transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
-    return this.k.transaction().execute((trx) => fn(new KyselyDb(trx, this.databaseUrl)));
+    return this.k.transaction().execute((trx) => fn(new KyselyDb(trx, this.onStatement, this.databaseUrl)));
   }
 
   async notify(channel: string, payload: string, oversized: (payload: string) => string) {

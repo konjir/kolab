@@ -147,6 +147,11 @@ export async function startServer(opts: {
    * or beside dataDir); null turns both off. One store serves both, each under keys of its own.
    */
   artifactStore?: ArtifactStore | null;
+  /**
+   * Routes of the caller's own, mounted before any of the server's but the legacy hosts': for a
+   * local server's tests alone (scripts/konnect-local.ts), never production's.
+   */
+  routes?: (app: NestExpressApplication) => void;
 }): Promise<KonjirServer> {
   const trustProxy = opts.trustProxy ?? trustProxyFromEnv();
   if (trustProxy && !opts.publicHost) throw new Error('KONJIR_TRUST_PROXY=on is for a server behind a load balancer, on a public host (KONJIR_PUBLIC_HOST)');
@@ -190,6 +195,7 @@ export async function startServer(opts: {
   app.use(serverErrors());
   // A legacy host answers what installed clients call, and sends everything else to the public host.
   if (legacy.length) app.use(legacyHosts(legacy, opts.publicHost!));
+  opts.routes?.(app);
   // The MCP endpoint and the web API take bodies of up to MAX_REQUEST_BYTES (W2.21): room for the
   // largest version konnect takes (MAX_VERSION_BYTES). Everything a caller reaches before signing in
   // keeps the small limit (MAX_SMALL_REQUEST_BYTES): the OAuth routes, the web sign-in and invites

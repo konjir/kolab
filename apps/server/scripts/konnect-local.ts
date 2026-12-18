@@ -25,6 +25,9 @@
  *   person's hand-issued session token (for a test's own calls, as Bo, say: a browser signs in) and
  *   the messages' ids, oldest first, and the DM's (dmIds); `agents`, bo-reviewer's token;
  *   `ops`'s, { tokens, ids }, alike; and `den`'s, { tokens }.
+ * - For tests only: GET /__test/statements says how many SQL statements the server has run since it
+ *   started, as { statements }, for the statement budgets' Playwright tests
+ *   (docs/plans/konnect-streamline.md, 1.9): a test reads it before and after what it counts.
  *
  *   PORT=7462 tsx --conditions=@konjir/source apps/server/scripts/konnect-local.ts
  */
@@ -38,7 +41,8 @@ const port = Number(process.env.PORT ?? 7462);
 const messages = Number(process.env.KONJIR_SEED_MESSAGES ?? 300);
 const by = { by: ADMIN_DOER };
 
-const konnect = await Konnect.open({});
+let statements = 0;
+const konnect = await Konnect.open({ onStatement: () => { statements += 1; } });
 // Ann is the stub identity's person, added as an admin adds anyone (konnect is by invitation):
 // signing in with it signs her in. She is a Konjir admin, so she makes teams.
 const ann = { provider: 'stub', subject: 'stub-ann', login: 'ann', name: 'Ann' };
@@ -107,6 +111,7 @@ if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_
 
 const server = await startServer({
   konnect, port, host: '127.0.0.1', adminToken: null, identity: stub,
+  routes: (app) => app.use('/__test/statements', (_req: unknown, res: { json(b: unknown): void }) => res.json({ statements })),
   push: { accessToken: null, preview: true, web: { vapid: null, subject: process.env.KONJIR_VAPID_SUBJECT ?? 'mailto:push-prototype@konjir.invalid', localEndpoints: true } },
 });
 konnect.startWorker();
