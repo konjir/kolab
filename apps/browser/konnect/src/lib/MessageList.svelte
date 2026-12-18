@@ -27,6 +27,12 @@
   Pins (@konjir/browser-pins, given as `pins`): a pinned message has a marker by its time ("Pinned
   by Bo", which opens the Pins panel); Pin or Unpin joins its actions and its long-press sheet, and
   `p` on a focused row pins or unpins it.
+
+  A long message (thread.ts's isLong: a pasted log, an agent's report) shows folded, its first
+  lines and Show more, so one message doesn't push the conversation off the screen; Show less folds
+  it again. Which are unfolded is kept here, so a row scrolled away and back stays as it was left.
+  The message the conversation is opened at is never folded: what was searched for may be past the
+  fold. Copy takes the whole message either way.
 -->
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
@@ -38,7 +44,8 @@
   import MessageBody from './MessageBody.svelte';
   import { isGone, senderName } from './names.ts';
   import { memberHref } from './routes.ts';
-  import { dayLabel, quoteOf, startsDay, startsGroup, timeOf, type ShownMsg } from './thread.ts';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { dayLabel, isLong, quoteOf, startsDay, startsGroup, timeOf, type ShownMsg } from './thread.ts';
   import { createVirtualizer } from './virtualizer.svelte.ts';
 
   interface Props {
@@ -129,6 +136,10 @@
     else list.instance.scrollToEnd();
   };
 
+  // The long messages shown whole: by id, so a row the list drops and draws again is as it was left.
+  const unfolded = new SvelteSet<string>();
+  $effect(() => { void view; untrack(() => unfolded.clear()); });
+
   const byActor = $derived(new Map((members ?? []).map((m) => [m.actor, m])));
   const byId = $derived(new Map(messages.map((m) => [m.id, m])));
   let copied = $state(false);
@@ -217,6 +228,8 @@
         {@const name = senderName(m, members)}
         {@const parent = m.reply_to ? byId.get(m.reply_to) : undefined}
         {@const pin = m.pending ? undefined : pins?.of(m.id)}
+        {@const long = m.id !== at && isLong(m.message)}
+        {@const folded = long && !unfolded.has(m.id)}
         <article
           class="row"
           class:head
@@ -256,7 +269,7 @@
               {:else if pin}<div class="pin-line">{@render marker(pin)}</div>
               {/if}
               {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</p>{/if}
-              <MessageBody {m} {agent} {onSaveCode} />
+              <MessageBody {m} {agent} {onSaveCode} fold={long ? { folded, toggle: () => { if (folded) unfolded.add(m.id); else unfolded.delete(m.id); } } : undefined} />
               {#if m.capped}<p class="note stale">Past the agent reply cap: it woke no agent.</p>{/if}
               {#if m.pending === 'sending'}<p class="note">Sending…</p>{/if}
               {#if m.pending === 'failed'}

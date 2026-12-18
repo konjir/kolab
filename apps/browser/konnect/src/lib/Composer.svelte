@@ -37,7 +37,8 @@
     groups?: GroupOption[];
     channels: string[];
     placeholder: string;
-    replyTo?: { from: string; message: string };
+    /** What is being answered; `mentions`: sending mentions its sender (a channel's reply to an agent), and the strip says so. */
+    replyTo?: { from: string; message: string; mentions?: boolean };
     onCancelReply: () => void;
     onSend: (text: string) => void;
     attach?: Snippet;
@@ -236,7 +237,7 @@
   {#if replyTo}
     <div class="reply" data-testid="replying">
       <Icon name="reply" size={14} />
-      <span>Replying to {replyTo.from}: {quoteOf(replyTo.message, 60)}</span>
+      <span>{replyTo.mentions ? 'Replying to and mentioning' : 'Replying to'} {replyTo.from}: {quoteOf(replyTo.message, 60)}</span>
       <button type="button" aria-label="Don't reply" onclick={onCancelReply}><Icon name="close" size={14} /></button>
     </div>
   {/if}

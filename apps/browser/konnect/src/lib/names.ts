@@ -62,6 +62,26 @@ export function mentionsIn(text: string, members: Pick<Member, 'actor' | 'owner'
 }
 
 /**
+ * Whether answering `parent` in a channel mentions its sender: when that is an agent that is a
+ * member still, and not the one answering. An agent in a channel starts a turn only for a message
+ * that mentions it, so a reply to one would otherwise wait unseen until something else woke it.
+ * A reply to a person mentions no one the words don't: they see the channel as they see any other.
+ */
+export const replyMentions = (parent: { from: string } | undefined, members: readonly Pick<Member, 'actor' | 'kind'>[] | undefined, self: string): boolean =>
+  !!parent && parent.from !== self && !!members?.some((m) => m.actor === parent.from && m.kind === 'agent');
+
+/**
+ * A channel message's mentions: the agent it answers, if any (replyMentions), then the members its
+ * words name (mentionsIn), each once, at most MAX_MENTIONS.
+ */
+export function mentionsFor(text: string, members: readonly Pick<Member, 'actor' | 'owner' | 'label' | 'kind'>[], parent: { from: string } | undefined, self: string): string[] {
+  const named = mentionsIn(text, [...members]);
+  if (!replyMentions(parent, members, self)) return named;
+  const agent = handleOf(members.find((m) => m.actor === parent!.from)!);
+  return [agent, ...named.filter((n) => n !== agent)].slice(0, MAX_MENTIONS);
+}
+
+/**
  * The `@` or `#` word the cursor is in, if any: what to complete, and where it starts. A `#` word
  * may have dots and underscores too, as file names do (`#report.pdf`); a space ends either.
  */

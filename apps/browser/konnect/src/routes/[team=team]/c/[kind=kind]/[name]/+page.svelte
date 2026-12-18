@@ -22,6 +22,11 @@
   with Clear conversation… (ClearConversation.svelte); one the person cleared starts after the mark,
   saying so, and Show earlier messages loads what was before it, greyed, for this visit. A channel
   deleted while open (or opened after) says so in place of its messages and the composer.
+  Agents: a reply to an agent's message in a channel mentions it (names.ts's mentionsFor), so it
+  wakes, and the composer's strip says so. Above the composer, what the conversation waits on
+  (waiting.ts): the agent of a DM, or the agents a channel's latest messages mention, working,
+  waiting on its owner, failed, or not running; asked again every WATCH_MS while that is so, since
+  an agent's state changes without a message.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -36,9 +41,10 @@
   import { shortDay } from '#lib/channel-name.ts';
   import MessageList from '#lib/MessageList.svelte';
   import Screen from '#lib/Screen.svelte';
-  import { at as handle, displayName, groupOptions, handleOf, isGone, mentionsIn, senderName } from '#lib/names.ts';
+  import { at as handle, displayName, groupOptions, handleOf, isGone, mentionsFor, replyMentions, senderName } from '#lib/names.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { nonce, type ShownMsg } from '#lib/thread.ts';
+  import { agentNotes, noteWords } from '#lib/waiting.ts';
   import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import { Glyph, NewArtifactButton, PublishDialog, artifactsHref, closedHref, panelHref, type Draft } from '@konjir/browser-artifacts';
@@ -102,6 +108,17 @@
     ? channels.data?.channels.find((c) => c.channel === data.name)?.unread ?? 0
     : conversations.data?.conversations.find((c) => c.with === data.name)?.unread ?? 0);
 
+  // The agents this conversation waits on, and what each is doing; asked again while it waits.
+  const WATCH_MS = 15_000;
+  const waiting = $derived(partnerGone ? { notes: [], watch: false } : agentNotes({ kind: data.kind, name: data.name, messages, members: memberList, me: actor }));
+  const watching = $derived(signedIn && waiting.watch);
+  $effect(() => {
+    if (!watching) return;
+    const t = team;
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void qc.invalidateQueries({ queryKey: keys.members(t) }); }, WATCH_MS);
+    return () => clearInterval(timer);
+  });
+
   // The files attached to the message being written, each up as soon as it is attached.
   const uploads = uploadsHost();
   const to = $derived(data.kind === 'channel' ? `#${data.name}` : data.name);
@@ -131,8 +148,10 @@
     try {
       const k = await session.api(team);
       const words = local.uploads ? (local.words ?? '') : local.message;
-      if (local.uploads) await uploads.api.send({ to, uploads: local.uploads, message: words || undefined, replyTo: local.reply_to ?? undefined, mentions: data.kind === 'channel' ? mentionsIn(words, memberList ?? []) : undefined, nonce: local.id });
-      else if (data.kind === 'channel') await k.sendChannelMessage(data.name, local.message, { mentions: mentionsIn(local.message, memberList ?? []), replyTo: local.reply_to ?? undefined, nonce: local.id });
+      // A reply to an agent's message mentions it, so the answer starts a turn in it as its words alone wouldn't.
+      const mentions = data.kind === 'channel' ? mentionsFor(words, memberList ?? [], local.reply_to ? messages.find((x) => x.id === local.reply_to) : undefined, actor) : undefined;
+      if (local.uploads) await uploads.api.send({ to, uploads: local.uploads, message: words || undefined, replyTo: local.reply_to ?? undefined, mentions, nonce: local.id });
+      else if (data.kind === 'channel') await k.sendChannelMessage(data.name, local.message, { mentions, replyTo: local.reply_to ?? undefined, nonce: local.id });
       else await k.sendMessage(data.name, local.message, { replyTo: local.reply_to ?? undefined, nonce: local.id });
       // Its files, read while it was being sent, are now the message's (MessageUploads shows them by that).
       if (local.uploads) await qc.invalidateQueries({ queryKey: uploadKeys.all(team) });
@@ -283,8 +302,13 @@
       {#if partnerGone}
         <p class="strip foot" data-testid="deleted-note">This account was deleted, so there's no one to message. What was said here stays.</p>
       {:else}
+        {#if waiting.notes.length}
+          <p class="waiting" role="status" data-testid="agent-notes">
+            {#each waiting.notes as n, i (n.actor)}{#if i}<span class="sep" aria-hidden="true"> · </span>{/if}<span class="note" data-testid="agent-note-{n.actor}" data-what={n.what}>{#if n.what === 'working'}<span class="pulse" aria-hidden="true"></span>{/if}<a href={memberHref(team, n.actor, 'agent')}>{displayName(n.actor, memberList)}</a> {noteWords(n, data.kind)}</span>{/each}
+          </p>
+        {/if}
         <Composer bind:this={composer} {people} {groups} channels={channelNames} placeholder="Message {title}" {to}
-          replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message }}
+          replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message, mentions: data.kind === 'channel' && replyMentions(replyTo, memberList, actor) }}
           onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}
           files={files.busy ? 'busy' : files.ids.length ? 'ready' : 'none'}
           room={files.room(page.url.origin)}
@@ -333,6 +357,13 @@
   .menu-item:hover, .menu-item:focus-visible { background: var(--accent-soft); }
   .menu-item :global(.kj-icon) { color: var(--ink-muted); }
   .strip.foot { border-bottom: 0; border-top: 1px solid var(--line); text-align: center; color: var(--ink-muted); background: var(--surface-raised); padding: 14px 16px; }
+  .waiting { margin: 0; padding: 4px 16px 0; font-size: var(--fs-xs); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .waiting a { color: var(--ink); font-weight: 600; text-decoration: none; }
+  .waiting a:hover { text-decoration: underline; }
+  .waiting [data-what='blocked'], .waiting [data-what='failed'] { color: var(--boundary); }
+  .pulse { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+  @media (prefers-reduced-motion: no-preference) { .pulse { animation: k-pulse 1.2s ease-in-out infinite; } }
+  @keyframes k-pulse { 50% { opacity: 0.3; } }
   .state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; margin: 0; padding: 24px; color: var(--ink-muted); text-align: center; }
   .state p { margin: 0; }
   .start-name { margin: 4px 0 0; color: var(--ink); font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 600; }

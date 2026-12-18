@@ -1,90 +1,137 @@
 /**
- * Agents write markdown; this draws the common part of it, with no dependency: paragraphs,
- * headings, `-`/`*`/`1.` lists (nested by their indent), ``` fenced code, > quotes, tables (a header
- * row, then a `|---|:-:|` rule, its colons aligning each column), `---` rules, and inline **bold**,
- * *italic*, `code` and [links](https://…). Links open in a new tab. Anything else shows as
- * written: nothing in a message is read as HTML (Markdown.svelte draws these as elements). Ported
- * from konnect's Expo app's src/markdown.tsx.
+ * Agents write markdown; this reads it into a tree that Markdown.svelte draws as elements. The
+ * reading is marked's (its lexer alone, GitHub's flavor): paragraphs, headings, lists nested to any
+ * depth with whatever they hold (a code block inside a numbered step, a wrapped line), task lists,
+ * fenced and indented code, quotes, tables, rules, and inline **bold**, *italic*, ~~struck~~,
+ * `code`, [links](https://…) and bare addresses. An underscore inside a word is a letter
+ * (`read_channel_messages`), and emphasis nests (code or a link inside bold).
+ *
+ * Nothing in a message is read as HTML: marked's renderer is never used, a tag stays the words it
+ * was written as, and a picture is a link to it (the app loads none from another site). Links are
+ * `http` and `https` only; any other stays as written. The tree is konnect's own, so nothing but
+ * this file knows the parser.
  */
+import { Lexer, type Token, type Tokens } from 'marked';
 
 export type Align = 'left' | 'center' | 'right' | null;
 
+export type Inline =
+  | { type: 'text'; text: string } | { type: 'code'; text: string } | { type: 'br' }
+  | { type: 'strong' | 'em' | 'del'; children: Inline[] }
+  /** `text`: its label in plain words; `auto`: a bare address, which gave it no label of its own. */
+  | { type: 'link'; href: string; text: string; auto: boolean; children: Inline[] };
+
+/** A list's item: `checked` only for a task (`- [ ]`, `- [x]`). */
+export interface ListItem { checked?: boolean; blocks: Block[] }
+
 export type Block =
-  | { type: 'p'; text: string } | { type: 'h'; level: number; text: string } | { type: 'code'; text: string; lang: string }
-  | { type: 'li'; ordered: boolean; n: number; text: string; depth: number } | { type: 'quote'; text: string }
-  | { type: 'hr' } | { type: 'table'; head: string[]; align: Align[]; rows: string[][] };
+  | { type: 'p'; children: Inline[] } | { type: 'h'; level: number; children: Inline[] } | { type: 'code'; text: string; lang: string }
+  | { type: 'list'; ordered: boolean; start: number; items: ListItem[] } | { type: 'quote'; blocks: Block[] }
+  | { type: 'hr' } | { type: 'table'; head: Inline[][]; align: Align[]; rows: Inline[][][] };
 
-/** A table's row, `| a | b |` or `a | b`, into its cells; a `\|` stays in its cell. */
-export function cellsOf(line: string): string[] {
-  const t = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
-  return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+export interface MarkdownOptions {
+  /** A line's end inside a paragraph breaks the line, as a chat message means it; without it, lines join (a document). */
+  breaks?: boolean;
 }
-const RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-const alignOf = (c: string): Align => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : null);
-/** How deep a list item is: every two spaces (or a tab) of indent, one level, at most four. */
-const depthOf = (indent: string) => Math.min(4, Math.floor(indent.replace(/\t/g, '  ').length / 2));
 
-/** Markdown into blocks, line by line. */
-export function blocksOf(src: string): Block[] {
-  const out: Block[] = [];
-  const lines = src.replace(/\r\n/g, '\n').split('\n');
-  let para: string[] = [];
-  const flush = () => { if (para.length) out.push({ type: 'p', text: para.join(' ') }); para = []; };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (/^```/.test(line)) {
-      flush();
-      const lang = line.slice(3).trim().split(/\s+/)[0] ?? '';
-      const code: string[] = [];
-      for (i++; i < lines.length && !/^```/.test(lines[i]!); i++) code.push(lines[i]!);
-      out.push({ type: 'code', text: code.join('\n'), lang });
-      continue;
-    }
-    let m: RegExpExecArray | null;
-    if (!line.trim()) { flush(); continue; }
-    if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) { flush(); out.push({ type: 'h', level: m[1]!.length, text: m[2]! }); continue; }
-    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); out.push({ type: 'hr' }); continue; }
-    // A table: a row with a | and, under it, a rule of as many columns.
-    if (line.includes('|') && i + 1 < lines.length && RULE.test(lines[i + 1]!)) {
-      const head = cellsOf(line);
-      const rule = cellsOf(lines[i + 1]!);
-      if (rule.length === head.length) {
-        flush();
-        const rows: string[][] = [];
-        for (i += 2; i < lines.length && lines[i]!.includes('|') && lines[i]!.trim(); i++) {
-          const cells = cellsOf(lines[i]!);
-          rows.push(head.map((_, c) => cells[c] ?? ''));
-        }
-        i--;
-        out.push({ type: 'table', head, align: rule.map(alignOf), rows });
-        continue;
+const LINK = /^https?:\/\//i;
+
+/** Inline nodes in plain words: what a link's label says. */
+export const plainOf = (nodes: Inline[]): string =>
+  nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.text : n.type === 'br' ? ' ' : plainOf(n.children))).join('');
+
+function inlinesOf(tokens: Token[] | undefined): Inline[] {
+  const out: Inline[] = [];
+  const push = (n: Inline) => {
+    const last = out.at(-1);
+    if (n.type === 'text' && last?.type === 'text') last.text += n.text;
+    else if (n.type !== 'text' || n.text) out.push(n);
+  };
+  const words = (text: string) => push({ type: 'text', text });
+  for (const t of tokens ?? []) {
+    switch (t.type) {
+      case 'text': {
+        const inner = (t as Tokens.Text).tokens;
+        if (inner?.length) inlinesOf(inner).forEach(push); else words(t.text as string);
+        break;
       }
+      case 'escape': words(t.text as string); break;
+      case 'codespan': push({ type: 'code', text: t.text as string }); break;
+      case 'br': push({ type: 'br' }); break;
+      case 'strong': case 'em': case 'del': push({ type: t.type, children: inlinesOf((t as Tokens.Strong).tokens) }); break;
+      case 'link': {
+        const link = t as Tokens.Link & { autolink?: boolean };
+        if (!LINK.test(link.href)) { words(link.raw); break; }
+        const children = inlinesOf(link.tokens);
+        push({ type: 'link', href: link.href, text: plainOf(children) || link.href, auto: !!link.autolink, children });
+        break;
+      }
+      case 'image': {
+        const image = t as Tokens.Image;
+        if (!LINK.test(image.href)) { words(image.raw); break; }
+        const label = image.text || image.href;
+        push({ type: 'link', href: image.href, text: label, auto: false, children: [{ type: 'text', text: label }] });
+        break;
+      }
+      // A tag, or anything this doesn't know: the words it was written as.
+      default: words(t.raw);
     }
-    if ((m = /^(\s*)[-*+]\s+(.*)$/.exec(line))) { flush(); out.push({ type: 'li', ordered: false, n: 0, text: m[2]!, depth: depthOf(m[1]!) }); continue; }
-    if ((m = /^(\s*)(\d+)[.)]\s+(.*)$/.exec(line))) { flush(); out.push({ type: 'li', ordered: true, n: Number(m[2]), text: m[3]!, depth: depthOf(m[1]!) }); continue; }
-    if ((m = /^>\s?(.*)$/.exec(line))) { flush(); out.push({ type: 'quote', text: m[1]! }); continue; }
-    para.push(line.trim());
   }
-  flush();
   return out;
 }
 
-export type Span = { text: string; bold?: boolean; italic?: boolean; code?: boolean; href?: string };
-
-/** Inline markdown into spans. */
-export function spansOf(text: string): Span[] {
-  const out: Span[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
-  let last = 0;
-  for (const m of text.matchAll(re)) {
-    if (m.index! > last) out.push({ text: text.slice(last, m.index) });
-    const t = m[0];
-    if (m[1]) out.push({ text: t.slice(1, -1), code: true });
-    else if (m[2]) out.push({ text: t.slice(2, -2), bold: true });
-    else if (m[3]) out.push({ text: t.slice(1, -1), italic: true });
-    else out.push({ text: /^\[([^\]]+)\]/.exec(t)![1]!, href: m[5] });
-    last = m.index! + t.length;
+function blocksFrom(tokens: Token[]): Block[] {
+  const out: Block[] = [];
+  const para = (children: Inline[]) => { if (children.length) out.push({ type: 'p', children }); };
+  for (const t of tokens) {
+    switch (t.type) {
+      case 'space': case 'checkbox': break;
+      case 'paragraph': case 'text': {
+        const inner = (t as Tokens.Paragraph | Tokens.Text).tokens;
+        para(inner ? inlinesOf(inner) : [{ type: 'text', text: (t as Tokens.Text).text }]);
+        break;
+      }
+      case 'heading': out.push({ type: 'h', level: (t as Tokens.Heading).depth, children: inlinesOf((t as Tokens.Heading).tokens) }); break;
+      case 'code': out.push({ type: 'code', text: (t as Tokens.Code).text, lang: ((t as Tokens.Code).lang ?? '').trim().split(/\s+/)[0] ?? '' }); break;
+      case 'list': {
+        const list = t as Tokens.List;
+        out.push({
+          type: 'list', ordered: list.ordered, start: typeof list.start === 'number' ? list.start : 1,
+          items: list.items.map((i) => ({ ...(i.task ? { checked: !!i.checked } : {}), blocks: blocksFrom(i.tokens) })),
+        });
+        break;
+      }
+      case 'blockquote': out.push({ type: 'quote', blocks: blocksFrom((t as Tokens.Blockquote).tokens) }); break;
+      case 'hr': out.push({ type: 'hr' }); break;
+      case 'table': {
+        const table = t as Tokens.Table;
+        out.push({
+          type: 'table', head: table.header.map((c) => inlinesOf(c.tokens)), align: table.align,
+          rows: table.rows.map((r) => table.header.map((_, c) => inlinesOf(r[c]?.tokens))),
+        });
+        break;
+      }
+      // A link's definition (`[1]: https://…`) is shown, where markdown would hide it: in a chat it is usually the only place the address is.
+      case 'def': {
+        const def = t as Tokens.Def;
+        para(LINK.test(def.href)
+          ? [{ type: 'text', text: `[${def.tag}]: ` }, { type: 'link', href: def.href, text: def.href, auto: true, children: [{ type: 'text', text: def.href }] }]
+          : [{ type: 'text', text: def.raw.trim() }]);
+        break;
+      }
+      // A block of HTML, or anything this doesn't know: the words it was written as.
+      default: para([{ type: 'text', text: t.raw.trim() }]);
+    }
   }
-  if (last < text.length) out.push({ text: text.slice(last) });
   return out;
+}
+
+/** Markdown into blocks. Text marked can't read is one paragraph, as written. */
+export function blocksOf(src: string, opts: MarkdownOptions = {}): Block[] {
+  if (typeof src !== 'string' || !src.trim()) return [];
+  try {
+    return blocksFrom(Lexer.lex(src.replace(/\r\n?/g, '\n'), { gfm: true, breaks: !!opts.breaks }));
+  } catch {
+    return [{ type: 'p', children: [{ type: 'text', text: src }] }];
+  }
 }

@@ -2,7 +2,7 @@
  * A conversation's messages as its screen shows them (from konnect's Expo app's
  * src/team/thread.ts and routes.ts): which start a group (another sender, more than a minute
  * after the one before, or another day), the day's label, a message's nonce, what a reply quotes,
- * and a list's short time.
+ * a list's short time, and whether a message is long enough to show folded.
  */
 import type { Msg } from '@konjir/konnect-client';
 
@@ -64,3 +64,21 @@ export const quoteOf = (text: string, max = 100) => {
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
+
+/** A message of more lines than this, as an 80-character column would wrap it, shows folded (MessageList), with Show more. */
+export const LONG_LINES = 40;
+
+/**
+ * Whether a message is long: by its text, never by measuring it on screen, so a row's height is
+ * known as it is drawn and nothing moves afterwards. A folded message shows about twenty-five lines, so
+ * one that counts as long always has more to show.
+ */
+export function isLong(text: string, lines = LONG_LINES): boolean {
+  if (text.length > lines * 80) return true;
+  let n = 0;
+  for (const line of text.split('\n')) {
+    n += Math.max(1, Math.ceil(line.length / 80));
+    if (n > lines) return true;
+  }
+  return false;
+}

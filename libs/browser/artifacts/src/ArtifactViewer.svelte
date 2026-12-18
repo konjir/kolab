@@ -95,7 +95,6 @@
   .doc :global(.md) { gap: 12px; }
   .doc :global(.h) { margin-top: 0.6em; line-height: 1.25; }
   .doc :global(.h:first-child) { margin-top: 0; }
-  .doc :global(.li + .li) { margin-top: -6px; }
   .doc :global(.h1) { font-family: var(--font-display); font-size: 1.6em; font-weight: 600; letter-spacing: -0.01em; }
   .doc :global(.h2) { font-size: 1.25em; }
   .doc :global(.h3) { font-size: 1.08em; }

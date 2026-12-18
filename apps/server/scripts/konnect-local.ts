@@ -9,6 +9,7 @@
  * - The team `hub`, owned by Ann, with Bo, Cy and Di, and KONJIR_SEED_MESSAGES (300) messages in
  *   #general from the three in turn, of lengths that vary from a line to a paragraph; Ann's agent
  *   ann-kj and Bo's bo-builder and bo-reviewer, with no conversations, and a DM from Bo to Ann.
+ *   bo-reviewer is signed in (a session of its own), for a test to write and say its state as it.
  * - The team `ops`, owned by Ed (in no other team), with Ann in it, and a few messages in its #general; and `lab`,
  *   Cy's, which Ann isn't in: one sign-in covers hub and ops, and lab is refused.
  * - Web push on, with a VAPID key pair made in the database, previews on, and subscriptions taken
@@ -22,8 +23,8 @@
  *   file is deleted as it is read): signInAs in the e2e's hosts.ts writes it.
  * - KONJIR_E2E_SEED_FILE, if given: JSON { team, tokens, ids } written before it listens, each
  *   person's hand-issued session token (for a test's own calls, as Bo, say: a browser signs in) and
- *   the messages' ids, oldest first, and the DM's (dmIds); `ops`'s, { tokens, ids }, alike; and
- *   `den`'s, { tokens }.
+ *   the messages' ids, oldest first, and the DM's (dmIds); `agents`, bo-reviewer's token;
+ *   `ops`'s, { tokens, ids }, alike; and `den`'s, { tokens }.
  *
  *   PORT=7462 tsx --conditions=@konjir/source apps/server/scripts/konnect-local.ts
  */
@@ -68,6 +69,8 @@ for (const [agent, owner] of [['ann-kj', 'ann'], ['bo-builder', 'bo'], ['bo-revi
   await konnect.grant('hub', agent, 'write', by);
 }
 const dmIds = [(await konnect.sendMessage(tokens.bo!, 'ann', 'Hi Ann: the preview build is green, can you look before the review?')).id];
+// One of them signed in, for the tests that have an agent write and say what it is doing: Bo's reviewer.
+const agentTokens = { 'bo-reviewer': await konnect.openSession('bo-reviewer', { team: 'hub', ...by }) };
 
 // A second team of Ann's, and one she isn't in.
 // (A person holds one hand-issued session at a time, so ops's own member, Ed, sends there.)
@@ -100,7 +103,7 @@ stub.authorizationUrl = (p) => {
   }
   return toProvider(p);
 };
-if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_FILE, JSON.stringify({ team: 'hub', tokens, ids, dmIds, ops: { tokens: opsTokens, ids: opsIds }, den: { tokens: denTokens } }), { mode: 0o600 });
+if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_FILE, JSON.stringify({ team: 'hub', tokens, agents: agentTokens, ids, dmIds, ops: { tokens: opsTokens, ids: opsIds }, den: { tokens: denTokens } }), { mode: 0o600 });
 
 const server = await startServer({
   konnect, port, host: '127.0.0.1', adminToken: null, identity: stub,

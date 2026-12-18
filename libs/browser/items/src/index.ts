@@ -4,12 +4,14 @@
  * that has a kind (artifacts', uploads': each module makes its own), and places the pieces:
  *
  * - RefText and ItemRef in a message: chips inline, cards on lines of their own, every reference
- *   read live in one batch a page (Items.prefetch) and kept by link;
+ *   read live in one batch a page (Items.prefetch) and kept by link; an address a person wrote
+ *   out is a link (urls.ts);
  * - ItemPicker in the composer, for `#` and Link to…;
  * - the composer's side (composer.ts): a reference deleted whole, the caret kept out of its address.
  */
 export * from './references.ts';
 export * from './composer.ts';
+export { urlsIn, type UrlPiece } from './urls.ts';
 export { Items, batchReads, itemKeys, itemsContext, maybeItems, provideItems, READ_STALE_MS, type Attachments, type FindQuery, type ItemCardProps, type ItemView, type ItemsHost, type MessageAt } from './context.svelte.ts';
 export { agoShort, hintOf, kindWord, metaOf } from './format.ts';
 export { GLYPHS, glyphOf, type GlyphName } from './glyphs.ts';

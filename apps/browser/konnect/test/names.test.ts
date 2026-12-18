@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completing, enterPicks, groupOptions, mentionsIn, nameOptions } from '../src/lib/names.ts';
+import { MAX_MENTIONS, completing, enterPicks, groupOptions, mentionsFor, mentionsIn, nameOptions, replyMentions } from '../src/lib/names.ts';
 
 describe('the word being completed', () => {
   it('an @ name: letters, digits, dashes and an agent\'s slash; a # word may have dots and underscores too, as file names do', () => {
@@ -64,5 +64,39 @@ describe('group mentions: @agents and @humans', () => {
 
   it('the words are konnect\'s to read, never sent as a member\'s name', () => {
     expect(mentionsIn('@humans and @Agents, @bo', members)).toStrictEqual(['bo']);
+  });
+});
+
+describe('a channel message\'s mentions', () => {
+  const members = [
+    { actor: 'ann', kind: 'person' as const, owner: null },
+    { actor: 'bo', kind: 'person' as const, owner: null },
+    { actor: 'bo-builder', kind: 'agent' as const, owner: 'bo', label: 'builder' },
+    { actor: 'ops-bot', kind: 'agent' as const, owner: null, label: null },
+  ];
+
+  it('a reply to an agent\'s message mentions it, so it wakes; a reply to a person, to oneself or to someone gone mentions no one', () => {
+    expect(replyMentions({ from: 'bo-builder' }, members, 'ann')).toBe(true);
+    expect(replyMentions({ from: 'bo' }, members, 'ann')).toBe(false);
+    expect(replyMentions({ from: 'bo-builder' }, members, 'bo-builder')).toBe(false);
+    expect(replyMentions({ from: 'cy-helper' }, members, 'ann')).toBe(false);
+    expect(replyMentions(undefined, members, 'ann')).toBe(false);
+    expect(replyMentions({ from: 'bo-builder' }, undefined, 'ann')).toBe(false);
+  });
+
+  it('the agent answered comes first, as konnect names it, then those the words name, each once', () => {
+    expect(mentionsFor('yes, do that', members, { from: 'bo-builder' }, 'ann')).toStrictEqual(['bo/builder']);
+    expect(mentionsFor('yes @bo and @bo/builder', members, { from: 'bo-builder' }, 'ann')).toStrictEqual(['bo/builder', 'bo']);
+    expect(mentionsFor('ok', members, { from: 'ops-bot' }, 'ann')).toStrictEqual(['ops-bot']);
+    expect(mentionsFor('thanks @bo', members, { from: 'bo' }, 'ann')).toStrictEqual(['bo']);
+    expect(mentionsFor('thanks', members, undefined, 'ann')).toStrictEqual([]);
+  });
+
+  it('never more than MAX_MENTIONS, the agent answered among them', () => {
+    const crowd = [...members, ...Array.from({ length: MAX_MENTIONS + 5 }, (_, i) => ({ actor: `p${i}`, kind: 'person' as const, owner: null }))];
+    const all = crowd.slice(4).map((m) => `@${m.actor}`).join(' ');
+    const got = mentionsFor(all, crowd, { from: 'bo-builder' }, 'ann');
+    expect(got).toHaveLength(MAX_MENTIONS);
+    expect(got[0]).toBe('bo/builder');
   });
 });
