@@ -356,6 +356,8 @@ export class Artifacts {
     }
     const max = await this.setting<number>('maxVersionBytes');
     let made: { n: number; key: string; bytes: number; table: Table };
+    // The object written for the version, if the transaction gets that far: deleted again if it doesn't commit.
+    let written: string | undefined;
     try {
       made = await this.db.transaction(async (tx) => {
         const now = (await tx.query<{ latest_version: number }>(`select latest_version from artifact where id = $1 and deleted_at is null for update`, [row.id])).rows[0];
@@ -372,14 +374,16 @@ export class Artifacts {
         const next = now.latest_version + 1;
         const key = keyOf(row.team_id, row.id, ulid());
         await store.put(artifactKey(key), bytes, contentTypeOf('table'));
-        try {
-          await tx.query(`insert into artifact_version(artifact_id, n, bytes, sha256, content_type, file_name, storage_key, made_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-            [row.id, next, bytes.length, createHash('sha256').update(bytes).digest('hex'), contentTypeOf('table'), latest.file_name, key, who.actor]);
-          await tx.query(`update artifact set latest_version = $2 where id = $1`, [row.id, next]);
-        } catch (e) { await store.delete([key]).catch(() => undefined); throw e; }
+        written = key;
+        await tx.query(`insert into artifact_version(artifact_id, n, bytes, sha256, content_type, file_name, storage_key, made_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [row.id, next, bytes.length, createHash('sha256').update(bytes).digest('hex'), contentTypeOf('table'), latest.file_name, key, who.actor]);
+        await tx.query(`update artifact set latest_version = $2 where id = $1`, [row.id, next]);
         return { n: next, key, bytes: bytes.length, table };
       });
-    } catch (e) { throw tableRefusal(e); }
+    } catch (e) {
+      if (written) await store.delete([written]).catch(() => undefined);
+      throw tableRefusal(e);
+    }
     const words = typeof o.message === 'string' && o.message.trim() ? o.message : null;
     const said = (await this.db.query<{ recent: boolean | null }>(
       `select bool_or(message_id is not null and made_at > now() - make_interval(secs => $3)) as recent from artifact_version where artifact_id = $1 and n < $2`,
