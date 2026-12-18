@@ -2132,7 +2132,7 @@ export class Konnect {
     const s = await this.session(token);
     const given = typeof to === 'string' ? to.trim() : '';
     if (given.startsWith('#')) {
-      await this.channelMembers(this.db, s);
+      await this.requireMember(this.db, s);
       const c = await this.channelIn(this.db, s.team, given.slice(1));
       return { channel_id: c.id, channel: c.name };
     }
@@ -2162,7 +2162,7 @@ export class Konnect {
       if (r.deleted) return { read: false, send: false, label: '', to: null, gone: true };
       // A team's channels are its members': someone who only reads a public team holds nothing in
       // it, and neither reads nor sends there (channelMembers).
-      if (!(await this.membersIn(this.db, s.team)).some((h) => h.id === s.actor_id)) return { read: false, send: false, label: '', to: null };
+      if (!(await this.isMember(this.db, s.team, s.actor_id))) return { read: false, send: false, label: '', to: null };
       return { read: true, send: true, label: `#${r.name}`, to: `#${r.name}` };
     }
     const [a, b] = c.dm;
@@ -5773,14 +5773,11 @@ export class Konnect {
     if (!ids.length) return new Map();
     const agents = (await q.query<{ id: string; owner_id: string }>(
       `select id, owner_id from actor where id = any($1::text[]) and kind = 'agent' and owner_id is not null`, [[...new Set(ids)]])).rows;
-    // Each agent and its owner, a member of the team now, as readersOf reads them of membersIn.
-    const member = new Map<string, boolean>();
-    const isMember = async (id: string) => {
-      if (!member.has(id)) member.set(id, (await holderRows(q, team, undefined, id)).some((h) => h.rank > 0));
-      return member.get(id)!;
-    };
+    if (!agents.length) return new Map();
+    // Each agent and its owner, a member of the team now, as readersOf reads them of membersIn: in one query, for them all.
+    const member = new Set((await holderRows(q, team, undefined, agents.flatMap((a) => [a.id, a.owner_id]))).filter((h) => h.rank > 0).map((h) => h.id));
     const out = new Map<string, string>();
-    for (const a of agents) if (await isMember(a.owner_id) && await isMember(a.id)) out.set(a.id, a.owner_id);
+    for (const a of agents) if (member.has(a.owner_id) && member.has(a.id)) out.set(a.id, a.owner_id);
     return out;
   }
 
@@ -5950,6 +5947,20 @@ export class Konnect {
     return members;
   }
 
+  /**
+   * In `q`, refuses the session's actor unless they are a member of its team now, as channelMembers
+   * refuses them, in the same words: for a read, which needs no list of the members. One row's
+   * access (holderRows with `only`), where channelMembers works out every member's.
+   */
+  private async requireMember(q: Q, s: Session) {
+    if (!(await this.isMember(q, s.team, s.actor_id))) throw new AccessError(notInChannels(s));
+  }
+
+  /** In `q`, whether `actor` is a member of `team` now (membersIn), from their own row alone. */
+  private async isMember(q: Q, team: string, actor: string): Promise<boolean> {
+    return (await holderRows(q, team, undefined, actor)).some((h) => h.id === actor && h.rank > 0);
+  }
+
   /** In `q`, the channel of `team` named `name` (with or without its `#`), or refused: one deleted (migration 0076) as deleted. */
   private async channelIn(q: Q, team: string, name: string): Promise<{ id: string; name: string }> {
     const n = channelName(name);
@@ -6053,7 +6064,7 @@ export class Konnect {
     const size = pageSize(page.limit);
     const list = scoped('channels', { team: s.team });
     const [after] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
-    await this.channelMembers(this.db, s);
+    await this.requireMember(this.db, s);
     const rows = await this.channelCounts(this.db, s, { after, limit: size + 1 });
     const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.name]);
     return {
@@ -6074,7 +6085,7 @@ export class Konnect {
     const id = ulid();
     return this.rated(s.actor_id, 'message', (hold) => this.inTransaction(async (tx) => {
       if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so it takes no new channels`);
-      await this.channelMembers(tx, s);
+      await this.requireMember(tx, s);
       await tx.exec('set local role kj_system');
       await tx.query(`select 1 from team_chat where team_id = $1 for no key update`, [s.team]);
       const held = (await tx.query<{ n: number }>(`select count(*)::int as n from channel where team_id = $1 and deleted_at is null`, [s.team])).rows[0].n;
@@ -6109,7 +6120,7 @@ export class Konnect {
     const s = await this.session(sessionId);
     return this.inTransaction(async (tx, signal) => {
       if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
-      await this.channelMembers(tx, s);
+      await this.requireMember(tx, s);
       const c = await this.channelIn(tx, s.team, name);
       await tx.exec('set local role kj_system');
       await tx.query(
@@ -6267,7 +6278,7 @@ export class Konnect {
    */
   async unreadChannels(sessionId: string): Promise<UnreadChannel[]> {
     const s = await this.session(sessionId);
-    if (!(await this.membersIn(this.db, s.team)).some((h) => h.id === s.actor_id)) return [];
+    if (!(await this.isMember(this.db, s.team, s.actor_id))) return [];
     await this.startAgentPositions(s);
     // One snapshot for the counts and the messages: read apart, a message sent between the two is
     // listed and not counted, and the caller is told of a mention beside a count that leaves it out.
@@ -6315,11 +6326,11 @@ export class Konnect {
   async readChannel(sessionId: string, name: string, opts: { limit?: number | null } = {}): Promise<{ channel: string; messages: ChannelMessage[]; more: number }> {
     const s = await this.session(sessionId);
     const size = Math.min(pageSize(opts.limit ?? MESSAGES_AT_ONCE), MESSAGES_AT_ONCE);
-    await this.channelMembers(this.db, s);
+    await this.requireMember(this.db, s);
     await this.startAgentPositions(s, (await this.channelIn(this.db, s.team, name)).id);
     return this.inTransaction(async (tx, signal) => {
       const archived = (await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length > 0;
-      await this.channelMembers(tx, s);
+      await this.requireMember(tx, s);
       const c = await this.channelIn(tx, s.team, name);
       await tx.exec('set local role kj_system');
       // The reader's position, locked: a second read of the same member's at once waits for this one,
@@ -6365,7 +6376,7 @@ export class Konnect {
     const s = await this.session(sessionId);
     return this.inTransaction(async (tx, signal) => {
       if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
-      await this.channelMembers(tx, s);
+      await this.requireMember(tx, s);
       const c = await this.channelIn(tx, s.team, name);
       if (!(await tx.query(`select 1 from channel_message where id = $1 and channel_id = $2`, [upTo, c.id])).rows.length) {
         throw new LimitError(`up_to names no message of #${c.name} in team ${s.team}: give the id of one, as konjir_list_channel_messages lists them`);
@@ -6393,7 +6404,7 @@ export class Konnect {
   async channelMessagesPage(sessionId: string, name: string, page: AroundOpts = {}): Promise<{ channel: string; items: ChannelMessage[]; next: string | null; newer?: string | null }> {
     const s = await this.session(sessionId);
     const size = pageSize(page.limit);
-    await this.channelMembers(this.db, s);
+    await this.requireMember(this.db, s);
     const c = await this.channelIn(this.db, s.team, name);
     const list = scoped('channel_messages', { team: s.team, channel: c.name });
     const { rows: shown, ...cursors } = await pageBothWays(this.channelReader(c.id), list, page, size,
@@ -6525,7 +6536,7 @@ export class Konnect {
   /** For a team owner: the session's team's deleted channels not yet purged, the soonest purged first (konjir_list_deleted_channels). */
   async deletedChannels(sessionId: string): Promise<{ team: string; channels: DeletedChannel[] }> {
     const s = await this.requireTeamOwner(sessionId, 'lists deleted channels');
-    await this.channelMembers(this.db, s);
+    await this.requireMember(this.db, s);
     const rows = (await this.db.query<{ name: string; made_by: string | null; deleted_by: string; deleted_at: Date | string; purge_after: Date | string; messages: number }>(
       `select c.name, c.made_by, c.deleted_by, c.deleted_at, c.purge_after, (select count(*)::int from channel_message m where m.channel_id = c.id) as messages
          from channel c where c.team_id = $1 and c.deleted_at is not null order by c.purge_after, c.name`, [s.team])).rows;
@@ -6538,7 +6549,7 @@ export class Konnect {
     const s = await this.requireTeamOwner(sessionId, 'purges a deleted channel');
     return this.inTransaction(async (tx) => {
       if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
-      await this.channelMembers(tx, s);
+      await this.requireMember(tx, s);
       const c = await this.channelRow(tx, s.team, n, true);
       if (!c) throw new LimitError(`team ${s.team} has no channel #${n}: it may be purged already`);
       if (!c.deleted_at) throw new LimitError(`#${n} isn't deleted: delete it first (konjir_delete_channel)`);
@@ -6618,7 +6629,7 @@ export class Konnect {
   async checkChannelName(sessionId: string, name: string): Promise<ChannelNameCheck> {
     const n = channelName(name);
     const s = await this.session(sessionId);
-    await this.channelMembers(this.db, s);
+    await this.requireMember(this.db, s);
     const c = (await this.db.query<{ purge_after: Date | string | null }>(`select purge_after from channel where team_id = $1 and name = $2`, [s.team, n])).rows[0];
     if (!c) return { channel: n, free: true };
     return c.purge_after ? { channel: n, free: false, taken: 'deleted', restorable_until: iso(c.purge_after)! } : { channel: n, free: false, taken: 'channel' };
@@ -6696,7 +6707,7 @@ export class Konnect {
    */
   async activityPage(sessionId: string, page: PageOpts = {}, context?: { newer?: number | null; older?: number | null } | null): Promise<{ rows: ActivityRow[]; next: string | null }> {
     const s = await this.session(sessionId);
-    await this.channelMembers(this.db, s);
+    await this.requireMember(this.db, s);
     if (page.limit !== undefined && page.limit !== null && (!Number.isInteger(page.limit) || page.limit < 1)) throw new LimitError(`limit is a whole number from 1 to ${ACTIVITY_PAGE_MAX}`);
     const size = Math.min(page.limit ?? ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX);
     const side = (n: number | null | undefined, which: string) => {
@@ -7833,7 +7844,7 @@ export class Konnect {
   /** In `q`, refuses a session that isn't a member of its team, or one whose team is archived. */
   private async pushMember(q: Q, s: Session) {
     if ((await q.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
-    if (!(await this.membersIn(q, s.team)).some((h) => h.id === s.actor_id)) {
+    if (!(await this.isMember(q, s.team, s.actor_id))) {
       throw new AccessError(`${s.actor_id} is not a member of kolab ${s.team}: pushes are of its messages, for those who hold access there`);
     }
   }
@@ -8054,7 +8065,7 @@ export class Konnect {
     const s = await this.session(sessionId);
     this.personsOwn(s, 'has notification prefs');
     await this.appSession(this.db, sessionId, { does: 'has notification prefs', doing: 'notification prefs', instead: 'sign in with konnect\'s app' });
-    if (!(await this.membersIn(this.db, s.team)).some((h) => h.id === s.actor_id)) {
+    if (!(await this.isMember(this.db, s.team, s.actor_id))) {
       throw new AccessError(`${s.actor_id} is not a member of kolab ${s.team}: pushes are of its messages, for those who hold access there`);
     }
     return this.prefsIn(this.db, s.team, s.actor_id);
@@ -9072,9 +9083,9 @@ const granted = (g: { column: 'user_id' | 'org_team_id' | 'agent_id'; id: string
  * and everyone under a base permission or an internal team), people and agents with a direct
  * grant, and the members of every team granted access and of the teams under it. With `page`, highest
  * access first, then people before agents, then by id, `limit` + 1 of them after `after` (W2.21).
- * With `only`, that actor's row alone, if they are one: a member's check costs one row's access.
+ * With `only`, that actor's row alone, if they are one, or those actors' rows: a member's check costs one row's access.
  */
-async function holderRows(q: Q, team: string, page?: { after?: [number, boolean, string]; limit: number }, only?: string) {
+async function holderRows(q: Q, team: string, page?: { after?: [number, boolean, string]; limit: number }, only?: string | string[]) {
   return (await q.query<{ id: string; kind: ActorKind; owner_id: string | null; rank: number; granted: boolean }>(
     `with recursive k as (
        select id, owner_id, visibility, base_permission from team where id = $1
@@ -9092,11 +9103,11 @@ async function holderRows(q: Q, team: string, page?: { after?: [number, boolean,
        select a.id, a.kind, a.owner_id, x.rank,
               exists (select 1 from team_grant g where g.team_id = $1 and (g.user_id = a.id or g.agent_id = a.id)) as granted
          from cand c join actor a on a.id = c.id cross join lateral kj_access(a.id, $1) x
-        where ($6::text is null or c.id = $6::text)
+        where ($6::text[] is null or c.id = any($6::text[]))
      ) h where (h.rank > 0 or h.granted)
        and ($2::int is null or (-h.rank, h.kind <> 'person', h.id collate "C") > (-$2::int, $3::boolean, $4::text collate "C"))
       order by ${page ? `h.rank desc, h.kind <> 'person', h.id collate "C"` : 'h.id'} limit $5`,
-    [team, page?.after?.[0] ?? null, page?.after?.[1] ?? null, page?.after?.[2] ?? null, page ? page.limit + 1 : null, only ?? null])).rows;
+    [team, page?.after?.[0] ?? null, page?.after?.[1] ?? null, page?.after?.[2] ?? null, page ? page.limit + 1 : null, only === undefined ? null : [only].flat()])).rows;
 }
 
 /** Whether `actor` owns `team`: is its owner, or an owner of the organization that owns it. */
