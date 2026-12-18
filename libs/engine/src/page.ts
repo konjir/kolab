@@ -14,8 +14,11 @@ export class LimitError extends Error { name = 'LimitError'; }
 
 /** What a list's caller asks for: where to start (a `next` it was given) and how many. */
 export interface PageOpts { cursor?: string | null; limit?: number | null }
-/** A conversation's page as its caller asks for it: as PageOpts, or centred on the message `around` (pageBothWays). */
-export interface AroundOpts extends PageOpts { around?: string | null }
+/**
+ * A conversation's page as its caller asks for it: as PageOpts, or centred on the message `around`,
+ * or the messages newer than the message `after` (pageBothWays).
+ */
+export interface AroundOpts extends PageOpts { around?: string | null; after?: string | null }
 
 /** The page size asked for, checked: PAGE_DEFAULT by default, at most PAGE_MAX. */
 export function pageSize(limit?: number | null): number {
@@ -126,18 +129,33 @@ const newerList = (list: string) => `${list}+newer`;
  * - with `cursor` a `newer`, the `size` newer than it, with `newer` again and `next` from the
  *   oldest of them.
  *
- * `newer` is there only when `around` or a `newer` was given, so a list read as before answers as
- * before. `missing` is the refusal for an `around` that names no message of the conversation.
+ * - with `after` a message's id, the `size` messages just newer than it, as a `newer` cursor reads
+ *   them: `newer` again when there are more, and `next` from the oldest of them (an open screen
+ *   asking for what came since the newest it holds; 1.1 of docs/plans/konnect-streamline.md).
+ *
+ * `newer` is there only when `around`, `after` or a `newer` was given, so a list read as before
+ * answers as before. `missing` is the refusal for an `around` or an `after` (`what`) that names no
+ * message of the conversation.
  */
 export async function pageBothWays<R extends { id: string }>(
-  read: ReadToward<R>, list: string, page: AroundOpts, size: number, missing: () => Error,
+  read: ReadToward<R>, list: string, page: AroundOpts, size: number, missing: (what: 'around' | 'after') => Error,
 ): Promise<{ rows: R[]; next: string | null; newer?: string | null }> {
   const around = page.around === undefined || page.around === null ? null : page.around;
+  const after = page.after === undefined || page.after === null ? null : page.after;
+  const cursor = page.cursor !== undefined && page.cursor !== null && page.cursor !== '';
+  if (after !== null) {
+    if (around !== null) throw new LimitError('give after or around, not both: after reads what is newer than a message, around opens the conversation at one');
+    if (cursor) throw new LimitError('give after or cursor, not both: after reads what is newer than a message, and its newer pages on from there');
+    if (typeof after !== 'string' || !after || after.length > 2048 || after.includes('\u0000')) throw missing('after');
+    const [from] = await read('=', after, 1);
+    if (!from) throw missing('after');
+    return newerThan(read, list, after, size);
+  }
   if (around !== null) {
-    if (page.cursor !== undefined && page.cursor !== null && page.cursor !== '') throw new LimitError('give around or cursor, not both: around opens a conversation at a message, and its next and newer page on from there');
-    if (typeof around !== 'string' || !around || around.length > 2048 || around.includes('\u0000')) throw missing();
+    if (cursor) throw new LimitError('give around or cursor, not both: around opens a conversation at a message, and its next and newer page on from there');
+    if (typeof around !== 'string' || !around || around.length > 2048 || around.includes('\u0000')) throw missing('around');
     const [at] = await read('=', around, 1);
-    if (!at) throw missing();
+    if (!at) throw missing('around');
     const older = await read('<', around, size);
     const later = await read('>', around, size);
     // Half each side, the older side the larger when size is even, and what one side lacks to the other.
@@ -152,17 +170,20 @@ export async function pageBothWays<R extends { id: string }>(
     };
   }
   const toNewer = directedKeyOf(list, page.cursor);
-  if (toNewer?.newer) {
-    const later = await read('>', toNewer.id, size + 1);
-    const rows = later.slice(0, size).reverse();
-    return {
-      rows,
-      next: rows.length ? cursorFor(list, [rows[rows.length - 1].id]) : null,
-      newer: later.length > size ? cursorFor(newerList(list), [rows[0].id]) : null,
-    };
-  }
+  if (toNewer?.newer) return newerThan(read, list, toNewer.id, size);
   const { rows, next } = pageOf(await read('<', toNewer?.id ?? null, size + 1), size, list, (r) => [r.id]);
   return { rows, next };
+}
+
+/** The `size` messages just newer than `id`, newest first, with `next` from the oldest of them and `newer` when there are more (pageBothWays). */
+async function newerThan<R extends { id: string }>(read: ReadToward<R>, list: string, id: string, size: number): Promise<{ rows: R[]; next: string | null; newer: string | null }> {
+  const later = await read('>', id, size + 1);
+  const rows = later.slice(0, size).reverse();
+  return {
+    rows,
+    next: rows.length ? cursorFor(list, [rows[rows.length - 1].id]) : null,
+    newer: later.length > size ? cursorFor(newerList(list), [rows[0].id]) : null,
+  };
 }
 
 /**

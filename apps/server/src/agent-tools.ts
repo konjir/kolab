@@ -109,6 +109,7 @@ const listMessages = args({
   with: z.string().optional().describe('Only your conversation with this member, both ways'),
   ...paging,
   around: around.around.describe('With with: a message\'s id, which the page is centred on. Not with cursor'),
+  after: around.after.describe('With with: a message\'s id: only the messages newer than it. Not with cursor or around'),
   cleared: z.boolean().optional().describe('With with: true lists what you cleared too'),
 });
 const listMembers = args({ ...paging });
@@ -220,13 +221,13 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_list_messages',
-    description: `List your direct messages in your team, newest first, read or not, marking nothing: those sent to you, with sent=true those you sent, or with with=<member> your conversation with them, both ways (readable_by names who else reads it: an agent's owner). cleared=true lists too what a clearing hides.${PAGED}${AROUND} around needs with.`,
+    description: `List your direct messages in your team, newest first, read or not, marking nothing: those sent to you, with sent=true those you sent, or with with=<member> your conversation with them, both ways (readable_by names who else reads it: an agent's owner). cleared=true lists too what a clearing hides.${PAGED}${AROUND} around and after need with.`,
     schema: listMessages,
     annotations: { readOnlyHint: true },
   })
-  listMessages({ sent, with: other, cursor, limit, around: at, cleared }: z.infer<typeof listMessages>, context?: McpToolContext) {
+  listMessages({ sent, with: other, cursor, limit, around: at, after, cleared }: z.infer<typeof listMessages>, context?: McpToolContext) {
     return asAgent(context, async (s) => {
-      const { items, ...cursors } = await this.konnect.messagesPage(s, { sent, with: other, cleared }, { cursor, limit, around: at });
+      const { items, ...cursors } = await this.konnect.messagesPage(s, { sent, with: other, cleared }, { cursor, limit, around: at, after });
       return { messages: items, ...cursors };
     });
   }
@@ -254,9 +255,9 @@ export class AgentTools {
     annotations: { readOnlyHint: true },
   })
   @PersonOnly()
-  listAgentMessages({ agent, with: other, cursor, limit, around: at }: z.infer<typeof listAgentMessages>, context?: McpToolContext) {
+  listAgentMessages({ agent, with: other, cursor, limit, around: at, after }: z.infer<typeof listAgentMessages>, context?: McpToolContext) {
     return asAgent(context, async (s) => {
-      const { agent: a, with: w, items, ...cursors } = await this.konnect.agentMessagesPage(s, agent, other, { cursor, limit, around: at });
+      const { agent: a, with: w, items, ...cursors } = await this.konnect.agentMessagesPage(s, agent, other, { cursor, limit, around: at, after });
       return { agent: a, with: w, messages: items, ...cursors };
     });
   }
@@ -375,9 +376,9 @@ export class AgentTools {
     schema: listChannelMessages,
     annotations: { readOnlyHint: true },
   })
-  listChannelMessages({ channel: name, cursor, limit, around: at }: z.infer<typeof listChannelMessages>, context?: McpToolContext) {
+  listChannelMessages({ channel: name, cursor, limit, around: at, after }: z.infer<typeof listChannelMessages>, context?: McpToolContext) {
     return asAgent(context, async (s) => {
-      const { channel: c, items, ...cursors } = await this.konnect.channelMessagesPage(s, name, { cursor, limit, around: at });
+      const { channel: c, items, ...cursors } = await this.konnect.channelMessagesPage(s, name, { cursor, limit, around: at, after });
       return { channel: c, messages: items, ...cursors };
     });
   }

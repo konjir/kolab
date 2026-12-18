@@ -39,10 +39,10 @@ export type Page<K extends string, T> = { [k in K]: T[] } & { next?: string | nu
 export type ConversationPage<T> = Page<'messages', T> & { newer?: string | null; cleared?: ClearMark | null };
 /**
  * Where a conversation's page starts: the newest (nothing), a cursor (a `next` toward older
- * messages, or a `newer` toward newer ones), or `around` a message, centred on it; with `cleared`,
- * a DM's pages hold what the person cleared from it too.
+ * messages, or a `newer` toward newer ones), `around` a message, centred on it, or `after` one, the
+ * messages newer than it; with `cleared`, a DM's pages hold what the person cleared from it too.
  */
-export interface PageAt { cursor?: string; around?: string; cleared?: boolean }
+export interface PageAt { cursor?: string; around?: string; after?: string; cleared?: boolean }
 /** One page of a search's results (konjir_search_messages), newest first. */
 export interface SearchPage { query: string; results: SearchResult[]; next?: string | null }
 
@@ -71,7 +71,7 @@ const scoped = (profile: string) => (profile ? { profile } : {});
 const inLayer = (layer: ConfigLayer | undefined) => (layer ? { layer } : {});
 const targetArgs = (t: ConfigTarget) => ({ profile: t.profile, ...(t.note ? { note: t.note } : {}), ...inLayer(t.layer) });
 
-const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}), ...(at?.around ? { around: at.around } : {}) });
+const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}), ...(at?.around ? { around: at.around } : {}), ...(at?.after ? { after: at.after } : {}) });
 
 /** How many rows a page of Activity holds, and the messages each row's window holds on either side of its mention. */
 export const ACTIVITY_PAGE = 20;
@@ -86,6 +86,8 @@ export const konnectApi = (client: ToolCaller) => ({
   members: () => call<Page<'members', Member>>(client, 'konjir_list_members', { limit: 200 }),
   channelMessages: (channel: string, at?: PageAt) => call<ConversationPage<ChannelMessage>>(client, 'konjir_list_channel_messages', { channel, limit: CONVERSATION_PAGE, ...pageArgs(at) }),
   directMessages: (other: string, at?: PageAt) => call<ConversationPage<Message>>(client, 'konjir_list_messages', { with: other, limit: CONVERSATION_PAGE, ...pageArgs(at), ...(at?.cleared ? { cleared: true } : {}) }),
+  /** The person's own agent `agent`'s direct conversation with the member `other`, as directMessages pages theirs (konjir_list_agent_messages). */
+  agentMessages: (agent: string, other: string, at?: PageAt) => call<ConversationPage<Message> & { agent: string; with: string }>(client, 'konjir_list_agent_messages', { agent, with: other, limit: CONVERSATION_PAGE, ...pageArgs(at) }),
   sendChannelMessage: (channel: string, message: string, opts: { mentions?: string[]; replyTo?: string; nonce?: string } = {}) =>
     call<{ sent: ChannelMessage }>(client, 'konjir_send_channel_message', {
       channel, message, ...(opts.mentions?.length ? { mentions: opts.mentions } : {}), ...(opts.replyTo ? { reply_to: opts.replyTo } : {}), ...(opts.nonce ? { nonce: opts.nonce } : {}),

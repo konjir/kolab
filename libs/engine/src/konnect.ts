@@ -5720,7 +5720,8 @@ export class Konnect {
    * history. The query names the caller as one end, so no third member or admin reads it here; an
    * agent's owner reads its agent's with agentMessagesPage, and each message says so (readable_by).
    * Read or not, and it marks nothing. With `with`, `around` (a message's id) opens the conversation
-   * at that message, as pageBothWays pages it: then `newer` pages toward the newer ones too.
+   * at that message, and `after` (one) reads what is newer than it, as pageBothWays pages them: then
+   * `newer` pages toward the newer ones too.
    *
    * A conversation the caller cleared (clearConversation, migration 0076) starts after their mark:
    * with `with`, the page says so (`cleared`), and with `cleared` true it lists what is before the
@@ -5742,6 +5743,7 @@ export class Konnect {
     const s = { team, actor_id: actor };
     const size = pageSize(page.limit);
     if (page.around !== undefined && page.around !== null && filter.with === undefined) throw new LimitError('around opens one conversation at a message: give with=<member> too');
+    if (page.after !== undefined && page.after !== null && filter.with === undefined) throw new LimitError('after reads one conversation from a message: give with=<member> too');
     const mark = filter.with !== undefined ? await this.clearMarkOf(this.db, team, actor, filter.with) : undefined;
     const whose = filter.with !== undefined
       ? `((m.sent_by = $2 and m.sent_to = $3) or (m.sent_by = $3 and m.sent_to = $2)) and ($4::boolean is null or (m.sent_by = $2) = $4::boolean) and ($7::text is null or m.id > $7)`
@@ -5752,7 +5754,7 @@ export class Konnect {
         order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $6`,
       [s.team, s.actor_id, filter.with ?? null, filter.with !== undefined ? filter.sent ?? null : !!filter.sent, id, n, mark && !filter.cleared ? mark.before : null])).rows;
     const { rows: shown, ...cursors } = await pageBothWays(read, list, page, size,
-      () => new LimitError(`around names no message between ${actor} and ${filter.with} in team ${team}: give the id of one, as this list gives them`));
+      (what) => new LimitError(`${what} names no message between ${actor} and ${filter.with} in team ${team}: give the id of one, as this list gives them`));
     const readers = await this.readersAmong(this.db, team, shown.flatMap((m) => [m.sent_by, m.sent_to]));
     return { items: shown.map((m) => ({ ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to) })), ...cursors, ...(mark ? { cleared: mark } : {}) };
   }
@@ -5826,7 +5828,7 @@ export class Konnect {
   /**
    * One page of the direct messages between the caller's own agent `agent` and the member `with`
    * (by name, or an agent as `<owner>/<label>`) in the session's team, both ways, newest first, as
-   * messagesPage gives the agent its own (konjir_list_agent_messages), `around` too. It reads only.
+   * messagesPage gives the agent its own (konjir_list_agent_messages), `around` and `after` too. It reads only.
    */
   async agentMessagesPage(sessionId: string, agent: string, given: string, page: AroundOpts = {}): Promise<{ agent: string; with: string; items: Message[]; next: string | null; newer?: string | null }> {
     if (typeof given !== 'string' || !given.trim()) throw new LimitError('name the member the agent talks with: with=<member>');
@@ -6403,7 +6405,8 @@ export class Konnect {
   /**
    * One page of a channel's messages in the session's team, newest first, read or not, marking
    * nothing (konjir_list_channel_messages). `around` (a message's id) opens the channel at that
-   * message, as pageBothWays pages it: then `newer` pages toward the newer ones too.
+   * message, and `after` (one) reads what is newer than it, as pageBothWays pages them: then `newer`
+   * pages toward the newer ones too.
    */
   async channelMessagesPage(sessionId: string, name: string, page: AroundOpts = {}): Promise<{ channel: string; items: ChannelMessage[]; next: string | null; newer?: string | null }> {
     const s = await this.session(sessionId);
@@ -6412,7 +6415,7 @@ export class Konnect {
     const c = await this.channelIn(this.db, s.team, name);
     const list = scoped('channel_messages', { team: s.team, channel: c.name });
     const { rows: shown, ...cursors } = await pageBothWays(this.channelReader(c.id), list, page, size,
-      () => new LimitError(`around names no message of #${c.name} in team ${s.team}: give the id of one, as konjir_list_channel_messages lists them`));
+      (what) => new LimitError(`${what} names no message of #${c.name} in team ${s.team}: give the id of one, as konjir_list_channel_messages lists them`));
     return { channel: c.name, items: shown.map(channelMessageOf), ...cursors };
   }
 
