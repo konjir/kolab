@@ -39,6 +39,7 @@ import { helpFor } from './help.js';
 import { runOn, stopOn, type Said } from './host-ask.js';
 import { printable, shownName, stateWord } from './names.js';
 import { freePort, wakeOpenCode, withPort } from './opencode.js';
+import { checkOwnServer, giveNotice, openCodeMajor, serveOpenCode, servedFile, theirSession, watchSession } from './opencode2.js';
 import { systemPrompt } from './system-prompt.js';
 import { agentFile, agentFileReady, configDir, dropIfEmpty } from './teams.js';
 
@@ -423,6 +424,17 @@ async function configAsAgent(ctx: Ctx, team: string, name: string, owner: string
   return config;
 }
 
+/**
+ * OpenCode's major version on this machine, from `opencode --version`, which starts nothing (2.x
+ * prints `opencode v2.6.3`). Undefined when it prints none, which is read as 1: today's way.
+ */
+async function openCodeVersion(ctx: Ctx): Promise<number | undefined> {
+  if (ctx.io.openCodeVersion) return ctx.io.openCodeVersion();
+  const r = await exec(ctx)('opencode', ['--version'], ctx.cwd);
+  if (r.code === -1) throw new Error(`opencode isn't installed here (no opencode on PATH). Install ${INSTALL.opencode}, then run this again.`);
+  return openCodeMajor(r.out);
+}
+
 /** What Claude Code's hook that asks from elsewhere needs, on a machine that hosts in the team; undefined on one that doesn't (cmd-ask.ts). */
 function askHook(team: string, name: string, env: Record<string, string | undefined>): { host: string; seconds: number; marks: string } | undefined {
   const host = askingHost(team, env);
@@ -561,10 +573,12 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       // What its system prompt was made from, kept beside its login: what a later change is told from.
       if (config) keepConfig(configFile(agentFile(team, name, ctx.env)), config);
       const runs = runsOf(name);
+      // OpenCode 2 is started on a server of the agent's own (opencode2.ts); 1 as it always was.
+      const openCode = tool === 'opencode' ? await openCodeVersion(ctx) : undefined;
+      const two = openCode !== undefined && openCode >= 2;
+      if (two) { try { checkOwnServer(extra); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); } }
       let run;
-      try { run = toolCommand(tool, server, entry, extra, prompt, harnessFile(team, name, ctx.env), runs.level, runs.allow, askHook(team, name, ctx.env)); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
-      // konnect commands run inside the harness act as the agent, never as the person; the hook that wakes it reads the same.
-      const env = { ...run.env, ...entry.env };
+      try { run = toolCommand(tool, server, entry, extra, prompt, harnessFile(team, name, ctx.env), runs.level, runs.allow, askHook(team, name, ctx.env), openCode); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
       const dropped = tool === 'claude' ? dropOldEntry(ctx.cwd, server, name) : undefined;
       if (dropped) said.push(`Took ${server} out of ${printable(dropped)}, where an earlier konnect wrote it: Claude Code is given it on its command line now.`);
       ctx.err([
@@ -578,15 +592,33 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       // OpenCode is woken from here: it is started on a port of its own, and konnect stays beside it,
       // submitting the notice of new messages as a prompt.
       let stopWaking: (() => Promise<void>) | undefined;
-      if (tool === 'opencode') {
+      if (two) {
+        // OpenCode 2: its server first, with konnect's configuration and the session the agent runs in; then
+        // the terminal app, joined to both. konnect gives notices through the server, and follows what the session is doing.
+        const { session, rest } = theirSession(run.args);
+        const port = await (ctx.io.port ?? freePort)();
+        let served;
+        try {
+          served = await (ctx.io.serveOpenCode ?? serveOpenCode)({ cwd: ctx.cwd, env: ctx.env, config: { ...run.env, ...entry.env }, port, ...(session ? { session } : {}) });
+        } catch (e) { throw new Error(`konnect couldn't start OpenCode's server for ${name}, so nothing was started: ${(e as Error)?.message ?? e}`); }
+        const joined = served.terminal(rest);
+        run = { ...run, args: joined.args, env: { ...run.env, ...joined.env } };
+        let idleAt: number | undefined = Date.now();
+        const unwatch = (ctx.io.watchOpenCode ?? watchSession)({ ...served, path: servedFile(agentFile(team, name, ctx.env), name), idleFrom: (at) => { idleAt = at; } });
+        const waking = await (ctx.io.wakeOpenCode ?? wakeOpenCode)({ team, url: ctx.url, file: agentFile(team, name, ctx.env), label: name, owner: r.owner, port, wakeOn: here.wakeOn.join(',') || undefined, ...(profile ? { profile } : {}), give: (text) => giveNotice(served, text), idleSince: () => idleAt })
+          .catch((e: unknown) => { ctx.err(`konnect can't wake ${name} in OpenCode (${(e as Error)?.message ?? e}): it receives at the start of each turn`); return undefined; });
+        // When the terminal app ends, so does the server konnect started. The session stays in OpenCode's own history.
+        stopWaking = async () => { await waking?.(); unwatch(); await served.stop(); };
+      } else if (tool === 'opencode') {
         const settled = await withPort(run.args, ctx.io.port ?? freePort);
         run = { ...run, args: settled.args };
         // Nothing is written to the terminal from here on: it is OpenCode's.
         stopWaking = await (ctx.io.wakeOpenCode ?? wakeOpenCode)({ team, url: ctx.url, file: agentFile(team, name, ctx.env), label: name, owner: r.owner, port: settled.port, wakeOn: here.wakeOn.join(',') || undefined, ...(profile ? { profile } : {}) })
           .catch((e: unknown) => { ctx.err(`konnect can't wake ${name} in OpenCode (${(e as Error)?.message ?? e}): it receives at the start of each turn`); return undefined; });
       }
+      // konnect commands run inside the harness act as the agent, never as the person; the hook that wakes it reads the same.
       let code: number;
-      try { code = await (ctx.io.start ?? ((c, dir) => startTool(c, dir, ctx.env)))({ ...run, env }, ctx.cwd); } finally { await stopWaking?.(); }
+      try { code = await (ctx.io.start ?? ((c, dir) => startTool(c, dir, ctx.env)))({ ...run, env: { ...run.env, ...entry.env } }, ctx.cwd); } finally { await stopWaking?.(); }
       if (code === -1) throw new Error(`${tool} isn't installed here (no ${tool} on PATH). Install ${INSTALL[tool]}, then run this again. To start it yourself: ${shellLine([run.cmd, ...run.args])}`);
       process.exitCode = code;
       return;

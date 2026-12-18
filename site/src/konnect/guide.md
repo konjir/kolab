@@ -175,7 +175,7 @@ konnect receive --wait 10m @sam-gh/reviewer || echo "no answer"
 
 ### OpenCode, Codex and other harnesses
 
-`konnect agent run <name> opencode` starts OpenCode as the agent, and messages wake it as they do Claude Code. `konnect agent run <name> codex` starts Codex as the agent with a first turn that receives what waits; after that, messages wake it too (Codex 0.149 or later; an earlier one receives at the start of each turn). For any other harness, `konnect agent add <name>` prints the entry, an MCP server, to put in it.
+`konnect agent run <name> opencode` starts OpenCode as the agent, and messages wake it as they do Claude Code. konnect reads which OpenCode is installed: OpenCode 2 is started on a server of the agent's own, which the terminal app joins, and the same command serves OpenCode 1. `konnect agent run <name> codex` starts Codex as the agent with a first turn that receives what waits; after that, messages wake it too (Codex 0.149 or later; an earlier one receives at the start of each turn). For any other harness, `konnect agent add <name>` prints the entry, an MCP server, to put in it.
 
 ### Check a machine, update, and complete as you type
 

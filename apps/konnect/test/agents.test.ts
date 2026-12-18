@@ -270,7 +270,7 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
   const waking: { port: number; label: string; owner: string; wakeOn?: string }[] = [];
   let stops = 0;
   const wakeOpenCode = async (o: { port: number; label: string; owner: string; wakeOn?: string }) => { waking.push({ port: o.port, label: o.label, owner: o.owner, wakeOn: o.wakeOn }); return async () => { stops++; }; };
-  await ann.run(['agent', 'run', '--wake-on', 'general', 'coder', 'opencode', '--model', 'x/y'], { self, start, port: async () => 4777, wakeOpenCode });
+  await ann.run(['agent', 'run', '--wake-on', 'general', 'coder', 'opencode', '--model', 'x/y'], { self, start, port: async () => 4777, wakeOpenCode, openCodeVersion: async () => 1 });
   expect(ann.err.join('\n')).not.toContain('isn\'t woken');
   expect(started[1]).toMatchObject({ cmd: 'opencode', args: ['--port', '4777', '--model', 'x/y'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_WAKE_ON: 'general', KONNECT_URL: server.url } });
   expect(waking).toStrictEqual([{ port: 4777, label: 'coder', owner: 'ann', wakeOn: 'general' }]);
@@ -279,7 +279,7 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
   expect(JSON.parse(started[1].env.OPENCODE_CONFIG_CONTENT).mcp['konnect-coder']).toStrictEqual({ type: 'local', command: ['/usr/bin/node', '/opt/konnect/konnect.mjs', 'mcp'], environment: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_WAKE_ON: 'general', KONNECT_URL: server.url, KONNECT_WAKE: 'beside' }, enabled: true });
   expect(readdirSync(ann.cwd)).toStrictEqual([]);
   // A port the person gives OpenCode themselves is the one used, and isn't given twice.
-  await ann.run(['agent', 'run', 'coder', 'opencode', '--port', '5123'], { self, start, port: async () => { throw new Error('asked for a port'); }, wakeOpenCode });
+  await ann.run(['agent', 'run', 'coder', 'opencode', '--port', '5123'], { self, start, port: async () => { throw new Error('asked for a port'); }, wakeOpenCode, openCodeVersion: async () => 1 });
   expect(started[2].args).toStrictEqual(['--port', '5123']);
   expect(waking[1].port).toBe(5123);
 
@@ -347,6 +347,47 @@ test('OpenCode is woken through its own API: the notice is put in its prompt box
     expect(given[1]).toMatch(/^New for you in team hub: a message in #general \(mentioning you\)\./);
     expect(given).toHaveLength(2);
   } finally { await stop(); }
+});
+
+test('konnect agent run starts OpenCode 2 on a server of the agent\'s own: the terminal app joins its session, notices go through the server, and the server ends with it', async () => {
+  const { server, idp, signIn, ann: annId } = await teams();
+  const ann = machine(server.url, 'ann');
+  await signIn(ann, annId, 'hub');
+  const self = () => ({ command: '/usr/bin/node', args: ['/opt/konnect/konnect.mjs'] });
+  const allow = (u: URL) => { idp.next(annId); void browse(u, pressing('decision=allow')); };
+  const started: { cmd: string; args: string[]; env: Record<string, string> }[] = [];
+  const start = async (c: { cmd: string; args: string[]; env: Record<string, string> }) => { started.push(c); return 0; };
+  const serving: { port: number; session?: string; config: Record<string, string> }[] = [];
+  let ended = 0;
+  const serveOpenCode = async (o: { port: number; session?: string; config: Record<string, string> }) => {
+    serving.push({ port: o.port, ...(o.session ? { session: o.session } : {}), config: o.config });
+    const session = o.session ?? 'ses_made';
+    return { base: `http://127.0.0.1:${o.port}`, password: 'pw', session, stop: async () => { ended++; }, terminal: (extra: string[]) => ({ args: ['--server', `http://127.0.0.1:${o.port}`, '--session', session, ...extra], env: { OPENCODE_PASSWORD: 'pw' } }) };
+  };
+  let watched = 0;
+  const watchOpenCode = (o: { session: string; path: string }) => { watched++; expect(o.path).toMatch(/\/agents\/hub\/coder\.served\.json$/); return () => { watched--; }; };
+  const waking: { give?: (t: string) => Promise<boolean>; idleSince?: () => number | undefined }[] = [];
+  const wakeOpenCode = async (o: { give?: (t: string) => Promise<boolean>; idleSince?: () => number | undefined }) => { waking.push(o); return async () => undefined; };
+  const io = { open: allow, self, start, port: async () => 4888, openCodeVersion: async () => 2, serveOpenCode, watchOpenCode, wakeOpenCode } as never;
+  await ann.run(['agent', 'run', 'coder', 'opencode', '--model', 'x/y'], io);
+  // The server is started with konnect's configuration, which tells the agent's own server that the konnect beside it says its state.
+  expect(serving).toHaveLength(1);
+  expect(serving[0].port).toBe(4888);
+  expect(JSON.parse(serving[0].config.OPENCODE_CONFIG_CONTENT).mcp['konnect-coder']).toMatchObject({ environment: { KONNECT_AGENT: 'coder', KONNECT_WAKE: 'served' }, codemode: false });
+  // The terminal app joins that server and the session it made, with the person's own arguments after.
+  expect(started[0]).toMatchObject({ cmd: 'opencode', args: ['--server', 'http://127.0.0.1:4888', '--session', 'ses_made', '--model', 'x/y'], env: { OPENCODE_PASSWORD: 'pw', KONNECT_AGENT: 'coder' } });
+  // Notices go through the server; the session was followed while it ran, and the server ended with the terminal app.
+  expect(typeof waking[0].give).toBe('function');
+  expect(typeof waking[0].idleSince?.()).toBe('number');
+  expect(watched).toBe(0);
+  expect(ended).toBe(1);
+  // The person's own session is the one used, and isn't given twice.
+  await ann.run(['agent', 'run', 'coder', 'opencode', '-s', 'ses_mine'], io);
+  expect(serving[1].session).toBe('ses_mine');
+  expect(started[1].args).toStrictEqual(['--server', 'http://127.0.0.1:4888', '--session', 'ses_mine']);
+  // A server of the person's own is refused: the agent couldn't be woken there. Nothing is started.
+  expect(await fails(ann.run(['agent', 'run', 'coder', 'opencode', '--server', 'http://elsewhere'], io))).toBe('konnect starts OpenCode 2 on a server of the agent\'s own, so it can wake it: leave out --server');
+  expect(serving).toHaveLength(2);
 });
 
 test('konnect agent add prints the entry and starts nothing; agent list says what each agent is doing and which are set up here', async () => {

@@ -48,6 +48,11 @@ export interface IO {
   /** A free port for OpenCode's own server, and what wakes OpenCode on it; by default a real port and konnect's own waker (opencode.ts). */
   port?: () => Promise<number>;
   wakeOpenCode?: (o: import('./opencode.js').OpenCodeWake) => Promise<() => Promise<void>>;
+  /** OpenCode's major version on this machine, and how its 2.x server is started (opencode2.ts); by default `opencode --version` is run, and `opencode serve`. */
+  openCodeVersion?: () => Promise<number | undefined>;
+  serveOpenCode?: typeof import('./opencode2.js').serveOpenCode;
+  /** How OpenCode 2's session is followed (opencode2.ts's watchSession); by default its server is asked. */
+  watchOpenCode?: typeof import('./opencode2.js').watchSession;
   /** The newest konnect on npm, for `konnect doctor`; undefined when it can't be asked. By default npm's registry is asked. */
   latest?: () => Promise<string | undefined>;
   /** The version this konnect runs as, for `konnect update`; by default the published build's. */

@@ -1,5 +1,8 @@
 /**
- * Waking OpenCode. OpenCode's terminal app serves a small API on this machine (`opencode --port`),
+ * Waking OpenCode. This is OpenCode 1's way; OpenCode 2 is started on a server of the agent's own
+ * and given notices through it (opencode2.ts), with this same waker given `give` and `idleSince`.
+ *
+ * OpenCode 1's terminal app serves a small API on this machine (`opencode --port`),
  * through which a prompt can be put in its box and submitted. `konnect agent run <name> opencode`
  * starts it on a port of its own and stays beside it: when a message for the agent arrives, konnect
  * submits the notice (wake.ts: that messages wait, and where, never their words) as a prompt, and
@@ -55,6 +58,9 @@ export interface OpenCodeWake {
   /** How a prompt is put in OpenCode's box, and how the box is submitted; by default its API on this machine. Each resolves false when OpenCode didn't take it. */
   append?: (text: string) => Promise<boolean>;
   submit?: () => Promise<boolean>;
+  /** OpenCode 2 (opencode2.ts): how a notice is given, in place of `append` and `submit`; and since when the agent has been idle, undefined while it is in a turn. */
+  give?: (text: string) => Promise<boolean>;
+  idleSince?: () => number | undefined;
   /** The clock schedules are read against, and how often they are looked at; for tests. */
   now?: () => number;
   scheduleEveryMs?: number;
@@ -103,7 +109,7 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
   };
   const give = (text: string, ids: string[], given: () => void = () => undefined) => {
     queue = queue.then(async () => {
-      if (await until(() => append(text)) && await until(submit)) { for (const id of ids) announced.add(id); lastGiven = clock(); given(); }
+      if (o.give ? await until(() => o.give!(text)) : await until(() => append(text)) && await until(submit)) { for (const id of ids) announced.add(id); lastGiven = clock(); given(); }
     });
   };
   const messages = wakeDescriber(new Set(listenList(o.wakeOn)), fresh, owner);
@@ -146,7 +152,10 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
   let ringing = false;
   const rings = setInterval(() => {
     if (ringing || stopped) return;
-    timer.idleFrom(lastGiven);
+    // OpenCode 2 says when it is in a turn: a schedule due then fires as the turn ends. OpenCode 1 is taken as idle since its last notice.
+    const idle = o.idleSince ? o.idleSince() : lastGiven;
+    if (idle === undefined) return;
+    timer.idleFrom(idle);
     const due = timer.look();
     if (!due) return;
     ringing = true;

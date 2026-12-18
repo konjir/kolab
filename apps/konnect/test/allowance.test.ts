@@ -220,7 +220,7 @@ test('konnect agent run holds the harness to its profile\'s level, up to the mac
   await ann.run(['profile', 'set', 'tester', '--instructions', 'Run the tests.', '--permissions', 'tools', '--allow', 'Bash(npm test:*)', '--allow', 'Read(docs/**)', '--allow', 'Bash']);
   await ann.run(['profile', 'set', 'plain', '--instructions', 'Nothing more.']);
   await ann.run(['agent', 'add', 'researcher', 'tester', 'plain'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self });
-  const run = async (argv: string[]) => { await ann.run(['agent', 'run', ...argv], { self, start, wakeOpenCode: noWake, port: async () => 4999 }); return { c: started.at(-1)!, said: ann.err.join('\n') }; };
+  const run = async (argv: string[]) => { await ann.run(['agent', 'run', ...argv], { self, start, wakeOpenCode: noWake, port: async () => 4999, openCodeVersion: async () => 1 }); return { c: started.at(-1)!, said: ann.err.join('\n') }; };
 
   // The profile asks for all; a machine nobody has said anything on allows ask.
   let r = await run(['researcher', 'claude']);

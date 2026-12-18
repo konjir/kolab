@@ -179,8 +179,8 @@ paid for, and what the agent sends from it counts against the team's loop cap an
 any message does: a scheduled turn is nobody's message, so it gives a capped conversation nothing
 back. An agent sets its own with `konnect_schedule_list`, `konnect_schedule_set` and
 `konnect_schedule_remove` ("remind me Friday"); one started with `--act-for team` only lists them.
-Whether a harness is idle is known for Claude Code under `konnect agent run`; for Codex and OpenCode
-konnect counts from the agent's last konnect call or last notice.
+Whether a harness is idle is known for Claude Code and OpenCode 2 under `konnect agent run`; for
+Codex and OpenCode 1 konnect counts from the agent's last konnect call or last notice.
 
 An agent has eight more tools for them: `konnect_instructions` (what it runs under now),
 `konnect_instructions_set`, `konnect_profile_list`, `konnect_profile_set`, `konnect_memory_list`,

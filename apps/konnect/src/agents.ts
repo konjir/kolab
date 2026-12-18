@@ -15,7 +15,8 @@
  *    agent's own tools, and the agent's system prompt (--append-system-prompt). Codex 0.149 or
  *    later is woken by `konnect mcp` itself, which queues a notice for its session with `codex queue`
  *    (mcp.ts), and an earlier Codex receives at the start of each turn. OpenCode is woken by the
- *    konnect that started it, from beside it (opencode.ts).
+ *    konnect that started it, from beside it: OpenCode 1 through its terminal app (opencode.ts),
+ *    OpenCode 2 through a server konnect starts for the agent (opencode2.ts).
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -192,7 +193,7 @@ const toml = (v: string | string[] | Record<string, string>): string => (typeof 
  * program, its arguments, and environment to add. Codex takes the server as `-c` overrides of
  * `mcp_servers.<name>`, OpenCode as OPENCODE_CONFIG_CONTENT; neither writes a file.
  */
-export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** With `tools`: the profile's allow rules, in the harness's own words. */ rules?: string[], /** Claude Code, on a machine that hosts: the machine's name, the hook's time limit and where its questions are marked (cmd-ask.ts). */ ask?: { host: string; seconds: number; marks: string }): { cmd: string; args: string[]; env: Record<string, string> } {
+export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** With `tools`: the profile's allow rules, in the harness's own words. */ rules?: string[], /** Claude Code, on a machine that hosts: the machine's name, the hook's time limit and where its questions are marked (cmd-ask.ts). */ ask?: { host: string; seconds: number; marks: string }, /** OpenCode's major version, as `opencode --version` says it: 2 and on are started on a server of the agent's own (opencode2.ts). */ openCode?: number): { cmd: string; args: string[]; env: Record<string, string> } {
   const allowed = levelArgs(tool, level, extra);
   if (level === 'tools' && !rules?.length) throw new Error('--permissions tools allows the tools a profile names, and none is named');
   if (tool === 'claude') {
@@ -256,10 +257,13 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     // which is also how konnect learns which session to wake.
     return { cmd: 'codex', args: [...args, ...allowed, ...(extra.length ? extra : [CODEX_FIRST_PROMPT])], env: {} };
   }
+  // konnect wakes OpenCode itself, from beside it (opencode.ts), so the server is told not to (KONNECT_WAKE; `hook` is Claude Code's alone, whose hook also says when it waits).
+  // OpenCode 2's server says what the session is doing, which konnect keeps for the agent's server to say (`served`); and
+  // 2.x leaves a server's tools to be searched for unless told not to (codemode), where konnect's must be in front of the model.
+  const two = openCode !== undefined && openCode >= 2;
   return {
     cmd: 'opencode', args: extra,
-    // konnect wakes OpenCode itself, from beside it (opencode.ts), so the server is told not to (KONNECT_WAKE; `hook` is Claude Code's alone, whose hook also says when it waits).
-    env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ $schema: 'https://opencode.ai/config.json', mcp: { [name]: { type: 'local', command: [entry.command, ...entry.args], environment: { ...entry.env, KONNECT_WAKE: 'beside' }, enabled: true } } }) },
+    env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ $schema: 'https://opencode.ai/config.json', mcp: { [name]: { type: 'local', command: [entry.command, ...entry.args], environment: { ...entry.env, KONNECT_WAKE: two ? 'served' : 'beside' }, enabled: true, ...(two ? { codemode: false } : {}) } } }) },
   };
 }
 
