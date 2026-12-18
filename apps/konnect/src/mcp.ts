@@ -104,6 +104,7 @@ import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor,
 import { MAX_SCHEDULES, MAX_SCHEDULE_WORDS, ScheduleTimer, cronLine, localZone, schedFile, scheduleFault, schedulesOf, startCounting, timeSays, unrunnableSays, writable, type ProfileSchedule } from './schedule.js';
 import { channelName, formatChannels, formatTeam, memberJson, printable, shownActor, storedName, type AgentState, type Member } from './names.js';
 import { systemPrompt } from './system-prompt.js';
+import { KeptMembers } from './kept-members.js';
 
 export { framed } from './frame.js';
 
@@ -445,7 +446,14 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       return { content: [{ type: 'text' as const, text: String((e as Error)?.message ?? e) }], isError: true };
     }
   };
-  const names = (c: TeamClient) => c.members().catch(() => [] as Member[]);
+  /** Each session's members, kept a minute (kept-members.ts): what konnect_receive, konnect_history, konnect_team_list and the frames read. */
+  const keptMembers = new WeakMap<TeamClient, KeptMembers>();
+  const membersOf = (c: TeamClient) => {
+    let kept = keptMembers.get(c);
+    if (!kept) keptMembers.set(c, kept = new KeptMembers(() => c.members()));
+    return kept;
+  };
+  const names = (c: TeamClient) => membersOf(c).members().catch(() => [] as Member[]);
   const target = (word: string) => targetOf(word, (w) => `give @${w.replace(/^[@#]/, '')} for a member, or #${w.replace(/^[@#]/, '')} for a channel`);
   /** One block for the agent: its heading, each message framed, and how many more wait there. */
   const blockText = (b: Block, members: Member[], reader: Reader) => {
@@ -521,7 +529,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   }, tool(async (c, a: { from?: string; limit?: number }) => {
     const limit = Math.min(a.limit ?? READ_DEFAULT, READ_MAX);
     // Read before anything is received: a message received is no longer unread, and without the list the owner's would be shown as a teammate's and never seen again as theirs.
-    const members = await c.members().catch((e: unknown) => { throw new Error(`konnect couldn't read the team's members, so it can't say who sent what: nothing was received, and everything unread still waits. Call konnect_receive again. (${(e as Error)?.message ?? e})`); });
+    const kept = await membersOf(c).members().catch((e: unknown) => { throw new Error(`konnect couldn't read the team's members, so it can't say who sent what: nothing was received, and everything unread still waits. Call konnect_receive again. (${(e as Error)?.message ?? e})`); });
     const blocks: Block[] = [];
     let stopped: string | undefined;
     try {
@@ -536,6 +544,8 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       if (!blocks.some((b) => b.messages.length)) throw e;
       stopped = `Receiving stopped early: ${(e as Error)?.message ?? e}. What is above was received.`;
     }
+    // A sender the kept list doesn't name has it read again: someone who joined since it was read.
+    const members = await membersOf(c).knowing(blocks.flatMap((b) => b.messages.map((m) => m.from)), kept);
     const shown = blocks.filter((b) => b.messages.length || b.more);
     const text = shown.length ? shown.map((b) => blockText(b, members, { ...c.me, directedBy: opts.directedBy })).join('\n\n') : 'No unread messages.';
     const direct = blocks.find((b) => b.kind === 'direct');
@@ -562,8 +572,9 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     const limit = Math.min(a.limit ?? READ_DEFAULT, READ_MAX);
     const of = target(a.of);
     let unread = false;
-    const members = await c.members().catch(() => { unread = true; return [] as Member[]; });
+    const kept = await membersOf(c).members().catch(() => { unread = true; return [] as Member[]; });
     const messages = (of.kind === 'channel' ? await c.channelHistory(of.channel, limit) : await c.directHistory(of.to, limit)).reverse();
+    const members = unread ? kept : await membersOf(c).knowing(messages.map((m) => m.from), kept);
     const head = of.kind === 'channel' ? `#${of.channel}` : `Direct messages with ${a.of}`;
     // Nothing here is marked read, so the history is still given: but it says that nobody could be told apart.
     const blind = unread ? ['(konnect couldn\'t read the team\'s members just now, so every sender here is shown as a teammate, your owner and you included. Call konnect_history again before acting on who sent what.)'] : [];
@@ -590,7 +601,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     description: 'The members of your team: each person, and their agents under them (an agent is @owner/name), and which agents are connected now.',
     inputSchema: z.object({}),
   }, tool(async (c) => {
-    const members = await c.members();
+    const members = await membersOf(c).members();
     return { text: formatTeam(members, []), data: { members: members.map(memberJson) } };
   }));
 
