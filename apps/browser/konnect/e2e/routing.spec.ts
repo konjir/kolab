@@ -77,10 +77,12 @@ test('konnect\'s /<team>/… addresses, links and goto, and a conversation opene
     await expect(page).toHaveURL(`${KONNECT}/dev`);
   }
 
-  // Search writes its query into the address with goto(…, { replace: true, reset: false }).
+  // The finder's last row opens Search for what is typed; Search writes its query into the address with goto(…, { replace: true, reset: false }).
   await page.goto(`${KONNECT}/hub`);
-  await page.getByTestId('search-open').click();
-  await expect(page).toHaveURL(`${KONNECT}/hub/search`);
+  await page.getByTestId('finder-open').click();
+  await page.getByTestId('finder-field').fill('release');
+  await page.getByTestId('finder-search').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/search?q=release`);
   await page.getByTestId('search-field').fill('preview build');
   await page.getByTestId('search-field').press('Enter');
   await expect(page).toHaveURL(`${KONNECT}/hub/search?q=preview+build`);

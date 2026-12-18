@@ -56,16 +56,16 @@ test('Chats and Channels: arrow keys, a dot on the hidden tab, the choice kept, 
   await expect(channels).toHaveAttribute('aria-selected', 'true');
   await expect(side.getByTestId(`channel-row-${CHANNEL}`)).toBeVisible();
 
-  // Opening Bo's DM from Chats, then a channel from "Jump to…": the sidebar shows the tab that holds it.
+  // Opening Bo's DM from Chats, then a channel from the finder: the sidebar shows the tab that holds it.
   await chats.click();
   await side.getByTestId('dm-row-bo').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/c/dm/bo`);
   await expect(chats).toHaveAttribute('aria-selected', 'true');
   await expect(chats).not.toHaveAttribute('data-unread');
-  await side.getByTestId('jump').fill('general');
-  await side.getByTestId('channel-row-general').click();
+  await side.getByTestId('finder-open').click();
+  await page.getByTestId('finder-field').fill('general');
+  await page.getByTestId('finder-field').press('Enter');
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general`);
-  await side.getByTestId('jump').fill('');
   await expect(channels).toHaveAttribute('aria-selected', 'true');
   await expect(side.getByTestId('channel-row-general')).toHaveAttribute('aria-current', 'page');
 

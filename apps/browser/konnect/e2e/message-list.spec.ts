@@ -104,8 +104,9 @@ test('the cache is the signed-in person\'s, deleted when they sign out; the sign
   await page.goto(`${KONNECT}/hub/c/channel/general`);
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
   await expect.poll(() => cacheKeys(page), { timeout: 5_000 }).toStrictEqual(['konnect.query-cache.ann']);
-  // Who that is, kept for showing their cache before konnect answers, and the team last opened, for konnect's start: names, never a token.
-  expect(await page.evaluate(() => ({ ...localStorage }))).toStrictEqual({ 'konnect.person': 'ann', 'konnect.team': 'hub' });
+  // Who that is, kept for showing their cache before konnect answers, the team last opened, for konnect's start, and the
+  // conversations opened, for the finder's Recent: names, never a token.
+  expect(await page.evaluate(() => ({ ...localStorage }))).toStrictEqual({ 'konnect.person': 'ann', 'konnect.team': 'hub', 'konnect.recent.hub': '["channel:general"]' });
   // The access token's cookie goes with the browser; the refresh token's lasts as long as the grant, 30 days.
   const cookies = Object.fromEntries((await context.cookies(KONNECT)).map((c) => [c.name, c.expires]));
   expect(cookies.konjir_session).toBe(-1);

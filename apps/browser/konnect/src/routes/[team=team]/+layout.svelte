@@ -13,6 +13,9 @@
   without one drops that line. Pins (@konjir/browser-pins, providePins): the Pins panel, open in
   the address (`?pins=<conversation>`), beside what is open on a desk (where an artifact's panel
   goes, which takes the place first) and a sheet over it on a phone; and the popover that pins.
+
+  The finder (#lib/finder): drawn here, opened by ⌘K or Ctrl+K anywhere but over another modal (a
+  lightbox, Link to…), and each conversation opened is recorded for its Recent.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -36,6 +39,8 @@
   import { displayName } from '#lib/names.ts';
   import { keys, onTeamUpdate } from '@konjir/konnect-client/query';
   import { useQueryClient } from '@tanstack/svelte-query';
+  import Finder from '#lib/finder/Finder.svelte';
+  import { conversationKeyOf, isShortcut, openFinder, recents } from '#lib/finder/finder.svelte.ts';
 
   let { data, children } = $props();
   const qc = useQueryClient();
@@ -142,6 +147,18 @@
   const closePanel = () => void goto(closedHref(page.url), { reset: false, replace: true });
   const panelAt = (v: number | null) => void goto(panelHref(page.url, opened!.id, v), { reset: false, replace: true });
 
+  // The finder: the shortcut, and the conversations opened, for its Recent.
+  const onFinderKey = (e: KeyboardEvent) => {
+    if (!isShortcut(e) || refused) return;
+    if ([...document.querySelectorAll('dialog')].some((d) => d.matches(':modal') && d.dataset.testid !== 'finder')) return;
+    e.preventDefault();
+    void openFinder();
+  };
+  $effect(() => {
+    const key = conversationKeyOf(data.team, page.url);
+    if (key) recents.record(data.team, key);
+  });
+
   const tab = $derived([teamHome(data.team), ...(['dms', 'activity', 'agents', 'you'] as const).map((t) => teamHref(data.team, t))].includes(page.url.pathname));
 </script>
 
@@ -165,8 +182,11 @@
       {#key pinsOpen}<PinsPanel to={pinsOpen} sheet={!desk.current} onClose={closePins} onJump={jumpTo} />{/key}
     {/if}
     <PinEditor />
+    <Finder team={data.team} />
   {/if}
 </div>
+
+<svelte:window onkeydown={onFinderKey} />
 
 <Toast />
 
