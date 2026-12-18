@@ -1,5 +1,6 @@
 <!--
-  The composer (the Expo app's src/Composer.tsx): `@` completes people and agents; `#` opens the
+  The composer (the Expo app's src/Composer.tsx): `@` completes people and agents, after `groups`,
+  a channel's group mentions (`@agents`, `@humans`, each with what it means and how many); `#` opens the
   picker of things in the team (docs/plans/konnect-references.md: channels, artifacts and files,
   @konjir/browser-items' ItemPicker, searched in `to`, the conversation written in), and where the
   app has no references, completes channels. A count shows near the 32,000-character limit; Send is
@@ -27,11 +28,13 @@
   import { ItemPicker, caretOutside, deleteRefBefore, insertRef, isCreateRow, maybeItems, type Item } from '@konjir/browser-items';
   import { toast } from './toast.svelte.ts';
   import { MAX_MESSAGE_TEXT, textLength } from '@konjir/types';
-  import { complete, completing, enterPicks, suggestions } from './names.ts';
+  import { complete, completing, enterPicks, nameOptions, suggestions, type GroupOption } from './names.ts';
   import { quoteOf } from './thread.ts';
 
   interface Props {
     people: string[];
+    /** A channel's group mentions, offered first for `@`; none in a direct conversation. */
+    groups?: GroupOption[];
     channels: string[];
     placeholder: string;
     replyTo?: { from: string; message: string };
@@ -45,7 +48,7 @@
     /** The conversation written in, as sending names it (`#general`, or a member): the picker's items there come first. */
     to?: string;
   }
-  let { people, channels, placeholder, replyTo, onCancelReply, onSend, attach, tray, files = 'none', onPaste, room = MAX_MESSAGE_TEXT, to }: Props = $props();
+  let { people, groups = [], channels, placeholder, replyTo, onCancelReply, onSend, attach, tray, files = 'none', onPaste, room = MAX_MESSAGE_TEXT, to }: Props = $props();
   const items = maybeItems();
 
   /** The count shows once the message is within this many characters of the limit. */
@@ -59,7 +62,8 @@
   const at = $derived(completing(text, cursor));
   // `#` with references: the picker; else names, `@` people or `#` channels.
   const picking = $derived(!!at && !dismissed && at.kind === '#' && !!items);
-  const options = $derived(at && !dismissed && !picking ? suggestions(at.query, at.kind === '@' ? people : channels) : []);
+  const options = $derived(at && !dismissed && !picking ? (at.kind === '@' ? nameOptions(at.query, people, groups) : suggestions(at.query, channels)) : []);
+  const groupOf = (name: string) => (at?.kind === '@' ? groups.find((g) => g.name === name) : undefined);
   let found = $state<Item[]>([]);
   let fresh = $state(false);
   let active = $state(0);
@@ -215,7 +219,7 @@
   {:else if options.length > 0 && at}
     <div class="suggestions" id="composer-names" data-testid="suggestions" role="listbox" aria-label="Names">
       {#each options as name, i (name)}
-        <button type="button" role="option" id="composer-names-{i}" aria-selected={i === active} class:first={i === active} onpointerdown={(e) => e.preventDefault()} onclick={() => take(name)}>{at.kind}{name}</button>
+        <button type="button" role="option" id="composer-names-{i}" data-name="{at.kind}{name}" aria-selected={i === active} class:first={i === active} onpointerdown={(e) => e.preventDefault()} onclick={() => take(name)}>{at.kind}{name}{#if groupOf(name)}{@const g = groupOf(name)!}<span class="group" data-testid="group-{name}"> {g.note} · {g.count}</span>{/if}</button>
       {/each}
     </div>
   {/if}
@@ -282,6 +286,7 @@
   .suggestions button { min-height: var(--tap); padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; font-family: var(--font-mono); font-size: var(--fs-sm); cursor: pointer; }
   .suggestions button:hover { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
   .suggestions button.first { background: var(--accent-soft); }
+  .suggestions .group { color: var(--ink-muted); }
   /* A picker's rows read best at a list's width, not the field's on a wide desk. */
   .suggestions.picker { right: auto; width: min(560px, calc(100% - 32px)); padding: 0; }
   /* Link to…: the picker as a sheet at the foot of the window, as a message's actions are. */

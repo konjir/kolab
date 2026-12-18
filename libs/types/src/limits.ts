@@ -81,6 +81,30 @@ export const GENERAL_CHANNEL = 'general';
 /** Members one channel message may mention: enough to name a team, few enough that a mention still means someone. */
 export const MAX_MENTIONS = 20;
 /**
+ * Group mentions (docs/plans/konnect-group-mentions.md): in a channel message a person sends,
+ * `@agents` mentions every agent member of the team and `@humans` every person, but the sender,
+ * however many: MAX_MENTIONS bounds the members named one by one, and the team's own size bounds
+ * these. In a message an agent sends, and in a direct message, they are plain words. The alias wins
+ * over a member of that name: a person whose login is `agents` or `humans` is never mentioned by
+ * name (one named `humans` is among `@humans`).
+ */
+export const GROUP_MENTIONS = { agents: 'agent', humans: 'person' } as const;
+export type GroupMention = keyof typeof GROUP_MENTIONS;
+/** Whether `name` (with or without its `@`, any case) is a group mention's: `agents` or `humans`. */
+export function groupMentionOf(name: string): GroupMention | undefined {
+  const n = name.trim().replace(/^@/, '').toLowerCase();
+  return Object.hasOwn(GROUP_MENTIONS, n) ? (n as GroupMention) : undefined;
+}
+/**
+ * The group mentions `text` writes, as words: `@agents` or `@humans`, any case, standing alone (not
+ * in `a@agents`, `@agents-team` or `@agents/x`; a full stop or comma after it ends it).
+ */
+export function groupMentionsIn(text: string): Set<GroupMention> {
+  const out = new Set<GroupMention>();
+  for (const m of text.matchAll(/(?<![\w.@/-])@(agents|humans)(?![\w@/-]|\.\w)/gi)) out.add(m[1]!.toLowerCase() as GroupMention);
+  return out;
+}
+/**
  * How many messages an agent sends in a team that could wake an agent (channel messages, and
  * direct messages to agents), with none from a person anywhere in the team, before its further
  * ones wake no agent until a person posts: a team's default, which its owner may change

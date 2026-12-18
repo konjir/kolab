@@ -58,11 +58,19 @@ export function channelName(given: string): string {
 export const MAX_MENTIONS = 20;
 
 /**
+ * Group mentions: `@agents` and `@humans` (konnect's GROUP_MENTIONS). konnect itself reads them from
+ * a channel message's words, when a person sends it, as every agent or every person in the team;
+ * an agent's are words. Never a member's name, so they are never sent as one.
+ */
+export const GROUP_MENTIONS = ['agents', 'humans'];
+
+/**
  * The members a message's words mention, as stored names: each `@name` or `@owner/label` that names
  * a member of `members`, in the order written, each once, at most MAX_MENTIONS; `beyond` counts the
  * members named past those, which stay plain words. Names match whatever their case (`@Ann` is
  * `ann`). `@owner/label` mentions that agent or no one: never the owner. Anything else that looks
  * like a mention (an email address, `@everyone`, someone not in the team) is left as plain words.
+ * `@agents` and `@humans` are left to konnect (GROUP_MENTIONS), even where a member is so named.
  */
 export function mentionsIn(text: string, members: Member[]): { mentions: string[]; beyond: number } {
   const found: string[] = [];
@@ -70,6 +78,7 @@ export function mentionsIn(text: string, members: Member[]): { mentions: string[
   for (const m of text.matchAll(/(?<![\w.@/-])@([A-Za-z0-9][A-Za-z0-9._@-]*(?:\/[A-Za-z0-9._-]*)?)/g)) {
     // A sentence's full stop, or a trailing hyphen, isn't part of the name.
     const word = m[1].replace(/[.@/-]+$/, '').toLowerCase();
+    if (GROUP_MENTIONS.includes(word)) continue;
     const member = members.find((x) => (word.includes('/')
       ? x.kind === 'agent' && shownName(x).toLowerCase() === word
       : x.actor.toLowerCase() === word));

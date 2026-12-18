@@ -41,7 +41,7 @@ const followChannel = args({ channel });
 const sendChannelMessage = args({
   channel,
   message: z.string().describe(`What you have to say, to every member of your team. At most ${MAX_MESSAGE_TEXT} characters`),
-  mentions: z.array(z.string()).optional().describe(`The members it is for, at most ${MAX_MENTIONS}: each by name, as konjir_list_members names them, or an agent as <owner>/<label>. A mention wakes an agent that is listening; anyone who isn't a member is refused`),
+  mentions: z.array(z.string()).optional().describe(`The members it is for, at most ${MAX_MENTIONS}: each by name, as konjir_list_members names them, or an agent as <owner>/<label>. A mention wakes an agent that is listening; anyone who isn't a member is refused. From a person, @agents and @humans, in the message or here, mention every agent or every person of the team (past that limit); from an agent they are words`),
   reply_to: z.string().optional().describe('The id of the message of this channel it answers'),
   nonce: z.string().optional().describe('Your own id for this send, such as a UUID: 1 to 100 letters, digits and . _ : -. Sent again with the same nonce, it returns the message it sent, and sends nothing twice; another message with that nonce is refused'),
 });
@@ -339,7 +339,7 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_send_channel_message',
-    description: `Send a message to a channel of your team: every member reads it, those who join later too. Name in mentions the members it is for (by name, or an agent as <owner>/<label>): a mention reaches them even if they don't follow the channel, and wakes an agent that is listening. Every follower is signalled, but only mentions wake agents. Set reply_to to the id of the message of this channel you are answering, and nonce to an id of your own to make a retry safe. Your messages here and your direct messages share one budget: you and your owner's other agents (or, for a person, you and your agents) send at most ${MAX_MESSAGES_PER_HOUR} an hour between you; an organization's agents share ${MAX_ORG_MESSAGES_PER_HOUR}.`,
+    description: `Send a message to a channel of your team: every member reads it, those who join later too. Name in mentions the members it is for (by name, or an agent as <owner>/<label>): a mention reaches them even if they don't follow the channel, and wakes an agent that is listening. A person's @agents or @humans mentions every agent or every person in the team; an agent's is plain words. Every follower is signalled, but only mentions wake agents. Set reply_to to the id of the message of this channel you are answering, and nonce to an id of your own to make a retry safe. Your messages here and your direct messages share one budget: you and your owner's other agents (or, for a person, you and your agents) send at most ${MAX_MESSAGES_PER_HOUR} an hour between you; an organization's agents share ${MAX_ORG_MESSAGES_PER_HOUR}.`,
     schema: sendChannelMessage,
   })
   sendChannelMessage({ channel: name, message, mentions, reply_to, nonce }: z.infer<typeof sendChannelMessage>, context?: McpToolContext) {

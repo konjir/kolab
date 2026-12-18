@@ -30,6 +30,8 @@ test('mentions come from the words: @name and @owner/label that name a member, e
   // Past 20, the rest are counted as plain words.
   const many: Member[] = Array.from({ length: 25 }, (_, i) => ({ actor: `p${i}`, kind: 'person', owner: null, here: false }));
   expect(mentionsIn(many.map((m) => `@${m.actor}`).join(' '), many)).toStrictEqual({ mentions: many.slice(0, 20).map((m) => m.actor), beyond: 5 });
+  // @agents and @humans are konnect's to read, never a member's name, even a member so named.
+  expect(mentionsIn('@agents @Humans and @bo', [...MEMBERS, { actor: 'humans', kind: 'person', owner: null, here: false }])).toStrictEqual({ mentions: ['bo'], beyond: 0 });
 });
 
 test('the unread line: each followed channel with unread, each other channel that mentions you, then direct messages; nothing when nothing is', () => {
@@ -92,6 +94,10 @@ test('two people in a channel: created, followed, sent with a mention, each rece
   // An agent's mention lands for it: its place starts before it.
   const reviewer = await konnect.openSession('ann-reviewer', { team: 'hub' });
   expect((await konnect.readChannel(reviewer, 'deploys')).messages.map((m) => m.message)).toContain('and @ann/reviewer: the importer is yours');
+
+  // A person's @humans mentions every other person in the team, and @agents every agent.
+  expect(await ann.run(['send', '#general', '@humans lunch?'])).toBe('Sent to #general, mentioning @bo.');
+  expect(await ann.run(['send', '#general', '@agents, the importer'])).toBe('Sent to #general, mentioning @ann/reviewer.');
 
   expect(await fails(bo.run(['receive', '#nowhere']))).toMatch(/no channel #nowhere/);
 });
@@ -243,6 +249,10 @@ test('konnect mcp: an MCP client sees exactly its tools, eight for messages and 
     await call(c, 'konnect_send', { to: '@bo', message: 'nearly there' });
     expect(await bo.run(['receive', '@ann/reviewer'])).toMatch(/@ann\/reviewer\n {2}nearly there$/);
     await expect(call(c, 'konnect_send', { to: '#importer', message: ' ' })).rejects.toThrow('the message is empty');
+    // From an agent, @agents and @humans are words.
+    expect(tools.find((t) => t.name === 'konnect_send')!.description).toContain('@agents and @humans mention whole groups only when a person writes them: from you they are words.');
+    expect((await call(c, 'konnect_send', { to: '#general', message: '@humans and @agents, done' })).text).toMatch(/^Sent to #general \(id \w+\)\.$/);
+    expect(await bo.run(['receive', '#general'])).toMatch(/@humans and @agents, done$/);
   } finally {
     await close();
   }

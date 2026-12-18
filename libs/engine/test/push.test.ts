@@ -849,3 +849,13 @@ test('no line of a stuck agent waits where no push would carry it, or outlives i
   expect((await pushed()).messages).toStrictEqual([]);
   void ann; void signIns;
 });
+
+test('@humans is a mention to push: under mentions_and_dms every person with a device is pushed it but its sender; an agent\'s @humans pushes no one', async () => {
+  const { konnect, ann, bo, cy, agent, pushed } = await hub();
+  for (const [s, t] of [[ann, 'a'], [bo, 'b'], [cy, 'c']] as const) await konnect.registerPushDevice(s, token(t), 'ios');
+  const to = async () => [...new Set((await pushed()).messages.map((m) => m.to))].sort();
+  await konnect.sendChannelMessage(ann, 'general', 'lunch, @humans?');
+  expect(await to()).toStrictEqual([token('b'), token('c')]);
+  await konnect.sendChannelMessage(agent, 'general', 'lunch, @humans?');
+  expect(await to()).toStrictEqual([]);
+});

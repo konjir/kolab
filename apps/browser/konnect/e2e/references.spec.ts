@@ -242,7 +242,7 @@ test('the @ list takes the arrow keys too', async () => {
   await box.pressSequentially('hi @');
   const names = page.getByTestId('suggestions').getByRole('option');
   await expect(names.first()).toHaveAttribute('aria-selected', 'true');
-  const second = (await names.nth(1).textContent())!;
+  const second = (await names.nth(1).getAttribute('data-name'))!;
   await page.keyboard.press('ArrowDown');
   await expect(names.nth(1)).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');

@@ -36,7 +36,7 @@
   import { shortDay } from '#lib/channel-name.ts';
   import MessageList from '#lib/MessageList.svelte';
   import Screen from '#lib/Screen.svelte';
-  import { at as handle, displayName, handleOf, isGone, mentionsIn, senderName } from '#lib/names.ts';
+  import { at as handle, displayName, groupOptions, handleOf, isGone, mentionsIn, senderName } from '#lib/names.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { nonce, type ShownMsg } from '#lib/thread.ts';
   import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
@@ -92,6 +92,8 @@
   const disclosure = $derived(other?.kind === 'agent' && other.owner && other.owner !== actor && (other as { owner_reads?: boolean }).owner_reads !== false
     ? `${displayName(other.owner, memberList)} can read this conversation too: ${title} is their agent.` : undefined);
   const people = $derived((memberList ?? []).filter((m) => m.actor !== actor).map(handleOf));
+  // A channel's group mentions, @agents and @humans, offered first; a direct conversation has none.
+  const groups = $derived(data.kind === 'channel' ? groupOptions(memberList ?? [], actor) : []);
   const channelNames = $derived((channels.data?.channels ?? []).map((c) => c.channel));
   // What is unread here, as Home counts it.
   const unread = $derived(data.kind === 'channel'
@@ -279,7 +281,7 @@
       {#if partnerGone}
         <p class="strip foot" data-testid="deleted-note">This account was deleted, so there's no one to message. What was said here stays.</p>
       {:else}
-        <Composer bind:this={composer} {people} channels={channelNames} placeholder="Message {title}" {to}
+        <Composer bind:this={composer} {people} {groups} channels={channelNames} placeholder="Message {title}" {to}
           replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message }}
           onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}
           files={files.busy ? 'busy' : files.ids.length ? 'ready' : 'none'}

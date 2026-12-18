@@ -3,7 +3,7 @@
  * agent, and `#channel`. The composer completes the one being typed, and a channel message names
  * the members it mentions (konjir_send_channel_message's `mentions`, at most MAX_MENTIONS).
  */
-import { DELETED_ACCOUNT, isDeletedActor, type Member } from '@konjir/types';
+import { DELETED_ACCOUNT, GROUP_MENTIONS, groupMentionOf, isDeletedActor, type GroupMention, type Member } from '@konjir/types';
 
 export const MAX_MENTIONS = 20;
 const NAME = '[a-z0-9][a-z0-9-]*';
@@ -45,13 +45,15 @@ export const partnerDeleted = (c: { with: string; last?: { from: string; from_de
 
 /**
  * The members `text` mentions, each once, in the order first written, as konnect names them: only
- * those who are members, and at most MAX_MENTIONS.
+ * those who are members, and at most MAX_MENTIONS. `@agents` and `@humans` are konnect's to read
+ * from the words (GROUP_MENTIONS: every agent, or every person, of the team), never a member's name.
  */
 export function mentionsIn(text: string, members: Pick<Member, 'actor' | 'owner' | 'label'>[]): string[] {
   const byHandle = new Map<string, string>();
   for (const m of members) { byHandle.set(handleOf(m).toLowerCase(), handleOf(m)); byHandle.set(m.actor.toLowerCase(), handleOf(m)); }
   const out: string[] = [];
   for (const [, , name] of text.matchAll(MENTION)) {
+    if (groupMentionOf(name!)) continue;
     const found = byHandle.get(name!.toLowerCase());
     if (found && !out.includes(found)) out.push(found);
     if (out.length === MAX_MENTIONS) break;
@@ -88,6 +90,33 @@ export function enterPicks<T extends { kind: string; id: string }>(o: { query: s
   }
   const channel = o.channels.find((c) => c.toLowerCase().startsWith(o.query));
   return channel ? { channel } : undefined;
+}
+
+/** A group mention the composer offers: `@agents` or `@humans`, what it means, and how many it would mention now. */
+export interface GroupOption { name: GroupMention; note: string; count: number }
+
+/**
+ * The group mentions a channel's composer offers (GROUP_MENTIONS), each with how many members it
+ * mentions as `me` sends it: every agent, or every person, of `members` but `me`.
+ */
+export function groupOptions(members: readonly Pick<Member, 'actor' | 'kind'>[], me: string | undefined): GroupOption[] {
+  const count = (g: GroupMention) => members.filter((m) => m.actor !== me && m.kind === GROUP_MENTIONS[g]).length;
+  return [
+    { name: 'agents', note: 'every agent in the team', count: count('agents') },
+    { name: 'humans', note: 'every person in the team', count: count('humans') },
+  ];
+}
+
+/**
+ * The `@` names offered for `query`: the group mentions that start with it first (a channel's
+ * `groups`; none in a direct conversation), then the members, as suggestions orders them. A member
+ * named as a group is left out: the alias wins.
+ */
+export function nameOptions(query: string, people: string[], groups: readonly GroupOption[] = [], limit = 6): string[] {
+  const q = query.toLowerCase();
+  const first = groups.filter((g) => g.name.startsWith(q)).map((g) => g.name);
+  const rest = suggestions(query, groups.length ? people.filter((p) => !groupMentionOf(p)) : people, limit);
+  return [...first, ...rest].slice(0, limit);
 }
 
 /** Candidates for the word being completed: names that start with it first, then those that contain it. */

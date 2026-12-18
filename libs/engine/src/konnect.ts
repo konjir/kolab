@@ -7,7 +7,7 @@ import { log, maskTokens } from '@konjir/log';
 import { checkText, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, windowAround, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
 import {
   ACCESS_LEVELS, ADMIN_DOER, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_SCAN_CAP, SEARCH_SPLIT_ACTORS,
-  SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX, ACTIVITY_MARKED_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS,
+  SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX, ACTIVITY_MARKED_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, GROUP_MENTIONS, groupMentionOf, groupMentionsIn, type GroupMention, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS,
   MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER,
   HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS,
   HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR,
@@ -6094,7 +6094,10 @@ export class Konnect {
    * Sends a message to a channel of the session's team (konjir_send_channel_message): every member
    * reads it. `mentions` names members it is for, each by name or, for an agent, as
    * `<owner>/<label>`, resolved and checked now: one who isn't a member is refused, as a message's
-   * recipient is. `replyTo` names a message of the same channel. It signals the answers of every
+   * recipient is. From a person, `@agents` and `@humans` in its words (or in `mentions`) mention
+   * every agent, or every person, of the team (GROUP_MENTIONS), past MAX_MENTIONS: the team's size
+   * bounds them, as it bounds what a message in `general` signals; an agent's message mentions no
+   * group, so no agent wakes every agent. `replyTo` names a message of the same channel. It signals the answers of every
    * member who follows the channel or is mentioned, but the sender (who is never mentioned). It is
    * counted for the loop cap (countRun), and numbered under the channel's row lock. One
    * from the sender's owner's budget of messages is held for it, as for a message. An archived team
@@ -6124,7 +6127,16 @@ export class Konnect {
       if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so it takes no new messages`);
       const members = await this.channelMembers(tx, s);
       const c = await this.channelIn(tx, s.team, channel);
-      const mentions = [...new Set(asked.map((m) => {
+      // @agents and @humans, from a person (GROUP_MENTIONS): every agent, or every person, of the
+      // team, from the words or from mentions; the names are never a member's. From an agent, words.
+      const groups = s.kind === 'person' ? groupMentionsIn(body) : new Set<GroupMention>();
+      const named = asked.filter((m) => {
+        const g = groupMentionOf(m);
+        if (g && s.kind === 'person') groups.add(g);
+        return !g;
+      });
+      const grouped = members.filter((h) => [...groups].some((g) => GROUP_MENTIONS[g] === h.kind)).map((h) => h.id);
+      const mentions = [...new Set([...grouped, ...named.map((m) => {
         const id = memberName(m);
         const h = members.find((x) => x.id === id);
         // One refusal for anyone who isn't a member, whether or not Konjir knows the name; and an
@@ -6133,7 +6145,7 @@ export class Konnect {
           throw new AccessError(`${m} is not a member of kolab ${s.team}, so a message can't mention them: konjir_list_members lists who is`);
         }
         return id;
-      }))].filter((id) => id !== s.actor_id).sort();
+      })])].filter((id) => id !== s.actor_id).sort();
       // The channel's row, as konnect's own login, before any role: its messages are numbered one at a time.
       await tx.query(`select 1 from channel where id = $1 for no key update`, [c.id]);
       const again = await repeat(tx);

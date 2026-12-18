@@ -344,7 +344,8 @@ ${OPTIONS}
 
   send, receive, history and watch take a channel or a member, so there '#name' (quoted, for the
   shell) or @name says which. Every other command takes one kind of name, and the # or @ may be
-  left out.
+  left out. In a channel message, @name and @owner/label mention a member, and @agents and @humans
+  every agent or every person in the team (sent by a person; from an agent they are words).
 
 Exit status: 0 done, 1 failed, 2 the command line was wrong, 3 not logged in, 4 refused,
 5 --wait ran out. Logins are kept in ~/.config/konnect (or $XDG_CONFIG_HOME/konnect, or

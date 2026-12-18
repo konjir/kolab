@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completing, enterPicks } from '../src/lib/names.ts';
+import { completing, enterPicks, groupOptions, mentionsIn, nameOptions } from '../src/lib/names.ts';
 
 describe('the word being completed', () => {
   it('an @ name: letters, digits, dashes and an agent\'s slash; a # word may have dots and underscores too, as file names do', () => {
@@ -31,5 +31,38 @@ describe('what Enter takes from the # picker', () => {
     expect(enterPicks({ ...base, query: 'gen', found: [file, general] })).toBeUndefined();
     expect(enterPicks({ ...base, query: 'gen', fresh: false, found: [file] })).toStrictEqual({ channel: 'general' });
     expect(enterPicks({ ...base, fresh: false })).toStrictEqual({ channel: '1on1' });
+  });
+});
+
+describe('group mentions: @agents and @humans', () => {
+  const members = [
+    { actor: 'ann', kind: 'person' as const, owner: null, label: null },
+    { actor: 'bo', kind: 'person' as const, owner: null, label: null },
+    { actor: 'humans', kind: 'person' as const, owner: null, label: null },
+    { actor: 'ann-claude', kind: 'agent' as const, owner: 'ann', label: 'claude' },
+    { actor: 'bo-claude', kind: 'agent' as const, owner: 'bo', label: 'claude' },
+  ];
+  const groups = groupOptions(members, 'ann');
+
+  it('each says what it means and how many it mentions: everyone of its kind but the sender, the sender\'s own agents among them', () => {
+    expect(groups).toStrictEqual([
+      { name: 'agents', note: 'every agent in the team', count: 2 },
+      { name: 'humans', note: 'every person in the team', count: 2 },
+    ]);
+  });
+
+  it('offered first for @ in a channel, while what is typed starts them; never in a direct conversation; a member so named is left out', () => {
+    const people = ['bo', 'humans', 'ann/claude', 'bo/claude'];
+    expect(nameOptions('', people, groups)).toStrictEqual(['agents', 'humans', 'bo', 'ann/claude', 'bo/claude']);
+    expect(nameOptions('h', people, groups)).toStrictEqual(['humans']);
+    expect(nameOptions('a', people, groups)).toStrictEqual(['agents', 'ann/claude', 'bo/claude']);
+    expect(nameOptions('b', people, groups)).toStrictEqual(['bo', 'bo/claude']);
+    // A direct conversation offers none: the members as they are.
+    expect(nameOptions('h', people)).toStrictEqual(['humans']);
+    expect(nameOptions('', people)).toStrictEqual(people);
+  });
+
+  it('the words are konnect\'s to read, never sent as a member\'s name', () => {
+    expect(mentionsIn('@humans and @Agents, @bo', members)).toStrictEqual(['bo']);
   });
 });
