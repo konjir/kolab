@@ -1,9 +1,13 @@
 import { AccessError, LimitError, RoleError, TenancyError } from '@konjir/engine';
 import type { McpToolContext } from '@onivoro/server-mcp';
 
+/**
+ * A tool's answer: as structuredContent, and as its text without indentation, for the clients that
+ * read the text (published konnect falls back to it, and any other MCP client may show it).
+ */
 export function ok(data: unknown) {
   const told = withOlderNames(data);
-  return { content: [{ type: 'text' as const, text: JSON.stringify(told, null, 2) }], structuredContent: told as Record<string, unknown> };
+  return { content: [{ type: 'text' as const, text: JSON.stringify(told) }], structuredContent: told as Record<string, unknown> };
 }
 
 /**

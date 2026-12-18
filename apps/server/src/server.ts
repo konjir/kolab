@@ -6,6 +6,7 @@ import { log, type Logger } from '@konjir/log';
 import { JsonNestLogger, serverErrors } from './json-logger.js';
 import { MAX_REQUEST_BYTES, MAX_SMALL_REQUEST_BYTES } from '@konjir/types';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
+import compression from 'compression';
 import { KonjirAuth } from './auth.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { KonnectServerModule } from './konnect-server.module.js';
@@ -193,6 +194,10 @@ export async function startServer(opts: {
   );
   // Every 5xx answer is an error line, which the deployed stack's server-error alarm counts.
   app.use(serverErrors());
+  // What it answers is compressed for a client that takes it, but never an event stream: the live
+  // stream and a streamed answer go as they are, each event when it happens. Production's Caddy
+  // leaves an answer already encoded alone; the self-hosting stack's load balancer compresses nothing.
+  app.use(compression({ filter: (req, res) => !isEventStream(res.getHeader('content-type')) && compression.filter(req, res) }));
   // A legacy host answers what installed clients call, and sends everything else to the public host.
   if (legacy.length) app.use(legacyHosts(legacy, opts.publicHost!));
   opts.routes?.(app);
@@ -261,6 +266,11 @@ export async function startServer(opts: {
       }
     })().catch((e) => { closing = undefined; throw e; })),
   };
+}
+
+/** Whether an answer's Content-Type is an event stream's (text/event-stream), which is never compressed. */
+function isEventStream(type: string | number | string[] | undefined): boolean {
+  return /^\s*text\/event-stream\b/i.test(String(type ?? ''));
 }
 
 /** Runs the rest of a request in one Konnect.request, ended when its answer is done or the client has gone. */
