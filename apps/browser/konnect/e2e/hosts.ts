@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { Seeded } from '@konjir/konnect-client/testing';
 
 /**
@@ -23,9 +23,20 @@ export const seeded = (): Seeded => JSON.parse(readFileSync(process.env.KONJIR_E
  * by default konnect's checks (`/dev`), which say who is signed in.
  */
 export async function signIn(page: Page, next = '/dev') {
-  await page.goto(`${KONNECT}/sign-in?next=${encodeURIComponent(next)}`);
-  await page.getByTestId('sign-in-button').click();
-  await page.getByRole('button', { name: 'Allow' }).click();
+  // The server takes only so many sign-ins a minute from one address, across the whole suite: past
+  // them it says so, and this waits for room and starts again, given the time that takes.
+  const allow = page.getByRole('button', { name: 'Allow' });
+  const limited = page.getByText('Too many sign-ins just now');
+  for (let tries = 0; ; tries++) {
+    await page.goto(`${KONNECT}/sign-in?next=${encodeURIComponent(next)}`);
+    await page.getByTestId('sign-in-button').click();
+    await expect(allow.or(limited)).toBeVisible({ timeout: 15_000 });
+    if (await allow.isVisible()) break;
+    if (tries >= 6) throw new Error('the server still refuses sign-ins after waiting more than a minute');
+    test.info().setTimeout(test.info().timeout + 15_000);
+    await page.waitForTimeout(12_000);
+  }
+  await allow.click();
   await expect(page).toHaveURL(`${KONNECT}${next}`);
   if (next === '/dev') await expect(page.getByTestId('who')).toHaveText('ann in hub');
   else await expect(page.getByTestId('shell')).toBeVisible();

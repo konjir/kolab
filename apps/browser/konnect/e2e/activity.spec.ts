@@ -168,7 +168,8 @@ test('live: a new message comes in at the left of its row without moving a scrol
   await strip(r).evaluate((s) => { s.scrollLeft = 0; });
   const next = (await cy.sendChannelMessage('live-e2e', 'and another')).sent.id;
   await expect(card(r, next)).toBeVisible();
-  expect(await leftIn(r, next)).toBeLessThan(await leftIn(r, fresh));
+  // Once it has slid in (its slot grows from nothing), it is left of the one before.
+  await expect.poll(async () => (await leftIn(r, fresh)) - (await leftIn(r, next))).toBeGreaterThan(0);
 
   // Scrolled down: a new mention waits behind the pill, and the view doesn't jump.
   const grid = page.getByTestId('activity-grid');
