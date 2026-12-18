@@ -2,10 +2,10 @@
   The composer's `#` picker (docs/plans/konnect-references.md, "In the composer"): things in the
   team whose titles have `query`, under a heading for each kind (Channels, Artifacts, Files, each up
   to `limit`), those of the conversation written in (`to`) first, then the newest. Nothing typed
-  yet: the channels, then this conversation's newest, then the team's. Each row has the item's
-  glyph or an image's thumbnail, its title, and `Document · #general · bo · 3d`; one from a direct
-  conversation other than this one says who can open it ("Only you and @bo can open this"), since
-  its title goes into this message whoever reads it.
+  yet: the channels, then this conversation's newest, then the team's. Each row is an ItemOption
+  (which the app's finder draws too): the item's glyph or an image's thumbnail, its title, and
+  `Document · #general · bo · 3d`; one from a direct conversation other than this one says who can
+  open it ("Only you and @bo can open this"), since its title goes into this message whoever reads it.
 
   The composer keeps the focus in its field and moves `active` with the arrow keys; `options` is
   the rows in order, for it to take the active one. Searching waits for the typing to pause; until
@@ -20,9 +20,8 @@
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import type { Item } from '@konjir/items';
   import { itemKeys, itemsContext } from './context.svelte.ts';
-  import { hintOf, metaOf } from './format.ts';
   import Glyph from './Glyph.svelte';
-  import { glyphOf } from './glyphs.ts';
+  import ItemOption from './ItemOption.svelte';
   import { NEW_CHANNEL_NAME, createRow } from './composer.ts';
 
   interface Props {
@@ -91,28 +90,16 @@
     <div role="group" aria-labelledby="{id}-{g.kind}">
       <p class="ki-heading" id="{id}-{g.kind}">{g.heading}</p>
       {#each g.rows as { item, i } (`${item.kind}:${item.id}`)}
-        {@const hint = hintOf(item, to)}
-        <button type="button" role="option" id={rowId(i)} class="ki-option" aria-selected={i === active} data-testid="item-option" data-kind={item.kind} data-item={item.id}
-          onpointerdown={(e) => e.preventDefault()} onpointermove={() => { active = i; }} onclick={() => onpick(item)}>
-          <span class="mark" class:thumb={!!item.thumb}>
-            {#if item.thumb}<img src={item.thumb} alt="" loading="lazy" />{:else}<Glyph name={glyphOf(item.glyph)} size={18} />{/if}
-          </span>
-          <span class="text">
-            <span class="title">{item.kind === 'channel' ? `#${item.title}` : item.title}</span>
-            {#if item.kind !== 'channel'}<span class="meta">{metaOf(item, items.host.nameOf)}</span>{/if}
-            {#if hint}<span class="hint" data-testid="item-hint">{hint}</span>{/if}
-          </span>
-        </button>
+        <ItemOption {item} id={rowId(i)} selected={i === active} {to} onhover={() => { active = i; }} onpick={() => onpick(item)} />
       {/each}
     </div>
   {/each}
   {#if creating}
     {@const i = list.length}
-    <button type="button" role="option" id={rowId(i)} class="ki-option create" aria-selected={i === active} data-testid="item-create-channel" data-item={creating.id}
-      onpointerdown={(e) => e.preventDefault()} onpointermove={() => { active = i; }} onclick={() => onpick(creating)}>
+    <ItemOption item={creating} id={rowId(i)} selected={i === active} class="create" testid="item-create-channel" onhover={() => { active = i; }} onpick={() => onpick(creating)}>
       <span class="mark"><Glyph name="channel" size={18} /></span>
       <span class="text"><span class="title">Create #{creating.id}</span><span class="meta">A new channel, followed by you</span></span>
-    </button>
+    </ItemOption>
   {/if}
 </div>
 
@@ -120,17 +107,7 @@
   .ki-picker { display: flex; flex-direction: column; gap: 2px; max-height: min(360px, 50vh); overflow-y: auto; padding: 4px; }
   .ki-heading { margin: 6px 8px 2px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
   .ki-empty { margin: 0; padding: 10px; font-size: var(--fs-sm); color: var(--ink-muted); }
-  .ki-option { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: var(--tap); padding: 5px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-  .ki-option[aria-selected='true'] { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); }
-  .mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; overflow: hidden; border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--accent); }
-  .mark.thumb { background: var(--surface-sunken); }
-  .mark img { width: 100%; height: 100%; object-fit: cover; }
-  .text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-  .title, .meta, .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .title { font-size: var(--fs-sm); font-weight: 600; }
-  .meta { font-size: var(--fs-xs); color: var(--ink-muted); }
-  .hint { font-size: var(--fs-xs); color: var(--stale); font-weight: 600; }
-  .create { margin-top: 2px; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-sm) var(--r-sm); }
-  .create .mark { background: var(--accent-soft); }
-  .create .title { color: var(--accent); }
+  .ki-picker :global(.ki-option.create) { margin-top: 2px; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-sm) var(--r-sm); }
+  .ki-picker :global(.create .mark) { background: var(--accent-soft); }
+  .ki-picker :global(.create .title) { color: var(--accent); }
 </style>
