@@ -45,7 +45,7 @@
   import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { nonce, type ShownMsg } from '#lib/thread.ts';
   import { agentNotes, noteWords } from '#lib/waiting.ts';
-  import { conversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
+  import { conversationQuery, keys, markedRead, oldestFirst, readNewer } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import { Glyph, NewArtifactButton, PublishDialog, artifactsHref, closedHref, panelHref, type Draft } from '@konjir/browser-artifacts';
   import { PinnedStrip, conversationPins, pinsHref } from '@konjir/browser-pins';
@@ -155,7 +155,8 @@
       else await k.sendMessage(data.name, local.message, { replyTo: local.reply_to ?? undefined, nonce: local.id });
       // Its files, read while it was being sent, are now the message's (MessageUploads shows them by that).
       if (local.uploads) await qc.invalidateQueries({ queryKey: uploadKeys.all(team) });
-      await qc.invalidateQueries({ queryKey: keys.conversation(team, data.kind, data.name) });
+      // What is newer than the conversation holds, its own message among it: one request.
+      await readNewer(qc, (t) => session.api(t), keys.conversation(team, data.kind, data.name));
       if (data.kind === 'dm') void qc.invalidateQueries({ queryKey: keys.conversations(team) });
       pending = pending.filter((x) => x.id !== local.id);
     } catch {
@@ -163,7 +164,8 @@
     }
   }
 
-  // At the newest end, with something unread here: read up to the newest message, and the counts re-read.
+  // At the newest end, with something unread here: read up to the newest message, and its unread
+  // set to none in the lists held (markedRead), with nothing read again.
   let marking = '';
   $effect(() => {
     const newest = loaded.at(-1)?.id;
@@ -172,9 +174,10 @@
     void (async () => {
       try {
         const k = await session.api(team);
-        if (data.kind === 'channel') await k.markChannelRead(data.name, newest);
-        else await k.markMessagesRead(data.name, newest);
-        for (const key of [keys.channels(team), keys.conversations(team), keys.answers(team), keys.myTeams()]) void qc.invalidateQueries({ queryKey: key });
+        // Its counts cleared only when the mark moved: one up to a message read already (the count
+        // newer than the messages held) leaves them, so the newest, once here, is marked too.
+        const moved = data.kind === 'channel' ? (await k.markChannelRead(data.name, newest)).moved : (await k.markMessagesRead(data.name, newest)).marked > 0;
+        if (moved) markedRead(qc, team, data.kind, data.name);
       } catch { marking = ''; }
     })();
   });

@@ -265,12 +265,13 @@ export type TeamConnections = ReturnType<typeof teamConnections>;
 
 /**
  * Keeps a `subscriptions/listen` stream open on the person's own resources (whoami's `subscribe`,
- * the answers resource among them) for as long as it isn't stopped, as konnect-mobile's live.tsx
- * did: `onUpdate` on each `notifications/resources/updated`, and once each time a stream opens,
- * to catch up on what changed while there was none. A stream ends when its token does or konnect
- * restarts; it is opened again with backoff, 1 s doubling to a minute. Returns what stops it.
+ * the answers resource among them, and `subscribe_agents`, their agents' resource) for as long as
+ * it isn't stopped, as konnect-mobile's live.tsx did: `onUpdate` with the resource on each
+ * `notifications/resources/updated`, and once with none each time a stream opens, to catch up on
+ * what changed while there was none. A stream ends when its token does or konnect restarts; it is
+ * opened again with backoff, 1 s doubling to a minute. Returns what stops it.
  */
-export function listen(connect: () => Promise<McpClient>, onUpdate: () => void, opts: { onState?: (open: boolean) => void } = {}): () => void {
+export function listen(connect: () => Promise<McpClient>, onUpdate: (uri?: string) => void, opts: { onState?: (open: boolean) => void } = {}): () => void {
   let stopped = false;
   let close: (() => Promise<void>) | undefined;
   let delay = 1_000;
@@ -283,7 +284,7 @@ export function listen(connect: () => Promise<McpClient>, onUpdate: () => void, 
       if (stopped) return;
       const me = await konnectApi(client).whoami();
       if (stopped) return;
-      const sub = await client.listen(me.subscribe, () => onUpdate());
+      const sub = await client.listen([...me.subscribe, ...(me.subscribe_agents ?? [])], (uri) => onUpdate(uri));
       if (stopped) { void sub.close(); return; }
       close = () => sub.close();
       delay = 1_000;

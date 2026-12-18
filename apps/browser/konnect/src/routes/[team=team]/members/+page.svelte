@@ -30,6 +30,15 @@
   const owns = $derived(!!me?.owns_team || !!mine.data?.teams.find((t) => t.team === data.team)?.owner);
   const owner = $derived(all.find((m) => m.owns_team));
   const invitations = invitationsQuery(() => data.team, () => owns);
+  // An invitation gone from the list since it was last read may be a new member: the people are
+  // read again (a live update re-reads the invitations, not the members, which no signal is about).
+  let waiting: string[] | undefined;
+  $effect(() => {
+    const now = (invitations.data?.invitations ?? []).map((i) => i.id);
+    const was = waiting;
+    waiting = invitations.data ? now : undefined;
+    if (was?.some((id) => !now.includes(id))) void qc.invalidateQueries({ queryKey: keys.members(team), exact: true });
+  });
   /** Each person, the owner first and then you, then by name, with their agents; agents whose owner isn't listed, under their owner's name. */
   const groups = $derived.by(() => {
     const people = all.filter((m) => m.kind === 'person').sort((a, b) => Number(!!b.owns_team) - Number(!!a.owns_team) || Number(!!b.you) - Number(!!a.you) || a.actor.localeCompare(b.actor));

@@ -30,7 +30,11 @@ export async function call<T>(client: ToolCaller, name: string, args: Record<str
   return r.structuredContent as T;
 }
 
-export interface Me { actor: string; team: string; kind?: string; owner?: string | null; subscribe: string[] }
+/**
+ * Who the session is: `subscribe`, the resources to listen to (the person's answers), and for a
+ * person `subscribe_agents`, their agents' resource (docs/plans/konnect-streamline.md, 1.4).
+ */
+export interface Me { actor: string; team: string; kind?: string; owner?: string | null; subscribe: string[]; subscribe_agents?: string[] }
 export type Page<K extends string, T> = { [k in K]: T[] } & { next?: string | null };
 /**
  * A conversation's page: `newer` toward its newer messages, there once it was opened at one

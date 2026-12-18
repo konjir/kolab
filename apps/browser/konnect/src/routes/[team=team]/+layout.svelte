@@ -1,7 +1,8 @@
 <!--
   A team's screens, in the Expo app's layout: at a desk's width the sidebar (Home's list) beside the
   screen open; narrower, one screen at a time, the tabs along the bottom of a tab's screen. The live
-  stream is open while a team's screens are, and each update re-reads the team's queries.
+  stream is open while a team's screens are, on the person's answers and their agents' resource,
+  and each burst of updates re-reads what it can have changed (liveUpdates).
 
   Artifacts (@konjir/browser-artifacts) get what they need of the app here (provideArtifacts). On a
   desk, one open in the address (`?artifact=<id>&v=<n>`) is a panel beside whatever is open, and
@@ -37,7 +38,7 @@
   import { ask } from '#lib/ask.svelte.ts';
   import Markdown from '#lib/Markdown.svelte';
   import { displayName } from '#lib/names.ts';
-  import { keys, onTeamUpdate } from '@konjir/konnect-client/query';
+  import { keys, liveUpdates, onTeamUpdate } from '@konjir/konnect-client/query';
   import { useQueryClient } from '@tanstack/svelte-query';
   import Finder from '#lib/finder/Finder.svelte';
   import { conversationKeyOf, isShortcut, openFinder, recents } from '#lib/finder/finder.svelte.ts';
@@ -58,8 +59,10 @@
     const ready = [!!session.me, !refused, !!me.data];
     if (ready.includes(false)) return;
     localStorage.setItem('konnect.team', team);
-    const stop = listenTo(team, onTeamUpdate(qc, team), (open) => { live = open; });
-    return () => { stop(); live = false; };
+    // Each burst of updates answered once, by what it can have changed (konnect-client's liveUpdates).
+    const updates = liveUpdates(qc, team, (t) => session.api(t));
+    const stop = listenTo(team, (uri) => updates.update(uri), (open) => { live = open; });
+    return () => { stop(); updates.stop(); live = false; };
   });
   // Nobody signed in (none ever, or the session gone, say after the server forgot it): a team's
   // queries never run, so its screens would say "Reading…" for good. To sign in, then back here.
