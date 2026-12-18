@@ -296,7 +296,7 @@
   .suggestions button { min-height: var(--tap); padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; font-family: var(--font-mono); font-size: var(--fs-sm); cursor: pointer; }
   .suggestions button:hover { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
   .suggestions button.first { background: var(--accent-soft); }
-  .suggestions .group { color: var(--ink-muted); }
+  .suggestions .group { margin-left: 10px; font-family: var(--font-sans); font-size: var(--fs-xs); color: var(--ink-muted); }
   /* A picker's rows read best at a list's width, not the field's on a wide desk. */
   .suggestions.picker { right: auto; width: min(560px, calc(100% - 32px)); padding: 0; }
   /* Link to…: the picker as a sheet at the foot of the window, as a message's actions are. */
