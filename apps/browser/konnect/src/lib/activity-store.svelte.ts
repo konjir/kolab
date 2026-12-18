@@ -30,8 +30,11 @@ export class ActivityStore {
   readonly arrived = new SvelteSet<string>();
   /** Loads under way, `<conversation><` toward older and `<conversation>>` toward newer. */
   readonly loading = new SvelteSet<string>();
-  /** The grid's own scroll, kept for coming back to it. */
+  /** The grid's own scroll, kept for coming back to it: as a number, and as the row at its top (and how far into it), which a return goes back to though rows came or went above it. */
   scrollTop = 0;
+  topRow: RowPos | undefined;
+  /** The newest row shown while the grid was scrolled down: newer ones wait behind its pill, coming back too. */
+  held: string | undefined;
   measurements: VirtualItem[] | undefined;
 
   constructor(private readonly api: () => Promise<KonnectApi>) {}
@@ -67,25 +70,31 @@ export class ActivityStore {
 
   /**
    * The rows' windows, as Activity's query read them (each its stretch), `live` when re-read after
-   * a change. A stretch that was at its conversation's newest end and that no window read now
-   * reaches there may have more since: its newer end is read again around its newest, when a row
-   * shows it.
+   * a change. A stretch that was at its conversation's newest end may have more since, unless a
+   * window read now reaches that end from its own newest message: every other stretch that says it
+   * ends there (one no window reached now, or one older than the newest a window now reached) has its
+   * newer end read again around its newest, when a row shows it, so nothing between is skipped.
    */
   addRows(rows: readonly ActivityRow[], live: boolean) {
-    const fresh = new Set<ConvKey>();
+    // Each conversation's newest message, as a window read now at its newest end says.
+    const newest = new Map<ConvKey, string>();
     for (const r of rows) {
       if (!r.window) continue;
       const conv = convKey(r.conversation);
       const msgs = r.window.messages.map(toMsg);
       this.remember(msgs);
       const piece: Piece = { ids: msgs.map((m) => m.id), newer: r.window.newer ? { cursor: r.window.newer } : null, older: r.window.next ? { cursor: r.window.next } : null };
-      if (piece.newer === null) fresh.add(conv);
+      if (piece.newer === null && piece.ids.length) {
+        const had = newest.get(conv);
+        if (!had || piece.ids[0]! > had) newest.set(conv, piece.ids[0]!);
+      }
       this.add(conv, piece, live);
     }
     if (!live) return;
     for (const [conv, pieces] of this.stretches) {
-      if (fresh.has(conv)) continue;
-      if (pieces.some((p) => p.newer === null)) this.stretches.set(conv, pieces.map((p) => (p.newer === null ? { ...p, newer: { around: p.ids[0]! } } : p)));
+      const top = newest.get(conv);
+      const stale = (p: Piece) => p.newer === null && p.ids.length > 0 && (top === undefined || p.ids[0]! < top);
+      if (pieces.some(stale)) this.stretches.set(conv, pieces.map((p) => (stale(p) ? { ...p, newer: { around: p.ids[0]! } } : p)));
     }
   }
 
@@ -146,11 +155,27 @@ export class ActivityStore {
   }
 }
 
+/** The stores kept, by person and team, the most recently used last. */
 const stores = new Map<string, ActivityStore>();
+/** How many teams' stores are kept at once: past it, the one used longest ago goes. */
+const STORES_KEPT = 4;
 
-/** A team's Activity store, kept while the app is open. */
-export function activityStore(team: string, api: () => Promise<KonnectApi>): ActivityStore {
-  let s = stores.get(team);
-  if (!s) { s = new ActivityStore(api); stores.set(team, s); }
+/**
+ * A person's Activity store in a team, kept while the app is open and they stay signed in: a store
+ * holds their direct messages, so it is theirs alone, and is let go when someone else signs in or
+ * nobody is (forgetActivity).
+ */
+export function activityStore(person: string, team: string, api: () => Promise<KonnectApi>): ActivityStore {
+  const key = `${person}\u0000${team}`;
+  let s = stores.get(key);
+  if (s) stores.delete(key);
+  else s = new ActivityStore(api);
+  stores.set(key, s);
+  while (stores.size > STORES_KEPT) stores.delete(stores.keys().next().value!);
   return s;
+}
+
+/** Lets go of every Activity store but `person`'s (everyone's when null): on signing out, or another person signing in (session.svelte.ts). */
+export function forgetActivity(person: string | null = null) {
+  for (const key of [...stores.keys()]) if (person === null || !key.startsWith(`${person}\u0000`)) stores.delete(key);
 }

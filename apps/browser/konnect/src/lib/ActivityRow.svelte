@@ -134,14 +134,19 @@
   // What it shows changed (more loaded, a live message): look again once it is drawn.
   $effect(() => { void shownIds; void stretch?.newer; void stretch?.older; untrack(() => { if (placed) requestAnimationFrame(check); }); });
 
-  // Cards added at the left leave what is seen where it was; at the newest end, they come in at the left.
+  // Cards added at the left (a newer page, cards shown again) leave what is seen where it was. Only
+  // live messages arriving while the row is at its newest end come in at the left, sliding in.
   let prevFirst: string | undefined;
   let keep: { id: string; left: number } | undefined;
   $effect.pre(() => {
     const first = shownIds[0];
+    const ids = shownIds;
     untrack(() => {
       if (!scroller || !placed || first === prevFirst) return;
-      const left = scroller.scrollLeft > 2 ? leftCard() : undefined;
+      const at = prevFirst === undefined ? -1 : ids.indexOf(prevFirst);
+      const added = at > 0 ? ids.slice(0, at) : [];
+      const live = added.length > 0 && added.every((id) => store.arrived.has(id));
+      const left = live && scroller.scrollLeft <= 2 ? undefined : leftCard();
       keep = left ? { id: left.dataset.card!, left: xOf(left) - scroller.scrollLeft } : undefined;
     });
   });

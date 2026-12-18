@@ -38,8 +38,8 @@
 
   let scroller = $state<HTMLElement | null>(null);
 
-  // Rows newer than the top one shown while scrolled down wait behind the pill.
-  let held = $state<string>();
+  // Rows newer than the top one shown while scrolled down wait behind the pill, as they did when the grid was left.
+  let held = $state<string | undefined>(untrack(() => store.held));
   const shown = $derived(held === undefined ? rows : rows.filter((r) => r.id <= held!));
   const waiting = $derived(rows.length - shown.length);
   const atTop = () => (scroller?.scrollTop ?? 0) < 24;
@@ -56,6 +56,17 @@
   }));
   // Whatever its measures, the grid is kept as it was left for coming back to.
   $effect(() => () => { store.measurements = list.instance.measurementsCache; });
+  // Coming back, the row that was at the top is there again, as far into it, though rows came or
+  // went above it meanwhile (initialOffset, the old number, only stands in until then).
+  let restored = false;
+  $effect(() => {
+    if (restored || !scroller || !shown.length) return;
+    restored = true;
+    const top = untrack(() => store.topRow);
+    const i = top ? untrack(() => shown.findIndex((r) => r.id === top.id)) : -1;
+    const at = i >= 0 ? list.instance.getOffsetForIndex(i, 'start') : undefined;
+    if (at) scroller.scrollTop = Math.max(0, at[0] + top!.dx);
+  });
 
   // The next page, once the last rows loaded come near the screen.
   $effect(() => {
@@ -66,12 +77,17 @@
   // Scrolled down with rows loaded: what comes after waits; back at the top, it shows.
   function onScroll() {
     if (!scroller) return;
-    store.scrollTop = scroller.scrollTop;
+    const y = scroller.scrollTop;
+    store.scrollTop = y;
+    const top = list.instance.getVirtualItems().find((v) => v.end > y);
+    store.topRow = top ? { id: String(top.key), dx: y - top.start } : undefined;
     if (atTop()) held = undefined;
     else if (held === undefined && rows.length) held = rows[0]!.id;
+    store.held = held;
   }
   const showNew = () => {
     held = undefined;
+    store.held = undefined;
     scroller?.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   };
 

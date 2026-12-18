@@ -6,20 +6,40 @@
 <script lang="ts">
   import { toast } from './toast.svelte.ts';
   let busy = $state(false);
-  let problem = $state<string>();
+  /** Why the toast's action failed, for that toast alone: the next one says its own words. */
+  let problem = $state<{ id: number; text: string }>();
   async function act() {
-    const a = toast.current?.action;
-    if (!a) return;
+    const t = toast.current;
+    const a = t?.action;
+    if (!t || !a) return;
     busy = true; problem = undefined;
-    try { await a.run(); toast.dismiss(); } catch (e) { problem = e instanceof Error ? e.message : String(e); } finally { busy = false; }
+    // Done, it goes, unless the action showed a toast of its own ("Restored #x"), which stays.
+    try { await a.run(); toast.dismiss(t.id); } catch (e) { problem = { id: t.id, text: e instanceof Error ? e.message : String(e) }; } finally { busy = false; }
   }
+  // Held while pointed at or focused, as the header says.
+  let pointed = false;
+  let focused = false;
+  const sync = () => { if (pointed || focused) toast.hold(); else toast.release(); };
+  /** Watches the toast for the pointer and focus. */
+  const holding = (el: HTMLElement) => {
+    const on: [string, (e: Event) => void][] = [
+      ['pointerenter', () => { pointed = true; sync(); }],
+      ['pointerleave', () => { pointed = false; sync(); }],
+      ['focusin', () => { focused = true; sync(); }],
+      ['focusout', (e) => { focused = el.contains((e as FocusEvent).relatedTarget as Node | null); sync(); }],
+    ];
+    for (const [name, f] of on) el.addEventListener(name, f);
+    return () => { for (const [name, f] of on) el.removeEventListener(name, f); };
+  };
+  // A toast gone takes its pointer and focus with it, though no leave or blur is told for it.
+  $effect(() => { void toast.current?.id; pointed = false; focused = false; });
 </script>
 
 <div class="toasts" role="status" aria-live="polite">
   {#if toast.current}
     {@const t = toast.current}
-    <div class="toast" data-testid={t.testid ?? 'toast'}>
-      <span class="text">{problem ?? t.text}</span>
+    <div class="toast" data-testid={t.testid ?? 'toast'} {@attach holding}>
+      <span class="text">{problem?.id === t.id ? problem.text : t.text}</span>
       {#if t.action}<button type="button" class="act" disabled={busy} onclick={act} data-testid="toast-action">{t.action.label}</button>{/if}
       <button type="button" class="close" aria-label="Dismiss" onclick={() => toast.dismiss()}>×</button>
     </div>

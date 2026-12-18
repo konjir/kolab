@@ -30,17 +30,21 @@
   const Markdown = $derived(ui.host.markdown);
   const when = $derived(new Date(m.sent_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
 
-  // Cut to about six lines: Show more, while it's longer than that.
+  // Cut to about six lines: Show more, while it's longer than that. The clip keeps its height, so
+  // what is watched is the wrapper inside it, which grows with what loads late (an image, a
+  // reference's card) as well as with the words.
   let clip = $state<HTMLElement>();
+  let inner = $state<HTMLElement>();
   let long = $state(false);
   let more = $state(false);
   $effect(() => {
     const el = clip;
-    if (!el) return;
-    const fit = () => { long = el.scrollHeight > el.clientHeight + 2; };
+    const content = inner;
+    if (!el || !content) return;
+    const fit = () => { long = content.offsetHeight > el.clientHeight + 2; };
     const watch = new ResizeObserver(fit);
     watch.observe(el);
-    for (const c of el.children) watch.observe(c);
+    watch.observe(content);
     fit();
     return () => watch.disconnect();
   });
@@ -62,7 +66,7 @@
     <span class="from">{name}</span>
     <time datetime={m.sent_at}>{when}</time>
   </header>
-  <div class="clip" class:open={more} bind:this={clip}>
+  <div class="clip" class:open={more} bind:this={clip}><div class="grows" bind:this={inner}>
     {#each blocks as b, bi (bi)}
       {#if b.type === 'card'}<div class="ref-card"><ItemRef ref={b.ref} card /></div>
       {:else if agent && Markdown}<Markdown source={b.text} refs={items.references} />
@@ -72,7 +76,7 @@
       {@const Attached = a.view.attachments!.component}
       <Attached refs={a.refs} messageId={m.id} ownPending={[]} />
     {/each}
-  </div>
+  </div></div>
   {#if long || more}
     <button type="button" class="show" onclick={() => { more = !more; }} aria-expanded={more}>{more ? 'Show less' : 'Show more'}</button>
   {/if}
@@ -99,6 +103,7 @@
   /* About six lines of a message, at its own size and leading. */
   .clip { max-height: calc(6 * 1.45 * var(--fs-md, 15px)); overflow: hidden; font-size: var(--fs-md); line-height: 1.45; }
   .clip.open { max-height: none; }
+  .grows { display: flow-root; }
   .clip :global(.md) { font-size: var(--fs-md); line-height: 1.45; }
   .body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .ref-card { display: flex; flex-direction: column; align-items: flex-start; }

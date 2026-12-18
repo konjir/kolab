@@ -525,13 +525,14 @@ export class Artifacts {
 
   /**
    * What a public link shows, for anyone: the artifact as published, who made it and in which
-   * team, and its bytes. A link taken down, an artifact deleted or a team archived or gone: missing.
+   * team, and its bytes. A link taken down, an artifact deleted, its channel deleted (till a restore) or a team archived or gone: missing.
    */
   async published(publicToken: string): Promise<{ id: string; team: string; title: string; kind: ArtifactKind; language: string | null; made_by: string; version: ArtifactVersionView; load(): Promise<Uint8Array>; frame(): Promise<{ html: string; policy: string }> }> {
     const store = this.needStore();
     const none = new ArtifactError('missing', 'there is nothing at this link');
     if (typeof publicToken !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(publicToken)) throw none;
-    const row = (await this.db.query<Row>(`select * from artifact where public_token = $1 and deleted_at is null`, [publicToken])).rows[0];
+    const row = (await this.db.query<Row>(`select a.* from artifact a left join channel c on c.id = a.channel_id
+      where a.public_token = $1 and a.deleted_at is null and c.deleted_at is null`, [publicToken])).rows[0];
     if (!row || !(await this.host.teamLive(row.team_id))) throw none;
     const kinds = await this.setting<ArtifactKind[]>('publicKinds');
     if (!kinds.includes(row.kind)) throw none;

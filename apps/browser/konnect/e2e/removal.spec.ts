@@ -21,9 +21,14 @@ const DESK = { width: 1280, height: 820 };
 
 let ann: BrowserContext;
 test.beforeAll(async ({ browser }) => {
+  // After the suite's other files, a sign-in can wait on the server's letting go of their streams: more time than a test's.
+  test.setTimeout(120_000);
   await (await as('bo')).makeChannel(`room-${RUN}`);
   ann = await browser.newContext();
-  await signIn(await ann.newPage(), '/hub');
+  const first = await ann.newPage();
+  await signIn(first, '/hub');
+  // Closed, so its live stream leaves room for the tests' pages (a browser holds six connections to a host).
+  await first.close();
 });
 test.afterAll(async () => { await ann.close(); });
 const opened: Page[] = [];

@@ -114,10 +114,20 @@
     if (!isCreateRow(item)) return true;
     try { await items?.host.makeChannel?.(item.id); return true; } catch (e) { toast.show(e instanceof Error ? e.message : String(e), { testid: 'create-channel-problem' }); return false; }
   }
+  /** A Create #name under way: another pick waits for it, so a second Enter never makes it twice. */
+  let creating = false;
   async function pick(item: Item) {
-    if (!at || !field || !(await made(item))) return;
-    if (!at || !field) return;
-    const next = insertRef(text, at.start, cursor, refOf(item));
+    if (creating || !at || !field) return;
+    // Where the reference goes, as it was when picked: what is typed while the channel is made stays.
+    const start = at.start;
+    const end = cursor;
+    const was = text;
+    creating = isCreateRow(item);
+    try {
+      if (!(await made(item))) return;
+    } finally { creating = false; }
+    if (!field || text.slice(0, end) !== was.slice(0, end)) return;
+    const next = insertRef(text, start, end, refOf(item));
     write(next.text);
     caretAt(next.cursor);
   }

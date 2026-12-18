@@ -975,7 +975,7 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
     await db.exec(UNDO_0041);
     await db.exec(UNDO_0040);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78] });
     expect((await db.query(`select actor_id, machine_key, place, last_used_at from session order by actor_id`)).rows).toStrictEqual([
       { actor_id: 'alice', machine_key: `client:${s.client}`, place: null, last_used_at: null },
       { actor_id: 'alice-pm', machine_key: 'agent', place: null, last_used_at: null },
@@ -1098,7 +1098,7 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
     await db.query(`insert into admin_raise(id, session_id, actor_id, expires_at) values ($1, $2, 'lee', now() + interval '10 minutes')`, ['r'.repeat(43), session]);
     await db.query(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at, raise_id)
       values ($1, $2, 'github', 'konjir-raise', 'http://127.0.0.1:9/oauth/raise', $3, now() + interval '10 minutes', $4)`, ['b'.repeat(43), 's'.repeat(43), 'c'.repeat(43), 'r'.repeat(43)]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78] });
     expect((await db.query(`select client_id from oauth_request`)).rows).toStrictEqual([{ client_id: 'konjir-web' }]);
     expect((await db.query(`select to_regclass('admin_raise') as t`)).rows).toStrictEqual([{ t: null }]);
     for (const [table, column] of [['session', 'admin_until'], ['oauth_request', 'raise_id']]) {
@@ -1900,7 +1900,7 @@ test('a database at 0071 reaches 0072: Apple\'s identities go, their people stay
     await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at)
       values ('${'d'.repeat(43)}', '${'e'.repeat(43)}', 'github', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes')`);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72, 73, 74, 75, 76, 77] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72, 73, 74, 75, 76, 77, 78] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select provider, subject, actor_id from identity order by 1, 2`)).rows).toStrictEqual([{ provider: 'github', subject: '101', actor_id: 'ann' }]);
     // The people stay, Bo with no identity left.
@@ -1910,6 +1910,39 @@ test('a database at 0071 reaches 0072: Apple\'s identities go, their people stay
     // Both sign-ins are kept, to expire as any does.
     expect((await db.query(`select provider, actor_id from oauth_request order by 1`)).rows).toStrictEqual([{ provider: 'apple', actor_id: null }, { provider: 'github', actor_id: null }]);
     expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0072_drop_apple_sign_in\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0077 with replies reaches 0078: each channel message says whose message it answers, the ones there given theirs and each new one its own, read from one index range', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'reply_to_by');
+  expect(MIGRATIONS[at].version).toBe(78);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann')`);
+    const general = (await db.query<{ id: string }>(`select id from channel where team_id = 'hub' and name = 'general'`)).rows[0].id;
+    await db.query(`insert into channel_message(id, team_id, channel_id, sent_by, body, agent_run, reply_to) values
+      ('c1', 'hub', $1, 'ann', 'Deployed', 0, null), ('c2', 'hub', $1, 'bo', 'thanks', 0, 'c1'), ('c3', 'hub', $1, 'ann', 'np', 0, 'c2')`, [general]);
+    // An archived team's messages are given theirs too: the update is the migration's alone.
+    await db.exec(`update team set archived_at = now() where id = 'hub'`);
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [78] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect((await db.query(`select id, reply_to_by from channel_message order by id`)).rows)
+      .toStrictEqual([{ id: 'c1', reply_to_by: null }, { id: 'c2', reply_to_by: 'ann' }, { id: 'c3', reply_to_by: 'bo' }]);
+    await db.exec(`update team set archived_at = null where id = 'hub'`);
+    // A new message is given its own, whatever its insert says; and messages stay unedited.
+    await db.query(`insert into channel_message(id, team_id, channel_id, sent_by, body, agent_run, reply_to, reply_to_by) values ('c4', 'hub', $1, 'bo', 'again', 0, 'c3', 'bo')`, [general]);
+    expect((await db.query(`select reply_to_by from channel_message where id = 'c4'`)).rows).toStrictEqual([{ reply_to_by: 'ann' }]);
+    expect(await rejection(db.exec(`update channel_message set reply_to_by = 'bo' where id = 'c4'`))).toMatch(/never edited or removed/);
+    // Activity's reply arm reads the answers to one member, newest first, from one index range.
+    await db.exec(`set enable_seqscan = off`);
+    const plan = (await db.query<{ 'QUERY PLAN': string }>(`explain select m.id from channel_message m where m.reply_to_by = 'ann' and m.team_id = 'hub' and m.sent_by <> 'ann' and m.id < 'z' order by m.id desc limit 21`))
+      .rows.map((r) => r['QUERY PLAN']).join('\n');
+    expect(plan).toMatch(/Index Scan Backward using channel_message_replies_to on channel_message m\s/);
+    expect(plan).toMatch(/Index Cond: \(\(reply_to_by = 'ann'::text\) AND \(team_id = 'hub'::text\) AND \(id < 'z'::text\)\)/);
+    expect(plan).not.toMatch(/Sort/);
+    await db.exec(`reset enable_seqscan`);
   });
 });
 

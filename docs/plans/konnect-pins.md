@@ -216,7 +216,10 @@ from the plan above, this says so and why.
   pinned at most once (a unique index on each message column). The pin goes with its channel and
   its message (`on delete cascade` on both), with its team (`ERASED_WITH_TEAM`), and its actors are
   re-keyed when an account is deleted (`on update cascade`). The team triggers refuse writes in an
-  archived team; three audit actions: `pin.added`, `pin.changed`, `pin.removed`.
+  archived team; three audit actions: `pin.added`, `pin.changed`, `pin.removed`. Their detail names
+  where the pin is as artifacts' does, `{channel: <id>}` or `{dm: true}`, with its label and end
+  date, and no one's name or id (not `pinned_by`, not `@bob`): who did it is the row's actor, which
+  an account's deletion re-keys, and the detail would outlive it.
 - **`libs/pins`** (`@konjir/pins`): `Pins` with `pin`, `change`, `unpin`, `list` and `sweep`, over a
   host port (`PinHost`) that doesn't import the engine. The port reads messages in a batch
   (`messagesIn`, not the plan's `messageIn`); `ownerOf` wasn't needed. Labels are cleaned (hidden

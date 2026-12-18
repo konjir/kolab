@@ -230,9 +230,13 @@ each an index range read newest first that keeps only the messages that *start* 
 `limit + 1`. So a page is never short and a burst is never split:
 
 - **mention:** `channel_mention` (`channel_mention_in`, 0059);
-- **reply:** the person's own channel messages (`channel_message_by`, 0059) joined to their answers
-  through a new index, `channel_message_replies` on `channel_message(reply_to)`, migration **0077**.
-  A message that both mentions and answers the person is one row, a mention;
+- **reply:** the channel messages answering one of the person's, by whose message they answer:
+  `channel_message.reply_to_by`, set by the database as a message is inserted and backfilled by
+  migration **0078**, read from `channel_message_replies_to` on `(reply_to_by, team_id, id)`. (0077
+  first joined the person's own messages to their answers through `channel_message_replies` on
+  `reply_to`, which walked every message the person ever sent on each page; that index stays, for a
+  channel purge's foreign-key checks.) A message that both mentions and answers the person is one
+  row, a mention;
 - **turn:** `message` to the person (`message_to`, 0050). A message starts a turn unless the other
   member's message before it is newer than the person's own last message there (two `max(id)` probes
   on 0057's indexes).
@@ -240,8 +244,12 @@ each an index range read newest first that keeps only the messages that *start* 
 A channel message starts a row unless the message before it in its channel is the same sender's and
 also addressed to the person (`CHANNEL_ROW_START`, one step back on `channel_message_in`). A row's
 `marked` is then read forward from its anchor, up to `ACTIVITY_MARKED_MAX` (50). Rows carry `message`
-(the anchor as its list gives it) beside the plan's fields. `window` comes from `windowAround` (page.ts),
-with cursors those lists accept. Defaults: 20 rows a page, at most 50; `context` 0 to 50 each side.
+(the anchor as its list gives it) beside the plan's fields. `window` comes from `windowOf` (page.ts),
+with cursors those lists accept. A page's anchors, bursts and windows are read for all its rows at
+once (`activityChannelRows`, `activityTurnRows`: a `lateral` read per side over the page's anchors), so
+a page takes about nine queries whatever its size; a row whose anchor went between the queries (a
+channel deleted, a conversation cleared) is left out. Defaults: 20 rows a page, at most 30; `context`
+0 to 12 each side.
 
 Where a conversation stops being readable plugs in in one place per arm:
 
@@ -253,7 +261,7 @@ Where a conversation stops being readable plugs in in one place per arm:
 - `ACTIVITY_DM_FLOOR(other)`, used by the turn arm both for the messages it lists and for the message
   before them, so a cleared stretch neither makes a row nor starts one late: the person's `dm_clear`
   mark for that member (a lookup on its key, as `konjir_list_mentions`'s `CLEARED` is), else `''`.
-  A turn's row (`turnRow`) reads after the mark too, its marked messages and its window, so a window
+  A turn's row (`activityTurnRows`) reads after the mark too, its marked messages and its window, so a window
   stops at the mark as `konjir_list_messages` does.
 
 Every member reads every channel that isn't deleted, so "a channel the person left" has nothing to
@@ -265,22 +273,30 @@ cleared conversation's turns and windows.
 - `ActivityGrid.svelte`, `ActivityRow.svelte` and `MessageCard.svelte` as planned.
 - `MessageBody.svelte` is the message rendering (words, reference cards and chips, attachments)
   factored out of `MessageList.svelte`, which now uses it too.
-- `activity-store.svelte.ts` keeps each team's loaded messages by id. Each conversation's loaded
+- `activity-store.svelte.ts` keeps the signed-in person's loaded messages by id, a store for each of
+  their teams (at most four kept; all let go on signing out or when someone else signs in, since it
+  holds their direct messages). Each conversation's loaded
   *stretches* (`activity-grid.ts`'s `Piece`) are contiguous runs with an edge each way: a cursor,
   `around` a message, or the end. Rows of one conversation whose windows overlap share one stretch, so
   a card is read once and loaded once for all of them. The store also keeps each row's span (at most
   `ROW_CAP` 200 cards, the far end let go) and where each row was scrolled (the card at its left edge
   and the offset into it). These survive virtualization and going to a conversation and back, as does
-  the grid's own scroll.
+  the grid's own scroll, kept as the row at its top and how far into it, so coming back finds that
+  row though rows came or went above it (and newer rows still wait behind the pill).
 - **Where a row starts:** the anchor sits at `min(width / 3, (width - card) / 2)`. That is a third in on
   a desk; on a phone it centres the 82%-wide card so both neighbours peek. `scroll-padding-inline-start`
   is set to the same inset, so every snap puts a card there.
 - **Live updates** come from the existing invalidation of the team's queries: the Activity query
-  re-reads its pages, and each fresh window merges into its stretch. A stretch that was at its
-  conversation's newest end and got no fresh window reaching there is marked stale (`around` its
-  newest). A row showing that end reads it again when it is near it.
-  - Cards added at the left keep the card at the row's left edge where it was. At the newest end they
-    slide in, unless the person asked for reduced motion.
+  re-reads its pages, and each fresh window merges into its stretch. A stretch that said it was at its
+  conversation's newest end is marked stale (`around` its newest) unless a fresh window reaching that
+  end starts from it: one no window reached now, and one older than the newest a window now reached
+  (so a mention six messages on doesn't leave a gap behind the old one). A row showing that end reads
+  it again when it is near it.
+  - Cards added at the left keep the card at the row's left edge where it was. Only live messages
+    (`store.arrived`) arriving while the row is at its newest end slide in, unless the person asked
+    for reduced motion.
+  - A card's fade and "Show all" follow what loads late (an image, a reference's card): its
+    `ResizeObserver` watches a wrapper that grows with the content, as a pin's card does.
   - New rows wait behind the "N new mentions ↑" pill while the grid is scrolled down.
 - **The list view** is `/<team>/mentions`, headed "Activity" with the same Grid/List switch.
   - The choice is kept in `localStorage` per person (`activity-view.ts`). Activity opens the list

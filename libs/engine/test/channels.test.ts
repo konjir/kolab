@@ -214,7 +214,7 @@ test('only a member reads or writes a channel: not a reader of a public team, an
   for (const id of ['ann', 'sam']) await konnect.addActor(id);
   await konnect.createTeam('open', { owner: 'ann', visibility: 'public' });
   const sam = await konnect.openSession('sam', { team: 'open' });
-  await konnect.openSession('ann', { team: 'open' });
+  const annS = await konnect.openSession('ann', { team: 'open' });
   const refusal = /AccessError: sam is not a member of kolab open: its channels are for those who hold access there/;
   expect(await rejection(konnect.channelsPage(sam))).toMatch(refusal);
   expect(await rejection(konnect.readChannel(sam, 'general'))).toMatch(refusal);
@@ -223,6 +223,12 @@ test('only a member reads or writes a channel: not a reader of a public team, an
   expect(await rejection(konnect.makeChannel(sam, 'mine'))).toMatch(refusal);
   expect(await rejection(konnect.followChannel(sam, 'general', true))).toMatch(refusal);
   expect(await konnect.unreadChannels(sam)).toStrictEqual([]);
+  // Nor through what modules ask (pins, artifacts, uploads): no channel to name, and none to read or send in.
+  expect(await rejection(konnect.conversationTo(sam, '#general'))).toMatch(refusal);
+  const general = (await konnect.db.query<{ id: string }>(`select id from channel where team_id = 'open' and name = 'general'`)).rows[0].id;
+  expect(await konnect.conversationAccess(sam, { channel_id: general }, 'open')).toMatchObject({ read: false, send: false });
+  expect(await konnect.conversationAccess(annS, { channel_id: general }, 'open')).toMatchObject({ read: true, send: true, label: '#general' });
+  expect(await konnect.conversationTo(annS, '#general')).toStrictEqual({ channel_id: general, channel: 'general' });
 
   const { konnect: k, ann, boAgent } = await hub();
   await k.sendChannelMessage(ann, 'general', 'before');

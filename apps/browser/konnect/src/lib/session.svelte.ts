@@ -20,6 +20,7 @@ import { konnectSession, type KonnectSession } from '@konjir/konnect-client/mcp'
 import { QUERY_CLIENT, idbPersister } from '@konjir/konnect-client/query';
 import { QueryClient } from '@tanstack/svelte-query';
 import { forgetOfflineArtifacts } from '@konjir/browser-artifacts/offline';
+import { forgetActivity } from './activity-store.svelte.ts';
 import { dropPush } from './pwa.ts';
 
 /** The server: the origin that served this page. */
@@ -95,6 +96,7 @@ class Session {
   /** Shows `person`'s cache; another person's, shown till now, is theirs no more here, and is deleted. */
   private async use(person: string) {
     localStorage.setItem(LAST_PERSON, person);
+    forgetActivity(person);
     if (this.cache.person === person) return;
     const old = this.cache;
     this.cache = cacheOf(person);
@@ -104,6 +106,7 @@ class Session {
   /** Nobody is signed in: the cache shown is deleted, and nobody's shows. */
   private async forget() {
     this.me = null;
+    forgetActivity();
     localStorage.removeItem(LAST_PERSON);
     // The team konnect last opened was theirs (the [team] layout keeps it, for konnect's start).
     localStorage.removeItem('konnect.team');

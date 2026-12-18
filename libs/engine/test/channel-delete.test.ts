@@ -100,6 +100,26 @@ test('an owner deletes a used channel: it is gone from every read at once, every
   expect(JSON.stringify(log)).not.toMatch(/shipping/);
 });
 
+test('a send repeated with its nonce after its channel was deleted is refused as any send there is; sends racing the delete are refused or land before it', async () => {
+  const { k, s } = await hub();
+  await k.makeChannel(s.bo, 'deploy');
+  const sent = await k.sendChannelMessage(s.ann, 'deploy', 'once', { nonce: 'n-1' });
+  expect((await k.sendChannelMessage(s.ann, 'deploy', 'once', { nonce: 'n-1' })).id).toBe(sent.id);
+  await k.deleteChannel(s.ann, 'deploy', 'deploy');
+  expect(await rejection(k.sendChannelMessage(s.ann, 'deploy', 'once', { nonce: 'n-1' }))).toMatch(/LimitError: #deploy was deleted/);
+  await k.restoreChannel(s.ann, 'deploy');
+  // Sends at once with a delete: each either lands before it (and is purged or restored with it) or is refused.
+  const racing = await Promise.allSettled([
+    ...[1, 2, 3].map((i) => k.sendChannelMessage(s.bo, 'deploy', `race ${i}`)),
+    k.deleteChannel(s.ann, 'deploy', 'deploy'),
+  ]);
+  for (const r of racing.slice(0, 3)) if (r.status === 'rejected') expect(String(r.reason)).toMatch(/#deploy was deleted/);
+  expect(racing[3].status).toBe('fulfilled');
+  const landed = racing.slice(0, 3).filter((r) => r.status === 'fulfilled').length;
+  await k.restoreChannel(s.ann, 'deploy');
+  expect((await k.channelMessagesPage(s.ann, 'deploy')).items).toHaveLength(1 + landed);
+});
+
 test('restore brings everything back, as it was: messages, mentions, read positions and follows', async () => {
   const { k, s } = await hub();
   await k.makeChannel(s.bo, 'deploy');
@@ -193,6 +213,26 @@ test('Delete now and the week\'s sweep purge every row, the modules\' rows throu
   expect(await k.purgeDeletedChannels()).toBe(0);
   expect(await rows(ids.later)).toMatchObject({ message: 3, mention: 1, read: 2, follow: 2, thing: 1, channel: 1 });
   expect((await k.channelsPage(s.ann)).items.map((c) => c.channel)).toStrictEqual(['general']);
+  // Past its week it can't be restored, though it waits for the sweep; and a purge that failed waits
+  // out a back-off before it is tried again, so the sweep doesn't retry it each time it runs.
+  expect(await rejection(k.restoreChannel(s.ann, 'later'))).toMatch(/LimitError: #later can no longer be restored: its 7 days are over/);
+  const tried: string[] = [];
+  const spy = k.onChannelPurged({ name: 'spy', count: async () => 0, purge: async (_tx, _team, id) => { tried.push(id); return 0; } });
+  expect(await k.purgeDeletedChannels()).toBe(0);
+  expect(tried).toStrictEqual([]);
+  spy();
+});
+
+test('a purged channel leaves nobody\'s prefs muting it', async () => {
+  const { k, s } = await hub();
+  await k.makeChannel(s.bo, 'noisy');
+  const id = (await channelId(k, 'noisy'))!;
+  const general = (await channelId(k, 'general'))!;
+  await k.db.query(`insert into notification_pref(team_id, actor_id, level, muted) values ('hub', 'ann', 'all', $1)`, [[general, id].sort()]);
+  await k.deleteChannel(s.ann, 'noisy', 'noisy');
+  await k.purgeChannel(s.ann, 'noisy');
+  expect((await k.db.query<{ muted: string[] }>(`select muted from notification_pref where team_id = 'hub' and actor_id = 'ann'`)).rows[0].muted).toStrictEqual([general]);
+  expect(id).not.toBe(general);
 });
 
 test('a pin (migration 0075) goes with its channel by its cascading foreign keys, even with no hook of the pins module\'s, while a pin elsewhere stays', async () => {
@@ -288,6 +328,9 @@ test('clearing hides the conversation for the person everywhere, and nothing cha
   expect(earlier.cleared).toStrictEqual(cleared.cleared);
   expect(await rejection(k.messagesPage(s.ann, { cleared: true }))).toMatch(/give with=<member> too/);
 
+  // Her agents' activity, and the Agents tab's last message, leave out what she cleared with it.
+  expect((await k.agentActivity(s.ann)).items).toStrictEqual([]);
+  expect((await k.myAgentsStatus(s.ann)).agents.find((a) => a.agent === 'ann-claude')?.last ?? null).toBeNull();
   // The agent: as before.
   expect(await k.messagesPage(s.annAgent, { with: 'ann' })).toStrictEqual(agentView.page);
   expect(await k.unreadMessages(s.annAgent)).toStrictEqual(agentView.unread);
@@ -297,6 +340,8 @@ test('clearing hides the conversation for the person everywhere, and nothing cha
   expect((await k.messagesPage(s.ann, { with: 'ann-claude' })).items.map((m) => m.message)).toStrictEqual(['something new']);
   expect((await k.conversationsPage(s.ann)).items.map((c) => [c.with, c.unread, c.last.id])).toStrictEqual([['ann-claude', 1, next.id]]);
   expect((await k.searchMessages(s.ann, { query: 'something' })).items.map((m) => m.id)).toStrictEqual([next.id]);
+  expect((await k.agentActivity(s.ann)).items.map((m) => m.id)).toStrictEqual([next.id]);
+  expect((await k.readMessages(s.ann, { from: 'ann-claude' })).messages.map((m) => m.id)).toStrictEqual([next.id]);
   const again = await k.clearConversation(s.ann, 'ann-claude');
   expect(again.cleared!.before).toBe(next.id);
   expect((await k.messagesPage(s.ann, { with: 'ann-claude' })).items).toStrictEqual([]);

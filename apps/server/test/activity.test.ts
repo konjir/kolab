@@ -57,7 +57,7 @@ test('konjir_list_activity lists rows with windows the conversation lists read o
   expect(p1).toMatchObject({ rows: [{ id: dm.id }], next: expect.any(String) });
   expect((p1.rows as object[])[0]).not.toHaveProperty('window');
   expect((await tool(mcp, ann, 'konjir_list_activity', { limit: 1, cursor: p1.next })).ok).toMatchObject({ rows: [{ id: first.id }], next: null });
-  expect((await tool(mcp, ann, 'konjir_list_activity', { context: { older: 51 } })).error).toMatch(/context.older is a whole number from 0 to 50/);
+  expect((await tool(mcp, ann, 'konjir_list_activity', { context: { older: 13 } })).error).toMatch(/context.older is a whole number from 0 to 12/);
   // Nothing moved.
   expect(((await tool(mcp, ann, 'konjir_list_mentions')).ok!.mentions as { unread: boolean }[]).map((m) => m.unread)).toStrictEqual([true, true, true]);
 });

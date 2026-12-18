@@ -96,6 +96,11 @@ test('a message is pinned with a label, listed with its message for whoever read
   expect(await audit()).toStrictEqual([
     `ann pin.added ${runbook}`, `ann-rev pin.added ${freeze}`, `cy pin.changed ${runbook}`, `bo pin.changed ${freeze}`, `bo pin.removed ${runbook}`,
   ]);
+  // Their details name the channel by id and no one: an account's deletion scrubs the actor column alone.
+  const general = (await konnect.db.query<{ id: string }>(`select id from channel where team_id = 'hub' and name = 'general'`)).rows[0].id;
+  const details = (await konnect.db.query<{ detail: Record<string, unknown> }>(`select detail from audit_event where action like 'pin.%' order by id`)).rows.map((r) => r.detail);
+  expect(details.every((d) => d.channel === general)).toBe(true);
+  expect(JSON.stringify(details)).not.toMatch(/"(ann|bo|cy|ann-rev)"|#general|pinned_by|conversation/);
   // Every change told the channel's people; nothing was posted.
   expect(signals).toHaveLength(5);
   expect((await konnect.channelMessagesPage(s.ann, 'general')).items).toHaveLength(2);

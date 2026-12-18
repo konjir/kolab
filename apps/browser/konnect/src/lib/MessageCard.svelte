@@ -39,13 +39,16 @@
   const name = $derived(senderName(m, members));
   const fullDate = $derived(new Date(m.sent_at).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
 
-  // Whether the message is longer than the card: it fades at the foot, and Show all opens it.
+  // Whether the message is longer than the card: it fades at the foot, and Show all opens it. The
+  // card's content box keeps its height, so what is watched is the wrapper inside it, which grows with
+  // what loads late (an image, a reference's card) as well as the box itself.
   let over = $state(false);
   const watch = (el: HTMLElement) => {
-    const check = () => { over = el.scrollHeight > el.clientHeight + 2; };
+    const inner = el.firstElementChild as HTMLElement;
+    const check = () => { over = inner.offsetHeight > el.clientHeight + 2; };
     const ro = new ResizeObserver(check);
     ro.observe(el);
-    for (const c of el.children) ro.observe(c);
+    ro.observe(inner);
     check();
     return () => ro.disconnect();
   };
@@ -67,7 +70,7 @@
   </header>
   {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message, 60)}` : 'Replying to an earlier message'}</p>{/if}
   <div class="content" {@attach watch}>
-    <MessageBody {m} agent={agent} />
+    <div class="grows"><MessageBody {m} agent={agent} /></div>
   </div>
   {#if over || open}
     <button type="button" class="more" onclick={onToggle} aria-expanded={open} data-testid="show-all">{open ? 'Show less' : 'Show all'}</button>
@@ -96,6 +99,7 @@
   button.other:focus-visible, .more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .quote { flex: none; margin: 0; padding-left: 7px; border-left: 3px solid var(--line-strong); font-size: var(--fs-xs); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .content { flex: 1; min-height: 0; overflow: hidden; font-size: var(--fs-sm); }
+  .grows { display: flow-root; }
   .content :global(.body), .content :global(.md) { font-size: var(--fs-sm); line-height: 1.4; }
   .card.open .content { overflow: visible; }
   .card.over .content { mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); }

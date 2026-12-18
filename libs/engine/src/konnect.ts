@@ -4,7 +4,7 @@ import { decodeTime, monotonicFactory, ulid } from 'ulid';
 import { checkMigrations, migrate, openDb, type Db, type Listening } from '@konjir/db';
 import { Settings } from './settings.js';
 import { log, maskTokens } from '@konjir/log';
-import { checkText, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, windowAround, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
+import { checkText, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, windowOf, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
 import {
   ACCESS_LEVELS, ADMIN_DOER, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_SCAN_CAP, SEARCH_SPLIT_ACTORS,
   SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX, ACTIVITY_MARKED_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, GROUP_MENTIONS, groupMentionOf, groupMentionsIn, type GroupMention, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS,
@@ -615,6 +615,10 @@ export const ACTOR_ID_COLUMNS: readonly { table: string; column: string; key?: s
   { table: 'konjir_admin', column: 'granted_by' }, { table: 'oauth_grant', column: 'revoked_by' },
   { table: 'session', column: 'opened_by' }, { table: 'session', column: 'ended_by' }, { table: 'org_team', column: 'created_by' },
 ];
+
+/** A channel purge that failed is tried again after PURGE_RETRY_MIN_MS, then twice as long each time up to PURGE_RETRY_MAX_MS, and logged at most once each PURGE_RETRY_MAX_MS. */
+const PURGE_RETRY_MIN_MS = 60_000;
+const PURGE_RETRY_MAX_MS = 3_600_000;
 
 /** A deleted account's new id (migration 0060): `deleted-` and 12 random hex digits, which say nothing of whose it was. */
 const deletedId = () => `deleted-${randomBytes(6).toString('hex')}`;
@@ -2104,6 +2108,7 @@ export class Konnect {
     const s = await this.session(token);
     const given = typeof to === 'string' ? to.trim() : '';
     if (given.startsWith('#')) {
+      await this.channelMembers(this.db, s);
       const c = await this.channelIn(this.db, s.team, given.slice(1));
       return { channel_id: c.id, channel: c.name };
     }
@@ -2117,7 +2122,7 @@ export class Konnect {
   }
 
   /**
-   * Whether the session may read a conversation of its team: any channel of it, a direct
+   * Whether the session may read a conversation of its team: any channel of it, for a member, a direct
    * conversation it is in, or one its own agent is in (its owner reads its direct messages). With
    * `send`, whether it may send there: a channel of its team, or a direct conversation it is in.
    * The conversation as the session names it (`#general`, or the other member) comes with it. A
@@ -2131,6 +2136,9 @@ export class Konnect {
       const r = (await this.db.query<{ name: string; deleted: boolean }>(`select name, deleted_at is not null as deleted from channel where id = $1 and team_id = $2`, [c.channel_id, s.team])).rows[0];
       if (!r) return { read: false, send: false, label: '', to: null };
       if (r.deleted) return { read: false, send: false, label: '', to: null, gone: true };
+      // A team's channels are its members': someone who only reads a public team holds nothing in
+      // it, and neither reads nor sends there (channelMembers).
+      if (!(await this.membersIn(this.db, s.team)).some((h) => h.id === s.actor_id)) return { read: false, send: false, label: '', to: null };
       return { read: true, send: true, label: `#${r.name}`, to: `#${r.name}` };
     }
     const [a, b] = c.dm;
@@ -5543,7 +5551,8 @@ export class Konnect {
     return this.inTransaction(async (tx, signal) => {
       const archived = (await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length > 0;
       await tx.exec('set local role kj_system');
-      const unread = `m.team_id = $1 and m.sent_to = $2 and ($3::text is null or m.sent_by = $3) and not exists (select 1 from message_receipt r where r.message_id = m.id) and not ${CLEARED('$2')}`;
+      const unread = `m.team_id = $1 and m.sent_to = $2 and ($3::text is null or (m.sent_by = $3 and ${AFTER_MARK('$1', '$2', '$3')}))
+        and not exists (select 1 from message_receipt r where r.message_id = m.id) and not ${CLEARED('$2')}`;
       const ids = archived
         ? (await tx.query<{ id: string }>(`select m.id from message m where ${unread} order by m.id limit $4`, [s.team, s.actor_id, from, size])).rows.map((r) => r.id)
         : (await tx.query<{ message_id: string }>(
@@ -5803,17 +5812,19 @@ export class Konnect {
    * `team`: direct messages to or from one, and channel messages one sent or that mention one; at
    * most `limit`, newest first, each once (agentActivity, myAgentsStatus).
    */
-  private async agentActivityRows(team: string, agents: string[], before: string | null, limit: number, cap: number): Promise<AgentActivityItem[]> {
+  private async agentActivityRows(team: string, agents: string[], before: string | null, limit: number, cap: number, viewer: string): Promise<AgentActivityItem[]> {
     if (!agents.length) return [];
+    // The owner's own direct messages with an agent that they cleared (migration 0076) are left out,
+    // as everywhere they read their DMs; what an agent said with anyone else isn't theirs to clear.
     // Each side an ordered, limited range of an index (message_by, message_to; channel_message_by,
     // channel_mention_in), then the newest `limit` of their union.
     const dms = (await this.db.query<Omit<MessageRow, 'read_at'> & { run: number }>(
       `select m.id, m.sent_by, m.sent_to, m.body, m.reply_to, m.sent_at, coalesce(mr.agent_run, 0) as run
-         from ((select id from message where team_id = $1 and sent_by = any($2::text[]) and ($3::text is null or id < $3) order by id desc limit $4)
+         from ((select id from message where team_id = $1 and sent_by = any($2::text[]) and ($3::text is null or id < $3) and not ${CLEARED('$5', 'message')} order by id desc limit $4)
                union
-               (select id from message where team_id = $1 and sent_to = any($2::text[]) and ($3::text is null or id < $3) order by id desc limit $4)) z
+               (select id from message where team_id = $1 and sent_to = any($2::text[]) and ($3::text is null or id < $3) and not ${CLEARED('$5', 'message')} order by id desc limit $4)) z
          join message m on m.id = z.id left join message_run mr on mr.message_id = m.id
-        order by m.id desc limit $4`, [team, agents, before, limit])).rows;
+        order by m.id desc limit $4`, [team, agents, before, limit, viewer])).rows;
     const chans = (await this.db.query<ChannelMessageRow>(
       `select ${CHANNEL_MESSAGE_COLUMNS}
          from ((select id from channel_message where team_id = $1 and sent_by = any($2::text[]) and ($3::text is null or id < $3) and ${LIVE_CHANNEL('$1', 'channel_id')} order by id desc limit $4)
@@ -5850,7 +5861,7 @@ export class Konnect {
     const size = pageSize(page.limit);
     const list = scoped('agent-activity', { team: s.team, actor: s.actor_id, agent: opts.agent ? agents[0] : undefined });
     const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
-    const rows = await this.agentActivityRows(s.team, agents, before ?? null, size + 1, await this.agentReplyCapIn(this.db, s.team));
+    const rows = await this.agentActivityRows(s.team, agents, before ?? null, size + 1, await this.agentReplyCapIn(this.db, s.team), s.actor_id);
     const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
     return { items: shown, next };
   }
@@ -5869,10 +5880,10 @@ export class Konnect {
         where s.team_id = $1 and s.actor_id = any($2::text[]) and ${OPEN_SESSION}`, [s.team, mine])).rows.map((r) => r.actor_id));
     const agents: AgentStatus[] = [];
     for (const a of mine) {
-      const [last] = await this.agentActivityRows(s.team, [a], null, 1, cap);
+      const [last] = await this.agentActivityRows(s.team, [a], null, 1, cap, s.actor_id);
       const toYou = (await this.db.query<{ dms: number; mentions: number }>(
-        `select (select count(*)::int from (select 1 from message m where m.team_id = $1 and m.sent_by = $2 and m.sent_to = $3
-                   and not exists (select 1 from message_receipt r where r.message_id = m.id) and not ${CLEARED('$3')} limit $4) z) as dms,
+        `select (select count(*)::int from (select 1 from message m where m.team_id = $1 and m.sent_by = $2 and m.sent_to = $3 and ${AFTER_MARK('$1', '$3', '$2')}
+                   and not exists (select 1 from message_receipt r where r.message_id = m.id) limit $4) z) as dms,
                 (select count(*)::int from (select 1 from channel_message m join channel_mention x on x.message_id = m.id and x.actor_id = $3
                    left join channel_read r on r.channel_id = m.channel_id and r.actor_id = $3
                   where m.team_id = $1 and m.sent_by = $2 and m.id > coalesce(r.read_to, '') and ${LIVE_CHANNEL('$1', 'm.channel_id')} limit $4) z) as mentions`,
@@ -6114,9 +6125,10 @@ export class Konnect {
     // A send repeated with its nonce: the message it sent, with nothing sent or spent again.
     const repeat = async (q: Q) => {
       if (nonce === null) return undefined;
-      const m = (await q.query<ChannelMessageRow>(`select ${CHANNEL_MESSAGE_COLUMNS} from channel_message m join channel c on c.id = m.channel_id
+      const m = (await q.query<ChannelMessageRow & { deleted_at: Date | string | null }>(`select ${CHANNEL_MESSAGE_COLUMNS}, c.deleted_at from channel_message m join channel c on c.id = m.channel_id
         where m.team_id = $1 and m.sent_by = $2 and m.nonce = $3`, [s.team, s.actor_id, nonce])).rows[0];
       if (!m) return undefined;
+      if (m.deleted_at) throw new LimitError(channelDeleted(m.channel));
       if (m.channel !== channelName(channel) || m.body !== body || m.reply_to !== (opts.replyTo ?? null)) throw new LimitError(`nonce ${nonce} names another message you sent in team ${s.team}: give a new nonce for a new message`);
       return channelMessageOf(m);
     };
@@ -6147,7 +6159,9 @@ export class Konnect {
         return id;
       })])].filter((id) => id !== s.actor_id).sort();
       // The channel's row, as konnect's own login, before any role: its messages are numbered one at a time.
-      await tx.query(`select 1 from channel where id = $1 for no key update`, [c.id]);
+      const locked = (await tx.query<{ deleted_at: Date | string | null }>(`select deleted_at from channel where id = $1 for no key update`, [c.id])).rows[0];
+      // Deleted (or purged) between channelIn's read and the lock: refused, as a send to it after.
+      if (!locked || locked.deleted_at) throw new LimitError(channelDeleted(c.name));
       const again = await repeat(tx);
       if (again) throw new Repeated(again);
       if (opts.replyTo !== undefined && !(await tx.query(`select 1 from channel_message where id = $1 and channel_id = $2`, [opts.replyTo, c.id])).rows.length) {
@@ -6454,7 +6468,8 @@ export class Konnect {
   /**
    * A team owner restores a deleted channel of the session's team, whole, before it is purged
    * (konjir_restore_channel): it is back for everyone, as it was, every member's answers signalled,
-   * and audited (channel.restored). Refused if the team holds MAX_CHANNELS without it.
+   * and audited (channel.restored). Refused if the team holds MAX_CHANNELS without it, and once its
+   * purge_after has passed, though the sweep hasn't reached it yet.
    */
   async restoreChannel(sessionId: string, name: string): Promise<{ channel: string; restored: true }> {
     const n = channelName(name);
@@ -6467,6 +6482,10 @@ export class Konnect {
       const c = await this.channelRow(tx, s.team, n, true);
       if (!c) throw new LimitError(`team ${s.team} has no channel #${n} to restore: a deleted channel is gone for good once it is purged`);
       if (!c.deleted_at) throw new LimitError(`#${n} isn't deleted: there is nothing to restore`);
+      // Its week is over: it waits only for the sweep, which purges it.
+      if ((await tx.query(`select 1 from channel where id = $1 and purge_after <= now()`, [c.id])).rows.length) {
+        throw new LimitError(`#${n} can no longer be restored: its ${CHANNEL_RESTORE_DAYS} days are over, and it is being purged for good`);
+      }
       const held = (await tx.query<{ n: number }>(`select count(*)::int as n from channel where team_id = $1 and deleted_at is null`, [s.team])).rows[0].n;
       if (held >= MAX_CHANNELS) throw new LimitError(`team ${s.team} has ${held} channels, the most a team holds (${MAX_CHANNELS}): delete one before restoring #${n}`);
       await tx.query(`update channel set deleted_at = null, deleted_by = null, purge_after = null where id = $1`, [c.id]);
@@ -6508,10 +6527,13 @@ export class Konnect {
    * two servers sweeping at once only repeat a check.
    */
   async purgeDeletedChannels(limit = 20): Promise<number> {
+    const now = Date.now();
+    // A channel whose purge failed waits out its back-off, and leaves the others its place in the batch.
+    const waiting = [...this.purgeFailed].filter(([, f]) => f.retryAt > now).map(([id]) => id);
     const due = (await this.db.query<{ id: string; team_id: string; name: string }>(
       `select c.id, c.team_id, c.name from channel c
-        where c.deleted_at is not null and c.purge_after <= now() and not (${archivedTeamSql('c.team_id')})
-        order by c.purge_after limit $1`, [limit])).rows;
+        where c.deleted_at is not null and c.purge_after <= now() and not (${archivedTeamSql('c.team_id')}) and not (c.id = any($2::text[]))
+        order by c.purge_after limit $1`, [limit, waiting])).rows;
     let purged = 0;
     for (const c of due) {
       try {
@@ -6520,12 +6542,20 @@ export class Konnect {
           await this.purgeIn(tx, c.team_id, c.id, c.name, SYSTEM_ACTOR);
           purged++;
         });
+        this.purgeFailed.delete(c.id);
       } catch (e) {
-        log.warn(`purging channel #${c.name} of team ${c.team_id} failed`, { event: 'channel_purge_failed', team: c.team_id, error: String(e) });
+        // Tried again after a minute, then twice as long each time, up to an hour; said once an hour at most.
+        const was = this.purgeFailed.get(c.id);
+        const wait = Math.min(PURGE_RETRY_MAX_MS, was ? was.wait * 2 : PURGE_RETRY_MIN_MS);
+        const said = !was || now - was.saidAt >= PURGE_RETRY_MAX_MS;
+        this.purgeFailed.set(c.id, { wait, retryAt: now + wait, saidAt: said ? now : was!.saidAt, failures: (was?.failures ?? 0) + 1 });
+        if (said) log.warn(`purging channel #${c.name} of team ${c.team_id} failed`, { event: 'channel_purge_failed', team: c.team_id, failures: (was?.failures ?? 0) + 1, retry_in_s: Math.round(wait / 1000), error: String(e) });
       }
     }
     return purged;
   }
+  /** Channels whose purge failed, by id: the wait it last took, when it is tried again, when it was last logged, and how many times it failed (purgeDeletedChannels). */
+  private readonly purgeFailed = new Map<string, { wait: number; retryAt: number; saidAt: number; failures: number }>();
 
   /**
    * In `tx`, purges channel `id` of `team`, deleted, for good (migration 0076): as konnect's own
@@ -6546,6 +6576,8 @@ export class Konnect {
     await tx.query(`delete from channel_message where channel_id = $1`, [id]);
     await tx.query(`delete from channel where id = $1 and team_id = $2`, [id, team]);
     await tx.query(`select set_config('kj.erasing_channel', '', true)`);
+    // Nobody's prefs keep a purged channel muted: its id names nothing now.
+    await tx.query(`update notification_pref set muted = array_remove(muted, $1) where team_id = $2 and $1 = any(muted)`, [id, team]);
     await audit(tx, by, 'channel.purged', { team, subject: `#${name}`, detail: { messages, ...holds } });
     log.info(`channel #${name} of team ${team} purged by ${by}`, { event: 'channel_purged', team, actor: by, messages });
     return { ...holds, messages };
@@ -6648,13 +6680,14 @@ export class Konnect {
         where m.id = any($1::text[])`, [ids('channel'), s.actor_id])).rows.map((m) => [m.id, m]));
     const dms = new Map((await this.db.query<MessageRow>(
       `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id where m.id = any($1::text[])`, [ids('dm')])).rows.map((m) => [m.id, m]));
-    const items = shown.map((r): Mention => {
+    // A message gone between the two reads (its channel purged, its team erased) is left out, not refused.
+    const items = shown.flatMap((r): Mention[] => {
       if (r.kind === 'channel') {
-        const m = chans.get(r.id)!;
-        return { kind: 'channel', ...channelMessageOf(m), unread: m.unread };
+        const m = chans.get(r.id);
+        return m ? [{ kind: 'channel', ...channelMessageOf(m), unread: m.unread }] : [];
       }
-      const m = dms.get(r.id)!;
-      return { kind: 'dm', ...messageOf(m), unread: m.read_at === null };
+      const m = dms.get(r.id);
+      return m ? [{ kind: 'dm', ...messageOf(m), unread: m.read_at === null }] : [];
     });
     return { items, next };
   }
@@ -6665,17 +6698,20 @@ export class Konnect {
    * One page of the session's actor's Activity in its team, newest first (konjir_list_activity):
    * each moment it was addressed, as a row anchored on its first message, read or not, marking
    * nothing. Three arms, each an index range read newest first (ACTIVITY_SQL): the channel messages
-   * that mention it (channel_mention_in, 0059), those answering one of its own (channel_message_by,
-   * then channel_message_replies, 0077), and the direct messages to it (message_to, 0050). A row
+   * that mention it (channel_mention_in, 0059), those answering one of its own (by their
+   * reply_to_by, channel_message_replies_to, 0078), and the direct messages to it (message_to, 0050). A row
    * starts where the message before it in its conversation isn't its sender's addressed to the actor
    * too, so a burst, or a direct conversation's turn since the actor last wrote, is one row: decided
    * in the query, so a page never splits one or comes back short. Its marked messages follow it, up to
    * ACTIVITY_MARKED_MAX. Rows are keyed by their anchors' ids (ULIDs), so a message arriving between
    * two pages adds a row at the top or marks one more in the newest, and moves nothing paged.
    *
-   * With `context`, each row carries its conversation's messages around the anchor (windowAround),
-   * as konjir_list_channel_messages and konjir_list_messages give them, with their cursors. A member
-   * only, as channels are (channelMembers).
+   * With `context`, each row carries its conversation's messages around the anchor (windowOf), as
+   * konjir_list_channel_messages and konjir_list_messages give them, with their cursors. A member
+   * only, as channels are (channelMembers). A page takes a fixed number of queries whatever its size:
+   * the rows, then the anchors, bursts and windows of its channel rows and of its turns, each read for
+   * all of them at once (activityChannelRows, activityTurnRows); at most ACTIVITY_PAGE_MAX rows, each
+   * window at most ACTIVITY_CONTEXT_MAX a side.
    */
   async activityPage(sessionId: string, page: PageOpts = {}, context?: { newer?: number | null; older?: number | null } | null): Promise<{ rows: ActivityRow[]; next: string | null }> {
     const s = await this.session(sessionId);
@@ -6692,65 +6728,126 @@ export class Konnect {
     const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
     const found = (await this.db.query<{ kind: ActivityRow['kind']; id: string }>(ACTIVITY_SQL, [s.team, s.actor_id, before ?? null, size + 1])).rows;
     const { rows: shown, next } = pageOf(found, size, list, (r) => [r.id]);
+    const chans = await this.activityChannelRows(s, shown.filter((r) => r.kind !== 'turn').map((r) => r.id), ctx);
+    const turns = await this.activityTurnRows(s, shown.filter((r) => r.kind === 'turn').map((r) => r.id), ctx);
+    // A row whose anchor went between the queries (its channel deleted or purged, its conversation
+    // cleared) is left out, not refused: the next read of Activity doesn't have it either.
     const rows: ActivityRow[] = [];
-    for (const r of shown) rows.push(r.kind === 'turn' ? await this.turnRow(s, r.id, ctx) : await this.activityChannelRow(s, r.kind, r.id, ctx));
+    for (const r of shown) {
+      const row = r.kind === 'turn' ? turns.get(r.id) : chans.get(r.id);
+      if (row) rows.push({ ...row, kind: r.kind } as ActivityRow);
+    }
     return { rows, next };
   }
 
-  /** Reads a channel's messages from an id, as pageBothWays and windowAround read them. */
+  /** Reads a channel's messages from an id, as pageBothWays reads them. */
   private channelReader(channelId: string): ReadToward<ChannelMessageRow> {
     return async (toward, id, n) => (await this.db.query<ChannelMessageRow>(
       `select ${CHANNEL_MESSAGE_COLUMNS} from channel_message m join channel c on c.id = m.channel_id
         where m.channel_id = $1 and ($2::text is null or m.id ${toward} $2) order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $3`, [channelId, id, n])).rows;
   }
 
-  /** An Activity row of a channel (activityPage): the burst from `id` of its sender's messages addressed to the session's actor, and its window. */
-  private async activityChannelRow(s: Session, kind: 'mention' | 'reply', id: string, ctx?: { newer: number; older: number }): Promise<ActivityRow> {
-    const channelId = (await this.db.query<{ channel_id: string }>(`select channel_id from channel_message where id = $1`, [id])).rows[0].channel_id;
-    const read = this.channelReader(channelId);
-    const [at] = await read('=', id, 1);
-    // What follows it in the channel, while it is the same sender's and addressed to the actor.
-    const after = (await this.db.query<{ id: string; sent_by: string; to_me: boolean }>(
-      `select p.id, p.sent_by, ${ADDRESSED('p')} as to_me from channel_message p
-        where p.channel_id = $1 and p.id > $3 order by p.id asc limit $4`, [channelId, s.actor_id, id, ACTIVITY_MARKED_MAX - 1])).rows;
-    const marked = [id];
-    for (const p of after) { if (p.sent_by !== at.sent_by || !p.to_me) break; marked.push(p.id); }
-    const row: ActivityRow = {
-      id, kind, conversation: { kind: 'channel', name: at.channel }, anchor: id, marked, by: at.sent_by, at: iso(at.sent_at)!, message: channelMessageOf(at),
+  /**
+   * Activity's rows in channels (activityPage), by anchor: each the burst from its anchor of its
+   * sender's messages addressed to the session's actor, and with `ctx` its window. Three queries for
+   * the whole page, whatever its size: the anchors, the messages after each (its burst and its newer
+   * side, ACTIVITY_MARKED_MAX at most) and, for a window, those before each. An anchor no longer
+   * found, or in a channel deleted since, has no row.
+   */
+  private async activityChannelRows(s: Session, ids: string[], ctx?: { newer: number; older: number }): Promise<Map<string, Omit<ActivityRow, 'kind'>>> {
+    const out = new Map<string, Omit<ActivityRow, 'kind'>>();
+    if (!ids.length) return out;
+    type Row = ChannelMessageRow & { anchor: string; channel_id: string; to_me: boolean };
+    const anchors = (await this.db.query<Row>(
+      `select ${CHANNEL_MESSAGE_COLUMNS}, m.id as anchor, m.channel_id, true as to_me from channel_message m join channel c on c.id = m.channel_id
+        where m.id = any($1::text[]) and m.team_id = $2 and c.deleted_at is null`, [ids, s.team])).rows;
+    if (!anchors.length) return out;
+    // One query for each side of every anchor: the messages after (or before) each, in its own channel.
+    const side = async (toward: '<' | '>', n: number) => {
+      const got = new Map<string, Row[]>();
+      if (n <= 0) return got;
+      const rows = (await this.db.query<Row>(
+        `select a.id as anchor, ${CHANNEL_MESSAGE_COLUMNS}, m.channel_id, ${ADDRESSED('m')} as to_me
+           from unnest($1::text[], $3::text[]) as a(id, channel_id)
+           cross join lateral (select p.* from channel_message p where p.channel_id = a.channel_id and p.id ${toward} a.id
+                                order by p.id ${toward === '>' ? 'asc' : 'desc'} limit $4) m
+           join channel c on c.id = m.channel_id
+          order by a.id, m.id ${toward === '>' ? 'asc' : 'desc'}`,
+        [anchors.map((a) => a.id), s.actor_id, anchors.map((a) => a.channel_id), n])).rows;
+      for (const r of rows) got.set(r.anchor, [...(got.get(r.anchor) ?? []), r]);
+      return got;
     };
-    if (ctx) {
-      const w = await windowAround(read, scoped('channel_messages', { team: s.team, channel: at.channel }), at, ctx.newer, ctx.older);
-      row.window = { messages: w.rows.map(channelMessageOf), next: w.next, newer: w.newer };
+    const after = await side('>', Math.max(ACTIVITY_MARKED_MAX - 1, ctx ? ctx.newer + 1 : 0));
+    const before = ctx ? await side('<', ctx.older + 1) : new Map<string, Row[]>();
+    for (const at of anchors) {
+      const later = after.get(at.id) ?? [];
+      // What follows it in the channel, while it is the same sender's and addressed to the actor.
+      const marked = [at.id];
+      for (const p of later.slice(0, ACTIVITY_MARKED_MAX - 1)) { if (p.sent_by !== at.sent_by || !p.to_me) break; marked.push(p.id); }
+      const row: Omit<ActivityRow, 'kind'> = {
+        id: at.id, conversation: { kind: 'channel', name: at.channel }, anchor: at.id, marked, by: at.sent_by, at: iso(at.sent_at)!, message: channelMessageOf(at),
+      };
+      if (ctx) {
+        const w = windowOf(scoped('channel_messages', { team: s.team, channel: at.channel }), at, before.get(at.id) ?? [], later, ctx.newer, ctx.older);
+        row.window = { messages: w.rows.map(channelMessageOf), next: w.next, newer: w.newer };
+      }
+      out.set(at.id, row);
     }
-    return row;
+    return out;
   }
 
   /**
-   * An Activity row of a direct conversation (activityPage): the other member's turn from `id`, up to
-   * the actor's next message there, and its window. Read after the actor's mark there, if they
-   * cleared it (migration 0076), as konjir_list_messages reads it: the window stops at the mark.
+   * Activity's rows of direct conversations (activityPage), by anchor: each the other member's turn
+   * from its anchor, up to the actor's next message there, and with `ctx` its window. Read after the
+   * actor's mark there, if they cleared it (migration 0076), as konjir_list_messages reads it: the
+   * window stops at the mark, and an anchor cleared since has no row. A few queries for the whole
+   * page, as activityChannelRows reads.
    */
-  private async turnRow(s: Session, id: string, ctx?: { newer: number; older: number }): Promise<ActivityRow> {
-    const other = (await this.db.query<{ sent_by: string }>(`select sent_by from message where id = $1`, [id])).rows[0].sent_by;
-    const floor = (await this.clearMarkOf(this.db, s.team, s.actor_id, other))?.before ?? null;
-    const read: ReadToward<MessageRow> = async (toward, from, n) => (await this.db.query<MessageRow>(
-      `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id
-        where m.team_id = $1 and ((m.sent_by = $2 and m.sent_to = $3) or (m.sent_by = $3 and m.sent_to = $2))
-          and ($4::text is null or m.id ${toward} $4) and ($6::text is null or m.id > $6) order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $5`,
-      [s.team, s.actor_id, other, from, n, floor])).rows;
-    const [at] = await read('=', id, 1);
-    const marked = [id];
-    for (const m of await read('>', id, ACTIVITY_MARKED_MAX - 1)) { if (m.sent_by !== other) break; marked.push(m.id); }
-    const readers = await this.readersAmong(this.db, s.team, [s.actor_id, other]);
-    const shape = (m: MessageRow): Message => ({ ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to) });
-    const row: ActivityRow = {
-      id, kind: 'turn', conversation: { kind: 'dm', with: other }, anchor: id, marked, by: other, at: iso(at.sent_at)!, message: shape(at),
+  private async activityTurnRows(s: Session, ids: string[], ctx?: { newer: number; older: number }): Promise<Map<string, Omit<ActivityRow, 'kind'>>> {
+    const out = new Map<string, Omit<ActivityRow, 'kind'>>();
+    if (!ids.length) return out;
+    type Row = MessageRow & { anchor: string; floor: string };
+    const anchors = (await this.db.query<Row>(
+      `select ${MESSAGE_COLUMNS}, m.id as anchor, ${ACTIVITY_DM_FLOOR('m.sent_by')} as floor
+         from message m left join message_receipt r on r.message_id = m.id
+        where m.id = any($3::text[]) and m.team_id = $1 and m.sent_to = $2`, [s.team, s.actor_id, ids])).rows
+      .filter((a) => a.id > a.floor);
+    if (!anchors.length) return out;
+    const side = async (toward: '<' | '>', n: number) => {
+      const got = new Map<string, Row[]>();
+      if (n <= 0) return got;
+      const rows = (await this.db.query<Row>(
+        `select a.id as anchor, ${MESSAGE_COLUMNS}
+           from unnest($3::text[], $4::text[], $5::text[]) as a(id, other, floor)
+           cross join lateral (select p.* from message p
+                                where p.team_id = $1 and ((p.sent_by = $2 and p.sent_to = a.other) or (p.sent_by = a.other and p.sent_to = $2))
+                                  and p.id ${toward} a.id and p.id > a.floor
+                                order by p.id ${toward === '>' ? 'asc' : 'desc'} limit $6) m
+           left join message_receipt r on r.message_id = m.id
+          order by a.id, m.id ${toward === '>' ? 'asc' : 'desc'}`,
+        [s.team, s.actor_id, anchors.map((a) => a.id), anchors.map((a) => a.sent_by), anchors.map((a) => a.floor), n])).rows;
+      for (const r of rows) got.set(r.anchor, [...(got.get(r.anchor) ?? []), r]);
+      return got;
     };
-    if (ctx) {
-      const w = await windowAround(read, scoped('messages', { team: s.team, actor: s.actor_id, with: other }), at, ctx.newer, ctx.older);
-      row.window = { messages: w.rows.map(shape), next: w.next, newer: w.newer };
+    const after = await side('>', Math.max(ACTIVITY_MARKED_MAX - 1, ctx ? ctx.newer + 1 : 0));
+    const before = ctx ? await side('<', ctx.older + 1) : new Map<string, Row[]>();
+    const readers = await this.readersAmong(this.db, s.team, [s.actor_id, ...anchors.map((a) => a.sent_by)]);
+    const shape = (m: MessageRow): Message => ({ ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to) });
+    for (const at of anchors) {
+      const other = at.sent_by;
+      const later = after.get(at.id) ?? [];
+      const marked = [at.id];
+      for (const m of later.slice(0, ACTIVITY_MARKED_MAX - 1)) { if (m.sent_by !== other) break; marked.push(m.id); }
+      const row: Omit<ActivityRow, 'kind'> = {
+        id: at.id, conversation: { kind: 'dm', with: other }, anchor: at.id, marked, by: other, at: iso(at.sent_at)!, message: shape(at),
+      };
+      if (ctx) {
+        const w = windowOf(scoped('messages', { team: s.team, actor: s.actor_id, with: other }), at, before.get(at.id) ?? [], later, ctx.newer, ctx.older);
+        row.window = { messages: w.rows.map(shape), next: w.next, newer: w.newer };
+      }
+      out.set(at.id, row);
     }
-    return row;
+    return out;
   }
 
   // ---- searching messages (migration 0064) -------------------------------------
@@ -9187,8 +9284,7 @@ const channelMessageOf = (m: ChannelMessageRow): ChannelMessage => ({
 // $1 is the team, $2 the actor whose Activity it is.
 
 /** Whether channel message `p` is addressed to $2: it mentions them, or answers a message of theirs. */
-const ADDRESSED = (p: string) => `(exists (select 1 from channel_mention y where y.message_id = ${p}.id and y.actor_id = $2)
-  or exists (select 1 from channel_message q where q.id = ${p}.reply_to and q.sent_by = $2))`;
+const ADDRESSED = (p: string) => `(${p}.reply_to_by = $2 or exists (select 1 from channel_mention y where y.message_id = ${p}.id and y.actor_id = $2))`;
 /**
  * Whether $2 still reads channel `c` (joined as that alias): every member reads every channel that
  * isn't deleted (migration 0076). The one place both channel arms of ACTIVITY_SQL ask it, so a
@@ -9201,7 +9297,7 @@ const ACTIVITY_CHANNEL_READABLE = (c: string) => `${c}.team_id = $1 and ${c}.del
  * The id after which $2 reads its direct conversation with `other` (an SQL expression): $2's mark
  * there if they cleared it (dm_clear, migration 0076), else '' (all of it). A lookup on dm_clear's
  * key, as CLEARED is in konjir_list_mentions. The one place ACTIVITY_SQL's direct arm asks it, so
- * what $2 has cleared there neither makes a row nor starts one late; turnRow reads after it too.
+ * what $2 has cleared there neither makes a row nor starts one late; activityTurnRows reads after it too.
  */
 const ACTIVITY_DM_FLOOR = (other: string) => `coalesce((select k.before_id from dm_clear k where k.team_id = $1 and k.actor_id = $2 and k.other_id = ${other}), '')`;
 /**
@@ -9209,7 +9305,7 @@ const ACTIVITY_DM_FLOOR = (other: string) => `coalesce((select k.before_id from 
  * addressed to $2 too (else it continues that one's burst). One step back on channel_message_in.
  */
 const CHANNEL_ROW_START = `not exists (
-  select 1 from (select p.id, p.sent_by, p.reply_to from channel_message p where p.channel_id = m.channel_id and p.id < m.id order by p.id desc limit 1) p
+  select 1 from (select p.id, p.sent_by, p.reply_to_by from channel_message p where p.channel_id = m.channel_id and p.id < m.id order by p.id desc limit 1) p
    where p.sent_by = m.sent_by and ${ADDRESSED('p')})`;
 /**
  * Activity's rows after the cursor $3, newest first, $4 at most: an anchor's id and its kind. Each
@@ -9225,10 +9321,9 @@ select distinct on (id) id, kind from (
       and ${ACTIVITY_CHANNEL_READABLE('c')} and ${CHANNEL_ROW_START}
     order by x.message_id desc limit $4)
   union all
-  (select 'reply' as kind, m.id from channel_message mine
-     join channel_message m on m.reply_to = mine.id and m.channel_id = mine.channel_id
+  (select 'reply' as kind, m.id from channel_message m
      join channel c on c.id = m.channel_id
-    where mine.team_id = $1 and mine.sent_by = $2 and m.sent_by <> $2 and ($3::text is null or m.id < $3)
+    where m.reply_to_by = $2 and m.team_id = $1 and m.sent_by <> $2 and ($3::text is null or m.id < $3)
       and ${ACTIVITY_CHANNEL_READABLE('c')} and ${CHANNEL_ROW_START}
     order by m.id desc limit $4)
   union all
@@ -9350,6 +9445,16 @@ const UNREAD_SCAN = 2 * UNREAD_COUNT_CEILING;
  */
 const CLEARED = (viewer: string, m = 'm') => `${m}.id <= coalesce((select k.before_id from dm_clear k where k.team_id = ${m}.team_id and k.actor_id = ${viewer}
     and k.other_id = (case when ${m}.sent_by = ${viewer} then ${m}.sent_to when ${m}.sent_to = ${viewer} then ${m}.sent_by end)), '')`;
+/**
+ * SQL: whether message `m` of the direct conversation between `viewer` and `other` (each SQL) in
+ * `team` is after `viewer`'s mark there (dm_clear, migration 0076), when the pair is known: CLEARED's
+ * test, as a bound on the message's id, so a read of one conversation's unread starts its index range
+ * (message_to_from, 0057) at the mark instead of walking what was cleared. Messages cleared unread
+ * stay without a receipt, so the other member sees their read state as before; they no longer count
+ * for `viewer`, by this and CLEARED.
+ */
+const AFTER_MARK = (team: string, viewer: string, other: string, m = 'm') =>
+  `${m}.id > coalesce((select k.before_id from dm_clear k where k.team_id = ${team} and k.actor_id = ${viewer} and k.other_id = ${other}), '')`;
 /**
  * SQL: whether the channel `channel` (SQL, its id) of team `team` (SQL) is not deleted (migration
  * 0076): every read of a team's channel messages leaves a deleted one's out. The team's deleted

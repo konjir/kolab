@@ -30,7 +30,8 @@
   // The list, while it is the person's choice.
   $effect(() => { if (actor && chosenView(actor) === 'list') void goto(teamHref(data.team, 'mentions'), { replace: true }); });
 
-  const store = $derived(activityStore(data.team, () => session.api(data.team)));
+  // The signed-in person's own, in this team: it holds their direct messages.
+  const store = $derived(activityStore(session.me?.actor ?? session.cache.person ?? '', data.team, () => session.api(data.team)));
   const activity = createInfiniteQuery(() => ({
     queryKey: keys.activity(data.team),
     enabled: !!session.cache.person,
@@ -45,11 +46,14 @@
     for (const p of activity.data?.pages ?? []) for (const r of p.rows) if (!seen.has(r.id)) { seen.add(r.id); out.push(r); }
     return out;
   });
-  // Each read of the rows puts their windows in the store; a read after the first is live.
+  // Each read of the rows puts their windows in the store; a read after the first is live. Another
+  // store (another person's, or one let go) starts again from the rows as they are.
   let readAt = 0;
+  let readInto: typeof store | undefined;
   $effect(() => {
     const at = activity.dataUpdatedAt;
     const s = store;
+    if (s !== readInto) { readInto = s; readAt = 0; }
     if (!activity.data || at === readAt) return;
     const live = readAt !== 0;
     readAt = at;

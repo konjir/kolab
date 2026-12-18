@@ -176,8 +176,17 @@ export async function windowAround<R extends { id: string }>(
   read: ReadToward<R>, list: string, at: R, newer: number, older: number,
 ): Promise<{ rows: R[]; next: string | null; newer: string | null }> {
   // One more each way than shown, to say whether there are more.
-  const before = await read('<', at.id, older + 1);
-  const after = await read('>', at.id, newer + 1);
+  return windowOf(list, at, await read('<', at.id, older + 1), await read('>', at.id, newer + 1), newer, older);
+}
+
+/**
+ * windowAround's window from rows read already: `before`, the messages older than `at`, newest
+ * first, at least `older` + 1 of them when there are; `after`, those newer, oldest first, at least
+ * `newer` + 1 when there are. So one query reads the windows of many rows (activityPage).
+ */
+export function windowOf<R extends { id: string }>(
+  list: string, at: R, before: R[], after: R[], newer: number, older: number,
+): { rows: R[]; next: string | null; newer: string | null } {
   const rows = [...after.slice(0, newer).reverse(), at, ...before.slice(0, older)];
   return {
     rows,

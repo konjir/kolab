@@ -267,7 +267,10 @@ from `apps/server/src/artifacts`, `uploadPurgeHook(uploads)` from `apps/server/s
 `Uploads.inChannel/purgeChannel` and `Pins.inChannel/purgeChannel`. The engine knows neither
 module. A module's things in a deleted channel read `gone` meanwhile: `conversationAccess` gives
 `{ read: false, send: false, gone: true }` for a deleted channel, and each module's `resolve` says
-`gone` for it.
+`gone` for it. An artifact's public link shows nothing while its channel is deleted
+(`Artifacts.published` joins the channel), and again once it is restored. `conversationAccess` and
+`conversationTo` grant a channel to the team's members only, as `channelMembers` does: someone who
+only reads a public team neither reads nor pins nor publishes there.
 
 ### Engine methods and tools
 
@@ -280,6 +283,14 @@ module. A module's things in a deleted channel read `gone` meanwhile: `conversat
   `konjir_restore_channel`, `konjir_list_deleted_channels`, `konjir_purge_channel`,
   `konjir_check_channel_name`, `konjir_clear_conversation {with, agent_too?}`; and
   `konjir_list_messages` gains `cleared`. `konnect mcp` gives agents none of them.
+- **Restore** is refused once `purge_after` has passed, though the sweep hasn't reached the channel
+  yet. A **purge** also drops the channel's id from every member's `notification_pref.muted`. A purge
+  the sweep can't finish (a module's row with no hook, say) is tried again after a minute, then
+  twice as long each time up to an hour, and logged at most once an hour per channel; meanwhile it
+  leaves its place in the sweep's batch to the others.
+- **A send racing a delete:** `sendChannelMessage` reads `deleted_at` again under the channel row's
+  lock, and a send repeated with its nonce is refused like any send there while the channel is
+  deleted.
 - **Who may delete:** a team owner, any channel but `general`; the maker otherwise only while
   nobody else has written in it, where the maker's side is the person who made it (or the owner of
   the agent that made it) and that person's own agents. Such a delete purges at once. An archived
@@ -321,14 +332,21 @@ The person's own mark always; an agent's own mark, written only by `agent_too`, 
 - `mentionsPage`'s direct side (`list_mentions`).
 - Activity (`list_activity`): the turn arm reads after the person's mark (`ACTIVITY_DM_FLOOR`), so a
   cleared stretch neither makes a row nor starts one late, and a turn's marked messages and window
-  (`turnRow`) stop at it.
+  (`activityTurnRows`) stop at it.
 - Pins are left alone: a DM's pins are both ends', so a pinned message from before the mark stays
   listed (docs/plans/konnect-pins.md).
 - `searchSql`'s direct branches (`search_messages`, given the caller's marks as `$11`/`$12`, null
   when none, so its plans stay as they were).
 - An owner's read of their agent's conversation (`list_agent_messages`, `agentMessagesPage`) shows
   what the agent sees: after the agent's own mark, not the owner's. `agent_activity`, the owner's
-  timeline of everything their agents sent and received, honours no mark: it is the record.
+  timeline of everything their agents sent and received (`agentActivityRows`, which the Agents tab's
+  `myAgentsStatus().last` reads too), leaves out the owner's own DMs with an agent before the owner's
+  mark, as every read of their DMs does; what an agent said with anyone else isn't the owner's to
+  clear, and stays.
+- Messages cleared while unread get no receipt, so the other member's view of their read state is
+  as before; for the person who cleared them they no longer count, by `CLEARED`, and a read of one
+  conversation's unread (`readMessages` with `from`, `myAgentsStatus`' DMs) starts its index range at
+  the mark (`AFTER_MARK`).
 
 ### The app and the CLI
 

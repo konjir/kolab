@@ -3,7 +3,7 @@
  * message, pinned in its own conversation (a channel, or a direct conversation), at most once, with
  * an optional label and an optional end date, after which it is gone (the sweep deletes it; a read
  * never shows it). Pinning posts nothing: the people reading the conversation are told, and their
- * app shows it; the audit log keeps who pinned, changed and unpinned what.
+ * app shows it; the audit log keeps who pinned, changed and unpinned what (its actor column).
  *
  * Every verb takes the caller's session token, as the engine's do, and asks the host who that is,
  * what it may read and send to, and what the message is (PinHost). The rows are this module's own
@@ -70,6 +70,12 @@ interface Row {
 const ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const iso = (d: Date | string | null) => (d === null ? null : new Date(d).toISOString());
 const messageOf = (r: Row) => (r.channel_message_id ?? r.dm_message_id)!;
+/**
+ * Where a pin is, for its audit rows: a channel by its id, a direct conversation only as one. No
+ * one's name or id goes in them, so an account's deletion leaves none behind (the actor columns,
+ * which it scrubs, say who did it).
+ */
+const placeOf = (c: ConversationRef): { channel: string } | { dm: true } => ('channel_id' in c ? { channel: c.channel_id } : { dm: true });
 const conversationOf = (r: Row): ConversationRef => (r.channel_id ? { channel_id: r.channel_id } : { dm: [r.dm_a!, r.dm_b!].sort() as [string, string] });
 const same = (a: ConversationRef, b: ConversationRef) => ('channel_id' in a ? 'channel_id' in b && a.channel_id === b.channel_id
   : 'dm' in b && [...a.dm].sort().join('\n') === [...b.dm].sort().join('\n'));
@@ -137,7 +143,7 @@ export class Pins {
 
   /** Audits pins that ended, found as a pin was added, as the sweep does: removed by konnect. */
   private async ended(rows: Row[]) {
-    for (const r of rows) await this.host.audit({ actor: 'system', action: 'pin.removed', team: r.team_id, subject: messageOf(r), detail: { label: r.label, pinned_by: r.pinned_by, ended: iso(r.until) } });
+    for (const r of rows) await this.host.audit({ actor: 'system', action: 'pin.removed', team: r.team_id, subject: messageOf(r), detail: { ...placeOf(conversationOf(r)), label: r.label, ended: iso(r.until) } });
   }
 
   // ---- The verbs
@@ -183,7 +189,7 @@ export class Pins {
       throw e;
     }
     await this.ended(ended);
-    await this.host.audit({ actor: who.actor, action: 'pin.added', team: who.team, subject: message.id, detail: { conversation: access.label, label, until: iso(until) } });
+    await this.host.audit({ actor: who.actor, action: 'pin.added', team: who.team, subject: message.id, detail: { ...placeOf(conversation), label, until: iso(until) } });
     await this.host.signal(token, conversation);
     const row = (await this.db.query<Row>(`select * from pin where id = $1`, [id])).rows[0]!;
     return this.view(row, access, message);
@@ -203,7 +209,7 @@ export class Pins {
     const changed = (await this.archived(who.team, () => this.db.query<Row>(
       `update pin set label = $2, until = $3, changed_at = $4, changed_by = $5 where id = $1 returning *`, [row.id, label, until, new Date(this.now()), who.actor]))).rows[0];
     if (!changed) throw new PinError('missing', `message ${messageOf(row)} isn't pinned any more`);
-    await this.host.audit({ actor: who.actor, action: 'pin.changed', team: who.team, subject: messageOf(row), detail: { conversation: access.label, label, until: iso(until), was: { label: row.label, until: iso(row.until) } } });
+    await this.host.audit({ actor: who.actor, action: 'pin.changed', team: who.team, subject: messageOf(row), detail: { ...placeOf(conversationOf(row)), label, until: iso(until), was: { label: row.label, until: iso(row.until) } } });
     await this.host.signal(token, conversationOf(row));
     const message = (await this.host.messagesIn(token, [messageOf(row)])).get(messageOf(row));
     if (!message) throw new PinError('missing', `message ${messageOf(row)} isn't pinned in a conversation you can read`);
@@ -217,7 +223,7 @@ export class Pins {
     if (!access.send) throw new PinError('refused', `you can't send in ${access.label}, so you can't unpin there`);
     const gone = (await this.archived(who.team, () => this.db.query<{ id: string }>(`delete from pin where id = $1 returning id`, [row.id]))).rows[0];
     if (!gone) throw new PinError('missing', `message ${messageOf(row)} isn't pinned any more`);
-    await this.host.audit({ actor: who.actor, action: 'pin.removed', team: who.team, subject: messageOf(row), detail: { conversation: access.label, label: row.label, pinned_by: row.pinned_by } });
+    await this.host.audit({ actor: who.actor, action: 'pin.removed', team: who.team, subject: messageOf(row), detail: { ...placeOf(conversationOf(row)), label: row.label } });
     await this.host.signal(token, conversationOf(row));
     return { unpinned: messageOf(row), conversation: access.label, label: row.label, pinned_by: row.pinned_by };
   }

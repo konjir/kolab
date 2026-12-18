@@ -228,3 +228,49 @@ test('a conversation the person cleared: its earlier turns leave Activity, a tur
   // Ann's agent never cleared its side: its Activity still has Ann's turn.
   expect(shown((await konnect.activityPage(claude)).rows, words)).toStrictEqual(['turn @ann ann: ok']);
 });
+
+test('a row whose anchor went between the page\'s queries is left out, not refused: a channel deleted, a conversation cleared, a message gone', async () => {
+  const { konnect, ann, bo, claude } = await hub();
+  await konnect.makeChannel(bo, 'deploy');
+  const mention = await konnect.sendChannelMessage(bo, 'deploy', 'ann look', { mentions: ['ann'] });
+  const turn = await konnect.sendMessage(claude, 'ann', 'done');
+  // As activityPage reads its rows, after ACTIVITY_SQL found them.
+  const inside = konnect as unknown as {
+    session(t: string): Promise<unknown>;
+    activityChannelRows(s: unknown, ids: string[], ctx?: { newer: number; older: number }): Promise<Map<string, unknown>>;
+    activityTurnRows(s: unknown, ids: string[], ctx?: { newer: number; older: number }): Promise<Map<string, unknown>>;
+  };
+  const s = await inside.session(ann);
+  expect([...(await inside.activityChannelRows(s, [mention.id, 'nope'], { newer: 1, older: 1 })).keys()]).toStrictEqual([mention.id]);
+  expect([...(await inside.activityTurnRows(s, [turn.id, 'nope'], { newer: 1, older: 1 })).keys()]).toStrictEqual([turn.id]);
+  await konnect.deleteChannel(ann, 'deploy', 'deploy');
+  await konnect.clearConversation(ann, 'ann/claude');
+  expect((await inside.activityChannelRows(s, [mention.id])).size).toBe(0);
+  expect((await inside.activityTurnRows(s, [turn.id])).size).toBe(0);
+  // Mentions likewise skip one gone between its two reads.
+  expect((await konnect.mentionsPage(ann)).items).toStrictEqual([]);
+});
+
+test('a page of rows with windows takes the same few queries whatever its size', async () => {
+  const { konnect, ann, bo, cy } = await hub();
+  for (let i = 0; i < 12; i++) {
+    await konnect.sendChannelMessage(i % 2 ? bo : cy, 'general', `ann ${i}`, { mentions: ['ann'] });
+    await konnect.sendChannelMessage(ann, 'general', `ok ${i}`);
+    await konnect.sendMessage(i % 2 ? bo : cy, 'ann', `dm ${i}`);
+    await konnect.sendMessage(ann, i % 2 ? 'bo' : 'cy', `re ${i}`);
+  }
+  const count = async (limit: number) => {
+    let n = 0;
+    const db = konnect.db as unknown as { query: (...a: unknown[]) => Promise<unknown> };
+    const query = db.query.bind(db);
+    db.query = (...a: unknown[]) => { n++; return query(...a); };
+    try {
+      const page = await konnect.activityPage(ann, { limit }, { newer: 3, older: 3 });
+      return { n, rows: page.rows.length };
+    } finally { db.query = query; }
+  };
+  const small = await count(2);
+  const big = await count(24);
+  expect(big.rows).toBe(24);
+  expect(big.n).toBe(small.n);
+});

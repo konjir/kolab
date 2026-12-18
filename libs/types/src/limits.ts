@@ -139,11 +139,15 @@ export const SEARCH_PAGE_DEFAULT = 20;
 export const SEARCH_PAGE_MAX = 50;
 // ---- activity (docs/plans/konnect-activity-grid.md) ----
 
-/** Rows of Activity a page holds when no limit is asked for, and the most one returns (konjir_list_activity): each may carry a window of messages. */
+/**
+ * Rows of Activity a page holds when no limit is asked for, and the most one returns
+ * (konjir_list_activity): each may carry a window of messages, so a page is at most 30 rows of 1 +
+ * 2 × 12 messages, besides each row's burst, read in a fixed number of queries (activityPage).
+ */
 export const ACTIVITY_PAGE_DEFAULT = 20;
-export const ACTIVITY_PAGE_MAX = 50;
+export const ACTIVITY_PAGE_MAX = 30;
 /** The most messages a row's window holds on either side of its mention (konjir_list_activity's context.newer and context.older). */
-export const ACTIVITY_CONTEXT_MAX = 50;
+export const ACTIVITY_CONTEXT_MAX = 12;
 /** The most messages one row marks as its burst or turn: past it, the rest are its conversation's, unmarked. */
 export const ACTIVITY_MARKED_MAX = 50;
 

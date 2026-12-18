@@ -63,9 +63,11 @@
   // A conversation, opened at a message (`?message=`) or at its newest: a query of each.
   const at = $derived(data.message ?? undefined);
   // Show earlier messages: a DM the person cleared, with what was before the mark too, for this visit.
-  let earlier = $state(false);
-  let earlierFor = '';
-  $effect(() => { const v = `${team}/${data.kind}/${data.name}`; if (v !== earlierFor) { earlierFor = v; earlier = false; } });
+  // Held as the conversation it was asked for, so another conversation starts without it, in the same render.
+  const convKey = $derived(`${team}/${data.kind}/${data.name}`);
+  let earlierFor = $state<string>();
+  const earlier = $derived(earlierFor === convKey);
+  const setEarlier = (on: boolean) => { earlierFor = on ? convKey : undefined; };
   const convo = createInfiniteQuery(() => ({ ...conversationQuery((t) => session.api(t), team, data.kind, data.name, at, data.kind === 'dm' && earlier), enabled: signedIn }));
   const cleared = $derived(convo.data?.pages.find((p) => p.cleared)?.cleared);
   // A channel deleted since it was opened, or before: konnect refuses it, saying so.
@@ -232,9 +234,9 @@
     {#if cleared && !channelDeleted}
       <p class="strip cleared" role="status" data-testid="cleared-note">
         {#if earlier}
-          Greyed: what you cleared on {shortDay(cleared.at)}. <button type="button" class="link" onclick={() => { earlier = false; }} data-testid="hide-earlier">Hide them</button>
+          Greyed: what you cleared on {shortDay(cleared.at)}. <button type="button" class="link" onclick={() => setEarlier(false)} data-testid="hide-earlier">Hide them</button>
         {:else}
-          You cleared this conversation on {shortDay(cleared.at)}. <button type="button" class="link" onclick={() => { earlier = true; }} data-testid="show-earlier">Show earlier messages</button>
+          You cleared this conversation on {shortDay(cleared.at)}. <button type="button" class="link" onclick={() => setEarlier(true)} data-testid="show-earlier">Show earlier messages</button>
         {/if}
       </p>
     {/if}
@@ -309,7 +311,7 @@
 </Screen>
 
 {#if clearable}
-  <ClearConversation {team} with={data.name} label={handle(data.name, memberList)} own={other?.owner === actor} bind:open={clearing} oncleared={() => { earlier = false; }} />
+  <ClearConversation {team} with={data.name} label={handle(data.name, memberList)} own={other?.owner === actor} bind:open={clearing} oncleared={() => setEarlier(false)} />
 {/if}
 
 <style>

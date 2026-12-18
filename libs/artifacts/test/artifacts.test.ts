@@ -21,7 +21,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2
  * Channels: #general (c1) in hub. Everyone in hub reads and sends in #general; a DM is read by the
  * two in it and the owner of an agent in it.
  */
-function world(general: string) {
+function world(general: string, docs = '') {
   const who: Record<string, Who> = {
     ann: { team: 'hub', actor: 'ann', kind: 'person', owner: null, owns_team: true, admin: false },
     bo: { team: 'hub', actor: 'bo', kind: 'person', owner: null, owns_team: false, admin: false },
@@ -36,6 +36,7 @@ function world(general: string) {
     async whoIs(t) { if (!who[t]) throw new Error('no session'); return who[t]; },
     async conversationTo(t, to) {
       if (to === '#general') return { channel_id: general, channel: 'general' };
+      if (to === '#docs' && docs) return { channel_id: docs, channel: 'docs' };
       const other = to.replace(/^@/, '');
       if (!who[other] || who[other].team !== who[t].team || other === t) throw new Error(`${to} is not a member`);
       return { dm: [t, other].sort() as [string, string] };
@@ -43,6 +44,7 @@ function world(general: string) {
     async conversationAccess(t, c: ConversationRef, team) {
       const me = who[t];
       if (me.team !== team) return { read: false, send: false, label: '', to: null };
+      if ('channel_id' in c && c.channel_id === docs) return { read: true, send: true, label: '#docs', to: '#docs' };
       if ('channel_id' in c) return c.channel_id === general ? { read: true, send: true, label: '#general', to: '#general' } : { read: false, send: false, label: '', to: null };
       const [a, b] = c.dm;
       if (t === a || t === b) { const o = t === a ? b : a; return { read: true, send: true, label: `@${o}`, to: o }; }
@@ -59,7 +61,7 @@ function world(general: string) {
   return { host, sent, audit, gone };
 }
 
-async function setUp(o: { store?: 'none' } = {}) {
+async function setUp(o: { store?: 'none'; docs?: true } = {}) {
   const konnect = await openKonnect();
   // The rows the module's tables refer to: actors, teams and #general.
   for (const id of ['ann', 'bo', 'cy', 'zed']) await konnect.addActor(id);
@@ -70,7 +72,13 @@ async function setUp(o: { store?: 'none' } = {}) {
   const settings = new Settings(konnect.db);
   const keys = defineArtifactSettings(settings);
   const dir = mkdtempSync(join(tmpdir(), 'konnect-artifacts-'));
-  const w = world(general);
+  let docs = '';
+  if (o.docs) {
+    const s = await konnect.openSession('ann', { team: 'hub' });
+    await konnect.makeChannel(s, 'docs');
+    docs = (await konnect.db.query<{ id: string }>(`select id from channel where team_id = 'hub' and name = 'docs'`)).rows[0].id;
+  }
+  const w = world(general, docs);
   const artifacts = new Artifacts({ db: konnect.db, store: o.store === 'none' ? null : new FolderStore(dir), host: w.host, settings: { registry: settings, keys } });
   return { ...w, artifacts, settings, dir, konnect };
 }
@@ -174,6 +182,21 @@ test('a public link shows the version published, until it is published again; ta
   await settings.set('artifacts.public_kinds', ['html', 'image']);
   await expect(artifacts.published(again.public!.url.split('/').pop()!)).rejects.toThrow(/nothing at this link/);
   await expect(artifacts.share('bo', artifact.id, { public: true })).rejects.toThrow(/a markdown artifact can't have a public link on this installation/);
+});
+
+test('a public link shows nothing while its channel is deleted, and again once it is restored', async () => {
+  const { artifacts, konnect } = await setUp({ docs: true });
+  const { artifact } = await artifacts.publish('bo', { to: '#docs', bytes: enc('v1'), kind: 'markdown', title: 'Doc' });
+  const token = (await artifacts.share('bo', artifact.id, { public: true })).public!.url.split('/').pop()!;
+  const dm = await artifacts.publish('bo', { to: '@ann', bytes: enc('d1'), kind: 'markdown', title: 'Direct' });
+  const dmToken = (await artifacts.share('bo', dm.artifact.id, { public: true })).public!.url.split('/').pop()!;
+  expect((await artifacts.published(token)).title).toBe('Doc');
+  await konnect.db.query(`update channel set deleted_at = now(), deleted_by = 'ann', purge_after = now() + interval '7 days' where team_id = 'hub' and name = 'docs'`);
+  await expect(artifacts.published(token)).rejects.toThrow(/nothing at this link/);
+  // One in a direct conversation has no channel, and is still there.
+  expect((await artifacts.published(dmToken)).title).toBe('Direct');
+  await konnect.db.query(`update channel set deleted_at = null, deleted_by = null, purge_after = null where team_id = 'hub' and name = 'docs'`);
+  expect((await artifacts.published(token)).title).toBe('Doc');
 });
 
 test('a live page is served in its frame with the installation\'s script sources; an admin adds one', async () => {
