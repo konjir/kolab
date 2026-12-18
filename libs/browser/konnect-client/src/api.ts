@@ -217,10 +217,16 @@ export const toMsg = (m: ChannelMessage | Message): Msg => ({
  */
 export interface ConversationPageOf { messages: Msg[]; next?: string; newer?: string; opened?: 'around' | 'missing'; cleared?: ClearMark }
 
-/** A conversation's page at `at`, from konnect: around a message if it can be, else the newest, saying why. */
-export async function conversationPage(api: KonnectApi, kind: ConversationKind, name: string, at?: PageAt): Promise<ConversationPageOf> {
+/**
+ * A conversation's page at `at`, from konnect: around a message if it can be, else the newest,
+ * saying why. With `agent`, one of the person's own agents, a DM is that agent's with `name`
+ * (agentMessages), not the person's own.
+ */
+export async function conversationPage(api: KonnectApi, kind: ConversationKind, name: string, at?: PageAt, agent?: string): Promise<ConversationPageOf> {
   const read = async (where?: PageAt): Promise<ConversationPageOf> => {
-    const page = kind === 'channel' ? await api.channelMessages(name, where) : await api.directMessages(name, where);
+    const page = kind === 'channel' ? await api.channelMessages(name, where)
+      : agent ? await api.agentMessages(agent, name, where)
+      : await api.directMessages(name, where);
     return { messages: (page.messages as (ChannelMessage | Message)[]).map(toMsg), next: page.next ?? undefined, newer: page.newer ?? undefined, ...(page.cleared ? { cleared: page.cleared } : {}) };
   };
   if (!at?.around) return read(at);

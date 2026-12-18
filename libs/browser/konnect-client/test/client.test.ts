@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { KonnectRefused, konnectApi, type ToolCaller } from '../src/index.ts';
+import { KonnectRefused, conversationPage, konnectApi, type ToolCaller } from '../src/index.ts';
 import { authedFetch } from '../src/mcp.ts';
 
 describe('calls', () => {
@@ -27,6 +27,38 @@ describe('calls', () => {
     expect(calls).toStrictEqual([
       { name: 'konjir_list_activity', arguments: { limit: 20, context: { newer: 6, older: 6 } } },
       { name: 'konjir_list_activity', arguments: { limit: 20, context: { newer: 1, older: 2 }, cursor: 'c1' } },
+    ]);
+  });
+});
+
+describe('an agent\'s conversation', () => {
+  test('agentMessages reads one of the person\'s agents\' DMs, paged both ways and around a message', async () => {
+    const calls: unknown[] = [];
+    const k = konnectApi({ callTool: async (req) => { calls.push(req); return { structuredContent: { agent: 'ann-kj', with: 'cy', messages: [], next: null } }; } });
+    await k.agentMessages('ann-kj', 'cy');
+    await k.agentMessages('ann-kj', 'cy', { around: 'm5' });
+    await k.agentMessages('ann-kj', 'cy', { cursor: 'c1' });
+    expect(calls).toStrictEqual([
+      { name: 'konjir_list_agent_messages', arguments: { agent: 'ann-kj', with: 'cy', limit: 50 } },
+      { name: 'konjir_list_agent_messages', arguments: { agent: 'ann-kj', with: 'cy', limit: 50, around: 'm5' } },
+      { name: 'konjir_list_agent_messages', arguments: { agent: 'ann-kj', with: 'cy', limit: 50, cursor: 'c1' } },
+    ]);
+  });
+
+  test('conversationPage with an agent reads that agent\'s conversation, and its newest when the message isn\'t there', async () => {
+    const calls: { name: string; arguments?: Record<string, unknown> }[] = [];
+    const msg = { id: 'm9', from: 'cy', to: 'ann-kj', message: 'hi', reply_to: null, sent_at: '2026-12-18T00:00:00.000Z', read_at: null };
+    const k = konnectApi({
+      callTool: async (req) => {
+        calls.push(req);
+        return req.arguments?.around ? { isError: true, content: [{ type: 'text', text: 'no message m1 here' }] } : { structuredContent: { agent: 'ann-kj', with: 'cy', messages: [msg], next: null } };
+      },
+    });
+    const page = await conversationPage(k, 'dm', 'cy', { around: 'm1' }, 'ann-kj');
+    expect(page.opened).toBe('missing');
+    expect(page.messages.map((m) => m.id)).toStrictEqual(['m9']);
+    expect(calls.map((c) => [c.name, c.arguments?.agent, c.arguments?.with])).toStrictEqual([
+      ['konjir_list_agent_messages', 'ann-kj', 'cy'], ['konjir_list_agent_messages', 'ann-kj', 'cy'],
     ]);
   });
 });
