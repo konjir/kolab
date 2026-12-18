@@ -6,7 +6,7 @@ import type { AgentProfile, ConfigVersion } from '@konjir/types';
 import {
   accountsOf, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LIMITS,
   namesOf, noteNameProblem, permissionsOf, profileNameProblem, removedProfiles, saidOf, toggled, wakeOnProblem, whatOf,
-  behind, runsLine, harnessCannot, otherTeams, panelLine, runProfiles,
+  behind, runsLine, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
   emptyMcpForm, formOf, looksSecret, mcpFormProblem, mcpWhat, modelsDraftOf, modelsOf, serverOf, urlLooksSecret,
 } from '#lib/agent-config.ts';
 import { noteHref, profileHref, teamHref, versionHref } from '#lib/routes.ts';
@@ -196,7 +196,9 @@ describe('the command to run, and the teams to copy from', () => {
   });
   test('Codex can\'t be given a variable under another name than it holds: said, for Codex alone', () => {
     const p = { mcp: [{ name: 'files', command: 'x', env: { ROOT: '${HOME}', HOME: '${HOME}', MODE: 'read' }, unasked: false }, { name: 'gh', url: 'https://x.example', headers: { Authorization: 'Bearer ${T}' }, unasked: true }] };
-    expect(harnessCannot('codex', p)).toStrictEqual(['Codex can\'t be given MCP server files\'s variable ROOT under a name other than the one it holds, so it starts without files.']);
+    expect(harnessCannot('codex', p)).toStrictEqual(['In Codex, the agent starts without MCP server files: ROOT is set from HOME, and Codex can only pass a variable on under its own name. Set it as HOME = ${HOME}, or give ROOT a plain value.']);
+    expect(mcpSettings({ name: 'gh', url: 'https://x.example', headers: { Authorization: 'Bearer ${GITHUB_TOKEN}' }, unasked: true })).toStrictEqual(['Authorization: Bearer ${GITHUB_TOKEN}']);
+    expect(mcpSettings({ name: 'files', command: 'npx', env: { ROOT: '${HOME}', MODE: 'read' }, unasked: false })).toStrictEqual(['ROOT = ${HOME}', 'MODE = read']);
     expect(harnessCannot('claude', p)).toStrictEqual([]);
     expect(harnessCannot('codex', undefined)).toStrictEqual([]);
   });

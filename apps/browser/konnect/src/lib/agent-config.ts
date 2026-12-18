@@ -218,6 +218,17 @@ export const urlLooksSecret = (url: string): boolean => /[?&](?:token|key|api[-_
 
 /** A server in a line: where it is, or what is run. */
 export const mcpWhat = (s: ProfileMcp) => s.url ?? [s.command, ...(s.args ?? [])].join(' ');
+/** A server's headers and variables, one line each, as its row shows them: a secret is a variable's name, so nothing is hidden. */
+export const mcpSettings = (s: ProfileMcp): string[] => [
+  ...Object.entries(s.headers ?? {}).map(([k, v]) => `${k}: ${v}`),
+  ...Object.entries(s.env ?? {}).map(([k, v]) => `${k} = ${v}`),
+];
+/** Said when Codex is to start without a server whose variables are set from others of other names (`ROOT = ${HOME}`). */
+export function codexLeavesOut(server: string, renamed: readonly (readonly [string, string])[]): string {
+  const from = renamed.map(([k, n]) => `${k} is set from ${n}`).join(', ');
+  const fix = renamed.map(([k, n]) => `${n} = \${${n}}`).join(', ');
+  return `In Codex, the agent starts without MCP server ${server}: ${from}, and Codex can only pass a variable on under its own name. Set it as ${fix}, or give ${renamed.map(([k]) => k).join(', ')} a plain value.`;
+}
 
 /** Said where a value is typed. */
 export const NAME_A_VARIABLE = 'Name a variable, as ${GITHUB_TOKEN}, instead of typing a token: the profile is kept by the service, and each machine supplies the value.';
@@ -327,8 +338,8 @@ export function panelLine(c: { agent: string; harness: Harness; profile: string 
 export function harnessCannot(harness: Harness, profile: Pick<AgentProfile, 'mcp'> | undefined): string[] {
   if (harness !== 'codex' || !profile?.mcp) return [];
   return profile.mcp.flatMap((s) => {
-    const renamed = Object.entries(s.env ?? {}).filter(([k, v]) => { const n = namedIn(v); return n && n.name !== k; }).map(([k]) => k);
-    return renamed.length ? [`Codex can't be given MCP server ${s.name}'s ${renamed.length === 1 ? 'variable' : 'variables'} ${renamed.join(', ')} under ${renamed.length === 1 ? 'a name' : 'names'} other than the one${renamed.length === 1 ? '' : 's'} ${renamed.length === 1 ? 'it holds' : 'they hold'}, so it starts without ${s.name}.`] : [];
+    const renamed = Object.entries(s.env ?? {}).flatMap(([k, v]) => { const n = namedIn(v); return n && n.name !== k ? [[k, n.name] as const] : []; });
+    return renamed.length ? [codexLeavesOut(s.name, renamed)] : [];
   });
 }
 

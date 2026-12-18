@@ -216,7 +216,7 @@ export function serversFor(tool: Tool, mcp: ProfileMcp[] | undefined, env: Recor
     const renamed = tool === 'codex' ? Object.entries(s.env ?? {}).filter(([k, v]) => { const n = namedIn(v); return n && n.name !== k; }) : [];
     if (renamed.length) {
       const [k, v] = renamed[0];
-      said.push(`MCP server ${s.name} is left out for Codex: its variable ${k} holds ${v}, and Codex passes a variable on only under its own name. Name it ${namedIn(v)!.name} in the profile, or run the agent in another harness.`);
+      said.push(`In Codex, the agent starts without MCP server ${s.name}: ${k} is set from ${namedIn(v)!.name}, and Codex can only pass a variable on under its own name. Set it as ${namedIn(v)!.name} = \${${namedIn(v)!.name}}, or give ${k} a plain value.`);
       continue;
     }
     servers.push(s);

@@ -134,6 +134,39 @@ if (!process.env.KONJIR_E2E_SEED_FILE) {
   });
   if (!res.ok) console.warn(`the sample table wasn't made: ${res.status} ${await res.text()}`);
 }
+// Agents' configuration to try, by hand (docs/plans/konnect-agent-config.md): Ann's profiles in hub,
+// one with MCP servers and a model for each harness; kj kept on researcher, and running, saying what
+// it started with (an older version, so its page says the profile moved on); and in ops her
+// instructions and a profile, for Copy from… (hub's instructions are left empty, where it is offered).
+if (!process.env.KONJIR_E2E_SEED_FILE) {
+  await konnect.setProfile(tokens.ann!, 'researcher', {
+    purpose: 'Reads papers and sums them up', instructions: 'Cite every source.', act_for: 'me', wake_on: ['general'], permissions: { level: 'edits' },
+    mcp: [
+      { name: 'github', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: 'Bearer ${GITHUB_TOKEN}' }, unasked: true },
+      { name: 'files', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '.'], env: { ROOT: '${HOME}' }, unasked: false },
+    ],
+    models: { claude: 'claude-sonnet-5-5', opencode: 'anthropic/claude-sonnet-5-5' },
+  });
+  await konnect.setProfile(tokens.ann!, 'researcher', { instructions: 'Cite every source, with page numbers.' }, 1);
+  await konnect.setProfile(tokens.ann!, 'writer', { purpose: 'Drafts release notes', instructions: 'Short sentences.' });
+  await konnect.setAgentProfile(tokens.ann!, 'kj', 'researcher');
+  // A person holds one hand-issued session at a time: Ann's hub one ends, for one in ops.
+  await konnect.endSession(tokens.ann!, by);
+  const annOps = await konnect.openSession('ann', { team: 'ops', ...by });
+  await konnect.setProfile(annOps, '', { instructions: 'Be brief, and say what you changed.' });
+  await konnect.setProfile(annOps, 'deployer', { purpose: 'Watches deploys', instructions: 'Say when a deploy fails, and why.', wake_on: ['deploys'], permissions: { level: 'ask' } });
+  await konnect.endSession(annOps, by);
+  const kj = await konnect.openSession('ann-kj', { team: 'hub', ...by });
+  const runs = { profile: 'researcher', profile_version: 1, harness: 'opencode', harness_version: '2.6.3', level: 'edits', machine: 'build-box', konnect: '0.13.0' };
+  const protocol = '2026-07-28';
+  const say = () => fetch(`http://127.0.0.1:${port}/mcp`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${kj}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': protocol, 'mcp-method': 'tools/call', 'mcp-name': 'konjir_say_state' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'konjir_say_state', arguments: { state: 'idle', runs }, _meta: { 'io.modelcontextprotocol/protocolVersion': protocol, 'io.modelcontextprotocol/clientInfo': { name: 'konnect-local', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} } } }),
+  }).then((r) => r.text()).catch((e: unknown) => console.warn(`kj's state wasn't said: ${String(e)}`));
+  await say();
+  setInterval(() => { void say(); }, 30_000).unref();
+}
 console.log(`konnect: http://localhost:${port}/ (sign in: you are Ann)`);
 console.log(`Bo's session (send Ann a DM with konjir_send_message at http://127.0.0.1:${port}/mcp): ${tokens.bo}`);
 const stop = async () => { await server.close(); await konnect.close(); process.exit(0); };

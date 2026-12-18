@@ -111,7 +111,7 @@ test('a server is left out where it can\'t start, and said: a variable it names 
   expect(serversFor('opencode', [files], { HOME: '' }).servers).toStrictEqual([]);
   // Codex passes a variable on under its own name: ROOT holding ${HOME} can't be given it.
   const root: ProfileMcp = { name: 'root', command: 'x', env: { ROOT: '${HOME}' }, unasked: false };
-  expect(serversFor('codex', [root, files], env)).toStrictEqual({ servers: [files], said: ['MCP server root is left out for Codex: its variable ROOT holds ${HOME}, and Codex passes a variable on only under its own name. Name it HOME in the profile, or run the agent in another harness.'] });
+  expect(serversFor('codex', [root, files], env)).toStrictEqual({ servers: [files], said: ['In Codex, the agent starts without MCP server root: ROOT is set from HOME, and Codex can only pass a variable on under its own name. Set it as HOME = ${HOME}, or give ROOT a plain value.'] });
   expect(serversFor('claude', [root], env).servers).toStrictEqual([root]);
 });
 
