@@ -244,9 +244,12 @@ export type OutboxState = typeof OUTBOX_STATES[number];
 
 /**
  * Something an agent should look at, in one team: an actor's answers there (the messages waiting
- * for them). Each names its team, so only that team's subscribers are told (D50, TEN12).
+ * for them). Each names its team, so only that team's subscribers are told (D50, TEN12). With
+ * `agents`, it is about the actor's own agents alone, a message one of them sent or was sent, and
+ * nothing of the actor's own changed: it signals their agents' resource, not their answers
+ * (docs/plans/konnect-streamline.md, 1.4).
  */
-export type InboxEvent = { inbox: 'actor'; team: string; actor: string };
+export type InboxEvent = { inbox: 'actor'; team: string; actor: string; agents?: true };
 
 /**
  * A session ended, so its token is revoked: every listen stream it holds closes (D41).

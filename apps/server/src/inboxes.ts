@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } f
 import { McpResource, McpToolRegistry, type McpHandlerContext } from '@onivoro/server-mcp';
 import { Konnect, RoleError, type ListenerState } from '@konjir/engine';
 import { MESSAGES_AT_ONCE, UNREAD_COUNT_CEILING, isInboxEvent } from '@konjir/types';
+import { AgentStates } from './agent-states.js';
+import { agentsStatus } from './agents-status.js';
 import { ListenStreams } from './listen-streams.js';
 import { sessionOf } from './results.js';
 import { KONNECT } from './tokens.js';
@@ -18,6 +20,7 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
     @Inject(KONNECT) private readonly konnect: Konnect,
     @Inject(McpToolRegistry) private readonly registry: McpToolRegistry,
     @Inject(ListenStreams) private readonly streams: ListenStreams,
+    @Inject(AgentStates) private readonly states: AgentStates,
   ) {}
 
   /** Changes waiting to be signalled, gathered so one write's several changes cost one session check. */
@@ -99,6 +102,25 @@ export class Inboxes implements OnModuleInit, OnModuleDestroy {
       channels: await this.konnect.unreadChannels(session),
     };
     return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(body, null, 2) }] };
+  }
+
+  @McpResource({
+    name: 'konjir_agents',
+    uri: 'konjir://agents/{team}/{owner}',
+    isTemplate: true,
+    title: 'Your agents in your team',
+    description: 'For a person: your own agents in your session\'s team, as konjir_list_my_agents_status gives them. Signalled when a message one of them sent or was sent changes nothing of yours (a message to you or from you signals your answers instead). Subscribe to it as konjir_whoami\'s subscribe_agents names it. Only your own, in your own team, can be read or subscribed to.',
+    mimeType: 'application/json',
+  })
+  async agents(uri: URL, vars: Record<string, string | string[]>, context?: McpHandlerContext) {
+    const session = sessionOf(context?.authInfo);
+    if (!session) throw new RoleError('reading your agents needs a session token');
+    const me = await this.konnect.sessionInfo(session);
+    if (decoded(vars.owner) !== me.actor || decoded(vars.team) !== me.team) {
+      throw new RoleError('you can only read your own agents, in your session\'s team');
+    }
+    const body = await agentsStatus(this.konnect, this.states, this.streams, session);
+    return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(body) }] };
   }
 }
 

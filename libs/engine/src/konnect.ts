@@ -717,21 +717,27 @@ export const EVENT_CHANNEL = 'konjir_events';
  * its own listeners. `resync` stands in for an event too long for NOTIFY: re-read everything.
  * `work` says a job in the outbox is free for any process's worker to take (REV3, W1.8).
  */
-type Notice = { from: string; event: KonnectEvent } | { from: string; resync: true } | { from: string; work: true };
+export type Notice = { from: string; event: KonnectEvent } | { from: string; resync: true } | { from: string; work: true };
 
 /**
  * An inbox event as it goes over EVENT_CHANNEL (D50): its team rides on the notice, beside an
  * `event` in the shape a release before D50 reads, which ignores a field it doesn't know on a
  * notice (W1.8) but would drop an event with one. So during a rolling deploy an older process
- * still hears a newer one's changes, and signals them as it always has.
+ * still hears a newer one's changes, and signals them as it always has. An event's `agents`
+ * rides on the notice too: a release before it ignores it, and signals the actor's answers.
  */
-type WireNotice = { from: string; team?: string; event: Record<string, unknown> } | { from: string; resync: true } | { from: string; work: true };
+type WireNotice = { from: string; team?: string; agents?: true; event: Record<string, unknown> } | { from: string; resync: true } | { from: string; work: true };
+
+/** What one transaction's repeats of an event are folded by: its fields, in one order. */
+function eventKey(e: KonnectEvent): string {
+  return isInboxEvent(e) ? JSON.stringify(['actor', e.team, e.actor, !!e.agents]) : JSON.stringify(e);
+}
 
 /** A Notice as it is written to EVENT_CHANNEL. */
-function wireOf(n: Notice): WireNotice {
+export function wireOf(n: Notice): WireNotice {
   if (!('event' in n) || !isInboxEvent(n.event)) return n;
-  const { team, ...event } = n.event;
-  return { from: n.from, team, event };
+  const { team, agents, ...event } = n.event;
+  return { from: n.from, team, ...(agents ? { agents } : {}), event };
 }
 
 /**
@@ -837,7 +843,10 @@ export function isKonnectEvent(x: unknown): x is KonnectEvent {
   if (!isObject(x)) return false;
   // An inbox event names its team (D50): a team's name, never an id or a token.
   if ('inbox' in x && !(typeof x.team === 'string' && isTeamName(x.team))) return false;
-  if (x.inbox === 'actor') return hasKeys(x, 'inbox', 'team', 'actor') && typeof x.actor === 'string' && ACTOR_ID.test(x.actor);
+  if (x.inbox === 'actor') {
+    return (hasKeys(x, 'inbox', 'team', 'actor') || (hasKeys(x, 'inbox', 'team', 'actor', 'agents') && x.agents === true))
+      && typeof x.actor === 'string' && ACTOR_ID.test(x.actor);
+  }
   // A session's sessionKey: a sha256, base64url, never the token itself.
   if (x.session === 'ended') return hasKeys(x, 'session', 'id') && typeof x.id === 'string' && SESSION_KEY.test(x.id);
   return false;
@@ -849,23 +858,25 @@ export function isKonnectEvent(x: unknown): x is KonnectEvent {
  * which this release ignores, or anything else, which it drops. Fields a later release adds to a
  * notice it knows are ignored too; a notice carrying an `event` must carry a valid one.
  *
- * An inbox event's team is the notice's `team` (WireNotice). One without it comes from a
- * release before D50, during a rolling deploy, and can't say which team changed: it is heard as
- * a resync, which tells every subscriber to re-read, rather than as that change in every team or
- * in none.
+ * An inbox event's team is the notice's `team` (WireNotice), and so is its `agents`. One without
+ * a team comes from a release before D50, during a rolling deploy, and can't say which team
+ * changed: it is heard as a resync, which tells every subscriber to re-read, rather than as that
+ * change in every team or in none.
  */
-function noticeOf(x: unknown): Notice | 'later' | undefined {
+export function noticeOf(x: unknown): Notice | 'later' | undefined {
   if (!isObject(x) || typeof x.from !== 'string') return undefined;
   if ('event' in x) {
     const e = x.event;
     if (isObject(e) && 'inbox' in e) {
-      if ('team' in e) return undefined;   // the team rides on the notice, never in the event
+      // The team, and `agents`, ride on the notice, never in the event.
+      if ('team' in e || 'agents' in e) return undefined;
       // A layer's inbox, which a release before migration 0071 still signals during a rolling
       // deploy: nobody subscribes to one now, so it is ignored, not dropped.
       if (e.inbox === 'layer') return 'later';
       // A valid event but for its team, which a release before D50 doesn't send.
       if (!('team' in x)) return isKonnectEvent({ ...e, team: 'k' }) ? { from: x.from, resync: true } : undefined;
-      const event = { ...e, team: x.team };
+      if ('agents' in x && x.agents !== true) return undefined;
+      const event = { ...e, team: x.team, ...(x.agents === true ? { agents: true } : {}) };
       return isKonnectEvent(event) ? { from: x.from, event } : undefined;
     }
     return isKonnectEvent(e) ? { from: x.from, event: e } : undefined;
@@ -1286,8 +1297,14 @@ export class Konnect {
       // Each attempt starts empty, so a transaction ever run again would notify again.
       const sent = events = new Map<string, KonnectEvent>();
       const result = await fn(tx, async (event) => {
-        const key = JSON.stringify(event);
+        const key = eventKey(event);
         if (sent.has(key)) return; // Postgres folds a repeated notification in one transaction too
+        // An actor's answers signalled say their agents' traffic moved too (1.4): the agents' own
+        // event goes only when their answers don't.
+        if (isInboxEvent(event)) {
+          if (event.agents && sent.has(eventKey({ inbox: 'actor', team: event.team, actor: event.actor }))) return;
+          if (!event.agents) sent.delete(eventKey({ ...event, agents: true }));
+        }
         sent.set(key, event);
         // A session ended inside a request is found ended by that request's next lookup (request.ts).
         if (isSessionEnded(event)) this.requests.forget({ ids: [event.id] });
@@ -5504,11 +5521,14 @@ export class Konnect {
       if (opts.attach) await opts.attach(tx, id);
       if (run) await tx.query(`insert into message_run(message_id, team_id, agent_run) values ($1, $2, $3)`, [id, s.team, run]);
       await signal({ inbox: 'actor', team: s.team, actor: to });
-      // The owner of an agent at either end reads it (agentMessagesPage): their answers are signalled
-      // too, unchanged, so an open listen stream of theirs hears that their agents' traffic moved.
+      // The owner of an agent at either end reads it (agentMessagesPage): their agents' resource is
+      // signalled, so an open listen stream of theirs hears that their agents' traffic moved. Their
+      // answers aren't, which it didn't change, unless the message is to them, or from them.
       const readers = readersOf(members);
       const owners = [...new Set([readers.get(s.actor_id), readers.get(to)])].filter((o): o is string => !!o);
-      for (const owner of owners) if (owner !== to) await signal({ inbox: 'actor', team: s.team, actor: owner });
+      for (const owner of owners) {
+        if (owner !== to) await signal({ inbox: 'actor', team: s.team, actor: owner, ...(owner === s.actor_id ? {} : { agents: true as const }) });
+      }
       // Their owners may be pushed of it too (agentPushes), so the job is queued for them as well.
       queued = await this.enqueuePush(tx, { kind: 'dm', team: s.team, id, recipients: [to, ...owners] });
       return { id, from: s.actor_id, to, message: body, reply_to: opts.replyTo ?? null, sent_at: iso(sent.sent_at)!, read_at: null, ...readableBy(readers, s.actor_id, to) };
@@ -6244,10 +6264,11 @@ export class Konnect {
         }
       }
       // The owner of the agent that sent it, or of an agent it mentions, reads it in their agents'
-      // activity (agentActivity): their answers are signalled too, unchanged, when nothing else did.
+      // activity (agentActivity): their agents' resource is signalled (1.4), when their answers
+      // weren't, which it didn't change.
       const readers = readersOf(members);
       const owners = [...new Set([s.actor_id, ...mentions].map((x) => readers.get(x)))].filter((o): o is string => !!o && o !== s.actor_id);
-      for (const owner of owners) if (!signalled.includes(owner)) await signal({ inbox: 'actor', team: s.team, actor: owner });
+      for (const owner of owners) if (!signalled.includes(owner)) await signal({ inbox: 'actor', team: s.team, actor: owner, agents: true });
       queued = await this.enqueuePush(tx, { kind: 'channel', team: s.team, id, recipients: [...new Set([...signalled, ...owners])] });
       return {
         sent: { id, channel: c.name, from: s.actor_id, message: body, reply_to: opts.replyTo ?? null, mentions, sent_at: iso(sent.sent_at)! },

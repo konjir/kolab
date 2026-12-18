@@ -35,8 +35,9 @@ test('an agent sends a message to another owner\'s agent it waits unread in thei
   const sent = await konnect.sendMessage(annAgent, 'bo-claude', 'Are you taking the importer? I have the exporter.');
   // Each agent's owner reads it, and the result says so (Lee, 2026-11-22).
   expect(sent).toStrictEqual({ id: sent.id, from: 'ann-claude', to: 'bo-claude', message: 'Are you taking the importer? I have the exporter.', reply_to: null, sent_at: sent.sent_at, read_at: null, readable_by: ['ann', 'bo'] });
-  // The recipient's answers are signalled, and each agent's owner's, unchanged, and not the sender's.
-  expect(events).toStrictEqual([{ inbox: 'actor', team: 'hub', actor: 'bo-claude' }, { inbox: 'actor', team: 'hub', actor: 'ann' }, { inbox: 'actor', team: 'hub', actor: 'bo' }]);
+  // The recipient's answers are signalled, and each agent's owner's agents' resource (1.4 of
+  // docs/plans/konnect-streamline.md), not their answers, which it didn't change; not the sender's.
+  expect(events).toStrictEqual([{ inbox: 'actor', team: 'hub', actor: 'bo-claude' }, { inbox: 'actor', team: 'hub', actor: 'ann', agents: true }, { inbox: 'actor', team: 'hub', actor: 'bo', agents: true }]);
 
   // It waits unread; looking at the answers marks nothing.
   expect(await konnect.unreadMessages(boAgent)).toStrictEqual({ unread: 1, items: [sent] });
@@ -58,7 +59,7 @@ test('an agent sends a message to another owner\'s agent it waits unread in thei
   events.length = 0;
   const reply = await konnect.sendMessage(boAgent, 'ann-claude', 'Yes, the importer is mine.', { replyTo: sent.id });
   expect(reply).toMatchObject({ from: 'bo-claude', to: 'ann-claude', reply_to: sent.id, read_at: null });
-  expect(events).toStrictEqual([{ inbox: 'actor', team: 'hub', actor: 'ann-claude' }, { inbox: 'actor', team: 'hub', actor: 'bo' }, { inbox: 'actor', team: 'hub', actor: 'ann' }]);
+  expect(events).toStrictEqual([{ inbox: 'actor', team: 'hub', actor: 'ann-claude' }, { inbox: 'actor', team: 'hub', actor: 'bo', agents: true }, { inbox: 'actor', team: 'hub', actor: 'ann', agents: true }]);
   expect((await konnect.unreadMessages(annAgent)).items).toStrictEqual([reply]);
 
   // Each side lists the exchange, newest first; the sender sees when theirs was read.

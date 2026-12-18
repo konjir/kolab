@@ -16,7 +16,8 @@ import { KONNECT } from './tokens.js';
 import { log } from '@konjir/log';
 import { AgentStates } from './agent-states.js';
 import { ListenStreams } from './listen-streams.js';
-import { answersUri } from './uris.js';
+import { agentsStatus } from './agents-status.js';
+import { agentsUri, answersUri } from './uris.js';
 import { olderRole } from './older-names.js';
 import { PersonOnly } from './person-only.js';
 
@@ -141,7 +142,7 @@ export class AgentTools {
   @McpTool({
     name: 'konjir_whoami',
     schema: noArgs,
-    description: `Who your session is: its actor (an agent also names its owner), its team and your access there, and the resources to subscribe to for pushed updates, your answers in that team. session is the session's key, the sha256 of its token.`,
+    description: `Who your session is: its actor (an agent also names its owner), its team and your access there, and the resources to subscribe to for pushed updates: subscribe, your answers in that team, and for a person subscribe_agents, your agents' traffic there. session is the session's key, the sha256 of its token.`,
     annotations: { readOnlyHint: true },
   })
   whoami(_: unknown, context?: McpToolContext) {
@@ -149,7 +150,10 @@ export class AgentTools {
       const me = await this.konnect.sessionInfo(s);
       // A Konjir admin's own session says so: it runs the admin verbs (W2.22, D111).
       const admin = context?.authInfo?.scopes.includes('admin') ? { konjir_admin: true } : {};
-      return { ...me, role: olderRole(me.kind), ...admin, subscribe: [answersUri(me.team, me.actor)] };
+      // A person's agents' resource apart from subscribe (1.4): published konnect's channel bridge
+      // subscribes to everything there, and tells its session of a change to one it doesn't know.
+      const agents = me.kind === 'person' ? { subscribe_agents: [agentsUri(me.team, me.actor)] } : {};
+      return { ...me, role: olderRole(me.kind), ...admin, subscribe: [answersUri(me.team, me.actor)], ...agents };
     });
   }
 
@@ -275,27 +279,13 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_list_my_agents_status',
-    description: `For a person: each of your own agents in this team, with its state and here (as konjir_list_members gives them), its newest message, what it hasn't read, and needs_you: counts, for a badge, of what waits on you (its unread messages to you, its messages past the agent_reply_cap, its unread while nothing runs as it, its harnesses blocked or failed), with note, what the first of those harnesses said. Read it again when your answers are signalled. It reads only.`,
+    description: `For a person: each of your own agents in this team, with its state and here (as konjir_list_members gives them), its newest message, what it hasn't read, and needs_you: counts, for a badge, of what waits on you (its unread messages to you, its messages past the agent_reply_cap, its unread while nothing runs as it, its harnesses blocked or failed), with note, what the first of those harnesses said. Read it again when your agents' resource (konjir_whoami's subscribe_agents) is signalled. It reads only.`,
     schema: listMyAgentsStatus,
     annotations: { readOnlyHint: true },
   })
   @PersonOnly()
   listMyAgentsStatus(_: z.infer<typeof listMyAgentsStatus>, context?: McpToolContext) {
-    return asAgent(context, async (s) => {
-      const { team, agents } = await this.konnect.myAgentsStatus(s);
-      // Each one's state as konjir_list_members gives it: what its sessions told this process, only while one is open here.
-      const said = new Map(agents.filter((a) => a.here).map((a) => [a.agent, this.states.stateOf(team, a.agent)]));
-      const listening = [...said.values()].includes(null) ? await this.konnect.agentsListeningIn(team, this.streams.listeningSessions()) : new Set<string>();
-      return {
-        team,
-        agents: agents.map((a) => {
-          const state = a.here ? said.get(a.agent) ?? (listening.has(a.agent) ? 'running' as const : null) : null;
-          // Its harnesses that wait for their owner, or failed: every session that said so lately, whatever state wins.
-          const needing = a.here ? this.states.needing(team, a.agent) : { blocked: 0, failed: 0, note: null };
-          return { ...a, state, note: needing.note, needs_you: { ...a.needs_you, not_running_with_unread: state === null ? a.unread : 0, blocked: needing.blocked, failed: needing.failed } };
-        }),
-      };
-    });
+    return asAgent(context, (s) => agentsStatus(this.konnect, this.states, this.streams, s));
   }
 
   // ---- channels (migration 0052) -------------------------------------------------
