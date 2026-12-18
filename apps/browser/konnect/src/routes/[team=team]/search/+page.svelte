@@ -20,7 +20,7 @@
   import { tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { Avatar, Icon } from '@konjir/browser-ui';
-  import { keys } from '@konjir/konnect-client/query';
+  import { keys, whenAgentsUpdate } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import type { SearchResult } from '@konjir/types';
   import type { GridRow } from '#lib/activity-grid.ts';
@@ -89,6 +89,8 @@
 
   // Show context: each result's row of the grid, read with the person's Activity store for the team.
   const store = $derived(activityStore(session.me?.actor ?? session.cache.person ?? '', data.team, () => session.api(data.team)));
+  // An update of the person's agents' resource: the agents' conversations open here read their newest end again.
+  $effect(() => { const s = store; return whenAgentsUpdate(data.team, () => void s.refreshAgentConversations()); });
   const rows = $derived(new Map(groups.flatMap((g) => g.results.map((r) => [r.id, matchRow(r)] as const))));
   /** The results whose context is open, and how its reading went. */
   const opened = new SvelteMap<string, 'reading' | 'ready' | 'gone' | 'failed'>();
