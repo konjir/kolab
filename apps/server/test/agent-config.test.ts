@@ -10,7 +10,7 @@ const PROTOCOL = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'konnect', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 const TOOLS = [
   'konjir_read_agent_config', 'konjir_list_profiles', 'konjir_set_profile', 'konjir_remove_profile', 'konjir_list_notes', 'konjir_read_note', 'konjir_write_note',
-  'konjir_remove_note', 'konjir_list_config_versions', 'konjir_revert_config', 'konjir_ran_schedule', 'konjir_set_agent_profile',
+  'konjir_remove_note', 'konjir_list_config_versions', 'konjir_revert_config', 'konjir_ran_schedule', 'konjir_set_agent_profile', 'konjir_copy_agent_config',
 ];
 
 async function world() {
@@ -113,7 +113,7 @@ test('what an agent may not do, and a stale or oversized write, come back as too
   const { call, ann, agent } = await world();
   await call(ann, 'konjir_set_profile', { name: 'researcher', instructions: 'One.' });
   expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, act_for: 'team' }))
-    .toStrictEqual({ error: expect.stringContaining('ann-claude is an agent: only ann sets whom a profile\'s agent obeys and what it does unasked (act_for)') });
+    .toStrictEqual({ error: expect.stringContaining('ann-claude is an agent: only ann sets whom a profile\'s agent obeys, what it does unasked, and its MCP servers and models (act_for)') });
   expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, permissions: { level: 'all' } })).toStrictEqual({ error: expect.stringContaining('(permissions)') });
   expect(await call(agent, 'konjir_remove_profile', { name: 'researcher' })).toStrictEqual({ error: expect.stringContaining('insufficient_scope') }); // PersonOnly
   expect(await call(agent, 'konjir_revert_config', { profile: 'researcher', version: 1 })).toStrictEqual({ error: expect.stringContaining('insufficient_scope') }); // PersonOnly

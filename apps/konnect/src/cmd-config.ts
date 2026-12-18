@@ -29,6 +29,7 @@ import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { helpFor } from './help.js';
 import { printable } from './names.js';
+import { HARNESSES, HARNESS_NAMES, MAX_PROFILE_MCP, McpProblem, checkMcpServer, checkModels, type Harness, type ProfileMcp, type ProfileModels } from './mcp-check.js';
 import { MAX_SCHEDULES, cronLine, dueAt, localZone, scheduleFault, schedulesOf, timeSays, unrunnable, writable, type ProfileSchedule } from './schedule.js';
 
 /** What `--clear` takes, and the field of a profile each clears. */
@@ -108,10 +109,36 @@ async function writeEdited<T>(ctx: Ctx, e: { file: string; drop: () => void }, w
 
 const tooLong = (text: string, what: string) => { if (text.length > MAX_INSTRUCTIONS) throw new UsageError(`${what} are ${text.length.toLocaleString('en-US')} characters, and at most ${MAX_INSTRUCTIONS.toLocaleString('en-US')} are kept: shorten them, or move what an agent only sometimes needs into memory`); };
 
+/**
+ * Copies the person's instructions, or profile `name`, from team --from into the team the command
+ * uses (docs/plans/konnect-agent-config.md, 7): a person's alone, never memory, never over what is here.
+ */
+async function copyFrom(ctx: Ctx, command: string, name?: string) {
+  ctx.personOnly(command);
+  const from = ctx.args.from;
+  const usage = `konnect ${command === 'profile copy' ? 'profile copy <name>' : 'instructions copy'} --from <team>`;
+  if (from === undefined) throw new UsageError(`${usage}: name the team to copy from`);
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(from)) throw new UsageError(`${usage}: ${printable(from)} isn't a team's name`);
+  const r = await withClient(ctx, async (c) => ({ ...await c.copyAgentConfig(from, name), team: c.team }));
+  const what = name ? `profile ${name}` : 'your instructions';
+  const p = r.profile;
+  // Channels and agents are copied as written: the person is told of any a copied profile names, to check them here.
+  const names = name ? [...p.wake_on.map((ch) => `#${printable(ch)}`), ...p.directed_by.map(printable)] : [];
+  ctx.print({ copied_from: r.copied_from, ...(name ? { profile: p } : { instructions: { text: p.instructions, version: p.version } }) }, () => [
+    `Copied ${what} from ${r.copied_from} into ${r.team}, as version ${p.version}. The two change apart from here on.`,
+    ...(names.length ? [`It names ${names.join(', ')} as written in ${r.copied_from}: konnect profile show ${name} shows them, and konnect agent run says any channel ${r.team} doesn't have.`] : []),
+  ].join('\n'));
+}
+
 export async function instructions(ctx: Ctx, rest: string[]) {
   const [verb = 'show', ...more] = rest;
   noHere(ctx);
-  if (!['show', 'edit', 'set', 'history', 'revert'].includes(verb)) throw new UsageError(`konnect instructions has no ${printable(verb)}: it is show, edit, set, history or revert`);
+  if (!['show', 'edit', 'set', 'history', 'revert', 'copy'].includes(verb)) throw new UsageError(`konnect instructions has no ${printable(verb)}: it is show, edit, set, history, revert or copy`);
+  if (verb === 'copy') {
+    none(more, 'konnect instructions copy --from <team>');
+    await copyFrom(ctx, 'instructions copy');
+    return;
+  }
   if (verb === 'show' || verb === 'edit') none(more, `konnect instructions ${verb}`);
   if (verb === 'history' || verb === 'revert') {
     none(more.slice(1), `konnect instructions ${verb} ${verb === 'revert' ? '<version>' : '[<version>]'}`);
@@ -188,7 +215,34 @@ const settings = (p: Omit<Profile, 'instructions'>): string[] => [
     `  directed by   ${p.directed_by.length ? p.directed_by.map(printable).join(', ') : '(no agent)'}`,
     `  wakes on      ${p.wake_on.length ? p.wake_on.map((c) => `#${printable(c)}`).join(', ') : '(only what is sent to it or mentions it)'}`,
     `  permissions   ${p.permissions ? `${printable(String(p.permissions.level))}, when its agent is started on its machine` : '(none: its agent runs at ask)'}`,
+    ...(p.mcp?.length ? [`  mcp servers   ${p.mcp.map((m) => `${printable(m.name)}${m.unasked ? ' (unasked)' : ''}`).join(', ')}: konnect profile mcp list ${p.name}`] : []),
+    ...(p.models && Object.keys(p.models).length ? [`  models        ${HARNESSES.filter((h) => p.models![h]).map((h) => `${HARNESS_NAMES[h]} ${printable(p.models![h]!)}`).join(', ')}`] : []),
 ];
+
+/** A server as konnect profile mcp list shows it: secrets are names, so every value is shown. */
+const serverLines = (m: ProfileMcp): string[] => [
+  `${printable(m.name)}  ${m.url !== undefined ? printable(m.url) : printable([m.command, ...(m.args ?? [])].join(' '))}${m.unasked ? '  (its tools unasked)' : ''}`,
+  ...Object.entries(m.headers ?? {}).map(([k, v]) => `  header    ${printable(k)}: ${printable(v)}`),
+  ...Object.entries(m.env ?? {}).map(([k, v]) => `  env       ${printable(k)}=${printable(v)}`),
+];
+
+/** `--model <harness>=<name>`, each: the models it sets, and '' for one it clears. */
+function modelsGiven(given: string[] | undefined): Partial<Record<Harness, string>> | undefined {
+  if (!given?.length) return undefined;
+  const out: Partial<Record<Harness, string>> = {};
+  for (const g of given) {
+    const at = g.indexOf('=');
+    const h = at < 0 ? g : g.slice(0, at);
+    if (at < 0 || !(HARNESSES as readonly string[]).includes(h)) throw new UsageError(`--model is <harness>=<model>, the harness one of ${HARNESSES.join(', ')}, such as claude=claude-sonnet-5-5; <harness>= clears it (${printable(g)} isn't one)`);
+    out[h as Harness] = g.slice(at + 1);
+  }
+  try { checkModels(out); } catch (e) { if (e instanceof McpProblem) throw new UsageError(`--model: ${e.message}`); throw e; }
+  return out;
+}
+
+/** A profile's models with `--model`'s applied: '' clears one. */
+const withModels = (was: ProfileModels | undefined, given: Partial<Record<Harness, string>>): ProfileModels =>
+  Object.fromEntries(Object.entries({ ...(was ?? {}), ...given }).filter(([, v]) => !!v)) as ProfileModels;
 
 /** What `konnect profile set`'s options change in a profile: only what was given. */
 function changesOf(ctx: Ctx, text: string | undefined): ProfileChanges {
@@ -293,10 +347,84 @@ async function schedule(ctx: Ctx, rest: string[]) {
   ].join('\n'));
 }
 
+/**
+ * `konnect profile mcp list|set|remove <profile> [<server>]`: a profile's MCP servers
+ * (docs/plans/konnect-agent-config.md, 10.1), which its agent has beside konnect's own. A secret is
+ * named, as ${NAME}, never kept: each machine supplies it. Written by the person alone.
+ */
+async function mcpServers(ctx: Ctx, rest: string[]) {
+  const [verb = 'list', given, named, ...more] = rest;
+  if (!['list', 'set', 'remove'].includes(verb)) throw new UsageError(`konnect profile mcp has no ${printable(verb)}: it is list, set or remove`);
+  const usage = `konnect profile mcp ${verb} <profile>${verb === 'list' ? '' : ' <server>'}`;
+  const name = profileName(given, `${usage}: name the profile, such as researcher`);
+  const a = ctx.args;
+  noHere(ctx);
+  const read = async (c: TeamClient) => {
+    const { profile: p } = await profileOf(c, name);
+    if (p.mcp === undefined) throw new Refused('konnect\'s service keeps no MCP servers yet: it is older than this konnect');
+    return { list: p.mcp, version: p.version };
+  };
+
+  if (verb === 'list') {
+    none([named, ...more].filter((w) => w !== undefined), usage);
+    const { list } = await withClient(ctx, read);
+    ctx.print(list, () => (list.length
+      ? list.flatMap(serverLines).join('\n')
+      : `Profile ${name} has no MCP servers. Add one with: konnect profile mcp set ${name} <server> --url <url>, or --command <program>`));
+    return;
+  }
+
+  if (named === undefined) throw new UsageError(`${usage}: name the server in lowercase letters, digits and hyphens, such as github`);
+  none(more, usage);
+  ctx.personOnly(`profile mcp ${verb}`);
+
+  if (verb === 'remove') {
+    const r = await withClient(ctx, async (c) => {
+      const { list, version } = await read(c);
+      if (!list.some((m) => m.name === named)) return undefined;
+      return await c.setProfile(name, { mcp: list.filter((m) => m.name !== named) }, version);
+    });
+    if (!r) throw new Refused(`profile ${name} has no MCP server ${printable(named)}: konnect profile mcp list ${name} shows its servers`);
+    ctx.print({ removed: true, profile: name, version: r.profile.version }, () => `Removed the MCP server ${named} from profile ${name} (version ${r.profile.version}). An agent that runs with it goes without it from its next start.`);
+    return;
+  }
+
+  // set: the server whole, checked here as the service checks it, so a mistake is said before anything is read.
+  if ((a.mcpUrl === undefined) === (a.command === undefined)) throw new UsageError(`${usage}: give one of --url <url> (with --header 'Name: value'), or --command <program> (with --arg and --env NAME=value)`);
+  const pairs = (list: string[] | undefined, sep: string, option: string, example: string): Record<string, string> | undefined => {
+    if (!list?.length) return undefined;
+    const out: Record<string, string> = {};
+    for (const x of list) {
+      const at = x.indexOf(sep);
+      if (at < 1) throw new UsageError(`${option} is ${example} (${printable(x)} isn't one)`);
+      out[x.slice(0, at).trim()] = x.slice(at + sep.length).trim();
+    }
+    return out;
+  };
+  const headers = pairs(a.headers, ':', '--header', '\'Name: value\', such as \'Authorization: Bearer ${GITHUB_TOKEN}\'');
+  const env = pairs(a.env, '=', '--env', 'NAME=value, such as GITHUB_TOKEN=${GITHUB_TOKEN}');
+  let set: ProfileMcp;
+  try {
+    set = checkMcpServer({ name: named, ...(a.mcpUrl !== undefined ? { url: a.mcpUrl } : { command: a.command }), ...(headers ? { headers } : {}), ...(a.mcpArgs ? { args: a.mcpArgs } : {}), ...(env ? { env } : {}), unasked: !!a.unasked });
+  } catch (e) { if (e instanceof McpProblem) throw new UsageError(`${usage}: ${e.message}`); throw e; }
+  const r = await withClient(ctx, async (c) => {
+    const { list, version } = await read(c);
+    const there = list.some((m) => m.name === named);
+    if (!there && list.length >= MAX_PROFILE_MCP) throw new Refused(`profile ${name} has ${list.length} MCP servers, the most one keeps (${MAX_PROFILE_MCP}): remove one first with konnect profile mcp remove ${name} <server>`);
+    return { ...await c.setProfile(name, { mcp: [...list.filter((m) => m.name !== named), set] }, version), there };
+  });
+  const plainSecret = [...Object.entries(set.headers ?? {}), ...Object.entries(set.env ?? {})].some(([k, v]) => !v.includes('${') && /token|key|secret|password|authorization/i.test(k));
+  ctx.print({ profile: name, server: set, version: r.profile.version }, () => [
+    `The MCP server ${named} is ${r.there ? 'written over' : 'set'} in profile ${name} (version ${r.profile.version}). An agent that runs with it has it from its next start${set.unasked ? ', and uses its tools without asking' : ''}.`,
+    ...(plainSecret ? ['A value that looks like a secret is kept as written, in every version of the profile: name a variable instead, as ${GITHUB_TOKEN}, and set it on each machine.'] : []),
+  ].join('\n'));
+}
+
 export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]) {
   if (verb === undefined) throw new UsageError(helpFor(['profile']));
   if (verb === 'schedule') { await schedule(ctx, rest); return; }
-  if (!['list', 'show', 'edit', 'set', 'remove', 'history', 'revert'].includes(verb)) throw new UsageError(`konnect profile has no ${printable(verb)}: it is list, show, edit, set, remove, history, revert or schedule`);
+  if (verb === 'mcp') { await mcpServers(ctx, rest); return; }
+  if (!['list', 'show', 'edit', 'set', 'remove', 'history', 'revert', 'copy'].includes(verb)) throw new UsageError(`konnect profile has no ${printable(verb)}: it is list, show, edit, set, remove, history, revert, copy, schedule or mcp`);
 
   noHere(ctx);
   if (verb === 'list') {
@@ -344,18 +472,22 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
     if (a.instructions !== undefined && a.instructionsFile !== undefined) throw new UsageError('--instructions and --instructions-file can\'t both be given');
     // Checked before anything is read: a wrong command line does nothing.
     changesOf(ctx, a.instructions);
+    const models = modelsGiven(a.models);
+    // A model is what the work costs: its person's alone to choose, as the service holds.
+    if (models) ctx.personOnly('profile set --model');
     let text = a.instructions;
     if (a.instructionsFile === '-') text = await (ctx.io.stdin ?? readStdin)();
     else if (a.instructionsFile !== undefined) { try { text = readFileSync(a.instructionsFile, 'utf8'); } catch { throw new UsageError(`konnect couldn't read the --instructions-file ${printable(a.instructionsFile)}`); } }
     const changes = changesOf(ctx, text?.replace(/\s+$/, ''));
-    if (!Object.keys(changes).length) throw new UsageError(`konnect profile set ${name}: say what to set: --purpose, --instructions (or --instructions-file), --act-for, --directed-by, --wake-on, --permissions, or --clear <setting>`);
+    if (!Object.keys(changes).length && !models) throw new UsageError(`konnect profile set ${name}: say what to set: --purpose, --instructions (or --instructions-file), --act-for, --directed-by, --wake-on, --permissions, --model, or --clear <setting>`);
     const r = await withClient(ctx, async (c) => {
       const there = (await c.agentConfig(name)).profile;
-      return { ...await c.setProfile(name, changes, there?.version), made: !there, team: c.team };
+      if (models && there && there.models === undefined) throw new Refused('konnect\'s service keeps no models yet: it is older than this konnect');
+      return { ...await c.setProfile(name, { ...changes, ...(models ? { models: withModels(there?.models, models) } : {}) }, there?.version), made: !there, team: c.team };
     });
     const where = ` in ${r.team}`;
     ctx.print({ profile: r.profile, changed: r.changed, made: r.made }, () => [
-      r.made ? `Made profile ${name}${where} (version ${r.profile.version}). An agent runs with it when it is started with --profile ${name}, or is named ${name}.`
+      r.made ? `Made profile ${name}${where} (version ${r.profile.version}). An agent runs with it once you choose it for the agent: with --profile ${name} on konnect agent run, or on the agent's page in konnect's app.`
         : r.changed ? `Profile ${name}${where} is written (version ${r.profile.version}). An agent that is running with it is told it changed.` : `Profile ${name} says that already: nothing was written.`,
       ...(changes.permissions ? ['Its permissions are the level an agent konnect agent run starts with it is held to; one started from another machine (--on) runs at ask.'] : []),
     ].join('\n'));
@@ -376,7 +508,13 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
     const r = await writeEdited(ctx, e, () => withClient(ctx, (c) => c.setProfile(name, { instructions: e.text }, there?.version)));
     ctx.print({ profile: r.profile, changed: r.changed, made: !there }, () => (there
       ? `Profile ${name}'s instructions are written (version ${r.profile.version}). An agent that is running with it is told they changed.`
-      : `Made profile ${name} in ${team} (version ${r.profile.version}). An agent runs with it when it is started with --profile ${name}, or is named ${name}.`));
+      : `Made profile ${name} in ${team} (version ${r.profile.version}). An agent runs with it once you choose it for the agent: with --profile ${name} on konnect agent run, or on the agent's page in konnect's app.`));
+    return;
+  }
+
+  if (verb === 'copy') {
+    none(rest.slice(1), 'konnect profile copy <name> --from <team>');
+    await copyFrom(ctx, 'profile copy', name);
     return;
   }
 

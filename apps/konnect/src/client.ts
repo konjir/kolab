@@ -422,6 +422,9 @@ export class TeamClient {
     }
   }
 
+  /** konjir_copy_agent_config (a person): their instructions, or `profile`, from team `from` into this one, as a new version; never over what is here. */
+  copyAgentConfig(from: string, profile?: string) { return this.newer<{ profile: Profile; copied_from: string }>('konjir_copy_agent_config', { from, ...(profile ? { profile } : {}) }, 'copy from another team'); }
+
   /** konjir_set_agent_profile (a person): the profile their agent `label` runs with here from its next start; '' for none. NotYet from a service that keeps none. */
   setAgentProfile(label: string, profile: string) { return this.newer<{ agent: string; profile: string | null; changed: boolean }>('konjir_set_agent_profile', { agent: label, profile }, 'keep the profile an agent runs with'); }
 

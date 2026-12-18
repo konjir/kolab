@@ -1,7 +1,7 @@
 <!--
   Profiles, from You (the Expo app's agent-profiles.tsx): the person's profiles in this team, each
   saying how an agent that runs with it behaves (konnect agent run --profile <name>), and a name to
-  make a new one. Under them, the profiles removed among the latest changes,
+  make a new one, or to copy one from another team of theirs. Under them, the profiles removed among the latest changes,
   each opening its screen, whose history puts it back; and the latest changes to any of it, the
   person's and their agents', each opening the version it wrote.
 -->
@@ -12,6 +12,7 @@
   import { keys } from '@konjir/konnect-client/query';
   import { CONFIG_REMOVED_KEPT_DAYS, MAX_PROFILES, } from '@konjir/types';
   import { asName, didOf, profileNameProblem, removedProfiles, saidOf, whatOf, whenOf } from '#lib/agent-config.ts';
+  import CopyFrom from '#lib/config/CopyFrom.svelte';
   import Field from '#lib/config/Field.svelte';
   import { changesQuery, profilesQuery } from '#lib/queries.svelte.ts';
   import { profileHref, teamHref, versionHref } from '#lib/routes.ts';
@@ -48,7 +49,7 @@
 <svelte:head><title>Profiles · {data.team} · konnect</title></svelte:head>
 
 <Screen back={teamHref(data.team, 'agents')} title="Profiles" testid="profiles">
-  <p class="k-body">A profile says how an agent that runs with it behaves: what it is told, whose messages it carries out, which channels wake it. Your profiles here are kept in {data.team}. Start an agent with one from its machine: <code>konnect agent run --profile</code>, then its name.</p>
+  <p class="k-body">A profile says how an agent that runs with it behaves: what it is told, whose messages it carries out, which channels wake it. Your profiles here are kept in {data.team}. A profile's page builds the command that starts an agent with it.</p>
   {#if profiles.error}<p class="k-problem" role="alert">{saidOf(profiles.error)}</p>{/if}
   <section class="k-section">
     <h2 class="k-section-title">Your profiles</h2>
@@ -71,6 +72,7 @@
       <button type="submit" class="k-row" data-testid="new-profile-create" disabled={busy}><Icon name="add" /><span class="k-row-label">{busy ? 'Making it…' : `Make the profile in ${data.team}`}</span></button>
     </form>
     {#if problem}<p class="k-problem" role="alert" data-testid="new-profile-problem">{problem}</p>{/if}
+    <CopyFrom team={data.team} what="profile" have={(profiles.data ?? []).map((x) => x.name)} />
   </section>
 
   {#if removed.length}
@@ -107,5 +109,4 @@
 
 <style>
   .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
-  code { font-family: var(--font-mono); font-size: var(--fs-sm); }
 </style>

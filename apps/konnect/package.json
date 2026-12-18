@@ -37,6 +37,7 @@
   "devDependencies": {
     "@konjir/engine": "*",
     "@konjir/server": "*",
+    "@konjir/types": "*",
     "@sigstore/tuf": "^5.0.2"
   },
   "nx": {

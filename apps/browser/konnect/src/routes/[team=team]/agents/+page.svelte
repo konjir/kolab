@@ -2,7 +2,7 @@
   Agents: the person's own agents in the team (from the team's members), each with its state and
   its newest message's time, sent or received (konjir_list_my_agents_status, where the server
   answers it), opening its page, and a way to message it; with none yet, the command that adds
-  one. Then what every agent of theirs is told and keeps: their instructions and memory, and their
+  one, and always the command that starts one (RunCommand). Then what every agent of theirs is told and keeps: their instructions and memory, and their
   profiles (whose schedules are in them). Teammates' agents aren't here: they are in Chats, under
   their owners.
 -->
@@ -11,6 +11,7 @@
   import { displayOf } from '#lib/names.ts';
   import { meQuery, membersQuery, myAgentsQuery } from '#lib/queries.svelte.ts';
   import { conversationHref, memberHref, teamHref } from '#lib/routes.ts';
+  import RunCommand from '#lib/config/RunCommand.svelte';
   import Screen from '#lib/Screen.svelte';
   import { shortWhen } from '#lib/thread.ts';
 
@@ -23,11 +24,6 @@
   const lastOf = (agent: string) => shortWhen(status.data?.agents.find((s) => s.agent === agent)?.last?.at);
   const STATES: Record<string, string> = { working: 'Working', running: 'Running', idle: 'Idle', blocked: 'Waiting on you', failed: 'Its last turn failed' };
 
-  const ADD = 'konnect agent add <name>';
-  let copied = $state(false);
-  async function copy() {
-    try { await navigator.clipboard.writeText(ADD); copied = true; setTimeout(() => { copied = false; }, 2000); } catch { /* no clipboard here: the command is on the page to select */ }
-  }
 </script>
 
 <svelte:head><title>Agents · {data.team} · konnect</title></svelte:head>
@@ -48,19 +44,17 @@
         {/each}
       </div>
     {:else if members.data && actor}
-      <div class="k-card empty" data-testid="no-agents">
-        <p>You have no agents in {data.team} yet. Add one from your machine, with konnect's command line:</p>
-        <div class="cmd">
-          <code data-testid="add-agent-command">{ADD}</code>
-          <button type="button" class="k-text-button" onclick={copy} aria-label="Copy the command" data-testid="copy-add-agent"><Icon name={copied ? 'check' : 'copy'} size={16} />{copied ? 'Copied' : 'Copy'}</button>
-        </div>
-        <p class="small">It adds the agent to {data.team} and prints its entry for the harness it runs in; <code>konnect agent run &lt;name&gt; claude</code> adds it and runs it in Claude Code. In more than one team? Add <code>--team {data.team}</code>.</p>
-      </div>
+      <p class="k-hint" data-testid="no-agents">You have no agents in {data.team} yet. Start one below, from the machine it works on.</p>
     {:else if members.error}
       <p class="k-problem" role="alert">{members.error.message}</p>
     {:else}
       <p class="k-hint">Reading…</p>
     {/if}
+  </section>
+
+  <section class="k-section">
+    <h2 class="k-section-title">Start an agent</h2>
+    <RunCommand team={data.team} />
   </section>
 
   <section class="k-section">
@@ -73,7 +67,7 @@
         <Icon name="profiles" /><span class="k-row-label">Profiles</span><span class="k-row-detail">and their schedules</span><span class="chev"><Icon name="chevron" size={16} /></span>
       </a>
     </div>
-    <p class="k-body small">Every agent of yours in {data.team} is told your instructions and keeps your memory, in {data.team}; a profile adds its own, and its schedules. Start an agent with one on its machine: <code>konnect agent run --profile</code>, then the profile's name.</p>
+    <p class="k-body small">Every agent of yours in {data.team} is told your instructions and keeps your memory, in {data.team}; a profile adds its own, and its schedules.</p>
   </section>
 </Screen>
 
@@ -84,13 +78,5 @@
   /* A narrow row wraps between the parts, never inside one. */
   .part { white-space: nowrap; }
   .kb.small { gap: 6px; flex: none; color: var(--ink); }
-  .empty { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
-  .empty > * + * { border-top: 0; }
-  .empty p { margin: 0; }
-  .cmd { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); }
-  /* Copying isn't destructive: the accent on hover, not the app's text buttons' boundary red. */
-  .cmd .k-text-button:hover { color: var(--accent); }
-  .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
-  .small { font-size: var(--fs-sm); color: var(--ink-muted); }
-  code { font-family: var(--font-mono); font-size: var(--fs-sm); white-space: nowrap; }
+  .k-body.small { font-size: var(--fs-sm); color: var(--ink-muted); }
 </style>

@@ -9,7 +9,8 @@
   import { Icon } from '@konjir/browser-ui';
   import type { ConfigTarget } from '@konjir/konnect-client';
   import { keys } from '@konjir/konnect-client/query';
-  import { ACT_FOR_CHOICES, doneOf, LEVEL_CHOICES, saidOf, whatOf, whenOf } from '#lib/agent-config.ts';
+  import { HARNESS_NAMES, HARNESSES } from '@konjir/types';
+  import { ACT_FOR_CHOICES, doneOf, LEVEL_CHOICES, mcpWhat, saidOf, whatOf, whenOf } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import { versionQuery } from '#lib/queries.svelte.ts';
   import { noteHref, profileHref, teamHref } from '#lib/routes.ts';
@@ -68,6 +69,20 @@
             <div class="k-row"><Icon name="settings" /><span class="k-row-label">Level</span><span class="k-row-detail">{LEVEL_CHOICES.find((l) => l.value === (c.permissions?.level ?? null))?.label}</span></div>
           </div>
         </section>
+        <section class="k-section">
+          <h2 class="k-section-title">MCP servers</h2>
+          <div class="k-card" data-testid="held-mcp">
+            {#each c.mcp ?? [] as s (s.name)}
+              <div class="k-row"><span class="k-row-label">{s.name}<span class="sub">{mcpWhat(s)}{s.unasked ? ', its tools used unasked' : ''}</span></span></div>
+            {:else}<p class="k-hint">None.</p>{/each}
+          </div>
+        </section>
+        <section class="k-section">
+          <h2 class="k-section-title">Model</h2>
+          <div class="k-card" data-testid="held-models">
+            {#each HARNESSES as h (h)}<div class="k-row"><span class="k-row-label">{HARNESS_NAMES[h]}</span><span class="k-row-detail">{c.models?.[h] || 'Its default'}</span></div>{/each}
+          </div>
+        </section>
       {/if}
     {/if}
     <div class="actions">
@@ -83,5 +98,6 @@
 
 <style>
   .held { white-space: pre-wrap; color: var(--ink); }
+  .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); overflow-wrap: anywhere; font-family: var(--font-mono); }
   .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 </style>

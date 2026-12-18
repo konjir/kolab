@@ -51,13 +51,16 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect profile edit\fR \fIprofile\fR
 \fBkonnect profile set\fR \fIprofile\fR [\fB\-\-purpose\fR \fItext\fR] [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR]
                   [\fB\-\-act\-for\fR \fIwhom\fR] [\fB\-\-directed\-by\fR \fIagent\fR]... [\fB\-\-wake\-on\fR \fIchannel\fR]...
-                  [\fB\-\-permissions\fR \fIlevel\fR] [\fB\-\-clear\fR \fIsetting\fR]...
+                  [\fB\-\-permissions\fR \fIlevel\fR] [\fB\-\-model\fR \fIharness\fR=\fImodel\fR]... [\fB\-\-clear\fR \fIsetting\fR]...
 \fBkonnect profile remove\fR \fIprofile\fR
 \fBkonnect profile history\fR \fIprofile\fR [\fIversion\fR]
 \fBkonnect profile revert\fR \fIprofile\fR \fIversion\fR
 \fBkonnect profile schedule list\fR \fIprofile\fR
 \fBkonnect profile schedule set\fR \fIprofile\fR \fIschedule\fR (\fB\-\-cron\fR \fIline\fR [\fB\-\-tz\fR \fIzone\fR] | \fB\-\-every\fR \fIduration\fR [\fB\-\-while\-idle\fR]) \fB\-\-words\fR \fItext\fR
 \fBkonnect profile schedule remove\fR \fIprofile\fR \fIschedule\fR
+\fBkonnect profile mcp list\fR \fIprofile\fR
+\fBkonnect profile mcp set\fR \fIprofile\fR \fIserver\fR (\fB\-\-url\fR \fIurl\fR [\fB\-\-header\fR \fIheader\fR]... | \fB\-\-command\fR \fIprogram\fR [\fB\-\-arg\fR \fIargument\fR]... [\fB\-\-env\fR \fINAME\fR=\fIvalue\fR]...) [\fB\-\-unasked\fR]
+\fBkonnect profile mcp remove\fR \fIprofile\fR \fIserver\fR
 \fBkonnect memory list\fR [\fB\-\-profile\fR \fIprofile\fR]
 \fBkonnect memory show\fR | \fBedit\fR | \fBremove\fR [\fB\-\-profile\fR \fIprofile\fR] \fInote\fR
 
@@ -421,6 +424,17 @@ A schedule fires in the konnect of an agent that runs with the profile, as a tur
 \fBkonnect profile schedule remove\fR \fIprofile\fR \fIschedule\fR
 Removes it.
 .TP
+\fBkonnect profile mcp list\fR \fIprofile\fR
+The MCP servers its agent has beside konnect's own.
+.TP
+\fBkonnect profile mcp set\fR \fIprofile\fR \fIserver\fR
+Sets a server, or writes over one of that name: \fB\-\-url\fR (https, or http on the machine itself) with \fB\-\-header\fR \(aqName: value\(aq, or \fB\-\-command\fR with \fB\-\-arg\fR and \fB\-\-env\fR \fINAME\fR=\fIvalue\fR, each once for each. \fB\-\-unasked\fR lets its agent use the server's tools without asking. A profile keeps at most 20. Yours alone to write.
+.IP
+A secret is named, never given: a value is plain, or a variable's name alone (\fB${API_KEY}\fR), or for Authorization \fBBearer ${GITHUB_TOKEN}\fR. Each machine the agent runs on sets the variable, and konnect passes its name to the harness in the harness's own way, never reading it. A server whose variable isn't set where the agent starts is left out, and said.
+.TP
+\fBkonnect profile mcp remove\fR \fIprofile\fR \fIserver\fR
+Removes it.
+.TP
 \fBkonnect memory list\fR
 The notes your agents keep, each by name with its one line. Your own memory, which every agent of yours reads, or with \fB\-\-profile\fR one profile's.
 .TP
@@ -694,6 +708,9 @@ As for \fBagent run\fR: what an agent that runs with the profile is started with
 How far its agent goes without asking, where \fBkonnect agent run\fR starts it on its machine (see \fBLevels\fR, below). An agent started from another machine runs at \fBask\fR.
 An agent started from an entry \fBkonnect agent add\fR printed is held to no level by konnect.
 .TP
+\fB\-\-model\fR \fIharness\fR=\fImodel\fR
+The model its agent runs on in \fBclaude\fR, \fBcodex\fR or \fBopencode\fR, in that harness's own words. \fIharness\fR= clears it. A \fB\-\-model\fR you give the harness after its name wins. Yours alone to write.
+.TP
 \fB\-\-clear\fR \fIsetting\fR
 Puts \fBpurpose\fR, \fBinstructions\fR, \fBact\-for\fR, \fBdirected\-by\fR, \fBwake\-on\fR or \fBpermissions\fR back to nothing. Once for each.
 .SS For memory
@@ -709,7 +726,7 @@ With no profile, or one that names no level, it is \fBask\fR, and konnect sets \
 An agent started from another machine (\fB\-\-on\fR, or one a machine that hosts starts again) runs at \fBask\fR, whatever its profile says.
 A flag of the harness's own for the same thing, after its name, stands, and konnect adds none.
 For Codex, a flag for its sandbox leaves konnect's for its approvals, and the other way round.
-Not set for OpenCode, whose own configuration says what it does without asking (by default, nearly everything): a profile's level is said to be not set there.
+OpenCode has no such flags: konnect writes the level as rules in the configuration it gives it (\fBask\fR: edits, commands and web fetches ask; \fBedits\fR: edits allowed; \fBall\fR: everything allowed), with konnect's own tools allowed and those of each of the profile's MCP servers asked unless it is \fB\-\-unasked\fR.
 \fBkonnect agent run\fR takes no \fB\-\-permissions\fR: set it on the profile.
 .SS For agent run
 .TP

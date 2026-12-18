@@ -413,6 +413,10 @@ export interface AgentProfile {
   permissions: ProfilePermissions | null;
   /** Its schedules, by name; the own instructions hold none. */
   schedules: ProfileSchedule[];
+  /** The MCP servers its agent has beside konnect's own (section 10.1): written by the person alone. */
+  mcp: import('./mcp.js').ProfileMcp[];
+  /** The model for each harness that names one (section 10.2): written by the person alone. */
+  models: import('./mcp.js').ProfileModels;
   /** Counts its writes, from 1: a write names the one it read. */
   version: number;
   updated_by: string;
@@ -753,3 +757,5 @@ export interface UnreadChannel {
 /** The web sign-in's API. */
 export type * from './web.js';
 export * from './limits.js';
+export * from './mcp.js';
+export * from './run-line.js';

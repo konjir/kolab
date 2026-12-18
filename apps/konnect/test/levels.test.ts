@@ -40,7 +40,7 @@ function tmux() {
 const modeOf = (c: { args: string[] }) => (c.args.includes('--permission-mode') ? c.args[c.args.indexOf('--permission-mode') + 1] : undefined);
 const allowOf = (c: { args: string[] }) => (JSON.parse(c.args[c.args.indexOf('--settings') + 1]) as { permissions: { allow: string[] } }).permissions.allow;
 
-test('the level an agent starts at: its profile\'s, ask with none, and ask for a start asked from elsewhere; OpenCode is held to none; the harness\'s own flags win', () => {
+test('the level an agent starts at: its profile\'s, ask with none, and ask for a start asked from elsewhere, in every harness; the harness\'s own flags win', () => {
   for (const level of ['ask', 'edits', 'all'] as const) {
     expect(levelFor({ tool: 'claude', profile: profile({ level }) })).toStrictEqual({ level, from: 'profile' });
     expect(levelFor({ tool: 'codex', profile: profile({ level }) })).toStrictEqual({ level, from: 'profile' });
@@ -53,9 +53,10 @@ test('the level an agent starts at: its profile\'s, ask with none, and ask for a
   expect(levelFor({ tool: 'claude', profile: profile({ level: 'all' }), elsewhere: true })).toStrictEqual({ level: 'ask', from: 'elsewhere', wanted: 'all' });
   expect(levelFor({ tool: 'codex', profile: profile({ level: 'ask' }), elsewhere: true })).toStrictEqual({ level: 'ask', from: 'elsewhere' });
   expect(levelFor({ tool: 'claude', profile: null, elsewhere: true })).toStrictEqual({ level: 'ask', from: 'elsewhere' });
-  // OpenCode: konnect sets nothing, and says so when the profile names a level.
-  expect(levelFor({ tool: 'opencode', profile: profile({ level: 'edits' }) })).toStrictEqual({ from: 'profile', unset: 'edits' });
-  expect(levelFor({ tool: 'opencode', profile: null })).toStrictEqual({ from: 'none' });
+  // OpenCode as the others.
+  expect(levelFor({ tool: 'opencode', profile: profile({ level: 'edits' }) })).toStrictEqual({ level: 'edits', from: 'profile' });
+  expect(levelFor({ tool: 'opencode', profile: null })).toStrictEqual({ level: 'ask', from: 'none' });
+  expect(levelFor({ tool: 'opencode', profile: profile({ level: 'all' }), elsewhere: true })).toStrictEqual({ level: 'ask', from: 'elsewhere', wanted: 'all' });
 
   // Each level as the harness's own flags; konnect's own tools alone in Claude Code's allow rules.
   const entry = { command: 'node', args: ['k.mjs', 'mcp'], env: {} };
@@ -73,8 +74,7 @@ test('the level an agent starts at: its profile\'s, ask with none, and ask for a
   expect(levelLines({ level: 'ask', from: 'none' }, { tool: 'claude', profile: 'plain' })).toStrictEqual(['It runs at ask, as profile plain names no level: it asks before it changes anything, but for what its harness\'s own settings already allow.']);
   expect(levelLines({ level: 'ask', from: 'none' }, { tool: 'claude' })[0]).toMatch(/^It runs at ask, as it runs with no profile that names one: /);
   expect(levelLines({ level: 'ask', from: 'elsewhere', wanted: 'all' }, { tool: 'claude', profile: 'researcher', where: 'desk' })[0]).toMatch(/^It runs at ask, as an agent started from another machine does \(profile researcher says all, which applies when it is started on its machine\): /);
-  expect(levelLines({ from: 'profile', unset: 'edits' }, { tool: 'opencode', profile: 'researcher' })).toStrictEqual(['Profile researcher\'s permissions (edits) are not set for OpenCode, which konnect can\'t hold to a level yet: it runs as it is set up here.']);
-  expect(levelLines({ from: 'none' }, { tool: 'opencode' })).toStrictEqual([]);
+  expect(levelLines({ level: 'edits', from: 'profile' }, { tool: 'opencode', profile: 'researcher' })).toStrictEqual(['It runs at edits, as profile researcher says: it edits files in its folder without asking.']);
 });
 
 test('what set a level on this machine, or another way, is gone, and says so: konnect host allow, --permissions on agent run, --allow, and tools', async () => {
@@ -127,10 +127,13 @@ test('konnect agent run holds the harness to its profile\'s level, and to ask wi
   expect(r.c.args.filter((w) => w === '--permission-mode')).toHaveLength(1);
   expect(modeOf(r.c)).toBe('plan');
   expect(r.said).toContain('The level konnect would set (all) was not set: the flag you gave claude for the same thing stands.');
-  // OpenCode is held to nothing, and konnect says so.
+  // OpenCode is held to it by rules in its configuration.
   r = await run(['researcher', 'opencode']);
   expect(r.c.cmd).toBe('opencode');
-  expect(r.said).toContain('Profile researcher\'s permissions (all) are not set for OpenCode, which konnect can\'t hold to a level yet: it runs as it is set up here.');
+  expect(JSON.parse(r.c.env.OPENCODE_CONFIG_CONTENT).permission).toStrictEqual({ edit: 'allow', bash: 'allow', webfetch: 'allow', 'konnect-researcher_*': 'allow' });
+  expect(r.said).toContain('It runs at all, as profile researcher says: it asks nothing, and does whatever its harness can.');
+  r = await run(['plain', 'opencode']);
+  expect(JSON.parse(r.c.env.OPENCODE_CONFIG_CONTENT).permission).toStrictEqual({ edit: 'ask', bash: 'ask', webfetch: 'ask', 'konnect-plain_*': 'allow' });
 
   // In the background, the level is in what konnect prints, and in its JSON.
   const mux = tmux();

@@ -1,7 +1,8 @@
 <!--
   A profile (the Expo app's agent-profile/[name].tsx), as the person keeps it in this team: what it
   is for, what its agent is told, whose messages it carries out, the agents of the person's that also
-  direct it, the channels that wake it, how far it goes unasked, its memory and its history. One
+  direct it, the channels that wake it, how far it goes unasked, the MCP servers it has and the
+  model for each harness, its memory and its history. One
   Save writes what changed, naming the version read; a save refused because the profile was written
   meanwhile says so and offers to reload. Removing it asks first, and its history puts it back.
 
@@ -15,7 +16,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { Icon } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
-  import { CONFIG_REMOVED_KEPT_DAYS, type AgentConfig, type AgentProfile } from '@konjir/types';
+  import { CONFIG_REMOVED_KEPT_DAYS, HARNESS_NAMES, HARNESSES, type AgentConfig, type AgentProfile } from '@konjir/types';
   import {
     ACT_FOR_CHOICES, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LEVEL_EXPLAINED, LIMITS, saidOf, type ProfileDraft,
   } from '#lib/agent-config.ts';
@@ -24,11 +25,13 @@
   import { Draft, type Read } from '#lib/config/draft.svelte.ts';
   import Field from '#lib/config/Field.svelte';
   import HistorySection from '#lib/config/HistorySection.svelte';
+  import McpServers from '#lib/config/McpServers.svelte';
   import Moved from '#lib/config/Moved.svelte';
   import NameChoices from '#lib/config/NameChoices.svelte';
   import NotesSection from '#lib/config/NotesSection.svelte';
   import { channelsQuery, configQuery, meQuery, myAgentsQuery } from '#lib/queries.svelte.ts';
   import { teamHref } from '#lib/routes.ts';
+  import RunCommand from '#lib/config/RunCommand.svelte';
   import Screen from '#lib/Screen.svelte';
   import { session } from '#lib/session.svelte.ts';
 
@@ -107,7 +110,11 @@
   {#if gone}<p class="k-notice" data-testid="profile-gone"><Icon name="info" />You have no profile {name} now. If it was removed, its history below puts it back, with its notes, for {CONFIG_REMOVED_KEPT_DAYS} days after.</p>{/if}
   {#if profile && d.draft}
     {@const draft = d.draft}
-    <p class="k-body">Your profile {name} in {team}. Start an agent with it from its machine: <code>konnect agent run --profile {name}</code></p>
+    <p class="k-body">Your profile {name} in {team}.</p>
+    <section class="k-section">
+      <h2 class="k-section-title">Start an agent with it</h2>
+      <RunCommand {team} profile={name} />
+    </section>
     <section class="k-section">
       <h2 class="k-section-title">What it is for</h2>
       <div class="k-card"><Field testid="profile-purpose" label="What it is for" bind:value={draft.purpose} oninput={() => { saved = false; }} placeholder="One line: reviews pull requests, say." max={LIMITS.purpose} /></div>
@@ -139,6 +146,20 @@
       <p class="k-body small">How far its agent goes without asking. Only you set this. {LEVEL_EXPLAINED}</p>
       <div class="k-card" role="radiogroup" aria-label="Level">
         {#each LEVEL_CHOICES as c (c.label)}<Choice testid="level-{c.value}" label={c.label} detail={c.says} chosen={draft.level === c.value} onchoose={() => set({ level: c.value })} />{/each}
+      </div>
+    </section>
+    <section class="k-section">
+      <h2 class="k-section-title">MCP servers</h2>
+      <p class="k-body small">What its agent has beside konnect's own tools, in whichever harness it runs. Only you set these. A server that names a variable the machine hasn't set is left out there, and konnect says so as the agent starts.</p>
+      <McpServers testid="profile-mcp" value={draft.mcp} onchange={(v) => set({ mcp: v })} />
+    </section>
+    <section class="k-section">
+      <h2 class="k-section-title">Model</h2>
+      <p class="k-body small">Each harness's own name for a model; empty, the harness runs its own default. A model typed after the harness's name on the machine wins. Only you set this.</p>
+      <div class="k-card">
+        {#each HARNESSES as h (h)}
+          <div class="model"><span class="model-name">{HARNESS_NAMES[h]}</span><Field testid="profile-model-{h}" label="Model for {HARNESS_NAMES[h]}" bind:value={draft.models[h]} oninput={() => { saved = false; }} placeholder="Its default" mono plain /></div>
+        {/each}
       </div>
     </section>
     {#if profile.schedules.length}
@@ -178,5 +199,7 @@
   .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
   .small { font-size: var(--fs-sm); }
   .actions { display: flex; gap: 12px; }
-  code { font-family: var(--font-mono); font-size: var(--fs-sm); }
+  .model { display: flex; align-items: center; }
+  .model-name { flex: 0 0 120px; padding-left: 14px; font-size: var(--fs-sm); }
+  .model > :global(.field) { flex: 1; min-width: 0; }
 </style>

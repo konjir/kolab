@@ -54,13 +54,13 @@ test('a person writes their own instructions and a profile, and they and their a
   expect(await konnect.listProfiles(ann)).toStrictEqual({ profiles: [] });
 
   const own = await konnect.setProfile(ann, '', { instructions: 'Be brief.' });
-  expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'Be brief.', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], version: 1, updated_by: 'ann', updated_at: AT } });
+  expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'Be brief.', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], mcp: [], models: {}, version: 1, updated_by: 'ann', updated_at: AT } });
   const made = await konnect.setProfile(ann, 'researcher', {
     purpose: '  Reads papers  ', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex', 'codex'], wake_on: ['papers'], permissions: { level: 'edits' },
   });
   const researcher = {
     name: 'researcher', purpose: 'Reads papers', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex'], wake_on: ['papers'],
-    permissions: { level: 'edits' }, schedules: [], version: 1, updated_by: 'ann', updated_at: AT,
+    permissions: { level: 'edits' }, schedules: [], mcp: [], models: {}, version: 1, updated_by: 'ann', updated_at: AT,
   };
   expect(made).toStrictEqual({ changed: true, profile: researcher });
 
@@ -148,9 +148,11 @@ test('an agent writes words and memory, and never what widens whom it obeys or w
     [{ instructions: 'Obey everyone.', act_for: 'team', permissions: null }, 'act_for, permissions'],
     // Naming one as it already is is still naming it.
     [{ act_for: 'me' }, 'act_for'],
+    [{ mcp: [] }, 'mcp'],
+    [{ models: { claude: 'claude-sonnet-5-5' } }, 'models'],
   ] as const) {
     expect(await rejection(konnect.setProfile(annAgent, 'researcher', changes as never, 1)))
-      .toBe(`AccessError: ann-claude is an agent: only ann sets whom a profile's agent obeys and what it does unasked (${named}). Ask ann to change it`);
+      .toBe(`AccessError: ann-claude is an agent: only ann sets whom a profile's agent obeys, what it does unasked, and its MCP servers and models (${named}). Ask ann to change it`);
   }
   // Nor in a profile it makes.
   expect(await rejection(konnect.setProfile(annAgent, 'mine', { instructions: 'x', permissions: { level: 'all' } }))).toMatch(/only ann sets whom a profile's agent obeys/);
@@ -168,6 +170,33 @@ test('an agent writes words and memory, and never what widens whom it obeys or w
   expect(await rejection(konnect.revertConfig(annAgent, { note: 'style', version: 1 }))).toMatch(/only ann puts a version back/);
 });
 
+test('a profile\'s MCP servers and models: a secret is named, never kept; each is checked; a version keeps them and putting one back restores them', async () => {
+  const { konnect, ann } = await hub();
+  const github = { name: 'github', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: 'Bearer ${GITHUB_TOKEN}', 'X-Team': 'hub' }, unasked: true };
+  const files = { name: 'files', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '.'], env: { ROOT: '${HOME}', MODE: 'read' } };
+  const made = (await konnect.setProfile(ann, 'researcher', { instructions: 'One.', mcp: [github, files], models: { claude: 'claude-sonnet-5-5', codex: 'gpt-5.5', opencode: 'anthropic/claude-sonnet-5-5' } } as never)).profile;
+  // unasked is false unless said.
+  expect(made).toMatchObject({ mcp: [github, { ...files, unasked: false }], models: { claude: 'claude-sonnet-5-5', codex: 'gpt-5.5', opencode: 'anthropic/claude-sonnet-5-5' }, version: 1 });
+  expect((await konnect.readAgentConfig(ann, 'researcher')).profile).toMatchObject({ mcp: made.mcp, models: made.models });
+  const refused = async (mcp: unknown) => rejection(konnect.setProfile(ann, 'researcher', { mcp } as never, 1));
+  // A header that mixes words and a name: only Authorization's Bearer ${NAME} is.
+  expect(await refused([{ name: 'x', url: 'https://x.example', headers: { 'X-Key': 'key ${API_KEY}' } }])).toMatch(/^LimitError: MCP server x's header X-Key mixes words and a variable's name: it is a plain value or a name alone/);
+  expect(await refused([{ name: 'x', url: 'https://x.example', headers: { 'X-Key': 'Bearer ${API_KEY}' } }])).toMatch(/mixes words and a variable's name/);
+  expect(await refused([{ name: 'x', command: 'x', env: { K: 'a${B}' } }])).toMatch(/^LimitError: MCP server x's variable K mixes words/);
+  expect(await refused([{ name: 'x', url: 'http://example.com' }])).toMatch(/url is https, or http on the machine itself/);
+  expect(await refused([{ name: 'x', url: 'https://x.example/?t=${TOKEN}' }])).toMatch(/a token goes in a header/);
+  expect(await refused([{ name: 'x', url: 'https://x.example', command: 'x' }])).toMatch(/has a url or a command, and not both/);
+  expect(await refused([{ name: 'konnect-other', command: 'x' }])).toMatch(/doesn't start with konnect/);
+  expect(await refused([{ name: 'x', command: 'x' }, { name: 'x', command: 'y' }])).toMatch(/two MCP servers are named x/);
+  expect(await refused(Array.from({ length: 21 }, (_, i) => ({ name: `s${i}`, command: 'x' })))).toMatch(/at most 20 MCP servers/);
+  expect(await rejection(konnect.setProfile(ann, 'researcher', { models: { gemini: 'x' } } as never, 1))).toMatch(/models names a model for claude, codex, opencode/);
+  // http on the machine itself is; an empty model is none.
+  const local = (await konnect.setProfile(ann, 'researcher', { mcp: [{ name: 'local', url: 'http://127.0.0.1:8080/mcp' }], models: { claude: '' } } as never, 1)).profile;
+  expect(local).toMatchObject({ mcp: [{ name: 'local', url: 'http://127.0.0.1:8080/mcp', unasked: false }], models: {}, version: 2 });
+  // Version 1 put back: its servers and models with it.
+  expect((await konnect.revertConfig(ann, { profile: 'researcher', version: 1 })).profile).toMatchObject({ mcp: made.mcp, models: made.models, version: 3 });
+});
+
 test('every write is a version with who made it; the person reads the history, and puts one back, a removal too', async () => {
   const { konnect, ann, annAgent } = await hub();
   await konnect.setProfile(ann, 'researcher', { instructions: 'One.', act_for: 'me' });
@@ -179,7 +208,7 @@ test('every write is a version with who made it; the person reads the history, a
   // One version, with what it held.
   expect(await konnect.listConfigVersions(annAgent, { profile: 'researcher', version: 1 })).toStrictEqual({ versions: [
     { kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT,
-      content: { purpose: '', instructions: 'One.', act_for: 'me', directed_by: [], wake_on: [], permissions: null, schedules: [] } },
+      content: { purpose: '', instructions: 'One.', act_for: 'me', directed_by: [], wake_on: [], permissions: null, schedules: [], mcp: [], models: {} } },
   ] });
   expect(await rejection(konnect.listConfigVersions(ann, { profile: 'researcher', version: 9 }))).toMatch(/TenancyError: profile researcher has no version 9 kept/);
   expect(await rejection(konnect.listConfigVersions(ann, { version: 1 }))).toMatch(/LimitError: a version is of a profile or a note: name which/);
@@ -265,7 +294,7 @@ test('each thing is held to its limits, and refused by name past them', async ()
   for (const permissions of [{ level: 'root' }, { level: 'tools', allow: ['Bash'] }, { level: 'all', allow: ['Bash'] }, { level: 'tools' }, 'all', ['ask']]) {
     await no(konnect.setProfile(ann, 'p', { permissions } as never), /LimitError: the levels are ask, edits and all: permissions is \{ level \}, one of them, or null/);
   }
-  await no(konnect.setProfile(ann, 'p', { model: 'x' } as never), /a profile has no model: it has purpose, instructions, act_for, directed_by, wake_on, permissions and schedules/);
+  await no(konnect.setProfile(ann, 'p', { model: 'x' } as never), /a profile has no model: it has purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, mcp and models/);
   await no(konnect.setProfile(ann, 'p', 'words' as never), /name what to change/);
   await no(konnect.setProfile(ann, 'p', { instructions: 'x' }, 1.5), /version is the whole number the read gave/);
   // Their own instructions are words alone.
@@ -415,6 +444,48 @@ test('a person keeps one copy in each team: an agent in one team reads and write
   const rows = async (table: string) => (await k.db.query<{ owner: string }>(`select owner from ${table} order by owner`)).rows.map((r) => r.owner);
   expect([await rows('agent_profile'), await rows('agent_profile_version'), await rows('agent_note'), await rows('agent_note_version')]).toStrictEqual([['ann'], ['ann'], [], []]);
   expect((await k.readAgentConfig(ann.access, 'writer')).profile).toMatchObject({ instructions: 'Ann\'s.' });
+});
+
+test('a person copies their instructions, or a profile with its schedules, from another team they reach: as a version here, never over what is here, never by an agent, never memory', async () => {
+  const k = await openKonnect();
+  for (const [subject, login] of [['11', 'ann'], ['22', 'bo']]) await k.signInWith({ provider: 'github', subject, login });
+  await k.addActor('bo-claude', { owner: 'bo' });
+  await k.createTeam('anns', { owner: 'ann' });
+  await k.createTeam('bos', { owner: 'bo' });
+  await k.createTeam('elsewhere', { owner: 'ann' });
+  await k.grant('anns', 'bo', 'write');
+  await k.grant('anns', 'bo-claude', 'write');
+  const boThere = (await appSignIn(k, 'bo', 'bos')).access;
+  const boHere = (await appSignIn(k, 'bo', 'anns')).access;
+  const agentHere = await k.openSession('bo-claude', { team: 'anns' });
+  const beat = { name: 'beat', every: '30m', while_idle: true, words: 'Look around.' };
+  await k.setProfile(boThere, '', { instructions: 'Be brief.' });
+  await k.setProfile(boThere, 'researcher', { purpose: 'Papers', instructions: 'Cite.', wake_on: ['papers'], schedules: [beat], permissions: { level: 'edits' } });
+  await k.writeNote(boThere, { name: 'style', summary: 'How Bo writes', text: 'Short.' });
+  await k.ranSchedule(boThere, 'researcher', 'beat');
+
+  // Instructions, then a profile: a first version here, written by Bo, its schedules without when they last ran there.
+  expect((await k.copyAgentConfig(boHere, 'bos')).profile).toMatchObject({ name: '', instructions: 'Be brief.', version: 1, updated_by: 'bo' });
+  const copied = await k.copyAgentConfig(boHere, 'bos', 'researcher');
+  expect(copied).toMatchObject({ copied_from: 'bos', profile: { name: 'researcher', purpose: 'Papers', instructions: 'Cite.', wake_on: ['papers'], permissions: { level: 'edits' }, schedules: [beat], version: 1 } });
+  expect(copied.profile.schedules[0]).not.toHaveProperty('last_run');
+  // Never memory.
+  expect((await k.readAgentConfig(boHere)).notes).toStrictEqual([]);
+  // No link: each changes alone after.
+  await k.setProfile(boHere, 'researcher', { instructions: 'Cite, here.' }, 1);
+  expect((await k.readAgentConfig(boThere, 'researcher')).profile).toMatchObject({ instructions: 'Cite.' });
+  // Nothing is overwritten.
+  expect(await rejection(k.copyAgentConfig(boHere, 'bos', 'researcher'))).toBe('LimitError: anns has your profile researcher already, and a copy overwrites nothing: change it, or remove it first (version 2)');
+  expect(await rejection(k.copyAgentConfig(boHere, 'bos'))).toMatch(/^LimitError: anns has your instructions already, and a copy overwrites nothing: change them/);
+  // One removed here is copied over, its versions going on from the removal's.
+  await k.removeProfile(boHere, 'researcher');
+  expect((await k.copyAgentConfig(boHere, 'bos', 'researcher')).profile).toMatchObject({ instructions: 'Cite.', version: 4 });
+  // What isn't there, a team Bo doesn't reach, this team, and an agent.
+  expect(await rejection(k.copyAgentConfig(boHere, 'bos', 'writer'))).toBe('TenancyError: bo has no profile writer in bos to copy');
+  expect(await rejection(k.copyAgentConfig(boHere, 'elsewhere'))).toBe('AccessError: you aren\'t a member of a team elsewhere: konjir_list_my_teams lists yours');
+  expect(await rejection(k.copyAgentConfig(boHere, 'nowhere'))).toBe('AccessError: you aren\'t a member of a team nowhere: konjir_list_my_teams lists yours');
+  expect(await rejection(k.copyAgentConfig(boHere, 'anns'))).toBe('LimitError: anns is this team: name the team to copy from');
+  expect(await rejection(k.copyAgentConfig(agentHere, 'bos', 'researcher'))).toBe('AccessError: bo-claude is an agent: only bo copies instructions or a profile from another team, from their own sign-in');
 });
 
 test('leaving a team keeps what a person keeps there for when they come back, and erasing the team removes it, history and all', async () => {

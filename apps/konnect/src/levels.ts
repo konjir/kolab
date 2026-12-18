@@ -10,8 +10,8 @@
  * level, it is ask, and konnect sets ask in the harness itself. A start asked of this machine from
  * elsewhere (`konnect agent run --on`, a machine that hosts) runs at ask whatever the profile says.
  * What the person types after the harness's name for the same thing (`--permission-mode`,
- * `--sandbox`…) stands in place of konnect's (levelArgs, in agents.ts). OpenCode is held to no
- * level by konnect yet: its own configuration says what it does unasked.
+ * `--sandbox`…) stands in place of konnect's (levelArgs, in agents.ts). OpenCode has no such flag,
+ * and is held to the level by rules konnect writes in the configuration it gives it.
  */
 import { LEVELS, type Level } from './args.js';
 import type { Tool } from './agents.js';
@@ -26,14 +26,12 @@ export const LEVEL_SAYS: Record<Level, string> = {
 
 /** The level an agent runs at, and how it came to be that. */
 export interface Runs {
-  /** The level its harness is held to; undefined when konnect can hold this harness to none (OpenCode). */
-  level?: Level;
+  /** The level its harness is held to. */
+  level: Level;
   /** Where it came from: the profile; none named (no profile, or one that names no level); or a start asked from elsewhere. */
   from: 'profile' | 'none' | 'elsewhere';
   /** A start asked from elsewhere: the profile's level, when it is wider than ask. */
   wanted?: Level;
-  /** OpenCode: the level the profile names, which konnect couldn't set. */
-  unset?: Level;
 }
 
 /** The level a profile names, when it names one konnect knows. */
@@ -45,7 +43,6 @@ const levelOf = (p: Profile | null | undefined): Level | undefined => {
 /** The level an agent starts at: its profile's, else ask; ask for a start asked from elsewhere. */
 export function levelFor(o: { tool: Tool; profile?: Profile | null; elsewhere?: boolean }): Runs {
   const says = levelOf(o.profile);
-  if (o.tool === 'opencode') return { from: says ? 'profile' : 'none', ...(says ? { unset: says } : {}) };
   if (o.elsewhere) return { level: 'ask', from: 'elsewhere', ...(says && says !== 'ask' ? { wanted: says } : {}) };
   return says ? { level: says, from: 'profile' } : { level: 'ask', from: 'none' };
 }
@@ -56,9 +53,6 @@ export function levelFor(o: { tool: Tool; profile?: Profile | null; elsewhere?: 
  */
 export function levelLines(runs: Runs, o: { tool: Tool; profile?: string; several?: boolean; where?: string }): string[] {
   const it = o.several ? 'Each' : 'It';
-  if (runs.level === undefined) {
-    return runs.unset ? [`Profile ${o.profile ?? ''}'s permissions (${runs.unset}) are not set for OpenCode, which konnect can't hold to a level yet: it runs as it is set up ${o.where ? `on ${o.where}` : 'here'}.`] : [];
-  }
   const why = runs.from === 'profile' ? `, as profile ${o.profile ?? ''} says`
     : runs.from === 'elsewhere' ? `, as an agent started from another machine does${runs.wanted ? ` (profile ${o.profile ?? ''} says ${runs.wanted}, which applies when it is started on its machine)` : ''}`
       : o.profile ? `, as profile ${o.profile} names no level` : ', as it runs with no profile that names one';

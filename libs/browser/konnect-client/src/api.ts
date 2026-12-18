@@ -63,7 +63,7 @@ export interface AnswerChannelItem { id: string; channel: string; from: string; 
 export interface Invited { team: string; invited: InvitationView[]; already_invited: InvitationView[]; already_members: string[]; declined_recently: string[] }
 
 /** What a profile's write may change: only what is named changes (konjir_set_profile). */
-export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'>>;
+export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions' | 'mcp' | 'models'>>;
 
 /**
  * A profile or a note, as the history tools name one: `profile` '' is the person's own
@@ -163,6 +163,8 @@ export const konnectApi = (client: ToolCaller) => ({
   removeProfile: (name: string) => call<{ removed: boolean }>(client, 'konjir_remove_profile', { name }),
   /** Chooses the profile an agent of the person's runs with in the team, by the agent's name, from its next start; the empty profile is none. */
   setAgentProfile: (agent: string, profile: string) => call<{ agent: string; profile: string | null; changed: boolean }>(client, 'konjir_set_agent_profile', { agent, profile }),
+  /** Copies the person's own instructions, or with `profile` that profile, from another team of theirs into this one, as a new version; refused when this team has them already. */
+  copyAgentConfig: (from: string, profile?: string) => call<{ profile: AgentProfile; copied_from: string }>(client, 'konjir_copy_agent_config', { from, ...(profile ? { profile } : {}) }),
   notes: async (profile = '') => (await call<{ notes: AgentNoteLine[] }>(client, 'konjir_list_notes', scoped(profile))).notes,
   note: async (profile: string, name: string) => (await call<{ note: AgentNote }>(client, 'konjir_read_note', { name, ...scoped(profile) })).note,
   writeNote: (profile: string, name: string, summary: string, text: string, version?: number) =>

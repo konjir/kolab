@@ -9,7 +9,7 @@ import * as z from 'zod/v4';
 import { Konnect, LimitError } from '@konjir/engine';
 import {
   ACT_FOR, CONFIG_CHANGES_AT_ONCE, CONFIG_REMOVED_KEPT_DAYS, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_NOTES_PER_SCOPE,
-  MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES, MIN_SCHEDULE_EVERY_S, PERMISSION_LEVELS,
+  MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES, MIN_SCHEDULE_EVERY_S, PERMISSION_LEVELS, MAX_PROFILE_MCP, HARNESSES,
 } from '@konjir/types';
 import { args } from './args.js';
 import { asAgent } from './results.js';
@@ -32,12 +32,16 @@ const versionRead = z.number().int().optional().describe('The version you read; 
 
 const readAgentConfig = args({
   profile: profileName.optional().describe('A profile to read with it, by name. Left out, the one agent runs with, or none'),
-  agent: z.string().optional().describe('An agent of the person\'s, by name, for the profile it runs with; an agent names only itself'),
+  agent: z.string().optional().describe('An agent of the person\'s, for its profile; an agent names itself'),
   layer,
 });
 const setAgentProfile = args({
   agent: z.string().describe('An agent of yours, by name'),
   profile: z.string().describe('A profile of yours in this team, by name; empty for none'),
+});
+const copyAgentConfig = args({
+  from: z.string().describe('Another team of yours, by name'),
+  profile: z.string().optional().describe('A profile of yours there; none for your instructions'),
 });
 const listProfiles = args({ layer });
 const setProfile = args({
@@ -46,10 +50,10 @@ const setProfile = args({
   layer,
   use_base: z.array(z.string()).optional().describe('Older konnects\' word: refused'),
   purpose: z.string().optional().describe(`One line saying what the profile is for, at most ${MAX_PROFILE_PURPOSE} characters`),
-  instructions: z.string().optional().describe(`What an agent that runs with it is told, at most ${MAX_PROFILE_INSTRUCTIONS.toLocaleString('en-US')} characters`),
-  act_for: z.enum(ACT_FOR).nullable().optional().describe('Whose messages its agent carries out: nobody, me or team; null, where it starts decides'),
-  directed_by: z.array(z.string()).optional().describe(`Their other agents whose messages it also carries out, by label, at most ${MAX_PROFILE_LIST}`),
-  wake_on: z.array(z.string()).optional().describe(`The channels whose every message wakes its agent, by name, at most ${MAX_PROFILE_LIST}`),
+  instructions: z.string().optional().describe(`Told to its agent, at most ${MAX_PROFILE_INSTRUCTIONS.toLocaleString('en-US')} characters`),
+  act_for: z.enum(ACT_FOR).nullable().optional().describe('Whose messages it carries out; null: where it starts decides'),
+  directed_by: z.array(z.string()).optional().describe(`Agents, by label, whose messages it also carries out; at most ${MAX_PROFILE_LIST}`),
+  wake_on: z.array(z.string()).optional().describe(`Channels whose every message wakes it; at most ${MAX_PROFILE_LIST}`),
   // level is any string, and allow is kept, so that an installed konnect's tools, or its allow
   // rules, are told the levels there are (Konnect.setProfile), not that the argument is unknown.
   permissions: z.object({
@@ -57,13 +61,16 @@ const setProfile = args({
     allow: z.array(z.string()).optional().describe('Older konnects\' word: refused'),
   }).nullable().optional().describe('How far its agent goes unasked; null, where it starts decides'),
   schedules: z.array(z.object({
-    name: z.string().describe('Its name in the profile: 1 to 40 lowercase letters, digits and \'-\''),
-    cron: z.string().optional().describe('Five fields: minute, hour, day, month, weekday ("0 9 * * 1"). With tz'),
-    tz: z.string().optional().describe('The time zone cron is read in, such as Europe/Paris or UTC. Needed with cron'),
-    every: z.string().optional().describe('Instead of cron: 30m, 2h or 1d, from 5 minutes to 365 days'),
-    while_idle: z.boolean().optional().describe('With every: the heartbeat, which fires only while the agent has nothing to do'),
-    words: z.string().describe(`What the agent does when it fires, at most ${MAX_SCHEDULE_WORDS.toLocaleString('en-US')} characters of plain text`),
-  })).optional().describe(`The profile's schedules, the whole list, at most ${MAX_SCHEDULES}: each fires by cron (with tz) or every`),
+    name: z.string().describe('1 to 40 of a-z, 0-9 and -'),
+    cron: z.string().optional().describe('"0 9 * * 1": minute, hour, day, month, weekday'),
+    tz: z.string().optional().describe('With cron: a time zone, as Europe/Paris'),
+    every: z.string().optional().describe('30m, 2h or 1d: 5m to 365d'),
+    while_idle: z.boolean().optional().describe('With every: fires only while it is idle'),
+    words: z.string().describe(`What to do, at most ${MAX_SCHEDULE_WORDS.toLocaleString('en-US')} characters`),
+  })).optional().describe(`Schedules, the whole list, at most ${MAX_SCHEDULES}: cron (with tz) or every`),
+  // A person's alone (the engine refuses an agent's): a secret is named, as ${NAME}, never given.
+  mcp: z.array(z.record(z.string(), z.unknown())).optional().describe(`MCP servers, at most ${MAX_PROFILE_MCP}: { name, url|command, headers|args, env, unasked }; a secret as \${NAME}`),
+  models: z.record(z.string(), z.string()).optional().describe(`{ ${HARNESSES.join(', ')} }: a model each`),
 });
 const ranSchedule = args({ profile: profileName, name: z.string().describe('The schedule\'s name in that profile'), layer });
 const removeProfile = args({ name: profileName, layer });
@@ -114,6 +121,16 @@ export class AgentConfigTools {
   }
 
   @McpTool({
+    name: 'konjir_copy_agent_config',
+    description: 'For a person\'s own session: copy your instructions, or a profile, from another team into this one, as a new version; never over what is here, never memory.',
+    schema: copyAgentConfig,
+  })
+  @PersonOnly()
+  copyAgentConfig({ from, profile }: z.infer<typeof copyAgentConfig>, context?: McpToolContext) {
+    return asAgent(context, (s) => this.konnect.copyAgentConfig(s, from, profile));
+  }
+
+  @McpTool({
     name: 'konjir_list_profiles',
     description: `The person's profiles, by name, each saying how an agent that runs with it behaves (konnect agent run --profile <name>), without its instructions (konjir_read_agent_config gives one whole).`,
     schema: listProfiles,
@@ -125,7 +142,7 @@ export class AgentConfigTools {
 
   @McpTool({
     name: 'konjir_set_profile',
-    description: `Write a profile of the person's, or with the empty name their own instructions: only what you name changes. version is the one you read; a write over a newer one is refused, so read again. act_for, directed_by and permissions are the person's alone. Each write is kept as a version. ${WHOSE} ${HERE} At most ${MAX_PROFILES} profiles in a team, ${MAX_CONFIG_WRITES_PER_HOUR} writes an hour.`,
+    description: `Write a profile, or with the empty name the person's own instructions: only what you name changes. version is the one you read; over a newer one it is refused. act_for, directed_by, permissions, mcp and models are the person's alone. Each write is kept as a version. ${WHOSE} ${HERE} At most ${MAX_PROFILES} profiles in a team, ${MAX_CONFIG_WRITES_PER_HOUR} writes an hour.`,
     schema: setProfile,
   })
   setProfile({ name, version, layer: named, use_base, ...changes }: z.infer<typeof setProfile>, context?: McpToolContext) {

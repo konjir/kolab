@@ -88,10 +88,11 @@ export const configQuery = (team: () => string, profile: () => string = () => ''
   retry,
 }));
 
-export const profilesQuery = (team: () => string) => createQuery(() => ({
+/** The person's profiles in `team`: another team's too, to copy from (`enabled` once one is chosen). */
+export const profilesQuery = (team: () => string, enabled: () => boolean = () => true) => createQuery(() => ({
   queryKey: keys.config(team(), 'profiles'),
   queryFn: async () => (await session.api(team())).profiles(),
-  enabled: on(),
+  enabled: on() && enabled(),
   retry,
 }));
 

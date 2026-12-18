@@ -354,7 +354,7 @@ export const CONFIG_REMOVED_KEPT_DAYS = 30;
 /** How many of a person's latest changes konjir_list_config_versions gives when it names no profile or note. */
 export const CONFIG_CHANGES_AT_ONCE = 50;
 /** A profile's fields: what a version keeps, and what putting one back writes. */
-export const PROFILE_FIELDS = ['purpose', 'instructions', 'act_for', 'directed_by', 'wake_on', 'permissions', 'schedules'] as const;
+export const PROFILE_FIELDS = ['purpose', 'instructions', 'act_for', 'directed_by', 'wake_on', 'permissions', 'schedules', 'mcp', 'models'] as const;
 export type ProfileField = typeof PROFILE_FIELDS[number];
 
 /**

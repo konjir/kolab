@@ -21,6 +21,7 @@
  * what the agent starts from when the service can't be reached, and what a later read is compared
  * with, so the agent is told once when its instructions changed while it ran.
  */
+import type { ProfileMcp, ProfileModels } from './mcp-check.js';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -42,6 +43,9 @@ export interface Profile {
   act_for: ActFor | null; directed_by: string[]; wake_on: string[]; permissions: Permissions | null;
   /** Its schedules (schedule.ts); none from a service that keeps none yet. */
   schedules?: ProfileSchedule[];
+  /** Its MCP servers and models (docs/plans/konnect-agent-config.md, 10); none from a service older than them. */
+  mcp?: ProfileMcp[];
+  models?: ProfileModels;
   version: number; updated_by: string; updated_at: string;
 }
 export type ProfileLine = Omit<Profile, 'instructions'> & { instructions_chars: number; notes: number };
@@ -59,7 +63,7 @@ export interface ConfigVersion {
   reverted_from?: number; removed?: true; content?: Record<string, unknown>;
 }
 /** What a write of a profile names: only what changes. */
-export interface ProfileChanges { purpose?: string; instructions?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null; schedules?: ProfileSchedule[] }
+export interface ProfileChanges { purpose?: string; instructions?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null; schedules?: ProfileSchedule[]; mcp?: ProfileMcp[]; models?: ProfileModels }
 
 /**
  * What the agent `label` runs under: the person's instructions, the profile kept for it (else

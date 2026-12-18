@@ -49,6 +49,12 @@ export interface Args {
   here?: boolean;
   /** profile schedule set: --cron (with --tz) or --every (with --while-idle), and --words. */
   cron?: string; tz?: string; every?: string; whileIdle?: boolean; scheduleWords?: string;
+  /** profile mcp set: --url (with --header, each 'Name: value') or --command (with --arg and --env, each NAME=value), and --unasked. */
+  mcpUrl?: string; headers?: string[]; command?: string; mcpArgs?: string[]; env?: string[]; unasked?: boolean;
+  /** profile set: --model <harness>=<name>, once for each harness. */
+  models?: string[];
+  /** instructions copy, profile copy: --from <team>, the team to copy from. */
+  from?: string;
   /** --background, --count: agent run (and --background: host run). */
   background: boolean; count?: number;
   /** --new-code: host run, with a new pairing code in place of the one it had. */
@@ -79,7 +85,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--kinds', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--label', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--kinds', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--header', '--command', '--arg', '--env', '--unasked', '--model', '--from', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--label', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -121,6 +127,20 @@ export function parseArgs(argv: string[]): Args {
     if (w === '--version' || w === '-V') { a.version = true; continue; }
     if (w === '--team') { a.team = value(i, 'a team\'s name'); i++; continue; }
     if (w === '--agent') { a.agent = value(i, 'an agent\'s name'); i++; continue; }
+    // After `profile mcp`, --url is the server's; anywhere else it is konnect's service's.
+    const mcp = a.words[0] === 'profile' && a.words[1] === 'mcp';
+    if (w === '--url' && mcp) { a.mcpUrl = value(i, 'the MCP server\'s address, such as https://example.com/mcp'); i++; continue; }
+    if (w === '--header') { (a.headers ??= []).push(value(i, 'a header, quoted, such as \'Authorization: Bearer ${GITHUB_TOKEN}\'')); i++; continue; }
+    if (w === '--from') { a.from = value(i, 'the team to copy from'); i++; continue; }
+    if (w === '--command') { a.command = value(i, 'the program that is the MCP server, such as npx'); i++; continue; }
+    if (w === '--arg') {
+      // One of the program's own arguments: it may start with dashes.
+      if (argv[i + 1] === undefined) throw new UsageError('--arg needs the argument');
+      (a.mcpArgs ??= []).push(argv[i + 1]); i++; continue;
+    }
+    if (w === '--env') { (a.env ??= []).push(value(i, 'a variable, as NAME=value or NAME=${OTHER}')); i++; continue; }
+    if (w === '--unasked') { a.unasked = true; continue; }
+    if (w === '--model') { (a.models ??= []).push(value(i, 'a harness and its model, such as claude=claude-sonnet-5-5')); i++; continue; }
     if (w === '--url') { a.url = value(i, 'an installation\'s address, such as https://konnect.example.com'); i++; continue; }
     if (w === '--limit' || w === '-n') {
       const n = Number(value(i, 'a number'));

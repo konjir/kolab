@@ -60,9 +60,12 @@ test('the command line reads the new options, and each belongs to its command; a
   expect(await fails(m.run(['status', '--profile', 'x']))).toBe('konnect status takes no --profile: konnect agent add, konnect agent run and konnect memory do');
   expect(await fails(m.run(['agent', 'run', '--purpose', 'x', 'helper', 'claude']))).toBe('konnect agent run takes no --purpose: only konnect profile set does');
   expect(await fails(m.run(['profile', 'list', '--clear', 'purpose']))).toBe('konnect profile list takes no --clear: only konnect profile set does');
-  expect(await fails(m.run(['profile', 'frob']))).toBe('konnect profile has no frob: it is list, show, edit, set, remove, history, revert or schedule');
+  expect(await fails(m.run(['agent', 'run', '--from', 'side', 'helper', 'claude']))).toBe('konnect agent run takes no --from: konnect instructions copy and konnect profile copy do');
+  expect(await fails(m.run(['profile', 'show', 'x', '--model', 'claude=y']))).toBe('konnect profile show takes no --model: only konnect profile set does');
+  expect(await fails(m.run(['send', '--command', 'npx', 'hi']))).toMatch(/takes no --command: only konnect profile mcp set does/);
+  expect(await fails(m.run(['profile', 'frob']))).toBe('konnect profile has no frob: it is list, show, edit, set, remove, history, revert, copy, schedule or mcp');
   expect(await fails(m.run(['memory', 'frob']))).toBe('konnect memory has no frob: it is list, show, edit or remove');
-  expect(await fails(m.run(['instructions', 'frob']))).toBe('konnect instructions has no frob: it is show, edit, set, history or revert');
+  expect(await fails(m.run(['instructions', 'frob']))).toBe('konnect instructions has no frob: it is show, edit, set, history, revert or copy');
   expect(await fails(m.run(['instructions', 'revert']))).toMatch(/^konnect instructions revert <version>: say which version to put back/);
   expect(await fails(m.run(['instructions', 'history', 'x']))).toMatch(/^konnect instructions history <version>: the version is a number/);
   // An agent that carries out any teammate's messages writes nothing with the commands either: refused before the service is reached.
@@ -129,7 +132,7 @@ test('konnect instructions, profile and memory: a person writes them, edits them
   // Profiles.
   expect(await ann.run(['profile', 'list'])).toBe('You have no profiles in hub. Make one with: konnect profile set <name> --purpose <what it is for> --instructions <text>');
   expect(await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers', '--instructions', 'Cite sources.', '--act-for', 'me', '--directed-by', 'lead', '--wake-on', '#general']))
-    .toBe('Made profile researcher in hub (version 1). An agent runs with it when it is started with --profile researcher, or is named researcher.');
+    .toBe('Made profile researcher in hub (version 1). An agent runs with it once you choose it for the agent: with --profile researcher on konnect agent run, or on the agent\'s page in konnect\'s app.');
   expect(await ann.run(['profile', 'set', 'researcher', '--permissions', 'edits'])).toBe('Profile researcher in hub is written (version 2). An agent that is running with it is told it changed.\nIts permissions are the level an agent konnect agent run starts with it is held to; one started from another machine (--on) runs at ask.');
   expect(await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers'])).toBe('Profile researcher says that already: nothing was written.');
   expect(await ann.run(['profile', 'list'])).toBe('researcher   Reads papers; acts for you; wakes on #general; 13 characters of instructions');
@@ -310,6 +313,31 @@ test('konnect agent run --profile: the agent runs with the profile, and keeps it
   expect(JSON.parse(await ann.run(['agent', 'add', 'plain', '--json'], { self })).profile).toBe('researcher');
   expect(JSON.parse(await ann.run(['agent', 'add', 'plain', '--profile', '', '--json'], { self }))).not.toHaveProperty('profile');
   expect(JSON.parse(await ann.run(['agent', 'add', 'plain', '--json'], { self }))).not.toHaveProperty('profile');
+});
+
+test('konnect instructions copy and profile copy: from another team of the person\'s, never over what is here, never by an agent; a channel the profile names that this team hasn\'t is skipped, and said as the agent starts', async () => {
+  const { server, idp, signIn, ann: annId } = await teams();
+  const ann = machine(server.url, 'ann');
+  await signIn(ann, annId, 'hub');
+  await signIn(ann, annId, 'side');
+  await ann.run(['instructions', 'set', '--team', 'side', 'Be brief.']);
+  await ann.run(['profile', 'set', 'researcher', '--team', 'side', '--instructions', 'Cite.', '--wake-on', 'general,papers']);
+  expect(await ann.run(['instructions', 'copy', '--team', 'hub', '--from', 'side'])).toBe('Copied your instructions from side into hub, as version 1. The two change apart from here on.');
+  expect(await ann.run(['instructions', '--team', 'hub'])).toBe('Be brief.');
+  expect(await ann.run(['profile', 'copy', 'researcher', '--team', 'hub', '--from', 'side'])).toBe('Copied profile researcher from side into hub, as version 1. The two change apart from here on.\nIt names #general, #papers as written in side: konnect profile show researcher shows them, and konnect agent run says any channel hub doesn\'t have.');
+  expect(await fails(ann.run(['profile', 'copy', 'researcher', '--team', 'hub', '--from', 'side']))).toMatch(/hub has your profile researcher already, and a copy overwrites nothing/);
+  expect(await fails(ann.run(['profile', 'copy', 'researcher', '--team', 'hub']))).toBe('konnect profile copy <name> --from <team>: name the team to copy from');
+  expect(await fails(ann.run(['instructions', 'copy', '--team', 'hub', '--from', 'side'], { env: { ...ann.env, KONNECT_AGENT: 'helper' } }))).toMatch(/instructions copy/);
+
+  // #papers isn't in hub: agent run says so, and the agent is neither woken by it nor told of it.
+  const allow = (u: URL) => { idp.next(annId); void browse(u, pressing('decision=allow')); };
+  const started: { cmd: string; args: string[]; env: Record<string, string> }[] = [];
+  const start = async (c: { cmd: string; args: string[]; env: Record<string, string> }) => { started.push(c); return 0; };
+  await ann.run(['agent', 'run', '--team', 'hub', '--profile', 'researcher', 'helper', 'claude'], { open: allow, self: () => ({ command: 'node', args: ['k.mjs'] }), start });
+  expect(ann.err.join('\n')).toContain('Profile researcher wakes its agent on #papers, which hub doesn\'t have: skipped. konnect profile set researcher --wake-on <channels> changes it.');
+  const env = JSON.parse(started[0].args[started[0].args.indexOf('--mcp-config') + 1]).mcpServers['konnect-helper'].env;
+  expect(env.KONNECT_WAKE_ON).toBe('general');
+  expect(started[0].args[started[0].args.indexOf('--append-system-prompt') + 1]).not.toContain('#papers');
 });
 
 test('konnect mcp: the agent reads and writes its instructions, profiles and memory with its own tools, never whom it obeys or what it does unasked; one that carries out the team\'s messages writes nothing; and it is told when its instructions change while it runs', async () => {

@@ -77,12 +77,19 @@ test('at a desk, the sidebar marks Agents on its screens and her own agents\' pa
   await expect(marked).toHaveCount(0);
 });
 
-test('with no agent of hers in the team, Agents says how to add one, and copies the command', async ({ page, context }) => {
+test('with no agent of hers in the team, Agents builds the command that starts one, and copies it', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: KONNECT });
   await signIn(page, '/ops/agents');
   await expect(page.getByTestId('no-agents')).toBeVisible();
-  await expect(page.getByTestId('add-agent-command')).toHaveText('konnect agent add <name>');
-  await page.getByTestId('copy-add-agent').click();
-  await expect(page.getByTestId('copy-add-agent')).toHaveText('Copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('konnect agent add <name>');
+  // Nothing to run until the agent is named.
+  await expect(page.getByTestId('run-command-problem')).toBeVisible();
+  await page.getByTestId('run-agent-new').fill('helper');
+  await page.getByTestId('run-harness-codex').click();
+  const line = page.getByTestId('run-command-line');
+  await expect(line).toHaveText(/^konnect agent run (--team ops )?helper codex$/);
+  await page.getByTestId('run-harness-opencode').click();
+  await expect(page.getByTestId('run-opencode2')).toBeVisible();
+  await page.getByTestId('run-command-copy').click();
+  await expect(page.getByTestId('run-command-copy')).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await line.textContent());
 });

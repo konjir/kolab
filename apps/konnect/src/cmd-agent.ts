@@ -28,7 +28,8 @@ import { logout } from '@konjir/login';
 import { levelFor, levelLines, type Runs } from './levels.js';
 import type { Level } from './args.js';
 import { forgetEverywhere } from './remembered.js';
-import { HARNESSES, INSTALL, checkLabel, dropOldEntry, entryEnv, keepKonnect, konnectCommand, levelArgs, listenList, serverName, setUpAgents, shellLine, startTool, toolCommand, type Tool } from './agents.js';
+import { checkMcpServer, type ProfileMcp } from './mcp-check.js';
+import { HARNESSES, INSTALL, checkLabel, dropOldEntry, entryEnv, keepKonnect, konnectCommand, levelArgs, listenList, serverName, serversFor, setUpAgents, shellLine, startTool, toolCommand, writeInstructions, type ProfileStart, type Tool } from './agents.js';
 import { NotYet, Refused, TeamClient } from './client.js';
 import { PROFILE, ProfileGone, configFile, configFor, isConfig, keepConfig, readKept, type AgentConfig, type Profile } from './config.js';
 import type { Ctx } from './context.js';
@@ -56,6 +57,21 @@ function levelWords(runs: Runs, tool: Tool, extra: string[], o: { profile?: stri
     return [`The level konnect would set (${runs.level}) was not set${levelArgs(tool, runs.level, extra).length ? ' in full' : ''}: the flag you gave ${tool} for the same thing stands.`];
   }
   return levelLines(runs, { tool, ...o });
+}
+
+/**
+ * What the profile adds to the harness's start on this machine (section 11): its MCP servers that
+ * can start here, with a line for each left out; the model it names for this harness; and, for
+ * OpenCode, the system prompt in a file it reads as instructions.
+ */
+function profileStart(ctx: Ctx, team: string, name: string, tool: Tool, profile: Profile | null | undefined, prompt: string): { more: ProfileStart; said: string[] } {
+  // What the service sent is checked as the service checks it: anything else is left out, and said.
+  const checked = (profile?.mcp ?? []).flatMap((m): (ProfileMcp | Error)[] => { try { return [checkMcpServer(m)]; } catch (e) { return [e as Error]; } });
+  const { servers, said } = serversFor(tool, checked.filter((m): m is ProfileMcp => !(m instanceof Error)), ctx.env);
+  for (const e of checked) if (e instanceof Error) said.unshift(`An MCP server of profile ${profile!.name} is left out: ${e.message}. Update konnect on this machine.`);
+  const model = profile?.models?.[tool];
+  const instructionsFile = tool === 'opencode' && prompt.trim() ? writeInstructions(agentFileReady(team, name, ctx.env), name, prompt) : undefined;
+  return { more: { ...(servers.length ? { mcp: servers } : {}), ...(model ? { model } : {}), ...(instructionsFile ? { instructionsFile } : {}) }, said };
 }
 
 /** Whose messages an agent carries out when the command line doesn't say: its owner's. */
@@ -103,6 +119,22 @@ async function configsFor(ctx: Ctx, team: string, bases: string[]): Promise<Map<
         if (!(e instanceof NotYet)) throw e;
         if (named) throw new NotYet(`${e.message}, so --profile ${named} can't be used with it: leave --profile out`);
         found.set(base, null);
+      }
+    }
+    // A profile copied from another team may name channels this one hasn't (docs/plans/konnect-agent-config.md, 7):
+    // the person is told as it starts, and the agent is neither woken by them nor told of them.
+    const profiles = [...found.values()].flatMap((c) => (c?.profile?.wake_on.length ? [c.profile] : []));
+    if (profiles.length) {
+      let here: Set<string> | undefined;
+      try { here = new Set((await person.channels()).map((ch) => ch.channel)); } catch { /* not known: left as the profile says */ }
+      const said = new Set<string>();
+      for (const p of here ? profiles : []) {
+        const gone = p.wake_on.filter((ch) => !here!.has(ch));
+        if (!gone.length) continue;
+        p.wake_on = p.wake_on.filter((ch) => here!.has(ch));
+        if (said.has(p.name)) continue;
+        said.add(p.name);
+        ctx.err(`Profile ${p.name} wakes its agent on ${gone.map((ch) => `#${printable(ch)}`).join(', ')}, which ${team} doesn't have: skipped. konnect profile set ${p.name} --wake-on <channels> changes it.`);
       }
     }
   } finally { await person.close(); }
@@ -385,8 +417,11 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   const server = serverName(name);
   const prompt = systemPrompt({ team, name, owner: a.owner, actFor: said.actFor, directedBy: said.directedBy, wakeOn: said.wakeOn, own: said.systemPrompt, ...(config ? { config } : {}) });
   if (config) keepConfig(configFile(agentFile(team, name, ctx.env)), config);
+  // OpenCode runs here as konnect agent run in front of it (below), which gives it the profile's settings itself.
+  const start = tool === 'opencode' ? { more: {}, said: [] } : profileStart(ctx, team, name, tool, config?.profile, prompt);
+  for (const line of start.said) ctx.err(`${name}: ${line}`);
   let run;
-  try { run = toolCommand(tool, server, entry, a.extra, prompt, harnessFile(team, name, ctx.env), runs.level, askHook(team, name, ctx.env)); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
+  try { run = toolCommand(tool, server, entry, a.extra, prompt, harnessFile(team, name, ctx.env), runs.level, askHook(team, name, ctx.env), undefined, start.more); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
   const session = sessionName(team, name);
   // Looked at now: allowing agents in the browser can take minutes, and another run may have started this one meanwhile.
   if (await sessionOf(ctx, kind, team, name)) throw new Refused(`your agent ${name} is running in the background here already, so it wasn't started again.`);
@@ -587,8 +622,10 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       const openCode = tool === 'opencode' ? await openCodeVersion(ctx) : undefined;
       const two = openCode !== undefined && openCode >= 2;
       if (two) { try { checkOwnServer(extra); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); } }
+      const start = profileStart(ctx, team, name, tool, config?.profile, prompt);
+      said.push(...start.said);
       let run;
-      try { run = toolCommand(tool, server, entry, extra, prompt, harnessFile(team, name, ctx.env), runs.level, askHook(team, name, ctx.env), openCode); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
+      try { run = toolCommand(tool, server, entry, extra, prompt, harnessFile(team, name, ctx.env), runs.level, askHook(team, name, ctx.env), openCode, start.more); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
       const dropped = tool === 'claude' ? dropOldEntry(ctx.cwd, server, name) : undefined;
       if (dropped) said.push(`Took ${server} out of ${printable(dropped)}, where an earlier konnect wrote it: Claude Code is given it on its command line now.`);
       ctx.err([

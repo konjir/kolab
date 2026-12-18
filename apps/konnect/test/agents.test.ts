@@ -253,12 +253,14 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
   // on Codex's command line, for this session alone. What the person gave Codex follows, untouched.
   // Where konnect keeps the agent's login rides in the entry too: Codex hands its own environment on to no server it starts.
   const overrides = ['-c', 'mcp_servers.konnect-coder.command="/usr/bin/node"', '-c', 'mcp_servers.konnect-coder.args=["/opt/konnect/konnect.mjs", "mcp"]', '-c', `mcp_servers.konnect-coder.env={ KONNECT_TEAM = "hub", KONNECT_AGENT = "coder", KONNECT_CONFIG_DIR = ${JSON.stringify(ann.env.KONNECT_CONFIG_DIR)}, KONNECT_ACT_FOR = "me", KONNECT_DIRECTED_BY = "", KONNECT_PROFILE = "", KONNECT_RUNS = "{\\\"harness\\\":\\\"codex\\\",\\\"level\\\":\\\"ask\\\"}", KONNECT_URL = ${JSON.stringify(server.url)}, KONNECT_WAKE = "codex" }`, '-c', 'mcp_servers.konnect-coder.default_tools_approval_mode="approve"'];
+  // Its system prompt, as Codex's developer instructions.
+  const instructions = ['-c', expect.stringMatching(/^developer_instructions="You are @ann\/coder, an agent of @ann's in the team hub\. /)];
   // With no profile it runs at ask, set with Codex's own flags, before what the person gave it.
-  expect(started[0]).toStrictEqual({ cmd: 'codex', args: [...overrides, '--sandbox', 'read-only', '--ask-for-approval', 'on-request', 'exec', 'hi'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"codex","level":"ask"}', KONNECT_URL: server.url } });
+  expect(started[0]).toStrictEqual({ cmd: 'codex', args: [...overrides, ...instructions, '--sandbox', 'read-only', '--ask-for-approval', 'on-request', 'exec', 'hi'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"codex","level":"ask"}', KONNECT_URL: server.url } });
   // Given nothing of the person's own, Codex starts with a first turn that receives what waits: which is also how its session gets a name to wake.
   await ann.run(['agent', 'run', 'coder', 'codex'], { self, start });
   expect(ann.err.join('\n')).toContain('Codex starts with a first turn that receives what waits. From then on messages wake it (Codex 0.149 or later; an earlier one receives at the start of each turn).');
-  expect(started[1].args).toStrictEqual([...overrides, '--sandbox', 'read-only', '--ask-for-approval', 'on-request', 'Receive your konnect messages now with konnect_receive, and answer any that are for you. Then end your turn: a new one starts by itself when a message arrives for you.']);
+  expect(started[1].args).toStrictEqual([...overrides, ...instructions, '--sandbox', 'read-only', '--ask-for-approval', 'on-request', 'Receive your konnect messages now with konnect_receive, and answer any that are for you. Then end your turn: a new one starts by itself when a message arrives for you.']);
   started.splice(1, 1);
   // OpenCode is woken by the konnect that started it: it is started on a port of its own, and konnect
   // stays beside it as the agent, submitting the notice of new messages as a prompt, until it ends.
@@ -271,7 +273,7 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
   expect(waking).toStrictEqual([{ port: 4777, label: 'coder', owner: 'ann', wakeOn: 'general' }]);
   expect(stops).toBe(1);
   // The server is told not to wake the session itself; konnect does.
-  expect(JSON.parse(started[1].env.OPENCODE_CONFIG_CONTENT).mcp['konnect-coder']).toStrictEqual({ type: 'local', command: ['/usr/bin/node', '/opt/konnect/konnect.mjs', 'mcp'], environment: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"opencode"}', KONNECT_WAKE_ON: 'general', KONNECT_URL: server.url, KONNECT_WAKE: 'beside' }, enabled: true });
+  expect(JSON.parse(started[1].env.OPENCODE_CONFIG_CONTENT).mcp['konnect-coder']).toStrictEqual({ type: 'local', command: ['/usr/bin/node', '/opt/konnect/konnect.mjs', 'mcp'], environment: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"opencode","level":"ask"}', KONNECT_WAKE_ON: 'general', KONNECT_URL: server.url, KONNECT_WAKE: 'beside' }, enabled: true });
   expect(readdirSync(ann.cwd)).toStrictEqual([]);
   // A port the person gives OpenCode themselves is the one used, and isn't given twice.
   await ann.run(['agent', 'run', 'coder', 'opencode', '--port', '5123'], { self, start, port: async () => { throw new Error('asked for a port'); }, wakeOpenCode, openCodeVersion: async () => 1 });

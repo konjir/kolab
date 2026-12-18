@@ -8,9 +8,9 @@
  * writeNote, versions, revert, …).
  */
 import {
-  CHANNEL_NAME, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE,
-  NOTE_NAME, PROFILE_NAME, textLength,
-  type ActFor, type AgentProfile, type AgentRuns, type ConfigVersion, type PermissionLevel, type ProfilePermissions,
+  AGENT_LABEL, CHANNEL_NAME, HARNESSES, OPENCODE2_KONNECT, runLine, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_MCP, MAX_PROFILE_PURPOSE,
+  McpProblem, NOTE_NAME, PROFILE_NAME, checkMcpServer, checkModels, namedIn, textLength,
+  type ActFor, type AgentProfile, type AgentRuns, type ConfigVersion, type Harness, type PermissionLevel, type ProfileMcp, type ProfileModels, type ProfilePermissions,
 } from '@konjir/types';
 import { KonnectRefused, type ProfileChanges } from '@konjir/konnect-client';
 
@@ -102,13 +102,24 @@ export const LEVEL_CHOICES: { value: PermissionLevel; label: string; says: strin
 /** Said under the level. */
 export const LEVEL_EXPLAINED = 'An agent runs at this level wherever you start it with this profile, and konnect says so as it starts. One started from another machine runs at ask.';
 
+/** A model for each harness, as the form holds them: '' for the harness's own default. */
+export type ModelsDraft = Record<Harness, string>;
+
 /** A profile's fields as its form holds them. Its schedules are kept as they are, and never sent from here. */
 export interface ProfileDraft {
   purpose: string; instructions: string; act_for: ActFor | null; directed_by: string[]; wake_on: string[]; level: PermissionLevel;
+  mcp: ProfileMcp[]; models: ModelsDraft;
 }
 
-export const draftOf = (p: Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'>): ProfileDraft => ({
+/** The models a profile names, one field for each harness. */
+export const modelsDraftOf = (m: ProfileModels | undefined): ModelsDraft => Object.fromEntries(HARNESSES.map((h) => [h, m?.[h] ?? ''])) as ModelsDraft;
+/** The models a form names: none for an empty field. */
+export const modelsOf = (d: ModelsDraft): ProfileModels => Object.fromEntries(HARNESSES.flatMap((h) => (d[h].trim() ? [[h, d[h].trim()]] : []))) as ProfileModels;
+
+/** An older service's profile has neither mcp nor models: read as none. */
+export const draftOf = (p: Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'> & Partial<Pick<AgentProfile, 'mcp' | 'models'>>): ProfileDraft => ({
   purpose: p.purpose, instructions: p.instructions, act_for: p.act_for, directed_by: [...p.directed_by], wake_on: [...p.wake_on], level: p.permissions?.level ?? 'ask',
+  mcp: structuredClone(p.mcp ?? []), models: modelsDraftOf(p.models),
 });
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -125,6 +136,9 @@ export function changesOf(read: ProfileDraft, d: ProfileDraft): ProfileChanges {
   if (!same(d.directed_by, read.directed_by)) out.directed_by = [...d.directed_by];
   if (!same(d.wake_on, read.wake_on)) out.wake_on = [...d.wake_on];
   if (d.level !== read.level) out.permissions = permissionsOf(d);
+  if (JSON.stringify(d.mcp) !== JSON.stringify(read.mcp)) out.mcp = structuredClone(d.mcp);
+  const models = modelsOf(d.models);
+  if (JSON.stringify(models) !== JSON.stringify(modelsOf(read.models))) out.models = models;
   return out;
 }
 
@@ -132,8 +146,83 @@ export function changesOf(read: ProfileDraft, d: ProfileDraft): ProfileChanges {
 export function draftProblem(d: ProfileDraft): string | undefined {
   if (isOver(d.purpose.trim(), LIMITS.purpose)) return `What it is for is at most ${LIMITS.purpose} characters.`;
   if (isOver(d.instructions, LIMITS.instructions)) return `Instructions are at most ${LIMITS.instructions.toLocaleString('en-US')} characters.`;
-  return directedByProblem(d.directed_by) ?? wakeOnProblem(d.wake_on);
+  if (d.mcp.length > MAX_PROFILE_MCP) return `A profile has at most ${MAX_PROFILE_MCP} MCP servers.`;
+  return directedByProblem(d.directed_by) ?? wakeOnProblem(d.wake_on) ?? problemOf(() => checkModels(modelsOf(d.models)));
 }
+
+// ---- a profile's MCP servers (docs/plans/konnect-agent-config.md, 10.1) ----
+
+/** A name and a value, as a row of the form holds a header or a variable. */
+export interface Pair { key: string; value: string }
+/** One server as its form holds it while it is written. */
+export interface McpForm {
+  name: string; kind: 'url' | 'command'; url: string; headers: Pair[]; command: string; args: string[]; env: Pair[]; unasked: boolean;
+}
+
+export const emptyMcpForm = (): McpForm => ({ name: '', kind: 'url', url: '', headers: [], command: '', args: [], env: [], unasked: false });
+
+const pairsOf = (r: Record<string, string> | undefined): Pair[] => Object.entries(r ?? {}).map(([key, value]) => ({ key, value }));
+/** Rows with a name or a value, as the object a server holds; a row left empty is dropped. */
+const recordOf = (rows: Pair[]) => Object.fromEntries(rows.map((p) => [p.key.trim(), p.value.trim()]).filter(([k, v]) => k || v));
+
+/** A server, as its form shows it. */
+export const formOf = (s: ProfileMcp): McpForm => ({
+  name: s.name, kind: s.url !== undefined ? 'url' : 'command', url: s.url ?? '', headers: pairsOf(s.headers),
+  command: s.command ?? '', args: [...(s.args ?? [])], env: pairsOf(s.env), unasked: s.unasked,
+});
+
+/** What the form says, as a server: only the fields of its kind; unchecked (mcpFormProblem checks it). */
+export function serverOf(f: McpForm): ProfileMcp {
+  const name = f.name.trim();
+  if (f.kind === 'url') {
+    const headers = recordOf(f.headers);
+    return { name, url: f.url.trim(), ...(Object.keys(headers).length ? { headers } : {}), unasked: f.unasked };
+  }
+  const args = f.args.map((a) => a.trim()).filter(Boolean);
+  const env = recordOf(f.env);
+  return { name, command: f.command.trim(), ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}), unasked: f.unasked };
+}
+
+const problemOf = (check: () => unknown): string | undefined => {
+  try { check(); return undefined; } catch (e) {
+    if (e instanceof McpProblem) return `${e.message.replace(/^./, (c) => c.toUpperCase())}.`;
+    throw e;
+  }
+};
+
+/**
+ * What is wrong with a server's form, the first thing, or nothing: as the service checks it, and
+ * a name another of the profile's servers has. `others`: the profile's other servers.
+ */
+export function mcpFormProblem(f: McpForm, others: readonly ProfileMcp[]): string | undefined {
+  const s = serverOf(f);
+  if (others.some((o) => o.name === s.name)) return `This profile has an MCP server ${s.name} already.`;
+  if (others.length >= MAX_PROFILE_MCP) return `A profile has at most ${MAX_PROFILE_MCP} MCP servers.`;
+  return problemOf(() => checkMcpServer(s));
+}
+
+/** Words a token's name holds. */
+const SECRET_KEY = /auth|token|secret|password|passwd|api[-_]?key|key$|credential|cookie/i;
+/** How tokens often start, and a long run of letters and digits with nothing else. */
+const SECRET_VALUE = /^(?:Bearer\s|Basic\s|ghp_|gho_|ghs_|github_pat_|glpat-|sk-|xox[abp]-|AKIA)|^(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9_\-+=.]{32,}$/;
+
+/** Whether a header's or a variable's value looks like a secret typed in, rather than a variable named. */
+export const looksSecret = (key: string, value: string): boolean => {
+  const v = value.trim();
+  if (!v || namedIn(v)) return false;
+  return SECRET_KEY.test(key) || SECRET_VALUE.test(v);
+};
+
+/** Whether a URL holds what looks like a token: in its query, or a user and password. */
+export const urlLooksSecret = (url: string): boolean => /[?&](?:token|key|api[-_]?key|access[-_]?token|secret|auth)=|\/\/[^/@]+:[^/@]+@/i.test(url);
+
+/** A server in a line: where it is, or what is run. */
+export const mcpWhat = (s: ProfileMcp) => s.url ?? [s.command, ...(s.args ?? [])].join(' ');
+
+/** Said where a value is typed. */
+export const NAME_A_VARIABLE = 'Name a variable, as ${GITHUB_TOKEN}, instead of typing a token: the profile is kept by the service, and each machine supplies the value.';
+/** Said under the switch. */
+export const UNASKED_EXPLAINED = 'Off, the harness asks before it uses this server\'s tools at ask and edits, as for any tool. At all, nothing is asked either way.';
 
 /**
  * The names a profile may pick from, and those it holds that the team no longer has: `held`, what
@@ -206,3 +295,47 @@ export function runsLine(r: AgentRuns | null | undefined): string | null {
 /** Whether a running agent's profile has moved on since it started: then its instructions reach it as it runs, and its level, model and MCP servers at its next start. */
 export const behind = (r: AgentRuns | null | undefined, now: { name: string; version: number } | undefined) =>
   !!r?.profile && !!now && r.profile === now.name && r.profile_version !== null && now.version > r.profile_version;
+
+// ---- the command to run (docs/plans/konnect-agent-config.md, 13) ----
+
+/** A profile the panel offers: the agent's kept one first, then the person's others; `kept` marks the agent's own. */
+export interface RunProfile { name: string; purpose?: string; kept: boolean }
+/** The panel's profiles for an agent that keeps `kept` (null: none; undefined: a new agent): its own first, then the rest by name. */
+export function runProfiles(profiles: readonly Pick<AgentProfile, 'name' | 'purpose'>[], kept: string | null | undefined): RunProfile[] {
+  const rest = profiles.filter((p) => p.name !== kept).map((p) => ({ name: p.name, ...(p.purpose ? { purpose: p.purpose } : {}), kept: false })).sort((a, b) => a.name.localeCompare(b.name));
+  const own = kept ? profiles.find((p) => p.name === kept) : undefined;
+  return own ? [{ name: own.name, ...(own.purpose ? { purpose: own.purpose } : {}), kept: true }, ...rest] : rest;
+}
+
+/**
+ * The panel's line, or why there is none yet: `profile` null is none (`--profile ''` for an agent
+ * that keeps one, nothing for one that keeps none), and `--team` only for someone in more than
+ * one team.
+ */
+export function panelLine(c: { agent: string; harness: Harness; profile: string | null; kept: string | null | undefined; team: string; teams: number }): { line: string } | { problem: string } {
+  if (!c.agent) return { problem: 'Name the agent: one of yours, or a new one.' };
+  if (!AGENT_LABEL.test(c.agent)) return { problem: 'An agent\'s name is 1 to 24 lowercase letters, digits and -, such as researcher-2.' };
+  const profile = c.profile ?? (c.kept ? '' : undefined);
+  return { line: runLine({ agent: c.agent, harness: c.harness, ...(profile !== undefined ? { profile } : {}), ...(c.teams > 1 ? { team: c.team } : {}) }) };
+}
+
+/**
+ * What the chosen harness can't hold of a profile, in a sentence each (section 11): Codex passes a
+ * program's variable through under its own name, so one held under another name can't be given to
+ * it without konnect reading the secret, and that server is left out there.
+ */
+export function harnessCannot(harness: Harness, profile: Pick<AgentProfile, 'mcp'> | undefined): string[] {
+  if (harness !== 'codex' || !profile?.mcp) return [];
+  return profile.mcp.flatMap((s) => {
+    const renamed = Object.entries(s.env ?? {}).filter(([k, v]) => { const n = namedIn(v); return n && n.name !== k; }).map(([k]) => k);
+    return renamed.length ? [`Codex can't be given MCP server ${s.name}'s ${renamed.length === 1 ? 'variable' : 'variables'} ${renamed.join(', ')} under ${renamed.length === 1 ? 'a name' : 'names'} other than the one${renamed.length === 1 ? '' : 's'} ${renamed.length === 1 ? 'it holds' : 'they hold'}, so it starts without ${s.name}.`] : [];
+  });
+}
+
+/** Said under the line with OpenCode chosen. */
+export const OPENCODE2_SAID = `OpenCode 2 needs konnect ${OPENCODE2_KONNECT} or later on the machine; an earlier one runs OpenCode 1 alone.`;
+
+// ---- copy from another team (section 7) ----
+
+/** The person's other teams, by name, to copy from. */
+export const otherTeams = (teams: readonly { team: string }[] | undefined, here: string) => (teams ?? []).map((t) => t.team).filter((t) => t !== here).sort();

@@ -6,12 +6,13 @@ import type { AgentProfile, ConfigVersion } from '@konjir/types';
 import {
   accountsOf, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LIMITS,
   namesOf, noteNameProblem, permissionsOf, profileNameProblem, removedProfiles, saidOf, toggled, wakeOnProblem, whatOf,
-  behind, runsLine,
+  behind, runsLine, harnessCannot, otherTeams, panelLine, runProfiles,
+  emptyMcpForm, formOf, looksSecret, mcpFormProblem, mcpWhat, modelsDraftOf, modelsOf, serverOf, urlLooksSecret,
 } from '#lib/agent-config.ts';
 import { noteHref, profileHref, teamHref, versionHref } from '#lib/routes.ts';
 
 const PROFILE: AgentProfile = {
-  name: 'reviewer', purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: null, schedules: [],
+  name: 'reviewer', purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: null, schedules: [], mcp: [], models: {},
   version: 2, updated_by: 'ann', updated_at: '2026-12-09T10:00:00Z',
 };
 const version = (v: Partial<ConfigVersion>): ConfigVersion => ({ kind: 'profile', profile: 'reviewer', version: 1, written_by: 'ann', by_agent: false, written_at: '2026-12-09T10:00:00Z', ...v });
@@ -44,7 +45,7 @@ describe('what the screens check and say', () => {
 
   test('a draft sends only what changed', () => {
     const read = draftOf(PROFILE);
-    expect(read).toEqual({ purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], level: 'ask' });
+    expect(read).toEqual({ purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], level: 'ask', mcp: [], models: { claude: '', codex: '', opencode: '' } });
     expect(changesOf(read, read)).toEqual({});
     expect(changesOf(read, { ...read, purpose: 'Reviews PRs', wake_on: ['reviews', 'builds'] })).toEqual({ purpose: 'Reviews PRs', wake_on: ['reviews', 'builds'] });
     expect(changesOf(read, { ...read, act_for: null })).toEqual({ act_for: null });
@@ -57,6 +58,58 @@ describe('what the screens check and say', () => {
     expect(wakeOnProblem(Array.from({ length: 21 }, (_, i) => `c${i}`))).toMatch(/at most 20 channels/);
     expect(draftProblem({ ...read, instructions: 'a'.repeat(16_001) })).toBe('Instructions are at most 16,000 characters.');
     expect(draftProblem(read)).toBeUndefined();
+  });
+
+  test('a profile\'s MCP servers and models: sent when they change, read as none from an older service', () => {
+    const read = draftOf(PROFILE);
+    const github = { name: 'github', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: 'Bearer ${GITHUB_TOKEN}' }, unasked: true };
+    expect(changesOf(read, { ...read, mcp: [github] })).toEqual({ mcp: [github] });
+    expect(changesOf({ ...read, mcp: [github] }, read)).toEqual({ mcp: [] });
+    expect(changesOf(read, { ...read, models: { ...read.models, claude: ' claude-sonnet-5-5 ' } })).toEqual({ models: { claude: 'claude-sonnet-5-5' } });
+    expect(changesOf({ ...read, models: { ...read.models, codex: 'gpt-5.5' } }, read)).toEqual({ models: {} });
+    expect(modelsOf(modelsDraftOf({ opencode: 'anthropic/claude-sonnet-5-5' }))).toEqual({ opencode: 'anthropic/claude-sonnet-5-5' });
+    expect(draftProblem({ ...read, models: { ...read.models, claude: 'no spaces allowed' } })).toMatch(/^The model for Claude Code is its own name for one/);
+    const { mcp: _m, models: _o, ...older } = PROFILE;
+    expect(draftOf(older)).toMatchObject({ mcp: [], models: { claude: '', codex: '', opencode: '' } });
+    // The draft is a copy: editing it leaves what was read.
+    const withOne = { ...PROFILE, mcp: [github] };
+    const d = draftOf(withOne);
+    d.mcp[0].unasked = false;
+    expect(withOne.mcp[0].unasked).toBe(true);
+  });
+
+  test('an MCP server\'s form: to a server and back, checked as the service checks it', () => {
+    const url = { name: 'github', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: 'Bearer ${GITHUB_TOKEN}', 'X-Team': 'hub' }, unasked: true };
+    const cmd = { name: 'files', command: 'npx', args: ['-y', 'server-filesystem', '.'], env: { ROOT: '${HOME}' }, unasked: false };
+    expect(serverOf(formOf(url))).toEqual(url);
+    expect(serverOf(formOf(cmd))).toEqual(cmd);
+    expect(mcpWhat(url)).toBe('https://api.githubcopilot.com/mcp/');
+    expect(mcpWhat(cmd)).toBe('npx -y server-filesystem .');
+    // Only the chosen kind's fields; empty rows and spaces dropped.
+    const f = { ...formOf(cmd), kind: 'url' as const, url: ' https://x.example/mcp ', headers: [{ key: '', value: '' }, { key: 'X-Key', value: '${API_KEY}' }] };
+    expect(serverOf(f)).toEqual({ name: 'files', url: 'https://x.example/mcp', headers: { 'X-Key': '${API_KEY}' }, unasked: false });
+    expect(serverOf({ ...emptyMcpForm(), name: 'x', kind: 'command', command: 'run', args: ['', ' a '] })).toEqual({ name: 'x', command: 'run', args: ['a'], unasked: false });
+    // Checked: a name another has, the service's own checks, the most a profile has.
+    expect(mcpFormProblem(formOf(url), [cmd])).toBeUndefined();
+    expect(mcpFormProblem(formOf(url), [url])).toBe('This profile has an MCP server github already.');
+    expect(mcpFormProblem({ ...formOf(url), headers: [{ key: 'X-Key', value: 'key ${API_KEY}' }] }, [])).toMatch(/^MCP server github's header X-Key mixes words and a variable's name/);
+    expect(mcpFormProblem({ ...formOf(url), url: 'http://example.com' }, [])).toMatch(/url is https, or http on the machine itself/);
+    expect(mcpFormProblem({ ...emptyMcpForm(), name: 'Bad Name' }, [])).toMatch(/name is 1 to 24 lowercase letters/);
+    expect(mcpFormProblem(formOf(url), Array.from({ length: 20 }, (_, i) => ({ ...cmd, name: `s${i}` })))).toBe('A profile has at most 20 MCP servers.');
+  });
+
+  test('a value that looks like a token typed in, rather than a variable named', () => {
+    expect(looksSecret('Authorization', 'Bearer abc')).toBe(true);
+    expect(looksSecret('Authorization', 'Bearer ${GITHUB_TOKEN}')).toBe(false);
+    expect(looksSecret('X-Team', 'hub')).toBe(false);
+    expect(looksSecret('X-Api-Key', 'abc')).toBe(true);
+    expect(looksSecret('MODE', 'ghp_0123456789abcdef')).toBe(true);
+    expect(looksSecret('MODE', 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7')).toBe(true);
+    expect(looksSecret('ROOT', '/usr/local/share/some/long/path/here')).toBe(false);
+    expect(looksSecret('TOKEN', '')).toBe(false);
+    expect(urlLooksSecret('https://x.example/mcp?token=abc')).toBe(true);
+    expect(urlLooksSecret('https://user:pw@x.example/mcp')).toBe(true);
+    expect(urlLooksSecret('https://x.example/mcp?team=hub')).toBe(false);
   });
 
   test('a write over a newer version is known by the server\'s words, and nothing else is', () => {
@@ -122,5 +175,33 @@ describe('what a running agent started with', () => {
     expect(behind(runs, { name: 'researcher', version: 4 })).toBe(false);
     expect(behind(runs, undefined)).toBe(false);
     expect(behind({ ...runs, profile_version: null }, { name: 'researcher', version: 5 })).toBe(false);
+  });
+});
+
+describe('the command to run, and the teams to copy from', () => {
+  test('the agent\'s own profile is offered first, then the rest by name', () => {
+    const ps = [{ name: 'writer', purpose: 'Writes' }, { name: 'alpha', purpose: '' }, { name: 'researcher', purpose: 'Papers' }];
+    expect(runProfiles(ps, 'writer').map((p) => [p.name, p.kept])).toStrictEqual([['writer', true], ['alpha', false], ['researcher', false]]);
+    expect(runProfiles(ps, null).map((p) => p.name)).toStrictEqual(['alpha', 'researcher', 'writer']);
+    expect(runProfiles(ps, 'gone').map((p) => p.kept)).toStrictEqual([false, false, false]);
+  });
+  test('the line: --profile whenever one is chosen, --profile \'\' for none over a kept one, --team for someone in more than one team', () => {
+    const base = { agent: 'researcher-2', harness: 'opencode' as const, team: 'acme', teams: 2 };
+    expect(panelLine({ ...base, profile: 'researcher', kept: null })).toStrictEqual({ line: 'konnect agent run --profile researcher --team acme researcher-2 opencode' });
+    expect(panelLine({ ...base, profile: 'researcher', kept: 'researcher', teams: 1 })).toStrictEqual({ line: 'konnect agent run --profile researcher researcher-2 opencode' });
+    expect(panelLine({ ...base, profile: null, kept: 'researcher', teams: 1 })).toStrictEqual({ line: 'konnect agent run --profile \'\' researcher-2 opencode' });
+    expect(panelLine({ ...base, profile: null, kept: undefined, teams: 1, harness: 'claude' })).toStrictEqual({ line: 'konnect agent run researcher-2 claude' });
+    expect(panelLine({ ...base, agent: '', profile: null, kept: undefined })).toMatchObject({ problem: expect.stringMatching(/^Name the agent/) });
+    expect(panelLine({ ...base, agent: 'Bad Name', profile: null, kept: undefined })).toMatchObject({ problem: expect.stringMatching(/lowercase letters/) });
+  });
+  test('Codex can\'t be given a variable under another name than it holds: said, for Codex alone', () => {
+    const p = { mcp: [{ name: 'files', command: 'x', env: { ROOT: '${HOME}', HOME: '${HOME}', MODE: 'read' }, unasked: false }, { name: 'gh', url: 'https://x.example', headers: { Authorization: 'Bearer ${T}' }, unasked: true }] };
+    expect(harnessCannot('codex', p)).toStrictEqual(['Codex can\'t be given MCP server files\'s variable ROOT under a name other than the one it holds, so it starts without files.']);
+    expect(harnessCannot('claude', p)).toStrictEqual([]);
+    expect(harnessCannot('codex', undefined)).toStrictEqual([]);
+  });
+  test('the teams to copy from are the person\'s others, by name', () => {
+    expect(otherTeams([{ team: 'hub' }, { team: 'zed' }, { team: 'acme' }], 'hub')).toStrictEqual(['acme', 'zed']);
+    expect(otherTeams(undefined, 'hub')).toStrictEqual([]);
   });
 });

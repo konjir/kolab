@@ -101,7 +101,7 @@ const AGENT = `  konnect agent list                your agents in the team, what
   nothing that changes anything; edits, also edits in its folder; or all, everything. With no
   profile, or one that names no level, it is ask, and konnect sets ask in the harness. konnect
   says the level as it starts. A flag of the harness's own for the same thing, after its name,
-  wins. OpenCode is held to no level by konnect yet: its own configuration says what it does.
+  wins. OpenCode has no such flags: konnect holds it to the level with rules in its configuration.
 
   Answering from elsewhere. On a machine that hosts in the team (konnect host run, once), an
   agent run in claude asks you there and through konnect at once, at any level but all, and
@@ -131,6 +131,8 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     their versions, with who wrote each; or one, with what it held
   konnect instructions revert <version>
                                     put a version back
+  konnect instructions copy --from <team>
+                                    copy yours from another team of yours, while this one has none
 
   konnect profile list              your profiles: each says how an agent that runs with it behaves
   konnect profile show <name>       one profile, with its instructions
@@ -142,6 +144,9 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     its versions, with who wrote each; or one, with what it held
   konnect profile revert <name> <version>
                                     put a version back
+  konnect profile copy <name> --from <team>
+                                    copy it, with its schedules, from another team of yours; never
+                                    over one of that name here, and never its memory
   konnect profile schedule list <name>
                                     its schedules: each one's time, next time, last run and words
   konnect profile schedule set <name> <schedule> --cron '<five fields>' [--tz <zone>] --words <text>
@@ -149,6 +154,14 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     set a schedule, or write over one: at its time, an agent that
                                     runs with the profile is told its words, as a turn of its own
   konnect profile schedule remove <name> <schedule>
+  konnect profile mcp list <name>   the MCP servers its agent has beside konnect's own
+  konnect profile mcp set <name> <server> --url <url> [--header 'Name: value']... [--unasked]
+  konnect profile mcp set <name> <server> --command <program> [--arg <argument>]... [--env NAME=value]... [--unasked]
+                                    set a server, or write over one. A secret is named, never
+                                    given: --header 'Authorization: Bearer \${GITHUB_TOKEN}', or
+                                    --env TOKEN=\${TOKEN}, set on each machine the agent runs on.
+                                    --unasked: its agent uses the server's tools without asking
+  konnect profile mcp remove <name> <server>
 
   For profile set, only what is given changes:
   --purpose <text>                  one line saying what it is for
@@ -161,6 +174,9 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     starts it: nothing that changes anything, edits in its
                                     folder, or everything. One started from another machine
                                     (--on) runs at ask
+  --model <harness>=<model>         the model its agent runs on in that harness (claude, codex or
+                                    opencode), in the harness's own words; <harness>= clears it.
+                                    A --model you give the harness after its name wins
   --clear <setting>                 purpose, instructions, act-for, directed-by, wake-on or
                                     permissions: back to nothing; once for each
 

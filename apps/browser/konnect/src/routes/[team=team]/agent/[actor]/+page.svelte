@@ -17,6 +17,7 @@
   import { meQuery, membersQuery, myAgentsQuery, profilesQuery } from '#lib/queries.svelte.ts';
   import { session } from '#lib/session.svelte.ts';
   import { conversationHref, memberHref, teamHref } from '#lib/routes.ts';
+  import RunCommand from '#lib/config/RunCommand.svelte';
   import Screen from '#lib/Screen.svelte';
 
   let { data } = $props();
@@ -82,6 +83,10 @@
       {#if problem}<p class="k-problem" role="alert" data-testid="agent-profile-problem">{problem}</p>{/if}
       {#if running}<p class="k-body small" data-testid="agent-runs">Running: {running}.</p>{:else if status?.state}<p class="k-body small" data-testid="agent-runs-unsaid">Running, with a konnect too old to say what it started with.</p>{/if}
       {#if behind(status?.runs, now)}<p class="k-body small" data-testid="agent-behind">Profile {now!.name} is at version {now!.version} now: its instructions reach it as it runs; its level, model and MCP servers at its next start.</p>{/if}
+    </section>
+    <section class="k-section">
+      <h2 class="k-section-title">Start it</h2>
+      <RunCommand team={data.team} agent={label} />
     </section>
     <section class="k-section">
       <h2 class="k-section-title">What it is told</h2>

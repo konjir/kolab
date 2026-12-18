@@ -12,7 +12,7 @@ import {
   MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER,
   HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS,
   HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR,
-  type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY,
+  type ActFor, PERMISSION_LEVELS, type PermissionLevel, PROFILE_FIELDS, McpProblem, checkMcp, checkMcpServer, checkModels, type ProfileMcp, type ProfileModels, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY,
   MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_HOUR, MAX_QUESTIONS_PER_AGENT_HOUR,
   MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
   MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion,
@@ -7212,11 +7212,11 @@ export class Konnect {
     const next = checkProfileChanges(changes);
     const read = checkConfigVersion(version);
     if (name === '' && Object.keys(next).some((k) => k !== 'instructions')) {
-      throw new LimitError('your own instructions are words alone: set instructions there, and anything else (purpose, act_for, directed_by, wake_on, permissions, schedules) in a profile');
+      throw new LimitError(`your own instructions are words alone: set instructions there, and anything else (${PROFILE_FIELDS.filter((f) => f !== 'instructions').join(', ')}) in a profile`);
     }
-    const guarded = (['act_for', 'directed_by', 'permissions'] as const).filter((k) => k in next);
+    const guarded = (['act_for', 'directed_by', 'permissions', 'mcp', 'models'] as const).filter((k) => k in next);
     if (agent && guarded.length) {
-      throw new AccessError(`${s.actor_id} is an agent: only ${owner} sets whom a profile's agent obeys and what it does unasked (${guarded.join(', ')}). Ask ${owner} to change it`);
+      throw new AccessError(`${s.actor_id} is an agent: only ${owner} sets whom a profile's agent obeys, what it does unasked, and its MCP servers and models (${guarded.join(', ')}). Ask ${owner} to change it`);
     }
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
@@ -7251,13 +7251,14 @@ export class Konnect {
         ? { ...x, last_run: was.last_run, ...(typeof was.last_run_by === 'string' ? { last_run_by: was.last_run_by } : {}) } : x;
     });
     const row = (await tx.query<ProfileRow>(
-      `insert into agent_profile(owner, team_id, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, removed, version, updated_by, updated_at)
-       values ($1, $14, $2, $3, $4, $5, $6::text[], $7::text[], $8::jsonb, $13::jsonb, $9, $10, $11, $12::timestamptz)
+      `insert into agent_profile(owner, team_id, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, mcp, models, removed, version, updated_by, updated_at)
+       values ($1, $14, $2, $3, $4, $5, $6::text[], $7::text[], $8::jsonb, $13::jsonb, $15::jsonb, $16::jsonb, $9, $10, $11, $12::timestamptz)
        on conflict (owner, team_id, name) do update set purpose = excluded.purpose, instructions = excluded.instructions, act_for = excluded.act_for,
          directed_by = excluded.directed_by, wake_on = excluded.wake_on, permissions = excluded.permissions, schedules = excluded.schedules,
+         mcp = excluded.mcp, models = excluded.models,
          removed = excluded.removed, version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at
        returning ${PROFILE_COLUMNS}`,
-      [owner, name, p.purpose, p.instructions, p.act_for, p.directed_by, p.wake_on, p.permissions === null ? null : JSON.stringify(p.permissions), removed, version, by, at, JSON.stringify(kept), team])).rows[0];
+      [owner, name, p.purpose, p.instructions, p.act_for, p.directed_by, p.wake_on, p.permissions === null ? null : JSON.stringify(p.permissions), removed, version, by, at, JSON.stringify(kept), team, JSON.stringify(p.mcp), JSON.stringify(p.models)])).rows[0];
     await tx.query(
       `insert into agent_profile_version(owner, team_id, name, version, content, written_by, written_at, reverted_from) values ($1, $8, $2, $3, $4::jsonb, $5, $6::timestamptz, $7)`,
       [owner, name, version, JSON.stringify({ ...p, ...(removed ? { removed: true } : {}) }), by, at, revertedFrom ?? null, team]);
@@ -7299,6 +7300,47 @@ export class Konnect {
         `update agent_profile set schedules = $4::jsonb where owner = $1 and team_id = $2 and name = $3`,
         [owner, s.team, profile, JSON.stringify(kept.map((x) => (x.name === name ? { ...x, last_run, last_run_by: s.actor_id } : x)))]);
       return { last_run };
+    });
+  }
+
+  /**
+   * The person copies their own instructions (`profile` left out or empty) or one profile of theirs,
+   * with its schedules, from another team they reach into the session's team
+   * (konjir_copy_agent_config; docs/plans/konnect-agent-config.md, 7). Never an agent, so nothing an
+   * agent does carries one team's words into another; never memory. It is written as a version
+   * here, and nothing is overwritten: when this team already has them, the copy is refused. No link
+   * is kept: each copy changes alone after.
+   */
+  async copyAgentConfig(sessionId: string, from: string, profile?: string | null): Promise<{ profile: AgentProfile; copied_from: string }> {
+    const c = await this.configSession(sessionId);
+    this.configPersonsOwn(c, 'copies instructions or a profile from another team');
+    const { s, owner } = c;
+    const name = profile ?? '';
+    checkProfileName(name);
+    const nowhere = () => new AccessError(`you aren't a member of a team ${typeof from === 'string' ? from.slice(0, 60) : ''}: konjir_list_my_teams lists yours`);
+    if (typeof from !== 'string' || !isTeamName(from)) throw nowhere();
+    if (from === s.team) throw new LimitError(`${from} is this team: name the team to copy from`);
+    return this.inTransaction(async (tx, signal) => {
+      // Access first, as switching teams checks it: an archived team, and someone else's, read as one there isn't.
+      if (!(await accessIn(tx, owner, from)).level || !(await ownerAccess(tx, owner, from)).level) throw nowhere();
+      const at = await this.configLock(tx, owner);
+      await tx.exec('set local role kj_system');
+      await this.configPurge(tx, owner, at);
+      const src = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and team_id = $2 and name = $3 and not removed`, [owner, from, name])).rows[0];
+      if (!src) throw new TenancyError(`${owner} has ${name === '' ? 'no instructions' : `no profile ${name}`} in ${from} to copy`);
+      const old = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and team_id = $2 and name = $3 for update`, [owner, s.team, name])).rows[0];
+      if (old && !old.removed) {
+        throw new LimitError(`${s.team} has ${name === '' ? 'your instructions' : `your profile ${name}`} already, and a copy overwrites nothing: ${name === '' ? 'change them' : 'change it, or remove it first'} (version ${old.version})`);
+      }
+      await this.configSpend(tx, owner, at, false);
+      if (name !== '') {
+        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_profile where owner = $1 and team_id = $2 and name <> '' and not removed`, [owner, s.team])).rows[0].n;
+        if (n >= MAX_PROFILES) throw new LimitError(`${owner} has ${n} profiles in ${s.team}, the most a person keeps in a team (${MAX_PROFILES}): remove one no agent uses (konjir_remove_profile) first`);
+      }
+      // When each schedule last fired was the other team's agents': the copy starts without it.
+      const row = await this.putProfile(tx, owner, s.team, name, contentOf(src), false, (old?.version ?? 0) + 1, s.actor_id, at, undefined, old?.schedules);
+      await this.signalConfig(tx, signal, s, owner);
+      return { profile: profileOf(row), copied_from: from };
     });
   }
 
@@ -9606,11 +9648,11 @@ const outboxId = monotonicFactory();
 type ScheduleContent = Omit<ProfileSchedule, 'last_run'>;
 /** A schedule as its profile's row keeps it: with when it last fired, and who said so. */
 type KeptSchedule = ScheduleContent & { last_run?: string; last_run_by?: string };
-type ProfileContent = Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'> & { schedules: ScheduleContent[] };
+type ProfileContent = Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions' | 'mcp' | 'models'> & { schedules: ScheduleContent[] };
 /** What konjir_set_profile may name: any of a profile's fields. */
 export type ProfileChanges = Partial<ProfileContent>;
-const EMPTY_PROFILE: ProfileContent = { purpose: '', instructions: '', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [] };
-const PROFILE_COLUMNS = 'team_id, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, removed, version, updated_by, updated_at';
+const EMPTY_PROFILE: ProfileContent = { purpose: '', instructions: '', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], mcp: [], models: {} };
+const PROFILE_COLUMNS = 'team_id, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, mcp, models, removed, version, updated_by, updated_at';
 /** A profile's row, in its team. */
 type ProfileRow = Omit<ProfileContent, 'schedules'> & { team_id: string; schedules: KeptSchedule[]; name: string; removed: boolean; version: number; updated_by: string; updated_at: Date | string };
 /** A schedule's own fields, in one order whatever kept them, so two that say the same compare equal. */
@@ -9621,14 +9663,17 @@ const scheduleOf = (x: ScheduleContent): ScheduleContent => ({
 /** Whether two schedules of one name fire at the same times: then the later keeps the earlier's last run. */
 const sameTiming = (a: ScheduleContent, b: ScheduleContent) => a.cron === b.cron && a.tz === b.tz && a.every === b.every && !!a.while_idle === !!b.while_idle;
 const schedulesOf = (kept: unknown): ScheduleContent[] => (Array.isArray(kept) ? (kept as ScheduleContent[]).map(scheduleOf) : []);
+/** What a row or a version keeps of MCP servers and models, as a profile gives them: anything no longer read as one is left out. */
+const mcpOf = (kept: unknown): ProfileMcp[] => (Array.isArray(kept) ? kept.flatMap((x) => { try { return [checkMcpServer(x)]; } catch { return []; } }) : []);
+const modelsOf = (kept: unknown): ProfileModels => { try { return checkModels(kept ?? {}); } catch { return {}; } };
 const contentOf = (r: ProfileRow): ProfileContent => ({
   purpose: r.purpose, instructions: r.instructions, act_for: r.act_for, directed_by: r.directed_by, wake_on: r.wake_on, permissions: r.permissions,
-  schedules: schedulesOf(r.schedules),
+  schedules: schedulesOf(r.schedules), mcp: mcpOf(r.mcp), models: modelsOf(r.models),
 });
 /** A version's kept JSON, as a profile's content: whatever a later release leaves out reads as empty. */
 const profileContentOf = (c: Record<string, unknown>): ProfileContent => {
   const kept = { ...EMPTY_PROFILE, ...(Object.fromEntries(Object.entries(c).filter(([k]) => Object.hasOwn(EMPTY_PROFILE, k))) as Partial<ProfileContent>) };
-  return { ...kept, schedules: schedulesOf(kept.schedules) };
+  return { ...kept, schedules: schedulesOf(kept.schedules), mcp: mcpOf(kept.mcp), models: modelsOf(kept.models) };
 };
 /** A profile, as its row holds it. */
 const profileOf = (r: ProfileRow): AgentProfile => ({
@@ -9705,7 +9750,7 @@ function checkNames(what: string, list: unknown, pattern: RegExp, each: string):
 }
 /** What a write to a profile names, checked: only the fields given, each as it is kept. */
 function checkProfileChanges(changes: unknown): ProfileChanges {
-  if (typeof changes !== 'object' || changes === null || Array.isArray(changes)) throw new LimitError('name what to change: any of purpose, instructions, act_for, directed_by, wake_on, permissions and schedules');
+  if (typeof changes !== 'object' || changes === null || Array.isArray(changes)) throw new LimitError(`name what to change: any of ${PROFILE_FIELDS.slice(0, -1).join(', ')} and ${PROFILE_FIELDS[PROFILE_FIELDS.length - 1]}`);
   const c = changes as Record<string, unknown>;
   const out: ProfileChanges = {};
   if (c.purpose !== undefined) out.purpose = checkLine('a profile\'s purpose', c.purpose, MAX_PROFILE_PURPOSE);
@@ -9726,8 +9771,12 @@ function checkProfileChanges(changes: unknown): ProfileChanges {
     }
   }
   if (c.schedules !== undefined) out.schedules = checkSchedules(c.schedules);
+  try {
+    if (c.mcp !== undefined) out.mcp = checkMcp(c.mcp);
+    if (c.models !== undefined) out.models = checkModels(c.models);
+  } catch (e) { if (e instanceof McpProblem) throw new LimitError(e.message); throw e; }
   const unknown = Object.keys(c).filter((k) => !Object.hasOwn(EMPTY_PROFILE, k));
-  if (unknown.length) throw new LimitError(`a profile has no ${unknown.join(', ')}: it has purpose, instructions, act_for, directed_by, wake_on, permissions and schedules`);
+  if (unknown.length) throw new LimitError(`a profile has no ${unknown.join(', ')}: it has ${PROFILE_FIELDS.slice(0, -1).join(', ')} and ${PROFILE_FIELDS[PROFILE_FIELDS.length - 1]}`);
   return out;
 }
 /** What a schedule's words may not hold, since an agent reads them as a notice: control characters but the new line and the tab, and what hides or reorders text. */

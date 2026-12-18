@@ -23,14 +23,15 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { keepSignIn, revokeIssued, setup } from '@konjir/login';
+import { HARNESSES as KNOWN, namedIn, namesOf, type Harness, type ProfileMcp } from './mcp-check.js';
 import type { Level } from './args.js';
 import { printable } from './names.js';
 import { agentFileReady, configDir } from './teams.js';
 import { keepCopy } from './update.js';
 
-/** The tools konnect starts an agent in. */
-export type Tool = 'claude' | 'codex' | 'opencode';
-export const HARNESSES: readonly Tool[] = ['claude', 'codex', 'opencode'];
+/** The tools konnect starts an agent in: mcp-check.ts's list, the same as @konjir/types's, which the app and the service read. */
+export type Tool = Harness;
+export const HARNESSES: readonly Tool[] = KNOWN;
 
 /** The scope of konnect's setup page for the agents `labels` in a team. */
 export const agentSetupScope = (team: string, ...labels: string[]) => `konjir team:${team} ${labels.map((label) => `setup:${label}`).join(' ')}`;
@@ -190,13 +191,80 @@ const toml = (v: string | string[] | Record<string, string>): string => (typeof 
   : Array.isArray(v) ? `[${v.map((s) => JSON.stringify(s)).join(', ')}]`
   : `{ ${Object.entries(v).map(([k, s]) => `${k} = ${JSON.stringify(s)}`).join(', ')} }`);
 
+/** What a profile adds to a harness's start (docs/plans/konnect-agent-config.md, 10 and 11). */
+export interface ProfileStart {
+  /** Its MCP servers, those this machine can start (serversFor): beside konnect's own. */
+  mcp?: ProfileMcp[];
+  /** The harness's own name for a model, the profile's for this harness. */
+  model?: string;
+  /** OpenCode: the file the agent's system prompt was written to, named by its full path (writeInstructions). */
+  instructionsFile?: string;
+}
+
+/**
+ * The profile's MCP servers a harness can be given on this machine, and a line for each left out:
+ * one that names a variable not set where the harness starts (`env`), and, for Codex, a program's
+ * variable kept under another name than the one it holds (`ROOT: ${HOME}`), which Codex can only
+ * pass through under its own. No value is read: only whether a name is set.
+ */
+export function serversFor(tool: Tool, mcp: ProfileMcp[] | undefined, env: Record<string, string | undefined>): { servers: ProfileMcp[]; said: string[] } {
+  const servers: ProfileMcp[] = [];
+  const said: string[] = [];
+  for (const s of mcp ?? []) {
+    const unset = namesOf(s).filter((n) => env[n] === undefined || env[n] === '');
+    if (unset.length) { said.push(`MCP server ${s.name} is left out: it needs ${unset.join(' and ')}, which ${unset.length === 1 ? 'isn\'t' : 'aren\'t'} set here.`); continue; }
+    const renamed = tool === 'codex' ? Object.entries(s.env ?? {}).filter(([k, v]) => { const n = namedIn(v); return n && n.name !== k; }) : [];
+    if (renamed.length) {
+      const [k, v] = renamed[0];
+      said.push(`MCP server ${s.name} is left out for Codex: its variable ${k} holds ${v}, and Codex passes a variable on only under its own name. Name it ${namedIn(v)!.name} in the profile, or run the agent in another harness.`);
+      continue;
+    }
+    servers.push(s);
+  }
+  return { servers, said };
+}
+
+/**
+ * Writes the agent's system prompt where OpenCode reads it as instructions: a file of the person's
+ * own, beside the agent's login (0600), named to OpenCode by its full path. Returns the path.
+ */
+export function writeInstructions(loginFile: string, label: string, prompt: string): string {
+  const path = join(dirname(loginFile), `${label}.instructions.md`);
+  const tmp = `${path}.${randomBytes(6).toString('hex')}.tmp`;
+  writeFileSync(tmp, prompt, { flag: 'wx', mode: 0o600 });
+  renameSync(tmp, path);
+  return path;
+}
+
+/** OpenCode's way of naming a variable in a value: {env:NAME}. */
+const openCodeValue = (v: string) => v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, '{env:$1}');
+
+/** Whether the person gave the harness a model of their own, after its name: theirs stands, as a level does. */
+const ownModel = (tool: Tool, extra: string[]) => {
+  const end = extra.indexOf('--');
+  const flags = end < 0 ? extra : extra.slice(0, end);
+  return flags.some((w, i) => /^--model(=|$)/.test(w) || ((tool === 'codex' || tool === 'opencode') && /^-m/.test(w)) || (tool === 'codex' && /^model\s*=/.test(w) && (flags[i - 1] === '-c' || flags[i - 1] === '--config')));
+};
+
+/** What OpenCode is told it may do at a level, by its own permission keys, and a rule for each server whose tools ask. */
+function openCodePermission(level: Level | undefined, label: string, servers: ProfileMcp[]): Record<string, string> | undefined {
+  if (level === undefined) return undefined;
+  const asked = level === 'all' ? [] : servers.filter((s) => !s.unasked).map((s) => [`${s.name}_*`, 'ask']);
+  const tools = level === 'all' ? { edit: 'allow', bash: 'allow', webfetch: 'allow' }
+    : level === 'edits' ? { edit: 'allow', bash: 'ask', webfetch: 'ask' } : { edit: 'ask', bash: 'ask', webfetch: 'ask' };
+  return { ...tools, [`${label}_*`]: 'allow', ...Object.fromEntries(asked) };
+}
+
 /**
  * How each tool is started with the agent's server, `extra` its own arguments after `--`: the
  * program, its arguments, and environment to add. Codex takes the server as `-c` overrides of
- * `mcp_servers.<name>`, OpenCode as OPENCODE_CONFIG_CONTENT; neither writes a file.
+ * `mcp_servers.<name>`, OpenCode as OPENCODE_CONFIG_CONTENT; neither writes a file. A profile's
+ * MCP servers, model and instructions go to each in its own way (`more`, section 11).
  */
-export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** Claude Code, on a machine that hosts: the machine's name, the hook's time limit and where its questions are marked (cmd-ask.ts). */ ask?: { host: string; seconds: number; marks: string }, /** OpenCode's major version, as `opencode --version` says it: 2 and on are started on a server of the agent's own (opencode2.ts). */ openCode?: number): { cmd: string; args: string[]; env: Record<string, string> } {
+export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** Claude Code, on a machine that hosts: the machine's name, the hook's time limit and where its questions are marked (cmd-ask.ts). */ ask?: { host: string; seconds: number; marks: string }, /** OpenCode's major version, as `opencode --version` says it: 2 and on are started on a server of the agent's own (opencode2.ts). */ openCode?: number, more: ProfileStart = {}): { cmd: string; args: string[]; env: Record<string, string> } {
   const allowed = levelArgs(tool, level, extra);
+  const servers = more.mcp ?? [];
+  const model = more.model && !ownModel(tool, extra) ? more.model : undefined;
   if (tool === 'claude') {
     // Everything Claude Code needs is on its command line, for this session alone: nothing is written
     // in the folder or in the person's settings. The server (--mcp-config), then --settings with the
@@ -219,7 +287,7 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     const ended = harnessFile === undefined ? undefined : { type: 'command', command: `[ ! -e ${shellLine([harnessFile])} ]${asks ? ` && [ ! -e ${shellLine([ask!.marks])} ]` : ''} || ${shellLine([...konnect, '_harness'])}`, async: true };
     const moved = harnessFile === undefined ? undefined : { type: 'command', command: shellLine(asks ? ['rm', '-rf', harnessFile, ask!.marks] : ['rm', '-f', harnessFile]), async: true };
     const ours = {
-      permissions: { allow: [`mcp__${name}`] },
+      permissions: { allow: [`mcp__${name}`, ...servers.filter((s) => s.unasked).map((s) => `mcp__${s.name}`)] },
       hooks: {
         SessionStart: [{ hooks: [hook] }], Stop: [{ hooks: [hook] }],
         ...(moved && ended ? {
@@ -240,9 +308,13 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
       else rest.push(w);
     }
     const said = [prompt, theirs].filter((x): x is string => !!x?.trim()).join('\n\n');
-    const server = { mcpServers: { [name]: { type: 'stdio', command: entry.command, args: entry.args, env: { ...entry.env, KONNECT_WAKE: 'hook' } } } };
+    // The profile's servers beside konnect's own, their values as written: Claude Code reads ${NAME} itself.
+    const theirs_ = Object.fromEntries(servers.map((s) => [s.name, s.url !== undefined
+      ? { type: 'http', url: s.url, ...(s.headers ? { headers: s.headers } : {}) }
+      : { type: 'stdio', command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) }]));
+    const server = { mcpServers: { ...theirs_, [name]: { type: 'stdio', command: entry.command, args: entry.args, env: { ...entry.env, KONNECT_WAKE: 'hook' } } } };
     // --mcp-config takes several values, so an option always follows it: the person's own first word is never read as one.
-    return { cmd: 'claude', args: ['--mcp-config', JSON.stringify(server), '--settings', JSON.stringify(settings), ...(said ? ['--append-system-prompt', said] : []), ...allowed, ...rest], env: {} };
+    return { cmd: 'claude', args: ['--mcp-config', JSON.stringify(server), '--settings', JSON.stringify(settings), ...(said ? ['--append-system-prompt', said] : []), ...(model ? ['--model', model] : []), ...allowed, ...rest], env: {} };
   }
   if (tool === 'codex') {
     // Everything Codex needs is on its command line, as overrides of its configuration for this
@@ -251,6 +323,35 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     // itself (KONNECT_WAKE=codex: mcp.ts queues a message for it with `codex queue`).
     const key = `mcp_servers.${name}`;
     const args = ['-c', `${key}.command=${toml(entry.command)}`, '-c', `${key}.args=${toml(entry.args)}`, '-c', `${key}.env=${toml({ ...entry.env, KONNECT_WAKE: 'codex' })}`, '-c', `${key}.default_tools_approval_mode="approve"`];
+    // The profile's servers: a secret by the variable's name, in Codex's own words for one, so konnect never reads it.
+    for (const s of servers) {
+      const k = `mcp_servers.${s.name}`;
+      const set = (field: string, v: string | string[] | Record<string, string>) => args.push('-c', `${k}.${field}=${toml(v)}`);
+      if (s.url !== undefined) {
+        set('url', s.url);
+        const plain: Record<string, string> = {};
+        const named: Record<string, string> = {};
+        for (const [h, v] of Object.entries(s.headers ?? {})) {
+          const n = namedIn(v);
+          if (n?.bearer) set('bearer_token_env_var', n.name);
+          else if (n) named[h] = n.name;
+          else plain[h] = v;
+        }
+        if (Object.keys(plain).length) set('http_headers', plain);
+        if (Object.keys(named).length) set('env_http_headers', named);
+      } else {
+        set('command', s.command!);
+        if (s.args?.length) set('args', s.args);
+        const plain = Object.fromEntries(Object.entries(s.env ?? {}).filter(([, v]) => !namedIn(v)));
+        const named = Object.entries(s.env ?? {}).flatMap(([, v]) => namedIn(v)?.name ?? []);
+        if (Object.keys(plain).length) set('env', plain);
+        if (named.length) set('env_vars', named);
+      }
+      args.push('-c', `${k}.default_tools_approval_mode=${toml(s.unasked ? 'approve' : 'prompt')}`);
+    }
+    // Its system prompt, as Codex's developer instructions; a -c of the person's for the same key comes after, and stands.
+    if (prompt?.trim()) args.push('-c', `developer_instructions=${toml(prompt)}`);
+    if (model) args.push('--model', model);
     // Codex names a session only once it has a turn, and tells its tools the name with each call:
     // started with nothing of the person's own, it is given a first turn that receives what waits,
     // which is also how konnect learns which session to wake.
@@ -260,9 +361,22 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
   // OpenCode 2's server says what the session is doing, which konnect keeps for the agent's server to say (`served`); and
   // 2.x leaves a server's tools to be searched for unless told not to (codemode), where konnect's must be in front of the model.
   const two = openCode !== undefined && openCode >= 2;
+  const theirs = Object.fromEntries(servers.map((s) => [s.name, s.url !== undefined
+    ? { type: 'remote', url: s.url, ...(s.headers ? { headers: Object.fromEntries(Object.entries(s.headers).map(([h, v]) => [h, openCodeValue(v)])) } : {}), enabled: true }
+    : { type: 'local', command: [s.command!, ...(s.args ?? [])], ...(s.env ? { environment: Object.fromEntries(Object.entries(s.env).map(([k, v]) => [k, openCodeValue(v)])) } : {}), enabled: true }]));
+  // What it does unasked: OpenCode allows whatever no rule names, so each level is written out, with konnect's own tools allowed and the profile's asked unless their switch is on.
+  const permission = openCodePermission(level, name, servers);
   return {
     cmd: 'opencode', args: extra,
-    env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ $schema: 'https://opencode.ai/config.json', mcp: { [name]: { type: 'local', command: [entry.command, ...entry.args], environment: { ...entry.env, KONNECT_WAKE: two ? 'served' : 'beside' }, enabled: true, ...(two ? { codemode: false } : {}) } } }) },
+    env: {
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        $schema: 'https://opencode.ai/config.json',
+        ...(model ? { model } : {}),
+        ...(more.instructionsFile ? { instructions: [more.instructionsFile] } : {}),
+        ...(permission ? { permission } : {}),
+        mcp: { ...theirs, [name]: { type: 'local', command: [entry.command, ...entry.args], environment: { ...entry.env, KONNECT_WAKE: two ? 'served' : 'beside' }, enabled: true, ...(two ? { codemode: false } : {}) } },
+      }),
+    },
   };
 }
 
@@ -281,12 +395,12 @@ const OWN_BOTH = /^(--approve-for-me|--full-auto|--yolo|--dangerously-bypass-app
  * A level (levels.ts) as the harness's own flags, put before the person's. konnect names the mode
  * itself, `ask` too, rather than leave it to the harness's default. `ask` is each harness asking
  * before it changes anything; `edits` also edits files in its folder unasked; `all` asks nothing.
- * OpenCode is given none: its own default allows nearly everything, so even `ask` would need rules
- * in its configuration that konnect doesn't write yet. With no level, nothing is added. Only the
+ * OpenCode has no such flags: it is held to the level by rules in its configuration (toolCommand). With no level, nothing is added. Only the
  * person's words before a lone `--` are read as flags.
  */
 export function levelArgs(tool: Tool, level: Level | undefined, extra: string[]): string[] {
   if (level === undefined) return [];
+  // OpenCode is held to it in its configuration (toolCommand), not by a flag.
   if (tool === 'opencode') return [];
   const end = extra.indexOf('--');
   const flags = end < 0 ? extra : extra.slice(0, end);

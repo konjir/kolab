@@ -68,6 +68,9 @@ test('the owner reads their agent over MCP: its conversations, its messages, the
   expect((await tool(mcp, ann, 'konjir_set_agent_profile', { agent: 'claude', profile: 'researcher' })).ok).toStrictEqual({ agent: 'claude', profile: 'researcher', changed: true });
   expect((await tool(mcp, agent, 'konjir_set_agent_profile', { agent: 'claude', profile: '' })).error).toMatch(/^403 .*insufficient_scope/);
   expect((await tool(mcp, agent, 'konjir_read_agent_config', { agent: 'claude' })).ok).toMatchObject({ agent: { name: 'claude', profile: 'researcher' }, profile: { name: 'researcher' } });
+  // Copying from another team is the person's own: an agent is refused before the engine is asked.
+  expect((await tool(mcp, agent, 'konjir_copy_agent_config', { from: 'other', profile: 'researcher' })).error).toMatch(/^403 .*insufficient_scope/);
+  expect((await tool(mcp, ann, 'konjir_copy_agent_config', { from: 'nowhere' })).error).toMatch(/you aren't a member of a team nowhere/);
   // Its turn stops at a question for Ann: counted for her, with what its harness said. Bo's list shows the state, never the note.
   expect((await tool(mcp, agent, 'konjir_say_state', { state: 'blocked', note: 'Claude needs your permission to use Bash' })).error).toBeUndefined();
   expect(await status()).toMatchObject({ state: 'blocked', note: 'Claude needs your permission to use Bash', profile: 'researcher', runs, needs_you: { not_running_with_unread: 0, blocked: 1, failed: 0 } });
