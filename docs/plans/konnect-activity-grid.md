@@ -260,7 +260,7 @@ Where a conversation stops being readable plugs in in one place per arm:
   as a parameter, as reads without the join do;
 - `ACTIVITY_DM_FLOOR(other)`, used by the turn arm both for the messages it lists and for the message
   before them, so a cleared stretch neither makes a row nor starts one late: the person's `dm_clear`
-  mark for that member (a lookup on its key, as `konjir_list_mentions`'s `CLEARED` is), else `''`.
+  mark for that member (a lookup on its key, as `CLEARED` is in the direct messages' reads), else `''`.
   A turn's row (`activityTurnRows`) reads after the mark too, its marked messages and its window, so a window
   stops at the mark as `konjir_list_messages` does.
 
@@ -298,13 +298,12 @@ cleared conversation's turns and windows.
   - A card's fade and "Show all" follow what loads late (an image, a reference's card): its
     `ResizeObserver` watches a wrapper that grows with the content, as a pin's card does.
   - New rows wait behind the "N new mentions ↑" pill while the grid is scrolled down.
-- **The list view** is `/<team>/mentions`, headed "Activity" with the same Grid/List switch.
-  - The choice is kept in `localStorage` per person (`activity-view.ts`). Activity opens the list
-    instead while that's the choice.
-  - The tab bar and the desk sidebar mark Activity current on either.
+- **The list view** was `/<team>/mentions`, with a Grid/List switch in Activity's header. It is gone
+  (docs/plans/konnect-streamline.md, 2.1), with `konjir_list_mentions`: Activity has a row for
+  everything it listed. `/<team>/mentions` opens Activity, for an address someone kept.
 - **Capped messages** are a line under the header ("N messages went past an agent's reply cap"),
   leading to `/<team>/activity/capped`, a list from the answers resource.
-- **A new icon,** `cards`, in @konjir/browser-ui for the Grid switch.
+- **A new icon,** `cards`, in @konjir/browser-ui, for the Grid switch while it was there.
 
 **Not as planned, or left for later.**
 

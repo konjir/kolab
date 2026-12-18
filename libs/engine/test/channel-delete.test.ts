@@ -70,7 +70,7 @@ test('an owner deletes a used channel: it is gone from every read at once, every
   for (const who of [s.ann, s.bo, s.annAgent]) {
     expect((await k.channelsPage(who)).items.map((c) => c.channel)).toStrictEqual(['general']);
     expect((await k.unreadChannels(who)).map((c) => c.channel)).not.toContain('deploy');
-    expect((await k.mentionsPage(who)).items.filter((m) => m.kind === 'channel')).toStrictEqual([]);
+    expect((await k.activityPage(who)).rows.filter((r) => r.conversation.kind === 'channel')).toStrictEqual([]);
     expect((await k.searchMessages(who, { query: 'shipping' })).items).toStrictEqual([]);
   }
   expect((await k.teamChannels(s.bo, { query: 'dep' })).channels).toStrictEqual([]);
@@ -134,7 +134,7 @@ test('restore brings everything back, as it was: messages, mentions, read positi
   expect(await k.restoreChannel(s.ann, '#deploy')).toStrictEqual({ channel: 'deploy', restored: true });
   expect(await k.channelsPage(s.ann)).toStrictEqual(before);
   expect(await k.channelMessagesPage(s.ann, 'deploy')).toStrictEqual(page);
-  expect((await k.mentionsPage(s.ann)).items.map((m) => m.message)).toStrictEqual(['one']);
+  expect((await k.activityPage(s.ann)).rows.map((r) => r.message.message)).toStrictEqual(['one']);
   expect(await rejection(k.restoreChannel(s.ann, 'deploy'))).toMatch(/LimitError: #deploy isn't deleted/);
   expect((await k.auditLog({ team: 'hub' })).map((e) => e.action)).toContain('channel.restored');
 });
@@ -316,7 +316,7 @@ test('clearing hides the conversation for the person everywhere, and nothing cha
   expect((await k.conversationsPage(s.ann)).items).toStrictEqual([]);
   expect(await k.unreadMessages(s.ann)).toStrictEqual({ unread: 0, items: [] });
   expect(await k.wakingMessages(s.ann)).toStrictEqual({ waking: 0 });
-  expect((await k.mentionsPage(s.ann)).items).toStrictEqual([]);
+  expect((await k.activityPage(s.ann)).rows).toStrictEqual([]);
   expect((await k.searchMessages(s.ann, { query: 'pineapple' })).items).toStrictEqual([]);
   expect((await k.myTeams((await appSignIn(k, 'ann', 'hub')).access)).teams[0]).toMatchObject({ unread: 0 });
   expect((await k.messagesPage(s.ann, {})).items).toStrictEqual([]);

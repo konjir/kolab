@@ -50,7 +50,7 @@ test('from a person, @agents mentions every agent of the team and @humans every 
   const general = (await konnect.unreadChannels(boAgent))[0];
   expect(general.items.find((m) => m.message === '@agents please look')).toMatchObject({ mentions_you: true, wakes: true });
   expect((await konnect.channelsPage(cy)).items[0]).toMatchObject({ channel: 'general', mentions: 2 });
-  expect((await konnect.mentionsPage(cy)).items.map((m) => m.message)).toStrictEqual(['@humans and @agents', 'hello @humans']);
+  expect((await konnect.activityPage(cy)).rows.filter((r) => r.kind === 'mention').map((r) => r.message.message)).toStrictEqual(['@humans and @agents', 'hello @humans']);
   expect((await konnect.channelsPage(annAgent)).items[0]).toMatchObject({ mentions: 4 });
 });
 

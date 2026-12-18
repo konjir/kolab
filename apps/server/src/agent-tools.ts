@@ -53,7 +53,6 @@ const searchMessages = args({
   cursor: paging.cursor,
   limit: z.number().int().optional().describe(`How many to return: ${SEARCH_PAGE_DEFAULT} by default, at most ${SEARCH_PAGE_MAX}.`),
 });
-const listMentions = args({ cursor: paging.cursor, limit: paging.limit });
 const listActivity = args({
   cursor: paging.cursor,
   limit: z.number().int().optional().describe(`How many rows to return: ${ACTIVITY_PAGE_DEFAULT} by default, at most ${ACTIVITY_PAGE_MAX}.`),
@@ -375,21 +374,6 @@ export class AgentTools {
     return asAgent(context, async (s) => {
       const { channel: c, items, ...cursors } = await this.konnect.channelMessagesPage(s, name, { cursor, limit, around: at });
       return { channel: c, messages: items, ...cursors };
-    });
-  }
-
-  // ---- mentions -----------------------------------------------------------------
-
-  @McpTool({
-    name: 'konjir_list_mentions',
-    description: `List what mentions you in your team, newest first, read or not, without marking anything read: the channel messages that mention you, and the direct messages sent to you, each an implied mention. For members only. Returns { mentions, next }: each with kind, channel or dm, and unread; a channel message as konjir_list_channel_messages gives it, unread while it is after your read position in its channel; a direct message as konjir_list_messages gives it, unread until you read it. Open one at its message with konjir_list_channel_messages (channel) or konjir_list_messages (with=its from), around=<its id>.${PAGED}`,
-    schema: listMentions,
-    annotations: { readOnlyHint: true },
-  })
-  listMentions({ cursor, limit }: z.infer<typeof listMentions>, context?: McpToolContext) {
-    return asAgent(context, async (s) => {
-      const { items, next } = await this.konnect.mentionsPage(s, { cursor, limit });
-      return { mentions: items, next };
     });
   }
 

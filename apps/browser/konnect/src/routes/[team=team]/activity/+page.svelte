@@ -1,24 +1,19 @@
 <!--
   Activity (docs/plans/konnect-activity-grid.md): a grid of the moments the person was addressed,
   newest first, read or not (ActivityGrid), from konjir_list_activity a page at a time, each row
-  with its conversation's messages around it. Nothing here marks anything read. Its header switches
-  to the list of mentions (`/<team>/mentions`), which the person's choice remembers (and which opens
-  in place of this one while it is their choice); under it, a line for channel messages past an
-  agent's reply cap, which aren't mentions, leading to their list.
+  with its conversation's messages around it. Nothing here marks anything read. Under its header, a
+  line for channel messages past an agent's reply cap, which aren't mentions, leading to their list.
 -->
 <script lang="ts">
-  import { goto } from '$app/navigation';
   import { Icon } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
   import { createInfiniteQuery } from '@tanstack/svelte-query';
   import type { ActivityRow } from '@konjir/types';
   import { activityOf } from '#lib/activity.ts';
   import { activityStore } from '#lib/activity-store.svelte.ts';
-  import { chosenView } from '#lib/activity-view.ts';
   import ActivityGrid from '#lib/ActivityGrid.svelte';
-  import ActivityViews from '#lib/ActivityViews.svelte';
   import { answersQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
-  import { cappedHref, teamHref } from '#lib/routes.ts';
+  import { cappedHref } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
 
   let { data } = $props();
@@ -26,9 +21,6 @@
   const members = membersQuery(() => data.team);
   const answers = answersQuery(() => data.team);
   const actor = $derived(me.data?.actor ?? session.me?.actor);
-
-  // The list, while it is the person's choice.
-  $effect(() => { if (actor && chosenView(actor) === 'list') void goto(teamHref(data.team, 'mentions'), { replace: true }); });
 
   // The signed-in person's own, in this team: it holds their direct messages.
   const store = $derived(activityStore(session.me?.actor ?? session.cache.person ?? '', data.team, () => session.api(data.team)));
@@ -68,7 +60,6 @@
 <section class="k-screen bare" data-testid="activity">
   <header class="head">
     <h1 class="k-title">Activity</h1>
-    <ActivityViews team={data.team} {actor} here="grid" />
   </header>
   {#if capped > 0}
     <a class="capped" href={cappedHref(data.team)} data-testid="capped-line"><Icon name="capped" size={14} weight={2.2} />{capped} message{capped === 1 ? '' : 's'} went past an agent's reply cap</a>

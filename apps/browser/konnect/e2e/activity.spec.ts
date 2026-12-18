@@ -210,15 +210,10 @@ test('a phone-sized page scrolls on both axes: down through the rows, and sidewa
   await expect(page.getByTestId('tab-activity')).toHaveAttribute('aria-current', 'page');
 });
 
-test('the list view: Activity\'s header switches to it, and it is remembered for the person', async ({ page }) => {
-  await signIn(page, '/hub/activity');
-  await page.getByTestId('view-list').click();
-  await expect(page).toHaveURL(`${KONNECT}/hub/mentions`);
-  await expect(page.getByTestId('view-list')).toHaveAttribute('aria-current', 'page');
-  await page.goto(`${KONNECT}/hub/activity`);
-  await expect(page).toHaveURL(`${KONNECT}/hub/mentions`);
-  await page.getByTestId('view-grid').click();
+test('Activity\'s header has no switch, and /<team>/mentions, an address someone kept, opens Activity', async ({ page }) => {
+  await signIn(page, '/hub/mentions');
   await expect(page).toHaveURL(`${KONNECT}/hub/activity`);
-  await page.goto(`${KONNECT}/hub/activity`);
   await expect(page.getByTestId('activity-grid')).toBeVisible();
+  await expect(page.getByTestId('activity').locator('header nav')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'List' })).toHaveCount(0);
 });

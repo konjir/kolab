@@ -687,13 +687,6 @@ export interface ChannelMessage {
 }
 
 /**
- * What konjir_list_mentions lists: a channel message that mentions the person, unread while it is
- * after their read position in its channel; or a direct message to them, an implied mention,
- * unread while they haven't read it.
- */
-export type Mention = (ChannelMessage & { kind: 'channel'; unread: boolean }) | (Message & { kind: 'dm'; unread: boolean });
-
-/**
  * One row of a person's Activity (konjir_list_activity; docs/plans/konnect-activity-grid.md): a
  * moment they were addressed, anchored on its first message. `mention`, a channel message that
  * mentions them; `reply`, one answering a message of theirs; `turn`, the other member's messages to

@@ -23,7 +23,7 @@ import {
   type Channel, type PushDevice, type NotificationPrefs, type PushNotification, type PushData, type SentMessage, type NotificationLevel, type PushPlatform, PUSH_PLATFORMS, NOTIFICATION_LEVELS,
   DEFAULT_NOTIFICATION_LEVEL, EXPO_PUSH_TOKEN, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel,
 } from '@konjir/types';
-import type { AccountDeleted, AccountDeletionBlocker, ActivityRow, ChannelDeletion, ChannelNameCheck, ClearMark, DeletedChannel, Mention, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
+import type { AccountDeleted, AccountDeletionBlocker, ActivityRow, ChannelDeletion, ChannelNameCheck, ClearMark, DeletedChannel, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
 import { CHANNEL_RESTORE_DAYS } from '@konjir/types';
 import { KONNECT_ROOT_ADDRESSES, isTeamName } from '@konjir/types';
 
@@ -6646,52 +6646,6 @@ export class Konnect {
     }, { access: true });
   }
 
-  // ---- mentions ------------------------------------------------------------------
-
-  /**
-   * One page of what mentions the session's actor in its team, read or not, newest first
-   * (konjir_list_mentions): the channel messages that mention it, and the direct messages sent to
-   * it, each an implied mention. A channel message is unread while it is after the actor's read
-   * position in its channel; a direct message, while it has no receipt. Both are keyed by their ids
-   * (ULIDs, which sort as they were sent), so one keyset pages the two, each side read from its own
-   * index: the mentions' on (team, actor, message) (0059) and the messages' on (team, to, id) (0050).
-   * A member only, as channels are (channelMembers). It reads only, and moves nothing.
-   */
-  async mentionsPage(sessionId: string, page: PageOpts = {}): Promise<{ items: Mention[]; next: string | null }> {
-    const s = await this.session(sessionId);
-    await this.channelMembers(this.db, s);
-    const size = pageSize(page.limit);
-    const list = scoped('mentions', { team: s.team, actor: s.actor_id });
-    const [before] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
-    const found = (await this.db.query<{ kind: 'channel' | 'dm'; id: string }>(
-      `select kind, id from (
-         (select 'channel' as kind, x.message_id as id from channel_mention x
-           where x.team_id = $1 and x.actor_id = $2 and ($3::text is null or x.message_id < $3) and ${LIVE_CHANNEL('$1', 'x.channel_id')} order by x.message_id desc limit $4)
-         union all
-         (select 'dm' as kind, m.id from message m
-           where m.team_id = $1 and m.sent_to = $2 and ($3::text is null or m.id < $3) and not ${CLEARED('$2')} order by m.id desc limit $4)
-       ) z order by id desc limit $4`, [s.team, s.actor_id, before ?? null, size + 1])).rows;
-    const { rows: shown, next } = pageOf(found, size, list, (r) => [r.id]);
-    const ids = (kind: 'channel' | 'dm') => shown.filter((r) => r.kind === kind).map((r) => r.id);
-    const chans = new Map((await this.db.query<ChannelMessageRow & { unread: boolean }>(
-      `select ${CHANNEL_MESSAGE_COLUMNS}, m.id > coalesce(r.read_to, '') as unread
-         from channel_message m join channel c on c.id = m.channel_id
-         left join channel_read r on r.channel_id = m.channel_id and r.actor_id = $2
-        where m.id = any($1::text[])`, [ids('channel'), s.actor_id])).rows.map((m) => [m.id, m]));
-    const dms = new Map((await this.db.query<MessageRow>(
-      `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id where m.id = any($1::text[])`, [ids('dm')])).rows.map((m) => [m.id, m]));
-    // A message gone between the two reads (its channel purged, its team erased) is left out, not refused.
-    const items = shown.flatMap((r): Mention[] => {
-      if (r.kind === 'channel') {
-        const m = chans.get(r.id);
-        return m ? [{ kind: 'channel', ...channelMessageOf(m), unread: m.unread }] : [];
-      }
-      const m = dms.get(r.id);
-      return m ? [{ kind: 'dm', ...messageOf(m), unread: m.read_at === null }] : [];
-    });
-    return { items, next };
-  }
-
   // ---- activity (docs/plans/konnect-activity-grid.md) ------------------------------
 
   /**
@@ -9296,7 +9250,7 @@ const ACTIVITY_CHANNEL_READABLE = (c: string) => `${c}.team_id = $1 and ${c}.del
 /**
  * The id after which $2 reads its direct conversation with `other` (an SQL expression): $2's mark
  * there if they cleared it (dm_clear, migration 0076), else '' (all of it). A lookup on dm_clear's
- * key, as CLEARED is in konjir_list_mentions. The one place ACTIVITY_SQL's direct arm asks it, so
+ * key, as CLEARED is in the direct messages' reads. The one place ACTIVITY_SQL's direct arm asks it, so
  * what $2 has cleared there neither makes a row nor starts one late; activityTurnRows reads after it too.
  */
 const ACTIVITY_DM_FLOOR = (other: string) => `coalesce((select k.before_id from dm_clear k where k.team_id = $1 and k.actor_id = $2 and k.other_id = ${other}), '')`;

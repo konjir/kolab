@@ -142,7 +142,7 @@
   const closePanel = () => void goto(closedHref(page.url), { reset: false, replace: true });
   const panelAt = (v: number | null) => void goto(panelHref(page.url, opened!.id, v), { reset: false, replace: true });
 
-  const tab = $derived([teamHome(data.team), ...(['dms', 'activity', 'mentions', 'agents', 'you'] as const).map((t) => teamHref(data.team, t))].includes(page.url.pathname));
+  const tab = $derived([teamHome(data.team), ...(['dms', 'activity', 'agents', 'you'] as const).map((t) => teamHref(data.team, t))].includes(page.url.pathname));
 </script>
 
 <div class="shell" class:desk={desk.current} class:wide={desk.current && !!opened} class:full={desk.current && full} data-testid="shell" data-team={data.team} data-live={live}>

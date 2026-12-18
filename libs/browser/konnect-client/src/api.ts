@@ -7,7 +7,7 @@
 import {
   SEARCH_PAGE_DEFAULT,
   type ActivityRow, type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
-  type InvitationView, type Member, type Mention, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
+  type InvitationView, type Member, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
   type ChannelDeletion, type ChannelNameCheck, type ClearMark, type DeletedChannel,
 } from '@konjir/types';
 import type { Item, ItemRead } from '@konjir/items';
@@ -73,9 +73,6 @@ const targetArgs = (t: ConfigTarget) => ({ profile: t.profile, ...(t.note ? { no
 
 const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}), ...(at?.around ? { around: at.around } : {}) });
 
-/** How many mentions a page of them holds. */
-export const MENTIONS_PAGE = 50;
-
 /** How many rows a page of Activity holds, and the messages each row's window holds on either side of its mention. */
 export const ACTIVITY_PAGE = 20;
 export const ACTIVITY_CONTEXT = { newer: 6, older: 6 } as const;
@@ -107,8 +104,6 @@ export const konnectApi = (client: ToolCaller) => ({
   search: (query: string, where?: string, cursor?: string) => call<SearchPage>(client, 'konjir_search_messages', {
     query, limit: SEARCH_PAGE_DEFAULT, ...(where ? { in: where } : {}), ...(cursor ? { cursor } : {}),
   }),
-  /** What mentions the person, newest first, read or not: channel messages that mention them, and direct messages to them; MENTIONS_PAGE a page. */
-  mentions: (cursor?: string) => call<Page<'mentions', Mention>>(client, 'konjir_list_mentions', { limit: MENTIONS_PAGE, ...(cursor ? { cursor } : {}) }),
   /**
    * The person's Activity, newest first: a row for each moment they were addressed (a mention, a
    * reply, a direct conversation's turn), each with `context` messages around it; ACTIVITY_PAGE rows a page. Marks nothing read.

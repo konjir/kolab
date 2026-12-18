@@ -14,11 +14,11 @@ describe('konnect\'s addresses', () => {
     expect(memberHref('hub', 'bob', 'person')).toBe('/hub/profile/bob');
   });
 
-  test('the tab an address is under: a tab\'s own screen, Activity\'s list and capped messages under Activity, what the person\'s agents are told under Agents, their own agents\' pages too', () => {
+  test('the tab an address is under: a tab\'s own screen, Activity\'s capped messages under Activity, what the person\'s agents are told under Agents, their own agents\' pages too', () => {
     const own = (a: string) => a === 'ann-kj';
     for (const [path, tab] of [
       ['/hub', 'home'], ['/hub/dms', 'dms'], ['/hub/activity', 'activity'], ['/hub/agents', 'agents'], ['/hub/you', 'you'],
-      ['/hub/mentions', 'activity'], ['/hub/activity/capped', 'activity'],
+      ['/hub/activity/capped', 'activity'],
       ['/hub/instructions', 'agents'], ['/hub/profiles', 'agents'], ['/hub/profiles/rev', 'agents'], ['/hub/note', 'agents'], ['/hub/version', 'agents'],
       ['/hub/agent/ann-kj', 'agents'], ['/hub/agent/bo-builder', undefined],
       ['/hub/members', 'you'], ['/hub/notifications', 'you'],

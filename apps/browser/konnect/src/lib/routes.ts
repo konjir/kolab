@@ -18,23 +18,22 @@ const seg = encodeURIComponent;
 export const teamHome = (team: string) => `/${seg(team)}`;
 
 /** One of a team's screens that has no name of its own in its address. */
-export type TeamScreen = 'dms' | 'activity' | 'mentions' | 'agents' | 'you' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'deleted-channels';
+export type TeamScreen = 'dms' | 'activity' | 'agents' | 'you' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'deleted-channels';
 export const teamHref = (team: string, screen: TeamScreen, query?: Record<string, string>) =>
   `/${seg(team)}/${screen}${query && Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`;
 
 /** The tabs, at a phone's foot and the sidebar's: each a screen of its own but Home. */
 export type Tab = 'home' | 'dms' | 'activity' | 'agents' | 'you';
 
-/** Each tab's screens under it, besides its own: Activity's list view under Activity; what the person's agents are told under Agents; the team's people and notifications under You. */
+/** Each tab's screens under it, besides its own: what the person's agents are told under Agents; the team's people and notifications under You. */
 const UNDER: Partial<Record<Tab, readonly string[]>> = {
-  activity: ['mentions'],
   agents: ['instructions', 'profiles', 'note', 'version'],
   you: ['members', 'notifications'],
 };
 
 /**
  * The tab an address is under, which shows as current: a tab's own screen, or one opened from it.
- * Activity's grid, its list (Mentions) and its capped messages are all under Activity.
+ * Activity and its capped messages are both under Activity.
  * An agent's page is under Agents when the agent is the person's own (`ownAgent`), and under none otherwise.
  */
 export function tabOf(team: string, pathname: string, ownAgent?: (actor: string) => boolean): Tab | undefined {

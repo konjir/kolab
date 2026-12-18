@@ -59,5 +59,6 @@ test('konjir_list_activity lists rows with windows the conversation lists read o
   expect((await tool(mcp, ann, 'konjir_list_activity', { limit: 1, cursor: p1.next })).ok).toMatchObject({ rows: [{ id: first.id }], next: null });
   expect((await tool(mcp, ann, 'konjir_list_activity', { context: { older: 13 } })).error).toMatch(/context.older is a whole number from 0 to 12/);
   // Nothing moved.
-  expect(((await tool(mcp, ann, 'konjir_list_mentions')).ok!.mentions as { unread: boolean }[]).map((m) => m.unread)).toStrictEqual([true, true, true]);
+  expect((await konnect.channelsPage(ann)).items.find((c) => c.channel === 'general')).toMatchObject({ unread: 4, mentions: 2 });
+  expect((await konnect.conversationsPage(ann)).items.map((c) => [c.with, c.unread])).toStrictEqual([['bo', 1]]);
 });

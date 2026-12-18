@@ -247,8 +247,8 @@ test('a row whose anchor went between the page\'s queries is left out, not refus
   await konnect.clearConversation(ann, 'ann/claude');
   expect((await inside.activityChannelRows(s, [mention.id])).size).toBe(0);
   expect((await inside.activityTurnRows(s, [turn.id])).size).toBe(0);
-  // Mentions likewise skip one gone between its two reads.
-  expect((await konnect.mentionsPage(ann)).items).toStrictEqual([]);
+  // Activity, read whole, likewise has neither.
+  expect((await konnect.activityPage(ann)).rows).toStrictEqual([]);
 });
 
 test('a page of rows with windows takes the same few queries whatever its size', async () => {
