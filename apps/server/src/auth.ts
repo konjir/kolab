@@ -20,7 +20,9 @@ export function adminTokenMatcher(adminToken: string | null | undefined): (token
 /**
  * Identity rides the transport, not the tool arguments: every request carries
  * `Authorization: Bearer <token>`. A session's token reaches an open session (one actor, one
- * team), with the `agent` scope, and its actor in `extra.actor`.
+ * team), with the `agent` scope, and its actor in `extra.actor`. A person's session also has the
+ * `person` scope, which reaches the tools only a person can use (PersonOnly): an agent's session
+ * is neither listed them nor can call them.
  *
  * Admins are people (W2.22, D69). A Konjir admin's own session, opened by signing in with the
  * identity provider (D55), also has the `admin` scope, which reaches the admin verbs, for as long
@@ -63,7 +65,8 @@ export class KonjirAuth implements McpAuthStrategy, OAuthTokenVerifier {
       throw new OAuthError(OAuthErrorCode.InvalidToken, 'hand-issued Konjir tokens are turned off here: connect with OAuth');
     }
     const expiresAt = Math.min(now + 300, s.expiresAt ? Math.floor(s.expiresAt.getTime() / 1000) : Infinity);
-    const scopes = ['agent', ...(s.admin ? ['admin'] : [])];
+    // `agent` is every session's, as it always was; `person` a person's beside it (PersonOnly).
+    const scopes = ['agent', ...(s.kind === 'person' ? ['person'] : []), ...(s.admin ? ['admin'] : [])];
     return { token, clientId: s.id, scopes, expiresAt, extra: { actor: s.actor } };
   }
 

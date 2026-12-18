@@ -34,7 +34,7 @@ export class ItemTools {
 
   @McpTool({
     name: 'konjir_find_items',
-    description: "Find what a message can point at: the team's channels, and the artifacts and files you can open, whose titles have query, those in `in` first, then the newest. Each comes with ref, what to put in a message to point at it: #channel for a channel, [title](link) for anything else. Pointing at something notifies nobody, and opens it to no one who couldn't open it already.",
+    description: "Find what a message can point at: the team's channels, and the artifacts and files you can open whose titles have query, those in `in` first. Each has ref, what to put in a message to point at it. Pointing notifies nobody, and opens it to no one who couldn't open it already.",
     schema: find,
   })
   async find(a: z.infer<typeof find>, context?: McpToolContext) {

@@ -361,7 +361,7 @@ test('konjir_accept_invitation, konjir_decline_invitation and konjir_make_team t
   await konnect.inviteAccounts(await konnect.openSession('carol', { team: 'carols-3' }), ['bob'], lookup);
   const calls: [string, Record<string, string>][] = [['konjir_accept_invitation', { team: 'carols-3' }], ['konjir_decline_invitation', { team: 'carols-3' }], ['konjir_make_team', { name: 'other' }]];
   for (const [name, args] of calls) {
-    expect([name, (await tool(mcp, agent, name, args)).error]).toStrictEqual([name, expect.stringMatching(/bob-bot is an agent: only a person/)]);
+    expect([name, await tool(mcp, agent, name, args)]).toStrictEqual([name, { status: 403 }]); // PersonOnly
     expect([name, (await tool(mcp, hand, name, args)).error]).toStrictEqual([name, expect.stringMatching(/this session is no sign-in through an app/)]);
     expect([name, (await tool(mcp, bobCli.body.access_token, name, args)).error]).toStrictEqual([name, expect.stringMatching(/is for konnect's own app only/)]);
   }
@@ -460,7 +460,7 @@ test('konjir_list_my_teams: every team the person is a member of, with their own
   await konnect.addOwnAgent('bob', 'bot');
   await konnect.grant('bobs', 'bob-bot', 'read');
   const agent = await konnect.openSession('bob-bot', { team: 'bobs' });
-  expect((await tool(mcp, agent, 'konjir_list_my_teams')).error).toMatch(/bob-bot is an agent: only a person lists their teams/);
+  expect(await tool(mcp, agent, 'konjir_list_my_teams')).toStrictEqual({ status: 403 }); // PersonOnly
   // And to any sign-in but the app's: a hand-issued session of his, or his CLI's.
   expect((await tool(mcp, inAnns, 'konjir_list_my_teams')).error).toMatch(/this session is no sign-in through an app: listing your teams is for konnect's own app/);
   const cli = await register(base, [CB]);
@@ -541,7 +541,7 @@ test('konjir_switch_team refuses a team the person can\'t reach (alike whether i
   await konnect.grant('bobs', 'bob-bot', 'read');
   await konnect.grant('anns', 'bob-bot', 'read');
   const agent = await konnect.openSession('bob-bot', { team: 'bobs' });
-  expect((await tool(mcp, agent, 'konjir_switch_team', { team: 'anns' })).error).toMatch(/bob-bot is an agent: only a person switches teams/);
+  expect(await tool(mcp, agent, 'konjir_switch_team', { team: 'anns' })).toStrictEqual({ status: 403 }); // PersonOnly
   // A hand-issued session of the person's own: no grant to move.
   const hand = await konnect.openSession('bob', { team: 'bobs' });
   expect((await tool(mcp, hand, 'konjir_switch_team', { team: 'anns' })).error).toMatch(/this session is no sign-in through an app/);

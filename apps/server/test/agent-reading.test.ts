@@ -23,6 +23,7 @@ async function tool(mcp: string, token: string, name: string, args: Record<strin
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: META } }),
   });
   const text = await res.text();
+  if (!res.ok) return { error: `${res.status} ${text}` };
   const body = JSON.parse(text.startsWith('{') ? text : /^data: (.*)$/m.exec(text)![1]) as { result?: { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> }; error?: { message: string } };
   if (body.error) return { error: body.error.message };
   return body.result!.isError ? { error: body.result!.content[0].text } : { ok: body.result!.structuredContent };
@@ -74,7 +75,8 @@ test('the owner reads their agent over MCP: its conversations, its messages, the
     ['agent', agent, 'konjir_list_agent_conversations', { agent: 'ann/claude' }], ['agent', agent, 'konjir_list_my_agents_status', {}],
     ['bo', bo, 'konjir_list_agent_messages', { agent: 'ann/claude', with: 'bo' }], ['bo', bo, 'konjir_agent_activity', { agent: 'ann/claude' }],
   ] as const) {
-    expect([who, name, (await tool(mcp, token, name, args)).error]).toStrictEqual([who, name, expect.stringMatching(/is an agent: only a person reads|names no agent of yours/)]);
+    // An agent's is refused before the tool runs (PersonOnly); another person's by the engine.
+    expect([who, name, (await tool(mcp, token, name, args)).error]).toStrictEqual([who, name, expect.stringMatching(who === 'agent' ? /^403 .*insufficient_scope.*person/ : /names no agent of yours/)]);
   }
   // Bo's own status lists no agent.
   expect((await tool(mcp, bo, 'konjir_list_my_agents_status')).ok).toStrictEqual({ team: 'hub', kolab: 'hub', agents: [] });

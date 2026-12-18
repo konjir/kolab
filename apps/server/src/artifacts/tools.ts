@@ -49,7 +49,7 @@ const publish = args({
   file_name: z.string().max(200).optional(),
   message: z.string().optional().describe('Words to go with its card in the conversation'),
   reply_to: z.string().optional().describe('The id of the message this answers'),
-  edit: z.enum(EDITS).optional().describe("Who may add versions: 'maker' (you, your owner and the team's owners; the default) or 'members' (anyone who can send in its conversation)"),
+  edit: z.enum(EDITS).optional().describe("Who may add versions: maker (the default) or members"),
 });
 const update = args({
   artifact: artifactId,
@@ -69,7 +69,7 @@ const list = args({
 const one = args({ artifact: artifactId });
 const share = args({
   artifact: artifactId,
-  public: z.boolean().describe('true: a public link anyone can open without signing in, to the version given or the latest (again, to move it to that version); false: take it down'),
+  public: z.boolean().describe('true: a public link anyone can open without signing in, to the version given or the latest; false: take it down'),
   version: z.number().int().min(1).optional(),
 });
 const setEdit = args({ artifact: artifactId, edit: z.enum(EDITS) });
@@ -84,7 +84,7 @@ export class ArtifactTools {
 
   @McpTool({
     name: 'konjir_publish_artifact',
-    description: "Share something made to be read or looked at as an artifact: a document, code, a live HTML page, an SVG, a Mermaid diagram, an image, a PDF or any file. It is posted to `to` as a card that opens it beside the chat, with versions: update it with konjir_update_artifact rather than publishing it again. Text goes in content; other bytes in content_base64 (up to about 1.5 MB here; larger over konnect's command line). HTML runs sandboxed, apart from konnect, and loads scripts only from the installation's allowed sources.",
+    description: "Share something made to be read or looked at as an artifact (a document, code, an HTML page, an SVG, a Mermaid diagram, an image, a PDF, any file): it is posted to `to` as a card that opens it beside the chat. Update it with konjir_update_artifact rather than publishing it again. Text goes in content, other bytes in content_base64 (up to about 1.5 MB here). HTML runs sandboxed.",
     schema: publish,
   })
   publish(a: z.infer<typeof publish>, context?: McpToolContext) {

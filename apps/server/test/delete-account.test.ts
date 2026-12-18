@@ -109,8 +109,9 @@ test('only a person\'s own sign-in through konnect\'s app deletes its account, n
   const bob = await appTokens(base, idp, app, BOB);
   const ann = await appTokens(base, idp, app, ANN);
 
-  expect((await tool(mcp, agent, 'konjir_delete_my_account', { account: 'bob' })).error).toMatch(/^AccessError: bob-claude is an agent: only a person deletes their account/);
-  expect((await tool(mcp, 'admin-token', 'konjir_delete_my_account', { account: 'bob' })).error).toMatch(/^RoleError: this tool needs a person's own sign-in/);
+  // An agent's, and the break-glass token's, are refused before the tool runs (PersonOnly).
+  expect(await tool(mcp, agent, 'konjir_delete_my_account', { account: 'bob' })).toStrictEqual({ status: 403 });
+  expect(await tool(mcp, 'admin-token', 'konjir_delete_my_account', { account: 'bob' })).toStrictEqual({ status: 403 });
   expect((await tool(mcp, ann.access_token, 'konjir_delete_my_account', { account: 'bob' })).error).toMatch(/^TenancyError: name the account to delete: type ann/);
   expect((await tool(mcp, bob.access_token, 'konjir_delete_my_account', {})).error).toMatch(/account/);
   // Ann owns a team Bob is in: refused, and the app is told which, to list.

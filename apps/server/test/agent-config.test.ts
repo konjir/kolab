@@ -28,6 +28,8 @@ async function world() {
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': PROTOCOL, 'mcp-method': method, ...(typeof params.name === 'string' ? { 'mcp-name': params.name } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: META } }),
     });
+    // A tool only a person can use refuses an agent before it runs (PersonOnly), with a 403.
+    if (!r.ok) return { isError: true, content: [{ text: `${r.status} ${await r.text()}` }] } as { isError?: boolean; structuredContent?: unknown; content?: { text: string }[]; tools?: { name: string; description: string; inputSchema: unknown }[] };
     return (await r.json() as { result: { isError?: boolean; structuredContent?: unknown; content?: { text: string }[]; tools?: { name: string; description: string; inputSchema: unknown }[] } }).result;
   };
   const call = async (token: string, name: string, args: Record<string, unknown> = {}) => {
@@ -105,8 +107,8 @@ test('what an agent may not do, and a stale or oversized write, come back as too
   expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, act_for: 'team' }))
     .toStrictEqual({ error: expect.stringContaining('ann-claude is an agent: only ann sets whom a profile\'s agent obeys and what it does unasked (act_for)') });
   expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, permissions: { level: 'all' } })).toStrictEqual({ error: expect.stringContaining('(permissions)') });
-  expect(await call(agent, 'konjir_remove_profile', { name: 'researcher' })).toStrictEqual({ error: expect.stringContaining('only ann removes a profile') });
-  expect(await call(agent, 'konjir_revert_config', { profile: 'researcher', version: 1 })).toStrictEqual({ error: expect.stringContaining('only ann puts a version back') });
+  expect(await call(agent, 'konjir_remove_profile', { name: 'researcher' })).toStrictEqual({ error: expect.stringContaining('insufficient_scope') }); // PersonOnly
+  expect(await call(agent, 'konjir_revert_config', { profile: 'researcher', version: 1 })).toStrictEqual({ error: expect.stringContaining('insufficient_scope') }); // PersonOnly
   expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 0, instructions: 'Two.' })).toStrictEqual({ error: expect.stringContaining('profile researcher is at version 1 now, and this write read version 0') });
   expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, instructions: 'x'.repeat(16_001) })).toStrictEqual({ error: expect.stringContaining('instructions is at most 16,000 characters') });
   expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, act_for: 'everyone' })).toStrictEqual({ error: expect.any(String) });

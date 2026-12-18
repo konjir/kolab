@@ -67,9 +67,9 @@ test('an owner deletes a channel with its artifacts and files: counted first, go
   expect((await tool(mcp, bo, 'konjir_pin_message', { message: runbook.id, label: 'Runbook' })).ok).toMatchObject({ conversation: '#deploy' });
   expect((await tool(mcp, ann, 'konjir_read_items', { links: [artLink, up.link, '#deploy'] })).ok!.results.map((r: { state: string }) => r.state)).toStrictEqual(['ok', 'ok', 'ok']);
 
-  // An agent has no part in it, whatever it holds.
+  // An agent has no part in it, whatever it holds: refused before the tool runs (PersonOnly).
   for (const [name, a] of [['konjir_delete_channel', { channel: 'deploy', confirm: 'deploy' }], ['konjir_restore_channel', { channel: 'deploy' }], ['konjir_purge_channel', { channel: 'deploy' }], ['konjir_list_deleted_channels', {}], ['konjir_clear_conversation', { with: 'ann' }]] as const) {
-    expect((await tool(mcp, agent, name, a)).error).toMatch(/AccessError: ann-claude is an agent/);
+    expect((await tool(mcp, agent, name, a)).error).toMatch(/^403 .*insufficient_scope.*person/);
   }
   // Bo made it, but others wrote there: the team's now.
   expect((await tool(mcp, bo, 'konjir_delete_channel', { channel: 'deploy' })).error).toMatch(/AccessError: others have written in #deploy/);

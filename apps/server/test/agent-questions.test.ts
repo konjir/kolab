@@ -36,6 +36,8 @@ async function world() {
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': PROTOCOL, 'mcp-method': method, ...(typeof params.name === 'string' ? { 'mcp-name': params.name } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: META } }),
     });
+    // A tool only a person can use refuses an agent before it runs (PersonOnly), with a 403.
+    if (!r.ok) return { isError: true, content: [{ text: `${r.status} ${await r.text()}` }] } as { isError?: boolean; structuredContent?: unknown; content?: { text: string }[]; tools?: { name: string; description: string; inputSchema: unknown }[] };
     return (await r.json() as { result: { isError?: boolean; structuredContent?: unknown; content?: { text: string }[]; tools?: { name: string; description: string; inputSchema: unknown }[] } }).result;
   };
   const call = async (token: string, name: string, args: Record<string, unknown> = {}) => {
@@ -84,8 +86,8 @@ test('who each tool serves: a person asks nothing and an organization\'s agent h
   expect(await call(orgAgent, 'konjir_withdraw_question', { ref: ref(1) })).toStrictEqual(refused('an organization\'s agent'));
   await call(agent, 'konjir_ask_question', q);
   for (const s of [agent, codex, boAgent, orgAgent]) {
-    expect(await call(s, 'konjir_list_questions')).toStrictEqual(refused('is an agent: only its person reads the questions its agents ask'));
-    expect(await call(s, 'konjir_answer_question', { agent: 'ann-claude', ref: ref(1), sealed: sealed() })).toStrictEqual(refused('is an agent: only its person answers a question it asks'));
+    expect(await call(s, 'konjir_list_questions')).toStrictEqual(refused('insufficient_scope'));
+    expect(await call(s, 'konjir_answer_question', { agent: 'ann-claude', ref: ref(1), sealed: sealed() })).toStrictEqual(refused('insufficient_scope'));
   }
   expect(await call(bo, 'konjir_list_questions')).toStrictEqual({ questions: [] });
   expect(await call(bo, 'konjir_answer_question', { agent: 'ann-claude', ref: ref(1), sealed: sealed() })).toStrictEqual(refused('there is no such question waiting in your team'));

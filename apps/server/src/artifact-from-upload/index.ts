@@ -40,7 +40,7 @@ export class ArtifactFromUploadTools {
 
   @McpTool({
     name: 'konjir_artifact_from_upload',
-    description: 'Make an artifact of a file sent with a message, to work on it: its bytes copied into a new artifact (version 1, yours) in the file\'s conversation, whose card is posted there in reply to the file\'s message. A Markdown, code, HTML or SVG file, an image or a PDF becomes that kind; anything else a file. The upload itself is unchanged. You need to be able to send in its conversation.',
+    description: 'Make an artifact of a file sent with a message, to work on it: a new artifact of its bytes, yours, posted in the file\'s conversation in reply to its message. The file itself is unchanged.',
     schema: make,
   })
   async make(a: z.infer<typeof make>, context?: McpToolContext) {

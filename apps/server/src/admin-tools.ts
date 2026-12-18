@@ -295,7 +295,7 @@ export class AdminTools {
 
   @McpTool({
     name: 'konjir_admin_outbox',
-    description: `Admin: the outbox (REV3): the work commits and verdicts still owe, each job with its subject, attempts and last error; team=<name> for one team\'s. A rebase job (D43) is a variant to rebase onto its parent\'s latest version, queued by the parent version named in after; it rebases whatever the variant has live when it runs. A job that fails ten times is dead, and it, and any later cascade of its node, waits until retry=<id> runs it again. Oldest first.${PAGED}`,
+    description: `Admin: the outbox (REV3), oldest first: the work konnect still owes after a commit (a push job sends a message's pushes), each job with its subject, attempts and last error; team=<name> for one team's. A job that fails ten times is dead until retry=<id> runs it again.${PAGED}`,
     schema: outbox,
   })
   @AdminOnly()
@@ -309,7 +309,7 @@ export class AdminTools {
 
   @McpTool({
     name: 'konjir_admin_audit',
-    description: "Admin: the audit log (W2.20), newest first, a page at a time (next_before, when given, is the before for the next page): each change that leaves no row of its own to say who made it, with who made it and when. A grant made, changed or removed (grant.set, grant.removed), a person added to or removed from an organization or a team (member.set, member.removed, team_member.added, team_member.removed), an outbox job retried (outbox.retried), a person made or no longer a Konjir admin (admin.granted, admin.revoked), and each admin verb the break-glass token ran (break_glass.used, its subject the verb). Past rows may also say admin.elevated or admin.lowered, which nothing writes now. by is an actor, or admin for the break-glass token. Everything else konnect writes names who made it on its own row: a node's created_by, a session's opened_by and ended_by, a version's actor and submitted_by, an archive's done_by.",
+    description: `Admin: the audit log (W2.20), newest first, a page at a time (next_before is the before for the next page): each change that leaves no row of its own to say who made it, with its action (grant.set, member.removed, admin.granted, break_glass.used and the like), its team and subject, who made it (by: an actor, or admin for the break-glass token) and when. Everything else names who made it on its own row, as a session's opened_by and ended_by.`,
     schema: auditLog,
   })
   @AdminOnly()

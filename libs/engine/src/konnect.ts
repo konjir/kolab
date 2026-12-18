@@ -2002,17 +2002,17 @@ export class Konnect {
 
   /**
    * The session a bearer token reaches now: its id (the key whoami and events name it by), when
-   * its token expires (a hand-issued one when the session does, W2.22), and its actor, or
-   * undefined. `admin` says whether the session runs the admin verbs (W2.22, D69, D111): only a
+   * its token expires (a hand-issued one when the session does, W2.22), and its actor and the
+   * actor's kind, or undefined. `admin` says whether the session runs the admin verbs (W2.22, D69, D111): only a
    * Konjir admin's own session, signed in with the identity provider, and only while they are
    * one, which this reads on every request. An agent's session, and a hand-issued one, never does. `job`: the session is a live job's
    * agent's, opened by konnect for it (JOB3), whose lease still runs and whose runner's session is still
    * open: a server that turns hand-issued tokens off still takes it, and only then.
    */
-  async liveSession(token: string): Promise<{ id: string; expiresAt: Date | null; granted: boolean; job: boolean; actor: string; admin: boolean } | undefined> {
+  async liveSession(token: string): Promise<{ id: string; expiresAt: Date | null; granted: boolean; job: boolean; actor: string; kind: ActorKind; admin: boolean } | undefined> {
     const s = await this.foundSession(token);
     return s && {
-      id: s.id, expiresAt: s.expires_at, granted: s.grant_id !== null, job: false, actor: s.actor_id,
+      id: s.id, expiresAt: s.expires_at, granted: s.grant_id !== null, job: false, actor: s.actor_id, kind: s.kind,
       admin: s.kind === 'person' && s.grant_id !== null && s.konjir_admin,
     };
   }

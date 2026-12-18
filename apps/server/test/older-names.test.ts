@@ -52,14 +52,17 @@ test("the tools' older names answer as the new ones, with a kolab argument, and 
   for (const id of ['ann', 'bo']) await konnect.addActor(id);
   const mcp = await serve(konnect);
 
-  // Both names are listed, the older one saying what it stands for.
-  const listed = (((await rpc(mcp, ADMIN, 'tools/list', {})).result!.tools) as { name: string; description: string }[]);
-  const names = listed.map((t) => t.name);
-  for (const [older, now] of [['konjir_leave_kolab', 'konjir_leave_team'], ['konjir_archive_kolab', 'konjir_archive_team'], ['konjir_erase_kolab', 'konjir_erase_team'], ['konjir_admin_add_kolab', 'konjir_admin_add_team'], ['konjir_admin_list_kolabs', 'konjir_admin_list_teams']]) {
-    expect(names).toContain(older);
-    expect(names).toContain(now);
-    expect(listed.find((t) => t.name === older)!.description).toContain(now);
-  }
+  // Both names are listed, the older one saying what it stands for: an admin's tools to the admin, a person's to a person (PersonOnly).
+  const bothListed = async (token: string, pairs: string[][]) => {
+    const listed = (((await rpc(mcp, token, 'tools/list', {})).result!.tools) as { name: string; description: string }[]);
+    const names = listed.map((t) => t.name);
+    for (const [older, now] of pairs) {
+      expect(names).toContain(older);
+      expect(names).toContain(now);
+      expect(listed.find((t) => t.name === older)!.description).toContain(now);
+    }
+  };
+  await bothListed(ADMIN, [['konjir_admin_add_kolab', 'konjir_admin_add_team'], ['konjir_admin_list_kolabs', 'konjir_admin_list_teams']]);
 
   // An admin's older client: the teams made and listed by their older names, the list as kolabs too.
   for (const name of ['hub', 'lab', 'ops']) expect((await tool(mcp, ADMIN, 'konjir_admin_add_kolab', { name, owner: 'ann' })).error).toBeUndefined();
@@ -74,6 +77,7 @@ test("the tools' older names answer as the new ones, with a kolab argument, and 
   const ann = await konnect.openSession('ann', { team: 'hub' });
   const bo = await konnect.openSession('bo', { team: 'hub' });
   expect((await tool(mcp, ann, 'konjir_whoami')).ok).toMatchObject({ actor: 'ann', team: 'hub', kolab: 'hub' });
+  await bothListed(ann, [['konjir_leave_kolab', 'konjir_leave_team'], ['konjir_archive_kolab', 'konjir_archive_team'], ['konjir_erase_kolab', 'konjir_erase_team']]);
 
   // Bo leaves by the older name; Ann archives hub and erases lab by theirs, naming each as `kolab`.
   expect((await tool(mcp, bo, 'konjir_leave_kolab')).error).toBeUndefined();

@@ -10,6 +10,7 @@ import { ListenStreams } from './listen-streams.js';
 import { asAgent } from './results.js';
 import { KONNECT, PUSH_OPTIONS, type PushOptions, type WebPushOptions } from './tokens.js';
 import { makeVapidKeys, pushSenders, vapidPrivateKey, webPushSender, type VapidKeys } from './web-push.js';
+import { PersonOnly } from './person-only.js';
 
 /** Expo's push API (https://docs.expo.dev/push-notifications/sending-notifications/). */
 export const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -195,7 +196,7 @@ export class PushTools {
 
   @McpTool({
     name: 'konjir_get_web_push_key',
-    description: 'For konnect in a browser (PROTOTYPE): this server\'s VAPID public key, which a browser subscribes to push with (PushManager.subscribe\'s applicationServerKey). Returns { public_key }, base64url, the P-256 key\'s 65 bytes uncompressed; refused when web push is off here. A subscription made to another key gets nothing: subscribe again with this one.',
+    description: `For konnect in a browser (PROTOTYPE): this server's VAPID public key, to subscribe to web push with (PushManager.subscribe's applicationServerKey); refused when web push is off here.`,
     schema: noArgs,
     annotations: { readOnlyHint: true },
   })
@@ -208,10 +209,11 @@ export class PushTools {
 
   @McpTool({
     name: 'konjir_register_web_push',
-    description: `For a person's own session in konnect only, never an agent's nor any other app's (PROTOTYPE): register this browser's web push subscription, as PushSubscription.toJSON() gives it ({ endpoint, keys: { p256dh, auth } }), made with konjir_get_web_push_key's key. Like konjir_register_push_device for the phone app: the subscription is yours, pushed messages from every team you are a member of under your prefs there; one for each sign-in; at most ${MAX_PUSH_DEVICES}. A push is encrypted to the subscription's keys and carries { title, body?, badge, data }, data as a phone's push has it. A push service that says the subscription is gone (404, 410) has it forgotten. Returns { subscription: { endpoint, created_at, last_seen_at } }.`,
+    description: `For a person's own session in konnect only (PROTOTYPE): register this browser's web push subscription, as PushSubscription.toJSON() gives it, made with konjir_get_web_push_key's key. The subscription is yours: it is pushed messages from every team you are a member of, under your prefs there (konjir_set_notification_prefs). One for each sign-in, at most ${MAX_PUSH_DEVICES}; one its push service says is gone is forgotten.`,
     schema: registerWebPush,
     annotations: { idempotentHint: true },
   })
+  @PersonOnly()
   registerWebPush({ endpoint, keys }: z.infer<typeof registerWebPush>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.registerWebPush(s, { endpoint, keys }));
   }
@@ -222,16 +224,18 @@ export class PushTools {
     schema: unregisterWebPush,
     annotations: { idempotentHint: true },
   })
+  @PersonOnly()
   unregisterWebPush({ endpoint }: z.infer<typeof unregisterWebPush>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.unregisterWebPush(s, endpoint));
   }
 
   @McpTool({
     name: 'konjir_register_push_device',
-    description: `For a person's own session in konnect's app only, never an agent's nor any other app's: register your phone's konnect app for push notifications, by its Expo push token and platform, from whichever of your teams this session is in. The device is yours, not this team's: it is pushed messages from every team you are a member of, each under your prefs there (konjir_set_notification_prefs). Idempotent: registering again renews it. A token someone else registered (the same phone, signed in as them) moves to you. One device for each sign-in: registering a token forgets any other registered from the same sign-in. A device gets nothing once its sign-in is revoked, lapses or has no open session, so register again after signing in. You keep at most ${MAX_PUSH_DEVICES} devices: one more forgets the one least recently seen. A push says who sent a message and, for a channel, which; its first ${PUSH_PREVIEW_CHARS} characters, unless this server sends no previews or you hide them; what to open, data.team naming its team; and, as the badge, your unread across all your teams. Returns { device: { token, platform, created_at, last_seen_at } }.`,
+    description: `For a person's own session in konnect's app only: register your phone's konnect app for push notifications, by its Expo push token and platform. The device is yours: it is pushed messages from every team you are a member of, each under your prefs there (konjir_set_notification_prefs). Registering again renews it; one device for each sign-in, at most ${MAX_PUSH_DEVICES}. A device gets nothing once its sign-in ends, so register again after signing in.`,
     schema: registerPushDevice,
     annotations: { idempotentHint: true },
   })
+  @PersonOnly()
   registerPushDevice({ token, platform }: z.infer<typeof registerPushDevice>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.registerPushDevice(s, token, platform));
   }
@@ -242,16 +246,18 @@ export class PushTools {
     schema: unregisterPushDevice,
     annotations: { idempotentHint: true },
   })
+  @PersonOnly()
   unregisterPushDevice({ token }: z.infer<typeof unregisterPushDevice>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.unregisterPushDevice(s, token));
   }
 
   @McpTool({
     name: 'konjir_set_notification_prefs',
-    description: 'For a person\'s own session in konnect\'s app only, never an agent\'s nor any other app\'s: choose what this team, the one this session is in, pushes to your devices; each of your teams has its own. level is all, mentions_and_dms (the default) or none; muted_channels, when given, replaces the channels you mute, by name, which push nothing, mentions included; hide_preview, when given, true keeps every word of a message out of your pushes, which then say only who sent it and where. agents, when given, sets what you are pushed of each of your own agents here it names (never, stuck or all), the rest keeping theirs; a push about an agent has data { team, kind: agent, agent, reason: message, mention, capped or not_running, message_id, with or channel }. Nothing from this team is pushed while a listen stream of yours is open in it. Returns { team, level, muted_channels, hide_preview, agents }.',
+    description: `For a person's own session in konnect's app only: choose what this team pushes to your devices (each team has its own). level is all, mentions_and_dms (the default) or none; muted_channels replaces the channels that push nothing; hide_preview keeps a message's words out of your pushes; agents sets what you are pushed of each of your own agents here (never, stuck or all). What you leave out stays as it is. Nothing from this team is pushed while you have it open.`,
     schema: setNotificationPrefs,
     annotations: { idempotentHint: true },
   })
+  @PersonOnly()
   setNotificationPrefs({ level, muted_channels, hide_preview, agents }: z.infer<typeof setNotificationPrefs>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.setNotificationPrefs(s, { level, muted_channels, hide_preview, agents }));
   }
@@ -262,6 +268,7 @@ export class PushTools {
     schema: noArgs,
     annotations: { readOnlyHint: true },
   })
+  @PersonOnly()
   getNotificationPrefs(_: z.infer<typeof noArgs>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.notificationPrefs(s));
   }

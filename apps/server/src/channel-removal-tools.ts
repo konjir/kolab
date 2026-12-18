@@ -6,6 +6,7 @@ import { CHANNEL_RESTORE_DAYS } from '@konjir/types';
 import { args } from './args.js';
 import { asAgent } from './results.js';
 import { KONNECT } from './tokens.js';
+import { PersonOnly } from './person-only.js';
 
 const channel = z.string().describe('The channel, by name, with or without its #');
 const deleteChannel = args({
@@ -30,10 +31,11 @@ export class ChannelRemovalTools {
 
   @McpTool({
     name: 'konjir_delete_channel',
-    description: `For a person's own session only, never an agent's: delete a channel of your team, and everything in it, for everyone: its messages, mentions, read positions and follows, and the files and artifacts sent there. A team owner deletes any channel; the one who made it (or the owner of the agent that did) deletes it only while nobody else has written in it, and then it is purged at once. general is never deleted. Otherwise it is gone for everyone at once, but a team owner can restore it, whole, for ${CHANNEL_RESTORE_DAYS} days (konjir_restore_channel), its name kept till then; after that it is purged for good. Without confirm, nothing changes: you are told what it would take (messages, and holds: files and artifacts), whether it is purged at once, and until when it could be restored. With confirm, its name, it is deleted.`,
+    description: `For a person's own session only: delete a channel of your team, and everything in it, for everyone. A team owner deletes any channel but general; its maker only while nobody else has written in it, and then it is purged at once. Otherwise a team owner can restore it, whole, for ${CHANNEL_RESTORE_DAYS} days (konjir_restore_channel). Without confirm nothing changes: you are told what it would take and until when it could be restored. With confirm, its name, it is deleted.`,
     schema: deleteChannel,
     annotations: { destructiveHint: true },
   })
+  @PersonOnly()
   deleteChannel({ channel: name, confirm }: z.infer<typeof deleteChannel>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.deleteChannel(s, name, confirm));
   }
@@ -43,6 +45,7 @@ export class ChannelRemovalTools {
     description: 'For a team owner\'s own session only: restore a deleted channel of your team, whole, as it was, for everyone, before it is purged. konjir_list_deleted_channels lists them.',
     schema: named,
   })
+  @PersonOnly()
   restoreChannel({ channel: name }: z.infer<typeof named>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.restoreChannel(s, name));
   }
@@ -53,6 +56,7 @@ export class ChannelRemovalTools {
     schema: args({}),
     annotations: { readOnlyHint: true },
   })
+  @PersonOnly()
   listDeletedChannels(_: Record<string, never>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.deletedChannels(s));
   }
@@ -63,6 +67,7 @@ export class ChannelRemovalTools {
     schema: named,
     annotations: { destructiveHint: true },
   })
+  @PersonOnly()
   purgeChannel({ channel: name }: z.infer<typeof named>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.purgeChannel(s, name));
   }
@@ -79,9 +84,10 @@ export class ChannelRemovalTools {
 
   @McpTool({
     name: 'konjir_clear_conversation',
-    description: 'For a person\'s own session only, never an agent\'s: clear your direct conversation with an agent, for you: from now on it starts after its newest message, in your lists, unread counts, search and mentions, as if new. Nothing is deleted: the agent, and its owner if it is someone else\'s, keep every message, and konjir_list_messages with=<agent> cleared=true lists what you cleared. Clearing again moves the mark. With agent_too, for your own agent only, its view is cleared too, so its next turn starts without the old conversation. Returns the mark (cleared: { at, before }, the newest message it hides), or null when there was nothing to clear.',
+    description: `For a person's own session only: clear your direct conversation with an agent, for you: from now on it starts after its newest message, in your lists, counts and search. Nothing is deleted: the agent and its owner keep every message, and konjir_list_messages with=<agent> cleared=true lists what you cleared. With agent_too, for your own agent only, its view is cleared too, so its next turn starts afresh. Clearing again moves the mark.`,
     schema: clearConversation,
   })
+  @PersonOnly()
   clearConversation({ with: other, agent_too }: z.infer<typeof clearConversation>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.clearConversation(s, other, { agentToo: agent_too }));
   }
