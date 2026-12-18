@@ -9,8 +9,9 @@
  * browser and the app's service worker (offline.ts).
  */
 import type { ArtifactKind } from '@konjir/artifacts/kinds';
+import type { TableConflict, TableOp } from '@konjir/artifacts/table';
 
-export type { ArtifactKind };
+export type { ArtifactKind, TableConflict, TableOp };
 export type Edit = 'maker' | 'members';
 
 /** One version of an artifact. */
@@ -85,7 +86,9 @@ export interface VersionOptions { fileName?: string; contentType?: string; messa
 /** A refusal or failure from the server: its status, its code (`not_found`, `forbidden`, …) and its words. */
 export class ArtifactHttpError extends Error {
   override name = 'ArtifactHttpError';
-  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+  /** A table's edit refused as a conflict (409): which operation, where, and what is there now. */
+  conflict?: TableConflict;
+  constructor(readonly status: number, readonly code: string, message: string, conflict?: TableConflict) { super(message); if (conflict) this.conflict = conflict; }
   /** Gone, or never there for this person: a deleted artifact, or one in a conversation they can't read. */
   get missing() { return this.status === 404 || this.status === 403; }
 }
@@ -110,13 +113,15 @@ async function answer<T>(res: Response): Promise<T> {
   if (res.ok) return (await res.json()) as T;
   let code = 'error';
   let message = `the server answered ${res.status}`;
+  let conflict: TableConflict | undefined;
   try {
-    const b = (await res.json()) as { error?: string; message?: string };
+    const b = (await res.json()) as { error?: string; message?: string; conflict?: TableConflict };
     if (b.error) code = b.error;
     if (b.message) message = b.message;
+    if (b.conflict) conflict = b.conflict;
   } catch { /* not JSON */ }
   if (res.status === 401) message = 'you are signed out: sign in again';
-  throw new ArtifactHttpError(res.status, code, message);
+  throw new ArtifactHttpError(res.status, code, message, conflict);
 }
 
 /** The `konnect-*` headers of an upload: each set one URI-encoded, so any words survive a header. */
@@ -177,6 +182,12 @@ export function artifactsApi(team: string, o: ApiOptions = {}) {
     share: async (id: string, s: { public: boolean; version?: number }) => answer<Artifact>(await json('POST', `${one(id)}/share`, s)),
     /** Who may add versions: its maker (and their owner, and the team's), or anyone who can send in its conversation. */
     setEdit: async (id: string, edit: Edit) => answer<Artifact>(await json('POST', `${one(id)}/edit`, { edit })),
+    /**
+     * A table's edit (konjir_edit_table): `ops` applied in order to its latest version, all or none,
+     * as one new version. One whose `was` is no longer so throws an ArtifactHttpError with `conflict`.
+     */
+    editTable: async (id: string, ops: TableOp[], message?: string) =>
+      answer<{ artifact: Artifact; message: string | null; rows: number; columns: string[] }>(await json('POST', `${one(id)}/table`, { ops, ...(message ? { message } : {}) })),
     remove: async (id: string) => answer<{ deleted: string; title: string }>(await f(one(id), { method: 'DELETE' })),
   };
 }

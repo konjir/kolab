@@ -35,6 +35,7 @@ An artifact is a file that belongs to a team. It is posted into a conversation (
 | `html` | `.html`, `text/html` | A sandboxed iframe (see *Security*), with a Code tab |
 | `svg` | `.svg` | `<img>` from a blob URL, so its scripts never run; a Code tab |
 | `mermaid` | `.mmd`, or a ```` ```mermaid ```` block saved | A diagram drawn inside the sandboxed iframe; a Code tab |
+| `table` | `.csv`, `text/csv` | An editable grid (see *Tables*); a Code tab with the CSV |
 | `image` | png, jpeg, gif, webp | `<img>`, which can be zoomed and pinched |
 | `pdf` | `.pdf` | The browser's own viewer, in a sandboxed iframe |
 | `file` | anything else | A card with the name, size and **Download**, and no preview |
@@ -243,6 +244,35 @@ Where the build differs from the plan above, and why (2026-12-16):
 - **Settings.** Each server reads the settings again within 10 seconds of a change, rather than on a NOTIFY. Who set a setting, and when, is in the audit log (`setting.changed`, with the value before and after), not in the settings table.
 - **Links.** A card's link is `<origin>/<team>/artifacts/<id>`, with `?v=<n>` only for a version that isn't the latest. The phone's screen is at that same path, so a pasted link opens it anywhere.
 - **Local development.** A server with no public host keeps artifacts in a folder: `KONJIR_ARTIFACT_DIR`, or `artifacts/` beside its data, or a temporary one.
+
+## Tables
+
+Lee, 2026-12-18: "add support for CSV artifacts so we can have a sort of on-screen database table that humans and agents can modify". Built the same day:
+
+- **A kind of its own, `table`.** It is UTF-8 CSV as RFC 4180 has it, its first row the columns' names, kept and served as `text/csv; charset=utf-8`, a text kind. A `.csv` file or `text/csv` is a table. CSV that isn't one konnect keeps (a quote never closed, past the limits) is published as code (`csv`), as before, unless it was called a table, which is then refused. Migration 0080 adds `table` to the kinds `artifact.kind` takes.
+- **One module, shared.** `libs/artifacts/src/table.ts` (`@konjir/artifacts/table`) is pure, so the server and the app use the same rules. It reads CSV with quotes, commas and line breaks in a field, CRLF, LF or CR line ends, and a byte-order mark. A short row is padded with empty cells, a long one adds a column, a column with no name is `column <n>`, and a name said twice is `<name> (2)`. It writes CSV quoting only what must be quoted, with CRLF line ends and no byte-order mark.
+- **Limits.** A table has at most 10,000 rows and 100 columns. A cell holds at most 10,000 characters, a column's name 200, and one edit at most 500 operations. Every version is still within `artifacts.max_version_bytes` and the team's quota, since each edit stores the whole table as a new version.
+- **Edits are operations, applied on the server.** Each is applied to the latest version, under the artifact's row lock as a new version is, and each call makes one new version. The operations, applied in order, all or none:
+  - `set {row, column, value, was?}`;
+  - `insert_row {at?, values?}`, its values by column;
+  - `delete_row {row, was?}`, `was` being the row as seen, by column;
+  - `add_column {name, at?}`;
+  - `rename_column {from, to}`;
+  - `delete_column {name}`.
+
+  Rows are counted from 0 below the header. **`was` is compare-and-set**: an operation whose `was` is no longer so is refused as a conflict, which names the cell or row and what is there now, and nothing in the call is applied. Without `was`, the last edit wins. Who may edit is the artifact's edit setting, as for a new version.
+- **Quiet in the conversation.** A version made by `konjir_update_artifact` posts "Updated *title* to vN" in the card's thread. A table's edit does so only when none of its versions was announced in the last 10 minutes, or when the edit gives words (`message`). A burst of edits is one note, not one each. Because those edits send no message, the app doesn't hear of them from the person's live updates; a table open at its latest version reads its artifact again every 3 seconds while the page is in view.
+- **Agents.** `konjir_edit_table {artifact, ops, message?}` and `konjir_read_table {artifact, version?, where?, columns?, offset?, limit?}`. Reading gives the columns, the rows whose cells equal `where`'s (each row with its index, which an edit names it by), how many match, how many there are, and the version. A row read is at most 1,000 at a time. `konjir_publish_artifact` makes one with kind `table` or a `.csv` name. konnect's command line has them as `konnect_artifact_read_table` and `konnect_artifact_edit_table`, and the server's instructions mention them in their line on artifacts. Over HTTP, the app's routes are `POST /api/teams/:team/artifacts/:id/table` (`{ops, message?}`; a conflict is a 409 with `conflict`) and `GET …/table`.
+- **The app's grid** (`TableGrid.svelte`, inside `TableArtifact.svelte` for a team's artifact):
+  - **Layout.** A header row that stays at the top and row numbers that stay at the left. The grid scrolls both ways, so it works at a phone's width.
+  - **Editing a cell.** A click opens a cell; arrows, Home and End move; Tab, Shift+Tab and Enter keep what was typed and move on; Escape leaves the cell as it was; typing on a cell that is picked starts it afresh. Each cell kept is one edit, sent with `was`.
+  - **Rows and columns.** A row's ⋯ inserts a row above or below, or deletes the row. A column's ⋯ sorts, renames, inserts a column beside it, or deletes it. Add row and + are at the ends.
+  - **Sorting** is the view's alone and never saved.
+  - **New versions.** An edit shows at once, and the version it made replaces it once read. A new version from anyone shows without the grid being drawn again, so a cell left open stays open with what was typed.
+  - **Conflicts.** A conflict says what is there now, and offers **Keep yours** (sent again over it) or **Take theirs**.
+  - **Read-only.** Someone who can't edit the table, and anyone viewing an older version, has the grid read-only, with a note saying why. A public link shows it read-only too.
+  - **Size and other views.** The grid draws the first 200 rows, then Show more. Code shows the CSV, and Download is the file.
+- **To try it.** `konnect-local.ts` posts "Launch checklist" in hub's #general for anyone there to edit, except when the e2e runs it.
 
 ## Open questions
 

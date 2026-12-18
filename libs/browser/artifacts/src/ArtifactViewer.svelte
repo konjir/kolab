@@ -8,11 +8,14 @@
     <iframe sandbox> that never has allow-same-origin, so it runs apart from konnect, with no
     reach to its cookies, storage, page or API; Code shows the source;
   - SVG and images: an <img>, so an SVG's scripts never run; SVG's Code shows the source;
+  - a table: its grid, read-only (a team's open table is TableArtifact, which edits it); Code shows its CSV;
   - a PDF and any other file: what it is, and Download.
 -->
 <script lang="ts">
   import type { Component } from 'svelte';
   import { isText, type ArtifactKind } from '@konjir/artifacts/kinds';
+  import { tableFromCsv } from '@konjir/artifacts/table';
+  import TableGrid from './TableGrid.svelte';
   import { KIND_GLYPHS, KIND_WORDS, sizeOf } from './format.ts';
   import Glyph from './Glyph.svelte';
   import type { ViewSource } from './source.ts';
@@ -36,7 +39,7 @@
   const FRAME_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads';
 
   const textual = $derived(isText(source.kind));
-  const needsText = $derived(textual && (mode === 'code' || source.kind === 'markdown' || source.kind === 'code'));
+  const needsText = $derived(textual && (mode === 'code' || source.kind === 'markdown' || source.kind === 'code' || source.kind === 'table'));
   let problem = $state<string>();
   $effect(() => {
     const s = source;
@@ -54,10 +57,24 @@
   const lines = $derived(text === undefined ? [] : text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n'));
   const shown = $derived(lines.length > MAX_LINES ? lines.slice(0, MAX_LINES) : lines);
   const showCode = $derived(textual && (mode === 'code' || source.kind === 'code'));
+  const table = $derived.by(() => {
+    if (source.kind !== 'table' || text === undefined) return undefined;
+    try { return tableFromCsv(text); } catch { return undefined; }
+  });
 </script>
 
 <div class="ka-viewer" data-testid="artifact-viewer" data-kind={source.kind} data-mode={showCode ? 'code' : 'preview'}>
-  {#if showCode || (source.kind === 'markdown' && mode === 'preview')}
+  {#if source.kind === 'table' && !showCode}
+    {#if problem}
+      <p class="state problem" role="alert">Couldn't read it: {problem}</p>
+    {:else if table}
+      <TableGrid {table} />
+    {:else if text !== undefined}
+      <p class="state problem" role="alert">It isn't a table konnect can show: <a href={source.downloadUrl} download>download</a> it.</p>
+    {:else}
+      <p class="state" role="status">Reading…</p>
+    {/if}
+  {:else if showCode || (source.kind === 'markdown' && mode === 'preview')}
     {#if problem}
       <p class="state problem" role="alert">Couldn't read it: {problem}</p>
     {:else if text === undefined}

@@ -23,6 +23,9 @@ export const GLYPHS = {
   upload: ['M12 16V5', 'M7 9.5 12 4.5l5 5', 'M5 20h14'],
   text: ['M5 5h14', 'M12 5v14', 'M9 19h6'],
   create: ['M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3v5h5', 'M12 11v6', 'M9 14h6'],
+  table: ['M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M3 10h18', 'M3 14.5h18', 'M9 5v14'],
+  add: ['M12 5v14', 'M5 12h14'],
+  sort: ['M8 5v14', 'M5 8l3-3 3 3', 'M16 19V5', 'M13 16l3 3 3-3'],
   artifacts: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
 } as const satisfies Record<string, readonly string[]>;
 export type GlyphName = keyof typeof GLYPHS;

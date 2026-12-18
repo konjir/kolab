@@ -6,12 +6,12 @@ export { sizeOf };
 
 /** A kind as people say it (the server's card says the same). */
 export const KIND_WORDS: Record<ArtifactKind, string> = {
-  markdown: 'document', code: 'code', html: 'page', svg: 'SVG', mermaid: 'diagram', image: 'image', pdf: 'PDF', file: 'file',
+  markdown: 'document', code: 'code', html: 'page', svg: 'SVG', mermaid: 'diagram', table: 'table', image: 'image', pdf: 'PDF', file: 'file',
 };
 
 /** Each kind's icon. */
 export const KIND_GLYPHS: Record<ArtifactKind, GlyphName> = {
-  markdown: 'document', code: 'code', html: 'page', svg: 'image', mermaid: 'diagram', image: 'image', pdf: 'document', file: 'file',
+  markdown: 'document', code: 'code', html: 'page', svg: 'image', mermaid: 'diagram', table: 'table', image: 'image', pdf: 'document', file: 'file',
 };
 
 /** How long ago, briefly: just now, 4 min ago, 3 h ago, 2 d ago, else the date. */

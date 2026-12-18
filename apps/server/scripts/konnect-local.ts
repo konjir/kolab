@@ -25,6 +25,9 @@
  *   person's hand-issued session token (for a test's own calls, as Bo, say: a browser signs in) and
  *   the messages' ids, oldest first, and the DM's (dmIds); `agents`, bo-reviewer's token;
  *   `ops`'s, { tokens, ids }, alike; and `den`'s, { tokens }.
+ * - By hand (without KONJIR_E2E_SEED_FILE, so the tests' counts of #general are as they were): a
+ *   table artifact, "Launch checklist", that Bo posts in hub's #general for anyone there to edit
+ *   (docs/plans/konnect-artifacts.md, "Tables").
  * - For tests only: GET /__test/statements says how many SQL statements the server has run since it
  *   started, as { statements }, for the statement budgets' Playwright tests
  *   (docs/plans/konnect-streamline.md, 1.9): a test reads it before and after what it counts.
@@ -115,6 +118,22 @@ const server = await startServer({
   push: { accessToken: null, preview: true, web: { vapid: null, subject: process.env.KONJIR_VAPID_SUBJECT ?? 'mailto:push-prototype@konjir.invalid', localEndpoints: true } },
 });
 konnect.startWorker();
+// A table to try, by hand: posted as Bo does from the command line, over the server's own route.
+if (!process.env.KONJIR_E2E_SEED_FILE) {
+  const checklist = [
+    'task,owner,status,due,notes',
+    'Write the release notes,@bo,doing,2026-12-20,"Covers tables, pins and search"',
+    'Check the phone layout,@cy,todo,2026-12-21,',
+    'Load test the edit route,@di,todo,2026-12-22,"10,000 rows, 100 columns"',
+    'Tell the team,@ann,todo,2026-12-23,"Post in #general once it ships"',
+  ].join('\r\n') + '\r\n';
+  const res = await fetch(`http://127.0.0.1:${port}/api/teams/hub/artifacts`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${tokens.bo}`, 'content-type': 'application/octet-stream', 'konnect-to': encodeURIComponent('#general'), 'konnect-title': encodeURIComponent('Launch checklist'), 'konnect-kind': 'table', 'konnect-edit': 'members', 'konnect-message': encodeURIComponent('Our launch checklist: edit it as you go') },
+    body: checklist,
+  });
+  if (!res.ok) console.warn(`the sample table wasn't made: ${res.status} ${await res.text()}`);
+}
 console.log(`konnect: http://localhost:${port}/ (sign in: you are Ann)`);
 console.log(`Bo's session (send Ann a DM with konjir_send_message at http://127.0.0.1:${port}/mcp): ${tokens.bo}`);
 const stop = async () => { await server.close(); await konnect.close(); process.exit(0); };

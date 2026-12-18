@@ -15,6 +15,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { ArtifactHttpError, type Artifact, type Edit } from './api.ts';
   import ArtifactViewer from './ArtifactViewer.svelte';
+  import TableArtifact from './TableArtifact.svelte';
   import { artifactsHost } from './context.ts';
   import { KIND_GLYPHS, KIND_WORDS, ago, sizeOf } from './format.ts';
   import Glyph from './Glyph.svelte';
@@ -235,9 +236,14 @@
     </header>
     <input bind:this={upload} type="file" class="hidden" tabindex="-1" aria-hidden="true"
       onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void addVersion(a, f); }} />
-    {#key `${a.id}@${n}`}
-      <ArtifactViewer {source} {mode} {wrap} markdown={host.markdown} bind:text />
-    {/key}
+    {#if a.kind === 'table' && mode === 'preview'}
+      <!-- Not drawn again for each version: its grid keeps an open cell as new versions come. -->
+      {#key a.id}<TableArtifact artifact={a} bind:text />{/key}
+    {:else}
+      {#key `${a.id}@${n}`}
+        <ArtifactViewer {source} {mode} {wrap} markdown={host.markdown} bind:text />
+      {/key}
+    {/if}
   {/if}
 </section>
 

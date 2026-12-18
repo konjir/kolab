@@ -14,6 +14,9 @@ export const artifactKeys = {
   list: (team: string, q: { in?: string; madeBy?: string; query?: string }) => [team, 'artifacts', 'list', q.in ?? '', q.madeBy ?? '', q.query ?? ''] as const,
 };
 
+/** How often an open table at its latest version is read again (artifactQuery). */
+export const TABLE_POLL_MS = 3_000;
+
 /** Asked again once, unless it is gone (or never there for this person). */
 const retry = (n: number, e: Error) => !(e instanceof ArtifactHttpError && (e.missing || e.status === 401)) && n < 1;
 
@@ -27,6 +30,9 @@ export function artifactQuery(of: () => { id: string; version: number | null }) 
       queryFn: () => host.api.get(id, { version }),
       retry,
       staleTime: 30_000,
+      // A table open at its latest is read again every few seconds while the page is in view: its
+      // edits are quiet in the conversation (no message, so no live update), and its grid shows them.
+      refetchInterval: (q: { state: { data?: { kind: string } } }) => (version === null && q.state.data?.kind === 'table' ? TABLE_POLL_MS : false),
     };
   });
 }
