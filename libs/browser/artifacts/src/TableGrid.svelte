@@ -342,6 +342,9 @@
   .th, .corner, .rn, .td { box-sizing: border-box; flex: none; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .corner, .rn { position: sticky; left: 0; z-index: 2; width: 52px; background: var(--surface-raised, var(--surface)); }
   .head .corner { z-index: 4; }
+  /* A row's number cell, sticky, is a layer of its own: while its menu is open it goes over the
+     rows below it and the header, or they would cover the menu. */
+  .rn:has(:global(.pop)) { z-index: 5; }
   .th { display: flex; align-items: center; width: 160px; min-height: 36px; background: var(--surface-raised, var(--surface)); font-weight: 700; }
   .th.add { width: 48px; justify-content: center; }
   .th-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 100%; min-height: 36px; padding: 0 4px 0 10px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
