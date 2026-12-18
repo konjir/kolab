@@ -3,6 +3,7 @@
 import { expect, test } from '@jest/globals';
 import type { Konnect } from '@konjir/engine';
 import { closeAtEnd, openKonnect } from '@konjir/engine/testing';
+import * as pinsFolder from '../src/pins/index.js';
 import { startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
@@ -50,7 +51,7 @@ test('a message is pinned, listed, changed and unpinned over MCP; the channel\'s
   const m = await konnect.sendChannelMessage(bo, 'general', 'deploy: make ship, then watch the dashboard');
   const heard = told(konnect);
 
-  const pinned = await tool(mcp, agent, 'konjir_pin_message', { message: m.id, to: '#general', label: 'Deploy runbook', until: '1w' });
+  const pinned = await tool(mcp, agent, 'konjir_pin_message', { message: m.id, to: '#general', label: 'Deploy runbook' });
   expect(pinned.ok).toMatchObject({ conversation: '#general', message_id: m.id, label: 'Deploy runbook', pinned_by: 'ann-claude', message: { id: m.id, from: 'bo', message: m.message, channel: 'general' } });
   expect(heard.sort()).toStrictEqual(['ann', 'bo']);
 
@@ -60,8 +61,9 @@ test('a message is pinned, listed, changed and unpinned over MCP; the channel\'s
   const version = await tool(mcp, agent, 'konjir_list_pins', { to: '#general', version_only: true });
   expect(version.ok).toStrictEqual({ team: 'hub', kolab: 'hub', conversation: '#general', version: listed.ok!.version, count: 1 });
 
-  const changed = await tool(mcp, ann, 'konjir_change_pin', { message: m.id, label: null, until: null });
-  expect(changed.ok).toMatchObject({ label: null, until: null, changed_by: 'ann' });
+  const changed = await tool(mcp, ann, 'konjir_change_pin', { message: m.id, label: null });
+  expect(changed.ok).toMatchObject({ label: null, changed_by: 'ann' });
+  expect(changed.ok).not.toHaveProperty('until');
   expect((await tool(mcp, ann, 'konjir_list_pins', { to: '#general', version_only: true })).ok!.version).not.toBe(listed.ok!.version);
 
   expect((await tool(mcp, bo, 'konjir_unpin_message', { message: m.id })).ok).toStrictEqual({ unpinned: m.id, conversation: '#general', label: null, pinned_by: 'ann-claude' });
@@ -77,12 +79,13 @@ test('the tools\' refusals say why and what to do', async () => {
   const m = await konnect.sendChannelMessage(bo, 'general', 'hello');
   await konnect.makeChannel(bo, 'ops');
   expect((await tool(mcp, bo, 'konjir_pin_message', { message: m.id })).ok).toBeDefined();
-  expect((await tool(mcp, ann, 'konjir_pin_message', { message: m.id })).error).toMatch(/^PinError: message \S+ is pinned already in #general: change its label or end date instead\. Nothing was written: konjir_change_pin/);
+  expect((await tool(mcp, ann, 'konjir_pin_message', { message: m.id })).error).toMatch(/^PinError: message \S+ is pinned already in #general: change its label instead\. Nothing was written: konjir_change_pin changes its label\./);
   expect((await tool(mcp, bo, 'konjir_pin_message', { message: (await konnect.sendChannelMessage(bo, 'general', 'b')).id, to: '#ops' })).error).toMatch(/^PinError: message \S+ is in #general, not #ops/);
   expect((await tool(mcp, bo, 'konjir_pin_message', { message: '01KZZZZZZZZZZZZZZZZZZZZZZZ' })).error).toMatch(/^PinError: team hub has no message \S+ you can read\. konjir_list_pins/);
   expect((await tool(mcp, cy, 'konjir_unpin_message', { message: m.id })).error).toMatch(/^PinError: message \S+ isn't pinned in a conversation you can read/);
   expect((await tool(mcp, bo, 'konjir_change_pin', { message: m.id, label: 'x'.repeat(81) })).error).toMatch(/^PinError: a label is at most 80 characters, and this one is 81\. Nothing was written/);
-  expect((await tool(mcp, bo, 'konjir_change_pin', { message: m.id, until: 'tuesday' })).error).toMatch(/^PinError: until is a time/);
+  expect((await tool(mcp, bo, 'konjir_change_pin', { message: m.id, until: 'tuesday' })).error).toMatch(/unknown argument until/);
+  expect((await tool(mcp, bo, 'konjir_change_pin', { message: m.id })).error).toMatch(/label/);
   expect((await tool(mcp, bo, 'konjir_list_pins', { to: '#nowhere' })).error).toMatch(/nowhere/);
   expect((await tool(mcp, bo, 'konjir_pin_message', { message: m.id, colour: 'red' })).error).toMatch(/unknown argument colour/);
   expect((await tool(mcp, 'admin-token', 'konjir_list_pins', { to: '#general' })).error).toMatch(/pins need a session of your own/);
@@ -96,4 +99,22 @@ test('a direct conversation\'s pins: its two people and an agent\'s owner are to
   expect(heard.sort()).toStrictEqual(['ann', 'bo']);
   expect((await tool(mcp, agent, 'konjir_list_pins', { to: 'bo' })).ok!.pins.map((p: { label: string }) => p.label)).toStrictEqual(['Build log']);
   expect((await tool(mcp, ann, 'konjir_unpin_message', { message: m.id })).error).toMatch(/^PinError: you can't send in @ann-claude and @bo, so you can't unpin there\. Do not retry unchanged/);
+});
+
+test('a pin has no end date: neither tool takes until, konjir_change_pin changes a label alone, and nothing sweeps pins', async () => {
+  const { mcp, ann } = await world();
+  const res = await fetch(mcp, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${ann}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/list' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } }),
+  });
+  const text = await res.text();
+  const tools = (JSON.parse(text.startsWith('{') ? text : /^data: (.*)$/m.exec(text)![1]) as { result: { tools: { name: string; description: string; inputSchema: { properties: Record<string, unknown>; required?: string[] } }[] } }).result.tools;
+  const pin = tools.find((t) => t.name === 'konjir_pin_message')!;
+  const change = tools.find((t) => t.name === 'konjir_change_pin')!;
+  expect(Object.keys(pin.inputSchema.properties).sort()).toStrictEqual(['label', 'message', 'to']);
+  expect(Object.keys(change.inputSchema.properties).sort()).toStrictEqual(['label', 'message']);
+  expect(change.inputSchema.required?.sort()).toStrictEqual(['label', 'message']);
+  for (const t of [pin, change, tools.find((x) => x.name === 'konjir_list_pins')!]) expect(t.description).not.toMatch(/until=|end date|when it ends/);
+  expect(Object.keys(pinsFolder)).not.toContain('startPinSweep');
 });

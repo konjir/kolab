@@ -26,8 +26,8 @@ const MESSAGES = `  konnect status                    what is unread for you, an
   konnect pins <conversation>       what '#channel', or your conversation with @member, keeps in
                                     view: its pinned messages, newest first, each with its label
   konnect pin <message-id>          pin a message in its own conversation, for everyone there:
-                                    --label <words> says what it is; --until 2h, 1d, 1w, a date or
-                                    never ends it. One pinned already has these changed instead
+                                    --label <words> says what it is. It stays until someone unpins
+                                    it. One pinned already has its label changed instead
   konnect unpin <message-id>        unpin a message, whoever pinned it; the message stays
   konnect watch [<from>]            print messages as they arrive, until interrupted; changes nothing
   konnect login [<team>]            log in with GitHub, in the browser: to the team named, or to one

@@ -69,7 +69,7 @@ export interface KonnectServerModuleOptions extends ServerOptions {
   artifacts?: Artifacts;
   /** Uploads (uploads/index.ts): startServer gives them their store; without, they are off. */
   uploads?: Uploads;
-  /** Pins (pins/index.ts): startServer's, which it sweeps; without, the module's own. */
+  /** Pins (pins/index.ts): startServer's; without, the module's own. */
   pins?: Pins;
   /** The installation's origin, where its links lead (blob-store.ts' Origin): startServer's, which artifacts' and uploads' links share. */
   origin?: Origin;

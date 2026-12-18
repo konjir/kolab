@@ -51,7 +51,7 @@
  * says in one line when a conversation it gives messages of has pins that changed since:
  *
  *   konnect_pins {to}                       konnect pins: each pinned message framed, with its label
- *   konnect_pin {message, label?, until?}   konnect pin: pins it, or changes a pin's label or end date
+ *   konnect_pin {message, label?}           konnect pin: pins it, or changes a pin's label
  *   konnect_unpin {message}                 konnect unpin
  *
  * and three for the schedules of the profile it runs with (schedule.ts):
@@ -491,7 +491,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   };
   /** A pin's refusal, with the service's tools named as the agent calls them. */
   const pinWords = (e: unknown) => {
-    if (e instanceof Refused) return new Refused(e.message.replace(/konjir_list_pins/g, 'konnect_pins').replace(/konjir_change_pin changes/g, 'konnect_pin with label or until changes'));
+    if (e instanceof Refused) return new Refused(e.message.replace(/konjir_list_pins/g, 'konnect_pins').replace(/konjir_change_pin changes/g, 'konnect_pin with label changes'));
     return e;
   };
 
@@ -797,21 +797,20 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   }));
 
   server.registerTool('konnect_pin', {
-    description: 'Pin a message in its own conversation, for everyone there to keep in view (anyone who can send there may): label says what it is, until ends it (2h, 1d, 1w, a time, or never). Pin what stays true for a while, such as a runbook, or "main is red since 14:02" with an end date, and unpin it when it stops being true. Nothing is posted. A message pinned already has its label or end date changed.',
+    description: 'Pin a message in its own conversation, for everyone there to keep in view (anyone who can send there may): label says what it is. Pin what stays true for a while, such as a runbook, or "main is red since 14:02", and unpin it when it stops being true: a pin stays until someone unpins it. Nothing is posted. A message pinned already has its label changed.',
     inputSchema: z.object({
       message: z.string().describe('The id of the message, as konnect_receive or konnect_history shows it'),
       label: z.string().max(80).optional().describe('A few words for what it is, such as "Deploy runbook"; empty for none'),
-      until: z.string().max(60).optional().describe('When it stops being pinned: 30m, 2h, 1d, 1w, a time (ISO 8601), or never (the default)'),
     }),
-  }, tool(async (c, a: { message: string; label?: string; until?: string }) => {
-    const o = { ...(a.label !== undefined ? { label: a.label } : {}), ...(a.until !== undefined ? { until: a.until } : {}) };
+  }, tool(async (c, a: { message: string; label?: string }) => {
+    const o = a.label !== undefined ? { label: a.label } : {};
     let changed = false;
     const p = await c.pin(a.message.trim(), o).catch(async (e: unknown) => {
-      if (!(e instanceof Refused) || !/is pinned already/.test(e.message) || (a.label === undefined && a.until === undefined)) throw pinWords(e);
+      if (!(e instanceof Refused) || !/is pinned already/.test(e.message) || a.label === undefined) throw pinWords(e);
       changed = true;
-      return c.changePin(a.message.trim(), o).catch((f: unknown) => { throw pinWords(f); });
+      return c.changePin(a.message.trim(), { label: a.label }).catch((f: unknown) => { throw pinWords(f); });
     });
-    return { text: `${changed ? 'Changed the pin of' : 'Pinned'} message ${printable(p.message_id)} in ${printable(p.conversation)}${p.label ? ` as "${printable(p.label)}"` : ''}${p.until ? `, until ${printable(p.until)}` : ''}.`, data: { pin: p, ...(changed ? { changed } : {}) } };
+    return { text: `${changed ? 'Changed the pin of' : 'Pinned'} message ${printable(p.message_id)} in ${printable(p.conversation)}${p.label ? ` as "${printable(p.label)}"` : ''}.`, data: { pin: p, ...(changed ? { changed } : {}) } };
   }));
 
   server.registerTool('konnect_unpin', {

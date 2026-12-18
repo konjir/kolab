@@ -5,7 +5,7 @@
  * - PinnedStrip under a conversation's header, while it has pins;
  * - PinsPanel, beside the conversation on a desk and a sheet on a phone, opened in the address
  *   (`?pins=<conversation>`, links.ts);
- * - PinEditor, once, for pinning a message with a label and an end date, and changing a pin;
+ * - PinEditor, once, for pinning a message with a label, and changing a pin's label;
  * - conversationPins, which the message list takes: the marker on a pinned message, Pin and Unpin
  *   in its actions and long-press sheet, and the `p` key.
  */

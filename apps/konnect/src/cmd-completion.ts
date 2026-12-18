@@ -33,7 +33,7 @@ const VERBS: Record<string, string[]> = {
 };
 const GLOBAL = ['--team', '--agent', '--json', '--help'];
 /** Options that take a value, so the word after one isn't a command or a name. */
-const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--cron', '--tz', '--every', '--words', '--clear', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--reply', '--label', '--until']);
+const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--allow', '--cron', '--tz', '--every', '--words', '--clear', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--reply', '--label']);
 /** How long the team's channels and members are kept, and how long a Tab waits to ask for them again. */
 const KEPT_MS = 10 * 60_000, ASK_MS = 1_500;
 
@@ -165,7 +165,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
       : cmd === 'artifact' && verb === 'list' ? ['--in', '--made-by', '-n']
       : cmd === 'upload' && verb === 'get' ? ['-o']
       : cmd === 'upload' ? ['--to', '-m', '--reply']
-      : cmd === 'pin' ? ['--label', '--until']
+      : cmd === 'pin' ? ['--label']
       : cmd === 'lease' && (verb === 'claim' || verb === 'run') ? ['--for', '--wait'] : [];
     return [...own, ...GLOBAL];
   }

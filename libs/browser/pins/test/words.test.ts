@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { hiddenKey, livePins, newestId, pinTitle, stripHidden, untilOf } from '../src/words.ts';
+import { hiddenKey, newestId, pinTitle, stripHidden } from '../src/words.ts';
 import { pinsClosedHref, pinsHref, pinsOf, withPins } from '../src/links.ts';
 import { pinsApi } from '../src/api.ts';
 
@@ -11,23 +11,6 @@ describe("a pin's title", () => {
     expect(pinTitle({ label: null, message: message('\n\n  ## The **plan**\nmore') })).toBe('The plan');
     expect(pinTitle({ label: null, message: message('- see [the doc](https://x.example/a) now') })).toBe('see the doc now');
     expect(pinTitle({ label: null, message: message('') })).toBe('');
-  });
-});
-
-describe('end dates', () => {
-  const now = Date.parse('2026-12-17T10:00:00Z');
-  test('a pin ended is not live', () => {
-    const pins = [{ id: 'a', until: null }, { id: 'b', until: '2026-12-17T09:59:59Z' }, { id: 'c', until: '2026-12-18T00:00:00Z' }];
-    expect(livePins(pins, now).map((p) => p.id)).toStrictEqual(['a', 'c']);
-  });
-  test('what a choice sends: never, a length, or the end of a date in the person\'s time zone', () => {
-    expect(untilOf('never', '', now)).toBeNull();
-    expect(untilOf('1h', '', now)).toBe('1h');
-    expect(untilOf('1w', '', now)).toBe('1w');
-    expect(untilOf('date', '', now)).toBeUndefined();
-    expect(untilOf('date', '2026-12-01', now)).toBeUndefined();
-    const end = new Date(untilOf('date', '2026-12-24', now)!);
-    expect([end.getFullYear(), end.getMonth(), end.getDate(), end.getHours(), end.getMinutes()]).toStrictEqual([2026, 11, 24, 23, 59]);
   });
 });
 
@@ -64,12 +47,12 @@ describe('the calls', () => {
     const calls: unknown[] = [];
     const api = pinsApi(async <T>(tool: string, args: Record<string, unknown>) => { calls.push([tool, args]); return {} as T; });
     await api.pin('m1', { to: '#general', label: 'x' });
-    await api.change('m1', { until: null });
+    await api.change('m1', null);
     await api.unpin('m1');
     await api.list('@bo');
     expect(calls).toStrictEqual([
       ['konjir_pin_message', { message: 'm1', to: '#general', label: 'x' }],
-      ['konjir_change_pin', { message: 'm1', until: null }],
+      ['konjir_change_pin', { message: 'm1', label: null }],
       ['konjir_unpin_message', { message: 'm1' }],
       ['konjir_list_pins', { to: '@bo' }],
     ]);

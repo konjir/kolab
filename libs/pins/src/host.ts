@@ -44,7 +44,7 @@ export interface PinHost {
    * no message of is left out. Who may read them is asked of conversationAccess.
    */
   messagesIn(token: string, ids: string[]): Promise<Map<string, { conversation: ConversationRef; message: PinnedMessage }>>;
-  /** Writes a line of the installation's audit log; `actor` 'system' for konnect's own (the sweep). */
+  /** Writes a line of the installation's audit log. */
   audit(e: { actor: string; action: PinAuditAction; team: string; subject: string; detail?: Record<string, unknown> }): Promise<void>;
   /** Tells the people who read the conversation, as the session sees it, that its pins changed: their app re-reads them. */
   signal(token: string, c: ConversationRef): Promise<void>;

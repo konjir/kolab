@@ -209,6 +209,13 @@ create table pin (
 Built on 2026-12-17, in the plan's order, as a module like artifacts and uploads. Where it differs
 from the plan above, this says so and why.
 
+**No end date** (docs/plans/konnect-streamline.md, 2.2; 2026-12-18). A pin stays until someone
+unpins it: the end date below is gone. Migration 0079 drops `pin.until` and its index, the sweep
+(`Pins.sweep`, `startPinSweep`) and the filter on every read go, `until` leaves
+`konjir_pin_message`, `konjir_change_pin` (which changes a label alone, and refuses a call without
+one), `konnect pin` and `konnect_pin`, and the popover is a label and Pin. What follows about end
+dates is how it was first built.
+
 ### Data and library
 
 - **Migration 0075** (`libs/db/src/migrations/0075_pins.sql`) adds `pin`: a channel's pin names

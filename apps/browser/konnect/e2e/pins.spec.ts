@@ -67,6 +67,11 @@ test('pinned from a message\'s actions with a label: the strip shows it at once 
   await row.getByTestId('pin-toggle').click();
   const editor = page.getByTestId('pin-editor');
   await expect(editor).toBeVisible();
+  // A label and Pin: a pin has no end date.
+  await expect(editor.getByTestId('pin-label')).toBeFocused();
+  await expect(editor.getByRole('radio')).toHaveCount(0);
+  await expect(editor.locator('fieldset, input[type="date"]')).toHaveCount(0);
+  await expect(editor.getByTestId('pin-save')).toHaveText('Pin');
   await editor.getByTestId('pin-label').fill(`Deploy runbook ${RUN}`);
   await editor.getByTestId('pin-label').press('Enter');
   await expect(editor).toBeHidden();
@@ -163,7 +168,6 @@ test('on a phone, the long-press sheet pins and unpins, and the panel is a sheet
   await sheet.getByTestId('sheet-pin').click();
   const editor = page.getByTestId('pin-editor');
   await expect(editor).toBeVisible();
-  await editor.getByTestId('pin-until-1d').check({ force: true });
   await editor.getByTestId('pin-save').click();
   await expect(editor).toBeHidden();
   await expect(page.getByTestId('pinned-newest')).toHaveText(text);
@@ -171,7 +175,10 @@ test('on a phone, the long-press sheet pins and unpins, and the panel is a sheet
   await page.getByTestId('pinned-more').click();
   const panel = page.getByTestId('pins-panel');
   await expect(panel).toBeVisible();
-  await expect(panel.getByTestId('pin')).toContainText('until');
+  // A card says who pinned it and when, and nothing more: no end date, nothing to change one.
+  await expect(panel.getByTestId('pin').locator('.meta')).toHaveText(/^Pinned by \S+ · \S+$/);
+  await expect(panel.getByTestId('pin')).not.toContainText('until');
+  await expect(panel.getByTestId('pin-until')).toHaveCount(0);
   await panel.getByTestId('pin-jump').click();
   await expect(panel).toBeHidden();
   await expect(page).toHaveURL(/\?message=/);

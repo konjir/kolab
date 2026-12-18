@@ -1,8 +1,8 @@
 /**
  * konnect's pins (docs/plans/konnect-pins.md): messages a conversation keeps in view. A pin is one
  * message, pinned in its own conversation (a channel, or a direct conversation), at most once, with
- * an optional label and an optional end date, after which it is gone (the sweep deletes it; a read
- * never shows it). Pinning posts nothing: the people reading the conversation are told, and their
+ * an optional label. It stays until someone unpins it (docs/plans/konnect-streamline.md, 2.2: a pin
+ * has no end date). Pinning posts nothing: the people reading the conversation are told, and their
  * app shows it; the audit log keeps who pinned, changed and unpinned what (its actor column).
  *
  * Every verb takes the caller's session token, as the engine's do, and asks the host who that is,
@@ -19,7 +19,7 @@ import type { Db } from '@konjir/db';
 import { ulid } from 'ulid';
 import type { Access, ConversationRef, PinHost, PinnedMessage, Who } from './host.js';
 import type { PinSettings } from './settings.js';
-import { PinWordsError, labelOf, untilOf } from './words.js';
+import { PinWordsError, labelOf } from './words.js';
 
 /** missing (no such message or pin the caller can see), refused (not the caller's to do, or the team is archived), limit (a request to change), pinned (pinned already). */
 export type PinRefusal = 'missing' | 'refused' | 'limit' | 'pinned';
@@ -39,10 +39,8 @@ export interface PinView {
   message: PinnedMessage;
   label: string | null;
   pinned_by: string; pinned_at: string;
-  /** When its label or end date was last changed, and by whom; null if never. */
+  /** When its label was last changed, and by whom; null if never. */
   changed_by: string | null; changed_at: string | null;
-  /** When it ends; null: when someone unpins it. */
-  until: string | null;
 }
 
 /** A conversation's pins, newest first. */
@@ -53,7 +51,7 @@ export interface PinList {
   to: string | null;
   /** Whether the caller may pin, change and unpin here. */
   can_pin: boolean;
-  /** Changes whenever its pins do (one added, changed, unpinned or ended): `konnect mcp` tells an agent by it. */
+  /** Changes whenever its pins do (one added, changed or unpinned): `konnect mcp` tells an agent by it. */
   version: string;
   /** The most it holds (pins.per_conversation). */
   max: number;
@@ -63,7 +61,7 @@ export interface PinList {
 interface Row {
   id: string; team_id: string; channel_id: string | null; dm_a: string | null; dm_b: string | null;
   channel_message_id: string | null; dm_message_id: string | null; label: string | null;
-  pinned_by: string; pinned_at: Date | string; changed_at: Date | string | null; changed_by: string | null; until: Date | string | null;
+  pinned_by: string; pinned_at: Date | string; changed_at: Date | string | null; changed_by: string | null;
 }
 
 /** A message's id (a ULID), as every message of konnect's has. */
@@ -83,8 +81,6 @@ const same = (a: ConversationRef, b: ConversationRef) => ('channel_id' in a ? 'c
 const where = (c: ConversationRef, n: number) => ('channel_id' in c
   ? { sql: `channel_id = $${n}`, args: [c.channel_id] }
   : { sql: `((dm_a = $${n} and dm_b = $${n + 1}) or (dm_a = $${n + 1} and dm_b = $${n}))`, args: [c.dm[0], c.dm[1]] });
-/** Still pinned at `now`: no end date, or one after it. */
-const LIVE = (n: number) => `(until is null or until > $${n})`;
 
 export class Pins {
   private readonly db: Db;
@@ -122,12 +118,12 @@ export class Pins {
     return { ...found, access };
   }
 
-  /** The live pin of a message, with what the caller may do in its conversation, if the caller can read it. */
+  /** The pin of a message, with what the caller may do in its conversation, if the caller can read it. */
   private async pinOf(who: Who, token: string, id: unknown): Promise<{ row: Row; access: Access }> {
     const none = () => new PinError('missing', `message ${String(id).slice(0, 40)} isn't pinned in a conversation you can read`);
     if (typeof id !== 'string' || !ID.test(id.trim())) throw none();
     const row = (await this.db.query<Row>(
-      `select * from pin where team_id = $1 and (channel_message_id = $2 or dm_message_id = $2) and ${LIVE(3)}`, [who.team, id.trim(), new Date(this.now())])).rows[0];
+      `select * from pin where team_id = $1 and (channel_message_id = $2 or dm_message_id = $2)`, [who.team, id.trim()])).rows[0];
     if (!row) throw none();
     const access = await this.host.conversationAccess(token, conversationOf(row), who.team);
     if (!access.read) throw none();
@@ -137,23 +133,18 @@ export class Pins {
   private view(row: Row, access: Access, message: PinnedMessage): PinView {
     return {
       id: row.id, team: row.team_id, conversation: access.label, message_id: messageOf(row), message, label: row.label,
-      pinned_by: row.pinned_by, pinned_at: iso(row.pinned_at)!, changed_by: row.changed_by, changed_at: iso(row.changed_at), until: iso(row.until),
+      pinned_by: row.pinned_by, pinned_at: iso(row.pinned_at)!, changed_by: row.changed_by, changed_at: iso(row.changed_at),
     };
-  }
-
-  /** Audits pins that ended, found as a pin was added, as the sweep does: removed by konnect. */
-  private async ended(rows: Row[]) {
-    for (const r of rows) await this.host.audit({ actor: 'system', action: 'pin.removed', team: r.team_id, subject: messageOf(r), detail: { ...placeOf(conversationOf(r)), label: r.label, ended: iso(r.until) } });
   }
 
   // ---- The verbs
 
   /**
-   * Pins a message in its own conversation, with an optional label and end date. `to`, when given,
+   * Pins a message in its own conversation, with an optional label. `to`, when given,
    * is the conversation the caller means: a message from another is refused. A message pinned
    * already is refused (change it instead), and so is a pin past the conversation's most.
    */
-  async pin(token: string, input: { message: string; to?: string | null; label?: string | null; until?: string | null }): Promise<PinView> {
+  async pin(token: string, input: { message: string; to?: string | null; label?: string | null }): Promise<PinView> {
     const who = await this.host.whoIs(token);
     const { message, conversation, access } = await this.message(who, token, input.message);
     if (input.to) {
@@ -162,54 +153,45 @@ export class Pins {
     }
     if (!access.send) throw new PinError('refused', `you can't send in ${access.label}, so you can't pin there`);
     const label = this.words(() => labelOf(input.label));
-    const until = this.words(() => untilOf(input.until, this.now()));
     const max = await this.max();
     const now = new Date(this.now());
     const id = ulid();
     const w = where(conversation, 2);
-    let ended: Row[] = [];
     try {
-      ended = await this.archived(who.team, () => this.db.transaction(async (tx) => {
+      await this.archived(who.team, () => this.db.transaction(async (tx) => {
         // Pins at once in one team are counted one after another, under a lock of the team's own.
         await tx.query(`select pg_advisory_xact_lock(hashtextextended('konnect.pins:' || $1, 0))`, [who.team]);
-        const gone = (await tx.query<Row>(`delete from pin where team_id = $1 and ${w.sql} and until <= $${2 + w.args.length} returning *`, [who.team, ...w.args, now])).rows;
         const already = (await tx.query<{ id: string }>(`select id from pin where channel_message_id = $1 or dm_message_id = $1`, [message.id])).rows[0];
-        if (already) throw new PinError('pinned', `message ${message.id} is pinned already in ${access.label}: change its label or end date instead`);
+        if (already) throw new PinError('pinned', `message ${message.id} is pinned already in ${access.label}: change its label instead`);
         const n = Number((await tx.query<{ n: string | number }>(`select count(*) as n from pin where team_id = $1 and ${w.sql}`, [who.team, ...w.args])).rows[0]!.n);
         if (n >= max) throw new PinError('limit', `${access.label} holds at most ${max} pins on this installation, and has ${n}: unpin one first`);
         await tx.query(
-          `insert into pin(id, team_id, channel_id, dm_a, dm_b, channel_message_id, dm_message_id, label, pinned_by, pinned_at, until) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          `insert into pin(id, team_id, channel_id, dm_a, dm_b, channel_message_id, dm_message_id, label, pinned_by, pinned_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
           [id, who.team, 'channel_id' in conversation ? conversation.channel_id : null, 'dm' in conversation ? conversation.dm[0] : null, 'dm' in conversation ? conversation.dm[1] : null,
-            'channel_id' in conversation ? message.id : null, 'dm' in conversation ? message.id : null, label, who.actor, now, until]);
-        return gone;
+            'channel_id' in conversation ? message.id : null, 'dm' in conversation ? message.id : null, label, who.actor, now]);
       }));
     } catch (e) {
       // Two pins of one message at once: the later finds the first, or, past the lock in another team's order, its key.
-      if ((e as { code?: string })?.code === '23505') throw new PinError('pinned', `message ${message.id} is pinned already in ${access.label}: change its label or end date instead`);
+      if ((e as { code?: string })?.code === '23505') throw new PinError('pinned', `message ${message.id} is pinned already in ${access.label}: change its label instead`);
       throw e;
     }
-    await this.ended(ended);
-    await this.host.audit({ actor: who.actor, action: 'pin.added', team: who.team, subject: message.id, detail: { ...placeOf(conversation), label, until: iso(until) } });
+    await this.host.audit({ actor: who.actor, action: 'pin.added', team: who.team, subject: message.id, detail: { ...placeOf(conversation), label } });
     await this.host.signal(token, conversation);
     const row = (await this.db.query<Row>(`select * from pin where id = $1`, [id])).rows[0]!;
     return this.view(row, access, message);
   }
 
-  /**
-   * Changes a pin's label or end date: what is given changes (null, or '' clears a label; null or
-   * 'never' clears an end date), what is left out stays.
-   */
-  async change(token: string, input: { message: string; label?: string | null; until?: string | null }): Promise<PinView> {
+  /** Changes a pin's label: null, or '', clears it. */
+  async change(token: string, input: { message: string; label?: string | null }): Promise<PinView> {
     const who = await this.host.whoIs(token);
     const { row, access } = await this.pinOf(who, token, input.message);
     if (!access.send) throw new PinError('refused', `you can't send in ${access.label}, so you can't change its pins`);
-    if (input.label === undefined && input.until === undefined) throw new PinError('limit', 'give label, until or both: what the pin changes to');
-    const label = input.label === undefined ? row.label : this.words(() => labelOf(input.label));
-    const until = input.until === undefined ? (row.until === null ? null : new Date(row.until)) : this.words(() => untilOf(input.until, this.now()));
+    if (input.label === undefined) throw new PinError('limit', 'give label: what the pin changes to (null, or an empty one, clears it)');
+    const label = this.words(() => labelOf(input.label));
     const changed = (await this.archived(who.team, () => this.db.query<Row>(
-      `update pin set label = $2, until = $3, changed_at = $4, changed_by = $5 where id = $1 returning *`, [row.id, label, until, new Date(this.now()), who.actor]))).rows[0];
+      `update pin set label = $2, changed_at = $3, changed_by = $4 where id = $1 returning *`, [row.id, label, new Date(this.now()), who.actor]))).rows[0];
     if (!changed) throw new PinError('missing', `message ${messageOf(row)} isn't pinned any more`);
-    await this.host.audit({ actor: who.actor, action: 'pin.changed', team: who.team, subject: messageOf(row), detail: { ...placeOf(conversationOf(row)), label, until: iso(until), was: { label: row.label, until: iso(row.until) } } });
+    await this.host.audit({ actor: who.actor, action: 'pin.changed', team: who.team, subject: messageOf(row), detail: { ...placeOf(conversationOf(row)), label, was: { label: row.label } } });
     await this.host.signal(token, conversationOf(row));
     const message = (await this.host.messagesIn(token, [messageOf(row)])).get(messageOf(row));
     if (!message) throw new PinError('missing', `message ${messageOf(row)} isn't pinned in a conversation you can read`);
@@ -237,7 +219,7 @@ export class Pins {
     if (!access.read) throw new PinError('missing', `you can't read ${input.to}`);
     const w = where(conversation, 2);
     const rows = (await this.db.query<Row>(
-      `select * from pin where team_id = $1 and ${w.sql} and ${LIVE(2 + w.args.length)} order by pinned_at desc, id desc`, [who.team, ...w.args, new Date(this.now())])).rows;
+      `select * from pin where team_id = $1 and ${w.sql} order by pinned_at desc, id desc`, [who.team, ...w.args])).rows;
     const messages = await this.host.messagesIn(token, rows.map(messageOf));
     const pins = rows.flatMap((r) => { const m = messages.get(messageOf(r)); return m ? [this.view(r, access, m.message)] : []; });
     return {
@@ -246,37 +228,25 @@ export class Pins {
     };
   }
 
-  /** How many pins channel `channelId` of `team` holds, still live: for a channel's deletion to say (the server's channel-purge hook). */
+  /** How many pins channel `channelId` of `team` holds: for a channel's deletion to say (the server's channel-purge hook). */
   async inChannel(q: Pick<Db, 'query'>, team: string, channelId: string): Promise<number> {
-    return (await q.query<{ n: number }>(`select count(*)::int as n from pin where team_id = $1 and channel_id = $2 and ${LIVE(3)}`, [team, channelId, new Date(this.now())])).rows[0]!.n;
+    return (await q.query<{ n: number }>(`select count(*)::int as n from pin where team_id = $1 and channel_id = $2`, [team, channelId])).rows[0]!.n;
   }
 
   /**
    * In `tx`, a channel's purge (migration 0076; the server's channel-purge hook): every pin of
-   * channel `channelId` of `team` goes, ended or not, audited with the channel's purge (its count),
+   * channel `channelId` of `team` goes, audited with the channel's purge (its count),
    * not one by one. Its foreign keys cascade too, so a purge without this hook leaves none either.
    * Returns how many went.
    */
   async purgeChannel(tx: Pick<Db, 'query'>, team: string, channelId: string): Promise<number> {
     return (await tx.query(`delete from pin where team_id = $1 and channel_id = $2 returning id`, [team, channelId])).rows.length;
   }
-
-  /**
-   * Deletes pins whose end date has passed, at most `batch` at a time, each audited as removed by
-   * konnect; says how many. A pin in an archived team waits, as its team's writes do. Run now and then.
-   */
-  async sweep(batch = 500): Promise<number> {
-    const gone = (await this.db.query<Row>(
-      `delete from pin where id in (select id from pin p where until <= $1 and not kj_team_archived(p.team_id) order by until limit $2) returning *`,
-      [new Date(this.now()), batch])).rows;
-    await this.ended(gone);
-    return gone.length;
-  }
 }
 
-/** What a conversation's live pins are, in a few characters: it changes when any is added, changed, unpinned or ends. */
-export function versionOf(rows: { id: string; label: string | null; until: Date | string | null; changed_at: Date | string | null }[]): string {
-  const key = JSON.stringify([...rows].sort((a, b) => (a.id < b.id ? -1 : 1)).map((r) => [r.id, r.label, iso(r.until), iso(r.changed_at)]));
+/** What a conversation's pins are, in a few characters: it changes when any is added, changed or unpinned. */
+export function versionOf(rows: { id: string; label: string | null; changed_at: Date | string | null }[]): string {
+  const key = JSON.stringify([...rows].sort((a, b) => (a.id < b.id ? -1 : 1)).map((r) => [r.id, r.label, iso(r.changed_at)]));
   return createHash('sha256').update(key).digest('base64url').slice(0, 16);
 }
 

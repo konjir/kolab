@@ -1,8 +1,8 @@
 <!--
   One pin in the Pins panel (docs/plans/konnect-pins.md, "The Pins panel"): its label, the message
   as the conversation draws it (its sender, time, words, references and files), cut to about six
-  lines with Show more, who pinned it and when, and when it ends; then Go to message, and, for
-  whoever can send here, Edit label, Change end date and Unpin.
+  lines with Show more, and who pinned it and when; then Go to message, and, for whoever can send
+  here, Edit label and Unpin.
 -->
 <script lang="ts">
   import { Avatar } from '@konjir/browser-ui';
@@ -13,7 +13,6 @@
   import { pinsUi } from './context.svelte.ts';
   import Glyph from './Glyph.svelte';
   import { changed } from './queries.svelte.ts';
-  import { untilShort } from './words.ts';
 
   interface Props { pin: Pin; to: string; can: boolean; onJump: (message: string) => void }
   let { pin, to, can, onJump }: Props = $props();
@@ -81,13 +80,12 @@
     <button type="button" class="show" onclick={() => { more = !more; }} aria-expanded={more}>{more ? 'Show less' : 'Show more'}</button>
   {/if}
   <p class="meta">
-    <span>Pinned by {ui.host.nameOf(pin.pinned_by)} · {agoShort(pin.pinned_at, ui.now)}</span>{#if pin.until}<span class="until" data-testid="pin-ends"><Glyph name="clock" size={12} />until {untilShort(pin.until, ui.now)}</span>{/if}
+    <span>Pinned by {ui.host.nameOf(pin.pinned_by)} · {agoShort(pin.pinned_at, ui.now)}</span>
   </p>
   <div class="actions">
     <button type="button" class="act" onclick={() => onJump(pin.message_id)} data-testid="pin-jump"><Glyph name="jump" size={16} />Go to message</button>
     {#if can}
       <button type="button" class="act" bind:this={editAt} onclick={() => ui.edit({ to, message: pin.message_id, pin, anchor: editAt })} data-testid="pin-edit"><Glyph name="edit" size={16} />Edit label</button>
-      <button type="button" class="act" onclick={() => ui.edit({ to, message: pin.message_id, pin, anchor: editAt, focus: 'until' })} data-testid="pin-until"><Glyph name="clock" size={16} />Change end date</button>
       <button type="button" class="act" disabled={busy} onclick={unpin} data-testid="pin-unpin"><Glyph name="unpin" size={16} />Unpin</button>
     {/if}
   </div>
@@ -111,7 +109,6 @@
   .show { align-self: flex-start; min-height: 28px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
   .show:hover { text-decoration: underline; }
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
-  .until { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
   /* Two to a row, so the four line up however wide the panel is. */
   .actions { display: grid; grid-template-columns: repeat(2, max-content); gap: 0 12px; margin: 2px -8px 0; }
   .act { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }

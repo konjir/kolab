@@ -42,7 +42,6 @@ export interface Editing {
   message: string;
   /** Pinned already: what is changed. */
   pin?: Pin;
-  focus?: 'label' | 'until';
   /** What opened it, to place the popover by on a desk and to give the focus back to. */
   anchor?: HTMLElement | null;
 }

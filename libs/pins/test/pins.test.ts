@@ -5,7 +5,7 @@
 import { expect, test } from '@jest/globals';
 import { Settings, type Konnect } from '@konjir/engine';
 import { appSignIn, openKonnect } from '@konjir/engine/testing';
-import { LABEL_MAX, PinError, Pins, definePinSettings, labelOf, untilOf, versionOf, type ConversationRef, type PinHost, type PinnedMessage } from '../src/index.js';
+import { LABEL_MAX, PinError, Pins, definePinSettings, labelOf, versionOf, type ConversationRef, type PinHost, type PinnedMessage } from '../src/index.js';
 
 const DAY = 86_400_000;
 
@@ -64,12 +64,12 @@ test('a message is pinned with a label, listed with its message for whoever read
   const freeze = await said(konnect, s.cy, 'general', 'freeze until Friday');
 
   const pinned = await pins.pin(s.ann, { message: runbook, label: '  Deploy\nrunbook ' });
-  expect(pinned).toMatchObject({ team: 'hub', conversation: '#general', message_id: runbook, label: 'Deploy runbook', pinned_by: 'ann', until: null, changed_by: null });
+  expect(pinned).toMatchObject({ team: 'hub', conversation: '#general', message_id: runbook, label: 'Deploy runbook', pinned_by: 'ann', changed_by: null });
+  expect(pinned).not.toHaveProperty('until');
   expect(pinned.message).toMatchObject({ id: runbook, from: 'bo', message: 'ok here is the thing: deploy with make ship', channel: 'general' });
-  // An agent pins too, with an end date.
-  const second = await pins.pin(s.rev, { message: freeze, to: '#general', until: '2d' });
+  // An agent pins too.
+  const second = await pins.pin(s.rev, { message: freeze, to: '#general' });
   expect(second.pinned_by).toBe('ann-rev');
-  expect(Date.parse(second.until!) - Date.now()).toBeGreaterThan(2 * DAY - 60_000);
 
   // Newest pin first, for anyone who reads #general: an agent too.
   const listed = await pins.list(s.cy, { to: '#general' });
@@ -80,12 +80,12 @@ test('a message is pinned with a label, listed with its message for whoever read
   // Relabelled by someone else; what is left out stays.
   const v1 = listed.version;
   const relabelled = await pins.change(s.cy, { message: runbook, label: 'How we deploy' });
-  expect(relabelled).toMatchObject({ label: 'How we deploy', until: null, changed_by: 'cy', pinned_by: 'ann' });
+  expect(relabelled).toMatchObject({ label: 'How we deploy', changed_by: 'cy', pinned_by: 'ann' });
   const v2 = (await pins.list(s.ann, { to: '#general' })).version;
   expect(v2).not.toBe(v1);
-  // The end date cleared, the label kept.
-  expect(await pins.change(s.bo, { message: freeze, until: 'never' })).toMatchObject({ until: null, label: null });
-  await expect(pins.change(s.bo, { message: freeze })).rejects.toMatchObject({ why: 'limit' });
+  // A label given; without one, a change is refused: a label is all a pin changes.
+  expect(await pins.change(s.bo, { message: freeze, label: 'Freeze' })).toMatchObject({ label: 'Freeze' });
+  await expect(pins.change(s.bo, { message: freeze })).rejects.toMatchObject({ why: 'limit', message: expect.stringMatching(/give label/) });
 
   // Unpinned by bo, who pinned neither: the message stays.
   expect(await pins.unpin(s.bo, { message: runbook })).toStrictEqual({ unpinned: runbook, conversation: '#general', label: 'How we deploy', pinned_by: 'ann' });
@@ -163,7 +163,7 @@ test('a conversation holds at most pins.per_conversation pins', async () => {
   await pins.pin(s.bo, { message: ids[3]! });
 });
 
-test('a message of another conversation, or of another team, is refused; and so are the label and end date past their bounds', async () => {
+test('a message of another conversation, or of another team, is refused; and so is a label past its bounds', async () => {
   const { konnect, pins, s } = await setUp();
   await konnect.makeChannel(s.bo, 'ops');
   const m = await said(konnect, s.bo, 'general', 'hello');
@@ -172,32 +172,22 @@ test('a message of another conversation, or of another team, is refused; and so 
   await expect(pins.pin(s.bo, { message: 'nope' })).rejects.toMatchObject({ why: 'missing' });
   await expect(pins.list(s.zed, { to: '#ops' })).rejects.toThrow();
   await expect(pins.pin(s.bo, { message: m, label: 'x'.repeat(LABEL_MAX + 1) })).rejects.toMatchObject({ why: 'limit' });
-  await expect(pins.pin(s.bo, { message: m, until: '2001-01-01' })).rejects.toMatchObject({ why: 'limit', message: expect.stringMatching(/in the past/) });
-  await expect(pins.pin(s.bo, { message: m, until: 'soon' })).rejects.toMatchObject({ why: 'limit' });
   expect((await konnect.db.query(`select 1 from pin`)).rows).toHaveLength(0);
 });
 
-test('an ended pin isn\'t listed, is swept as removed by konnect, and frees its message to be pinned again', async () => {
-  let now = Date.now();
+test('a pin has no end date: one made a year ago is listed, nothing sweeps it, and it goes when someone unpins it', async () => {
+  let now = Date.now() - 366 * DAY;
   const { konnect, pins, s, audit } = await setUp({ now: () => now });
-  const m = await said(konnect, s.bo, 'general', 'incident: API 502s');
-  const keep = await said(konnect, s.bo, 'general', 'runbook');
-  await pins.pin(s.bo, { message: m, label: 'Incident', until: '1h' });
-  await pins.pin(s.bo, { message: keep });
-  const before = (await pins.list(s.ann, { to: '#general' })).version;
-  now += 2 * 3_600_000;
-  const after = await pins.list(s.ann, { to: '#general' });
-  expect(after.pins.map((p) => p.message_id)).toStrictEqual([keep]);
-  expect(after.version).not.toBe(before);
-  await expect(pins.unpin(s.ann, { message: m })).rejects.toMatchObject({ why: 'missing' });
-  expect(await pins.sweep()).toBe(1);
-  expect(await pins.sweep()).toBe(0);
-  expect((await audit()).at(-1)).toBe(`system pin.removed ${m}`);
-  // Ended but not yet swept, it is cleared as the message is pinned again.
-  await pins.pin(s.bo, { message: m, until: '30m' });
-  now += 3_600_000;
-  await pins.pin(s.cy, { message: m, label: 'Again' });
-  expect((await pins.list(s.ann, { to: '#general' })).pins.map((p) => p.label)).toStrictEqual(['Again', null]);
+  const m = await said(konnect, s.bo, 'general', 'runbook');
+  const pinned = await pins.pin(s.bo, { message: m, label: 'Runbook' });
+  expect(Date.now() - Date.parse(pinned.pinned_at)).toBeGreaterThan(365 * DAY);
+  now = Date.now();
+  expect((await pins.list(s.ann, { to: '#general' })).pins.map((p) => [p.message_id, p.label])).toStrictEqual([[m, 'Runbook']]);
+  expect('sweep' in pins).toBe(false);
+  expect((await konnect.db.query(`select column_name from information_schema.columns where table_name = 'pin' and column_name = 'until'`)).rows).toStrictEqual([]);
+  await pins.unpin(s.cy, { message: m });
+  expect((await pins.list(s.ann, { to: '#general' })).pins).toStrictEqual([]);
+  expect(await audit()).toStrictEqual([`bo pin.added ${m}`, `cy pin.removed ${m}`]);
 });
 
 test('in an archived team, pins are read but not changed', async () => {
@@ -212,9 +202,6 @@ test('in an archived team, pins are read but not changed', async () => {
   expect(rows).toHaveLength(1);
   await expect(konnect.db.query(`delete from pin`)).rejects.toThrow(/team hub is archived/);
   await expect(konnect.db.query(`update pin set label = 'x'`)).rejects.toThrow(/team hub is archived/);
-  // The sweep passes over it.
-  await konnect.db.query(`update pin set until = now() - interval '1 hour'`).catch(() => undefined);
-  expect(await pins.sweep()).toBe(0);
 });
 
 test('a deleted account\'s pins stay, re-keyed as its messages are', async () => {
@@ -232,26 +219,16 @@ test('a deleted account\'s pins stay, re-keyed as its messages are', async () =>
   expect([row.dm_a, row.dm_b].sort()).toStrictEqual(['ann', gone].sort());
   expect(row.changed_by).toBe(gone);
   // Still the DM's pin, ann's to change and unpin.
-  expect(await pins.change(s.ann, { message: dm, until: '1d' })).toMatchObject({ label: 'Ours, again', conversation: `@${gone}`, message: { from: gone, from_deleted: true } });
+  expect(await pins.change(s.ann, { message: dm, label: 'Ours, again' })).toMatchObject({ label: 'Ours, again', conversation: `@${gone}`, message: { from: gone, from_deleted: true } });
   expect(await pins.unpin(s.ann, { message: dm })).toMatchObject({ unpinned: dm, pinned_by: 'ann' });
 });
 
-test('labels and end dates as they are given', () => {
-  const now = Date.parse('2026-12-17T12:00:00Z');
+test('labels as they are given', () => {
   expect(labelOf(null)).toBeNull();
   expect(labelOf('   ')).toBeNull();
   expect(labelOf(' a\u202e b\n\tc ')).toBe('a b c');
   expect(labelOf('é'.repeat(LABEL_MAX))).toHaveLength(LABEL_MAX);
   expect(() => labelOf('x'.repeat(LABEL_MAX + 1))).toThrow(/at most 80/);
-  expect(untilOf(undefined, now)).toBeNull();
-  expect(untilOf('never', now)).toBeNull();
-  expect(untilOf('1h', now)!.toISOString()).toBe('2026-12-17T13:00:00.000Z');
-  expect(untilOf('1w', now)!.toISOString()).toBe('2026-12-24T12:00:00.000Z');
-  expect(untilOf('2026-12-24', now)!.toISOString()).toBe('2026-12-24T23:59:59.999Z');
-  expect(untilOf('2026-12-18T09:00:00+01:00', now)!.toISOString()).toBe('2026-12-18T08:00:00.000Z');
-  expect(() => untilOf('2026-12-17T11:00:00Z', now)).toThrow(/in the past/);
-  expect(() => untilOf('400d', now)).toThrow(/at most a year/);
-  expect(() => untilOf('friday', now)).toThrow(/until is a time/);
   expect(versionOf([])).toBe(versionOf([]));
-  expect(versionOf([{ id: 'a', label: null, until: null, changed_at: null }])).not.toBe(versionOf([{ id: 'a', label: 'x', until: null, changed_at: null }]));
+  expect(versionOf([{ id: 'a', label: null, changed_at: null }])).not.toBe(versionOf([{ id: 'a', label: 'x', changed_at: null }]));
 });

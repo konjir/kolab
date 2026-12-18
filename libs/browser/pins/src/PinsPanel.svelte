@@ -11,7 +11,6 @@
   import Glyph from './Glyph.svelte';
   import PinCard from './PinCard.svelte';
   import { pinsQuery } from './queries.svelte.ts';
-  import { livePins } from './words.ts';
 
   interface Props {
     /** The conversation: `#general`, or a member. */
@@ -27,7 +26,7 @@
   const items = itemsContext();
   const qc = useQueryClient();
   const list = pinsQuery(() => to);
-  const pins = $derived(livePins(list.data?.pins ?? [], ui.now));
+  const pins = $derived(list.data?.pins ?? []);
   const can = $derived(!!list.data?.can_pin);
   const where = $derived(to.startsWith('#') ? to : `your conversation with ${ui.host.nameOf(to)}`);
   // What the pinned messages point at, read in one batch ahead of their chips.

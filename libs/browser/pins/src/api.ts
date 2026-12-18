@@ -21,8 +21,6 @@ export interface Pin {
   label: string | null;
   pinned_by: string; pinned_at: string;
   changed_by: string | null; changed_at: string | null;
-  /** When it ends; null: when someone unpins it. */
-  until: string | null;
 }
 
 /** A conversation's pins, newest first (libs/pins' PinList). */
@@ -37,18 +35,14 @@ export interface PinList {
 /** One of konnect's tools, called as the person: its structured answer, or a refusal thrown with konnect's words. */
 export type Call = <T>(tool: string, args: Record<string, unknown>) => Promise<T>;
 
-/** What a pin's label and end date change to: a label of null (or '') clears it, an end date of null too; left out, it stays. */
-export interface PinWords { label?: string | null; until?: string | null }
-
 export function pinsApi(call: Call) {
-  const words = (o: PinWords) => ({ ...(o.label !== undefined ? { label: o.label } : {}), ...(o.until !== undefined ? { until: o.until } : {}) });
   return {
     /** A conversation's pins: `#name`, or a member for the person's direct conversation with them. */
     list: (to: string) => call<PinList>('konjir_list_pins', { to }),
     /** Pins a message in its own conversation (`to`, so a message of another is refused). */
-    pin: (message: string, o: PinWords & { to?: string } = {}) => call<Pin>('konjir_pin_message', { message, ...(o.to ? { to: o.to } : {}), ...words(o) }),
-    /** Changes a pin's label or end date. */
-    change: (message: string, o: PinWords) => call<Pin>('konjir_change_pin', { message, ...words(o) }),
+    pin: (message: string, o: { label?: string; to?: string } = {}) => call<Pin>('konjir_pin_message', { message, ...(o.to ? { to: o.to } : {}), ...(o.label !== undefined ? { label: o.label } : {}) }),
+    /** Changes a pin's label: null (or '') clears it. */
+    change: (message: string, label: string | null) => call<Pin>('konjir_change_pin', { message, label }),
     /** Unpins a message, whoever pinned it. */
     unpin: (message: string) => call<{ unpinned: string; conversation: string }>('konjir_unpin_message', { message }),
   };

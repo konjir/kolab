@@ -8,7 +8,6 @@ import { useQueryClient } from '@tanstack/svelte-query';
 import type { Pin } from './api.ts';
 import { pinsUi } from './context.svelte.ts';
 import { changed, pinsQuery } from './queries.svelte.ts';
-import { livePins } from './words.ts';
 
 export interface ConversationPins {
   /** The message's pin, while it is pinned. */
@@ -28,7 +27,7 @@ export function conversationPins(to: () => string, open: () => void): Conversati
   const ui = pinsUi();
   const qc = useQueryClient();
   const list = pinsQuery(to);
-  const live = $derived(livePins(list.data?.pins ?? [], ui.now));
+  const live = $derived(list.data?.pins ?? []);
   const byMessage = $derived(new Map(live.map((p) => [p.message_id, p])));
   return {
     of: (m) => byMessage.get(m),

@@ -147,7 +147,6 @@ function checkOptions(a: Args, words: string[]) {
   only(a.count !== undefined, '--count', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.forget, '--forget', cmd === 'logout', 'only konnect logout does');
   only(a.label !== undefined, '--label', cmd === 'pin', 'only konnect pin does');
-  only(a.until !== undefined, '--until', cmd === 'pin', 'only konnect pin does');
   only(a.reply !== undefined, '--reply', cmd === 'send' || artifacts('publish') || sends, 'konnect send, konnect artifact publish and konnect upload do');
 }
 

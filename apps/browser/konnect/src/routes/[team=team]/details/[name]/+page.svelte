@@ -2,7 +2,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { Icon } from '@konjir/browser-ui';
-  import { PinGlyph, livePins, pinTitle, pinsHref, pinsQuery, pinsUi } from '@konjir/browser-pins';
+  import { PinGlyph, pinTitle, pinsHref, pinsQuery, pinsUi } from '@konjir/browser-pins';
   import { keys } from '@konjir/konnect-client/query';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { channelsQuery, meQuery, membersQuery, myTeamsQuery } from '#lib/queries.svelte.ts';
@@ -19,7 +19,7 @@
   const channel = $derived(channels.data?.channels.find((c) => c.channel === name));
   const pinUi = pinsUi();
   const pinList = pinsQuery(() => (channel ? `#${name}` : undefined));
-  const pins = $derived(livePins(pinList.data?.pins ?? [], pinUi.now));
+  const pins = $derived(pinList.data?.pins ?? []);
   const here = $derived(conversationHref(data.team, 'channel', name));
   const me = meQuery(() => data.team);
   const members = membersQuery(() => data.team);

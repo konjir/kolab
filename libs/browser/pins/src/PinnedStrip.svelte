@@ -9,7 +9,7 @@
   import { pinsUi } from './context.svelte.ts';
   import Glyph from './Glyph.svelte';
   import { pinsQuery } from './queries.svelte.ts';
-  import { hiddenKey, livePins, newestId, pinTitle, stripHidden } from './words.ts';
+  import { hiddenKey, newestId, pinTitle, stripHidden } from './words.ts';
 
   interface Props {
     /** The conversation: `#general`, or a member. */
@@ -20,7 +20,7 @@
   let { to, onOpen }: Props = $props();
   const ui = pinsUi();
   const list = pinsQuery(() => to);
-  const pins = $derived(livePins(list.data?.pins ?? [], ui.now));
+  const pins = $derived(list.data?.pins ?? []);
   const newest = $derived(pins[0]);
   const key = $derived(hiddenKey(ui.host.team, to));
   let hiddenAt = $state<string | null>(null);

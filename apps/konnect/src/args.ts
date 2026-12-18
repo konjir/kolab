@@ -63,8 +63,8 @@ export interface Args {
   artifactVersion?: number; output?: string;
   /** artifact list: --made-by. */
   madeBy?: string;
-  /** pin: --label (a few words; '' for none), --until (2h, 1d, 1w, a date, or never). */
-  label?: string; until?: string;
+  /** pin: --label (a few words; '' for none). */
+  label?: string;
   /** Plumbing: konnect logout --forget. */
   forget: boolean;
   /** Names from 0.1.0, still read (aliases in konnect.ts). */
@@ -79,7 +79,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--kinds', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--label', '--until', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--kinds', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--label', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -185,7 +185,6 @@ export function parseArgs(argv: string[]): Args {
       if (v !== 'maker' && v !== 'members') throw new UsageError(`--edit is maker or members (${v} isn't one)`);
       a.edit = v; i++; continue;
     }
-    if (w === '--until') { a.until = value(i, 'when it ends: 2h, 1d, 1w, a date such as 2026-12-24, or never'); i++; continue; }
     if (w === '--label') {
       // A person's own words: they may start with dashes, and '' clears a label.
       if (argv[i + 1] === undefined) throw new UsageError(`${w} needs the words`);

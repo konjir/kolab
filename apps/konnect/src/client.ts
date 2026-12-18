@@ -509,13 +509,13 @@ export class TeamClient {
   pinsVersion(to: string) { return this.newer<{ conversation: string; version: string; count: number }>('konjir_list_pins', { to, version_only: true }, PINS); }
 
   /** konjir_pin_message: pins a message in its own conversation. */
-  pin(message: string, o: { label?: string; until?: string; to?: string } = {}) {
-    return this.newer<PinView>('konjir_pin_message', { message, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.until !== undefined ? { until: o.until } : {}), ...(o.to ? { to: o.to } : {}) }, PINS);
+  pin(message: string, o: { label?: string; to?: string } = {}) {
+    return this.newer<PinView>('konjir_pin_message', { message, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.to ? { to: o.to } : {}) }, PINS);
   }
 
-  /** konjir_change_pin: a pin's label or end date, what is given; null clears it. */
-  changePin(message: string, o: { label?: string | null; until?: string | null }) {
-    return this.newer<PinView>('konjir_change_pin', { message, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.until !== undefined ? { until: o.until } : {}) }, PINS);
+  /** konjir_change_pin: a pin's label; null clears it. */
+  changePin(message: string, o: { label: string | null }) {
+    return this.newer<PinView>('konjir_change_pin', { message, label: o.label }, PINS);
   }
 
   /** konjir_unpin_message: unpins a message, whoever pinned it. */
@@ -646,7 +646,7 @@ const PINS = 'keep pins';
 export interface PinView {
   id: string; team: string; conversation: string; message_id: string;
   message: { id: string; from: string; message: string; reply_to: string | null; sent_at: string; channel?: string; to?: string; from_deleted?: true };
-  label: string | null; pinned_by: string; pinned_at: string; changed_by: string | null; changed_at: string | null; until: string | null;
+  label: string | null; pinned_by: string; pinned_at: string; changed_by: string | null; changed_at: string | null;
 }
 /** A conversation's pins (PinList in @konjir/pins). */
 export interface PinList { team: string; conversation: string; to: string | null; can_pin: boolean; version: string; max: number; pins: PinView[] }

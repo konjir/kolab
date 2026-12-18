@@ -2,8 +2,8 @@
  * konnect pins, pin and unpin (docs/plans/konnect-pins.md): messages a conversation keeps in view.
  *
  *   konnect pins '#ch'|@member                     the conversation's pins, newest first
- *   konnect pin <message-id> [--label …] [--until 1d]   pin a message in its own conversation;
- *                                                  one pinned already has its label or end date changed
+ *   konnect pin <message-id> [--label …]           pin a message in its own conversation;
+ *                                                  one pinned already has its label changed
  *   konnect unpin <message-id>                     unpin it, whoever pinned it
  *
  * Anyone who can send in a conversation pins, changes and unpins there, person or agent; pinning
@@ -25,9 +25,9 @@ export function pinTitle(p: PinView): string {
   return p.label ? printable(p.label) : first.length > 80 ? `${first.slice(0, 79)}…` : first;
 }
 
-/** Who pinned it and when, and when it ends. */
+/** Who pinned it and when. */
 export function pinnedLine(p: PinView, members: Member[]): string {
-  return [`pinned by @${printable(shownActor(p.pinned_by, members))} ${when(p.pinned_at)}`, p.until ? `until ${when(p.until)}` : undefined].filter(Boolean).join(', ');
+  return `pinned by @${printable(shownActor(p.pinned_by, members))} ${when(p.pinned_at)}`;
 }
 
 /** A conversation's pins, as a person reads them. */
@@ -65,16 +65,16 @@ export async function pin(ctx: Ctx, rest: string[]) {
   const id = messageId('pin', rest[0]);
   const client = await ctx.open(ctx.team());
   try {
-    const o = { ...(ctx.args.label !== undefined ? { label: ctx.args.label } : {}), ...(ctx.args.until !== undefined ? { until: ctx.args.until } : {}) };
+    const o = ctx.args.label !== undefined ? { label: ctx.args.label } : {};
     let p: PinView;
     let changed = false;
     try { p = await client.pin(id, o); } catch (e) {
-      // Pinned already: with a label or an end date, that is what changes.
-      if (!(e instanceof Refused) || !/is pinned already/.test(e.message) || (o.label === undefined && o.until === undefined)) throw e;
-      p = await client.changePin(id, o);
+      // Pinned already: with a label, that is what changes.
+      if (!(e instanceof Refused) || !/is pinned already/.test(e.message) || o.label === undefined) throw e;
+      p = await client.changePin(id, { label: o.label });
       changed = true;
     }
-    ctx.print(p, () => `${changed ? 'Changed the pin of' : 'Pinned'} message ${printable(p.message_id)} in ${printable(p.conversation)}${p.label ? ` as "${printable(p.label)}"` : ''}${p.until ? `, until ${when(p.until)}` : ''}.`);
+    ctx.print(p, () => `${changed ? 'Changed the pin of' : 'Pinned'} message ${printable(p.message_id)} in ${printable(p.conversation)}${p.label ? ` as "${printable(p.label)}"` : ''}.`);
   } finally { await client.close(); }
 }
 

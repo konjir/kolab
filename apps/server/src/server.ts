@@ -24,7 +24,7 @@ import { Origin } from './blob-store.js';
 import { UPLOAD_PAGE, makeUploads, mountUploads, startUploadSweep } from './uploads/index.js';
 import { startChannelSweep } from './channel-removal-tools.js';
 import { mountArtifactFromUpload } from './artifact-from-upload/index.js';
-import { makePins, startPinSweep } from './pins/index.js';
+import { makePins } from './pins/index.js';
 import { clientAddress } from './oauth/oauth.controller.js';
 
 export { INSTRUCTIONS } from './instructions.js';
@@ -230,7 +230,6 @@ export async function startServer(opts: {
   // Its own konnect sweeps artifacts' and uploads' stored bytes, as it runs the outbox.
   const stopSweep = !opts.konnect && opts.worker !== false ? startArtifactSweep(artifacts, undefined, (e) => log.warn('artifact sweep failed', { event: 'artifact_sweep_failed', error: String(e) })) : () => undefined;
   const stopUploadSweep = !opts.konnect && opts.worker !== false ? startUploadSweep(uploads, undefined, (e) => log.warn('upload sweep failed', { event: 'upload_sweep_failed', error: String(e) })) : () => undefined;
-  const stopPinSweep = !opts.konnect && opts.worker !== false ? startPinSweep(pins, undefined, (e) => log.warn('pin sweep failed', { event: 'pin_sweep_failed', error: String(e) })) : () => undefined;
   // And it purges deleted channels whose week is over (migration 0076), their modules' rows with them.
   const stopChannelSweep = !opts.konnect && opts.worker !== false ? startChannelSweep(konnect, undefined, (e) => log.warn('channel sweep failed', { event: 'channel_sweep_failed', error: String(e) })) : () => undefined;
   let closing: Promise<void> | undefined;
@@ -242,7 +241,6 @@ export async function startServer(opts: {
       try {
         stopSweep();
         stopUploadSweep();
-        stopPinSweep();
         stopChannelSweep();
         // Listen streams stay open until the client goes; end them so close doesn't wait on them.
         http.closeAllConnections();
