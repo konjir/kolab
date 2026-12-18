@@ -53,7 +53,10 @@
   $effect(() => { if (refused && localStorage.getItem('konnect.team') === data.team) localStorage.removeItem('konnect.team'); });
   $effect(() => {
     const team = data.team;
-    if (!session.me || refused || !me.data) return;
+    // Each read every time, not short-circuited: the query tells only of what was read, so me.data
+    // unread while session.me was missing would arrive unheard, and the stream never open.
+    const ready = [!!session.me, !refused, !!me.data];
+    if (ready.includes(false)) return;
     localStorage.setItem('konnect.team', team);
     const stop = listenTo(team, onTeamUpdate(qc, team), (open) => { live = open; });
     return () => { stop(); live = false; };

@@ -197,7 +197,7 @@ export async function startServer(opts: {
   // What it answers is compressed for a client that takes it, but never an event stream: the live
   // stream and a streamed answer go as they are, each event when it happens. Production's Caddy
   // leaves an answer already encoded alone; the self-hosting stack's load balancer compresses nothing.
-  app.use(compression({ filter: (req, res) => !isEventStream(res.getHeader('content-type')) && compression.filter(req, res) }));
+  app.use(compression({ filter: (req, res) => !(req.method === 'GET' && isEventStream(req.headers.accept)) && !isEventStream(res.getHeader('content-type')) && compression.filter(req, res) }));
   // A legacy host answers what installed clients call, and sends everything else to the public host.
   if (legacy.length) app.use(legacyHosts(legacy, opts.publicHost!));
   opts.routes?.(app);
@@ -270,7 +270,7 @@ export async function startServer(opts: {
 
 /** Whether an answer's Content-Type is an event stream's (text/event-stream), which is never compressed. */
 function isEventStream(type: string | number | string[] | undefined): boolean {
-  return /^\s*text\/event-stream\b/i.test(String(type ?? ''));
+  return /(^|,)\s*text\/event-stream\b/i.test(String(type ?? ''));
 }
 
 /** Runs the rest of a request in one Konnect.request, ended when its answer is done or the client has gone. */
