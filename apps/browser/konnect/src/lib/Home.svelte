@@ -229,6 +229,8 @@
   .sidebar .list { gap: 1px; }
   .sidebar .list :global(.row), .sidebar .item { border-radius: var(--r-md); }
   .sidebar .list :global(.group + .group) { border-top: 0; }
+  /* Your own agents, first when you have any, stand apart from the people below them by a rule. */
+  .sidebar .list :global(.group.you) { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line-strong); }
   .item { display: flex; align-items: center; gap: 12px; min-height: 44px; box-sizing: border-box; padding: 9px 14px; color: var(--ink-muted); text-decoration: none; }
   .sidebar .item { min-height: 36px; padding: 7px 14px; gap: 10px; }
   .item:hover { background: var(--accent-soft); color: var(--ink); }

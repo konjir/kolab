@@ -97,7 +97,7 @@
 
 <div class="directory" data-testid="directory">
   {#each directory.groups as g (g.owner)}
-    <div class="group" data-testid="dm-group-{g.owner}" data-owner={g.owner}>
+    <div class="group" class:you={g.you} data-testid="dm-group-{g.owner}" data-owner={g.owner}>
       {#if g.person}{@render row(g.person, false)}{:else}<p class="caption">{caption(g)}</p>{/if}
       {#each g.agents as a (a.actor)}{@render row(a, true, !!g.person)}{/each}
     </div>

@@ -21,6 +21,13 @@ describe('directoryOf: everyone you can message, each person with their agents',
     expect(entriesOf(d)).toHaveLength(members.length - 1);
   });
 
+  it('has no group of your own when you have no agents, and keeps it first whatever is newer when you do', () => {
+    const none = directoryOf({ me: 'cy', members, conversations: [{ with: 'di', last_at: at(5) }] });
+    expect(none.groups.some((g) => g.you)).toBe(false);
+    const mine = directoryOf({ me: 'ann', members, conversations: [{ with: 'di', last_at: at(5) }] });
+    expect(mine.groups.map((g) => g.owner).slice(0, 2)).toStrictEqual(['ann', 'di']);
+  });
+
   it('orders the groups by their newest conversation, an agent\'s counting for its owner, and carries unread', () => {
     const d = directoryOf({
       me: 'ann', members,
