@@ -7,6 +7,9 @@
   mention of the person here is marked faintly, and when it has a row of its own, its marker goes
   there (`toRow`).
 
+  In a search's row (`match`), the marked card is the result, and a faint one another result, whose
+  marker goes to it in the list.
+
   The card is the row's stop for the keyboard (ActivityGrid moves between cards); what is inside it,
   links and Show all, comes after it with Tab.
 -->
@@ -23,6 +26,8 @@
     /** What this message answers, if loaded. */
     parent?: ShownMsg;
     mark?: 'mention' | 'faint';
+    /** A search's row: what is marked is results, not mentions. */
+    match?: boolean;
     /** Another row's: its marker goes there. */
     toRow?: () => void;
     open: boolean;
@@ -31,7 +36,7 @@
     rowId: string;
     onfocus: () => void;
   }
-  let { m, members, parent, mark, toRow, open, onToggle, tabindex, rowId, onfocus }: Props = $props();
+  let { m, members, parent, mark, match = false, toRow, open, onToggle, tabindex, rowId, onfocus }: Props = $props();
 
   const sender = $derived(members?.find((x) => x.actor === m.from));
   const agent = $derived(sender?.kind === 'agent');
@@ -57,14 +62,14 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="card" class:mention={mark === 'mention'} class:faint={mark === 'faint'} class:open class:over={over && !open}
   {tabindex} role="group" data-card={m.id} data-row={rowId} data-testid="card"
-  aria-label="{gone ? DELETED_ACCOUNT : name}, {fullDate}{mark === 'mention' ? ', addressed to you' : ''}" {onfocus}>
+  aria-label="{gone ? DELETED_ACCOUNT : name}, {fullDate}{mark === 'mention' ? (match ? ', the match' : ', addressed to you') : mark === 'faint' && match ? ', another match' : ''}" {onfocus}>
   <header>
     <Avatar name={gone ? '?' : agent ? (sender?.owner ?? m.from) : m.from} agent={agent} size={22} />
     <span class="from">{gone ? DELETED_ACCOUNT : name}</span>
     {#if agent}<span class="tag">agent</span>{/if}
     <time datetime={m.sent_at} title={fullDate}>{timeOf(m.sent_at)}</time>
     {#if mark === 'faint'}
-      {#if toRow}<button type="button" class="other" onclick={toRow} title="Go to this mention's own row" data-testid="to-row">Its row</button>
+      {#if toRow}<button type="button" class="other" onclick={toRow} title={match ? 'Go to this result in the list' : "Go to this mention's own row"} data-testid="to-row">{match ? 'Its result' : 'Its row'}</button>
       {:else}<span class="other" aria-hidden="true">@</span>{/if}
     {/if}
   </header>

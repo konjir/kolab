@@ -8,9 +8,9 @@
  */
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { VirtualItem } from '@tanstack/virtual-core';
-import { conversationPage, toMsg, type KonnectApi, type Msg, type PageAt } from '@konjir/konnect-client';
+import { KonnectRefused, conversationPage, toMsg, type KonnectApi, type Msg, type PageAt } from '@konjir/konnect-client';
 import type { ActivityRow } from '@konjir/types';
-import { addPiece, convKey, convOf, grow, overlaps, pieceWith, shownSpan, type ConvKey, type Edge, type Piece } from './activity-grid.ts';
+import { addPiece, convKey, convOf, grow, overlaps, pieceWith, shownSpan, type ConvKey, type Edge, type GridRow, type Piece } from './activity-grid.ts';
 
 /** What a row shows of its stretch (from and to, activity-grid.ts's shownSpan), and which of its cards are opened whole. */
 export interface RowView { from?: string; to?: string; open?: string[] }
@@ -40,7 +40,7 @@ export class ActivityStore {
   constructor(private readonly api: () => Promise<KonnectApi>) {}
 
   /** The stretch that holds a row's anchor. */
-  stretchOf(row: Pick<ActivityRow, 'conversation' | 'anchor'>): Piece | undefined {
+  stretchOf(row: Pick<GridRow, 'conversation' | 'anchor'>): Piece | undefined {
     return pieceWith(this.stretches.get(convKey(row.conversation)), row.anchor);
   }
 
@@ -99,7 +99,7 @@ export class ActivityStore {
   }
 
   /** Whether a row's stretch is loading toward `side`. */
-  isLoading(row: Pick<ActivityRow, 'conversation'>, side: 'newer' | 'older') {
+  isLoading(row: Pick<GridRow, 'conversation'>, side: 'newer' | 'older') {
     return this.loading.has(`${convKey(row.conversation)}${side === 'older' ? '<' : '>'}`);
   }
 
@@ -107,7 +107,7 @@ export class ActivityStore {
    * Shows more of a row's stretch toward `side`: what it holds already, else the next page of the
    * conversation that way, read once for every row of it. The row's span keeps to ROW_CAP.
    */
-  async more(row: Pick<ActivityRow, 'id' | 'conversation' | 'anchor'>, side: 'newer' | 'older'): Promise<void> {
+  async more(row: Pick<GridRow, 'id' | 'conversation' | 'anchor'>, side: 'newer' | 'older'): Promise<void> {
     const s = this.stretchOf(row);
     if (!s) return;
     const view = this.views.get(row.id) ?? {};
@@ -121,9 +121,9 @@ export class ActivityStore {
     if (this.loading.has(key)) return;
     this.loading.add(key);
     try {
-      const { kind, name } = convOf(conv);
+      const { kind, name, as } = convOf(conv);
       const at: PageAt = 'cursor' in edge ? { cursor: edge.cursor } : { around: edge.around };
-      const page = await conversationPage(await this.api(), kind, name, at);
+      const page = await conversationPage(await this.api(), kind, name, at, as);
       this.remember(page.messages);
       const ids = page.messages.map((m) => m.id);
       const now = this.stretchOf(row);
@@ -144,6 +144,76 @@ export class ActivityStore {
     } finally {
       this.loading.delete(key);
     }
+  }
+
+  /** Reads under way of a stretch around an anchor (seed), by `<conversation>@<anchor>`, so a second ask waits for the first. */
+  private readonly seeding = new Map<string, Promise<boolean>>();
+
+  /**
+   * A stretch for a row that came with none (a search's match): if its anchor's stretch isn't loaded,
+   * one page of its conversation around it, added as a stretch, not as messages arriving live
+   * (nothing slides in). Moves no read position. Says whether the anchor's stretch is there: false
+   * when konnect says the message isn't in the conversation, or the conversation can't be read any
+   * more (cleared, its channel deleted), which adds nothing. Another failure (offline) throws.
+   */
+  async seed(row: Pick<GridRow, 'conversation' | 'anchor'>): Promise<boolean> {
+    if (this.stretchOf(row)) return true;
+    const conv = convKey(row.conversation);
+    const key = `${conv}@${row.anchor}`;
+    const under = this.seeding.get(key);
+    if (under) return under;
+    const read = (async () => {
+      const { kind, name, as } = convOf(conv);
+      let page;
+      try {
+        page = await conversationPage(await this.api(), kind, name, { around: row.anchor }, as);
+      } catch (e) {
+        if (e instanceof KonnectRefused) return false;
+        throw e;
+      }
+      if (page.opened !== 'around' || !page.messages.some((m) => m.id === row.anchor)) return false;
+      this.remember(page.messages);
+      this.add(conv, { ids: page.messages.map((m) => m.id), newer: page.newer ? { cursor: page.newer } : null, older: page.next ? { cursor: page.next } : null });
+      return true;
+    })();
+    this.seeding.set(key, read);
+    try {
+      return await read;
+    } finally {
+      this.seeding.delete(key);
+    }
+  }
+
+  /**
+   * Reads again the newest end of each of the person's agents' conversations held (`as:` keys): for
+   * an update on the agents' resource (docs/plans/konnect-streamline.md, 1.4), which says only that
+   * one of their agents' conversations changed. Each stretch that was at its conversation's newest
+   * end is read around its newest message, what came since joining it as live arrivals; at most one
+   * read a conversation, none while one is under way toward its newer end.
+   */
+  async refreshAgentConversations(): Promise<void> {
+    const reads: Promise<void>[] = [];
+    for (const [conv, pieces] of this.stretches) {
+      if (!conv.startsWith('as:')) continue;
+      const end = pieces.find((p) => p.ids.length > 0 && (p.newer === null || 'around' in p.newer));
+      const key = `${conv}>`;
+      if (!end || this.loading.has(key)) continue;
+      this.loading.add(key);
+      reads.push((async () => {
+        try {
+          const { kind, name, as } = convOf(conv);
+          const page = await conversationPage(await this.api(), kind, name, { around: end.ids[0]! }, as);
+          if (page.opened !== 'around') return;
+          this.remember(page.messages);
+          this.add(conv, { ids: page.messages.map((m) => m.id), newer: page.newer ? { cursor: page.newer } : null, older: page.next ? { cursor: page.next } : null }, true);
+        } catch {
+          // Left as it was: the next update, or a scroll to that end, reads it again.
+        } finally {
+          this.loading.delete(key);
+        }
+      })());
+    }
+    await Promise.all(reads);
   }
 
   /** Opens a card whole, or closes it. */

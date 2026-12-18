@@ -4,6 +4,7 @@
  * the plain text and the words it matched, and where a result opens. Pure, so tested.
  */
 import type { Member, SearchConversation, SearchResult } from '@konjir/types';
+import type { GridRow } from './activity-grid.ts';
 import { conversationHref } from './routes.ts';
 import { at } from './names.ts';
 
@@ -20,18 +21,35 @@ export const SEARCH_AS_YOU_TYPE_MS = 300;
 export const searchable = (query: string | undefined) => /[\p{L}\p{N}]{2,}/u.test(query ?? '');
 
 
-/** Where a result opens: its conversation at it, marked; an agent's DM read as its owner (`as`). */
-export function resultHref(team: string, r: Pick<SearchResult, 'id' | 'conversation'>): string {
+/**
+ * Where a result opens: its conversation at it, marked. A result in one of the person's agents'
+ * conversations (`as`) opens nowhere: no screen shows that conversation, so it is read where it was
+ * found, in its context (matchRow).
+ */
+export function resultHref(team: string, r: Pick<SearchResult, 'id' | 'conversation'>): string | undefined {
   const c = r.conversation;
-  return c.kind === 'channel'
-    ? conversationHref(team, 'channel', c.name, { message: r.id })
-    : conversationHref(team, 'dm', c.name, { message: r.id, ...(c.as ? { as: c.as } : {}) });
+  if (c.kind === 'dm' && c.as) return undefined;
+  return conversationHref(team, c.kind, c.name, { message: r.id });
+}
+
+/**
+ * A result as a row of Activity's grid (activity-grid.ts's GridRow), for Show context: a `match`,
+ * its id `search:<message>`, anchored on the result and marking it alone, by its sender, when sent.
+ */
+export function matchRow(r: SearchResult): GridRow {
+  const c = r.conversation;
+  const { conversation: _c, excerpt: _e, marks: _m, ...message } = r;
+  return {
+    id: `search:${r.id}`, kind: 'match',
+    conversation: c.kind === 'channel' ? { kind: 'channel', name: c.name } : { kind: 'dm', with: c.name, ...(c.as ? { as: c.as } : {}) },
+    anchor: r.id, marked: [r.id], by: r.from, at: r.sent_at, message,
+  };
 }
 
 /** A conversation's own key among the results: one group each. */
 export const conversationKey = (c: SearchConversation) => (c.kind === 'channel' ? `#${c.name}` : `@${c.as ? `${c.as}>` : ''}${c.name}`);
 
-/** A group's heading: `#channel`, `@member`, or `@agent and @member` for one of your agents' DMs. */
+/** A group's heading, and a match's row's: `#channel`, `@member`, or `@agent and @member` for one of your agents' DMs. */
 export function conversationTitle(c: SearchConversation, members: readonly Pick<Member, 'actor' | 'owner' | 'label'>[] | undefined): string {
   if (c.kind === 'channel') return `#${c.name}`;
   return c.as ? `${at(c.as, members)} and ${at(c.name, members)}` : at(c.name, members);

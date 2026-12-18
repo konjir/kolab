@@ -18,12 +18,32 @@ export type Edge = { cursor: string } | { around: string } | null;
 /** A stretch of a conversation's messages, by id, newest first, none missing between them. */
 export interface Piece { ids: string[]; newer: Edge; older: Edge }
 
-/** A conversation's key: `channel:<name>` or `dm:<member>`. */
-export type ConvKey = `channel:${string}` | `dm:${string}`;
-export const convKey = (c: ActivityRow['conversation']): ConvKey => (c.kind === 'channel' ? `channel:${c.name}` : `dm:${c.with}`);
-export const convOf = (k: ConvKey): { kind: 'channel' | 'dm'; name: string } => {
+/**
+ * Where a row of the grid is: a channel, the person's own direct conversation with a member, or
+ * (`as`, from Search alone) one of their own agents' with a member, which they read as its owner.
+ */
+export type GridConversation = { kind: 'channel'; name: string } | { kind: 'dm'; with: string; as?: string };
+
+/**
+ * A row of the grid: one of Activity's (the server's ActivityRow), or a search's `match`, made from a
+ * result (search.ts's matchRow): its id `search:<message>`, anchored on the result, marking it alone.
+ */
+export type GridRow = Omit<ActivityRow, 'kind' | 'conversation'> & { kind: ActivityRow['kind'] | 'match'; conversation: GridConversation };
+
+/**
+ * A conversation's key: `channel:<name>`, `dm:<member>`, or for one of the person's agents' with a
+ * member, `as:<agent>\u0000<member>`, apart from the person's own with that member.
+ */
+export type ConvKey = `channel:${string}` | `dm:${string}` | `as:${string}`;
+export const convKey = (c: GridConversation): ConvKey => (c.kind === 'channel' ? `channel:${c.name}` : c.as ? `as:${c.as}\u0000${c.with}` : `dm:${c.with}`);
+/** What a key names: the conversation's kind and name (the member, for a DM), and the agent whose it is (`as`). */
+export const convOf = (k: ConvKey): { kind: 'channel' | 'dm'; name: string; as?: string } => {
   const i = k.indexOf(':');
-  return { kind: k.slice(0, i) as 'channel' | 'dm', name: k.slice(i + 1) };
+  const kind = k.slice(0, i);
+  const rest = k.slice(i + 1);
+  if (kind !== 'as') return { kind: kind as 'channel' | 'dm', name: rest };
+  const j = rest.indexOf('\u0000');
+  return { kind: 'dm', name: rest.slice(j + 1), as: rest.slice(0, j) };
 };
 
 const newest = (p: Piece) => p.ids[0]!;
@@ -79,7 +99,7 @@ export function agoLong(iso: string, now = Date.now()): string {
 }
 
 /** What a row says its sender did. */
-export const SAYS: Record<ActivityRow['kind'], string> = { mention: 'mentioned you', reply: 'replied to you', turn: 'wrote to you' };
+export const SAYS: Record<GridRow['kind'], string> = { mention: 'mentioned you', reply: 'replied to you', turn: 'wrote to you', match: 'wrote this' };
 
 /** The gap a card divider shows between a newer card and the older one after it: none within an hour, hours within a day, else the older one's day. */
 export function gapLabel(newerIso: string, olderIso: string, now = Date.now()): string | undefined {

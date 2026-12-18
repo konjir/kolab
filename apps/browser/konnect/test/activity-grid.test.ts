@@ -29,6 +29,14 @@ describe('a conversation\'s stretches', () => {
   it('a conversation\'s key, both ways', () => {
     expect(convKey({ kind: 'channel', name: 'deploy' })).toBe('channel:deploy');
     expect(convOf(convKey({ kind: 'dm', with: 'bo-claude' }))).toStrictEqual({ kind: 'dm', name: 'bo-claude' });
+    // One of the person's agents' conversations with a member, apart from their own with that member.
+    const theirs = convKey({ kind: 'dm', with: 'cy', as: 'ann-kj' });
+    expect(theirs).toBe('as:ann-kj\u0000cy');
+    expect(theirs).not.toBe(convKey({ kind: 'dm', with: 'cy' }));
+    expect(convOf(theirs)).toStrictEqual({ kind: 'dm', name: 'cy', as: 'ann-kj' });
+    expect(convOf(convKey({ kind: 'dm', with: 'cy' }))).toStrictEqual({ kind: 'dm', name: 'cy' });
+    // An agent's handle has a slash, never a NUL: the two names come apart where they were put together.
+    expect(convOf(convKey({ kind: 'dm', with: 'bo/reviewer', as: 'ann/kj' }))).toStrictEqual({ kind: 'dm', name: 'bo/reviewer', as: 'ann/kj' });
   });
 });
 

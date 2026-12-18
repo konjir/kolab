@@ -15,6 +15,11 @@
 
   Back to mention shows once it is scrolled away from the mention; Open opens the conversation at
   the mention. `register` gives the grid what it moves the keyboard's focus with.
+
+  Search draws one too, for a result's Show context (a `match`, activity-grid.ts's GridRow): its
+  header names the sender ("bo wrote this"), its button reads Back to match, and it may come with
+  its matched message alone, its stretch read after (the store's seed), when it is placed again at
+  the match. One of the person's agents' conversations (`as`) has no Open: no screen shows it.
 -->
 <script lang="ts" module>
   /** What the grid asks of a row for the keyboard. */
@@ -34,22 +39,23 @@
   import { tick, untrack } from 'svelte';
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { toMsg } from '@konjir/konnect-client';
-  import { type ActivityRow, type Member } from '@konjir/types';
-  import { SAYS, agoLong, agoShort, gapLabel, insetFor, shownSpan } from './activity-grid.ts';
+  import { type Member } from '@konjir/types';
+  import { SAYS, agoLong, agoShort, gapLabel, insetFor, shownSpan, type GridRow } from './activity-grid.ts';
   import type { ActivityStore } from './activity-store.svelte.ts';
   import MessageCard from './MessageCard.svelte';
   import { displayName, isGone, senderName } from './names.ts';
   import { conversationHref } from './routes.ts';
+  import { conversationTitle } from './search.ts';
 
   interface Props {
     team: string;
-    row: ActivityRow;
+    row: GridRow;
     store: ActivityStore;
     members: readonly Member[] | undefined;
     me: string | undefined;
-    index: number;
-    /** How many rows there are, or -1 while more may come. */
-    setsize: number;
+    /** Where it is in the grid's feed, and how many rows there are (-1 while more may come): none out of a feed (Search). */
+    index?: number;
+    setsize?: number;
     /** The card that takes Tab, when it is this row's. */
     tabStop: string | undefined;
     /** The id of another loaded row that marks this message, if any. */
@@ -70,13 +76,16 @@
   const hasNewer = $derived(!!stretch && (span[0] > 0 || stretch.newer !== null));
   const hasOlder = $derived(!!stretch && (span[1] < stretch.ids.length - 1 || stretch.older !== null));
 
-  const where = $derived(row.conversation.kind === 'channel' ? `#${row.conversation.name}` : displayName(row.conversation.with, members));
-  const partner = $derived(row.conversation.kind === 'dm' ? members?.find((x) => x.actor === row.by) : undefined);
-  const gone = $derived(row.conversation.kind === 'dm' && isGone(row.conversation.with, row.message.from_deleted));
+  const c = $derived(row.conversation);
+  const match = $derived(row.kind === 'match');
+  const where = $derived(c.kind === 'channel' ? `#${c.name}` : c.as ? conversationTitle({ kind: 'dm', name: c.with, as: c.as }, members) : displayName(c.with, members));
+  const partner = $derived(c.kind === 'dm' ? members?.find((x) => x.actor === c.with) : undefined);
+  const gone = $derived(c.kind === 'dm' && isGone(c.with, row.message.from === c.with ? row.message.from_deleted : 'to_deleted' in row.message && row.message.to_deleted));
   const by = $derived(senderName(row.message, members));
   const href = (message: string) => (gone ? undefined
-    : row.conversation.kind === 'channel' ? conversationHref(team, 'channel', row.conversation.name, { message })
-    : conversationHref(team, 'dm', row.conversation.with, { message }));
+    : c.kind === 'channel' ? conversationHref(team, 'channel', c.name, { message })
+    : c.as ? undefined
+    : conversationHref(team, 'dm', c.with, { message }));
   const label = $derived(`${where}, ${by} ${SAYS[row.kind]}${row.marked.length > 1 ? ` ${row.marked.length} times` : ''}, ${agoLong(row.at)}`);
 
   // Sizes: on a desk, cards 300px wide and 176px tall; on a phone (a row under 600px), 82% of the row, and a row about 45% of the screen.
@@ -97,16 +106,25 @@
   const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scrollTo = (left: number, smooth: boolean) => scroller?.scrollTo({ left: Math.max(0, left), behavior: smooth && !reduced() ? 'smooth' : 'instant' });
 
-  // Placed once its cards are there: where it was, else at its mention.
-  let placed = $state(false);
+  // What the strip held first, and the card to keep where it was as cards come in at the left (below).
+  let prevFirst: string | undefined;
+  let keep: { id: string; left: number } | undefined;
+  // Placed once its cards are there: where it was, else at its mention. Placed with its mention alone
+  // (a match whose stretch is still being read), it is placed again at the mention once the stretch is there.
+  let placedOn = $state<'alone' | 'stretch'>();
+  const placed = $derived(placedOn !== undefined);
   $effect(() => {
-    if (placed || !scroller || !width || !cards.length) return;
+    const has = stretch ? 'stretch' : 'alone';
+    if (placedOn === 'stretch' || placedOn === has || !scroller || !width || !cards.length) return;
     const el = scroller;
     const pos = untrack(() => store.positions.get(row.id));
-    const at = pos && cardEl(pos.id);
+    const at = placedOn === undefined && pos && cardEl(pos.id);
     if (at) el.scrollLeft = xOf(at) + pos!.dx;
     else { const a = cardEl(row.anchor); if (a) el.scrollLeft = Math.max(0, xOf(a) - inset); }
-    placed = true;
+    // What came in at the left is placed here, not kept where the mention alone was.
+    keep = undefined;
+    prevFirst = shownIds[0];
+    placedOn = has;
     check();
   });
 
@@ -136,8 +154,6 @@
 
   // Cards added at the left (a newer page, cards shown again) leave what is seen where it was. Only
   // live messages arriving while the row is at its newest end come in at the left, sliding in.
-  let prevFirst: string | undefined;
-  let keep: { id: string; left: number } | undefined;
   $effect.pre(() => {
     const first = shownIds[0];
     const ids = shownIds;
@@ -205,26 +221,26 @@
   };
 </script>
 
-<article class="arow" aria-labelledby="row-{row.id}-title" aria-describedby="row-{row.id}-says" aria-posinset={index + 1} aria-setsize={setsize}
+<article class="arow" aria-labelledby="row-{row.id}-title" aria-describedby="row-{row.id}-says" aria-posinset={index === undefined ? undefined : index + 1} aria-setsize={setsize}
   data-row-id={row.id} data-testid="activity-row" data-kind={row.kind} data-away={away}
   style:--card-w="{cardW}px" style:--card-h="{cardH}px" style:--inset="{inset}px">
   <header class="rh">
     <span class="glyph" aria-hidden="true">
-      {#if row.conversation.kind === 'channel'}<Icon name="channel" size={16} weight={2.2} />
-      {:else}<Avatar name={gone ? '?' : partner?.kind === 'agent' ? (partner.owner ?? row.by) : row.by} agent={partner?.kind === 'agent'} size={22} />{/if}
+      {#if c.kind === 'channel'}<Icon name="channel" size={16} weight={2.2} />
+      {:else}<Avatar name={gone ? '?' : partner?.kind === 'agent' ? (partner.owner ?? c.with) : c.with} agent={partner?.kind === 'agent'} size={22} />{/if}
     </span>
     <h2 class="where" id="row-{row.id}-title">{where}</h2>
     <p class="says" id="row-{row.id}-says">
-      {#if row.conversation.kind === 'channel'}<span class="by">{by}</span>{' '}{/if}{SAYS[row.kind]}{#if row.marked.length > 1}<span class="count">{` · ${row.marked.length} messages`}</span>{/if}{' · '}<time datetime={row.at} title={new Date(row.at).toLocaleString()}>{agoShort(row.at)}</time>
+      {#if c.kind === 'channel' || match}<span class="by">{by}</span>{' '}{/if}{SAYS[row.kind]}{#if row.marked.length > 1}<span class="count">{` · ${row.marked.length} messages`}</span>{/if}{' · '}<time datetime={row.at} title={new Date(row.at).toLocaleString()}>{agoShort(row.at)}</time>
     </p>
     <span class="tools">
       {#if away}
-        <button type="button" class="tool" onclick={() => void api.back()} data-testid="back-to-mention" title="Back to the mention">
-          <Icon name="history" size={16} weight={2} /><span class="tool-label">Back to mention</span>
+        <button type="button" class="tool" onclick={() => void api.back()} data-testid="back-to-mention" title={match ? 'Back to the match' : 'Back to the mention'}>
+          <Icon name="history" size={16} weight={2} /><span class="tool-label">{match ? 'Back to match' : 'Back to mention'}</span>
         </button>
       {/if}
       {#if href(row.anchor)}
-        <a class="tool" href={href(row.anchor)} data-testid="open" title="Open {where} at this mention"><Icon name="open" size={16} weight={2} /><span class="tool-label">Open</span></a>
+        <a class="tool" href={href(row.anchor)} data-testid="open" title="Open {where} at this {match ? 'message' : 'mention'}"><Icon name="open" size={16} weight={2} /><span class="tool-label">Open</span></a>
       {/if}
     </span>
   </header>
@@ -237,7 +253,7 @@
         <li class:arrive={atNewest && store.arrived.has(m.id)} class:gapped={!!gap} data-id={m.id}>
           {#if gap}<span class="gap" aria-hidden="true"><span>{gap}</span></span>{/if}
           <MessageCard {m} {members} parent={m.reply_to ? store.messages.get(m.reply_to) : undefined}
-            mark={marked.has(m.id) ? 'mention' : faint ? 'faint' : undefined}
+            mark={marked.has(m.id) ? 'mention' : faint ? 'faint' : undefined} {match}
             toRow={other ? () => onToRow(other) : undefined}
             open={open.has(m.id)} onToggle={() => store.toggleOpen(row.id, m.id)}
             tabindex={tabStop === m.id ? 0 : -1} rowId={row.id} onfocus={() => onCardFocus(row.id, m.id)} />
