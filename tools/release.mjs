@@ -5,14 +5,18 @@
 //   node tools/release.mjs start --message "<what it ships>" [--bump patch|minor|major] [--dry-run] [--allow-replacement]
 //   node tools/release.mjs status            where the newest release is
 //   node tools/release.mjs plan              approves planning, and prints what the deploy would change
-//   node tools/release.mjs ship [--snapshot <id>]   once every part is ready and the plan is read:
+//   node tools/release.mjs ship [--snapshot <id> | --no-snapshot]   once every part is ready and the plan is read:
 //                                            approves the deploy, and follows it to the end
 //
 // `plan` and `ship` can each be run again if interrupted: they go on from where the release is.
 // `ship` refuses a release with a migration production doesn't have until --snapshot names a
 // database snapshot that is available and newer than the last release (README, "Take a database
-// snapshot"). Never ship while a recovery is under way (docs/recovery.md).
+// snapshot"), or --no-snapshot says it is skipped: only when Lee has said so for that release, as
+// he did on 2026-12-18 for the one that carries migrations 0067 and on, which is treated as a new
+// installation. The approval's comment says it was skipped. Never ship while a recovery is under
+// way (docs/recovery.md).
 import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const REPO = 'konjir/kolab';
 const DATABASE = 'konjir-test-db'; // production's (README, "Deploying to AWS")
@@ -70,6 +74,20 @@ function migrations(commit) {
   return { since: last.updated_at, files: run('git', 'diff', '--name-only', last.head_sha, commit, '--', ':(top)libs/db/src/migrations/*.sql').split('\n').filter(Boolean) };
 }
 
+/**
+ * What `ship` does about a snapshot, given the new migrations' files and its options: `check` the
+ * snapshot named, `skip` (--no-snapshot, said so in the approval), or `none` (no migration). A
+ * release with migrations and neither option, or with both, is refused, as is --no-snapshot
+ * without migrations: there is nothing to skip.
+ */
+export function snapshotStep(files, { snapshot, skip = false }) {
+  if (snapshot !== undefined && skip) return { refused: 'give --snapshot <id> or --no-snapshot, not both' };
+  if (!files.length) return skip ? { refused: 'this release has no new migration, so there is no snapshot to skip: leave --no-snapshot out' } : { none: true };
+  if (skip) return { skip: true };
+  if (!snapshot) return { refused: `this release has new migrations (${files.join(', ')}): take a database snapshot first, and pass --snapshot <id> (or --no-snapshot, only when Lee has said to skip it)` };
+  return { check: snapshot };
+}
+
 const verbs = {
   async start() {
     const message = opt('message');
@@ -101,7 +119,7 @@ const verbs = {
     console.log(`Plan production: ${j.conclusion}`);
     for (const [l, n] of counts) console.log(`${String(n).padStart(4)} ${l}`);
     const m = migrations(r.head_sha);
-    console.log(m.files.length ? `NEW MIGRATIONS, so take a snapshot and pass it to ship:\n  ${m.files.join('\n  ')}` : 'no new migration');
+    console.log(m.files.length ? `NEW MIGRATIONS, so take a snapshot and pass it to ship (or --no-snapshot, only when Lee has said to skip it):\n  ${m.files.join('\n  ')}` : 'no new migration');
     if (j.conclusion !== 'success') process.exit(1);
   },
 
@@ -109,9 +127,11 @@ const verbs = {
     const r = newest();
     const d = deployOf(r) ?? stop('the release has started no deploy yet');
     const m = migrations(r.head_sha);
-    const snapshot = opt('snapshot');
-    if (m.files.length) {
-      if (!snapshot) stop(`this release has new migrations (${m.files.join(', ')}): take a database snapshot first, and pass --snapshot <id>`);
+    const step = snapshotStep(m.files, { snapshot: opt('snapshot'), skip: has('no-snapshot') });
+    if (step.refused) stop(step.refused);
+    const snapshot = step.check;
+    if (step.skip) console.log(`no snapshot, as asked (--no-snapshot), before ${m.files.join(', ')}`);
+    if (snapshot) {
       const s = JSON.parse(run('aws', 'rds', 'describe-db-snapshots', '--profile', process.env.AWS_PROFILE ?? 'icedlee337', '--region', 'us-east-1', '--db-snapshot-identifier', snapshot, '--query', 'DBSnapshots[0]', '--output', 'json'));
       if (s.DBInstanceIdentifier !== DATABASE) stop(`snapshot ${snapshot} is of ${s.DBInstanceIdentifier}, not ${DATABASE}`);
       if (s.Status !== 'available') stop(`snapshot ${snapshot} is ${s.Status}`);
@@ -125,7 +145,8 @@ const verbs = {
       const p = api(`actions/workflows/${file}/runs?event=workflow_dispatch&head_sha=${r.head_sha}&per_page=30`).workflow_runs.find((x) => x.display_title.endsWith(`for release ${r.id}`));
       if (p?.status === 'completed' && p.conclusion !== 'success') stop(`${file} ended as ${p.conclusion}, so nothing is approved: start the release again. ${p.html_url}`);
     }
-    await approve(d.id, 'production', 'Deploy production', `Plan read${snapshot ? `; snapshot ${snapshot} is available` : '; no migration'}. Every part of the release is ready.`);
+    const migrated = snapshot ? `; snapshot ${snapshot} is available` : step.skip ? `; new migrations, and their snapshot skipped as asked (--no-snapshot)` : '; no migration';
+    await approve(d.id, 'production', 'Deploy production', `Plan read${migrated}. Every part of the release is ready.`);
     const server = await done(r.id, 'Server and web');
     if (server.conclusion !== 'success') stop(`the server didn't go live (${server.conclusion}): nothing else ships. ${r.html_url}`);
     while (api(`actions/runs/${r.id}`).status !== 'completed') await sleep(15);
@@ -134,5 +155,7 @@ const verbs = {
   },
 };
 
-if (!Object.hasOwn(verbs, verb ?? '')) { console.error('usage: release.mjs start|status|plan|ship (its header says how)'); process.exit(2); }
-try { await verbs[verb](); } catch (e) { stop(String(e.stderr || e.message).trim()); }
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (!Object.hasOwn(verbs, verb ?? '')) { console.error('usage: release.mjs start|status|plan|ship (its header says how)'); process.exit(2); }
+  try { await verbs[verb](); } catch (e) { stop(String(e.stderr || e.message).trim()); }
+}

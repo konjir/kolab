@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@jest/globals';
 // @ts-expect-error a plain JavaScript file, which the workflow runs with nothing installed
 import { PARTS, RUNS, changed, checksOf, contextOf, stopping } from '../../../tools/release-steps.mjs';
+// @ts-expect-error a plain JavaScript file, run from a machine with gh signed in
+import { snapshotStep } from '../../../tools/release.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const workflow = (name: string) => readFileSync(join(ROOT, '.github/workflows', name), 'utf8');
@@ -64,4 +66,14 @@ test('a release that stops cancels a deploy that waits, lets a plan end, and lea
   expect(stopping(jobs('in_progress'))).toBe('wait');
   for (const status of ['queued', 'waiting', 'pending']) expect(stopping(jobs('completed', status))).toBe('cancel');
   for (const status of ['in_progress', 'completed']) expect(stopping(jobs('completed', status))).toBe('leave');
+});
+
+test('ship and a snapshot: one checked before new migrations, or skipped when said; refused with neither, with both, and skipped with nothing to skip', () => {
+  const files = ['libs/db/src/migrations/0079_pin_no_end_date.sql'];
+  expect(snapshotStep(files, { snapshot: 'before-0079' })).toStrictEqual({ check: 'before-0079' });
+  expect(snapshotStep(files, { skip: true })).toStrictEqual({ skip: true });
+  expect(snapshotStep(files, {}).refused).toMatch(/^this release has new migrations \(libs\/db\/src\/migrations\/0079_pin_no_end_date\.sql\): take a database snapshot first, and pass --snapshot <id> \(or --no-snapshot/);
+  expect(snapshotStep(files, { snapshot: 'x', skip: true }).refused).toMatch(/not both/);
+  expect(snapshotStep([], {})).toStrictEqual({ none: true });
+  expect(snapshotStep([], { skip: true }).refused).toMatch(/no new migration/);
 });

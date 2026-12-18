@@ -167,7 +167,7 @@ node tools/release.mjs status    # where it is
 - **Versions** come from konnect's last tag (`konnect@<version>`) and `--bump`. Nothing is committed.
 - **A plan that replaces a protected resource** (the instance among them) fails unless the release was started with `--allow-replacement`, which it passes to the deploy as `allow_replacement`; read the plan before `ship`.
 - **The Docker image** (`public.ecr.aws/m9v6l3f8/konnect` and `ghcr.io/konjir/konnect`, from `deploy/image`) has a job of its own in `release.yml`, which pushes it, for both architectures, with the role `konjir-konnect-image` (`deploy/terraform/github-oidc/image.tf`, which also makes the ECR Public repository) under the registry's default alias, `m9v6l3f8` (no custom alias could be had). A release is recorded only once its image is out.
-- **A new migration** needs a database snapshot first: `ship` refuses without `--snapshot <id>`, and checks that it is available and newer than the last deploy.
+- **A new migration** needs a database snapshot first: `ship` refuses without `--snapshot <id>`, and checks that it is available and newer than the last deploy. `--no-snapshot` ships without one, and the approval says so: only for a release Lee has said needs none, as the one that carries migrations 0067 and on, which is treated as a new installation (Lee, 2026-12-18).
 - **Approvals** are Claude's or Lee's. Never `ship` while a recovery is under way.
 - Merge nothing between `start` and `ship`: a deploy whose commit is no longer main's newest refuses to apply, and the release has to start again.
 
