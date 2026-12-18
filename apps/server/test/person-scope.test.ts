@@ -68,8 +68,7 @@ test('every tool\'s description is at most 600 characters', async () => {
   const { rpc, person } = await serve();
   const tools = (await rpc(person, 'tools/list')).body.result!.tools!;
   expect(tools.length).toBeGreaterThan(100);
-  // konjir_list_mentions goes with Mentions (docs/plans/konnect-streamline.md, 2.1).
-  const over = tools.filter((t) => t.name !== 'konjir_list_mentions' && t.description.length > 600).map((t) => `${t.name}: ${t.description.length}`);
+  const over = tools.filter((t) => t.description.length > 600).map((t) => `${t.name}: ${t.description.length}`);
   expect(over).toStrictEqual([]);
 });
 

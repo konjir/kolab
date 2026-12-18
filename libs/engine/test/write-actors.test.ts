@@ -144,7 +144,7 @@ test('no SQL write is outside konnect.ts, where the scan reads it; no production
   const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);
     const rel = p.slice(repo.length);
-    if (['node_modules', 'dist'].includes(f) || skipped.test(rel)) return [];
+    if (['node_modules', 'dist', '.svelte-kit', 'build'].includes(f) || skipped.test(rel)) return [];
     return statSync(p).isDirectory() ? sources(p) : /\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(f) ? [p] : [];
   });
   const files = ['apps', 'libs'].flatMap((d) => sources(join(repo, d))).map((p) => ({ path: p.slice(repo.length), text: readFileSync(p, 'utf8') }));
