@@ -172,6 +172,9 @@ test('the arrow keys move aria-activedescendant and wrap; ↑ from the first row
   await field(page).press('ArrowUp');
   await field(page).press('Enter');
   await expect(page).toHaveURL(`${KONNECT}/hub/search?q=%40bo`);
+  // The Search page opens on it and searches, rather than failing as it opens with ?q=.
+  await expect(page.getByTestId('search-field')).toHaveValue('@bo');
+  await expect(page.getByTestId('searched').or(page.getByTestId('search-empty'))).toBeVisible();
 
   // Nothing matches: it says so, and Enter alone searches messages.
   await shortcut(page);
@@ -181,6 +184,7 @@ test('the arrow keys move aria-activedescendant and wrap; ↑ from the first row
   await expect(page.getByTestId('finder-status')).toHaveText('No matches. Enter searches messages.');
   await field(page).press('Enter');
   await expect(page).toHaveURL(`${KONNECT}/hub/search?q=qqzzx`);
+  await expect(page.getByTestId('search-empty')).toBeVisible();
 });
 
 test('with konjir_find_items held back, no artifact\'s row shows for what was typed before', async () => {

@@ -44,6 +44,8 @@
   // The field follows the address when it changes elsewhere (Back, a link).
   $effect.pre(() => { if (q !== put) { put = q; typed = q; } });
 
+  // Declared before the query, which may run at once (the page opened with ?q=, say from the finder).
+  const budget = searchBudget();
   const search = createInfiniteQuery(() => ({
     queryKey: keys.search(data.team, q, where),
     enabled: !!session.cache.person && !!q,
@@ -59,7 +61,6 @@
     getNextPageParam: (last: { next?: string }) => last.next,
   }));
 
-  const budget = searchBudget();
   let waiting = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const searchFor = (next: string) => { put = next; void goto(searchHref(data.team, next, where), { replace: true, reset: false }); };
