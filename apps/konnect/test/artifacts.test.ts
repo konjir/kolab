@@ -199,3 +199,31 @@ test('konnect admin settings lists the installation\'s settings, and set_setting
   await ops.run(['admin', 'set_setting', 'key=artifacts.max_version_bytes', 'value=null'], { env: token });
   expect(await ann.run(['artifact', 'publish', 'big.bin', '--to', '#general'])).toMatch(/^Published big \(file, v1, 2\.0 KB\)/);
 });
+
+test('the agent\'s table tools: a .csv published is a table; it reads rows by filter with their indices, edits them from what it saw, and a stale edit is a conflict', async () => {
+  const { server, idp, signIn, ann: annId } = await teams();
+  const ann = machine(server.url, 'ann');
+  await signIn(ann, annId, 'hub');
+  await ann.run(['agent', 'add', 'helper'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const s = await serveMcp({ team: 'hub', url: server.url, file: `${ann.env.KONNECT_CONFIG_DIR}/agents/hub/helper.json`, label: 'helper', wake: false }, b);
+  const c = new Client({ name: 'harness-stand-in', version: '0' });
+  await c.connect(a);
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await c.callTool({ name, arguments: args });
+    return { text: (r.content as { text: string }[])[0].text, data: r.structuredContent as Record<string, any>, error: !!r.isError };
+  };
+  try {
+    const made = await call('konnect_artifact_publish', { to: '#general', file_name: 'stock.csv', content: 'item,qty\napples,3\npears,5\n' });
+    expect(made.text).toMatch(/^Published stock \(table, v1, /);
+    const id = made.data.artifact.id as string;
+    const read = await call('konnect_artifact_read_table', { artifact: id, where: { item: 'pears' } });
+    expect(read.text).toBe('stock v1: rows 1 to 1 of 1 matching (of 2)\nrow\titem\tqty\n1\tpears\t5');
+    expect(read.data).toMatchObject({ rows: [{ row: 1, values: { item: 'pears', qty: '5' } }], total: 2, matched: 1 });
+    const edited = await call('konnect_artifact_edit_table', { artifact: made.data.artifact.link, ops: [{ op: 'set', row: 1, column: 'qty', value: 6, was: '5' }, { op: 'insert_row', values: { item: 'plums' } }] });
+    expect(edited.text).toBe('Edited stock: v2, 3 rows of 2 columns.');
+    const stale = await call('konnect_artifact_edit_table', { artifact: id, ops: [{ op: 'set', row: 1, column: 'qty', value: '7', was: '5' }] });
+    expect(stale).toMatchObject({ error: true, text: expect.stringMatching(/row 1's qty is now "6", not "5".*what is there now is "6"/) });
+    expect((await call('konnect_artifact_read_table', { artifact: id, version: 1 })).text).toBe('stock v1 of 2: rows 1 to 2 of 2\nrow\titem\tqty\n0\tapples\t3\n1\tpears\t5');
+  } finally { await c.close(); await s.close(); }
+});

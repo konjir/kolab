@@ -27,9 +27,23 @@ import { helpFor } from './help.js';
 import { printable, storedName } from './names.js';
 
 /** The kinds an artifact may be, as the service names them (KINDS in @konjir/artifacts). */
-export const ARTIFACT_KINDS = ['markdown', 'code', 'html', 'svg', 'mermaid', 'image', 'pdf', 'file'] as const;
+export const ARTIFACT_KINDS = ['markdown', 'code', 'html', 'svg', 'mermaid', 'table', 'image', 'pdf', 'file'] as const;
 /** The kinds kept as text: shown as they are, never refused as bytes. */
-const TEXT_KINDS = ['markdown', 'code', 'html', 'svg', 'mermaid'];
+const TEXT_KINDS = ['markdown', 'code', 'html', 'svg', 'mermaid', 'table'];
+
+/** A table's rows as konjir_read_table gives them. */
+export interface TableRead {
+  title: string; version: number; latest_version: number; columns: string[];
+  rows: { row: number; values: Record<string, string> }[]; total: number; matched: number; offset: number;
+}
+
+/** A table's rows to read: what they are of, then each row's index and its cells, tab-separated under the columns' names. */
+export function tableLines(t: TableRead): string {
+  const cell = (v: string) => printable(v).replace(/[\t\r\n]+/g, ' ');
+  const head = `${printable(t.title)} v${t.version}${t.version < t.latest_version ? ` of ${t.latest_version}` : ''}: ${t.rows.length ? `rows ${t.offset + 1} to ${t.offset + t.rows.length} of ` : 'none of '}${t.matched}${t.matched === t.total ? '' : ` matching (of ${t.total})`}`;
+  if (!t.rows.length) return head;
+  return [head, ['row', ...t.columns.map(cell)].join('\t'), ...t.rows.map((r) => [String(r.row), ...t.columns.map((c) => cell(r.values[c] ?? ''))].join('\t'))].join('\n');
+}
 const VERBS = ['publish', 'update', 'get', 'list', 'open', 'link', 'unlink', 'delete'];
 
 /** An artifact as it may be named: its id, and, from its link, a version and the team it is in. */

@@ -24,9 +24,9 @@
  *   konnect_memory_write {name, profile?, version?, summary, text}
  *   konnect_memory_remove {name, profile?}  konnect memory remove
  *
- * and seven for artifacts, the team's files with versions (cmd-artifact.ts), each the service's own
- * konjir_*_artifact tool, but that publish and update also take `path`, a file on this machine,
- * which they upload over HTTP:
+ * and nine for artifacts, the team's files with versions (cmd-artifact.ts), each the service's own
+ * konjir_*_artifact or konjir_*_table tool, but that publish and update also take `path`, a file on
+ * this machine, which they upload over HTTP:
  *
  *   konnect_artifact_publish {to, title?, kind?, language?, content? | content_base64? | path?, file_name?, message?, reply_to?, edit?}
  *   konnect_artifact_update {artifact, content? | content_base64? | path?, file_name?, message?}
@@ -35,6 +35,8 @@
  *   konnect_artifact_delete {artifact}
  *   konnect_artifact_share {artifact, public, version?}
  *   konnect_artifact_set_edit {artifact, edit}
+ *   konnect_artifact_read_table {artifact, version?, where?, columns?, offset?, limit?}
+ *   konnect_artifact_edit_table {artifact, ops, message?}
  *
  * and two for files sent with a message (cmd-upload.ts), over the service's upload routes and its
  * konjir_read_upload:
@@ -92,7 +94,7 @@ import { spawn } from 'node:child_process';
 import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient, type ArtifactPosted, type ArtifactView } from './client.js';
 import { itemLines } from './cmd-find.js';
 import { pinnedLine } from './cmd-pins.js';
-import { ARTIFACT_KINDS, artifactDetail, artifactLines, artifactRef, conversationOf, lean, postedLine, readLocal, sizeOf } from './cmd-artifact.js';
+import { ARTIFACT_KINDS, artifactDetail, artifactLines, artifactRef, conversationOf, lean, postedLine, readLocal, sizeOf, tableLines, type TableRead } from './cmd-artifact.js';
 import { saveUpload, sendFiles, sentLines, uploadRef } from './cmd-upload.js';
 import type { UploadView } from './client.js';
 import { mkdtempSync } from 'node:fs';
@@ -744,6 +746,42 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   }, tool(async (c, a: { artifact: string; edit: 'maker' | 'members' }) => {
     const s = await c.artifactTool<{ artifact: string; edit: string }>('konjir_set_artifact_edit', { artifact: ref(a.artifact).id, edit: a.edit });
     return { text: s.edit === 'members' ? 'Anyone who can send in its conversation may add versions now.' : 'Only its maker, their owner and the team\'s owners may add versions now.', data: s };
+  }));
+
+  // A table artifact (CSV), read and edited a few rows at a time, by the service's konjir_read_table and konjir_edit_table.
+  const cell = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+  server.registerTool('konnect_artifact_read_table', {
+    description: 'A table artifact\'s rows (CSV, its first row the columns): those whose cells equal where\'s, each with its index (row), which konnect_artifact_edit_table takes; how many match and how many there are. columns picks some; offset and limit page (100 by default).',
+    inputSchema: z.object({
+      artifact: artifactId,
+      version: z.number().int().min(1).optional().describe('A version; the latest by default, or the one its link names'),
+      where: z.record(z.string(), cell).optional().describe('Only rows whose cells equal these, by column: {"status": "open"}'),
+      columns: z.array(z.string()).optional().describe('Only these columns'),
+      offset: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(1000).optional(),
+    }),
+  }, tool(async (c, a: { artifact: string; version?: number; where?: Record<string, unknown>; columns?: string[]; offset?: number; limit?: number }) => {
+    const r = ref(a.artifact);
+    const version = a.version ?? r.version;
+    const t = await c.artifactTool<TableRead>('konjir_read_table', { ...a, artifact: r.id, ...(version ? { version } : {}) });
+    return { text: tableLines(t), data: t as unknown as Record<string, unknown> };
+  }));
+
+  server.registerTool('konnect_artifact_edit_table', {
+    description: 'Edit a table artifact in place: ops applied in order to its latest version, all or none, as one new version. set {row, column, value, was?}, insert_row {at?, values?: {column: value}}, delete_row {row, was?: {column: value}}, add_column {name, at?}, rename_column {from, to}, delete_column {name}. Rows count from 0 below the header, as konnect_artifact_read_table gives them. Give was, what you saw: if it has changed since, nothing is applied and the conflict says what is there now. Who may is its edit setting.',
+    inputSchema: z.object({
+      artifact: artifactId,
+      ops: z.array(z.object({
+        op: z.enum(['set', 'insert_row', 'delete_row', 'add_column', 'rename_column', 'delete_column']),
+        row: z.number().int().min(0).optional(), column: z.string().optional(), value: cell.optional(),
+        was: z.union([cell, z.record(z.string(), cell)]).optional(), at: z.number().int().min(0).optional(),
+        values: z.record(z.string(), cell).optional(), name: z.string().optional(), from: z.string().optional(), to: z.string().optional(),
+      })).min(1).max(500),
+      message: z.string().optional().describe('Words to say the new version with in its conversation; without them, edits soon after another are not said there'),
+    }),
+  }, tool(async (c, a: { artifact: string; ops: Record<string, unknown>[]; message?: string }) => {
+    const r = await c.artifactTool<{ artifact: ArtifactView; message: string | null; rows: number; columns: string[] }>('konjir_edit_table', { ...a, artifact: ref(a.artifact).id });
+    return { text: `Edited ${printable(r.artifact.title)}: v${r.artifact.latest_version}, ${r.rows} row${r.rows === 1 ? '' : 's'} of ${r.columns.length} column${r.columns.length === 1 ? '' : 's'}.`, data: { ...r, artifact: lean(r.artifact) } };
   }));
 
   // Files sent with a message: uploaded from this machine over HTTP, then one message with them all.

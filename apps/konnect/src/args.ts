@@ -178,7 +178,7 @@ export function parseArgs(argv: string[]): Args {
     if (w === '--new-code') { a.newCode = true; continue; }
     if (w === '--yes') { a.yes = true; continue; }
     if (w === '--to') { a.to = value(i, 'where to post it: \'#channel\' or @member'); i++; continue; }
-    if (w === '--kind') { a.kind = value(i, 'a kind: markdown, code, html, svg, mermaid, image, pdf or file'); i++; continue; }
+    if (w === '--kind') { a.kind = value(i, 'a kind: markdown, code, html, svg, mermaid, table, image, pdf or file'); i++; continue; }
     if (w === '--language') { a.language = value(i, 'a code artifact\'s language, such as ts or python'); i++; continue; }
     if (w === '--edit') {
       const v = value(i, 'maker or members');

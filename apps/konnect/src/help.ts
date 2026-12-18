@@ -253,7 +253,7 @@ const HOST = `  konnect host list                 your machines that host, and t
 const ARTIFACT = `  konnect artifact publish <file> --to '#channel'|@member
                                     share a file as an artifact: posted as a card that opens beside
                                     the chat in konnect's app, with versions. --title <text>, --kind
-                                    markdown|code|html|svg|mermaid|image|pdf|file and --language <ts>
+                                    markdown|code|html|svg|mermaid|table|image|pdf|file and --language <ts>
                                     say what it is when its name doesn't; -m <text> goes with its
                                     card; --reply <id> answers a message; --edit members lets anyone
                                     who can send there add versions (else its maker, their owner
