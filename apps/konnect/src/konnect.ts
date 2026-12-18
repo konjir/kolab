@@ -22,7 +22,7 @@ import { complete, completion } from './cmd-completion.js';
 import { instructions, memory, profile } from './cmd-config.js';
 import { doctor } from './cmd-doctor.js';
 import { lookForUpdate, lookInBackground, sayUpdated, update } from './cmd-update.js';
-import { host } from './cmd-host.js';
+import { host, thisMachine } from './cmd-host.js';
 import { lease } from './cmd-lease.js';
 import { history, receive, search, sendMessage, status } from './cmd-messages.js';
 import { channel, logOut, login, team } from './cmd-team.js';
@@ -185,12 +185,14 @@ export async function main(argv: string[], io: IO = {}) {
     const wakeOn = listenList(parsed.wakeOn.length ? parsed.wakeOn.join(',') : parsed.listen ?? env.KONNECT_WAKE_ON ?? env.KONNECT_LISTEN ?? undefined);
     const actFor = parsed.actFor ?? (ACT_FOR.includes(env.KONNECT_ACT_FOR as ActFor) ? env.KONNECT_ACT_FOR as ActFor : undefined);
     const own = parsed.systemPrompt ?? env.KONNECT_SYSTEM_PROMPT;
-    // The profile it runs with, when the entry names one: else the one of its own name, if its owner has one.
+    // The profile an entry names: read only when the service keeps none for the agent (config.ts).
     const named = parsed.profile ?? env.KONNECT_PROFILE;
     const withProfile = named !== undefined && PROFILE.test(named) ? named : undefined;
+    // What konnect agent run started it in, said with its state, and this machine's name.
+    const runs = runsWord(env.KONNECT_RUNS);
     // Agents of the owner's that direct this one: names alone, and only for an agent that carries out its owner's messages.
     const directedBy = actFor === 'me' ? (parsed.directedBy ?? (env.KONNECT_DIRECTED_BY ?? '').split(',')).map((l) => l.trim()).filter((l) => /^[a-z0-9][a-z0-9-]{0,23}$/.test(l)) : [];
-    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(directedBy.length ? { directedBy } : {}), ...(own ? { own } : {}), ...(withProfile ? { profile: withProfile } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' || env.KONNECT_WAKE === 'served' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
+    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(directedBy.length ? { directedBy } : {}), ...(own ? { own } : {}), ...(withProfile ? { profile: withProfile } : {}), ...(runs ? { runs: { ...runs, ...(thisMachine() ? { machine: thisMachine() } : {}) } } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' || env.KONNECT_WAKE === 'served' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
       // Claude Code's hooks say when the harness waits for a message, and when it waits for its
       // person or has failed (cmd-harness.ts); any other harness is only known to be running.
       ...(env.KONNECT_WAKE === 'hook' ? { state: () => harnessSaid(mcpTeam, as.label, env) ?? (waitingNow(mcpTeam, as.label, env) ? 'idle' as const : 'working' as const) } : {}),
@@ -252,4 +254,15 @@ export async function main(argv: string[], io: IO = {}) {
     case 'completion': return completion(ctx, rest);
     default: throw new UsageError(`konnect has no command ${printable(cmd)}: run konnect --help`);
   }
+}
+
+/** KONNECT_RUNS, as konnect agent run writes it: { harness, level }, each a short word; anything else is left out. */
+function runsWord(given: string | undefined): { harness?: string; level?: string } | undefined {
+  if (!given) return undefined;
+  let o: unknown;
+  try { o = JSON.parse(given); } catch { return undefined; }
+  if (!o || typeof o !== 'object') return undefined;
+  const word = (v: unknown) => (typeof v === 'string' && /^[a-z0-9.-]{1,40}$/.test(v) ? v : undefined);
+  const { harness, level } = o as Record<string, unknown>;
+  return { ...(word(harness) ? { harness: word(harness) } : {}), ...(word(level) ? { level: word(level) } : {}) };
 }

@@ -457,7 +457,7 @@ async function hostRun(ctx: Ctx, team: string, name: string, session: string, un
       if (r.failed.length || r.needs_login.length) return r;
       for (const a of asked.agents) {
         try {
-          // The profile a request names is read here, and the agent runs at ask: asked is {} for a request that names none, and the profile of the agent's own name is then read, as it is for any agent started here.
+          // The profile a request names is read here, and the agent runs at ask: asked is {} for a request that names none, and the profile kept for the agent is then read, as it is for any agent started here.
           const s = await startInBackground(ctx, kind, { team, owner: me, name: a.name, tool: asked.harness, extra: [], said: { actFor: asked.act_for, wakeOn: asked.wake_on ?? [], systemPrompt: asked.system_prompt }, asked: asked.v === 2 && asked.profile !== undefined ? { profile: asked.profile } : {} });
           const lines = levelLines(s.runs, { tool: asked.harness, profile: s.profile, where: name });
           r.started.push({ name: a.name, session: s.session, ...(s.profile ? { profile: s.profile } : {}), ...(s.runs.level ? { level: s.runs.level } : {}), ...(lines.length ? { said: lines } : {}) });
@@ -588,7 +588,7 @@ async function hostRun(ctx: Ctx, team: string, name: string, session: string, un
         w.down ??= now;
         let read = profilesRead.get(a.name);
         if (!read || now - read.at > PROFILE_READ_MS) {
-          try { read = { at: now, profile: (await configFor(client, a.name, a.profile, true)).profile }; } catch { continue; }
+          try { read = { at: now, profile: (await configFor(client, a.name, a.profile)).profile }; } catch { continue; }
           profilesRead.set(a.name, read);
         }
         const timed = (schedulesOf(read.profile) ?? []).filter((s) => !s.while_idle);

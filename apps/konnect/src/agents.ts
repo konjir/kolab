@@ -137,7 +137,7 @@ export function keepKonnect(keep: { from: string; to: string }) {
  * (whose messages it carries out, the channels that wake it, the owner's own words), and the
  * service's URL when it isn't the hosted one. No token.
  */
-export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; actFor?: string; directedBy?: string[]; systemPrompt?: string; profile?: string; url?: string; configDir?: string; xdgConfigHome?: string }): Record<string, string> {
+export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; actFor?: string; directedBy?: string[]; systemPrompt?: string; profile?: string; url?: string; configDir?: string; xdgConfigHome?: string; runs?: { harness: string; level?: string } }): Record<string, string> {
   return {
     KONNECT_TEAM: o.team, KONNECT_AGENT: o.label,
     // Where konnect keeps the agent's login, when it isn't the usual place: a harness needn't hand its own
@@ -148,8 +148,10 @@ export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; ac
     // names neither is an older konnect's, and reads as nobody and no lead.
     KONNECT_ACT_FOR: o.actFor ?? 'nobody',
     KONNECT_DIRECTED_BY: (o.directedBy ?? []).join(','),
-    // The profile it runs with, always named for the same reason: empty for the one of its own name, when its owner has one.
+    // The profile it runs with, always named for the same reason, and empty unless the service keeps none for the agent (an older one): the service says which (config.ts).
     KONNECT_PROFILE: o.profile ?? '',
+    // What konnect agent run started it in, said with its state (konjir_say_state's runs): named for the same reason, and empty in an entry agent add prints.
+    KONNECT_RUNS: o.runs ? JSON.stringify(o.runs) : '',
     ...(o.wakeOn?.length ? { KONNECT_WAKE_ON: o.wakeOn.join(',') } : {}),
     ...(o.systemPrompt?.trim() ? { KONNECT_SYSTEM_PROMPT: o.systemPrompt } : {}),
     ...(o.url ? { KONNECT_URL: o.url } : {}),

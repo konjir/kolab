@@ -82,12 +82,12 @@ const AGENT = `  konnect agent list                your agents in the team, what
                                     --act-for me; once for each. Without it, no agent's
   --wake-on <channel>               every message in the channel wakes the agent; once for each channel
   --system-prompt <text>            words of your own for this agent, added last
-  --profile <name>                  run with this profile of yours (konnect profile): its instructions
-                                    and memory, and its --act-for, --directed-by and --wake-on unless
-                                    given here. Without it, the profile named as the agent is, if any
-                                    (with --count, researcher-2 runs with researcher unless it has
-                                    a profile of its own name). With --on, that machine reads
-                                    the profile itself
+  --profile <name>                  run with this profile of yours (konnect profile), and keep it for
+                                    the agent: its instructions and memory, and its --act-for,
+                                    --directed-by and --wake-on unless given here. Without it, the
+                                    profile kept for the agent (or chosen on its page in the app);
+                                    --profile '' keeps none. With --count, every one runs with it.
+                                    With --on, that machine reads the profile itself
   For agent run alone:
   --background                      keep the harness running in tmux or screen, apart from this terminal
   --count <n>                       with --background or --on: start <n> agents, <name>-1 to <name>-<n>

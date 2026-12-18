@@ -13,6 +13,9 @@ import type { AgentConfig, ConfigVersion, Note, NoteLine, Profile, ProfileChange
 import type { AgentState, Channel, ChannelDeletion, ChannelMessage, DeletedChannel, Found, Member, Message } from './names.js';
 
 /** What a server that can't do something yet answers, said plainly. */
+/** What a running agent started with (konjir_say_state's runs, docs/plans/konnect-agent-config.md, 9.2): each null when unknown. */
+export interface Runs { profile: string | null; profile_version: number | null; harness: string | null; harness_version: string | null; level: string | null; machine: string | null; konnect: string | null }
+
 export class NotYet extends Error {}
 
 /** konnect's own refusal of a call (a tool error), told apart from a call that never reached it. */
@@ -339,7 +342,7 @@ export class TeamClient {
   async leases(): Promise<Lease[]> { return (await this.newer<{ leases: Lease[] }>('konjir_list_leases', {}, 'hold leases')).leases; }
 
   /** konjir_say_state: a running agent says what it is doing, for the lists; an older service that has no such tool is told nothing (NotYet). */
-  sayState(state: AgentState | 'gone', note?: string) { return this.newer<{ state: string }>('konjir_say_state', { state, ...(note ? { note } : {}) }, 'say what an agent is doing'); }
+  sayState(state: AgentState | 'gone', note?: string, runs?: Runs) { return this.newer<{ state: string }>('konjir_say_state', { state, ...(note ? { note } : {}), ...(runs ? { runs } : {}) }, 'say what an agent is doing'); }
 
   /** konjir_list_my_agents_status: each of the person's own agents, with its state and what it needs of them. */
   async agentsStatus(): Promise<AgentStatus[]> { return (await this.newer<{ agents: AgentStatus[] }>('konjir_list_my_agents_status', {}, 'say what your agents need of you')).agents; }
@@ -407,6 +410,20 @@ export class TeamClient {
 
   /** konjir_read_agent_config: the person's instructions, one profile when `profile` names one they have, and the memory index. */
   agentConfig(profile?: string) { return this.newer<AgentConfig>('konjir_read_agent_config', { ...(profile ? { profile } : {}) }, KEEPS); }
+
+  /**
+   * konjir_read_agent_config for the agent named `label`: with the profile its person keeps for it
+   * in this team (agent_runs_with). Undefined from a service older than that, which takes no agent.
+   */
+  async agentConfigOf(label: string): Promise<AgentConfig | undefined> {
+    try { return await this.newer<AgentConfig>('konjir_read_agent_config', { agent: label }, KEEPS); } catch (e) {
+      if (!(e instanceof NotYet) && /unknown argument.*\bagent\b/i.test(String((e as Error)?.message ?? e))) return undefined;
+      throw e;
+    }
+  }
+
+  /** konjir_set_agent_profile (a person): the profile their agent `label` runs with here from its next start; '' for none. NotYet from a service that keeps none. */
+  setAgentProfile(label: string, profile: string) { return this.newer<{ agent: string; profile: string | null; changed: boolean }>('konjir_set_agent_profile', { agent: label, profile }, 'keep the profile an agent runs with'); }
 
   /** konjir_list_profiles. */
   async profiles(): Promise<ProfileLine[]> { return (await this.newer<{ profiles: ProfileLine[] }>('konjir_list_profiles', {}, KEEPS)).profiles; }

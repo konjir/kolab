@@ -91,7 +91,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
 import type { ActFor } from './args.js';
 import { spawn } from 'node:child_process';
-import { CLIENT_NAME, NotYet, Refused, SignInError, TeamClient, type ArtifactPosted, type ArtifactView } from './client.js';
+import { CLIENT_INFO, CLIENT_NAME, NotYet, Refused, SignInError, TeamClient, type ArtifactPosted, type ArtifactView, type Runs } from './client.js';
 import { itemLines } from './cmd-find.js';
 import { pinnedLine } from './cmd-pins.js';
 import { ARTIFACT_KINDS, artifactDetail, artifactLines, artifactRef, conversationOf, lean, postedLine, readLocal, sizeOf, tableLines, type TableRead } from './cmd-artifact.js';
@@ -121,8 +121,13 @@ export interface McpOptions {
   directedBy?: string[];
   /** The owner's own words for the system prompt (`--system-prompt`, KONNECT_SYSTEM_PROMPT). */
   own?: string;
-  /** The profile the agent runs with (`--profile`, KONNECT_PROFILE): else the one of its own name, when its owner has one. */
+  /** The profile an entry names (KONNECT_PROFILE): read only when the service keeps none for the agent (config.ts). */
   profile?: string;
+  /**
+   * What konnect agent run started the agent in (KONNECT_RUNS) and on which machine: said with its
+   * state (konjir_say_state's runs), with the profile and version it read as it started.
+   */
+  runs?: { harness?: string; level?: string; machine?: string };
   /** Where what the agent last read of its instructions is kept: beside its login unless given. */
   configFile?: string;
   /** Whether to hold the subscription stream and wake the agent (true by default). */
@@ -224,6 +229,9 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   let unsaid = 0;
   /** A service older than blocked and failed refuses them: it is then told what it knows instead, and never asked again. */
   let plain = false;
+  /** What it started with, once its configuration is first read; not said to a service that doesn't take it. */
+  let runs: Runs | undefined;
+  let saysRuns = !!opts.runs;
   // Both read as working there: a message to either waits, and idle would promise a turn at once.
   const older = (state: AgentState | 'gone') => (state === 'blocked' || state === 'failed' ? 'working' as const : state);
   const say = (state: AgentState | 'gone', note?: string): Promise<void> => {
@@ -233,9 +241,16 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       const c = await client.catch(() => undefined);
       if (!c) return;
       const needsOwner = state === 'blocked' || state === 'failed';
+      const with_ = saysRuns ? runs : undefined;
       try {
-        if (plain && needsOwner) await c.sayState(older(state)); else await c.sayState(state, needsOwner ? note : undefined);
+        if (plain && needsOwner) await c.sayState(older(state), undefined, with_); else await c.sayState(state, needsOwner ? note : undefined, with_);
       } catch (e) {
+        // A service older than runs calls it an unknown argument: said again without it, and never again with it.
+        if (with_ && e instanceof Refused && /unknown argument.*\bruns\b/.test(e.message)) {
+          saysRuns = false;
+          await c.sayState(plain ? older(state) : state, plain || !needsOwner ? undefined : note).catch(() => undefined);
+          return;
+        }
         // A service with no such tool is asked no more (NotYet). One that has the tool and doesn't
         // know these two states, or a note, is older than them: it calls the arguments invalid, and
         // is asked again plainly. Any other refusal (a limit, say) is of this one say alone, and the
@@ -249,6 +264,8 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     }).finally(() => { unsaid--; });
     return said;
   };
+  /** Has the next look say the state again at once: what it started with is known. */
+  let sayNow = () => undefined as void;
   const startSaying = () => {
     if (saying) return;
     const now = opts.state ?? (() => 'running' as const);
@@ -257,6 +274,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     // seconds behind, not half a minute; said again every so often all the same, so the service keeps it.
     let last: string | undefined;
     let at = 0;
+    sayNow = () => { last = undefined; };
     const look = () => {
       // Never queued behind one still on its way: a slow service would otherwise gather a backlog
       // of says, and the last word, gone, would wait behind them all and be given up on as it closes.
@@ -395,6 +413,10 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     first.then((c) => inTurn(async () => {
       try {
         const config = await readConfig(c);
+        if (opts.runs && !runs) {
+          runs = { profile: config.profile?.name ?? null, profile_version: config.profile?.version ?? null, harness: opts.runs.harness ?? null, harness_version: null, level: opts.runs.level ?? null, machine: opts.runs.machine ?? null, konnect: CLIENT_INFO.version };
+          sayNow();
+        }
         // In time, it is what the system prompt is made from. Too late, the prompt was made from the kept
         // copy, which stays what the agent has read: it is told of the difference instead (below).
         if (!gaveUp) keepConfig(keptFile, config);
@@ -928,7 +950,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     }));
 
     // ---- the schedules of the profile it runs with ----
-    const NO_PROFILE = 'You run with no profile, and a schedule is kept in one: your owner makes you a profile with konnect profile set <name> (one of your own name is yours without more), and schedules go in it.';
+    const NO_PROFILE = 'You run with no profile, and a schedule is kept in one: your owner makes a profile with konnect profile set <name> and chooses it for you (on your page in konnect\'s app, or konnect agent run --profile <name>), and schedules go in it.';
     const KEEPS_NO_SCHEDULES = 'konnect\'s service keeps no schedules yet: it is older than this konnect.';
     /** The profile it runs with, and its schedules, as they are now. */
     const scheduled = async (c: TeamClient) => {

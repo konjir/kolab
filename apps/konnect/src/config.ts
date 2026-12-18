@@ -11,13 +11,11 @@
  * sends `team_instructions`, the person's for the team, which an agent is given after their own:
  * that one read is all konnect keeps of layers.
  *
- * An agent runs with the profile named where it starts (`--profile`, KONNECT_PROFILE), else with
- * the profile of its own name when its person has one. `researcher-1` to `researcher-<n>`, which
- * `--count` starts, run with `researcher` when they have none of their own name. Started here,
- * an agent that only happens to end in a number is not taken for one. Started in the background
- * or on a host (`--on`), konnect can't tell a counted name from another, so any name ending in
- * `-<n>` with no profile of its own runs with the profile of the name before it: its instructions
- * and memory alone, since whom it acts for and what wakes it come from the one who started it.
+ * An agent runs with the profile its person keeps for it in the team (agent_runs_with,
+ * docs/plans/konnect-agent-config.md, 9.1): chosen in the app, or by --profile on `konnect agent
+ * run` and `add`, which keeps it. A profile named where it starts (KONNECT_PROFILE, in an entry an
+ * earlier konnect printed) is read only when none is kept, as is any against a service that keeps
+ * none. What an agent is called no longer chooses its profile.
  *
  * What an agent's konnect last read is kept beside the agent's login (`<name>.config.json`): it is
  * what the agent starts from when the service can't be reached, and what a later read is compared
@@ -54,7 +52,7 @@ export interface Note extends NoteLine { text: string }
  * What an agent's konnect reads as it starts (konjir_read_agent_config). `team_instructions` comes
  * only from a service that still has layers, and is given to the agent after `instructions`.
  */
-export interface AgentConfig { owner: string; team?: string; instructions: { text: string; version: number }; team_instructions?: { text: string; version: number }; profile: Profile | null; notes: NoteLine[] }
+export interface AgentConfig { owner: string; team?: string; instructions: { text: string; version: number }; team_instructions?: { text: string; version: number }; profile: Profile | null; notes: NoteLine[]; agent?: { name: string; profile: string | null } }
 /** One write to a profile or a note (konjir_list_config_versions). */
 export interface ConfigVersion {
   kind: 'profile' | 'note'; profile: string; note?: string; version: number; written_by: string; by_agent: boolean; written_at: string;
@@ -64,17 +62,22 @@ export interface ConfigVersion {
 export interface ProfileChanges { purpose?: string; instructions?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null; schedules?: ProfileSchedule[] }
 
 /**
- * What the agent `label` runs under: the person's instructions, the profile `named` or, with none
- * named, the one of the agent's own name, and the memory index. `counted` says the agent is one
- * `--count` named (`researcher-2`): with no profile of its own name it then runs with `researcher`'s.
+ * What the agent `label` runs under: the person's instructions, the profile kept for it (else
+ * `named`, else none), and the memory index. A kept profile that was removed is refused, saying how
+ * to choose another: the agent isn't started with none in its place.
  */
-export async function configFor(c: TeamClient, label: string, named?: string, counted = false): Promise<AgentConfig> {
-  if (named) return c.agentConfig(named);
-  const own = await c.agentConfig(label);
-  const base = label.replace(/-\d+$/, '');
-  if (own.profile || !counted || base === label || !PROFILE.test(base)) return own;
-  return c.agentConfig(base);
+export async function configFor(c: TeamClient, label: string, named?: string): Promise<AgentConfig> {
+  const kept = await c.agentConfigOf(label);
+  if (kept === undefined) return c.agentConfig(named);
+  const keeps = kept.agent?.profile;
+  if (keeps) {
+    if (!kept.profile) throw new ProfileGone(`your agent ${label} runs with profile ${keeps}, which is gone: choose another on its page in konnect's app, or with konnect agent run --profile <name> ${label} <harness>, or none with --profile ''`);
+    return kept;
+  }
+  return named ? c.agentConfig(named) : kept;
 }
+/** The profile kept for an agent was removed: it isn't started until another is chosen. */
+export class ProfileGone extends Error {}
 
 /** A configuration with nothing in it: what an agent that started without one is compared with, so it is told of the one it didn't read. */
 export const NO_CONFIG: AgentConfig = { owner: '', instructions: { text: '', version: 0 }, profile: null, notes: [] };

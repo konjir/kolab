@@ -53,7 +53,7 @@ export function withPort(extra: string[], port: () => Promise<number>): Promise<
 
 export interface OpenCodeWake {
   team: string; url: string; file: string; label: string; owner: string; port: number; wakeOn?: string;
-  /** The profile the agent runs with, when one is named: else the one of its own name. */
+  /** The profile an entry names: read only when the service keeps none for the agent (config.ts). */
   profile?: string;
   /** How a prompt is put in OpenCode's box, and how the box is submitted; by default its API on this machine. Each resolves false when OpenCode didn't take it. */
   append?: (text: string) => Promise<boolean>;

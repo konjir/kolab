@@ -100,7 +100,10 @@ test('konnect agent run holds the harness to its profile\'s level, and to ask wi
   await ann.run(['profile', 'set', 'researcher', '--instructions', 'Cite sources.', '--permissions', 'all']);
   await ann.run(['profile', 'set', 'editor', '--instructions', 'Edit.', '--permissions', 'edits']);
   await ann.run(['profile', 'set', 'plain', '--instructions', 'Nothing more.']);
-  await ann.run(['agent', 'add', 'researcher', 'editor', 'plain', 'nobody'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self });
+  const allowed = (u: URL) => { idp.next(annId); void browse(u, pressing('decision=allow')); };
+  await ann.run(['agent', 'add', 'researcher', 'editor', 'plain', 'nobody'], { open: allowed, self });
+  // Each keeps the profile of its own name: a name alone chooses none.
+  for (const name of ['researcher', 'editor', 'plain']) await ann.run(['agent', 'add', '--profile', name, name], { self });
   const run = async (argv: string[]) => { ann.err.length = 0; await ann.run(['agent', 'run', ...argv], { self, start, wakeOpenCode: noWake, port: async () => 4999, openCodeVersion: async () => 1 }); return { c: started.at(-1)!, said: ann.err.join('\n') }; };
 
   let r = await run(['researcher', 'claude']);
