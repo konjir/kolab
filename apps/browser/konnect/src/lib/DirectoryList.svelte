@@ -3,7 +3,8 @@
   (people.ts's directoryOf): compact in Home's list (`compact`), and with each conversation's last
   message, time and unread in the DMs screen. A row opens its DM, whether or not one exists yet.
   An agent under its person hangs from them on a branch; the person's own agents, under a caption
-  ("Your agents") and no person's row, stand at the list's edge with no branch.
+  ("Your agents") and no person's row, stand at the list's edge with no branch, and everyone after
+  them under "Directory".
 
   An agent's row with a conversation offers Clear conversation… (ClearConversation.svelte) on a
   right-click, or a long press on a phone.
@@ -96,7 +97,8 @@
 {/snippet}
 
 <div class="directory" data-testid="directory">
-  {#each directory.groups as g (g.owner)}
+  {#each directory.groups as g, i (g.owner)}
+    {#if i > 0 && directory.groups[i - 1]!.you}<p class="caption" data-testid="directory-caption">Directory</p>{/if}
     <div class="group" class:you={g.you} data-testid="dm-group-{g.owner}" data-owner={g.owner}>
       {#if g.person}{@render row(g.person, false)}{:else}<p class="caption">{caption(g)}</p>{/if}
       {#each g.agents as a (a.actor)}{@render row(a, true, !!g.person)}{/each}

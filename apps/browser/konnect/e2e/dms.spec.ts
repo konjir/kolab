@@ -22,6 +22,7 @@ test('DMs list every member, people and agents, conversation or not, each person
   await expect(directory(page).locator('[data-testid^="dm-group-"]')).toHaveText([/Your agents/, /bo/, /cy/, /di/]);
   expect(await directory(page).locator('[data-testid^="dm-group-"]').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-owner')))).toStrictEqual(['ann', 'bo', 'cy', 'di']);
   await expect(directory(page).getByTestId('dm-group-ann').locator('.caption')).toHaveText('Your agents');
+  await expect(directory(page).getByTestId('directory-caption')).toHaveText('Directory');
   expect(await actors(page, 'ann')).toStrictEqual(['ann-kj']);
   expect(await actors(page, 'bo')).toStrictEqual(['bo', 'bo-builder', 'bo-reviewer']);
   await expect(directory(page).getByTestId('dm-row-bo-builder')).toHaveAttribute('data-kind', 'agent');
