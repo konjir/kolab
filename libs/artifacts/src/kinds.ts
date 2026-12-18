@@ -4,15 +4,15 @@
  * render"). Pure, so konnect's app reads it too (`@konjir/artifacts/kinds`).
  */
 
-export const KINDS = ['markdown', 'code', 'html', 'svg', 'mermaid', 'image', 'pdf', 'file'] as const;
+export const KINDS = ['markdown', 'code', 'html', 'svg', 'mermaid', 'table', 'image', 'pdf', 'file'] as const;
 export type ArtifactKind = (typeof KINDS)[number];
 
 /** The kinds kept as UTF-8 text, which an agent reads and writes as text and the app shows as code. */
-export const TEXT_KINDS: readonly ArtifactKind[] = ['markdown', 'code', 'html', 'svg', 'mermaid'];
+export const TEXT_KINDS: readonly ArtifactKind[] = ['markdown', 'code', 'html', 'svg', 'mermaid', 'table'];
 export const isText = (k: ArtifactKind) => TEXT_KINDS.includes(k);
 
-/** The kinds that have a Preview beside their Code: what they draw differs from what they say. */
-export const PREVIEWED: readonly ArtifactKind[] = ['markdown', 'html', 'svg', 'mermaid'];
+/** The kinds that have a Preview beside their Code: what they draw differs from what they say (a table's preview is its grid). */
+export const PREVIEWED: readonly ArtifactKind[] = ['markdown', 'html', 'svg', 'mermaid', 'table'];
 
 /** The kinds drawn in the sandboxed frame (the server's frame route), where their scripts run apart from konnect. */
 export const FRAMED: readonly ArtifactKind[] = ['html', 'mermaid'];
@@ -38,6 +38,7 @@ export function contentTypeOf(kind: ArtifactKind, given?: string | null, fileNam
     case 'html': return 'text/html; charset=utf-8';
     case 'svg': return 'image/svg+xml';
     case 'mermaid': return 'text/plain; charset=utf-8';
+    case 'table': return 'text/csv; charset=utf-8';
     case 'pdf': return 'application/pdf';
     case 'image': return IMAGE_TYPES[extOf(fileName)] ?? (given && Object.values(IMAGE_TYPES).includes(given) ? given : 'application/octet-stream');
     case 'file': return given && /^[a-z]+\/[a-z0-9.+-]+$/i.test(given) && !/html|xml|svg|javascript/i.test(given) ? given.toLowerCase() : 'application/octet-stream';
@@ -67,6 +68,8 @@ export function detect(o: { kind?: string | null; fileName?: string | null; cont
   else if (ext === 'html' || ext === 'htm' || type === 'text/html') kind = 'html';
   else if (ext === 'svg' || type === 'image/svg+xml') kind = 'svg';
   else if (ext === 'mmd' || ext === 'mermaid') kind = 'mermaid';
+  // CSV is a table (table.ts): the publisher falls back to code (csv) for one that isn't a table konnect keeps.
+  else if (ext === 'csv' || type === 'text/csv') kind = 'table';
   else if (ext === 'pdf' || type === 'application/pdf') kind = 'pdf';
   else if (IMAGE_TYPES[ext] || Object.values(IMAGE_TYPES).includes(type)) kind = 'image';
   else if (LANGUAGES[ext] || type.startsWith('text/') || type === 'application/json') kind = 'code';

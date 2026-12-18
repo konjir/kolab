@@ -975,7 +975,7 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
     await db.exec(UNDO_0041);
     await db.exec(UNDO_0040);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80] });
     expect((await db.query(`select actor_id, machine_key, place, last_used_at from session order by actor_id`)).rows).toStrictEqual([
       { actor_id: 'alice', machine_key: `client:${s.client}`, place: null, last_used_at: null },
       { actor_id: 'alice-pm', machine_key: 'agent', place: null, last_used_at: null },
@@ -1098,7 +1098,7 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
     await db.query(`insert into admin_raise(id, session_id, actor_id, expires_at) values ($1, $2, 'lee', now() + interval '10 minutes')`, ['r'.repeat(43), session]);
     await db.query(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at, raise_id)
       values ($1, $2, 'github', 'konjir-raise', 'http://127.0.0.1:9/oauth/raise', $3, now() + interval '10 minutes', $4)`, ['b'.repeat(43), 's'.repeat(43), 'c'.repeat(43), 'r'.repeat(43)]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80] });
     expect((await db.query(`select client_id from oauth_request`)).rows).toStrictEqual([{ client_id: 'konjir-web' }]);
     expect((await db.query(`select to_regclass('admin_raise') as t`)).rows).toStrictEqual([{ t: null }]);
     for (const [table, column] of [['session', 'admin_until'], ['oauth_request', 'raise_id']]) {
@@ -1900,7 +1900,7 @@ test('a database at 0071 reaches 0072: Apple\'s identities go, their people stay
     await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at)
       values ('${'d'.repeat(43)}', '${'e'.repeat(43)}', 'github', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes')`);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72, 73, 74, 75, 76, 77, 78, 79] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72, 73, 74, 75, 76, 77, 78, 79, 80] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select provider, subject, actor_id from identity order by 1, 2`)).rows).toStrictEqual([{ provider: 'github', subject: '101', actor_id: 'ann' }]);
     // The people stay, Bo with no identity left.
@@ -1926,7 +1926,7 @@ test('a database at 0077 with replies reaches 0078: each channel message says wh
       ('c1', 'hub', $1, 'ann', 'Deployed', 0, null), ('c2', 'hub', $1, 'bo', 'thanks', 0, 'c1'), ('c3', 'hub', $1, 'ann', 'np', 0, 'c2')`, [general]);
     // An archived team's messages are given theirs too: the update is the migration's alone.
     await db.exec(`update team set archived_at = now() where id = 'hub'`);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [78, 79] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [78, 79, 80] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select id, reply_to_by from channel_message order by id`)).rows)
       .toStrictEqual([{ id: 'c1', reply_to_by: null }, { id: 'c2', reply_to_by: 'ann' }, { id: 'c3', reply_to_by: 'bo' }]);
@@ -1961,13 +1961,36 @@ test('a database at 0078 with pins reaches 0079: a pin has no end date, and a pi
     await db.query(`insert into pin(id, team_id, channel_id, channel_message_id, label, pinned_by, until) values
       ('p1', 'hub', $1, 'c1', 'Runbook', 'ann', null), ('p2', 'hub', $1, 'c2', null, 'ann', now() - interval '1 hour'),
       ('p3', 'hub', $1, 'c3', 'Freeze', 'ann', now() + interval '7 days')`, [general]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [79] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [79, 80] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select column_name from information_schema.columns where table_schema = 'public' and table_name = 'pin' and column_name = 'until'`)).rows).toStrictEqual([]);
     expect((await db.query(`select indexname from pg_indexes where indexname = 'pin_until'`)).rows).toStrictEqual([]);
     expect((await db.query(`select id, channel_message_id, label from pin order by id`)).rows).toStrictEqual([
       { id: 'p1', channel_message_id: 'c1', label: 'Runbook' }, { id: 'p2', channel_message_id: 'c2', label: null }, { id: 'p3', channel_message_id: 'c3', label: 'Freeze' }]);
     expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0079_pin_no_end_date\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0079 with artifacts reaches 0080: an artifact may be a table, every one kept stays as it was, and a kind outside the list is still refused', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'artifact_tables');
+  expect(MIGRATIONS[at].version).toBe(80);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann')`);
+    const general = (await db.query<{ id: string }>(`select id from channel where team_id = 'hub' and name = 'general'`)).rows[0].id;
+    const insert = (id: string, kind: string) => db.query(`insert into artifact(id, team_id, channel_id, title, kind, made_by) values ($1, 'hub', $2, $1, $3, 'ann')`, [id, general, kind]);
+    await insert('A1', 'markdown');
+    await insert('A2', 'code');
+    // Before 0080, no table.
+    expect(await rejection(insert('A3', 'table'))).toMatch(/artifact_kind_check/);
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [80] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    await insert('A3', 'table');
+    expect(await rejection(insert('A4', 'spreadsheet'))).toMatch(/artifact_kind_check/);
+    expect((await db.query(`select id, kind from artifact order by id`)).rows).toStrictEqual([{ id: 'A1', kind: 'markdown' }, { id: 'A2', kind: 'code' }, { id: 'A3', kind: 'table' }]);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0080_artifact_tables\.sql, which this release of konnect doesn't know/);
   });
 });
 

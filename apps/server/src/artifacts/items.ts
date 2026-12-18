@@ -1,7 +1,7 @@
 import { ARTIFACT_LINK, type ArtifactBrief, type ArtifactKind, type Artifacts } from '@konjir/artifacts';
 import { markdownRef, type Item, type ItemProvider } from '@konjir/items';
 
-const WORDS: Record<ArtifactKind, string> = { markdown: 'Document', code: 'Code', html: 'Page', svg: 'SVG', mermaid: 'Diagram', image: 'Image', pdf: 'PDF', file: 'File' };
+const WORDS: Record<ArtifactKind, string> = { markdown: 'Document', code: 'Code', html: 'Page', svg: 'SVG', mermaid: 'Diagram', table: 'Table', image: 'Image', pdf: 'PDF', file: 'File' };
 
 /** An artifact as an item: its live title, its card's words (`Document · v3`), and an image's preview. */
 export function artifactItem(a: ArtifactBrief): Item {

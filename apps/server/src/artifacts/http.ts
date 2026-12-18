@@ -1,5 +1,5 @@
 import { Router, json, type NextFunction, type Request, type Response } from 'express';
-import { ArtifactError, EDITS, type Artifacts, type Edit } from '@konjir/artifacts';
+import { ArtifactError, EDITS, type Artifacts, type Edit, type TableOp } from '@konjir/artifacts';
 import { AccessError, LimitError, RoleError, TenancyError } from '@konjir/engine';
 import type { KonjirAuth } from '../auth.js';
 
@@ -15,6 +15,8 @@ import type { KonjirAuth } from '../auth.js';
  * - `GET    /api/teams/:team/artifacts/:id/frame`     a live one's sandboxed page (?v)
  * - `POST   /api/teams/:team/artifacts/:id/share`     {public, version?}
  * - `POST   /api/teams/:team/artifacts/:id/edit`      {edit}
+ * - `POST   /api/teams/:team/artifacts/:id/table`     a table's edit: {ops, message?} (konjir_edit_table); a conflict is a 409 with `conflict`
+ * - `GET    /api/teams/:team/artifacts/:id/table`     a table's rows (?v, where and columns as JSON, offset, limit: konjir_read_table)
  * - `DELETE /api/teams/:team/artifacts/:id`
  *
  * and, for anyone, a public link's: `GET /api/public/artifacts/:token` (what it is),
@@ -85,6 +87,22 @@ export function artifactRoutes(artifacts: Artifacts, auth: KonjirAuth): Router {
     if (!e) throw new ArtifactError('limit', `say edit: ${EDITS.join(' or ')}`);
     res.json(await artifacts.setEdit(token, param(req, 'id'), e));
   }));
+  // A table's edit can carry rows of text: up to a version's size, as JSON.
+  r.post(`${at}/:id/table`, json({ limit: '26mb' }), handle(async (req, res) => {
+    const token = await sessionFor(req, auth, artifacts);
+    const b = (req.body ?? {}) as { ops?: unknown; message?: unknown };
+    if (!Array.isArray(b.ops)) throw new ArtifactError('limit', 'say ops: a list of operations');
+    res.json(await artifacts.editTable(token, param(req, 'id'), b.ops as TableOp[], { message: typeof b.message === 'string' ? b.message : undefined }));
+  }));
+  r.get(`${at}/:id/table`, handle(async (req, res) => {
+    const token = await sessionFor(req, auth, artifacts);
+    const q = req.query;
+    res.setHeader('cache-control', 'private, no-cache');
+    res.json(await artifacts.readTable(token, param(req, 'id'), {
+      version: version(req), where: jsonOf(q.where, 'where'), columns: jsonOf(q.columns, 'columns'),
+      offset: q.offset ? Number(q.offset) : undefined, limit: q.limit ? Number(q.limit) : undefined,
+    }));
+  }));
   r.delete(`${at}/:id`, handle(async (req, res) => {
     const token = await sessionFor(req, auth, artifacts);
     res.json(await artifacts.remove(token, param(req, 'id')));
@@ -108,7 +126,7 @@ export function publicArtifactRoutes(artifacts: Artifacts, addressOf: (req: Requ
     res.setHeader('cache-control', 'no-cache');
     res.setHeader('x-robots-tag', 'noindex');
     const { load: _load, frame: _frame, ...about } = p;
-    const text = ['markdown', 'code', 'svg', 'mermaid', 'html'].includes(p.kind) ? new TextDecoder().decode(await p.load()) : undefined;
+    const text = ['markdown', 'code', 'svg', 'mermaid', 'html', 'table'].includes(p.kind) ? new TextDecoder().decode(await p.load()) : undefined;
     res.json({ ...about, ...(text !== undefined ? { text } : {}) });
   }));
   r.get('/:token/content', handle(async (req, res) => {
@@ -161,9 +179,15 @@ function sendFrame(res: Response, f: { html: string; policy: string }, cache: st
 
 const EXTENSIONS: Record<string, string> = {
   'text/markdown': '.md', 'text/html': '.html', 'image/svg+xml': '.svg', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif',
-  'image/webp': '.webp', 'application/pdf': '.pdf', 'text/plain': '.txt', 'text/vnd.mermaid': '.mmd',
+  'image/webp': '.webp', 'application/pdf': '.pdf', 'text/plain': '.txt', 'text/vnd.mermaid': '.mmd', 'text/csv': '.csv',
 };
 const extensionOf = (type: string) => EXTENSIONS[type.split(';')[0].trim()] ?? '';
+
+/** A query parameter given as JSON (a table's where, its columns), or nothing. */
+function jsonOf<T>(v: unknown, name: string): T | undefined {
+  if (typeof v !== 'string' || !v) return undefined;
+  try { return JSON.parse(v) as T; } catch { throw new ArtifactError('limit', `${name} is JSON`); }
+}
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 const param = (req: Request, name: string) => String((req.params as Record<string, string>)[name] ?? '');
@@ -234,7 +258,7 @@ function handle(fn: (req: Request, res: Response) => Promise<void>) {
       if (res.headersSent) return next(e);
       const [status, error] =
         e instanceof Unauthorized ? [401, 'unauthorized']
-        : e instanceof ArtifactError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [400, 'refused'], too_large: [413, 'too_large'], off: [503, 'artifacts_off'] } as const)[e.why]
+        : e instanceof ArtifactError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [400, 'refused'], too_large: [413, 'too_large'], off: [503, 'artifacts_off'], conflict: [409, 'conflict'] } as const)[e.why]
         // A team archived: the engine's refusal, or its triggers' (a write that reached the database).
         : ARCHIVED.test(String((e as Error)?.message ?? '')) ? [403, 'forbidden']
         : e instanceof AccessError || e instanceof RoleError ? [403, 'forbidden']
@@ -242,7 +266,7 @@ function handle(fn: (req: Request, res: Response) => Promise<void>) {
         : [0, ''];
       if (!status) return next(e);
       res.setHeader('x-content-type-options', 'nosniff');
-      res.status(status).json({ error, message: e instanceof Unauthorized ? 'sign in' : (e as Error).message });
+      res.status(status).json({ error, message: e instanceof Unauthorized ? 'sign in' : (e as Error).message, ...(e instanceof ArtifactError && e.conflict ? { conflict: e.conflict } : {}) });
     });
   };
 }

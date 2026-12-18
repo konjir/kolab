@@ -213,3 +213,64 @@ test('with no store, artifacts are off: every verb says so', async () => {
   const res = await fetch(`${base}/api/teams/hub/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${agent}`, 'content-type': 'application/octet-stream', 'konnect-to': '%23general', 'konnect-title': 'x' }, body: 'y' });
   expect(res.status).toBe(503);
 });
+
+test('a table: an agent publishes one, reads its rows and edits them with konjir_edit_table; a person edits too; quiet in the conversation after the card', async () => {
+  const { konnect, agent, bo, ann } = await world();
+  const { mcp, base } = await serve(konnect);
+  const made = await tool(mcp, agent, 'konjir_publish_artifact', { to: '#general', file_name: 'stock.csv', content: 'item,qty\napples,3\npears,5\n', edit: 'members' });
+  const a = made.ok!.artifact;
+  expect(a).toMatchObject({ title: 'stock', kind: 'table', latest_version: 1 });
+  const count = async () => (await konnect.channelMessagesPage(bo, 'general', { limit: 100 })).items.length;
+  const before = await count();
+
+  expect((await tool(mcp, bo, 'konjir_read_table', { artifact: a.link, where: { item: 'pears' } })).ok).toStrictEqual({
+    artifact: a.id, title: 'stock', version: 1, latest_version: 1, can_edit: true, columns: ['item', 'qty'], rows: [{ row: 1, values: { item: 'pears', qty: '5' } }], total: 2, matched: 1, offset: 0,
+  });
+  const edited = await tool(mcp, agent, 'konjir_edit_table', { artifact: a.id, ops: [{ op: 'set', row: 1, column: 'qty', value: 6, was: '5' }, { op: 'insert_row', values: { item: 'plums', qty: '1' } }, { op: 'add_column', name: 'aisle' }] });
+  expect(edited.ok).toMatchObject({ message: null, rows: 3, columns: ['item', 'qty', 'aisle'], artifact: { id: a.id, latest_version: 2, version: { n: 2, made_by: 'ann-claude', content_type: 'text/csv; charset=utf-8' } } });
+  expect(edited.ok!.artifact.versions).toBeUndefined();
+
+  // A person, over the app's route, as the grid does.
+  const post = (token: string, body: unknown) => fetch(`${base}/api/teams/hub/artifacts/${a.id}/table`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const byBo = await post(bo, { ops: [{ op: 'set', row: 0, column: 'aisle', value: '4', was: '' }] });
+  expect(byBo.status).toBe(200);
+  expect(await byBo.json()).toMatchObject({ artifact: { latest_version: 3, version: { made_by: 'bo' } }, rows: 3 });
+  const rows = await fetch(`${base}/api/teams/hub/artifacts/${a.id}/table?where=${encodeURIComponent('{"aisle":"4"}')}`, { headers: { authorization: `Bearer ${ann}` } });
+  expect((await rows.json() as { rows: unknown[] }).rows).toStrictEqual([{ row: 0, values: { item: 'apples', qty: '3', aisle: '4' } }]);
+  const csv = await fetch(`${base}/api/teams/hub/artifacts/${a.id}/content?v=3&download=1`, { headers: { authorization: `Bearer ${ann}` } });
+  expect(csv.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+  expect(await csv.text()).toBe('item,qty,aisle\r\napples,3,4\r\npears,6,\r\nplums,1,\r\n');
+  // Edits just after the card: no new messages.
+  expect(await count()).toBe(before);
+  // Words given: said, in the card's thread.
+  const said = await tool(mcp, bo, 'konjir_edit_table', { artifact: a.id, ops: [{ op: 'delete_column', name: 'aisle' }], message: 'aisles moved' });
+  expect(said.ok!.message).toEqual(expect.any(String));
+  expect(await count()).toBe(before + 1);
+});
+
+test('a table: edits at once from what each saw conflict, the second refused with what is there, as a tool\'s error and as a 409; the edit setting is respected', async () => {
+  const { konnect, agent, bo } = await world();
+  const { mcp, base } = await serve(konnect);
+  const a = (await tool(mcp, agent, 'konjir_publish_artifact', { to: '#general', title: 'Rota', kind: 'table', content: 'day,who\nmon,ann\ntue,bo\n' })).ok!.artifact;
+  // Edit 'maker': Bo can read it, not edit it.
+  expect((await tool(mcp, bo, 'konjir_read_table', { artifact: a.id })).ok).toMatchObject({ can_edit: false, total: 2 });
+  expect((await tool(mcp, bo, 'konjir_edit_table', { artifact: a.id, ops: [{ op: 'insert_row' }] })).error).toMatch(/ArtifactError: only ann-claude, its owner and the team's owner edit Rota.*Do not retry unchanged/);
+  expect((await fetch(`${base}/api/teams/hub/artifacts/${a.id}/table`, { method: 'POST', headers: { authorization: `Bearer ${bo}`, 'content-type': 'application/json' }, body: '{"ops":[{"op":"insert_row"}]}' })).status).toBe(403);
+  await tool(mcp, agent, 'konjir_set_artifact_edit', { artifact: a.id, edit: 'members' });
+
+  const set = (token: string, value: string) => tool(mcp, token, 'konjir_edit_table', { artifact: a.id, ops: [{ op: 'set', row: 0, column: 'who', value, was: 'ann' }] });
+  const both = await Promise.all([set(agent, 'cy'), set(bo, 'di')]);
+  const lost = both.find((r) => r.error)!;
+  const won = both.find((r) => r.ok)!;
+  expect(lost.error).toMatch(/ArtifactError: operation 1: row 0's who is now "(cy|di)", not "ann" as you saw it\. Nothing in this call was applied: what is there now is "(cy|di)"\. Read the table again \(konjir_read_table\)/);
+  expect(won.ok!.artifact.latest_version).toBe(2);
+
+  const res = await fetch(`${base}/api/teams/hub/artifacts/${a.id}/table`, { method: 'POST', headers: { authorization: `Bearer ${bo}`, 'content-type': 'application/json' }, body: JSON.stringify({ ops: [{ op: 'delete_row', row: 1, was: { day: 'tue', who: 'cy' } }] }) });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ error: 'conflict', conflict: { op: 0, row: 1, current: { day: 'tue', who: 'bo' } } });
+  // A row that isn't there, without was: refused as a request to change; a document isn't a table.
+  expect((await tool(mcp, bo, 'konjir_edit_table', { artifact: a.id, ops: [{ op: 'delete_row', row: 9 }] })).error).toMatch(/no row 9.*Nothing was written/);
+  expect((await tool(mcp, bo, 'konjir_edit_table', { artifact: a.id, ops: [{ op: 'explode' }] })).error).toBeDefined();
+  const doc = (await tool(mcp, agent, 'konjir_publish_artifact', { to: '#general', title: 'Doc', content: '# Doc' })).ok!.artifact;
+  expect((await tool(mcp, agent, 'konjir_read_table', { artifact: doc.id })).error).toMatch(/is a document, not a table/);
+});

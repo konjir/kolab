@@ -15,6 +15,11 @@
       "@konjir/source": "./src/kinds.ts",
       "types": "./dist/kinds.d.ts",
       "default": "./dist/kinds.js"
+    },
+    "./table": {
+      "@konjir/source": "./src/table.ts",
+      "types": "./dist/table.d.ts",
+      "default": "./dist/table.js"
     }
   },
   "scripts": {

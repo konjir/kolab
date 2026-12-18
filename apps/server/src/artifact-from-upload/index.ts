@@ -74,7 +74,7 @@ export function mountArtifactFromUpload(app: NestExpressApplication) {
       const [status, error] =
         e instanceof Unauthorized ? [401, 'unauthorized']
         : e instanceof UploadError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [400, 'refused'], too_large: [413, 'too_large'], rate: [429, 'rate_limited'], off: [503, 'uploads_off'] } as const)[e.why]
-        : e instanceof ArtifactError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [400, 'refused'], too_large: [413, 'too_large'], off: [503, 'artifacts_off'] } as const)[e.why]
+        : e instanceof ArtifactError ? ({ missing: [404, 'not_found'], refused: [403, 'forbidden'], limit: [400, 'refused'], too_large: [413, 'too_large'], off: [503, 'artifacts_off'], conflict: [409, 'conflict'] } as const)[e.why]
         : /\bteam \S+ is archived\b/.test(String((e as Error)?.message ?? '')) || e instanceof AccessError || e instanceof RoleError ? [403, 'forbidden']
         : e instanceof LimitError || e instanceof TenancyError ? [400, 'refused']
         : [0, ''];

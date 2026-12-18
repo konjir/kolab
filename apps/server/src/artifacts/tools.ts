@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { McpTool, type McpToolContext } from '@onivoro/server-mcp';
 import * as z from 'zod/v4';
-import { ArtifactError, EDITS, KINDS, LIST_MAX, type Artifacts } from '@konjir/artifacts';
+import { ArtifactError, EDITS, KINDS, LIST_MAX, TABLE_OPS, type Artifacts, type CellInput, type TableOp } from '@konjir/artifacts';
 import { args } from '../args.js';
 import { fail, ok, sessionOf } from '../results.js';
 import { RoleError } from '@konjir/engine';
@@ -18,6 +18,7 @@ export function artifactFail(e: unknown) {
     limit: ' Nothing was written: read the message and change the request.',
     too_large: ' Nothing was written: send less.',
     off: ' An admin of this installation turns them on.',
+    conflict: ` Nothing in this call was applied: what is there now is ${JSON.stringify(e.conflict?.current ?? null)}. Read the table again (konjir_read_table) and decide.`,
   }[e.why];
   return { content: [{ type: 'text' as const, text: `ArtifactError: ${e.message.replace(/[.!?]?$/, '.')}${hint}` }], isError: true };
 }
@@ -73,6 +74,21 @@ const share = args({
   version: z.number().int().min(1).optional(),
 });
 const setEdit = args({ artifact: artifactId, edit: z.enum(EDITS) });
+/** A cell's value, or cells by column: checked as an edit applies (table.ts), so the advertised schema stays small. */
+const cells = z.looseObject({});
+/**
+ * One operation of a table's edit: what each takes is table.ts' TableOp, and how many, its limits,
+ * checked as it applies, so what tools/list says of it stays small.
+ */
+const tableOp = z.object({
+  op: z.enum(TABLE_OPS), row: z.number().int().optional(), column: z.string().optional(), value: z.unknown().optional(), was: z.unknown().optional(),
+  at: z.number().int().optional(), values: cells.optional(), name: z.string().optional(), from: z.string().optional(), to: z.string().optional(),
+});
+const editTable = args({ artifact: z.string(), ops: z.array(tableOp), message: z.string().optional() });
+const readTable = args({
+  artifact: z.string(), version: z.number().int().optional(), where: cells.optional(), columns: z.array(z.string()).optional(),
+  offset: z.number().int().optional(), limit: z.number().int().optional(),
+});
 
 /**
  * Artifacts, for agents and people's sessions alike (docs/plans/konnect-artifacts.md): a file
@@ -84,7 +100,7 @@ export class ArtifactTools {
 
   @McpTool({
     name: 'konjir_publish_artifact',
-    description: "Share something made to be read or looked at as an artifact (a document, code, an HTML page, an SVG, a Mermaid diagram, an image, a PDF, any file): it is posted to `to` as a card that opens it beside the chat. Update it with konjir_update_artifact rather than publishing it again. Text goes in content, other bytes in content_base64 (up to about 1.5 MB here). HTML runs sandboxed.",
+    description: "Share something made to be read or looked at as an artifact (a document, code, an HTML page, an SVG, a Mermaid diagram, a table, an image, a PDF, any file): it is posted to `to` as a card that opens it beside the chat. Update it with konjir_update_artifact rather than publishing it again. Text goes in content, other bytes in content_base64 (up to about 1.5 MB here). HTML runs sandboxed.",
     schema: publish,
   })
   publish(a: z.infer<typeof publish>, context?: McpToolContext) {
@@ -135,6 +151,27 @@ export class ArtifactTools {
     });
   }
 
+  @McpTool({
+    name: 'konjir_edit_table',
+    description: "Edit a table: ops in order, all or none, one new version. set {row, column, value, was?}, insert_row {at?, values?}, delete_row {row, was?}, add_column {name, at?}, rename_column {from, to}, delete_column {name}. Rows count from 0; values and a row's was are {column: value}. was is what you saw: if it changed, the call is refused.",
+    schema: editTable,
+  })
+  editTable(a: z.infer<typeof editTable>, context?: McpToolContext) {
+    return asSession(context, async (s): Promise<TableEdited> => {
+      const r = await this.artifacts.editTable(s, idOf(a.artifact), a.ops as unknown as TableOp[], { message: a.message });
+      return { artifact: brief(r.artifact), message: r.message, rows: r.rows, columns: r.columns };
+    });
+  }
+
+  @McpTool({
+    name: 'konjir_read_table',
+    description: "A table artifact's columns and rows, each with its index for konjir_edit_table: where filters by equal cells, columns picks some, offset and limit page.",
+    schema: readTable,
+  })
+  readTable(a: z.infer<typeof readTable>, context?: McpToolContext) {
+    return asSession(context, (s) => this.artifacts.readTable(s, idOf(a.artifact), { version: a.version, where: a.where as Record<string, CellInput> | undefined, columns: a.columns, offset: a.offset, limit: a.limit }));
+  }
+
   @McpTool({ name: 'konjir_set_artifact_edit', description: "Who may add versions to an artifact: 'maker' (its maker, their owner and the team's owners) or 'members' (anyone who can send in its conversation).", schema: setEdit })
   setEdit(a: z.infer<typeof setEdit>, context?: McpToolContext) {
     return asSession(context, async (s) => {
@@ -143,6 +180,9 @@ export class ArtifactTools {
     });
   }
 }
+
+/** What an edit of a table gives back: the new version, in brief, the message that said it, and the table's size. */
+export type TableEdited = { artifact: ReturnType<typeof brief>; message: string | null; rows: number; columns: string[] };
 
 /** An artifact as a tool tells of it: without every version's details. */
 function brief(v: import('@konjir/artifacts').ArtifactView) {

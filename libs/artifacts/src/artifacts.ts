@@ -24,15 +24,28 @@ import { framePolicy, framedHtml, mermaidHtml, MERMAID_MODULE } from './frame.js
 import type { ArtifactHost, ConversationRef, Who } from './host.js';
 import type { ArtifactSettings } from './settings.js';
 import { artifactKey, keyOf, type ArtifactStore } from './store.js';
+import { TableError, applyOps, readTable, tableFromCsv, tableToCsv, type CellInput, type Table, type TableConflict, type TableOp, type TableRead } from './table.js';
 
 /** Why a verb refused: the server answers each as its own (404, 403, 413, 503). */
-/** missing, refused, limit (a request to change), too_large (more bytes than a version or the team's quota takes), off. */
-export type ArtifactRefusal = 'missing' | 'refused' | 'limit' | 'too_large' | 'off';
+/**
+ * missing, refused, limit (a request to change), too_large (more bytes than a version or the team's
+ * quota takes), off, conflict (a table's edit whose `was` is no longer so: `conflict` says what is).
+ */
+export type ArtifactRefusal = 'missing' | 'refused' | 'limit' | 'too_large' | 'off' | 'conflict';
 
 export class ArtifactError extends Error {
   override name = 'ArtifactError';
-  constructor(readonly why: ArtifactRefusal, message: string) { super(message); }
+  constructor(readonly why: ArtifactRefusal, message: string, readonly conflict?: TableConflict) { super(message); }
 }
+
+/** A table's edit refused (table.ts' TableError) as the module's refusal: a conflict, or a request to change. */
+const tableRefusal = (e: unknown) => (e instanceof TableError ? new ArtifactError(e.conflict ? 'conflict' : 'limit', e.message, e.conflict) : e);
+
+/** How long after a table's version was said in its conversation its edits are quiet: the next said is the first edit after this. */
+export const TABLE_QUIET_MS = 10 * 60_000;
+
+/** What reading a table gives (konjir_read_table): its rows that match, and which version they are of. */
+export interface TableView extends TableRead { artifact: string; title: string; version: number; latest_version: number; can_edit: boolean }
 
 export type Edit = 'maker' | 'members';
 export const EDITS: readonly Edit[] = ['maker', 'members'];
@@ -96,7 +109,7 @@ const conversationOf = (r: Row): ConversationRef => (r.channel_id ? { channel_id
 const versionView = (v: VersionRow): ArtifactVersionView => ({
   n: v.n, bytes: Number(v.bytes), content_type: v.content_type, file_name: v.file_name, sha256: v.sha256, made_by: v.made_by, made_at: iso(v.made_at),
 });
-const KIND_WORDS: Record<ArtifactKind, string> = { markdown: 'document', code: 'code', html: 'page', svg: 'SVG', mermaid: 'diagram', image: 'image', pdf: 'PDF', file: 'file' };
+const KIND_WORDS: Record<ArtifactKind, string> = { markdown: 'document', code: 'code', html: 'page', svg: 'SVG', mermaid: 'diagram', table: 'table', image: 'image', pdf: 'PDF', file: 'file' };
 
 /** Up to this many artifacts in one list. */
 export const LIST_MAX = 200;
@@ -183,7 +196,9 @@ export class Artifacts {
     const max = await this.setting<number>('maxVersionBytes');
     if (bytes.length > max) throw new ArtifactError('too_large', `a version of an artifact is at most ${sizeOf(max)} on this installation, and this is ${sizeOf(bytes.length)}`);
     if (isText(kind)) {
-      try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw new ArtifactError('limit', `a ${kind} artifact is UTF-8 text, and this isn't: publish it as a file`); }
+      let text: string;
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw new ArtifactError('limit', `a ${kind} artifact is UTF-8 text, and this isn't: publish it as a file`); }
+      if (kind === 'table') Artifacts.tableOf(text);
     }
     if (!looksLike(kind, bytes)) throw new ArtifactError('limit', `this isn't a ${kind === 'image' ? 'PNG, JPEG, GIF or WebP image' : 'PDF'}: publish it as a file`);
     return { sha256: createHash('sha256').update(bytes).digest('hex') };
@@ -200,6 +215,14 @@ export class Artifacts {
     const used = Number((await tx.query<{ n: string | number }>(
       `select coalesce(sum(v.bytes), 0) as n from artifact_version v join artifact a on a.id = v.artifact_id where a.team_id = $1 and a.purged_at is null`, [team])).rows[0].n);
     if (used + adding > quota) throw new ArtifactError('too_large', `team ${team}'s artifacts may take ${sizeOf(quota)} on this installation, and ${sizeOf(used)} is used: delete some, or ask an admin to raise artifacts.team_quota_bytes`);
+  }
+
+  /** A table's text as its table, or refused as the module refuses: CSV with a header row, within the limits (table.ts). */
+  private static tableOf(text: string): Table {
+    let t: Table;
+    try { t = tableFromCsv(text); } catch (e) { throw new ArtifactError('limit', `this isn't a table konnect keeps: ${(e as Error).message}. Publish it as code (kind code) or a file`); }
+    if (!t.columns.length) throw new ArtifactError('limit', 'a table has a header row naming its columns');
+    return t;
   }
 
   private static title(given: string | null | undefined, fileName: string | null | undefined, kind: ArtifactKind): string {
@@ -226,7 +249,11 @@ export class Artifacts {
     if (!access.send || !access.to) throw new ArtifactError('refused', `you can't send in ${access.label || input.to}, so you can't publish there`);
     let found;
     try { found = detect({ kind: input.kind, fileName: input.fileName, contentType: input.contentType, language: input.language, bytes: input.bytes }); } catch (e) { throw new ArtifactError('limit', (e as Error).message); }
-    const { kind, language } = found;
+    let { kind, language } = found;
+    // CSV nobody called a table, that isn't one konnect keeps (past its limits, a quote never closed): code, as CSV was before tables.
+    if (kind === 'table' && !input.kind) {
+      try { Artifacts.tableOf(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes)); } catch { kind = 'code'; language = 'csv'; }
+    }
     const edit = input.edit ?? 'maker';
     if (!EDITS.includes(edit)) throw new ArtifactError('limit', 'edit is maker or members');
     const title = Artifacts.title(input.title, input.fileName, kind);
@@ -288,20 +315,94 @@ export class Artifacts {
         return next;
       });
     } catch (e) { await store.delete([key]).catch(() => undefined); throw e; }
-    let message: string | null = null;
-    if (access.send && access.to) {
-      const first = (await this.db.query<{ message_id: string | null }>(`select message_id from artifact_version where artifact_id = $1 and n = 1`, [row.id])).rows[0]?.message_id ?? null;
-      const body = this.body({ title: row.title, kind: row.kind, n, link: this.host.appLink(row.team_id, row.id, n), message: input.message, updated: true });
-      try {
-        message = (await this.host.send(token, access.to, body, first ? { replyTo: first } : {})).id;
-      } catch {
-        // The first message may be gone (its sender's account deleted): then said without the reply.
-        message = (await this.host.send(token, access.to, body, {}).catch(() => undefined))?.id ?? null;
-      }
-      if (message) await this.db.query(`update artifact_version set message_id = $3 where artifact_id = $1 and n = $2`, [row.id, n, message]);
-    }
+    const message = await this.announce(token, row, access, n, input.message);
     await this.host.audit({ actor: who.actor, action: 'artifact.version_added', team: row.team_id, subject: row.id, detail: { version: n, bytes: input.bytes.length } });
     return { artifact: await this.view(who, token, row.id, n), message };
+  }
+
+  /** Says version `n` in a reply to the artifact's first message, where the caller can send; gives the message's id. */
+  private async announce(token: string, row: Row, access: { send: boolean; to: string | null }, n: number, words?: string | null): Promise<string | null> {
+    if (!access.send || !access.to) return null;
+    const first = (await this.db.query<{ message_id: string | null }>(`select message_id from artifact_version where artifact_id = $1 and n = 1`, [row.id])).rows[0]?.message_id ?? null;
+    const body = this.body({ title: row.title, kind: row.kind, n, link: this.host.appLink(row.team_id, row.id, n), message: words, updated: true });
+    let message: string | null;
+    try {
+      message = (await this.host.send(token, access.to, body, first ? { replyTo: first } : {})).id;
+    } catch {
+      // The first message may be gone (its sender's account deleted): then said without the reply.
+      message = (await this.host.send(token, access.to, body, {}).catch(() => undefined))?.id ?? null;
+    }
+    if (message) await this.db.query(`update artifact_version set message_id = $3 where artifact_id = $1 and n = $2`, [row.id, n, message]);
+    return message;
+  }
+
+  /**
+   * A table's edit (docs/plans/konnect-artifacts.md, "Tables"): `ops` applied in order to its latest
+   * version, under the artifact's row lock, so edits at once apply one after another, each to what
+   * the one before made. All or none: an op whose `was` is no longer so is refused as a conflict
+   * naming what is there now, and nothing of the call is applied. One call, one new version.
+   *
+   * Quietly said: the new version is said in its conversation (a reply to the artifact's first
+   * message, as addVersion says one) only when none of its versions was said in the last
+   * TABLE_QUIET_MS, or when `message` gives words to say; a burst of edits is one note, not one each.
+   */
+  async editTable(token: string, id: string, ops: TableOp[], o: { message?: string | null } = {}): Promise<{ artifact: ArtifactView; message: string | null; rows: number; columns: string[] }> {
+    const store = this.needStore();
+    const who = await this.host.whoIs(token);
+    const { row, access } = await this.row(who, token, id);
+    if (row.kind !== 'table') throw new ArtifactError('limit', `${row.title} is a ${KIND_WORDS[row.kind]}, not a table: konjir_update_artifact changes it`);
+    if (!(await this.edits(who, row, access))) {
+      throw new ArtifactError('refused', `only ${row.made_by}${row.edit === 'maker' ? ', its owner and the team\'s owner' : ' and whoever can send in its conversation'} edit ${row.title}: copy it as a new artifact of yours instead`);
+    }
+    const max = await this.setting<number>('maxVersionBytes');
+    let made: { n: number; key: string; bytes: number; table: Table };
+    try {
+      made = await this.db.transaction(async (tx) => {
+        const now = (await tx.query<{ latest_version: number }>(`select latest_version from artifact where id = $1 and deleted_at is null for update`, [row.id])).rows[0];
+        if (!now) throw new ArtifactError('missing', `${row.title} was deleted`);
+        const latest = (await tx.query<VersionRow>(`select * from artifact_version where artifact_id = $1 and n = $2`, [row.id, now.latest_version])).rows[0];
+        if (!latest) throw new ArtifactError('missing', `${row.title} has no version ${now.latest_version}`);
+        const was = Artifacts.tableOf(new TextDecoder().decode(await store.get(artifactKey(latest.storage_key))));
+        let table: Table;
+        try { table = applyOps(was, ops); } catch (e) { throw tableRefusal(e); }
+        if (!table.columns.length) throw new ArtifactError('limit', 'a table keeps at least one column');
+        const bytes = new TextEncoder().encode(tableToCsv(table));
+        if (bytes.length > max) throw new ArtifactError('too_large', `a version of an artifact is at most ${sizeOf(max)} on this installation, and this edit makes ${sizeOf(bytes.length)}`);
+        await this.withinQuota(tx, row.team_id, bytes.length);
+        const next = now.latest_version + 1;
+        const key = keyOf(row.team_id, row.id, ulid());
+        await store.put(artifactKey(key), bytes, contentTypeOf('table'));
+        try {
+          await tx.query(`insert into artifact_version(artifact_id, n, bytes, sha256, content_type, file_name, storage_key, made_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+            [row.id, next, bytes.length, createHash('sha256').update(bytes).digest('hex'), contentTypeOf('table'), latest.file_name, key, who.actor]);
+          await tx.query(`update artifact set latest_version = $2 where id = $1`, [row.id, next]);
+        } catch (e) { await store.delete([key]).catch(() => undefined); throw e; }
+        return { n: next, key, bytes: bytes.length, table };
+      });
+    } catch (e) { throw tableRefusal(e); }
+    const words = typeof o.message === 'string' && o.message.trim() ? o.message : null;
+    const said = (await this.db.query<{ recent: boolean | null }>(
+      `select bool_or(message_id is not null and made_at > now() - make_interval(secs => $3)) as recent from artifact_version where artifact_id = $1 and n < $2`,
+      [row.id, made.n, TABLE_QUIET_MS / 1000])).rows[0]?.recent ?? false;
+    const message = words || !said ? await this.announce(token, row, access, made.n, words) : null;
+    await this.host.audit({ actor: who.actor, action: 'artifact.version_added', team: row.team_id, subject: row.id, detail: { version: made.n, bytes: made.bytes, table_ops: ops.length } });
+    return { artifact: await this.view(who, token, row.id, made.n), message, rows: made.table.rows.length, columns: made.table.columns };
+  }
+
+  /**
+   * A table's rows (konjir_read_table), at its latest version or `version`: those whose cells equal
+   * `where`'s (as text), with `columns` alone if given, from `offset`, `limit` of them (table.ts'
+   * readTable), each with its index, which an edit names it by.
+   */
+  async readTable(token: string, id: string, q: { version?: number | null; where?: Record<string, CellInput> | null; columns?: string[] | null; offset?: number | null; limit?: number | null } = {}): Promise<TableView> {
+    const store = this.needStore();
+    const who = await this.host.whoIs(token);
+    const { row, access } = await this.row(who, token, id);
+    if (row.kind !== 'table') throw new ArtifactError('limit', `${row.title} is a ${KIND_WORDS[row.kind]}, not a table: konjir_read_artifact reads it`);
+    const c = await this.bytesOf(store, row, q.version ?? row.latest_version);
+    let read: TableRead;
+    try { read = readTable(Artifacts.tableOf(new TextDecoder().decode(c.bytes)), q); } catch (e) { throw tableRefusal(e); }
+    return { artifact: row.id, title: row.title, version: c.n, latest_version: row.latest_version, can_edit: await this.edits(who, row, access), ...read };
   }
 
   /** One artifact, with every version, at `version` (else the latest); with `text`, its text, for a text kind. */

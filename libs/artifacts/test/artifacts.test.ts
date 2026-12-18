@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { expect, test } from '@jest/globals';
+import { describe, expect, test } from '@jest/globals';
 import { Settings } from '@konjir/engine';
 import { openKonnect } from '@konjir/engine/testing';
 import {
@@ -284,4 +284,87 @@ test('the store is the installation\'s (@konjir/blob-store): artifacts read and 
   const store = new S3Store('konnect-artifacts', { client: { send: async () => ({}) } });
   expect(store.where).toBe('s3://konnect-artifacts');
   expect(() => new S3Store('Bad_Bucket')).toThrow(/KONJIR_ARTIFACT_BUCKET is an S3 bucket's name/);
+});
+
+describe('tables', () => {
+  const CSV = 'item,qty\r\napples,3\r\npears,5\r\n';
+
+  test('a .csv is a table, kept as CSV; one that isn\'t a table konnect keeps, unless called one, is code (csv)', async () => {
+    const { artifacts } = await setUp();
+    const { artifact } = await artifacts.publish('bo', { to: '#general', bytes: enc(CSV), fileName: 'stock.csv' });
+    expect(artifact).toMatchObject({ title: 'stock', kind: 'table', language: null, version: { content_type: 'text/csv; charset=utf-8' } });
+    const open = enc('a,b\n"never closed\n');
+    expect((await artifacts.publish('bo', { to: '#general', bytes: open, fileName: 'odd.csv' })).artifact).toMatchObject({ kind: 'code', language: 'csv' });
+    await expect(artifacts.publish('bo', { to: '#general', bytes: open, kind: 'table' })).rejects.toThrow(/isn't a table konnect keeps: a quote opened in row 2 is never closed/);
+    await expect(artifacts.addVersion('bo', artifact.id, { bytes: open })).rejects.toThrow(/isn't a table konnect keeps/);
+  });
+
+  test('an edit applies its ops to the latest version, as one new version; the first is said in the conversation, those soon after are quiet unless they give words', async () => {
+    const { artifacts, sent, audit } = await setUp();
+    const { artifact } = await artifacts.publish('bo', { to: '#general', bytes: enc(CSV), title: 'Stock', kind: 'table', edit: 'members' });
+    expect(sent).toHaveLength(1);
+    // Published just now: an edit right after is quiet.
+    const one = await artifacts.editTable('ann-rev', artifact.id, [{ op: 'set', row: 0, column: 'qty', value: '4', was: '3' }, { op: 'insert_row', values: { item: 'plums', qty: '7' } }]);
+    expect(one).toMatchObject({ message: null, rows: 3, columns: ['item', 'qty'], artifact: { latest_version: 2, version: { n: 2, made_by: 'ann-rev' } } });
+    expect(sent).toHaveLength(1);
+    expect((await artifacts.get('bo', artifact.id, { text: true })).text).toBe('item,qty\r\napples,4\r\npears,5\r\nplums,7\r\n');
+    expect(audit.at(-1)).toBe(`ann-rev artifact.version_added ${artifact.id}`);
+    // Words: said, as a reply to its first message.
+    const two = await artifacts.editTable('bo', artifact.id, [{ op: 'delete_row', row: 1, was: { item: 'pears', qty: '5' } }], { message: 'sold the pears' });
+    expect(two.message).toBe('m2');
+    expect(sent[1]).toStrictEqual({ as: 'bo', to: '#general', body: `sold the pears\n\n📎 Updated Stock to v3\n${two.artifact.link}`, replyTo: 'm1' });
+    // Nothing said for a while: the next edit is.
+    await artifacts['db'].query(`update artifact_version set made_at = now() - interval '11 minutes' where artifact_id = $1`, [artifact.id]);
+    const three = await artifacts.editTable('bo', artifact.id, [{ op: 'add_column', name: 'price' }]);
+    expect(three.message).toBe('m3');
+    expect(sent[2].body).toBe(`📎 Updated Stock to v4\n${three.artifact.link}`);
+    expect((await artifacts.editTable('bo', artifact.id, [{ op: 'rename_column', from: 'price', to: 'cost' }])).message).toBeNull();
+  });
+
+  test('a conflict: what the caller saw has changed; refused with what is there now, and nothing of the call applies', async () => {
+    const { artifacts } = await setUp();
+    const { artifact } = await artifacts.publish('bo', { to: '#general', bytes: enc(CSV), title: 'Stock', kind: 'table' });
+    await artifacts.editTable('bo', artifact.id, [{ op: 'set', row: 0, column: 'qty', value: '9', was: '3' }]);
+    const e = await artifacts.editTable('ann', artifact.id, [{ op: 'insert_row', values: { item: 'figs' } }, { op: 'set', row: 0, column: 'qty', value: '4', was: '3' }]).then(() => undefined, (x: unknown) => x as ArtifactError);
+    expect(e).toBeInstanceOf(ArtifactError);
+    expect(e!.why).toBe('conflict');
+    expect(e!.conflict).toStrictEqual({ op: 1, row: 0, column: 'qty', current: '9' });
+    expect(await artifacts.readTable('bo', artifact.id)).toMatchObject({ version: 2, total: 2, rows: [{ row: 0, values: { item: 'apples', qty: '9' } }, { row: 1 }] });
+  });
+
+  test('edits at once: each applies to what the one before made, one version each; two that set the same cell from what they saw: the second is a conflict', async () => {
+    const { artifacts } = await setUp();
+    const { artifact } = await artifacts.publish('bo', { to: '#general', bytes: enc(CSV), title: 'Stock', kind: 'table' });
+    const rows = await Promise.all(Array.from({ length: 5 }, (_, i) => artifacts.editTable('bo', artifact.id, [{ op: 'insert_row', values: { item: `n${i}` } }])));
+    expect(rows.map((r) => r.artifact.version.n).sort()).toStrictEqual([2, 3, 4, 5, 6]);
+    expect((await artifacts.readTable('bo', artifact.id)).total).toBe(7);
+    const both = await Promise.allSettled(['10', '11'].map((v) => artifacts.editTable('bo', artifact.id, [{ op: 'set', row: 0, column: 'qty', value: v, was: '3' }])));
+    expect(both.map((r) => r.status).sort()).toStrictEqual(['fulfilled', 'rejected']);
+    expect(((both.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason as ArtifactError).why).toBe('conflict');
+  });
+
+  test('its edit setting is respected; a table only; reading: filters, columns, a page, a version', async () => {
+    const { artifacts } = await setUp();
+    const { artifact } = await artifacts.publish('bo', { to: '#general', bytes: enc(CSV), title: 'Stock', kind: 'table' });
+    await expect(artifacts.editTable('ann-rev', artifact.id, [{ op: 'insert_row' }])).rejects.toThrow(/only bo, its owner and the team's owner edit Stock/);
+    expect((await artifacts.readTable('ann-rev', artifact.id)).can_edit).toBe(false);
+    await expect(artifacts.editTable('zed', artifact.id, [{ op: 'insert_row' }])).rejects.toThrow(/has no artifact/);
+    const doc = (await artifacts.publish('bo', { to: '#general', bytes: enc('# x'), kind: 'markdown' })).artifact;
+    await expect(artifacts.editTable('bo', doc.id, [{ op: 'insert_row' }])).rejects.toThrow(/is a document, not a table/);
+    await expect(artifacts.editTable('bo', artifact.id, [{ op: 'delete_column', name: 'item' }, { op: 'delete_column', name: 'qty' }])).rejects.toThrow(/at least one column/);
+    await artifacts.editTable('bo', artifact.id, [{ op: 'set', row: 1, column: 'qty', value: '3' }]);
+    expect(await artifacts.readTable('bo', artifact.id, { where: { qty: '3' }, columns: ['item'] })).toStrictEqual({
+      artifact: artifact.id, title: 'Stock', version: 2, latest_version: 2, can_edit: true, columns: ['item'],
+      rows: [{ row: 0, values: { item: 'apples' } }, { row: 1, values: { item: 'pears' } }], total: 2, matched: 2, offset: 0,
+    });
+    expect((await artifacts.readTable('bo', artifact.id, { version: 1, where: { qty: '3' } })).rows.map((r) => r.row)).toStrictEqual([0]);
+    await expect(artifacts.readTable('bo', artifact.id, { where: { colour: 'red' } })).rejects.toThrow(/no column "colour"/);
+  });
+
+  test('an edit past the version limit is refused', async () => {
+    const { artifacts, settings } = await setUp();
+    const { artifact } = await artifacts.publish('bo', { to: '#general', bytes: enc(CSV), title: 'Stock', kind: 'table' });
+    await settings.set('artifacts.max_version_bytes', 1024);
+    await expect(artifacts.editTable('bo', artifact.id, [{ op: 'set', row: 0, column: 'item', value: 'x'.repeat(2000) }])).rejects.toThrow(/at most 1 KB on this installation, and this edit makes 2 KB/);
+  });
 });
