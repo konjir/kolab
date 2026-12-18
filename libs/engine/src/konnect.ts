@@ -1262,9 +1262,10 @@ export class Konnect {
   // ---- write contexts ------------------------------------------------------
 
   /**
-   * One transaction, with a `signal` for the events its change causes (API5). Each is notified
-   * inside the transaction, so Postgres delivers it to other processes only if it commits, and
-   * this process's listeners hear it once the transaction has committed. Never on a rollback.
+   * One transaction, with a `signal` for the events its change causes (API5). They are notified
+   * together, in one statement at the transaction's end (notifyAll), so Postgres delivers them to
+   * other processes only if it commits, and this process's listeners hear them once the transaction
+   * has committed. Never on a rollback.
    *
    * Every transaction takes its locks in this order, and skips those it doesn't need: the access
    * lock (shared, or exclusive for a change of access); then, for messages and
@@ -1284,15 +1285,18 @@ export class Konnect {
       if (opts.access) await tx.query(`select pg_advisory_xact_lock_shared($1)`, [ACCESS_LOCK]);
       // Each attempt starts empty, so a transaction ever run again would notify again.
       const sent = events = new Map<string, KonnectEvent>();
-      return fn(tx, async (event) => {
+      const result = await fn(tx, async (event) => {
         const key = JSON.stringify(event);
         if (sent.has(key)) return; // Postgres folds a repeated notification in one transaction too
         sent.set(key, event);
         // A session ended inside a request is found ended by that request's next lookup (request.ts).
         if (isSessionEnded(event)) this.requests.forget({ ids: [event.id] });
-        const notice: Notice = { from: this.origin, event };
-        await tx.notify(EVENT_CHANNEL, JSON.stringify(wireOf(notice)), () => JSON.stringify({ from: this.origin, resync: true } satisfies Notice));
       });
+      // Its notices gathered, in one statement before it commits, in place of one each (a send's
+      // for each member it signals): a notice too long for NOTIFY goes as a resync notice.
+      const notices = [...sent.values()].map((event) => JSON.stringify(wireOf({ from: this.origin, event } satisfies Notice)));
+      await tx.notifyAll(EVENT_CHANNEL, notices, () => JSON.stringify({ from: this.origin, resync: true } satisfies Notice));
+      return result;
     });
     for (const e of events.values()) this.dispatch(e);
     return result;

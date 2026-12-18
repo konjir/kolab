@@ -25,6 +25,13 @@ export interface Db {
    */
   notify(channel: string, payload: string, oversized: (payload: string) => string): Promise<void>;
   /**
+   * NOTIFY `channel` with each of `payloads`, in order, in one statement
+   * (`select pg_notify($1, n) from unnest($2::text[]) n`), as notify does one: each too long for
+   * NOTIFY is sent as `oversized(payload)` instead (fitNotices). None, no statement. On PGlite it
+   * does nothing.
+   */
+  notifyAll(channel: string, payloads: string[], oversized: (payload: string) => string): Promise<void>;
+  /**
    * Hear `channel` on one connection of its own, apart from the pool, through
    * @onivoro/server-pg-notify's `NotificationListener`, which re-establishes it when it's lost,
    * with backoff (1 s, 2 s, 4 s and so on, up to 30 s, without limit) until it's closed.
@@ -110,6 +117,20 @@ let pgNotify: Promise<typeof import('@onivoro/server-pg-notify/listener')> | und
 const loadPgNotify = () => (pgNotify ??= import('@onivoro/server-pg-notify/listener'));
 
 /**
+ * `payloads` as NOTIFY on `channel` takes them, in order (buildNotifyQuery): each too long for it
+ * (over 7999 bytes) as `oversized(payload)` instead; refused, as notify refuses it, when even that
+ * is too long.
+ */
+export async function fitNotices(channel: string, payloads: string[], oversized: (payload: string) => string): Promise<string[]> {
+  const { buildNotifyQuery } = await loadPgNotify();
+  return payloads.map((payload) => {
+    const q = buildNotifyQuery(channel, payload, { onOversized: oversized });
+    if (!q) throw new Error(`a notification on ${channel} is too long for NOTIFY, even as ${oversized(payload)}`);
+    return q.payload;
+  });
+}
+
+/**
  * The listener's own log lines, in konnect's format, at warn and error only, as the server logs.
  * It never puts a payload in them.
  */
@@ -156,6 +177,11 @@ class KyselyDb implements Db {
     const q = buildNotifyQuery(channel, payload, { onOversized: oversized });
     if (!q) throw new Error(`a notification on ${channel} is too long for NOTIFY, even as ${oversized(payload)}`);
     await this.query(q.text, q.values);
+  }
+
+  async notifyAll(channel: string, payloads: string[], oversized: (payload: string) => string) {
+    if (!this.databaseUrl || !payloads.length) return;
+    await this.query(`select pg_notify($1, n) from unnest($2::text[]) n`, [channel, await fitNotices(channel, payloads, oversized)]);
   }
 
   async listen(channel: string, fn: (payload: unknown) => void, opts: { applicationName: string } & ListenHooks): Promise<Listening | undefined> {

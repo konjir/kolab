@@ -5,7 +5,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { createServer, Socket as NetSocket, type Socket } from 'node:net';
 import pg from 'pg';
-import { listenerConnection, openDb, type Db } from '@konjir/db';
+import { fitNotices, listenerConnection, openDb, type Db } from '@konjir/db';
 import { EVENT_CHANNEL, isKonnectEvent, maskTokens, sessionKey, type ListenerState } from '@konjir/engine';
 import type { KonnectEvent } from '@konjir/types';
 import { openKonnect, people, rejection, testStore, TestKonnect } from '@konjir/engine/testing';
@@ -112,6 +112,50 @@ test('a listener that can\'t LISTEN at boot rejects, and leaves nothing behind s
   }
 });
 
+/** The notices each transaction of `k` gathered (notifyAll), a list a transaction: on PGlite too, where NOTIFY does nothing. */
+function gathered(k: TestKonnect) {
+  const sent: string[][] = [];
+  const transaction = k.db.transaction.bind(k.db);
+  k.db.transaction = (<T>(fn: (tx: Db) => Promise<T>) => transaction((tx) => {
+    const notifyAll = tx.notifyAll.bind(tx);
+    tx.notifyAll = async (channel, payloads, oversized) => { if (payloads.length) sent.push(payloads.map((p) => JSON.parse(p).event?.actor ?? JSON.parse(p).event?.session)); return notifyAll(channel, payloads, oversized); };
+    return fn(tx);
+  })) as typeof k.db.transaction;
+  return sent;
+}
+
+test('a transaction\'s notices are gathered and sent together as it ends: a send to twenty members is one notice of twenty; a rolled-back one sends none', async () => {
+  const konnect = await openKonnect();
+  const sent = gathered(konnect);
+  const members = Array.from({ length: 20 }, (_, i) => `m${String(i).padStart(2, '0')}`);
+  await internals(konnect).inTransaction(async (_tx, signal) => {
+    for (const m of members) await signal({ inbox: 'actor', team: 'test', actor: m });
+    // Repeated, it is sent once, as Postgres folds a repeat in one transaction.
+    await signal({ inbox: 'actor', team: 'test', actor: 'm00' });
+  });
+  expect(sent).toStrictEqual([members]);
+  sent.length = 0;
+  expect(await rejection(internals(konnect).inTransaction(async (_tx, signal) => {
+    await signal({ inbox: 'actor', team: 'test', actor: 'm00' });
+    throw new Error('rolled back');
+  }))).toMatch(/rolled back/);
+  expect(sent).toStrictEqual([]);
+  // A channel message to a team of twenty followers: one gathering, every follower in it.
+  await people(konnect, members);
+  const tokens = await Promise.all(members.map((m) => konnect.openSession(m)));
+  sent.length = 0;
+  await konnect.sendChannelMessage(tokens[0]!, 'general', 'hello, @humans');
+  expect(sent).toHaveLength(1);
+  expect([...sent[0]!].sort()).toStrictEqual(members.slice(1));
+});
+
+test('a notice too long for NOTIFY is gathered as its resync notice; one whose resync is too long too is refused', async () => {
+  const resync = () => '{"resync":true}';
+  const long = JSON.stringify({ actor: 'x'.repeat(9000) });
+  expect(await fitNotices(EVENT_CHANNEL, ['{"a":1}', long, '{"b":2}'], resync)).toStrictEqual(['{"a":1}', '{"resync":true}', '{"b":2}']);
+  expect(await rejection(fitNotices(EVENT_CHANNEL, [long], () => long))).toMatch(/too long for NOTIFY/);
+});
+
 test('isKonnectEvent accepts the events konnect sends, and nothing else', () => {
   expect([
     { inbox: 'actor', team: 'test', actor: 'alice-pm' },
@@ -212,6 +256,27 @@ async function silenceableProxy(databaseUrl: string) {
     expect(await rejection(failed)).toMatch(/rolled back/);
     await settle();
     expect([onA, onB]).toStrictEqual([[], []]);
+  });
+
+  test('a send to twenty members notifies them in one statement, and the other server hears each', async () => {
+    const store = await testStore();
+    const notifies: string[] = [];
+    const a = await openKonnect(store);
+    const b = await openKonnect({ ...store, onStatement: (sql) => { if (/pg_notify/.test(sql)) notifies.push(sql); } });
+    await a.listen();
+    await b.listen();
+    const onA = heard(a);
+    const members = Array.from({ length: 20 }, (_, i) => `m${String(i).padStart(2, '0')}`);
+    await people(b, members);
+    const tokens = await Promise.all(members.map((m) => b.openSession(m)));
+    await settle();
+    onA.length = 0;
+    notifies.length = 0;
+    await b.sendChannelMessage(tokens[0]!, 'general', 'hello, @humans');
+    expect(notifies).toStrictEqual(['select pg_notify($1, n) from unnest($2::text[]) n']);
+    await until(() => onA.length >= 19);
+    await settle();
+    expect(onA.map((e) => ('actor' in e ? e.actor : '')).sort()).toStrictEqual(members.slice(1));
   });
 
   test('a session ended through one server reaches the other by its sessionKey, never its token', async () => {
