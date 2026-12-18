@@ -3,6 +3,7 @@ import { resolve as resolvePath } from 'node:path';
 import { decodeTime, monotonicFactory, ulid } from 'ulid';
 import { checkMigrations, migrate, openDb, type Db, type Listening, type OnStatement } from '@konjir/db';
 import { Settings } from './settings.js';
+import { LIVE_SESSION, Requests, findSession, type FoundSession } from './request.js';
 import { log, maskTokens } from '@konjir/log';
 import { checkText, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, windowOf, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
 import {
@@ -16,7 +17,7 @@ import {
   MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
   MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion,
   AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_TEAM_TITLE, MAX_NAME,
-  MAX_MESSAGE_TEXT, isInboxEvent, ORG_ROLES, textLength, VISIBILITIES, type OutboxKind, type OutboxState, type Access, type AccessHolder, type AccessLevel,
+  MAX_MESSAGE_TEXT, isInboxEvent, isSessionEnded, ORG_ROLES, textLength, VISIBILITIES, type OutboxKind, type OutboxState, type Access, type AccessHolder, type AccessLevel,
   type AccessSource, type TeamAccessView, type InviteLevel, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind,
   type Archivable, type ArchiveTarget, type TeamRow, type OrgRole, type Visibility, type KonnectEvent, type AuditAction, type AuditEvent, type Doer, type Member, type Message,
   type Conversation, type AgentActivityItem, type AgentStatus, AGENT_SUMMARY_CHARS, AGENT_NOTIFY_LEVELS, DEFAULT_AGENT_NOTIFY, MAX_AGENT_STATE_NOTE, AGENT_STUCK_PUSH_EVERY_S, type AgentNotifyLevel,
@@ -747,15 +748,6 @@ export type ListenerState =
 export { maskTokens };
 
 /**
- * The open session a bearer token reaches now, as the database's kj_session_id finds it (0018),
- * on `session s`, with the token's sessionKey as `$1`. A grant's session (D55) is reached by its
- * current access token, only until that token expires; a hand-issued session by its id, which is
- * its token's key (P1), until it expires (`sessions.handIssuedTtlS` after it opened, W2.22).
- */
-const LIVE_SESSION = `s.ended_at is null and (s.token_key = $1 or (s.token_key is null and s.id = $1))
-       and (s.expires_at is null or s.expires_at > now())`;
-
-/**
  * Whether the session `s`, left joined to its grant as `g`, is open, whatever its access token's
  * expiry (D55): not ended, and a grant's while its grant is neither revoked nor lapsed; a
  * hand-issued one's until it expires (W2.22), when it is refused like an ended one.
@@ -1296,6 +1288,8 @@ export class Konnect {
         const key = JSON.stringify(event);
         if (sent.has(key)) return; // Postgres folds a repeated notification in one transaction too
         sent.set(key, event);
+        // A session ended inside a request is found ended by that request's next lookup (request.ts).
+        if (isSessionEnded(event)) this.requests.forget({ ids: [event.id] });
         const notice: Notice = { from: this.origin, event };
         await tx.notify(EVENT_CHANNEL, JSON.stringify(wireOf(notice)), () => JSON.stringify({ from: this.origin, resync: true } satisfies Notice));
       });
@@ -2012,40 +2006,61 @@ export class Konnect {
    * open: a server that turns hand-issued tokens off still takes it, and only then.
    */
   async liveSession(token: string): Promise<{ id: string; expiresAt: Date | null; granted: boolean; job: boolean; actor: string; admin: boolean } | undefined> {
-    const r = await this.db.query<{ id: string; expires_at: Date | null; granted: boolean; grant_id: string | null; job: boolean; actor: string; admin: boolean }>(
-      `select s.id, s.expires_at, s.grant_id is not null as granted, s.grant_id, s.actor_id as actor,
-              false as job,
-              (a.kind = 'person' and s.grant_id is not null and exists (select 1 from konjir_admin k where k.actor_id = s.actor_id)) as admin
-         from session s join actor a on a.id = s.actor_id where ${LIVE_SESSION}`, [sessionKey(token)]);
-    const row = r.rows[0];
-    if (row?.grant_id) await this.accessUsed(row.grant_id, token);
-    return row && {
-      id: row.id, expiresAt: row.expires_at === null ? null : new Date(row.expires_at), granted: row.granted, job: row.job, actor: row.actor, admin: row.admin,
+    const s = await this.foundSession(token);
+    return s && {
+      id: s.id, expiresAt: s.expires_at, granted: s.grant_id !== null, job: false, actor: s.actor_id,
+      admin: s.kind === 'person' && s.grant_id !== null && s.konjir_admin,
     };
   }
 
   /**
-   * A grant's access token was presented, in an authenticated request (liveSession, session): its
-   * refresh's successor is in use, so the seals that would answer a retry of the refresh before it
-   * (refreshGrant, sameRefresh) are cleared, and a retry after this is a replay. One statement,
-   * through 0059's partial index, that finds nothing on almost every call, and that clears only
-   * while `token` is still the grant's open session's access token, judged in the same statement:
-   * a request with the access token before a refresh, checked before that refresh committed,
-   * clears nothing that refresh sealed.
+   * Runs `fn` as one request (request.ts): inside it, a token's session is read once, however many
+   * times it is looked up (session, liveSession, webSession and what reads through them), and a
+   * session ended inside it is found ended by the next lookup. Nothing is kept once it is over:
+   * `end`, or, when `fn` returns a promise, its settling, ends it. The server runs each request to
+   * /mcp and /api in one.
    */
-  private async accessUsed(grantId: string, token: string) {
+  request<T>(fn: (end: () => void) => T): T {
+    return this.requests.run(fn);
+  }
+
+  private readonly requests = new Requests();
+
+  /**
+   * The session `token` reaches now, in one statement (findSession), read once in a request
+   * (request): and, when its grant has a refresh's successor sealed, the seal cleared (accessUsed),
+   * once.
+   */
+  private foundSession(token: string): Promise<FoundSession | undefined> {
+    return this.requests.find(sessionKey(token), async (key) => {
+      const s = await findSession(this.db, key);
+      if (s?.sealed && s.grant_id) await this.accessUsed(s.grant_id, key);
+      return s;
+    });
+  }
+
+  /**
+   * A grant's access token was presented, in an authenticated request (foundSession): its
+   * refresh's successor is in use, so the seals that would answer a retry of the refresh before it
+   * (refreshGrant, sameRefresh) are cleared, and a retry after this is a replay. Run only when the
+   * session's query found a seal (0059's partial index), and clears only while the token's key,
+   * `key`, is still the grant's open session's access token's, judged in the same statement: a
+   * request with the access token before a refresh, checked before that refresh committed, clears
+   * nothing that refresh sealed.
+   */
+  private async accessUsed(grantId: string, key: string) {
     await this.db.query(
       `update oauth_refresh_token t set successor = null
         where t.grant_id = $1 and t.successor is not null
           and exists (select 1 from session s where s.grant_id = $1 and s.token_key = $2 and s.ended_at is null)`,
-      [grantId, sessionKey(token)]);
+      [grantId, key]);
   }
 
   /**
    * The team and actor of the open session whose token is `token`, or undefined if it isn't
    * open: what a listen stream may subscribe to (D50). One query, with no access check: a
    * session's team and actor never change, and one that has lost its access is ended, which
-   * closes its streams (D41).
+   * closes its streams (D41). It reads, as sessionOpen does, and isn't a use of the token (accessUsed).
    */
   async sessionScope(token: string): Promise<{ team: string; actor: string } | undefined> {
     const r = await this.db.query<{ team: string; actor: string }>(
@@ -2060,22 +2075,29 @@ export class Konnect {
   }
 
   private async session(token: string): Promise<Session> {
-    const r = await this.db.query<Omit<Session, 'access'> & { grant_id: string | null }>(
-      `select s.id, s.actor_id, s.team_id as team, a.kind, a.owner_id as owner, s.grant_id
-         from session s join actor a on a.id = s.actor_id
-        where ${LIVE_SESSION}`, [sessionKey(token)]);
-    if (!r.rows[0]) throw new RoleError('no open session for that token');
-    const { grant_id: grantId, ...row } = r.rows[0];
-    if (grantId) await this.accessUsed(grantId, token);
-    const s = { ...row, access: await accessIn(this.db, row.actor_id, row.team) };
-    // Access is computed on each use, so a session narrows the moment its access (or, for an
+    const f = await this.foundSession(token);
+    if (!f) throw new RoleError('no open session for that token');
+    const s: Session = { id: f.id, actor_id: f.actor_id, team: f.team, kind: f.kind, owner: f.owner, access: toAccess({ rank: f.rank }) };
+    // Access is computed on each request, so a session narrows the moment its access (or, for an
     // agent, its owner's) does. One that can no longer reach its team at all is ended here, if
     // no change of access ended it already, and its streams are told (D41).
     if (!s.access.level) {
+      this.requests.forget({ actors: [s.actor_id] });
       await this.endUnreachable([s.actor_id]);
       throw new AccessError(`${s.actor_id} can no longer reach team ${s.team}; its session has ended`);
     }
     return s;
+  }
+
+  /**
+   * Who signs in with `token`, for the web's check of a person's session (WebPeople): the actor's
+   * name and whether they are a Konjir admin, read with the session (foundSession). Refused as
+   * session refuses.
+   */
+  async sessionPerson(token: string): Promise<{ name: string; konjirAdmin: boolean }> {
+    await this.session(token);
+    const f = (await this.foundSession(token))!;
+    return { name: f.name, konjirAdmin: f.konjir_admin };
   }
 
   /** The team a session works in, which its actor can still reach (TEN12). */
@@ -2097,7 +2119,7 @@ export class Konnect {
     return {
       team: s.team, actor: s.actor_id, kind: s.kind, owner: s.owner,
       owns_team: s.kind === 'person' && await ownsTeam(this.db, s.actor_id, s.team),
-      admin: await this.isAdmin(s.actor_id),
+      admin: (await this.foundSession(token))?.konjir_admin ?? false,
     };
   }
 
@@ -4435,7 +4457,10 @@ export class Konnect {
 
   /** In `q`, the person's live web session `token` reaches (teamSession), its row locked with `lock`; refused otherwise. */
   private async webSession(q: Q, token: string, lock = false) {
-    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; grant_id: string | null; machine_key: string; place: string | null; expires_at: Date; client_id: string | null; grant_live: boolean | null; team_of: string | null }>(
+    // Outside a transaction, as the request found it (foundSession); inside one, read there.
+    const fromRequest = q === this.db && !lock;
+    const found = fromRequest ? await this.foundSession(token) : undefined;
+    const s = fromRequest ? found && { ...found, team_id: found.team, expires_at: found.expires_at! } : (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; grant_id: string | null; machine_key: string; place: string | null; expires_at: Date; client_id: string | null; grant_live: boolean | null; team_of: string | null }>(
       `select s.id, s.actor_id, a.kind, s.team_id, s.grant_id, s.machine_key, s.place, s.expires_at, g.client_id, s.team_of,
               (g.revoked_at is null and g.expires_at > now()) as grant_live
          from session s join actor a on a.id = s.actor_id left join oauth_grant g on g.id = s.grant_id

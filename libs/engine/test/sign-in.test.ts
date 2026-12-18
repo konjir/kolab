@@ -335,12 +335,13 @@ test('a request with the access token from before a refresh, checked as the refr
   await konnect.grant('test', actor, 'write');
   const a = await authorized(konnect, actor, { as: { kind: 'self' }, team: 'test' });
   const t = await a.tokens();
-  // A request with A1 passes its check; then, before its seals are cleared, the refresh R1 -> A2/R2 commits and seals R1.
+  // A request with A1 finds its session, no seal on its grant yet; then the refresh R1 -> A2/R2 commits and seals R1.
   const query = konnect.db.query.bind(konnect.db);
   let r1: Awaited<ReturnType<typeof konnect.refreshGrant>> | undefined;
   konnect.db.query = (async (sql: string, params?: unknown[]) => {
-    if (!r1 && /set successor = null\s+where t\.grant_id/.test(sql)) r1 = await konnect.refreshGrant({ refreshToken: t.refreshToken, clientId: a.client });
-    return query(sql, params);
+    const r = await query(sql, params);
+    if (!r1 && /as sealed/.test(sql)) r1 = await konnect.refreshGrant({ refreshToken: t.refreshToken, clientId: a.client });
+    return r;
   }) as typeof konnect.db.query;
   expect(await konnect.liveSession(t.accessToken)).toMatchObject({ granted: true });
   konnect.db.query = query;

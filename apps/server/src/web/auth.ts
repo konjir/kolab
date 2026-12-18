@@ -132,12 +132,13 @@ export class WebPeople {
     if (i.kind !== 'person') {
       throw new ForbiddenException({ error: 'forbidden', message: `that is ${i.actor}'s session, an agent's: the web interface is for people, and an agent works through MCP or the konnect CLI. Sign in as yourself` });
     }
-    const a = await this.konnect.actor(i.actor);
+    // Read with the session, in one request (Konnect.request).
+    const a = await this.konnect.sessionPerson(token!);
     return {
       session: i.session,
       me: {
         actor: i.actor, name: a.name, kind: i.kind, owner: i.owner, team: i.team, access: i.access,
-        ...(await this.konnect.isAdmin(i.actor) ? { konjirAdmin: true as const } : {}),
+        ...(a.konjirAdmin ? { konjirAdmin: true as const } : {}),
       },
     };
   }

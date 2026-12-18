@@ -14,18 +14,18 @@ const by = { by: ADMIN_DOER };
 
 /** At most this many statements, each budget's: what it cost before (1.9's "now") is in the comment beside it. */
 const BUDGET = {
-  /** A request's session, from the app's cookie, in another of the person's teams (14 before). */
-  cookie: 14,
+  /** A request's session, from the app's cookie, in another of the person's teams (14 before; 1.2's 3). */
+  cookie: 4,
   /** The same, in the team the person signed in to (13 before). */
-  cookieHome: 13,
+  cookieHome: 1,
   /** A request's session, from a sign-in's bearer token (5 before). */
-  bearer: 5,
+  bearer: 1,
   /** The same, from a hand-issued token (3 before). */
-  bearerHandIssued: 3,
+  bearerHandIssued: 1,
   /** konjir_list_channel_messages, with a bearer token (6 before). */
-  channelMessages: 6,
+  channelMessages: 4,
   /** An agent's answers, nothing unread (17 before). */
-  answers: 17,
+  answers: 12,
 };
 
 /** That `n` is within the budget `name`: a failure names the budget, and what it cost. */

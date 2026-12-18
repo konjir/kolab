@@ -203,6 +203,10 @@ export async function startServer(opts: {
   // before its body is read, and only for a body that may be over the small limit. Past either, a
   // clear refusal. A body a parser has read isn't read again.
   // Artifacts' and uploads' routes, before any body parser: each reads its bytes by its own limit (artifacts/http.ts, uploads/http.ts).
+  // Each request (to /mcp and /api above all) finds a token's session once, however many times it
+  // is looked up (Konnect.request): the cookie's check, the team's session, the transport's and the
+  // tool's own; until it is answered, and then nothing is kept.
+  app.use(oneRequest(konnect));
   mountArtifacts(app, konnect, (req) => clientAddress(req, { publicHost: opts.publicHost, trustProxy }));
   mountUploads(app, konnect);
   mountArtifactFromUpload(app);
@@ -256,6 +260,17 @@ export async function startServer(opts: {
         if (!opts.konnect) await konnect.close();
       }
     })().catch((e) => { closing = undefined; throw e; })),
+  };
+}
+
+/** Runs the rest of a request in one Konnect.request, ended when its answer is done or the client has gone. */
+function oneRequest(konnect: Konnect) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    konnect.request((end) => {
+      res.once('finish', end);
+      res.once('close', end);
+      next();
+    });
   };
 }
 
