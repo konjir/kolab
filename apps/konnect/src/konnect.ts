@@ -49,7 +49,7 @@ export { counted, formatChannels, formatTeam, formatMessage, memberJson, mention
 export { framed, serveMcp, sessionGone, type McpOptions } from './mcp.js';
 export { RELATION, relationOf, type Reader, type Relation } from './frame.js';
 export { levelArgs } from './agents.js';
-export { allowance, allowanceFile, bounded, boundedRules, keepAllowance, levelFor, levelLines, toolRules } from './allowance.js';
+export { levelFor, levelLines } from './levels.js';
 export { describeWake, noticeFor, wakeDescriber, wakingIn, type Waking } from './wake.js';
 export { readAll, send, targetOf, type Block } from './chat.js';
 export { joinTeam, signInToTeam } from './sign-in.js';
@@ -130,13 +130,13 @@ function checkOptions(a: Args, words: string[]) {
   only(a.actFor !== undefined, '--act-for', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
   only(a.directedBy !== undefined, '--directed-by', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
   only(a.systemPrompt !== undefined, '--system-prompt', starts, 'konnect agent add and konnect agent run do');
-  only(a.permissions !== undefined, '--permissions', (cmd === 'agent' && verb === 'run') || sets, 'konnect agent run and konnect profile set do');
+  if (a.permissions !== undefined && cmd === 'agent' && verb === 'run') throw new UsageError('konnect agent run takes no --permissions: the level is the profile\'s the agent runs with (konnect profile set <name> --permissions <level>), and ask without one');
+  only(a.permissions !== undefined, '--permissions', sets, 'only konnect profile set does');
   only(a.profile !== undefined, '--profile', starts || cmd === 'memory', 'konnect agent add, konnect agent run and konnect memory do');
   only(!!a.here, '--here', ['instructions', 'profile', 'memory'].includes(cmd), 'konnect instructions, konnect profile and konnect memory do');
   only(a.purpose !== undefined, '--purpose', sets, 'only konnect profile set does');
   only(a.instructions !== undefined, '--instructions', sets, 'only konnect profile set does');
   only(a.instructionsFile !== undefined, '--instructions-file', sets, 'only konnect profile set does');
-  only(a.allow !== undefined, '--allow', sets, 'only konnect profile set does');
   only(a.clear !== undefined, '--clear', sets, 'only konnect profile set does');
   const schedules = cmd === 'profile' && verb === 'schedule';
   for (const [given, option] of [[a.cron, '--cron'], [a.tz, '--tz'], [a.every, '--every'], [a.whileIdle, '--while-idle'], [a.scheduleWords, '--words']] as const) only(given !== undefined && given !== false, option, schedules, 'only konnect profile schedule set does');

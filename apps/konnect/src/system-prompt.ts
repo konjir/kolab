@@ -12,17 +12,15 @@
  *   --wake-on       each channel whose every message starts a turn in it
  *   with a service  that its instructions and memory are kept in konnect, and how to read and change them
  *   that keeps them
- *   instructions    the owner's own, for every agent of theirs, then theirs for this team, then the
- *                   profile's, merged from both layers (config.ts), and, when the team's layer holds
- *                   anything, that it wins where the two disagree
- *   memory          the index: each note's name and one line, the owner's own and then the profile's,
- *                   yours in every team and then yours in this team
+ *   instructions    the owner's own, for every agent of theirs (then theirs for this team, from a
+ *                   service that still has layers), then the profile's
+ *   memory          the index: each note's name and one line, the owner's own and then the profile's
  *   --system-prompt the owner's own words for this run, last and unchanged
  *
  * These are words to the agent, not permissions: what an agent is able to do is set in its harness.
  */
 import type { ActFor } from './args.js';
-import { inTeamLayer, memoryIndex, type AgentConfig } from './config.js';
+import { memoryIndex, type AgentConfig } from './config.js';
 
 export interface PromptParts {
   team: string;
@@ -88,9 +86,6 @@ export function systemPrompt(p: PromptParts): string {
     if (profile?.instructions.trim()) parts.push(`The instructions of your profile ${profile.name}${profile.purpose.trim() ? ` (${profile.purpose.trim()})` : ''}:\n\n${profile.instructions.trim()}`);
     else if (profile) parts.push(`You run with the profile ${profile.name}${profile.purpose.trim() ? ` (${profile.purpose.trim()})` : ''}, which has no instructions of its own yet.`);
     parts.push(...memoryIndex(p.config));
-    // Only once the team's layer holds something, so an agent of someone who has none is told as before.
-    const layered = !!forTeam || Object.values(profile?.from ?? {}).some(inTeamLayer) || p.config.notes.some((n) => inTeamLayer(n.from));
-    if (layered) parts.push(`Your instructions and memory have two layers: yours in every team, and yours in ${p.team}, read after them. Where your instructions for ${p.team} and your general instructions disagree, follow ${p.team}'s.`);
   }
   if (p.own?.trim()) parts.push(p.own.trim());
   return parts.join('\n\n');

@@ -15,9 +15,9 @@ import { UsageError } from './errors.js';
 /** Whose messages an agent carries out (`--act-for`). */
 export type ActFor = 'nobody' | 'me' | 'team';
 export const ACT_FOR: readonly ActFor[] = ['nobody', 'me', 'team'];
-/** What an agent does without asking (`--permissions`): konnect's own tools alone, also edits in its folder, also the tools a profile names, or everything. */
-export type Level = 'ask' | 'edits' | 'tools' | 'all';
-export const LEVELS: readonly Level[] = ['ask', 'edits', 'tools', 'all'];
+/** What an agent does without asking, a profile's `--permissions`: nothing that changes anything, also edits in its folder, or everything. */
+export type Level = 'ask' | 'edits' | 'all';
+export const LEVELS: readonly Level[] = ['ask', 'edits', 'all'];
 
 export interface Args {
   words: string[];
@@ -39,12 +39,12 @@ export interface Args {
   wakeOn: string[]; actFor?: ActFor; systemPrompt?: string;
   /** --directed-by, once for each: agents of yours whose messages the agent also carries out. */
   directedBy?: string[];
-  /** --permissions: agent run, profile set. */
+  /** --permissions: profile set. */
   permissions?: Level;
   /** --profile: agent add, agent run (the profile the agent runs with), and memory (whose memory). */
   profile?: string;
-  /** profile set: --purpose, --instructions or --instructions-file (- for standard input), --allow once for each rule, --clear once for each setting. */
-  purpose?: string; instructions?: string; instructionsFile?: string; allow?: string[]; clear?: string[];
+  /** profile set: --purpose, --instructions or --instructions-file (- for standard input), --clear once for each setting. */
+  purpose?: string; instructions?: string; instructionsFile?: string; clear?: string[];
   /** --here: instructions, profile and memory, in your layer for the team the command uses, not the base. */
   here?: boolean;
   /** profile schedule set: --cron (with --tz) or --every (with --while-idle), and --words. */
@@ -139,12 +139,13 @@ export function parseArgs(argv: string[]): Args {
       a.actFor = v as ActFor; i++; continue;
     }
     if (w === '--permissions') {
-      const v = value(i, 'ask, edits, tools or all');
-      if (!LEVELS.includes(v as Level)) throw new UsageError(`--permissions is ask, edits, tools or all (${v} isn't one)`);
+      const v = value(i, 'ask, edits or all');
+      if (v === 'tools') throw new UsageError('--permissions tools is gone: the levels are ask, edits and all');
+      if (!LEVELS.includes(v as Level)) throw new UsageError(`--permissions is ask, edits or all (${v} isn't one)`);
       a.permissions = v as Level; i++; continue;
     }
     if (w === '--profile') { a.profile = value(i, 'a profile\'s name'); i++; continue; }
-    if (w === '--allow') { (a.allow ??= []).push(value(i, 'a rule of the harness\'s own, such as Bash(npm test:*)')); i++; continue; }
+    if (w === '--allow') throw new UsageError('--allow is gone: a profile\'s level is ask, edits or all, set with konnect profile set <name> --permissions <level>');
     if (w === '--clear') { (a.clear ??= []).push(value(i, 'what to clear: purpose, instructions, act-for, directed-by, wake-on or permissions')); i++; continue; }
     if (w === '--cron') { a.cron = value(i, 'a cron line of five fields, quoted, such as \'0 9 * * 1-5\''); i++; continue; }
     if (w === '--tz') { a.tz = value(i, 'a time zone, such as Europe/Berlin'); i++; continue; }

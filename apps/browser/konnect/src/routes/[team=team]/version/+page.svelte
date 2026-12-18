@@ -1,8 +1,7 @@
 <!--
   One version of a profile, of the person's instructions or of a note (the Expo app's
   config-version.tsx): who wrote it, whether an agent did, when, and what it held. The person puts it
-  back (Revert), or undoes it by putting back the one before; either is written as a new version, in
-  the layer it was written in. Where the history's and the latest changes' rows lead.
+  back (Revert), or undoes it by putting back the one before; either is written as a new version. Where the history's and the latest changes' rows lead.
 -->
 <script lang="ts">
   import { page } from '$app/state';
@@ -10,8 +9,7 @@
   import { Icon } from '@konjir/browser-ui';
   import type { ConfigTarget } from '@konjir/konnect-client';
   import { keys } from '@konjir/konnect-client/query';
-  import type { ProfileField } from '@konjir/types';
-  import { ACT_FOR_CHOICES, doneOf, layerOf, layerParam, layerWords, LEVEL_CHOICES, PROFILE_FIELD_WORDS, saidOf, whatOf, whenOf } from '#lib/agent-config.ts';
+  import { ACT_FOR_CHOICES, doneOf, LEVEL_CHOICES, saidOf, whatOf, whenOf } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import { versionQuery } from '#lib/queries.svelte.ts';
   import { noteHref, profileHref, teamHref } from '#lib/routes.ts';
@@ -21,27 +19,23 @@
   let { data } = $props();
   const team = $derived(data.team);
   const q = $derived(page.url.searchParams);
-  const layer = $derived(layerParam(q.get('layer')));
-  const target = $derived<ConfigTarget>({ profile: q.get('profile') ?? '', ...(q.get('note') ? { note: q.get('note')! } : {}), ...(layer ? { layer } : {}) });
+  const target = $derived<ConfigTarget>({ profile: q.get('profile') ?? '', ...(q.get('note') ? { note: q.get('note')! } : {}) });
   const version = $derived(Number(q.get('version')) || 0);
   const qc = useQueryClient();
   const v = versionQuery(() => team, () => target, () => version);
   let busy = $state(false);
   let problem = $state<string>();
   let done = $state<string>();
-  // The layer it says it was written in, where the address named none.
-  const from = $derived(v.data?.from ?? (layer === 'team' ? team : layer));
-  const what = $derived(whatOf({ ...target, from }));
-  const into = $derived(layer ?? layerOf(v.data?.from));
-  const back = $derived(target.note ? noteHref(team, target.profile, target.note, { layer: into }) : target.profile ? profileHref(team, target.profile) : teamHref(team, 'instructions'));
+  const what = $derived(whatOf(target));
+  const back = $derived(target.note ? noteHref(team, target.profile, target.note) : target.profile ? profileHref(team, target.profile) : teamHref(team, 'instructions'));
   const c = $derived(v.data?.content);
 
   async function putBack(n: number) {
-    const yes = await ask({ title: `Put version ${n} back?`, message: `What version ${n} of ${what} held is written again, as a new version${into ? `, ${layerWords(into, team)}` : ''}; nothing is lost, and this can be put back too.`, yes: 'Put it back' });
+    const yes = await ask({ title: `Put version ${n} back?`, message: `What version ${n} of ${what} held is written again, as a new version; nothing is lost, and this can be put back too.`, yes: 'Put it back' });
     if (!yes) return;
     busy = true; problem = undefined; done = undefined;
     try {
-      const r = await (await session.api(team)).revert({ ...target, ...(into ? { layer: into } : {}) }, n);
+      const r = await (await session.api(team)).revert(target, n);
       done = `Version ${n} of ${what} is back, as version ${(r.note ?? r.profile)?.version}.`;
       void qc.invalidateQueries({ queryKey: keys.config(team) });
     } catch (e) { problem = saidOf(e); } finally { busy = false; }
@@ -62,10 +56,6 @@
       <section class="k-section"><h2 class="k-section-title">In one line</h2><div class="k-card"><p class="k-hint held">{c.summary || 'Nothing.'}</p></div></section>
       <section class="k-section"><h2 class="k-section-title">The note</h2><div class="k-card"><p class="k-hint held" data-testid="held-text">{c.text || 'Nothing.'}</p></div></section>
     {:else if c}
-      {@const sets = (c as { sets?: ProfileField[] }).sets}
-      {#if x.profile !== '' && sets}
-        <p class="k-notice"><Icon name="team" />{sets.length ? `It set ${sets.map((f) => PROFILE_FIELD_WORDS[f]).join(', ')} for ${x.from} only; the rest was every team's.` : `It set nothing for ${x.from}: all of it was every team's.`}</p>
-      {/if}
       {#if x.profile !== ''}<section class="k-section"><h2 class="k-section-title">What it is for</h2><div class="k-card"><p class="k-hint held">{c.purpose || 'Nothing.'}</p></div></section>{/if}
       <section class="k-section"><h2 class="k-section-title">Instructions</h2><div class="k-card"><p class="k-hint held" data-testid="held-text">{c.instructions || 'Nothing.'}</p></div></section>
       {#if x.profile !== ''}
@@ -76,7 +66,6 @@
             <div class="k-row"><Icon name="agent" /><span class="k-row-label">Directed by</span><span class="k-row-detail">{c.directed_by.join(', ') || 'Nobody'}</span></div>
             <div class="k-row"><Icon name="channel" /><span class="k-row-label">Wakes on</span><span class="k-row-detail">{c.wake_on.map((n) => `#${n}`).join(', ') || 'Nothing'}</span></div>
             <div class="k-row"><Icon name="settings" /><span class="k-row-label">Level</span><span class="k-row-detail">{LEVEL_CHOICES.find((l) => l.value === (c.permissions?.level ?? null))?.label}</span></div>
-            {#if c.permissions?.allow?.length}<p class="k-hint held">{c.permissions.allow.join('\n')}</p>{/if}
           </div>
         </section>
       {/if}

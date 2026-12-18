@@ -9,7 +9,6 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { safeUrl } from '@konjir/login';
 import { serverName } from './agents.js';
-import { allowance } from './allowance.js';
 import { TeamClient } from './client.js';
 import { exec, multiplexer } from './cmd-agent.js';
 import { askingHost } from './cmd-ask.js';
@@ -130,10 +129,6 @@ export async function doctor(ctx: Ctx, rest: string[]) {
   }
   const mux = await multiplexer(ctx);
   say(mux ? true : 'note', mux ? `${mux} is installed: konnect agent run --background works` : 'neither tmux nor screen is installed: konnect agent run --background needs one');
-
-  // How far an agent goes unasked here on a profile's or another machine's word.
-  const allowed = allowance(ctx.env);
-  say('note', `this machine accepts up to ${allowed} from a profile or another machine's request${allowed === 'ask' ? ': konnect host allow <level> raises it' : ' (konnect host allow)'}`);
 
   // Whether this machine hosts from login on, under each name it has hosted as, and what it starts again.
   for (const team of teams) {

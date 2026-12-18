@@ -350,11 +350,28 @@ export interface AgentStatus {
   channels: { channel: string; unread: number }[];
   needs_you: { mentioned_unread: number; capped: number; not_running_with_unread: number; blocked?: number; failed?: number };
   note?: string | null;
+  /** The profile its person keeps for it in this team (agent_runs_with), which it runs with from its next start; null for none. */
+  profile?: string | null;
+  /** What a running session of it started with, as it said (konjir_say_state); null when none says, as from a konnect older than this. */
+  runs?: AgentRuns | null;
 }
-/** How far a profile's agent goes unasked: a level and, for `tools`, the harness's own allow rules. */
+/**
+ * What a running agent started with, as its konnect says it with its first state (konjir_say_state,
+ * docs/plans/konnect-agent-config.md, 9.2). A harness konnect didn't start says what it knows; each
+ * is null when unknown.
+ */
+export interface AgentRuns {
+  profile: string | null;
+  profile_version: number | null;
+  harness: string | null;
+  harness_version: string | null;
+  level: import('./limits.js').PermissionLevel | null;
+  machine: string | null;
+  konnect: string | null;
+}
+/** How far a profile's agent goes unasked: one of the three levels. */
 export interface ProfilePermissions {
   level: import('./limits.js').PermissionLevel;
-  allow?: string[];
 }
 /**
  * A schedule a profile holds: a time, and what its agent does when it comes. The time is a cron
@@ -396,19 +413,10 @@ export interface AgentProfile {
   permissions: ProfilePermissions | null;
   /** Its schedules, by name; the own instructions hold none. */
   schedules: ProfileSchedule[];
-  /**
-   * Counts its writes, from 1: a write names the one it read. In the merged view (a read that names
-   * no layer), the base's, and 0 when only the team's layer has the profile.
-   */
+  /** Counts its writes, from 1: a write names the one it read. */
   version: number;
   updated_by: string;
   updated_at: string;
-  /** A team's layer's own profile (a read or write of that layer): the fields it sets over the base's. Absent for the base, which sets them all. */
-  sets?: import('./limits.js').ProfileField[];
-  /** The merged view: the layer each field came from, `base` or the team. */
-  from?: Record<import('./limits.js').ProfileField, string>;
-  /** The merged view: the version of the team's layer's profile, which a write to that layer names; 0 when it has none. */
-  team_version?: number;
 }
 /** A profile as konjir_list_profiles gives it: without its instructions and schedules, with the instructions' length and how many notes and schedules it keeps. */
 export type AgentProfileLine = Omit<AgentProfile, 'instructions' | 'schedules'> & { instructions_chars: number; notes: number; schedules: number };
@@ -421,34 +429,29 @@ export interface AgentNoteLine {
   version: number;
   updated_by: string;
   updated_at: string;
-  /** The layer it is in: `base`, the person's in every team, or the team, theirs there only. */
-  from: string;
 }
 /** A note of an agent's memory, whole (konjir_read_note). */
 export interface AgentNote extends AgentNoteLine { text: string }
 /**
- * What an agent's konnect reads as it starts (konjir_read_agent_config): the person's own and, over
- * it, their layer in the session's team (migration 0065). Every layer is read, the base first; where
- * the two disagree, the team's wins.
+ * What an agent's konnect reads as it starts (konjir_read_agent_config): what the person keeps in
+ * the session's team (migration 0081), and nothing of another team's.
  */
 export interface AgentConfig {
   /** Whose it is: the person, for their own session and for each agent of theirs. */
   owner: string;
-  /** The team whose layer is read over the base: the session's team. */
+  /** The team it is kept in: the session's team. */
   team: string;
-  /** The person's own instructions, in every team; version 0 and no text until they are first written. */
+  /** The person's own instructions there; version 0 and no text until they are first written. */
   instructions: { text: string; version: number };
-  /** Their instructions for this team alone, read after the base's; version 0 and no text until first written. */
-  team_instructions: { text: string; version: number };
-  /** The profile asked for, merged (or one layer's, when a layer is named); null when none was, or when the person has none of that name. */
+  /** The profile asked for; null when none was, or when the person has none of that name there. */
   profile: AgentProfile | null;
-  /** The memory index: the person's own notes, then the profile's, each saying its layer; a team's note hides the base's of its name. */
+  /** The memory index: the person's own notes, then the profile's. */
   notes: AgentNoteLine[];
+  /** When an agent was named: it, and the profile its person keeps for it here (null for none), which `profile` is unless another was named. */
+  agent?: { name: string; profile: string | null };
 }
 /** One write to a profile or a note (konjir_list_config_versions). */
 export interface ConfigVersion {
-  /** The layer it was written in: `base`, or the team. konnect always says it; optional, as from a service older than layers (0065), which said none. */
-  from?: string;
   kind: 'profile' | 'note';
   /** The profile, or the note's scope; '' for the person's own instructions or notes. */
   profile: string;

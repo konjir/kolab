@@ -15,11 +15,7 @@ export class Draft<T> {
   latest = $state.raw<Read<T> | undefined>(undefined);
   draft = $state<T | undefined>(undefined);
 
-  constructor(
-    private readonly equal: (a: T, b: T) => boolean,
-    /** Whether a read is newer than what the draft was read at, where one version number can't say (a profile's two layers). */
-    private readonly isNewer: (read: Read<T>, base: Read<T>) => boolean = (r, b) => r.version > b.version,
-  ) {}
+  constructor(private readonly equal: (a: T, b: T) => boolean) {}
 
   get dirty(): boolean {
     return !!this.base && this.draft !== undefined && !this.equal(this.base.value, $state.snapshot(this.draft) as T);
@@ -27,7 +23,7 @@ export class Draft<T> {
 
   /** Something newer than the draft's base has been read. */
   get moved(): boolean {
-    return !!this.latest && !!this.base && this.isNewer(this.latest, this.base);
+    return !!this.latest && !!this.base && this.latest.version > this.base.version;
   }
 
   /** Each read, as it comes (call it untracked, from an effect on the read). */

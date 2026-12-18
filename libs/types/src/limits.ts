@@ -293,6 +293,8 @@ export type SaidState = typeof SAID_STATES[number];
 export const AGENT_STATES_NEEDING_OWNER = ['blocked', 'failed'] as const;
 /** The longest note a session says with its state (what it waits for, or how it failed), in characters. Only its owner is shown it. */
 export const MAX_AGENT_STATE_NOTE = 200;
+/** The most characters of each word an agent says of what it started with (konjir_say_state's runs): a profile's name, a harness and its version, a machine, konnect's version. */
+export const MAX_RUNS_WORD = 100;
 /** What a session said is shown for this many seconds; a client says it again every 30. */
 export const AGENT_STATE_FRESH_SECONDS = 90;
 /** The most sessions a server process keeps a state for at once. */
@@ -304,7 +306,7 @@ export const MAX_AGENT_STATES = 20_000;
 export const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
 /** A note's name (agent_note_name_check). */
 export const NOTE_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
-/** Profiles one person keeps. */
+/** Profiles one person keeps in a team. */
 export const MAX_PROFILES = 50;
 /** A profile's instructions, and a person's own, in characters: the limit of a host request's system prompt. */
 export const MAX_PROFILE_INSTRUCTIONS = 16_000;
@@ -316,14 +318,11 @@ export const MAX_PROFILE_LIST = 20;
 export const ACT_FOR = ['nobody', 'me', 'team'] as const;
 export type ActFor = typeof ACT_FOR[number];
 /**
- * How far an agent goes unasked: `ask`, konnect's own tools alone; `edits`, also edits in its
- * folder; `tools`, also the tools its profile names, in the harness's own rules; `all`, everything.
+ * How far an agent goes unasked (docs/plans/konnect-agent-config.md, 8): `ask`, nothing that
+ * changes anything; `edits`, also edits in its folder; `all`, everything its harness can.
  */
-export const PERMISSION_LEVELS = ['ask', 'edits', 'tools', 'all'] as const;
+export const PERMISSION_LEVELS = ['ask', 'edits', 'all'] as const;
 export type PermissionLevel = typeof PERMISSION_LEVELS[number];
-/** The allow rules a profile at the level `tools` names: how many, and each one's length in characters. */
-export const MAX_PERMISSION_RULES = 50;
-export const MAX_PERMISSION_RULE = 200;
 /** The schedules a profile holds, the heartbeat among them. */
 export const MAX_SCHEDULES = 20;
 /** What a schedule says to do when it fires, in characters. */
@@ -354,13 +353,7 @@ export const CONFIG_OWN_VERSIONS_KEPT = 10;
 export const CONFIG_REMOVED_KEPT_DAYS = 30;
 /** How many of a person's latest changes konjir_list_config_versions gives when it names no profile or note. */
 export const CONFIG_CHANGES_AT_ONCE = 50;
-/**
- * The layers of a person's instructions, profiles and memory a verb names (migration 0065): `base`,
- * theirs in every team, and `team`, theirs in the session's team only, which is read over the base.
- */
-export const CONFIG_LAYERS = ['base', 'team'] as const;
-export type ConfigLayer = typeof CONFIG_LAYERS[number];
-/** A profile's fields, each of which a team's layer sets over the base's, or leaves to it (agent_profile_sets_check). */
+/** A profile's fields: what a version keeps, and what putting one back writes. */
 export const PROFILE_FIELDS = ['purpose', 'instructions', 'act_for', 'directed_by', 'wake_on', 'permissions', 'schedules'] as const;
 export type ProfileField = typeof PROFILE_FIELDS[number];
 

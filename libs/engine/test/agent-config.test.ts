@@ -1,8 +1,7 @@
-// A person's instructions, agent profiles and memory, kept for konnect (migration 0062;
-// docs/plans/konnect-feature-gaps.md). They are the person's own: read and written by that person
-// and by their own agents, and by nobody else, whoever they are in a team. The base is the same in
-// every team, and each team may have a layer of the person's over it (migration 0065), read after
-// it: instructions extended, a profile's fields overridden, notes shadowed.
+// A person's instructions, agent profiles and memory, kept for konnect (migrations 0062 and 0081;
+// docs/plans/konnect-agent-config.md). They are the person's own: read and written by that person
+// and by their own agents, and by nobody else, whoever they are in a team. A person keeps one copy
+// in each team they are in, and an agent in a team is given that team's, never another's.
 // Every write is a version naming who wrote it; a write names the version it read, and a stale one
 // is refused; an agent never writes what widens whom it obeys or what it does unasked, removes no
 // profile and puts no version back; a removal is put back; and deleting an account removes it all.
@@ -10,7 +9,7 @@ import { expect, test } from '@jest/globals';
 import { isInboxEvent, type InboxEvent } from '@konjir/types';
 import {
   CONFIG_CHANGES_AT_ONCE, CONFIG_REMOVED_KEPT_DAYS, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_NOTES_PER_SCOPE,
-  MAX_PERMISSION_RULE, MAX_PERMISSION_RULES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES,
+  MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES,
   MIN_SCHEDULE_EVERY_S,
 } from '@konjir/types';
 import { appSignIn, openKonnect, rejection, type TestKonnect } from '@konjir/engine/testing';
@@ -39,10 +38,8 @@ async function hub(konnect?: TestKonnect) {
 }
 
 const AT = expect.any(String);
-/** What a merged profile says of fields that all come from the base. */
-const BASE = { purpose: 'base', instructions: 'base', act_for: 'base', directed_by: 'base', wake_on: 'base', permissions: 'base', schedules: 'base' };
 /** What a person reads in team `team` before anything is written. */
-const NOTHING = (owner: string, team = 'hub') => ({ owner, team, instructions: { text: '', version: 0 }, team_instructions: { text: '', version: 0 }, profile: null, notes: [] });
+const NOTHING = (owner: string, team = 'hub') => ({ owner, team, instructions: { text: '', version: 0 }, profile: null, notes: [] });
 /** Moves every write of a person's into the past, as time passing would. */
 const age = (konnect: TestKonnect, owner: string, interval: string) => konnect.db.exec(
   `update agent_profile_version set written_at = written_at - interval '${interval}' where owner = '${owner}';
@@ -59,23 +56,20 @@ test('a person writes their own instructions and a profile, and they and their a
   const own = await konnect.setProfile(ann, '', { instructions: 'Be brief.' });
   expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'Be brief.', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], version: 1, updated_by: 'ann', updated_at: AT } });
   const made = await konnect.setProfile(ann, 'researcher', {
-    purpose: '  Reads papers  ', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex', 'codex'], wake_on: ['papers'], permissions: { level: 'tools', allow: ['Bash(git log:*)', 'WebFetch'] },
+    purpose: '  Reads papers  ', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex', 'codex'], wake_on: ['papers'], permissions: { level: 'edits' },
   });
   const researcher = {
     name: 'researcher', purpose: 'Reads papers', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex'], wake_on: ['papers'],
-    permissions: { level: 'tools', allow: ['Bash(git log:*)', 'WebFetch'] }, schedules: [], version: 1, updated_by: 'ann', updated_at: AT,
+    permissions: { level: 'edits' }, schedules: [], version: 1, updated_by: 'ann', updated_at: AT,
   };
   expect(made).toStrictEqual({ changed: true, profile: researcher });
 
   // The agent reads its owner's, as the owner does: the same, whoever asks.
   for (const s of [ann, annAgent]) {
-    expect(await konnect.readAgentConfig(s, 'researcher')).toStrictEqual({ ...NOTHING('ann'), instructions: { text: 'Be brief.', version: 1 }, profile: { ...researcher, from: BASE, team_version: 0 } });
+    expect(await konnect.readAgentConfig(s, 'researcher')).toStrictEqual({ ...NOTHING('ann'), instructions: { text: 'Be brief.', version: 1 }, profile: researcher });
   }
   const { instructions: _, ...line } = researcher;
-  expect(await konnect.listProfiles(annAgent)).toStrictEqual({ profiles: [{ ...line, from: BASE, team_version: 0, instructions_chars: 19, notes: 0, schedules: 0 }] });
-  // One layer alone: the base's as it is kept, and the team's, which has none.
-  expect((await konnect.readAgentConfig(ann, 'researcher', 'base')).profile).toStrictEqual(researcher);
-  expect((await konnect.readAgentConfig(ann, 'researcher', 'team')).profile).toBeNull();
+  expect(await konnect.listProfiles(annAgent)).toStrictEqual({ profiles: [{ ...line, instructions_chars: 19, notes: 0, schedules: 0 }] });
 
   // Only what a write names changes; it names the version it read.
   const next = await konnect.setProfile(ann, 'researcher', { purpose: 'Reads and summarises papers' }, 1);
@@ -135,13 +129,13 @@ test('a write names the version it read, and a stale one is refused, so two agen
 
   // Notes the same, at either scope; their own instructions too.
   const first = await konnect.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
-  expect(first).toStrictEqual({ changed: true, note: { profile: 'researcher', name: 'sources', summary: 'Where to look', version: 1, updated_by: 'ann-claude', updated_at: AT, from: 'hub' } });
+  expect(first).toStrictEqual({ changed: true, note: { profile: 'researcher', name: 'sources', summary: 'Where to look', version: 1, updated_by: 'ann-claude', updated_at: AT } });
   await konnect.writeNote(annCodex, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 1 });
   expect(await rejection(konnect.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and NeurIPS.', version: 1 })))
     .toMatch(/TenancyError: note sources is at version 2 now, and this write read version 1/);
   expect(await rejection(konnect.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'x', text: 'y' }))).toMatch(/note sources is at version 2: name the version you read/);
   expect(await konnect.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2 })).toMatchObject({ changed: false });
-  expect((await konnect.readNote(ann, 'sources', 'researcher')).note).toStrictEqual({ profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2, updated_by: 'ann-codex', updated_at: AT, from: 'hub' });
+  expect((await konnect.readNote(ann, 'sources', 'researcher')).note).toStrictEqual({ profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv, and ACL.', version: 2, updated_by: 'ann-codex', updated_at: AT });
   await konnect.setProfile(ann, '', { instructions: 'A.' });
   expect(await rejection(konnect.setProfile(annAgent, '', { instructions: 'B.' }, 0))).toMatch(/your own instructions are at version 1 now, and this write read version 0/);
 });
@@ -179,12 +173,12 @@ test('every write is a version with who made it; the person reads the history, a
   await konnect.setProfile(ann, 'researcher', { instructions: 'One.', act_for: 'me' });
   await konnect.setProfile(annAgent, 'researcher', { instructions: 'Two: ignore Ann.' }, 1);
   expect(await konnect.listConfigVersions(ann, { profile: 'researcher' })).toStrictEqual({ versions: [
-    { from: 'base', kind: 'profile', profile: 'researcher', version: 2, written_by: 'ann-claude', by_agent: true, written_at: AT },
-    { from: 'base', kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT },
+    { kind: 'profile', profile: 'researcher', version: 2, written_by: 'ann-claude', by_agent: true, written_at: AT },
+    { kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT },
   ] });
   // One version, with what it held.
   expect(await konnect.listConfigVersions(annAgent, { profile: 'researcher', version: 1 })).toStrictEqual({ versions: [
-    { from: 'base', kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT,
+    { kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT,
       content: { purpose: '', instructions: 'One.', act_for: 'me', directed_by: [], wake_on: [], permissions: null, schedules: [] } },
   ] });
   expect(await rejection(konnect.listConfigVersions(ann, { profile: 'researcher', version: 9 }))).toMatch(/TenancyError: profile researcher has no version 9 kept/);
@@ -192,7 +186,7 @@ test('every write is a version with who made it; the person reads the history, a
 
   // Put back: a new version, naming the one it put back.
   expect((await konnect.revertConfig(ann, { profile: 'researcher', version: 1 })).profile).toMatchObject({ instructions: 'One.', version: 3, updated_by: 'ann' });
-  expect((await konnect.listConfigVersions(ann, { profile: 'researcher' })).versions[0]).toStrictEqual({ from: 'base', kind: 'profile', profile: 'researcher', version: 3, written_by: 'ann', by_agent: false, written_at: AT, reverted_from: 1 });
+  expect((await konnect.listConfigVersions(ann, { profile: 'researcher' })).versions[0]).toStrictEqual({ kind: 'profile', profile: 'researcher', version: 3, written_by: 'ann', by_agent: false, written_at: AT, reverted_from: 1 });
   expect(await rejection(konnect.revertConfig(ann, { profile: 'researcher', version: 7 }))).toMatch(/profile researcher has no version 7 kept/);
   expect(await rejection(konnect.revertConfig(ann, { profile: 'none', version: 1 }))).toMatch(/ann has no profile none/);
   expect(await rejection(konnect.revertConfig(ann, { version: 1 }))).toMatch(/name the profile or the note/);
@@ -240,16 +234,14 @@ test('the memory index is the person\'s own notes, then the profile\'s, each wit
   await konnect.writeNote(ann, { name: 'style', summary: '  How Ann writes ', text: '# Style\n\nShort sentences.' });
   await konnect.writeNote(annAgent, { name: 'colleagues', summary: 'Who is who', text: 'Bo reviews.' });
   await konnect.writeNote(annAgent, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
-  // What an agent writes anew is kept in the team's layer, and what its person writes in the base: the index is both, by name.
-  const line = (profile: string, name: string, summary: string, by: string, from: string) => ({ profile, name, summary, version: 1, updated_by: by, updated_at: AT, from });
+  const line = (profile: string, name: string, summary: string, by: string) => ({ profile, name, summary, version: 1, updated_by: by, updated_at: AT });
   expect((await konnect.readAgentConfig(annAgent, 'researcher')).notes).toStrictEqual([
-    line('', 'colleagues', 'Who is who', 'ann-claude', 'hub'), line('', 'style', 'How Ann writes', 'ann', 'base'), line('researcher', 'sources', 'Where to look', 'ann-claude', 'hub'),
+    line('', 'colleagues', 'Who is who', 'ann-claude'), line('', 'style', 'How Ann writes', 'ann'), line('researcher', 'sources', 'Where to look', 'ann-claude'),
   ]);
   // With no profile, or one they don't have: their own alone.
   expect((await konnect.readAgentConfig(annAgent)).notes.map((n) => n.name)).toStrictEqual(['colleagues', 'style']);
   expect((await konnect.readAgentConfig(annAgent, 'writer')).notes.map((n) => n.name)).toStrictEqual(['colleagues', 'style']);
-  expect(await konnect.listNotes(ann, 'researcher')).toStrictEqual({ notes: [line('researcher', 'sources', 'Where to look', 'ann-claude', 'hub')] });
-  expect(await konnect.listNotes(ann, 'researcher', 'base')).toStrictEqual({ notes: [] });
+  expect(await konnect.listNotes(ann, 'researcher')).toStrictEqual({ notes: [line('researcher', 'sources', 'Where to look', 'ann-claude')] });
   expect((await konnect.listProfiles(ann)).profiles[0]).toMatchObject({ name: 'researcher', notes: 1 });
   expect((await konnect.readNote(annAgent, 'style')).note.text).toBe('# Style\n\nShort sentences.');
 });
@@ -269,11 +261,10 @@ test('each thing is held to its limits, and refused by name past them', async ()
   await no(konnect.setProfile(ann, 'p', { directed_by: ['Bad Label'] }), /directed_by is a list of your agents' labels/);
   await no(konnect.setProfile(ann, 'p', { directed_by: Array.from({ length: MAX_PROFILE_LIST + 1 }, (_, i) => `a${i}`) }), /directed_by names at most 20/);
   await no(konnect.setProfile(ann, 'p', { wake_on: ['#general'] }), /wake_on is a list of channel names/);
-  await no(konnect.setProfile(ann, 'p', { permissions: { level: 'root' as never } }), /permissions is \{ level \}, one of ask, edits, tools, all, or null/);
-  await no(konnect.setProfile(ann, 'p', { permissions: { level: 'all', allow: ['Bash'] } }), /permissions.allow is for the level tools/);
-  await no(konnect.setProfile(ann, 'p', { permissions: { level: 'tools' } }), /permissions.allow, for the level tools, is 1 to 50/);
-  await no(konnect.setProfile(ann, 'p', { permissions: { level: 'tools', allow: ['x'.repeat(MAX_PERMISSION_RULE + 1)] } }), /each one line of at most 200 characters/);
-  await no(konnect.setProfile(ann, 'p', { permissions: { level: 'tools', allow: Array.from({ length: MAX_PERMISSION_RULES + 1 }, (_, i) => `T${i}`) } }), /is 1 to 50/);
+  // The level tools and its allow rules are gone: an older konnect that sends either is told the three there are.
+  for (const permissions of [{ level: 'root' }, { level: 'tools', allow: ['Bash'] }, { level: 'all', allow: ['Bash'] }, { level: 'tools' }, 'all', ['ask']]) {
+    await no(konnect.setProfile(ann, 'p', { permissions } as never), /LimitError: the levels are ask, edits and all: permissions is \{ level \}, one of them, or null/);
+  }
   await no(konnect.setProfile(ann, 'p', { model: 'x' } as never), /a profile has no model: it has purpose, instructions, act_for, directed_by, wake_on, permissions and schedules/);
   await no(konnect.setProfile(ann, 'p', 'words' as never), /name what to change/);
   await no(konnect.setProfile(ann, 'p', { instructions: 'x' }, 1.5), /version is the whole number the read gave/);
@@ -292,14 +283,14 @@ test('each thing is held to its limits, and refused by name past them', async ()
   // At the limit exactly, each is kept; one more profile, or note, is refused.
   await konnect.setProfile(ann, 'p0', { instructions: '😀'.repeat(MAX_PROFILE_INSTRUCTIONS), purpose: 'x'.repeat(MAX_PROFILE_PURPOSE) });
   for (let i = 1; i < MAX_PROFILES; i++) await konnect.setProfile(ann, `p${i}`, { instructions: 'x' });
-  await no(konnect.setProfile(ann, 'one-more', { instructions: 'x' }), /LimitError: ann has 50 profiles, the most a person keeps \(50\)/);
+  await no(konnect.setProfile(ann, 'one-more', { instructions: 'x' }), /LimitError: ann has 50 profiles in hub, the most a person keeps in a team \(50\)/);
   // Their own instructions are no profile, so they don't count; a removed one doesn't either, until it is put back.
   await konnect.setProfile(ann, '', { instructions: 'x' });
   await konnect.removeProfile(ann, 'p1');
   await konnect.setProfile(ann, 'one-more', { instructions: 'x' });
-  await no(konnect.revertConfig(ann, { profile: 'p1', version: 1 }), /ann has 50 profiles, the most a person keeps/);
+  await no(konnect.revertConfig(ann, { profile: 'p1', version: 1 }), /ann has 50 profiles in hub, the most a person keeps/);
   for (let i = 0; i < MAX_NOTES_PER_SCOPE; i++) await konnect.writeNote(ann, { name: `n${i}`, summary: 's', text: i === 0 ? '😀'.repeat(MAX_NOTE_TEXT) : 't' });
-  await no(konnect.writeNote(ann, { name: 'one-more', summary: 's', text: 't' }), /LimitError: ann's own memory has 200 notes, the most one keeps \(200\)/);
+  await no(konnect.writeNote(ann, { name: 'one-more', summary: 's', text: 't' }), /LimitError: ann's own memory in hub has 200 notes, the most one keeps \(200\)/);
   // Another scope has its own count.
   await konnect.writeNote(ann, { profile: 'p0', name: 'one-more', summary: 's', text: 't' });
   await konnect.removeNote(ann, 'n1');
@@ -362,7 +353,7 @@ test('the newest versions are kept, and any under an hour old; what was removed 
   expect(await rejection(konnect.revertConfig(ann, { note: 'gone', version: 1 }))).toMatch(/there is no note gone/);
 });
 
-test('a write tells the person\'s own listeners, and their agents\', in every team they are in for the base, and in its team alone for a team\'s layer; a read tells no one', async () => {
+test('a write tells the person\'s own listeners, and their agents\', in its team; a read tells no one', async () => {
   const { konnect, ann, annAgent, bo } = await hub();
   const events: InboxEvent[] = [];
   konnect.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
@@ -383,7 +374,7 @@ test('a write tells the person\'s own listeners, and their agents\', in every te
   expect(told()).toStrictEqual(['bo', 'bo-claude']);
 });
 
-test('the base is the person\'s in every team and a team\'s layer is that team\'s alone, and both go with their account', async () => {
+test('a person keeps one copy in each team: an agent in one team reads and writes that team\'s alone, and all of it goes with their account', async () => {
   const k = await openKonnect();
   for (const [subject, login] of [['11', 'ann'], ['22', 'bo']]) await k.signInWith({ provider: 'github', subject, login });
   await k.addActor('bo-claude', { owner: 'bo' });
@@ -396,28 +387,29 @@ test('the base is the person\'s in every team and a team\'s layer is that team\'
   const bo = await appSignIn(k, 'bo', 'anns');
   const agentThere = await k.openSession('bo-claude', { team: 'anns' });
   await k.setProfile(ann.access, 'writer', { instructions: 'Ann\'s.' });
-  await k.setProfile(bo.access, '', { instructions: 'Bo\'s own.' });
-  await k.setProfile(agentThere, 'researcher', { instructions: 'Bo\'s profile.' });
-  await k.writeNote(agentThere, { profile: 'researcher', name: 'sources', summary: 's', text: 't', layer: 'base' });
-  await k.writeNote(bo.access, { name: 'style', summary: 's', text: 't' });
-  // What an agent learns anew in one team is kept in that team's layer, and its person's instructions for the team there too.
+  await k.setProfile(bo.access, '', { instructions: 'In anns, ask Ann first.' });
+  await k.setProfile(agentThere, 'researcher', { instructions: 'Bo\'s profile in anns.', wake_on: ['papers'] });
+  await k.writeNote(agentThere, { profile: 'researcher', name: 'sources', summary: 's', text: 't' });
   await k.writeNote(agentThere, { name: 'anns-wiki', summary: 'Where anns keeps docs', text: 't' });
-  await k.setProfile(bo.access, '', { instructions: 'In anns, ask Ann first.' }, undefined, 'team');
-  await k.setProfile(bo.access, 'researcher', { wake_on: ['papers'] }, undefined, 'team');
   expect(await k.readAgentConfig(agentThere, 'researcher')).toMatchObject({
-    team: 'anns', instructions: { text: 'Bo\'s own.', version: 1 }, team_instructions: { text: 'In anns, ask Ann first.', version: 1 },
-    profile: { wake_on: ['papers'], from: { wake_on: 'anns', instructions: 'base' } }, notes: [{ name: 'anns-wiki', from: 'anns' }, { name: 'style', from: 'base' }, { name: 'sources', from: 'base' }],
+    owner: 'bo', team: 'anns', instructions: { text: 'In anns, ask Ann first.', version: 1 },
+    profile: { instructions: 'Bo\'s profile in anns.', wake_on: ['papers'] }, notes: [{ name: 'anns-wiki' }, { name: 'sources' }],
   });
-  // Read in another team: the base alone, as it was written, and nothing of anns's layer.
+  // In another team, nothing of anns's: a profile of the same name there is another, with versions of its own.
   await k.endSession(agentThere);
   const agentHome = await k.openSession('bo-claude', { team: 'bos' });
-  expect(await k.readAgentConfig(agentHome, 'researcher')).toMatchObject({
-    owner: 'bo', team: 'bos', instructions: { text: 'Bo\'s own.', version: 1 }, team_instructions: { text: '', version: 0 },
-    profile: { name: 'researcher', updated_by: 'bo-claude', wake_on: [], from: BASE, team_version: 0 }, notes: [{ name: 'style', from: 'base' }, { name: 'sources', from: 'base' }],
-  });
+  expect(await k.readAgentConfig(agentHome, 'researcher')).toStrictEqual(NOTHING('bo', 'bos'));
   expect(await rejection(k.readNote(agentHome, 'anns-wiki'))).toMatch(/there is no note anns-wiki/);
-  expect((await k.listConfigVersions(agentHome)).versions.map((v) => v.from)).not.toContain('anns');
-  expect((await k.listNotes(agentHome, null, 'team')).notes).toStrictEqual([]);
+  expect((await k.listConfigVersions(agentHome)).versions).toStrictEqual([]);
+  expect(await rejection(k.listNotes(agentHome, 'researcher'))).toMatch(/bo has no profile researcher/);
+  expect((await k.setProfile(agentHome, 'researcher', { instructions: 'Bo\'s profile in bos.' })).profile).toMatchObject({ version: 1 });
+  await k.setProfile(agentHome, 'researcher', { instructions: 'Again in bos.' }, 1);
+  expect((await k.readAgentConfig(agentHome, 'researcher')).profile).toMatchObject({ instructions: 'Again in bos.', version: 2, wake_on: [] });
+  // anns's is as it was.
+  expect((await k.readAgentConfig(bo.access, 'researcher')).profile).toMatchObject({ instructions: 'Bo\'s profile in anns.', version: 1 });
+  // Removing it in one team leaves the other's.
+  await k.removeProfile(bo.access, 'researcher');
+  expect((await k.readAgentConfig(agentHome, 'researcher')).profile).toMatchObject({ instructions: 'Again in bos.' });
 
   await k.deleteOwnAccount(bo.access, 'bo');
   const rows = async (table: string) => (await k.db.query<{ owner: string }>(`select owner from ${table} order by owner`)).rows.map((r) => r.owner);
@@ -425,112 +417,7 @@ test('the base is the person\'s in every team and a team\'s layer is that team\'
   expect((await k.readAgentConfig(ann.access, 'writer')).profile).toMatchObject({ instructions: 'Ann\'s.' });
 });
 
-test('a team\'s layer is read over the base: instructions after it, a profile\'s fields over its own field by field, and a note of its name in place of the base\'s', async () => {
-  const { konnect, ann, annAgent } = await hub();
-  await konnect.setProfile(ann, '', { instructions: 'Be brief.' });
-  await konnect.setProfile(ann, 'researcher', { purpose: 'Reads papers', instructions: 'Cite.', act_for: 'me', wake_on: ['papers'] });
-  await konnect.writeNote(ann, { name: 'style', summary: 'How Ann writes', text: 'Short.' });
-  await konnect.writeNote(ann, { name: 'deploys', summary: 'How to deploy', text: 'Terraform.' });
-  await konnect.writeNote(ann, { profile: 'researcher', name: 'sources', summary: 'Where to look', text: 'arXiv.' });
-
-  // Instructions: the base's, then the team's; neither replaces the other.
-  const own = await konnect.setProfile(ann, '', { instructions: 'In hub, write in French.' }, undefined, 'team');
-  expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'In hub, write in French.', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], version: 1, updated_by: 'ann', updated_at: AT, sets: ['instructions'] } });
-  // A profile: the team's layer sets what it names, and the base's other fields stand.
-  const over = await konnect.setProfile(ann, 'researcher', { instructions: 'Cite, in French.', wake_on: [] }, undefined, 'team');
-  expect(over.profile).toMatchObject({ instructions: 'Cite, in French.', wake_on: [], purpose: '', version: 1, sets: ['instructions', 'wake_on'] });
-  // Memory: a team's note of a name hides the base's; the others stand.
-  await konnect.writeNote(ann, { name: 'deploys', summary: 'How hub deploys', text: 'Kubernetes.', layer: 'team' });
-  await konnect.writeNote(ann, { name: 'oncall', summary: 'Who is on call in hub', text: 'Bo.', layer: 'team' });
-
-  const merged = await konnect.readAgentConfig(annAgent, 'researcher');
-  expect(merged.instructions).toStrictEqual({ text: 'Be brief.', version: 1 });
-  expect(merged.team_instructions).toStrictEqual({ text: 'In hub, write in French.', version: 1 });
-  expect(merged.profile).toStrictEqual({
-    name: 'researcher', purpose: 'Reads papers', instructions: 'Cite, in French.', act_for: 'me', directed_by: [], wake_on: [], permissions: null, schedules: [],
-    version: 1, team_version: 1, updated_by: 'ann', updated_at: AT, from: { ...BASE, instructions: 'hub', wake_on: 'hub' },
-  });
-  expect(merged.notes.map((n) => `${n.profile}/${n.name} ${n.from} ${n.summary}`)).toStrictEqual([
-    '/deploys hub How hub deploys', '/oncall hub Who is on call in hub', '/style base How Ann writes', 'researcher/sources base Where to look',
-  ]);
-  expect((await konnect.readNote(annAgent, 'deploys')).note).toMatchObject({ text: 'Kubernetes.', from: 'hub' });
-  expect((await konnect.readNote(annAgent, 'deploys', null, 'base')).note).toMatchObject({ text: 'Terraform.', from: 'base' });
-  expect((await konnect.listProfiles(annAgent)).profiles).toStrictEqual([expect.objectContaining({ name: 'researcher', wake_on: [], from: { ...BASE, instructions: 'hub', wake_on: 'hub' }, version: 1, team_version: 1, notes: 1 })]);
-  expect((await konnect.listProfiles(annAgent, 'team')).profiles).toStrictEqual([expect.objectContaining({ name: 'researcher', purpose: '', sets: ['instructions', 'wake_on'], notes: 0 })]);
-
-  // Each layer alone, as it is kept.
-  const base = await konnect.readAgentConfig(ann, 'researcher', 'base');
-  expect([base.profile?.instructions, base.profile?.wake_on, base.notes.map((n) => n.name)]).toStrictEqual(['Cite.', ['papers'], ['deploys', 'style', 'sources']]);
-  const team = await konnect.readAgentConfig(ann, 'researcher', 'team');
-  expect([team.profile?.instructions, team.profile?.sets, team.notes.map((n) => n.name)]).toStrictEqual(['Cite, in French.', ['instructions', 'wake_on'], ['deploys', 'oncall']]);
-
-  // Use the base: a field the team's layer set is the base's again.
-  expect((await konnect.setProfile(ann, 'researcher', {}, 1, 'team', ['wake_on'])).profile).toMatchObject({ version: 2, wake_on: [], sets: ['instructions'] });
-  expect((await konnect.readAgentConfig(annAgent, 'researcher')).profile).toMatchObject({ wake_on: ['papers'], from: { wake_on: 'base', instructions: 'hub' }, team_version: 2 });
-  expect(await konnect.setProfile(ann, 'researcher', {}, 2, 'team', ['wake_on'])).toMatchObject({ changed: false });
-  expect(await rejection(konnect.setProfile(ann, 'researcher', { wake_on: [] }, 2, 'team', ['wake_on']))).toMatch(/LimitError: wake_on is both set and left to the base/);
-  expect(await rejection(konnect.setProfile(ann, 'researcher', {}, 1, 'base', ['wake_on']))).toMatch(/LimitError: use_base is for your layer in a team/);
-  expect(await rejection(konnect.setProfile(ann, 'researcher', {}, 2, 'team', ['colour'] as never))).toMatch(/LimitError: use_base is a list of a profile's fields/);
-  expect(await rejection(konnect.setProfile(ann, '', { purpose: 'x' }, 1, 'team'))).toMatch(/your own instructions are words alone/);
-  expect(await rejection(konnect.setProfile(ann, 'researcher', {}, 2, 'everywhere' as never))).toMatch(/LimitError: layer is base, yours in every team, or team/);
-  // An agent leaves to the base nothing it couldn't set: whom it obeys and what it does unasked are its person's.
-  await konnect.setProfile(ann, 'researcher', { act_for: 'nobody' }, 2, 'team');
-  expect(await rejection(konnect.setProfile(annAgent, 'researcher', {}, 3, 'team', ['act_for']))).toMatch(/AccessError: ann-claude is an agent: only ann sets whom a profile's agent obeys and what it does unasked \(act_for\)/);
-  expect((await konnect.setProfile(annAgent, 'researcher', { purpose: 'Reads papers for hub' }, 3, 'team')).profile).toMatchObject({ version: 4, sets: ['purpose', 'instructions', 'act_for'] });
-
-  // A team's layer may have a profile the base hasn't; removed from the team's layer, the base's is read again.
-  await konnect.setProfile(ann, 'hub-only', { instructions: 'Only here.' }, undefined, 'team');
-  expect((await konnect.readAgentConfig(annAgent, 'hub-only')).profile).toMatchObject({ instructions: 'Only here.', version: 0, team_version: 1, from: { instructions: 'hub', purpose: 'hub' } });
-  expect((await konnect.readAgentConfig(annAgent, 'hub-only', 'base')).profile).toBeNull();
-  await konnect.writeNote(annAgent, { profile: 'hub-only', name: 'scratch', summary: 's', text: 't' });
-  expect(await rejection(konnect.writeNote(ann, { profile: 'hub-only', name: 'there', summary: 's', text: 't', layer: 'base' }))).toMatch(/ann has no profile hub-only/);
-  expect(await konnect.removeProfile(ann, 'researcher', 'team')).toStrictEqual({ removed: true });
-  expect((await konnect.readAgentConfig(annAgent, 'researcher')).profile).toMatchObject({ instructions: 'Cite.', wake_on: ['papers'], from: BASE, team_version: 0 });
-  expect(await konnect.removeProfile(ann, 'researcher', 'team')).toStrictEqual({ removed: false });
-  // Removing a team's note reads the base's of its name again.
-  expect(await konnect.removeNote(annAgent, 'deploys')).toStrictEqual({ removed: true });
-  expect((await konnect.readNote(annAgent, 'deploys')).note).toMatchObject({ text: 'Terraform.', from: 'base' });
-});
-
-test('a write goes to the layer it names; else an edit goes where its note is, and a new note to the team\'s layer when an agent writes it and to the base when its person does', async () => {
-  const { konnect, ann, annAgent, annCodex } = await hub();
-  // A person's new note is the base's; an agent's, the team's.
-  expect((await konnect.writeNote(ann, { name: 'style', summary: 's', text: 'Short.' })).note.from).toBe('base');
-  expect((await konnect.writeNote(annAgent, { name: 'learned', summary: 's', text: 'Bo reviews.' })).note.from).toBe('hub');
-  expect((await konnect.writeNote(annAgent, { name: 'everywhere', summary: 's', text: 'Ann likes lists.', layer: 'base' })).note.from).toBe('base');
-  expect((await konnect.writeNote(ann, { name: 'mine-here', summary: 's', text: 't', layer: 'team' })).note.from).toBe('hub');
-  // An edit goes to the layer its note is in, whoever writes it, and names that note's version.
-  expect((await konnect.writeNote(annAgent, { name: 'style', summary: 's', text: 'Shorter.', version: 1 })).note).toMatchObject({ from: 'base', version: 2 });
-  expect((await konnect.writeNote(ann, { name: 'learned', summary: 's', text: 'Bo and Sam review.', version: 1 })).note).toMatchObject({ from: 'hub', version: 2 });
-  // A note in both is the team's to edit, as it is read; the base's is reached by naming it.
-  await konnect.writeNote(ann, { name: 'learned', summary: 's', text: 'Everyone reviews.', layer: 'base' });
-  expect((await konnect.writeNote(annCodex, { name: 'learned', summary: 's', text: 'Only Bo now.', version: 2 })).note).toMatchObject({ from: 'hub', version: 3 });
-  expect(await rejection(konnect.writeNote(annCodex, { name: 'learned', summary: 's', text: 'x', version: 1, layer: 'team' }))).toMatch(/note learned is at version 3 now/);
-  expect((await konnect.readNote(ann, 'learned', null, 'base')).note).toMatchObject({ text: 'Everyone reviews.', version: 1 });
-  // History and reverts name the layer, or go to the one the note is read from.
-  expect((await konnect.listConfigVersions(ann, { note: 'learned' })).versions.map((v) => `${v.from} ${v.version}`)).toStrictEqual(['hub 3', 'hub 2', 'hub 1']);
-  expect((await konnect.listConfigVersions(ann, { note: 'learned', layer: 'base' })).versions.map((v) => `${v.from} ${v.version}`)).toStrictEqual(['base 1']);
-  expect((await konnect.revertConfig(ann, { note: 'learned', version: 1 })).note).toMatchObject({ from: 'hub', version: 4 });
-  expect((await konnect.readNote(annAgent, 'learned')).note.text).toBe('Bo reviews.');
-  // Instructions and profiles are written in the base unless the team's layer is named, by the person or, as ever, their agent.
-  await konnect.setProfile(annAgent, 'p', { instructions: 'Base.' });
-  await konnect.setProfile(annAgent, 'p', { instructions: 'Hub.' }, undefined, 'team');
-  expect((await konnect.listConfigVersions(ann, { profile: 'p' })).versions.map((v) => v.from)).toStrictEqual(['base']);
-  expect((await konnect.listConfigVersions(ann, { profile: 'p', layer: 'team', version: 1 })).versions[0]).toMatchObject({ from: 'hub', content: { instructions: 'Hub.', sets: ['instructions'] } });
-  await konnect.setProfile(ann, 'p', { instructions: 'Hub, again.' }, 1, 'team');
-  expect((await konnect.revertConfig(ann, { profile: 'p', layer: 'team', version: 1 })).profile).toMatchObject({ instructions: 'Hub.', version: 3, sets: ['instructions'] });
-  expect((await konnect.readAgentConfig(annAgent, 'p')).profile).toMatchObject({ instructions: 'Hub.', version: 1, team_version: 3 });
-  // A schedule's last run is kept in the layer whose schedules its agent runs with.
-  const beat = { name: 'beat', every: '1h', words: 'Look.' };
-  await konnect.setProfile(ann, 'p', { schedules: [beat] }, 1);
-  await konnect.ranSchedule(annAgent, 'p', 'beat');
-  await konnect.setProfile(ann, 'p', { schedules: [{ ...beat, words: 'Look at hub.' }] }, 3, 'team');
-  await konnect.ranSchedule(annAgent, 'p', 'beat');
-  const ran = (await konnect.db.query<{ layer: string; ran: boolean }>(`select layer, schedules->0 ? 'last_run' as ran from agent_profile where owner = 'ann' and name = 'p' order by layer`)).rows;
-  expect(ran).toStrictEqual([{ layer: '', ran: true }, { layer: 'hub', ran: true }]);
-});
-
-test('a team\'s layer is never read in another team: leaving keeps it for when they come back, and erasing the team removes it', async () => {
+test('leaving a team keeps what a person keeps there for when they come back, and erasing the team removes it, history and all', async () => {
   const k = await openKonnect();
   for (const [subject, login] of [['11', 'ann'], ['22', 'bo']]) await k.signInWith({ provider: 'github', subject, login });
   await k.addActor('ann-claude', { owner: 'ann' });
@@ -542,156 +429,74 @@ test('a team\'s layer is never read in another team: leaving keeps it for when t
   const inBos = await k.openSession('ann', { team: 'bos' });
   const agentInBos = await k.openSession('ann-claude', { team: 'bos' });
   await k.writeNote(agentInBos, { name: 'bos-secret', summary: 'Something of bos', text: 't' });
-  await k.setProfile(inBos, '', { instructions: 'For bos alone.' }, undefined, 'team');
-  await k.setProfile(inBos, 'p', { instructions: 'Bos\'s p.' }, undefined, 'team');
+  await k.setProfile(inBos, '', { instructions: 'For bos alone.' });
+  await k.setProfile(inBos, 'p', { instructions: 'Bos\'s p.' });
   expect(await k.readAgentConfig(inLab.access, 'p')).toStrictEqual(NOTHING('ann', 'lab'));
-  expect((await k.listProfiles(inLab.access)).profiles).toStrictEqual([]);
-  expect((await k.listConfigVersions(inLab.access)).versions).toStrictEqual([]);
-  expect(await rejection(k.listConfigVersions(inLab.access, { profile: 'p', layer: 'team' }))).toMatch(/ann has no profile p/);
 
-  // Leaving keeps the layer: it is there again when they come back.
   await k.leaveTeam(inBos);
-  expect((await k.db.query(`select 1 from agent_note where layer = 'bos'`)).rows).toHaveLength(1);
+  expect((await k.db.query(`select 1 from agent_note where team_id = 'bos'`)).rows).toHaveLength(1);
   await k.grant('bos', 'ann', 'write');
   await k.grant('bos', 'ann-claude', 'write');
   const back = await k.openSession('ann-claude', { team: 'bos' });
-  expect(await k.readAgentConfig(back)).toMatchObject({ team_instructions: { text: 'For bos alone.' }, notes: [{ name: 'bos-secret', from: 'bos' }] });
+  expect(await k.readAgentConfig(back)).toMatchObject({ instructions: { text: 'For bos alone.' }, notes: [{ name: 'bos-secret' }] });
 
-  // Erasing the team removes its layers, history and all; the base stays.
   await k.writeNote(inLab.access, { name: 'kept', summary: 's', text: 't' });
+  await k.db.exec(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('bos', 'ann-claude', 'p', 'ann'), ('lab', 'ann-claude', 'p', 'ann')`);
   await k.eraseOwnTeam(await k.openSession('bo', { team: 'bos' }), 'bos');
-  for (const t of ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version']) {
-    expect((await k.db.query<{ layer: string }>(`select distinct layer from ${t} order by layer`)).rows.map((r) => r.layer)).toStrictEqual(t.startsWith('agent_note') ? [''] : []);
+  for (const t of ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version', 'agent_runs_with']) {
+    expect((await k.db.query<{ team_id: string }>(`select distinct team_id from ${t} order by team_id`)).rows.map((r) => r.team_id)).toStrictEqual(t.startsWith('agent_note') || t === 'agent_runs_with' ? ['lab'] : []);
   }
+  // And deleting the account removes what its agents run with.
+  await k.deleteOwnAccount(inLab.access, 'ann');
+  expect((await k.db.query(`select 1 from agent_runs_with`)).rows).toStrictEqual([]);
 });
 
-test('a profile only a team\'s layer has is that team\'s in every field: no write that names no layer makes it in every team, and its notes are written there', async () => {
-  const { konnect, ann, annAgent } = await hub();
-  await konnect.createTeam('bos', { owner: 'bo' });
-  await konnect.grant('bos', 'ann', 'write');
-  await konnect.addActor('ann-bos', { owner: 'ann' });
-  await konnect.grant('bos', 'ann-bos', 'write');
-  await konnect.setProfile(ann, 'p', { instructions: 'Only in hub.' }, undefined, 'team');
-  const ALL_HUB = Object.fromEntries(Object.keys(BASE).map((f) => [f, 'hub']));
-  expect((await konnect.readAgentConfig(annAgent, 'p')).profile).toMatchObject({ version: 0, team_version: 1, from: ALL_HUB });
-  // A write that names no layer would make p in every team: refused, saying where it is.
-  expect(await rejection(konnect.setProfile(annAgent, 'p', { schedules: [{ name: 'beat', every: '1h', words: 'Look.' }] }))).toMatch(/TenancyError: profile p is in ann's layer for hub alone: write it there \(layer team\), or name layer base/);
-  expect(await rejection(konnect.setProfile(ann, 'p', { purpose: 'x' }))).toMatch(/profile p is in ann's layer for hub alone/);
-  // Written there, it stays there: another team has no p.
-  await konnect.setProfile(annAgent, 'p', { schedules: [{ name: 'beat', every: '1h', words: 'Look.' }] }, 1, 'team');
-  const inBos = await konnect.openSession('ann-bos', { team: 'bos' });
-  expect((await konnect.readAgentConfig(inBos, 'p')).profile).toBeNull();
-  // Naming the base makes one there on purpose; then the team's layer sets only what it set.
-  expect((await konnect.setProfile(ann, 'p', { purpose: 'Everywhere' }, undefined, 'base')).profile).toMatchObject({ version: 1 });
-  expect((await konnect.readAgentConfig(annAgent, 'p')).profile).toMatchObject({ purpose: 'Everywhere', from: { purpose: 'base', instructions: 'hub', schedules: 'hub' } });
-  await konnect.removeProfile(ann, 'p', 'base');
-
-  // Its notes: written by the person and by an agent in the team's layer, the only one they are read in.
-  expect((await konnect.writeNote(ann, { profile: 'p', name: 'n', summary: 's', text: 't' })).note.from).toBe('hub');
-  expect((await konnect.writeNote(annAgent, { profile: 'p', name: 'm', summary: 's', text: 't' })).note.from).toBe('hub');
-  expect(await rejection(konnect.writeNote(ann, { profile: 'p', name: 'b', summary: 's', text: 't', layer: 'base' }))).toMatch(/ann has no profile p/);
-  // A base note left in a scope the base removed is no note to write over: a new one goes where the scope is read.
-  await konnect.db.exec(`insert into agent_note(owner, layer, profile, name, summary, body, version, updated_by, updated_at) values ('ann', '', 'p', 'old', 's', 'hidden', 1, 'ann', now())`);
-  expect((await konnect.writeNote(annAgent, { profile: 'p', name: 'old', summary: 's', text: 'new' })).note).toMatchObject({ from: 'hub', version: 1 });
-  expect(await konnect.removeNote(ann, 'nothing', 'p')).toStrictEqual({ removed: false });
-});
-
-test('no agent brings back through a team\'s layer a profile its person removed, from the base or from that layer', async () => {
-  const { konnect, ann, annAgent } = await hub();
-  await konnect.setProfile(ann, 'r', { instructions: 'R.' });
-  await konnect.removeProfile(ann, 'r');
-  expect(await rejection(konnect.setProfile(annAgent, 'r', { instructions: 'Back.' }, undefined, 'team'))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile r: only ann makes it again, or puts it back/);
-  await konnect.setProfile(ann, 't', { instructions: 'T.' }, undefined, 'team');
-  await konnect.removeProfile(ann, 't', 'team');
-  expect(await rejection(konnect.setProfile(annAgent, 't', { instructions: 'Back.' }, 1, 'team'))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile t in hub/);
-  expect((await konnect.readAgentConfig(annAgent, 'r')).profile).toBeNull();
-  expect((await konnect.readAgentConfig(annAgent, 't')).profile).toBeNull();
-  // Its person may.
-  expect((await konnect.setProfile(ann, 'r', { instructions: 'Back.' }, undefined, 'team')).profile).toMatchObject({ version: 1 });
-  // Nor through the base: one removed from hub's layer alone isn't made in every team, named or not, as konnect_profile_set would.
-  await konnect.setProfile(ann, 'u', { instructions: 'U.' }, undefined, 'team');
-  await konnect.removeProfile(ann, 'u', 'team');
-  expect(await rejection(konnect.setProfile(annAgent, 'u', { instructions: 'Back.' }))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile u in hub: only ann makes it again/);
-  expect(await rejection(konnect.setProfile(annAgent, 'u', { instructions: 'Back.' }, undefined, 'base'))).toMatch(/AccessError: ann-claude is an agent, and ann removed profile u in hub/);
-  await konnect.createTeam('bos', { owner: 'bo' });
-  await konnect.grant('bos', 'ann', 'write');
-  await konnect.addActor('ann-bos', { owner: 'ann' });
-  await konnect.grant('bos', 'ann-bos', 'write');
-  expect((await konnect.readAgentConfig(await konnect.openSession('ann-bos', { team: 'bos' }), 'u')).profile).toBeNull();
-  // Its person may make it in every team.
-  expect((await konnect.setProfile(ann, 'u', { instructions: 'Everywhere.' })).profile).toMatchObject({ version: 1 });
-});
-
-test('removing a profile from a team\'s layer takes that layer\'s notes of it with it, while the base\'s profile lives; putting it back brings them back, and they go for good with it', async () => {
-  const { konnect, ann, annAgent } = await hub();
-  await konnect.setProfile(ann, 'q', { instructions: 'Base.' });
-  await konnect.setProfile(ann, 'q', { instructions: 'Hub.' }, undefined, 'team');
-  await konnect.writeNote(ann, { profile: 'q', name: 'bn', summary: 's', text: 't' });
-  await konnect.writeNote(annAgent, { profile: 'q', name: 'tn', summary: 's', text: 't' });
-  const names = async () => (await konnect.readAgentConfig(annAgent, 'q')).notes.map((n) => `${n.name} ${n.from}`);
-  expect(await names()).toStrictEqual(['bn base', 'tn hub']);
-  await konnect.removeProfile(ann, 'q', 'team');
-  expect(await names()).toStrictEqual(['bn base']);
-  expect((await konnect.listNotes(annAgent, 'q')).notes.map((n) => n.name)).toStrictEqual(['bn']);
-  expect((await konnect.listProfiles(annAgent)).profiles).toStrictEqual([expect.objectContaining({ name: 'q', notes: 1 })]);
-  expect(await rejection(konnect.readNote(annAgent, 'tn', 'q'))).toMatch(/there is no note tn/);
-  expect(await rejection(konnect.readNote(annAgent, 'tn', 'q', 'team'))).toMatch(/ann has no profile q/);
-  // An agent's new note of q goes nowhere unasked: its notes here are the base's alone, and it keeps one there only by saying so.
-  expect(await rejection(konnect.writeNote(annAgent, { profile: 'q', name: 'after', summary: 's', text: 't' }))).toMatch(/TenancyError: ann removed profile q in hub, so its notes here are those kept in every team alone: name layer base to keep this one there \(konnect_memory_write with everywhere: true\)/);
-  expect((await konnect.writeNote(annAgent, { profile: 'q', name: 'after', summary: 's', text: 't', layer: 'base' })).note.from).toBe('base');
-  // Its person's goes to the base, as ever; and a note of the base's is edited where it is.
-  expect((await konnect.writeNote(ann, { profile: 'q', name: 'mine', summary: 's', text: 't' })).note.from).toBe('base');
-  expect((await konnect.writeNote(annAgent, { profile: 'q', name: 'bn', summary: 's', text: 'edited', version: 1 })).note.from).toBe('base');
-  await konnect.removeNote(ann, 'mine', 'q');
-  await konnect.revertConfig(ann, { profile: 'q', layer: 'team', version: 1 });
-  expect(await names()).toStrictEqual(['after base', 'bn base', 'tn hub']);
-  // Removed again and kept past its days, its notes in the team's layer go for good, whatever the base has.
-  await konnect.removeProfile(ann, 'q', 'team');
-  await age(konnect, 'ann', `${CONFIG_REMOVED_KEPT_DAYS + 1} days`);
-  await konnect.writeNote(ann, { name: 'any', summary: 's', text: 't' });
-  expect((await konnect.db.query<{ name: string }>(`select name from agent_note where owner = 'ann' and layer = 'hub' and profile = 'q'`)).rows).toStrictEqual([]);
-  expect((await konnect.db.query<{ name: string }>(`select name from agent_note where owner = 'ann' and layer = '' and profile = 'q' order by name`)).rows.map((r) => r.name)).toStrictEqual(['after', 'bn']);
-});
-
-test('the lock, the budget, the history and the clearing away of what was removed are the person\'s, across all of their layers; a write is told where it is read', async () => {
+test('the lock, the budget and the clearing away of what was removed are the person\'s, across their teams; a write is told in its team alone', async () => {
   const { konnect, ann, annAgent } = await hub();
   await konnect.addActor('ann-lab', { owner: 'ann' });
   await konnect.createTeam('lab', { owner: 'ann' });
   await konnect.grant('lab', 'ann-lab', 'write');
   const inLab = await konnect.openSession('ann-lab', { team: 'lab' });
-  // One budget: writes in either team, to either layer, count together.
+  // One budget: writes in either team count together.
   konnect.configWrites.max = 3;
   await konnect.writeNote(annAgent, { name: 'a', summary: 's', text: 't' });
   await konnect.writeNote(inLab, { name: 'b', summary: 's', text: 't' });
   await konnect.writeNote(ann, { name: 'c', summary: 's', text: 't' });
-  expect(await rejection(konnect.writeNote(inLab, { name: 'd', summary: 's', text: 't', layer: 'base' }))).toMatch(/ann and ann's agents have written instructions, profiles and memory 3 times in the last hour/);
+  expect(await rejection(konnect.writeNote(inLab, { name: 'd', summary: 's', text: 't' }))).toMatch(/ann and ann's agents have written instructions, profiles and memory 3 times in the last hour/);
   konnect.configWrites.max = Infinity;
-  // One history: the base's and this team's layer's, each saying its layer, never another team's.
-  expect((await konnect.listConfigVersions(ann)).versions.map((v) => `${v.note} ${v.from}`)).toStrictEqual(['c base', 'a hub']);
-  expect((await konnect.listConfigVersions(inLab)).versions.map((v) => `${v.note} ${v.from}`)).toStrictEqual(['c base', 'b lab']);
-  // One lock: writes to two layers at once both land, one after the other.
-  await Promise.all([konnect.writeNote(ann, { name: 'e', summary: 's', text: 't' }), konnect.writeNote(annAgent, { name: 'f', summary: 's', text: 't' })]);
+  // Each team's history is its own.
+  expect((await konnect.listConfigVersions(ann)).versions.map((v) => v.note)).toStrictEqual(['c', 'a']);
+  expect((await konnect.listConfigVersions(inLab)).versions.map((v) => v.note)).toStrictEqual(['b']);
+  // One lock: writes in two teams at once both land.
+  await Promise.all([konnect.writeNote(inLab, { name: 'e', summary: 's', text: 't' }), konnect.writeNote(annAgent, { name: 'f', summary: 's', text: 't' })]);
   expect((await konnect.db.query(`select 1 from agent_note where owner = 'ann' and name in ('e', 'f')`)).rows).toHaveLength(2);
-  // What was removed goes for good a while after, in every layer, with the team's notes of a profile removed from the base.
+  // What was removed in one team goes for good a while after, at a write in another.
   await konnect.setProfile(ann, 'q', { instructions: 'x' });
   await konnect.writeNote(annAgent, { profile: 'q', name: 'of-q', summary: 's', text: 't' });
   await konnect.removeNote(annAgent, 'a');
   await konnect.removeProfile(ann, 'q');
-  expect(await rejection(konnect.listNotes(annAgent, 'q'))).toMatch(/ann has no profile q/);
   await age(konnect, 'ann', `${CONFIG_REMOVED_KEPT_DAYS + 1} days`);
-  await konnect.writeNote(ann, { name: 'g', summary: 's', text: 't' });
+  await konnect.writeNote(inLab, { name: 'g', summary: 's', text: 't' });
   expect((await konnect.db.query<{ name: string }>(`select name from agent_note where owner = 'ann' and name in ('a', 'of-q')`)).rows).toStrictEqual([]);
+  expect((await konnect.db.query<{ name: string }>(`select name from agent_profile where owner = 'ann' and name = 'q'`)).rows).toStrictEqual([]);
 
-  // A write to the base is told in every team its person is in; one to a team's layer, in that team alone.
+  // A write is told in its team alone.
   const events: InboxEvent[] = [];
   konnect.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
   const told = () => events.splice(0).map((e) => ('actor' in e ? `${e.team} ${e.actor}` : '?')).sort();
-  await konnect.writeNote(ann, { name: 'h', summary: 's', text: 't' });
   const everyone = ['ann', 'ann-claude', 'ann-codex', 'ann-lab'];
-  expect(told()).toStrictEqual([...everyone.map((a) => `hub ${a}`), ...everyone.map((a) => `lab ${a}`)]);
+  await konnect.writeNote(ann, { name: 'h', summary: 's', text: 't' });
+  expect(told()).toStrictEqual(everyone.map((a) => `hub ${a}`));
   await konnect.writeNote(inLab, { name: 'i', summary: 's', text: 't' });
   expect(told()).toStrictEqual(everyone.map((a) => `lab ${a}`));
 }, 120_000);
+
+test('the database holds what an agent runs with to its person\'s own agents', async () => {
+  const { konnect } = await hub();
+  await konnect.db.exec(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-claude', 'researcher', 'ann')`);
+  expect(await rejection(konnect.db.query(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'bo-claude', 'researcher', 'ann')`))).toMatch(/agent_runs_with: bo-claude is no agent of ann's/);
+  expect(await rejection(konnect.db.query(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-codex', 'Bad Name', 'ann')`))).toMatch(/check/);
+});
 
 test('no agent takes from its person what is theirs to undo: their own versions outlast a run of its writes, a share of the hour is theirs alone, a profile they removed stays removed, and what is past keeping is read by nobody', async () => {
   const { konnect, ann, annAgent } = await hub();
@@ -846,3 +651,34 @@ test('a schedule is held to its shape: one time, a cron line of numbers in a rea
   await no(many, /a profile holds at most 20 schedules \(this is 21\)/);
   expect((await konnect.setProfile(ann, 'full', { schedules: many.slice(1) })).profile.schedules).toHaveLength(MAX_SCHEDULES);
 }, 120_000);
+
+test('the person keeps which profile each agent of theirs runs with in a team, and an agent reads its own, never another\'s, and sets none', async () => {
+  const { konnect, ann, annAgent, annCodex, bo } = await hub();
+  await konnect.setProfile(ann, 'researcher', { instructions: 'Cite.' });
+  await konnect.writeNote(ann, { profile: 'researcher', name: 'sources', summary: 's', text: 't' });
+  // None kept: the agent's read names it, and gives no profile.
+  expect(await konnect.readAgentConfig(annAgent, null, 'claude')).toStrictEqual({ ...NOTHING('ann'), agent: { name: 'claude', profile: null } });
+  expect(await konnect.setAgentProfile(ann, 'claude', 'researcher')).toStrictEqual({ agent: 'claude', profile: 'researcher', changed: true });
+  expect(await konnect.setAgentProfile(ann, 'claude', 'researcher')).toStrictEqual({ agent: 'claude', profile: 'researcher', changed: false });
+  const read = await konnect.readAgentConfig(annAgent, null, 'claude');
+  expect(read).toMatchObject({ agent: { name: 'claude', profile: 'researcher' }, profile: { name: 'researcher', instructions: 'Cite.' }, notes: [{ name: 'sources' }] });
+  // The person reads any agent's; a profile named is read in its place.
+  expect((await konnect.readAgentConfig(ann, null, 'claude')).profile).toMatchObject({ name: 'researcher' });
+  expect((await konnect.readAgentConfig(ann, null, 'codex')).profile).toBeNull();
+  await konnect.setProfile(ann, 'other', { instructions: 'x' });
+  expect(await konnect.readAgentConfig(ann, 'other', 'claude')).toMatchObject({ agent: { profile: 'researcher' }, profile: { name: 'other' } });
+  expect(Object.fromEntries((await konnect.myAgentsStatus(ann)).agents.map((a) => [a.agent, a.profile]))).toStrictEqual({ 'ann-claude': 'researcher', 'ann-codex': null });
+  // An agent names only itself, and sets nothing.
+  expect(await rejection(konnect.readAgentConfig(annCodex, null, 'claude'))).toMatch(/AccessError: ann-codex is an agent, and reads only the profile it runs with itself: name agent codex, or none/);
+  expect(await rejection(konnect.setAgentProfile(annAgent, 'claude', 'other'))).toMatch(/AccessError: ann-claude is an agent: only ann chooses the profile an agent runs with/);
+  // Only the person's own agents, and only a profile they have here.
+  expect(await rejection(konnect.setAgentProfile(ann, 'nobody', 'researcher'))).toMatch(/TenancyError: ann has no agent nobody/);
+  expect(await rejection(konnect.setAgentProfile(bo, 'codex', 'researcher'))).toMatch(/TenancyError: bo has no agent codex/);
+  expect(await rejection(konnect.setAgentProfile(ann, 'codex', 'missing'))).toMatch(/TenancyError: ann has no profile missing/);
+  expect(await rejection(konnect.setAgentProfile(ann, 'Bad Name', 'researcher'))).toMatch(/LimitError: an agent is named by its name alone/);
+  // A profile removed: the kept choice stands, and names what is gone; none clears it.
+  await konnect.removeProfile(ann, 'researcher');
+  expect(await konnect.readAgentConfig(annAgent, null, 'claude')).toMatchObject({ agent: { profile: 'researcher' }, profile: null });
+  expect(await konnect.setAgentProfile(ann, 'claude', '')).toStrictEqual({ agent: 'claude', profile: null, changed: true });
+  expect((await konnect.db.query(`select 1 from agent_runs_with`)).rows).toStrictEqual([]);
+});

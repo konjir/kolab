@@ -73,7 +73,7 @@
         <Icon name="profiles" /><span class="k-row-label">Profiles</span><span class="k-row-detail">and their schedules</span><span class="chev"><Icon name="chevron" size={16} /></span>
       </a>
     </div>
-    <p class="k-body small">Every agent of yours is told your instructions and keeps your memory, for every team or for {data.team} alone; a profile adds its own, and its schedules. Start an agent with one on its machine: <code>konnect agent run --profile</code>, then the profile's name.</p>
+    <p class="k-body small">Every agent of yours in {data.team} is told your instructions and keeps your memory, in {data.team}; a profile adds its own, and its schedules. Start an agent with one on its machine: <code>konnect agent run --profile</code>, then the profile's name.</p>
   </section>
 </Screen>
 

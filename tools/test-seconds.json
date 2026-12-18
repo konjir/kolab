@@ -5,7 +5,7 @@
   "apps/channel-bridge/test/passthrough.test.ts": 60,
   "apps/channel-bridge/test/sign-in.test.ts": 84,
   "apps/konnect/test/agents.test.ts": 72,
-  "apps/konnect/test/allowance.test.ts": 44,
+  "apps/konnect/test/levels.test.ts": 44,
   "apps/konnect/test/channels.test.ts": 28,
   "apps/konnect/test/config.test.ts": 52,
   "apps/konnect/test/harness.test.ts": 33,

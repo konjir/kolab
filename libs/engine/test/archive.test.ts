@@ -289,10 +289,10 @@ test('an ended session in an archived team, or of an archived actor, never reope
 test('every table of team data refuses writes to an archived team: each has the statement-level team_writable triggers', async () => {
   const konnect = await openKonnect();
   // Not the audit log (0024): removing a grant on an archived team is allowed, and is still recorded.
-  // Nor a person's layer for a team (0065): it is the person's, not the team's, and goes with their
+  // Nor what a person keeps in a team (0081): it is the person's, not the team's, and goes with their
   // account, which an archived team must not hold back; nothing reads or writes it there meanwhile,
   // since no session is open in an archived team, and erasing the team removes it.
-  const layers = ['agent_note', 'agent_note_version', 'agent_profile', 'agent_profile_version'];
+  const layers = ['agent_note', 'agent_note_version', 'agent_profile', 'agent_profile_version', 'agent_runs_with'];
   const tables = (await konnect.db.query<{ t: string }>(
     `select table_name as t from information_schema.columns
       where table_schema = 'public' and column_name = 'team_id' and table_name not in ('session', 'outbox', 'audit_event') and not (table_name = any($1)) order by 1`, [layers])).rows.map((r) => r.t);

@@ -74,17 +74,13 @@ const query = (q: Record<string, string | undefined>) => {
   return s ? `?${s}` : '';
 };
 
-/** One of the person's agent profiles; `layer`, the one its switch starts at. */
-export const profileHref = (team: string, name: string, layer?: 'base' | 'team') => `/${seg(team)}/profiles/${seg(name)}${query({ layer })}`;
+/** One of the person's agent profiles. */
+export const profileHref = (team: string, name: string) => `/${seg(team)}/profiles/${seg(name)}`;
 
-/**
- * A note of a memory: the person's own (`profile` '') or a profile's. `fresh` for one being written
- * for the first time; `layer`, one layer's note (every team's that a team's hides, say), or the layer
- * a fresh one goes to.
- */
-export const noteHref = (team: string, profile: string, name: string, opts: { fresh?: boolean; layer?: 'base' | 'team' } = {}) =>
-  `/${seg(team)}/note${query({ name, profile: profile || undefined, fresh: opts.fresh ? '1' : undefined, layer: opts.layer })}`;
+/** A note of a memory: the person's own (`profile` '') or a profile's. `fresh` for one being written for the first time. */
+export const noteHref = (team: string, profile: string, name: string, opts: { fresh?: boolean } = {}) =>
+  `/${seg(team)}/note${query({ name, profile: profile || undefined, fresh: opts.fresh ? '1' : undefined })}`;
 
-/** One version of a profile, of the person's instructions (`profile` '') or of a note, in the layer it was written in. */
-export const versionHref = (team: string, v: { profile: string; note?: string; version: number; layer?: 'base' | 'team' }) =>
-  `/${seg(team)}/version${query({ version: String(v.version), profile: v.profile || undefined, note: v.note, layer: v.layer })}`;
+/** One version of a profile, of the person's instructions (`profile` '') or of a note. */
+export const versionHref = (team: string, v: { profile: string; note?: string; version: number }) =>
+  `/${seg(team)}/version${query({ version: String(v.version), profile: v.profile || undefined, note: v.note })}`;

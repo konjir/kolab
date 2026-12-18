@@ -6,8 +6,8 @@
  */
 import {
   SEARCH_PAGE_DEFAULT,
-  type ActivityRow, type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigLayer, type ConfigVersion, type Conversation,
-  type InvitationView, type Member, type Message, type MyTeams, type NotificationPrefs, type ProfileField, type SearchResult,
+  type ActivityRow, type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigVersion, type Conversation,
+  type InvitationView, type Member, type Message, type MyTeams, type NotificationPrefs, type SearchResult,
   type ChannelDeletion, type ChannelNameCheck, type ClearMark, type DeletedChannel,
 } from '@konjir/types';
 import type { Item, ItemRead } from '@konjir/items';
@@ -67,13 +67,12 @@ export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instruction
 
 /**
  * A profile or a note, as the history tools name one: `profile` '' is the person's own
- * instructions (or, with `note`, their own memory); `layer` the one it is in.
+ * instructions (or, with `note`, their own memory).
  */
-export interface ConfigTarget { profile: string; note?: string; layer?: ConfigLayer }
+export interface ConfigTarget { profile: string; note?: string }
 
 const scoped = (profile: string) => (profile ? { profile } : {});
-const inLayer = (layer: ConfigLayer | undefined) => (layer ? { layer } : {});
-const targetArgs = (t: ConfigTarget) => ({ profile: t.profile, ...(t.note ? { note: t.note } : {}), ...inLayer(t.layer) });
+const targetArgs = (t: ConfigTarget) => ({ profile: t.profile, ...(t.note ? { note: t.note } : {}) });
 
 const pageArgs = (at?: PageAt) => ({ ...(at?.cursor ? { cursor: at.cursor } : {}), ...(at?.around ? { around: at.around } : {}), ...(at?.after ? { after: at.after } : {}) });
 
@@ -154,23 +153,21 @@ export const konnectApi = (client: ToolCaller) => ({
   /** One of the person's own agents, out of the team. */
   removeAgent: (agent: string) => call<{ removed: string }>(client, 'konjir_remove_agent', { agent }),
 
-  // A person's instructions, profiles and memory (agent-config.ts), in two layers: the base, theirs in every team, and theirs for this team.
-  /** Merged, as an agent in the team is given it; with `layer`, that layer's profile and notes alone. */
-  readConfig: (profile = '', layer?: ConfigLayer) => call<AgentConfig>(client, 'konjir_read_agent_config', { ...scoped(profile), ...inLayer(layer) }),
-  profiles: async (layer?: ConfigLayer) => (await call<{ profiles: AgentProfileLine[] }>(client, 'konjir_list_profiles', inLayer(layer))).profiles,
-  /**
-   * Writes a profile, or with the empty name the person's own instructions, in `layer` (left out,
-   * the base). `version` is that layer's, the one read; none for what isn't there yet. `useBase`,
-   * in the team's layer, hands fields back to the base.
-   */
-  setProfile: (name: string, changes: ProfileChanges, version?: number, layer?: ConfigLayer, useBase?: ProfileField[]) =>
-    call<{ profile: AgentProfile; changed: boolean }>(client, 'konjir_set_profile', { name, ...changes, ...(version ? { version } : {}), ...inLayer(layer), ...(useBase?.length ? { use_base: useBase } : {}) }),
-  removeProfile: (name: string, layer?: ConfigLayer) => call<{ removed: boolean }>(client, 'konjir_remove_profile', { name, ...inLayer(layer) }),
-  notes: async (profile = '', layer?: ConfigLayer) => (await call<{ notes: AgentNoteLine[] }>(client, 'konjir_list_notes', { ...scoped(profile), ...inLayer(layer) })).notes,
-  note: async (profile: string, name: string, layer?: ConfigLayer) => (await call<{ note: AgentNote }>(client, 'konjir_read_note', { name, ...scoped(profile), ...inLayer(layer) })).note,
-  writeNote: (profile: string, name: string, summary: string, text: string, version?: number, layer?: ConfigLayer) =>
-    call<{ note: AgentNoteLine; changed: boolean }>(client, 'konjir_write_note', { name, ...scoped(profile), summary, text, ...(version ? { version } : {}), ...inLayer(layer) }),
-  removeNote: (profile: string, name: string, layer?: ConfigLayer) => call<{ removed: boolean }>(client, 'konjir_remove_note', { name, ...scoped(profile), ...inLayer(layer) }),
+  // A person's instructions, profiles and memory (agent-config.ts): what they keep in this team.
+  /** Their own instructions, and with `profile` that profile, as an agent in the team is given them. */
+  readConfig: (profile = '') => call<AgentConfig>(client, 'konjir_read_agent_config', scoped(profile)),
+  profiles: async () => (await call<{ profiles: AgentProfileLine[] }>(client, 'konjir_list_profiles', {})).profiles,
+  /** Writes a profile, or with the empty name the person's own instructions. `version` is the one read; none for what isn't there yet. */
+  setProfile: (name: string, changes: ProfileChanges, version?: number) =>
+    call<{ profile: AgentProfile; changed: boolean }>(client, 'konjir_set_profile', { name, ...changes, ...(version ? { version } : {}) }),
+  removeProfile: (name: string) => call<{ removed: boolean }>(client, 'konjir_remove_profile', { name }),
+  /** Chooses the profile an agent of the person's runs with in the team, by the agent's name, from its next start; the empty profile is none. */
+  setAgentProfile: (agent: string, profile: string) => call<{ agent: string; profile: string | null; changed: boolean }>(client, 'konjir_set_agent_profile', { agent, profile }),
+  notes: async (profile = '') => (await call<{ notes: AgentNoteLine[] }>(client, 'konjir_list_notes', scoped(profile))).notes,
+  note: async (profile: string, name: string) => (await call<{ note: AgentNote }>(client, 'konjir_read_note', { name, ...scoped(profile) })).note,
+  writeNote: (profile: string, name: string, summary: string, text: string, version?: number) =>
+    call<{ note: AgentNoteLine; changed: boolean }>(client, 'konjir_write_note', { name, ...scoped(profile), summary, text, ...(version ? { version } : {}) }),
+  removeNote: (profile: string, name: string) => call<{ removed: boolean }>(client, 'konjir_remove_note', { name, ...scoped(profile) }),
   /** The history of one profile or note, newest first; naming nothing (`changes`), the person's latest writes across all of it. */
   versions: async (t: ConfigTarget) => (await call<{ versions: ConfigVersion[] }>(client, 'konjir_list_config_versions', targetArgs(t))).versions,
   /** One version, with what it held. */

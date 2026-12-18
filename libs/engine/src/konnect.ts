@@ -12,7 +12,7 @@ import {
   MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER,
   HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS,
   HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR,
-  type ActFor, CONFIG_LAYERS, type ConfigLayer, PROFILE_FIELDS, type ProfileField, PERMISSION_LEVELS, type PermissionLevel, MAX_PERMISSION_RULES, MAX_PERMISSION_RULE, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY,
+  type ActFor, PERMISSION_LEVELS, type PermissionLevel, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY,
   MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_HOUR, MAX_QUESTIONS_PER_AGENT_HOUR,
   MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
   MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion,
@@ -577,8 +577,8 @@ const DELETED_FOR_GOOD = (person: string) => `${person} deleted their account, w
 /**
  * What erasing a team removes besides its grants, oauth codes and sessions (eraseOwnTeam,
  * migration 0056), each by team_id, in this order: each before what it refers to. A host's
- * requests go with it (on delete cascade). Its members' layers of instructions, profiles and
- * memory for it go too (0065), with their history.
+ * requests go with it (on delete cascade). Its members' instructions, profiles and memory there
+ * go too (0081), with their history, and the profile each agent runs with there.
  */
 export const ERASED_WITH_TEAM = [
   // Its artifacts (0073, libs/artifacts) first, since they name its channels: their versions go with them, each stored object queued for the module's sweep (artifact_purge).
@@ -593,7 +593,7 @@ export const ERASED_WITH_TEAM = [
   'dm_clear',
   'message_run', 'message_receipt', 'message', 'team_chat_agent', 'team_chat',
   'outbox', 'notification_pref', 'agent_question',
-  'agent_note_version', 'agent_note', 'agent_profile_version', 'agent_profile',
+  'agent_note_version', 'agent_note', 'agent_profile_version', 'agent_profile', 'agent_runs_with',
 ] as const;
 
 /**
@@ -4097,6 +4097,8 @@ export class Konnect {
       // Their instructions, profiles and memory (0062), each with its history.
       await tx.query(`delete from agent_note where owner = $1`, [me]);
       await tx.query(`delete from agent_profile where owner = $1`, [me]);
+      // And the profile each of their agents runs with (0081).
+      await tx.query(`delete from agent_runs_with where set_by = $1 or agent_id = any($2::text[])`, [me, agents]);
       // A push still waiting that an agent of theirs said it is stuck, with the line it gave (agentSaidStuck).
       await tx.query(`delete from outbox where kind = 'push' and payload->'said'->>'agent' = any($1::text[])`, [agents]);
       // Each push of a question of their agents' still waiting (0063; the questions went above).
@@ -5928,6 +5930,9 @@ export class Konnect {
     const here = new Set((await this.db.query<{ actor_id: string }>(
       `select distinct s.actor_id from session s left join oauth_grant g on g.id = s.grant_id
         where s.team_id = $1 and s.actor_id = any($2::text[]) and ${OPEN_SESSION}`, [s.team, mine])).rows.map((r) => r.actor_id));
+    // The profile kept for each (agent_runs_with, 0081), read as kj_system: the table is no member's to read.
+    const runsWith = new Map((await this.asSystem((tx) => tx.query<{ agent_id: string; profile: string }>(
+      `select agent_id, profile from agent_runs_with where team_id = $1 and agent_id = any($2::text[])`, [s.team, mine]))).rows.map((r) => [r.agent_id, r.profile]));
     const agents: AgentStatus[] = [];
     for (const a of mine) {
       const [last] = await this.agentActivityRows(s.team, [a], null, 1, cap, s.actor_id);
@@ -5949,7 +5954,7 @@ export class Konnect {
       const channels = counts.filter((c) => c.following || mentionedIn.has(c.id)).map((c) => ({ channel: c.name, unread: counted(c).unread }));
       const h = members.find((x) => x.id === a)!;
       agents.push({
-        agent: a, label: agentLabel(h), state: null, here: here.has(a),
+        agent: a, label: agentLabel(h), state: null, here: here.has(a), profile: runsWith.get(a) ?? null,
         last: last ? { kind: last.kind, at: last.sent_at, summary: [...last.message].slice(0, AGENT_SUMMARY_CHARS).join('') } : null,
         unread: Math.min(dms + mentions, UNREAD_COUNT_CEILING),
         channels,
@@ -6998,15 +7003,12 @@ export class Konnect {
     }, { access: true });
   }
 
-  // ---- a person's instructions, agent profiles and memory, kept for konnect (migrations 0062 and 0065) ----
+  // ---- a person's instructions, agent profiles and memory, kept for konnect (migrations 0062 and 0081) ----
   //
-  // The person's own are the base, the same in every team. Over it, each team they are in may have
-  // a layer of theirs (0065), read as nested CLAUDE.md files are: every layer that applies is read,
-  // the base first; nothing is replaced, and where the two disagree the team's wins. A read that
-  // names no layer gives the merged view an agent in the session's team runs with, saying which
-  // layer each field and note came from (`from`); naming `base` or `team` reads that layer alone.
-  // A write goes to the layer it names, or else as each verb says. The lock, the budget, the history
-  // and the clearing away of what was removed are the person's, across all of their layers.
+  // A person keeps them in each team they are in (0081): an agent in a team is given what its person
+  // keeps there, and nothing of another team's. Every verb reads and writes the session's team
+  // (`s.team`). The lock, the budget and the clearing away of what was removed are the person's,
+  // across their teams.
 
   /** Writes to instructions, profiles and memory in an hour, by a person and their agents together (MAX_CONFIG_WRITES_PER_HOUR). */
   readonly configWrites = { max: MAX_CONFIG_WRITES_PER_HOUR, agents: MAX_CONFIG_AGENT_WRITES_PER_HOUR };
@@ -7014,8 +7016,8 @@ export class Konnect {
   /**
    * The session, and whose instructions, profiles and memory it reads and writes: its own, for a
    * person; its owner's, for a person's agent. An organization's agent has none: they are a
-   * person's own. Nobody else's are ever reached: no verb here names an owner. The team whose layer
-   * it reads and writes is always the session's own (`s.team`).
+   * person's own. Nobody else's are ever reached: no verb here names an owner. The team is always
+   * the session's own (`s.team`).
    */
   private async configSession(sessionId: string): Promise<{ s: Session; owner: string; agent: boolean }> {
     const s = await this.session(sessionId);
@@ -7031,7 +7033,7 @@ export class Konnect {
   }
 
   /**
-   * In `tx`, takes the lock on `owner`'s instructions, profiles and memory, in every layer (a
+   * In `tx`, takes the lock on `owner`'s instructions, profiles and memory, in every team (a
    * transaction-scoped advisory lock), and returns the one moment the transaction stamps what it
    * writes with. One person's writes, theirs and their agents', in any team, run one at a time
    * under it, so versions count up without a gap, a stale write is always seen, and the caps and
@@ -7045,7 +7047,7 @@ export class Konnect {
 
   /**
    * In `tx`, under `owner`'s lock at `at`, as kj_system, before a write: refuses it when the person
-   * and their agents have written configWrites.max times in the last hour, in any of their layers
+   * and their agents have written configWrites.max times in the last hour, in any of their teams
    * (each version is a write, whatever became of it).
    */
   private async configSpend(tx: Q, owner: string, at: string, agent: boolean): Promise<void> {
@@ -7066,221 +7068,180 @@ export class Konnect {
 
   /**
    * In `tx`, under `owner`'s lock at `at`, as kj_system, before a write reads anything: clears away,
-   * in every layer, what was removed over CONFIG_REMOVED_KEPT_DAYS ago: notes, and profiles with
-   * their notes. A note goes with its profile once no profile of its name is left in its own layer
-   * or the base, live or removed lately, and a team's note once the team's layer removed its
-   * profile that long ago, whatever the base has. Between writes, nothing reads what is that old
-   * (listConfigVersions, revertConfig).
+   * in every team, what was removed over CONFIG_REMOVED_KEPT_DAYS ago: notes, and profiles with
+   * their notes. A profile's note goes once no profile of its name is left in its team, live or
+   * removed lately. Between writes, nothing reads what is that old (listConfigVersions, revertConfig).
    */
   private async configPurge(tx: Q, owner: string, at: string): Promise<void> {
     await tx.query(
       `delete from agent_note n where n.owner = $1 and (
          (n.removed and n.updated_at < $2::timestamptz - make_interval(days => $3))
-         or (n.profile <> '' and not exists (select 1 from agent_profile p where p.owner = n.owner and p.layer in ('', n.layer) and p.name = n.profile
-                                               and not (p.removed and p.updated_at < $2::timestamptz - make_interval(days => $3))))
-         or (n.profile <> '' and n.layer <> '' and exists (select 1 from agent_profile p where p.owner = n.owner and p.layer = n.layer and p.name = n.profile
-                                               and p.removed and p.updated_at < $2::timestamptz - make_interval(days => $3))))`, [owner, at, CONFIG_REMOVED_KEPT_DAYS]);
+         or (n.profile <> '' and not exists (select 1 from agent_profile p where p.owner = n.owner and p.team_id = n.team_id and p.name = n.profile
+                                               and not (p.removed and p.updated_at < $2::timestamptz - make_interval(days => $3)))))`, [owner, at, CONFIG_REMOVED_KEPT_DAYS]);
     await tx.query(
       `delete from agent_profile where owner = $1 and removed and updated_at < $2::timestamptz - make_interval(days => $3)`, [owner, at, CONFIG_REMOVED_KEPT_DAYS]);
   }
 
   /**
-   * In `tx`, tells the person's own listeners, and each of their agents', that something of theirs
-   * in `layer` changed: in every team they are in for the base, which every team reads, and in the
-   * session's team alone for its layer. The app shows an agent's write at once, and a running
-   * agent's konnect reads its instructions again.
+   * In `tx`, tells the person's own listeners, and each of their agents', in the session's team,
+   * that something of theirs there changed: the app shows an agent's write at once, and a running
+   * agent's konnect reads its instructions again. Nothing of another team's changed, so nobody
+   * there is told.
    */
-  private async signalConfig(tx: Q, signal: Signal, s: Session, owner: string, layer: string): Promise<void> {
-    // As konnect's own login, which reads who reaches which team (kj_system reads none of it), then back as kj_system.
-    await tx.exec('set local role none');
-    const teams = layer === '' ? [...new Set([s.team, ...await reachableIn(tx, owner)])].sort() : [s.team];
-    await tx.exec('set local role kj_system');
+  private async signalConfig(tx: Q, signal: Signal, s: Session, owner: string): Promise<void> {
     const agents = (await tx.query<{ id: string }>(`select id from actor where owner_id = $1 and kind = 'agent' order by id limit 200`, [owner])).rows;
-    for (const team of teams) {
-      await signal({ inbox: 'actor', team, actor: owner });
-      for (const { id } of agents) await signal({ inbox: 'actor', team, actor: id });
-    }
+    await signal({ inbox: 'actor', team: s.team, actor: owner });
+    for (const { id } of agents) await signal({ inbox: 'actor', team: s.team, actor: id });
   }
 
-  /** In `q`, as kj_system: `owner`'s live profile `name` in the base and in team `team`'s layer, each when there is one. */
-  private async profileLayers(q: Q, owner: string, team: string, name: string): Promise<{ base?: ProfileRow; team?: ProfileRow }> {
-    const rows = (await q.query<ProfileRow>(
-      `select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer in ('', $2) and name = $3 and not removed`, [owner, team, name])).rows;
-    return { base: rows.find((r) => r.layer === ''), team: rows.find((r) => r.layer === team) };
+  /** In `q`, as kj_system: `owner`'s live profile `name` in team `team`, when there is one. */
+  private async liveProfile(q: Q, owner: string, team: string, name: string): Promise<ProfileRow | undefined> {
+    return (await q.query<ProfileRow>(
+      `select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and team_id = $2 and name = $3 and not removed`, [owner, team, name])).rows[0];
   }
 
-  /**
-   * In `q`, as kj_system: the layers whose notes at scope `profile` an agent in team `team` is
-   * shown, and in which a note there is read and written. The person's own scope is read in both.
-   * A profile's notes are none unless it is live in a layer; then the base's while it is live in
-   * the base, and the team's unless the team's layer removed it: removing a profile from a layer
-   * takes its notes in that layer with it, and putting it back brings them back.
-   */
-  private async noteLayers(q: Q, owner: string, team: string, profile: string): Promise<string[]> {
-    if (profile === '') return ['', team];
-    const rows = (await q.query<{ layer: string; removed: boolean }>(
-      `select layer, removed from agent_profile where owner = $1 and layer in ('', $2) and name = $3`, [owner, team, profile])).rows;
-    const base = rows.find((r) => r.layer === '');
-    const own = rows.find((r) => r.layer !== '');
-    if (!rows.some((r) => !r.removed)) return [];
-    return [...(base && !base.removed ? [''] : []), ...(!own?.removed ? [team] : [])];
-  }
-
-  /**
-   * In `q`, as kj_system: `owner`'s live notes at a scope in `layers`, as the index shows them, by
-   * name. A team's note hides the base's of the same name: an agent sees one note of each name.
-   */
-  private async noteLines(q: Q, owner: string, profile: string, layers: string[]): Promise<AgentNoteLine[]> {
-    if (!layers.length) return [];
-    // Within a name, the team's layer sorts before the base's, whose key is ''.
-    const rows = (await q.query<NoteRow>(
-      `select ${NOTE_LINE_COLUMNS} from agent_note where owner = $1 and layer = any($2::text[]) and profile = $3 and not removed order by name, layer desc`, [owner, layers, profile])).rows;
-    return rows.filter((r, i) => i === 0 || rows[i - 1].name !== r.name).map(noteLineOf);
+  /** In `q`, as kj_system: `owner`'s live notes at a scope in team `team`, as the index shows them, by name. */
+  private async noteLines(q: Q, owner: string, team: string, profile: string): Promise<AgentNoteLine[]> {
+    return (await q.query<NoteRow>(
+      `select ${NOTE_LINE_COLUMNS} from agent_note where owner = $1 and team_id = $2 and profile = $3 and not removed order by name`, [owner, team, profile])).rows.map(noteLineOf);
   }
 
   /**
    * What an agent's konnect reads as it starts (konjir_read_agent_config), and what the person's
-   * own konnect and app read to show it, in the session's team (`team`): the person's own
-   * instructions, the base's (`instructions`) and the team's layer's (`team_instructions`), each
-   * version 0 and no text until first written, which konnect gives an agent in that order; the
-   * profile named, if they have one of that name in either layer, merged field by field (null when
-   * none is named or none is found, so the caller says which); and the memory index: the person's
-   * own notes, then the profile's, each by name with its one line and its layer, never its text, a
-   * team's note hiding the base's of its name. With `layer`, that layer's profile and notes alone.
-   * For the session's person, or an agent of theirs; always the session's own person's, whoever asks.
+   * own konnect and app read to show it, in the session's team: the person's own instructions
+   * there (version 0 and no text until first written); the profile named, if they have one of that
+   * name there (null when none is named or none is found, so the caller says which); and the
+   * memory index: the person's own notes, then the profile's, each by name with its one line,
+   * never its text. For the session's person, or an agent of theirs; always the session's own
+   * person's, whoever asks.
    */
-  async readAgentConfig(sessionId: string, profile?: string | null, layer?: ConfigLayer | null): Promise<AgentConfig> {
-    const { s, owner } = await this.configSession(sessionId);
-    const name = profile === undefined || profile === null ? null : profile;
-    if (name !== null) checkProfileName(name);
-    const only = checkLayer(layer);
+  async readAgentConfig(sessionId: string, profile?: string | null, agent?: string | null): Promise<AgentConfig> {
+    const { s, owner, agent: isAgent } = await this.configSession(sessionId);
+    const named = profile === undefined || profile === null ? null : profile;
+    if (named !== null) checkProfileName(named);
+    const agentId = agent === undefined || agent === null ? null : agentOf(owner, agent);
+    // An agent's own session names only itself: what another agent of its person's runs with is the person's to see.
+    if (agentId !== null && isAgent && agentId !== s.actor_id) throw new AccessError(`${s.actor_id} is an agent, and reads only the profile it runs with itself: name agent ${agentLabel({ id: s.actor_id, owner_id: owner })}, or none`);
     return this.asSystem(async (tx) => {
-      const own = (await tx.query<{ layer: string; instructions: string; version: number }>(
-        `select layer, instructions, version from agent_profile where owner = $1 and layer in ('', $2) and name = '' and not removed`, [owner, s.team])).rows;
-      const words = (key: string) => { const r = own.find((x) => x.layer === key); return { text: r?.instructions ?? '', version: r?.version ?? 0 }; };
-      let p: AgentProfile | null = null;
-      if (name !== null) {
-        const found = await this.profileLayers(tx, owner, s.team, name);
-        const one = only ? found[only] : undefined;
-        p = only ? (one ? profileOf(one) : null) : mergedProfile(found.base, found.team, s.team);
-      }
-      const layers = only ? [layerKey(s, only)] : ['', s.team];
-      const scoped = name !== null && p ? (await this.noteLayers(tx, owner, s.team, name)).filter((l) => layers.includes(l)) : [];
-      const notes = [...await this.noteLines(tx, owner, '', layers), ...(name !== null ? await this.noteLines(tx, owner, name, scoped) : [])];
-      return { owner, team: s.team, instructions: words(''), team_instructions: words(s.team), profile: p, notes };
+      // The profile kept for the agent (agent_runs_with, 0081), unless a profile is named.
+      const runsWith = agentId === null ? null : (await tx.query<{ profile: string }>(
+        `select profile from agent_runs_with where team_id = $1 and agent_id = $2`, [s.team, agentId])).rows[0]?.profile ?? null;
+      const name = named ?? runsWith;
+      const own = await this.liveProfile(tx, owner, s.team, '');
+      const p = name === null ? undefined : await this.liveProfile(tx, owner, s.team, name);
+      const notes = [...await this.noteLines(tx, owner, s.team, ''), ...(name !== null && p ? await this.noteLines(tx, owner, s.team, name) : [])];
+      return {
+        owner, team: s.team, instructions: { text: own?.instructions ?? '', version: own?.version ?? 0 }, profile: p ? profileOf(p) : null, notes,
+        ...(agentId === null ? {} : { agent: { name: agent!, profile: runsWith } }),
+      };
     });
   }
 
   /**
-   * The person's profiles (konjir_list_profiles), by name, merged as readAgentConfig merges one, or
-   * one layer's with `layer`: each without its instructions, which konjir_read_agent_config gives
-   * for one, but with their length and how many notes its agent is shown. Never the person's own
-   * instructions, which are no profile to choose.
+   * The person sets which of their profiles in the session's team their agent `agent` runs with
+   * (konjir_set_agent_profile, agent_runs_with, 0081), by the agent's name; the empty profile means
+   * none. Never an agent, its own or another's. It holds from the agent's next start, and the
+   * person's listeners in the team are told. `changed` is false when it said that already.
    */
-  async listProfiles(sessionId: string, layer?: ConfigLayer | null): Promise<{ profiles: AgentProfileLine[] }> {
+  async setAgentProfile(sessionId: string, agent: string, profile: string): Promise<{ agent: string; profile: string | null; changed: boolean }> {
+    const c = await this.configSession(sessionId);
+    this.configPersonsOwn(c, 'chooses the profile an agent runs with');
+    const { s, owner } = c;
+    const agentId = agentOf(owner, agent);
+    checkProfileName(profile);
+    return this.inTransaction(async (tx, signal) => {
+      await this.configLock(tx, owner);
+      await tx.exec('set local role kj_system');
+      const known = (await tx.query(`select 1 from actor where id = $1 and owner_id = $2 and kind = 'agent'`, [agentId, owner])).rows.length > 0;
+      if (!known) throw new TenancyError(`${owner} has no agent ${agent}: konjir_list_my_agents_status lists yours`);
+      const was = (await tx.query<{ profile: string }>(`select profile from agent_runs_with where team_id = $1 and agent_id = $2 for update`, [s.team, agentId])).rows[0]?.profile ?? null;
+      const now = profile === '' ? null : profile;
+      if (was === now) return { agent, profile: now, changed: false };
+      if (now === null) await tx.query(`delete from agent_runs_with where team_id = $1 and agent_id = $2`, [s.team, agentId]);
+      else {
+        if (!await this.liveProfile(tx, owner, s.team, now)) throw new TenancyError(noProfile(owner, now));
+        await tx.query(
+          `insert into agent_runs_with(team_id, agent_id, profile, set_by) values ($1, $2, $3, $4)
+           on conflict (team_id, agent_id) do update set profile = excluded.profile, set_by = excluded.set_by, set_at = now()`, [s.team, agentId, now, owner]);
+      }
+      await signal({ inbox: 'actor', team: s.team, actor: owner });
+      return { agent, profile: now, changed: true };
+    });
+  }
+
+  /**
+   * The person's profiles in the session's team (konjir_list_profiles), by name: each without its
+   * instructions, which konjir_read_agent_config gives for one, but with their length and how many
+   * notes its agent is shown. Never the person's own instructions, which are no profile to choose.
+   */
+  async listProfiles(sessionId: string): Promise<{ profiles: AgentProfileLine[] }> {
     const { s, owner } = await this.configSession(sessionId);
-    const only = checkLayer(layer);
     return this.asSystem(async (tx) => {
       const rows = (await tx.query<ProfileRow>(
-        `select ${PROFILE_COLUMNS} from agent_profile p where p.owner = $1 and p.layer = any($2::text[]) and p.name <> '' and not p.removed order by p.name, p.layer`,
-        [owner, only ? [layerKey(s, only)] : ['', s.team]])).rows;
-      const notes = (await tx.query<{ layer: string; profile: string; name: string }>(
-        `select layer, profile, name from agent_note where owner = $1 and layer in ('', $2) and profile <> '' and not removed`, [owner, s.team])).rows;
-      // A profile the team's layer removed shows none of that layer's notes (noteLayers).
-      const hidden = new Set((await tx.query<{ name: string }>(
-        `select name from agent_profile where owner = $1 and layer = $2 and removed`, [owner, s.team])).rows.map((r) => r.name));
+        `select ${PROFILE_COLUMNS} from agent_profile p where p.owner = $1 and p.team_id = $2 and p.name <> '' and not p.removed order by p.name`, [owner, s.team])).rows;
+      const counts = new Map((await tx.query<{ profile: string; n: number }>(
+        `select profile, count(*)::int as n from agent_note where owner = $1 and team_id = $2 and profile <> '' and not removed group by profile`, [owner, s.team])).rows.map((r) => [r.profile, r.n]));
       return {
-        profiles: [...new Set(rows.map((r) => r.name))].map((name) => {
-          const base = rows.find((r) => r.name === name && r.layer === '');
-          const team = rows.find((r) => r.name === name && r.layer !== '');
-          const p = only ? profileOf((base ?? team)!) : mergedProfile(base, team, s.team)!;
-          // The notes its agent is shown: its layer's own, or, merged, the base's while the profile is live there and the team's, one of each name.
-          const shown = notes.filter((n) => n.profile === name && (only ? n.layer === layerKey(s, only) : n.layer !== '' ? !hidden.has(name) : !!base));
-          const { instructions, schedules, ...rest } = p;
-          return { ...rest, instructions_chars: textLength(instructions), notes: new Set(shown.map((n) => n.name)).size, schedules: schedules.length };
+        profiles: rows.map((r) => {
+          const { instructions, schedules, ...rest } = profileOf(r);
+          return { ...rest, instructions_chars: textLength(instructions), notes: counts.get(r.name) ?? 0, schedules: schedules.length };
         }),
       };
     });
   }
 
   /**
-   * Writes a profile of the person's (konjir_set_profile), or, with the empty name, their own
-   * instructions, in the base (the default) or, with `layer` team, in their layer for the session's
-   * team: only what `changes` names changes, and the write names the version of that layer's that
-   * it read (`version`; none, or 0, for one that doesn't exist yet), so a write over a newer one is
-   * refused, saying which is there now. In a team's layer, each field named is set over the base's,
-   * and `useBase` names fields to leave to the base again. A write that changes nothing writes
-   * nothing. Each write is a version, kept with who wrote it and its layer (MAX_CONFIG_VERSIONS of
-   * them, and any under an hour old).
+   * Writes a profile of the person's in the session's team (konjir_set_profile), or, with the empty
+   * name, their own instructions there: only what `changes` names changes, and the write names the
+   * version it read (`version`; none, or 0, for one that doesn't exist yet), so a write over a newer
+   * one is refused, saying which is there now. A write that changes nothing writes nothing. Each
+   * write is a version, kept with who wrote it (MAX_CONFIG_VERSIONS of them, and any under an hour
+   * old).
    *
    * By the person, or an agent of theirs. An agent never writes what widens whom it obeys or what
-   * it may do unasked: `act_for`, `directed_by` and `permissions` are the person's alone, set or left
-   * to the base. The person's own instructions are words alone, so nothing else is set there. A
-   * person keeps MAX_PROFILES in each layer. Naming a profile that was removed makes it anew, its
-   * notes back with it, by the person alone: an agent makes again neither one removed from the
-   * layer it writes nor one removed from the other layer. A write that names no layer
-   * never makes in the base a profile the team's layer alone has, which every team would then see:
-   * it is refused, saying to write it there, or to name the base. Spends the config budget (configSpend), and tells the person's and their
-   * agents' listeners.
+   * it may do unasked: `act_for`, `directed_by` and `permissions` are the person's alone. The
+   * person's own instructions are words alone, so nothing else is set there. A person keeps
+   * MAX_PROFILES in a team. Naming a profile that was removed makes it anew, its notes back with
+   * it, by the person alone. Spends the config budget (configSpend), and tells the person's and
+   * their agents' listeners in the team.
    */
-  async setProfile(sessionId: string, name: string, changes: ProfileChanges, version?: number | null, layer?: ConfigLayer | null, useBase?: ProfileField[] | null): Promise<{ profile: AgentProfile; changed: boolean }> {
+  async setProfile(sessionId: string, name: string, changes: ProfileChanges, version?: number | null): Promise<{ profile: AgentProfile; changed: boolean }> {
     const c = await this.configSession(sessionId);
     const { s, owner, agent } = c;
     checkProfileName(name);
     const next = checkProfileChanges(changes);
     const read = checkConfigVersion(version);
-    const on = checkLayer(layer) ?? 'base';
-    const dropped = checkUseBase(useBase, on);
-    const both = dropped.filter((f) => f in next);
-    if (both.length) throw new LimitError(`${both.join(', ')} ${both.length === 1 ? 'is' : 'are'} both set and left to the base: name each once`);
-    if (name === '' && [...Object.keys(next), ...dropped].some((k) => k !== 'instructions')) {
+    if (name === '' && Object.keys(next).some((k) => k !== 'instructions')) {
       throw new LimitError('your own instructions are words alone: set instructions there, and anything else (purpose, act_for, directed_by, wake_on, permissions, schedules) in a profile');
     }
-    const guarded = (['act_for', 'directed_by', 'permissions'] as const).filter((k) => k in next || dropped.includes(k));
+    const guarded = (['act_for', 'directed_by', 'permissions'] as const).filter((k) => k in next);
     if (agent && guarded.length) {
       throw new AccessError(`${s.actor_id} is an agent: only ${owner} sets whom a profile's agent obeys and what it does unasked (${guarded.join(', ')}). Ask ${owner} to change it`);
     }
-    const named = layer !== undefined && layer !== null;
-    const key = layerKey(s, on);
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
       await this.configPurge(tx, owner, at);
-      const rows = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer in ('', $2) and name = $3 for update`, [owner, s.team, name])).rows;
-      const old = rows.find((r) => r.layer === key);
-      const other = rows.find((r) => r.layer !== key);
-      if (agent && old?.removed) throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed ${profileWord(name, key)}: only ${owner} puts it back (konjir_revert_config), from their own sign-in`);
-      // Nor brings one back through the other layer: a profile its person removed from the base stays gone in every team, and one
-      // they removed from this team's layer isn't made again in every team behind it.
-      if (agent && !(old && !old.removed) && other?.removed) {
-        throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed ${profileWord(name, other.layer)}: only ${owner} makes it again, or puts it back (konjir_revert_config), from their own sign-in`);
-      }
+      const old = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and team_id = $2 and name = $3 for update`, [owner, s.team, name])).rows[0];
+      if (agent && old?.removed) throw new AccessError(`${s.actor_id} is an agent, and ${owner} removed ${profileWord(name)}: only ${owner} puts it back (konjir_revert_config), from their own sign-in`);
       const live = old && !old.removed ? old : undefined;
-      // A write that names no layer never makes in every team a profile this team's layer alone has: it is read from there.
-      if (!named && !live && name !== '' && key === '' && other && !other.removed) {
-        throw new TenancyError(`${profileWord(name)} is in ${owner}'s layer for ${s.team} alone: write it there (layer team), or name layer base to make one of its name in every team`);
-      }
-      staleCheck(profileWord(name, key), live?.version, read);
+      staleCheck(profileWord(name), live?.version, read);
       const was: ProfileContent = live ? contentOf(live) : EMPTY_PROFILE;
-      const now: ProfileContent = { ...was, ...next, ...Object.fromEntries(dropped.map((f) => [f, EMPTY_PROFILE[f]])) };
-      const sets = key === '' ? null : setsOf([...(live?.sets ?? []), ...Object.keys(next)].filter((f) => !(dropped as string[]).includes(f)));
-      if (live && sameJson(was, now) && sameJson(live.sets === null ? null : setsOf(live.sets), sets)) return { profile: profileOf(live), changed: false };
+      const now: ProfileContent = { ...was, ...next };
+      if (live && sameJson(was, now)) return { profile: profileOf(live), changed: false };
       await this.configSpend(tx, owner, at, agent);
       if (!live && name !== '') {
-        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_profile where owner = $1 and layer = $2 and name <> '' and not removed`, [owner, key])).rows[0].n;
-        if (n >= MAX_PROFILES) throw new LimitError(`${owner} has ${n} profiles${key ? ` in ${key}` : ''}, the most a person keeps (${MAX_PROFILES}): remove one no agent uses (konjir_remove_profile) first`);
+        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_profile where owner = $1 and team_id = $2 and name <> '' and not removed`, [owner, s.team])).rows[0].n;
+        if (n >= MAX_PROFILES) throw new LimitError(`${owner} has ${n} profiles in ${s.team}, the most a person keeps in a team (${MAX_PROFILES}): remove one no agent uses (konjir_remove_profile) first`);
       }
-      const row = await this.putProfile(tx, owner, key, name, now, sets, false, (old?.version ?? 0) + 1, s.actor_id, at, undefined, old?.schedules);
-      await this.signalConfig(tx, signal, s, owner, key);
+      const row = await this.putProfile(tx, owner, s.team, name, now, false, (old?.version ?? 0) + 1, s.actor_id, at, undefined, old?.schedules);
+      await this.signalConfig(tx, signal, s, owner);
       return { profile: profileOf(row), changed: true };
     });
   }
 
-  /**
-   * In `tx`, under the lock, as kj_system: writes a profile's next state in `layer` and its version
-   * row, and lets old versions go. A team's layer's version keeps the fields it sets (`sets`) alone.
-   */
-  private async putProfile(tx: Q, owner: string, layer: string, name: string, p: ProfileContent, sets: ProfileField[] | null, removed: boolean, version: number, by: string, at: string, revertedFrom?: number, ran?: KeptSchedule[]): Promise<ProfileRow> {
+  /** In `tx`, under the lock, as kj_system: writes a profile's next state in `team` and its version row, and lets old versions go. */
+  private async putProfile(tx: Q, owner: string, team: string, name: string, p: ProfileContent, removed: boolean, version: number, by: string, at: string, revertedFrom?: number, ran?: KeptSchedule[]): Promise<ProfileRow> {
     // When each schedule last fired is the row's alone, never a version's: one of the same name
     // and the same times keeps it across the write.
     const before = new Map((Array.isArray(ran) ? ran : []).map((x) => [x.name, x]));
@@ -7290,45 +7251,40 @@ export class Konnect {
         ? { ...x, last_run: was.last_run, ...(typeof was.last_run_by === 'string' ? { last_run_by: was.last_run_by } : {}) } : x;
     });
     const row = (await tx.query<ProfileRow>(
-      `insert into agent_profile(owner, layer, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, sets, removed, version, updated_by, updated_at)
-       values ($1, $14, $2, $3, $4, $5, $6::text[], $7::text[], $8::jsonb, $13::jsonb, $15::text[], $9, $10, $11, $12::timestamptz)
-       on conflict (owner, layer, name) do update set purpose = excluded.purpose, instructions = excluded.instructions, act_for = excluded.act_for,
-         directed_by = excluded.directed_by, wake_on = excluded.wake_on, permissions = excluded.permissions, schedules = excluded.schedules, sets = excluded.sets,
+      `insert into agent_profile(owner, team_id, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, removed, version, updated_by, updated_at)
+       values ($1, $14, $2, $3, $4, $5, $6::text[], $7::text[], $8::jsonb, $13::jsonb, $9, $10, $11, $12::timestamptz)
+       on conflict (owner, team_id, name) do update set purpose = excluded.purpose, instructions = excluded.instructions, act_for = excluded.act_for,
+         directed_by = excluded.directed_by, wake_on = excluded.wake_on, permissions = excluded.permissions, schedules = excluded.schedules,
          removed = excluded.removed, version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at
        returning ${PROFILE_COLUMNS}`,
-      [owner, name, p.purpose, p.instructions, p.act_for, p.directed_by, p.wake_on, p.permissions === null ? null : JSON.stringify(p.permissions), removed, version, by, at, JSON.stringify(kept), layer, sets])).rows[0];
-    const content = sets === null ? p : Object.fromEntries(sets.map((f) => [f, p[f]]));
+      [owner, name, p.purpose, p.instructions, p.act_for, p.directed_by, p.wake_on, p.permissions === null ? null : JSON.stringify(p.permissions), removed, version, by, at, JSON.stringify(kept), team])).rows[0];
     await tx.query(
-      `insert into agent_profile_version(owner, layer, name, version, content, written_by, written_at, reverted_from) values ($1, $8, $2, $3, $4::jsonb, $5, $6::timestamptz, $7)`,
-      [owner, name, version, JSON.stringify({ ...content, ...(removed ? { removed: true } : {}) }), by, at, revertedFrom ?? null, layer]);
+      `insert into agent_profile_version(owner, team_id, name, version, content, written_by, written_at, reverted_from) values ($1, $8, $2, $3, $4::jsonb, $5, $6::timestamptz, $7)`,
+      [owner, name, version, JSON.stringify({ ...p, ...(removed ? { removed: true } : {}) }), by, at, revertedFrom ?? null, team]);
     await tx.query(
-      `delete from agent_profile_version where owner = $1 and layer = $6 and name = $2 and version <= $3 and written_at < $4::timestamptz - interval '1 hour'
-         and version not in (select version from agent_profile_version where owner = $1 and layer = $6 and name = $2 and written_by = $1 order by version desc limit $5)`,
-      [owner, name, version - MAX_CONFIG_VERSIONS, at, CONFIG_OWN_VERSIONS_KEPT, layer]);
+      `delete from agent_profile_version where owner = $1 and team_id = $6 and name = $2 and version <= $3 and written_at < $4::timestamptz - interval '1 hour'
+         and version not in (select version from agent_profile_version where owner = $1 and team_id = $6 and name = $2 and written_by = $1 order by version desc limit $5)`,
+      [owner, name, version - MAX_CONFIG_VERSIONS, at, CONFIG_OWN_VERSIONS_KEPT, team]);
     return row;
   }
 
   /**
-   * Says that a schedule of a profile fired now (konjir_ran_schedule), by the person or an agent of
-   * theirs: what the app shows as its last run. It is kept in the layer whose schedules the agent
-   * runs with, the team's when it sets them and the base's otherwise, or in the layer named. It is
-   * the row's alone: no version, nothing of the config budget, and nobody is told. So that it is no
-   * way to write without end, one schedule's is taken at most once in half the least time between
-   * firings (MIN_SCHEDULE_EVERY_S).
+   * Says that a schedule of a profile in the session's team fired now (konjir_ran_schedule), by the
+   * person or an agent of theirs: what the app shows as its last run. It is the row's alone: no
+   * version, nothing of the config budget, and nobody is told. So that it is no way to write
+   * without end, one schedule's is taken at most once in half the least time between firings
+   * (MIN_SCHEDULE_EVERY_S).
    */
-  async ranSchedule(sessionId: string, profile: string, name: string, layer?: ConfigLayer | null): Promise<{ last_run: string }> {
+  async ranSchedule(sessionId: string, profile: string, name: string): Promise<{ last_run: string }> {
     const { s, owner } = await this.configSession(sessionId);
     checkProfileName(profile);
     if (profile === '') throw new LimitError('your own instructions hold no schedules: name the profile whose schedule fired');
     if (typeof name !== 'string' || !NOTE_NAME.test(name)) throw new LimitError('a schedule\'s name is 1 to 40 lowercase letters, digits and \'-\', starting with a letter or digit');
-    const only = checkLayer(layer);
     return this.inTransaction(async (tx) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
-      const rows = (await tx.query<{ layer: string; schedules: KeptSchedule[]; sets: string[] | null }>(
-        `select layer, schedules, sets from agent_profile where owner = $1 and layer in ('', $2) and name = $3 and not removed for update`, [owner, s.team, profile])).rows;
-      const row = only ? rows.find((r) => r.layer === layerKey(s, only))
-        : rows.find((r) => r.layer !== '' && (r.sets ?? []).includes('schedules')) ?? rows.find((r) => r.layer === '') ?? rows[0];
+      const row = (await tx.query<{ schedules: KeptSchedule[] }>(
+        `select schedules from agent_profile where owner = $1 and team_id = $2 and name = $3 and not removed for update`, [owner, s.team, profile])).rows[0];
       if (!row) throw new TenancyError(noProfile(owner, profile));
       const kept = Array.isArray(row.schedules) ? row.schedules : [];
       const one = kept.find((x) => x.name === name);
@@ -7340,295 +7296,240 @@ export class Konnect {
       }
       const last_run = now.toISOString();
       await tx.query(
-        `update agent_profile set schedules = $4::jsonb where owner = $1 and layer = $2 and name = $3`,
-        [owner, row.layer, profile, JSON.stringify(kept.map((x) => (x.name === name ? { ...x, last_run, last_run_by: s.actor_id } : x)))]);
+        `update agent_profile set schedules = $4::jsonb where owner = $1 and team_id = $2 and name = $3`,
+        [owner, s.team, profile, JSON.stringify(kept.map((x) => (x.name === name ? { ...x, last_run, last_run_by: s.actor_id } : x)))]);
       return { last_run };
     });
   }
 
   /**
-   * The person removes a profile of theirs (konjir_remove_profile), from the base or, with `layer`
-   * team, from their layer for the session's team, never an agent: no agent that starts after runs
-   * with it in that layer, and its notes there go with it. Removed from a team's layer, the base's
-   * is what agents there run with again. The removal is a version, and the profile is kept
-   * CONFIG_REMOVED_KEPT_DAYS, so konjir_revert_config puts it, and its notes, back. Their own
-   * instructions are not removed: set them to nothing. `removed` is false when they had none.
+   * The person removes a profile of theirs in the session's team (konjir_remove_profile), never an
+   * agent: no agent that starts after runs with it, and its notes go with it. The removal is a
+   * version, and the profile is kept CONFIG_REMOVED_KEPT_DAYS, so konjir_revert_config puts it, and
+   * its notes, back. Their own instructions are not removed: set them to nothing. `removed` is
+   * false when they had none.
    */
-  async removeProfile(sessionId: string, name: string, layer?: ConfigLayer | null): Promise<{ removed: boolean }> {
+  async removeProfile(sessionId: string, name: string): Promise<{ removed: boolean }> {
     const c = await this.configSession(sessionId);
     this.configPersonsOwn(c, 'removes a profile');
     checkProfileName(name);
     if (name === '') throw new LimitError('your own instructions are not a profile to remove: set them to nothing (konjir_set_profile with an empty name and empty instructions)');
     const { s, owner } = c;
-    const key = layerKey(s, checkLayer(layer) ?? 'base');
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
       await this.configPurge(tx, owner, at);
-      const old = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer = $2 and name = $3 and not removed for update`, [owner, key, name])).rows[0];
+      const old = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and team_id = $2 and name = $3 and not removed for update`, [owner, s.team, name])).rows[0];
       if (!old) return { removed: false };
       await this.configSpend(tx, owner, at, false);
-      await this.putProfile(tx, owner, key, name, contentOf(old), old.sets === null ? null : setsOf(old.sets), true, old.version + 1, s.actor_id, at, undefined, old.schedules);
-      await this.signalConfig(tx, signal, s, owner, key);
+      await this.putProfile(tx, owner, s.team, name, contentOf(old), true, old.version + 1, s.actor_id, at, undefined, old.schedules);
+      await this.signalConfig(tx, signal, s, owner);
       return { removed: true };
     });
   }
 
-  /** In `q`, as kj_system: refuses a note scope whose notes in `layer` an agent in team `team` is never shown (noteLayers; '' is always theirs). */
-  private async noteScope(q: Q, owner: string, team: string, layer: string, profile: string): Promise<void> {
-    if (profile !== '' && !(await this.noteLayers(q, owner, team, profile)).includes(layer)) throw new TenancyError(noProfile(owner, profile));
+  /** In `q`, as kj_system: refuses a note scope that has no live profile in team `team` ('' is always the person's). */
+  private async noteScope(q: Q, owner: string, team: string, profile: string): Promise<void> {
+    if (profile !== '' && !await this.liveProfile(q, owner, team, profile)) throw new TenancyError(noProfile(owner, profile));
   }
 
-  /**
-   * The memory index at one scope (konjir_list_notes): the person's own notes, or one profile's,
-   * each by name with its one line and its layer, merged as an agent in the session's team is shown
-   * them, or one layer's with `layer`.
-   */
-  async listNotes(sessionId: string, profile?: string | null, layer?: ConfigLayer | null): Promise<{ notes: AgentNoteLine[] }> {
+  /** The memory index at one scope in the session's team (konjir_list_notes): the person's own notes, or one profile's, each by name with its one line. */
+  async listNotes(sessionId: string, profile?: string | null): Promise<{ notes: AgentNoteLine[] }> {
     const { s, owner } = await this.configSession(sessionId);
     const scope = checkNoteScope(profile);
-    const only = checkLayer(layer);
     return this.asSystem(async (tx) => {
-      if (only) {
-        await this.noteScope(tx, owner, s.team, layerKey(s, only), scope);
-        return { notes: await this.noteLines(tx, owner, scope, [layerKey(s, only)]) };
-      }
-      const layers = await this.noteLayers(tx, owner, s.team, scope);
-      if (!layers.length) throw new TenancyError(noProfile(owner, scope));
-      return { notes: await this.noteLines(tx, owner, scope, layers) };
+      await this.noteScope(tx, owner, s.team, scope);
+      return { notes: await this.noteLines(tx, owner, s.team, scope) };
     });
   }
 
-  /** One note, whole (konjir_read_note): the one an agent in the session's team is shown, the team's layer's over the base's, or one layer's with `layer`. */
-  async readNote(sessionId: string, name: string, profile?: string | null, layer?: ConfigLayer | null): Promise<{ note: AgentNote }> {
+  /** One note in the session's team, whole (konjir_read_note). */
+  async readNote(sessionId: string, name: string, profile?: string | null): Promise<{ note: AgentNote }> {
     const { s, owner } = await this.configSession(sessionId);
     const scope = checkNoteScope(profile);
     checkNoteName(name);
-    const only = checkLayer(layer);
     return this.asSystem(async (tx) => {
-      let layers: string[];
-      if (only) {
-        await this.noteScope(tx, owner, s.team, layerKey(s, only), scope);
-        layers = [layerKey(s, only)];
-      } else {
-        layers = await this.noteLayers(tx, owner, s.team, scope);
-        if (!layers.length) throw new TenancyError(noProfile(owner, scope));
-      }
+      await this.noteScope(tx, owner, s.team, scope);
       const row = (await tx.query<NoteRow>(
-        `select ${NOTE_LINE_COLUMNS}, body from agent_note where owner = $1 and layer = any($2::text[]) and profile = $3 and name = $4 and not removed order by layer desc limit 1`,
-        [owner, layers, scope, name])).rows[0];
+        `select ${NOTE_LINE_COLUMNS}, body from agent_note where owner = $1 and team_id = $2 and profile = $3 and name = $4 and not removed`,
+        [owner, s.team, scope, name])).rows[0];
       if (!row) throw new TenancyError(noNote(owner, scope, name));
       return { note: { ...noteLineOf(row), text: row.body! } };
     });
   }
 
   /**
-   * Writes a note of memory (konjir_write_note) at the person's own scope or one profile's: its
-   * one line for the index (`summary`) and its text, markdown, whole. It goes to the layer named;
-   * else to the layer the note is in, the team's when both have it, as it is read; else, for a new
-   * note, an agent's goes to the team's layer, so that nothing an agent learns in one team reaches
-   * its person's agents in another unless they move it, and the person's own to the base. It names
-   * the version of that layer's note it read (none, or 0, for a note that doesn't exist yet), and a
-   * write over a newer one is refused, so two agents of one profile don't write over each other. A
-   * write that changes nothing writes nothing. By the person or an agent of theirs. A scope keeps
-   * MAX_NOTES_PER_SCOPE in each layer. Each write is a version; spends the config budget, and tells
-   * the person's and their agents' listeners.
+   * Writes a note of memory in the session's team (konjir_write_note) at the person's own scope or
+   * one profile's: its one line for the index (`summary`) and its text, markdown, whole. It names
+   * the version it read (none, or 0, for a note that doesn't exist yet), and a write over a newer
+   * one is refused, so two agents of one profile don't write over each other. A write that changes
+   * nothing writes nothing. By the person or an agent of theirs. A scope keeps MAX_NOTES_PER_SCOPE.
+   * Each write is a version; spends the config budget, and tells the person's and their agents'
+   * listeners in the team.
    */
-  async writeNote(sessionId: string, input: { name: string; summary: string; text: string; profile?: string | null; version?: number | null; layer?: ConfigLayer | null }): Promise<{ note: AgentNoteLine; changed: boolean }> {
+  async writeNote(sessionId: string, input: { name: string; summary: string; text: string; profile?: string | null; version?: number | null }): Promise<{ note: AgentNoteLine; changed: boolean }> {
     const { s, owner, agent } = await this.configSession(sessionId);
     const scope = checkNoteScope(input.profile);
     checkNoteName(input.name);
     const summary = checkLine('a note\'s summary', input.summary, MAX_NOTE_SUMMARY, true);
     checkConfigText('a note\'s text', input.text, MAX_NOTE_TEXT);
     const read = checkConfigVersion(input.version);
-    const only = checkLayer(input.layer);
     const { name, text } = input;
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
       await this.configPurge(tx, owner, at);
-      // Only where its scope's notes are read: a profile's removed from a layer has none there, and one only the team has, none in the base.
-      const layers = await this.noteLayers(tx, owner, s.team, scope);
-      if (!layers.length) throw new TenancyError(noProfile(owner, scope));
-      const there = only ? undefined : (await tx.query<{ layer: string }>(
-        `select layer from agent_note where owner = $1 and layer = any($2::text[]) and profile = $3 and name = $4 and not removed order by layer desc limit 1`, [owner, layers, scope, name])).rows[0];
-      // A new note: an agent's in the team's layer and its person's in the base, each where the scope's notes are read. An agent's
-      // goes to the base only when it says so: a profile its person removed from this team's layer takes no new note here.
-      if (agent && !only && !there && !layers.includes(s.team)) {
-        throw new TenancyError(`${owner} removed ${profileWord(scope, s.team)}, so its notes here are those kept in every team alone: name layer base to keep this one there (konnect_memory_write with everywhere: true)`);
-      }
-      const fresh = agent ? s.team : (layers.includes('') ? '' : s.team);
-      const key = only ? layerKey(s, only) : there ? there.layer : fresh;
-      if (!layers.includes(key)) throw new TenancyError(noProfile(owner, scope));
+      await this.noteScope(tx, owner, s.team, scope);
       const old = (await tx.query<NoteRow>(
-        `select ${NOTE_LINE_COLUMNS}, body, removed from agent_note where owner = $1 and layer = $2 and profile = $3 and name = $4 for update`, [owner, key, scope, name])).rows[0];
+        `select ${NOTE_LINE_COLUMNS}, body, removed from agent_note where owner = $1 and team_id = $2 and profile = $3 and name = $4 for update`, [owner, s.team, scope, name])).rows[0];
       const live = old && !old.removed ? old : undefined;
       staleCheck(`note ${name}`, live?.version, read);
       if (live && live.summary === summary && live.body === text) return { note: noteLineOf(live), changed: false };
       await this.configSpend(tx, owner, at, agent);
       if (!live) {
-        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_note where owner = $1 and layer = $2 and profile = $3 and not removed`, [owner, key, scope])).rows[0].n;
-        if (n >= MAX_NOTES_PER_SCOPE) throw new LimitError(`${scope === '' ? `${owner}'s own memory` : `profile ${scope}'s memory`}${key ? ` in ${key}` : ''} has ${n} notes, the most one keeps (${MAX_NOTES_PER_SCOPE}): put what belongs together in one note, or remove one (konjir_remove_note)`);
+        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_note where owner = $1 and team_id = $2 and profile = $3 and not removed`, [owner, s.team, scope])).rows[0].n;
+        if (n >= MAX_NOTES_PER_SCOPE) throw new LimitError(`${scope === '' ? `${owner}'s own memory` : `profile ${scope}'s memory`} in ${s.team} has ${n} notes, the most one keeps (${MAX_NOTES_PER_SCOPE}): put what belongs together in one note, or remove one (konjir_remove_note)`);
       }
-      const row = await this.putNote(tx, owner, key, scope, name, summary, text, false, (old?.version ?? 0) + 1, s.actor_id, at);
-      await this.signalConfig(tx, signal, s, owner, key);
+      const row = await this.putNote(tx, owner, s.team, scope, name, summary, text, false, (old?.version ?? 0) + 1, s.actor_id, at);
+      await this.signalConfig(tx, signal, s, owner);
       return { note: noteLineOf(row), changed: true };
     });
   }
 
-  /** In `tx`, under the lock, as kj_system: writes a note's next state in `layer` and its version row, and lets old versions go. */
-  private async putNote(tx: Q, owner: string, layer: string, profile: string, name: string, summary: string, body: string, removed: boolean, version: number, by: string, at: string, revertedFrom?: number): Promise<NoteRow> {
+  /** In `tx`, under the lock, as kj_system: writes a note's next state in `team` and its version row, and lets old versions go. */
+  private async putNote(tx: Q, owner: string, team: string, profile: string, name: string, summary: string, body: string, removed: boolean, version: number, by: string, at: string, revertedFrom?: number): Promise<NoteRow> {
     const row = (await tx.query<NoteRow>(
-      `insert into agent_note(owner, layer, profile, name, summary, body, removed, version, updated_by, updated_at)
+      `insert into agent_note(owner, team_id, profile, name, summary, body, removed, version, updated_by, updated_at)
        values ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz)
-       on conflict (owner, layer, profile, name) do update set summary = excluded.summary, body = excluded.body, removed = excluded.removed,
+       on conflict (owner, team_id, profile, name) do update set summary = excluded.summary, body = excluded.body, removed = excluded.removed,
          version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at
-       returning ${NOTE_LINE_COLUMNS}`, [owner, profile, name, summary, body, removed, version, by, at, layer])).rows[0];
+       returning ${NOTE_LINE_COLUMNS}`, [owner, profile, name, summary, body, removed, version, by, at, team])).rows[0];
     await tx.query(
-      `insert into agent_note_version(owner, layer, profile, name, version, summary, body, removed, written_by, written_at, reverted_from)
-       values ($1, $11, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10)`, [owner, profile, name, version, summary, body, removed, by, at, revertedFrom ?? null, layer]);
+      `insert into agent_note_version(owner, team_id, profile, name, version, summary, body, removed, written_by, written_at, reverted_from)
+       values ($1, $11, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10)`, [owner, profile, name, version, summary, body, removed, by, at, revertedFrom ?? null, team]);
     await tx.query(
-      `delete from agent_note_version where owner = $1 and layer = $7 and profile = $2 and name = $3 and version <= $4 and written_at < $5::timestamptz - interval '1 hour'
-         and version not in (select version from agent_note_version where owner = $1 and layer = $7 and profile = $2 and name = $3 and written_by = $1 order by version desc limit $6)`,
-      [owner, profile, name, version - MAX_CONFIG_VERSIONS, at, CONFIG_OWN_VERSIONS_KEPT, layer]);
+      `delete from agent_note_version where owner = $1 and team_id = $7 and profile = $2 and name = $3 and version <= $4 and written_at < $5::timestamptz - interval '1 hour'
+         and version not in (select version from agent_note_version where owner = $1 and team_id = $7 and profile = $2 and name = $3 and written_by = $1 order by version desc limit $6)`,
+      [owner, profile, name, version - MAX_CONFIG_VERSIONS, at, CONFIG_OWN_VERSIONS_KEPT, team]);
     return row;
   }
 
   /**
-   * Removes a note (konjir_remove_note), by the person or an agent of theirs: from the layer named,
-   * or else from the one it is read from, the team's when both have it, so the base's of its name is
-   * read again. The removal is a version, and the note is kept CONFIG_REMOVED_KEPT_DAYS, so the
-   * person puts it back (konjir_revert_config). `removed` is false when there was none.
+   * Removes a note in the session's team (konjir_remove_note), by the person or an agent of theirs.
+   * The removal is a version, and the note is kept CONFIG_REMOVED_KEPT_DAYS, so the person puts it
+   * back (konjir_revert_config). `removed` is false when there was none.
    */
-  async removeNote(sessionId: string, name: string, profile?: string | null, layer?: ConfigLayer | null): Promise<{ removed: boolean }> {
+  async removeNote(sessionId: string, name: string, profile?: string | null): Promise<{ removed: boolean }> {
     const { s, owner, agent } = await this.configSession(sessionId);
     const scope = checkNoteScope(profile);
     checkNoteName(name);
-    const only = checkLayer(layer);
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
       await this.configPurge(tx, owner, at);
+      await this.noteScope(tx, owner, s.team, scope);
       const old = (await tx.query<NoteRow>(
-        `select ${NOTE_LINE_COLUMNS}, body from agent_note where owner = $1 and layer = any($2::text[]) and profile = $3 and name = $4 and not removed order by layer desc limit 1 for update`,
-        [owner, only ? [layerKey(s, only)] : await this.noteLayers(tx, owner, s.team, scope), scope, name])).rows[0];
-      if (only) await this.noteScope(tx, owner, s.team, layerKey(s, only), scope);
-      else if (!old && !(await this.noteLayers(tx, owner, s.team, scope)).length) throw new TenancyError(noProfile(owner, scope));
+        `select ${NOTE_LINE_COLUMNS}, body from agent_note where owner = $1 and team_id = $2 and profile = $3 and name = $4 and not removed for update`,
+        [owner, s.team, scope, name])).rows[0];
       if (!old) return { removed: false };
       await this.configSpend(tx, owner, at, agent);
-      await this.putNote(tx, owner, old.layer, scope, name, old.summary, old.body!, true, old.version + 1, s.actor_id, at);
-      await this.signalConfig(tx, signal, s, owner, old.layer);
+      await this.putNote(tx, owner, s.team, scope, name, old.summary, old.body!, true, old.version + 1, s.actor_id, at);
+      await this.signalConfig(tx, signal, s, owner);
       return { removed: true };
     });
   }
 
   /**
-   * In `q`, as kj_system: the layer a history or a revert that names none is of: the base for a
-   * profile, as a write of one is; for a note, the team's layer when it has that note, live or
-   * removed, as a note is read and written, and the base otherwise.
-   */
-  private async targetLayer(q: Q, s: Session, owner: string, t: { profile: string; note: string | null }, layer: ConfigLayer | undefined): Promise<string> {
-    if (layer) return layerKey(s, layer);
-    if (t.note === null) return '';
-    return (await q.query(`select 1 from agent_note where owner = $1 and layer = $2 and profile = $3 and name = $4`, [owner, s.team, t.profile, t.note])).rows.length ? s.team : '';
-  }
-
-  /**
-   * The history of the person's instructions, profiles and memory (konjir_list_config_versions),
-   * in the base and in their layer for the session's team, newest first, each write with its
-   * layer, who made it and when, and whether an agent did:
-   * - naming nothing: their latest CONFIG_CHANGES_AT_ONCE writes across both;
+   * The history of the person's instructions, profiles and memory in the session's team
+   * (konjir_list_config_versions), newest first, each write with who made it and when, and whether
+   * an agent did:
+   * - naming nothing: their latest CONFIG_CHANGES_AT_ONCE writes there;
    * - a profile (the empty name for their own instructions), or a note at a scope: its kept
-   *   versions in one layer (targetLayer), those of one that was removed included;
+   *   versions, those of one that was removed included;
    * - and a version too: that one alone, with what it held.
    */
-  async listConfigVersions(sessionId: string, target: { profile?: string | null; note?: string | null; version?: number | null; layer?: ConfigLayer | null } = {}): Promise<{ versions: ConfigVersion[] }> {
+  async listConfigVersions(sessionId: string, target: { profile?: string | null; note?: string | null; version?: number | null } = {}): Promise<{ versions: ConfigVersion[] }> {
     const { s, owner } = await this.configSession(sessionId);
     const t = checkConfigTarget(target);
     const one = target.version === undefined || target.version === null ? null : checkConfigVersion(target.version);
     if (one !== null && !t) throw new LimitError('a version is of a profile or a note: name which');
-    const only = checkLayer(target.layer);
-    if (only && !t) throw new LimitError('a layer is of a profile or a note: name which, or leave layer out for the latest writes in both');
     return this.asSystem(async (tx) => {
       const out = (r: ConfigVersionRow): ConfigVersion => ({
-        from: fromOf(r.layer), kind: r.note === null ? 'profile' : 'note', profile: r.profile, ...(r.note === null ? {} : { note: r.note }), version: r.version,
+        kind: r.note === null ? 'profile' : 'note', profile: r.profile, ...(r.note === null ? {} : { note: r.note }), version: r.version,
         written_by: r.written_by, by_agent: r.written_by !== owner, written_at: iso(r.written_at)!,
         ...(r.reverted_from === null ? {} : { reverted_from: r.reverted_from }), ...(r.removed ? { removed: true as const } : {}),
-        ...(one === null ? {} : { content: r.note === null ? profileVersionContent(r.content!, r.layer) : { summary: r.summary!, text: r.body! } }),
+        ...(one === null ? {} : { content: r.note === null ? profileContentOf(r.content!) : { summary: r.summary!, text: r.body! } }),
       });
       // What configPurge clears away is read by nobody meanwhile.
       const gone = `now() - make_interval(days => ${CONFIG_REMOVED_KEPT_DAYS})`;
-      const profiles = `select layer, name as profile, null::text as note, version, written_by, written_at, reverted_from, coalesce((content ->> 'removed')::boolean, false) as removed,
-                               content, null::text as summary, null::text as body from agent_profile_version v0 where owner = $1 and layer in ('', $2)
-                           and not exists (select 1 from agent_profile g where g.owner = $1 and g.layer = v0.layer and g.name = v0.name and g.name <> '' and g.removed and g.updated_at < ${gone})`;
-      const notes = `select layer, profile, name as note, version, written_by, written_at, reverted_from, removed, null::jsonb as content, summary, body from agent_note_version v0 where owner = $1 and layer in ('', $2)
-                       and (v0.profile = '' or exists (select 1 from agent_profile g where g.owner = $1 and g.layer in ('', v0.layer) and g.name = v0.profile and not (g.removed and g.updated_at < ${gone})))
-                       and not exists (select 1 from agent_note g where g.owner = $1 and g.layer = v0.layer and g.profile = v0.profile and g.name = v0.name and g.removed and g.updated_at < ${gone})`;
+      const profiles = `select name as profile, null::text as note, version, written_by, written_at, reverted_from, coalesce((content ->> 'removed')::boolean, false) as removed,
+                               content, null::text as summary, null::text as body from agent_profile_version v0 where owner = $1 and team_id = $2
+                           and not exists (select 1 from agent_profile g where g.owner = $1 and g.team_id = $2 and g.name = v0.name and g.name <> '' and g.removed and g.updated_at < ${gone})`;
+      const notes = `select profile, name as note, version, written_by, written_at, reverted_from, removed, null::jsonb as content, summary, body from agent_note_version v0 where owner = $1 and team_id = $2
+                       and (v0.profile = '' or exists (select 1 from agent_profile g where g.owner = $1 and g.team_id = $2 and g.name = v0.profile and not (g.removed and g.updated_at < ${gone})))
+                       and not exists (select 1 from agent_note g where g.owner = $1 and g.team_id = $2 and g.profile = v0.profile and g.name = v0.name and g.removed and g.updated_at < ${gone})`;
       if (!t) {
         return { versions: (await tx.query<ConfigVersionRow>(
-          `select * from (${profiles} union all ${notes}) v order by written_at desc, profile, note nulls first, version desc, layer limit $3`, [owner, s.team, CONFIG_CHANGES_AT_ONCE])).rows.map(out) };
+          `select * from (${profiles} union all ${notes}) v order by written_at desc, profile, note nulls first, version desc limit $3`, [owner, s.team, CONFIG_CHANGES_AT_ONCE])).rows.map(out) };
       }
-      const key = await this.targetLayer(tx, s, owner, t, only);
       const rows = (await tx.query<ConfigVersionRow>(
         t.note === null
-          ? `select * from (${profiles}) v where layer = $3 and profile = $4 and ($5::int is null or version = $5) order by version desc`
-          : `select * from (${notes}) v where layer = $3 and profile = $4 and note = $6 and ($5::int is null or version = $5) order by version desc`,
-        t.note === null ? [owner, s.team, key, t.profile, one] : [owner, s.team, key, t.profile, one, t.note])).rows;
+          ? `select * from (${profiles}) v where profile = $3 and ($4::int is null or version = $4) order by version desc`
+          : `select * from (${notes}) v where profile = $3 and note = $5 and ($4::int is null or version = $4) order by version desc`,
+        t.note === null ? [owner, s.team, t.profile, one] : [owner, s.team, t.profile, one, t.note])).rows;
       if (!rows.length) throw new TenancyError(one === null ? (t.note === null ? noProfile(owner, t.profile) : noNote(owner, t.profile, t.note)) : noVersion(t, one));
       return { versions: rows.map(out) };
     });
   }
 
   /**
-   * The person puts a version of a profile or a note back (konjir_revert_config), in the layer it
-   * names or, naming none, the one listConfigVersions gives (targetLayer), never an agent: what it
-   * held is written again as a new version, which names the one it put back. One that was removed
-   * comes back, a profile with its notes, within the caps. A version that is itself a removal is
-   * not put back: remove it instead. Spends the config budget.
+   * The person puts a version of a profile or a note in the session's team back
+   * (konjir_revert_config), never an agent: what it held is written again as a new version, which
+   * names the one it put back. One that was removed comes back, a profile with its notes, within
+   * the caps. A version that is itself a removal is not put back: remove it instead. Spends the
+   * config budget.
    */
-  async revertConfig(sessionId: string, target: { profile?: string | null; note?: string | null; version: number; layer?: ConfigLayer | null }): Promise<{ profile?: AgentProfile; note?: AgentNoteLine }> {
+  async revertConfig(sessionId: string, target: { profile?: string | null; note?: string | null; version: number }): Promise<{ profile?: AgentProfile; note?: AgentNoteLine }> {
     const c = await this.configSession(sessionId);
     this.configPersonsOwn(c, 'puts a version back');
     const t = checkConfigTarget(target);
     if (!t) throw new LimitError('name the profile or the note to put a version of back');
     const version = checkConfigVersion(target.version);
     if (version === null || version < 1) throw new LimitError('version is the one to put back, as konjir_list_config_versions numbers them');
-    const only = checkLayer(target.layer);
     const { s, owner } = c;
     return this.inTransaction(async (tx, signal) => {
       const at = await this.configLock(tx, owner);
       await tx.exec('set local role kj_system');
       await this.configPurge(tx, owner, at);
-      const key = await this.targetLayer(tx, s, owner, t, only);
       if (t.note === null) {
-        const now = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and layer = $2 and name = $3 for update`, [owner, key, t.profile])).rows[0];
+        const now = (await tx.query<ProfileRow>(`select ${PROFILE_COLUMNS} from agent_profile p where owner = $1 and team_id = $2 and name = $3 for update`, [owner, s.team, t.profile])).rows[0];
         const v = (await tx.query<{ content: Record<string, unknown> }>(
-          `select content from agent_profile_version where owner = $1 and layer = $2 and name = $3 and version = $4`, [owner, key, t.profile, version])).rows[0];
+          `select content from agent_profile_version where owner = $1 and team_id = $2 and name = $3 and version = $4`, [owner, s.team, t.profile, version])).rows[0];
         if (!now || !v) throw new TenancyError(now ? noVersion(t, version) : noProfile(owner, t.profile));
-        if (v.content.removed === true) throw new TenancyError(`version ${version} of ${profileWord(t.profile, key)} is its removal: there is nothing in it to put back`);
+        if (v.content.removed === true) throw new TenancyError(`version ${version} of ${profileWord(t.profile)} is its removal: there is nothing in it to put back`);
         await this.configSpend(tx, owner, at, false);
         if (now.removed) {
-          const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_profile where owner = $1 and layer = $2 and name <> '' and not removed`, [owner, key])).rows[0].n;
-          if (n >= MAX_PROFILES) throw new LimitError(`${owner} has ${n} profiles${key ? ` in ${key}` : ''}, the most a person keeps (${MAX_PROFILES}): remove one first`);
+          const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_profile where owner = $1 and team_id = $2 and name <> '' and not removed`, [owner, s.team])).rows[0].n;
+          if (n >= MAX_PROFILES) throw new LimitError(`${owner} has ${n} profiles in ${s.team}, the most a person keeps in a team (${MAX_PROFILES}): remove one first`);
         }
-        const row = await this.putProfile(tx, owner, key, t.profile, profileContentOf(v.content), key === '' ? null : setsOf(Object.keys(v.content)), false, now.version + 1, s.actor_id, at, version, now.schedules);
-        await this.signalConfig(tx, signal, s, owner, key);
+        const row = await this.putProfile(tx, owner, s.team, t.profile, profileContentOf(v.content), false, now.version + 1, s.actor_id, at, version, now.schedules);
+        await this.signalConfig(tx, signal, s, owner);
         return { profile: profileOf(row) };
       }
-      await this.noteScope(tx, owner, s.team, key, t.profile);
+      await this.noteScope(tx, owner, s.team, t.profile);
       const now = (await tx.query<NoteRow>(
-        `select ${NOTE_LINE_COLUMNS}, removed from agent_note where owner = $1 and layer = $2 and profile = $3 and name = $4 for update`, [owner, key, t.profile, t.note])).rows[0];
+        `select ${NOTE_LINE_COLUMNS}, removed from agent_note where owner = $1 and team_id = $2 and profile = $3 and name = $4 for update`, [owner, s.team, t.profile, t.note])).rows[0];
       const v = (await tx.query<{ summary: string; body: string; removed: boolean }>(
-        `select summary, body, removed from agent_note_version where owner = $1 and layer = $2 and profile = $3 and name = $4 and version = $5`, [owner, key, t.profile, t.note, version])).rows[0];
+        `select summary, body, removed from agent_note_version where owner = $1 and team_id = $2 and profile = $3 and name = $4 and version = $5`, [owner, s.team, t.profile, t.note, version])).rows[0];
       if (!now || !v) throw new TenancyError(now ? noVersion(t, version) : noNote(owner, t.profile, t.note));
       if (v.removed) throw new TenancyError(`version ${version} of note ${t.note} is its removal: there is nothing in it to put back`);
       await this.configSpend(tx, owner, at, false);
       if (now.removed) {
-        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_note where owner = $1 and layer = $2 and profile = $3 and not removed`, [owner, key, t.profile])).rows[0].n;
+        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from agent_note where owner = $1 and team_id = $2 and profile = $3 and not removed`, [owner, s.team, t.profile])).rows[0].n;
         if (n >= MAX_NOTES_PER_SCOPE) throw new LimitError(`that memory has ${n} notes, the most one keeps (${MAX_NOTES_PER_SCOPE}): remove one first`);
       }
-      const row = await this.putNote(tx, owner, key, t.profile, t.note, v.summary, v.body, false, now.version + 1, s.actor_id, at, version);
-      await this.signalConfig(tx, signal, s, owner, key);
+      const row = await this.putNote(tx, owner, s.team, t.profile, t.note, v.summary, v.body, false, now.version + 1, s.actor_id, at, version);
+      await this.signalConfig(tx, signal, s, owner);
       return { note: noteLineOf(row) };
     });
   }
@@ -9443,6 +9344,11 @@ function excerptOf(headline: string, body: string): SearchExcerpt {
   return { excerpt: `${before ? '… ' : ''}${text}${after ? ' …' : ''}`, marks: marks.map(([x, y]): [number, number] => [x + shift, y + shift]) };
 }
 /** An agent's label: its name without its owner's, as `<owner>-<label>` makes it; null for an agent named otherwise. */
+/** The id of `owner`'s agent named `label` (`<owner>-<label>`), refusing what is no agent's name. */
+const agentOf = (owner: string, label: unknown): string => {
+  if (typeof label !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(label)) throw new LimitError('an agent is named by its name alone, lowercase letters, digits and \'-\', such as researcher');
+  return `${owner}-${label}`;
+};
 const agentLabel = (h: { id: string; owner_id: string | null }) =>
   h.owner_id !== null && h.id.startsWith(`${h.owner_id}-`) && h.id.length > h.owner_id.length + 1 ? h.id.slice(h.owner_id.length + 1) : null;
 /**
@@ -9693,7 +9599,7 @@ const notAMember = (s: Session) => `${s.actor_id} is not a member of kolab ${s.t
 /** Outbox ids: ULIDs that keep increasing within this process, so jobs written in one millisecond still run in the order written. */
 const outboxId = monotonicFactory();
 
-// ---- a person's instructions, agent profiles and memory (migrations 0062 and 0065) ----
+// ---- a person's instructions, agent profiles and memory (migrations 0062 and 0081) ----
 
 /** What a profile holds beside its name and its version: what a version keeps, and what a write changes part of. */
 /** A schedule as a write names it and a version holds it: without when it last fired. */
@@ -9704,9 +9610,9 @@ type ProfileContent = Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' 
 /** What konjir_set_profile may name: any of a profile's fields. */
 export type ProfileChanges = Partial<ProfileContent>;
 const EMPTY_PROFILE: ProfileContent = { purpose: '', instructions: '', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [] };
-const PROFILE_COLUMNS = 'layer, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, sets, removed, version, updated_by, updated_at';
-/** A profile's row: `layer` is '' for the base, else its team, and `sets` the fields a team's layer sets (null for the base). */
-type ProfileRow = Omit<ProfileContent, 'schedules'> & { layer: string; schedules: KeptSchedule[]; sets: string[] | null; name: string; removed: boolean; version: number; updated_by: string; updated_at: Date | string };
+const PROFILE_COLUMNS = 'team_id, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, removed, version, updated_by, updated_at';
+/** A profile's row, in its team. */
+type ProfileRow = Omit<ProfileContent, 'schedules'> & { team_id: string; schedules: KeptSchedule[]; name: string; removed: boolean; version: number; updated_by: string; updated_at: Date | string };
 /** A schedule's own fields, in one order whatever kept them, so two that say the same compare equal. */
 const scheduleOf = (x: ScheduleContent): ScheduleContent => ({
   name: x.name, ...(x.cron === undefined ? {} : { cron: x.cron, tz: x.tz }), ...(x.every === undefined ? {} : { every: x.every }),
@@ -9724,53 +9630,22 @@ const profileContentOf = (c: Record<string, unknown>): ProfileContent => {
   const kept = { ...EMPTY_PROFILE, ...(Object.fromEntries(Object.entries(c).filter(([k]) => Object.hasOwn(EMPTY_PROFILE, k))) as Partial<ProfileContent>) };
   return { ...kept, schedules: schedulesOf(kept.schedules) };
 };
-/** One layer's profile, as its row holds it: a team's layer's says which fields it sets. */
+/** A profile, as its row holds it. */
 const profileOf = (r: ProfileRow): AgentProfile => ({
   name: r.name, ...contentOf(r),
   schedules: (Array.isArray(r.schedules) ? r.schedules : []).map((x) => ({ ...scheduleOf(x), ...(typeof x.last_run === 'string' ? { last_run: x.last_run } : {}) })),
   version: r.version, updated_by: r.updated_by, updated_at: iso(r.updated_at)!,
-  ...(r.layer === '' ? {} : { sets: setsOf(r.sets ?? []) }),
 });
-/**
- * A profile as an agent in team `team` runs with it: the base's fields, with each field the team's
- * layer sets over them, and where each came from (`from`). Its version is the base's (0 when only
- * the team's layer has it), and team_version the team's layer's; null when neither has it. A
- * profile only the team's layer has is the team's in every field, those it leaves empty too: there
- * is no base to come from, and a write of any of them belongs there.
- */
-function mergedProfile(base: ProfileRow | undefined, own: ProfileRow | undefined, team: string): AgentProfile | null {
-  if (!base && !own) return null;
-  const b = base ? profileOf(base) : undefined;
-  const t = own ? profileOf(own) : undefined;
-  const sets = new Set(t?.sets ?? []);
-  const field = <F extends ProfileField>(f: F): AgentProfile[F] => (sets.has(f) ? t![f] : b ? b[f] : EMPTY_PROFILE[f] as AgentProfile[F]);
-  const latest = !b || (t && new Date(t.updated_at).getTime() > new Date(b.updated_at).getTime()) ? t! : b;
-  return {
-    name: (b ?? t)!.name, purpose: field('purpose'), instructions: field('instructions'), act_for: field('act_for'), directed_by: field('directed_by'),
-    wake_on: field('wake_on'), permissions: field('permissions'), schedules: field('schedules'),
-    version: b?.version ?? 0, updated_by: latest.updated_by, updated_at: latest.updated_at,
-    from: Object.fromEntries(PROFILE_FIELDS.map((f) => [f, sets.has(f) || !b ? team : 'base'])) as Record<ProfileField, string>,
-    team_version: t?.version ?? 0,
-  };
-}
-/** Fields a team's layer sets, each once, in PROFILE_FIELDS' order. */
-const setsOf = (given: Iterable<string>): ProfileField[] => { const set = new Set(given); return PROFILE_FIELDS.filter((f) => set.has(f)); };
-/** A version's kept JSON as listConfigVersions gives it: a team's layer's says which fields it set. */
-const profileVersionContent = (c: Record<string, unknown>, layer: string) => ({ ...profileContentOf(c), ...(layer === '' ? {} : { sets: setsOf(Object.keys(c)) }) });
-/** What a layer's rows hold for it: '' for the base, the session's team for its team's. */
-const layerKey = (s: Session, layer: ConfigLayer) => (layer === 'base' ? '' : s.team);
-/** A layer as a read names it: `base`, or the team. */
-const fromOf = (key: string) => (key === '' ? 'base' : key);
-const NOTE_LINE_COLUMNS = 'layer, profile, name, summary, version, updated_by, updated_at';
-type NoteRow = { layer: string; profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: Date | string; body?: string; removed?: boolean };
-const noteLineOf = (r: NoteRow): AgentNoteLine => ({ profile: r.profile, name: r.name, summary: r.summary, version: r.version, updated_by: r.updated_by, updated_at: iso(r.updated_at)!, from: fromOf(r.layer) });
+const NOTE_LINE_COLUMNS = 'profile, name, summary, version, updated_by, updated_at';
+type NoteRow = { profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: Date | string; body?: string; removed?: boolean };
+const noteLineOf = (r: NoteRow): AgentNoteLine => ({ profile: r.profile, name: r.name, summary: r.summary, version: r.version, updated_by: r.updated_by, updated_at: iso(r.updated_at)! });
 type ConfigVersionRow = {
-  layer: string; profile: string; note: string | null; version: number; written_by: string; written_at: Date | string; reverted_from: number | null; removed: boolean;
+  profile: string; note: string | null; version: number; written_by: string; written_at: Date | string; reverted_from: number | null; removed: boolean;
   content: Record<string, unknown> | null; summary: string | null; body: string | null;
 };
 /** Compares two plain values as their JSON reads, keys in the order given. */
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const profileWord = (name: string, layer = '') => `${name === '' ? 'your own instructions' : `profile ${name}`}${layer ? ` in ${layer}` : ''}`;
+const profileWord = (name: string) => (name === '' ? 'your own instructions' : `profile ${name}`);
 const noProfile = (owner: string, name: string) => name === '' ? `${owner} has written no instructions of their own yet: there is no version of them` : `${owner} has no profile ${name}: konjir_list_profiles lists them`;
 const noNote = (owner: string, profile: string, name: string) => `there is no note ${name} in ${profile === '' ? `${owner}'s own memory` : `profile ${profile}'s memory`}: konjir_list_notes lists them`;
 const noVersion = (t: { profile: string; note: string | null }, version: number) =>
@@ -9787,19 +9662,6 @@ function checkNoteScope(profile: unknown): string {
   if (profile === undefined || profile === null) return '';
   checkProfileName(profile);
   return profile;
-}
-/** The layer a verb names, `base` or `team`; undefined when it names none. */
-function checkLayer(layer: unknown): ConfigLayer | undefined {
-  if (layer === undefined || layer === null) return undefined;
-  if (!(CONFIG_LAYERS as readonly unknown[]).includes(layer)) throw new LimitError('layer is base, yours in every team, or team, yours in this team alone over the base');
-  return layer as ConfigLayer;
-}
-/** The fields a write to a team's layer leaves to the base again: a list of a profile's fields, never in the base. */
-function checkUseBase(given: unknown, layer: ConfigLayer): ProfileField[] {
-  if (given === undefined || given === null) return [];
-  if (!Array.isArray(given) || given.some((f) => !(PROFILE_FIELDS as readonly unknown[]).includes(f))) throw new LimitError(`use_base is a list of a profile's fields: ${PROFILE_FIELDS.join(', ')}`);
-  if (given.length && layer === 'base') throw new LimitError('use_base is for your layer in a team (layer team): there is nothing under the base to use');
-  return setsOf(given as string[]);
 }
 function checkNoteName(name: unknown): asserts name is string {
   if (typeof name !== 'string' || !NOTE_NAME.test(name)) throw new LimitError('a note\'s name is 1 to 40 lowercase letters, digits and \'-\', starting with a letter or digit');
@@ -9858,17 +9720,9 @@ function checkProfileChanges(changes: unknown): ProfileChanges {
     if (c.permissions === null) out.permissions = null;
     else {
       const p = c.permissions as { level?: unknown; allow?: unknown };
-      if (typeof p !== 'object' || Array.isArray(p) || !(PERMISSION_LEVELS as readonly unknown[]).includes(p.level)) throw new LimitError(`permissions is { level }, one of ${PERMISSION_LEVELS.join(', ')}, or null`);
-      const level = p.level as PermissionLevel;
-      if (p.allow !== undefined && level !== 'tools') throw new LimitError('permissions.allow is for the level tools: the harness\'s own rules for the tools it names');
-      if (level === 'tools') {
-        const allow = p.allow;
-        if (!Array.isArray(allow) || !allow.length || allow.length > MAX_PERMISSION_RULES
-          || allow.some((r) => typeof r !== 'string' || !r.trim() || textLength(r) > MAX_PERMISSION_RULE || /[\n\r\u0000]/.test(r))) {
-          throw new LimitError(`permissions.allow, for the level tools, is 1 to ${MAX_PERMISSION_RULES} of the harness's own allow rules, each one line of at most ${MAX_PERMISSION_RULE} characters`);
-        }
-        out.permissions = { level, allow: [...new Set(allow as string[])] };
-      } else out.permissions = { level };
+      // The level tools and its allow rules are gone (0081): an older konnect that sends either is told the three there are.
+      if (typeof p !== 'object' || Array.isArray(p) || p.allow !== undefined || !(PERMISSION_LEVELS as readonly unknown[]).includes(p.level)) throw new LimitError(`the levels are ${PERMISSION_LEVELS.slice(0, -1).join(', ')} and ${PERMISSION_LEVELS[PERMISSION_LEVELS.length - 1]}: permissions is { level }, one of them, or null`);
+      out.permissions = { level: p.level as PermissionLevel };
     }
   }
   if (c.schedules !== undefined) out.schedules = checkSchedules(c.schedules);

@@ -213,7 +213,7 @@ Three options on `agent add` and `agent run` set what the agent is told:
 | `--wake-on <channel>` | Every message in that channel starts a turn. |
 | `--system-prompt <text>` | Your own words, added last. |
 
-These are words to the agent, not permissions. What an agent is able to do is set in its harness, or with `--permissions ask|edits|all` on `agent run`: nothing that changes anything without asking, edits in its folder, or everything.
+These are words to the agent, not permissions. What an agent is able to do is set in its harness, and by the level of the profile it runs with (`konnect profile set <name> --permissions ask|edits|all`): nothing that changes anything without asking, edits in its folder, or everything. With no profile, it is ask.
 
 ## The manual
 
@@ -252,7 +252,7 @@ SYNOPSIS
        konnect agent list
        konnect agent add [--wake-on channel]... [--act-for whom] [--directed-by agent]...
                          [--system-prompt text] name...
-       konnect agent run [--wake-on channel]... [--act-for whom] [--directed-by agent]... [--permissions level]
+       konnect agent run [--wake-on channel]... [--act-for whom] [--directed-by agent]...
                          [--system-prompt text] [--background | --on machine]
                          [--count n] name harness [argument...]
        konnect agent attach name

@@ -89,18 +89,19 @@ const AGENT = `  konnect agent list                your agents in the team, what
                                     a profile of its own name). With --on, that machine reads
                                     the profile itself
   For agent run alone:
-  --permissions ask|edits|tools|all what the harness does without asking you: nothing that changes
-                                    anything (ask), edits in its folder (edits), also the tools its
-                                    profile names (tools), or everything (all). Typed here, it is
-                                    used as given. Without it, the profile's own permissions are
-                                    the level, up to what this machine allows (konnect host allow).
-                                    With --on, it is asked of that machine, up to what it allows
   --background                      keep the harness running in tmux or screen, apart from this terminal
   --count <n>                       with --background or --on: start <n> agents, <name>-1 to <name>-<n>
   --on <machine>                    start it in the background on another machine of yours that is
                                     hosting (konnect host run) and that this one is paired with
                                     (konnect host pair); nothing after the harness is sent. It
-                                    may name --profile and --permissions (a konnect after 0.10.0 there)
+                                    may name --profile (a konnect after 0.10.0 there), and the
+                                    agent runs there at ask
+
+  How far the harness goes without asking you is the level of the profile it runs with: ask,
+  nothing that changes anything; edits, also edits in its folder; or all, everything. With no
+  profile, or one that names no level, it is ask, and konnect sets ask in the harness. konnect
+  says the level as it starts. A flag of the harness's own for the same thing, after its name,
+  wins. OpenCode is held to no level by konnect yet: its own configuration says what it does.
 
   Answering from elsewhere. On a machine that hosts in the team (konnect host run, once), an
   agent run in claude asks you there and through konnect at once, at any level but all, and
@@ -113,7 +114,7 @@ const AGENT = `  konnect agent list                your agents in the team, what
   can still be made to lead inward. A question shows everything its tool is given. A question
   too long to show whole can only be denied from elsewhere. After ten minutes unanswered the
   question waits at the agent's own terminal alone. An answer is your own, so it is taken as
-  one at the terminal is, whatever the machine's allowance. codex and opencode ask at their
+  one at the terminal is. codex and opencode ask at their
   own terminals only.
   What is asked is sealed with the machine's pairing code: the service keeps it and can neither
   read nor answer it, and nor can a copy of your login without the code. That protects you
@@ -156,10 +157,10 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
   --act-for me|nobody|team          whose messages its agent carries out
   --directed-by <agent>             an agent of yours whose messages it also carries out; once for each
   --wake-on <channel>               every message in the channel wakes its agent; once for each
-  --permissions ask|edits|tools|all what its agent does without asking, where konnect agent run
-                                    starts it, up to what that machine allows (konnect host allow).
-                                    With tools, --allow <rule> once for each of the harness's own
-                                    allow rules, such as 'Bash(npm test:*)'
+  --permissions ask|edits|all       what its agent does without asking where konnect agent run
+                                    starts it: nothing that changes anything, edits in its
+                                    folder, or everything. One started from another machine
+                                    (--on) runs at ask
   --clear <setting>                 purpose, instructions, act-for, directed-by, wake-on or
                                     permissions: back to nothing; once for each
 
@@ -180,17 +181,12 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     is its line in the index, and the note follows a blank line
   konnect memory remove <note>      remove it; it is kept 30 days
   --profile <name>                  a profile's memory instead of your own, for each of these
-  --here                            with instructions, profile or memory: your layer for this team
 
-  They are yours in every team: the base. Each team you are in may also have a layer of yours,
-  which your agents there read after the base: instructions after yours, where the team's win if
-  the two disagree; a profile's fields over its own; and notes in place of the base's of their
-  names. --here reads and writes that layer, for the team the command uses. Without it, a command
-  reads both, marking what is the team's, and writes the base, but for a note, which is written
-  where it is. A note an agent writes anew is kept in its team's layer. A write names the version it read, so one over a newer version is
-  refused and nothing is lost. An agent of yours reads and writes them with its own tools, but for
-  whom a profile's agent obeys and what it does without asking; one that is running is told when
-  its instructions change. An agent that carries out any teammate's messages (--act-for team)
+  You keep one copy of them in each team you are in, and a command reads and writes the team it
+  uses (--team names another): your agents in a team are given that team's. A write names the
+  version it read, so one over a newer version is refused and nothing is lost. An agent of yours
+  reads and writes them with its own tools, but for whom a profile's agent obeys and what it does
+  without asking; one that is running is told when its instructions change. An agent that carries out any teammate's messages (--act-for team)
   writes none of them, with its tools or with these commands; the commands go by the agent's
   own environment (KONNECT_ACT_FOR), which an agent that runs commands can change, so they hold
   one that means to keep to it and nothing on this machine holds one that doesn't.`;
@@ -225,29 +221,18 @@ const HOST = `  konnect host list                 your machines that host, and t
                                     outside this folder. Started so, konnect writes its code
                                     nowhere: konnect host list, in a terminal there, shows it
   konnect host uninstall [<name>]   take that out again, and end the hosting it started
-  konnect host allow [<level>]      the most this machine accepts from a profile or from another
-                                    machine's request: ask, edits, tools or all. ask until you set
-                                    it, here, as yourself; with no level, says what it is.
-                                    An agent with a shell on this machine can change it: it bounds
-                                    what a request, a profile or the service reaches. At tools,
-                                    this machine runs the commands your profile's rules name
-                                    without asking: the rules come from your profile as the service
-                                    holds it, so anyone who can edit your profile chooses them. A
-                                    rule that names no bound (*, Bash, Bash(*)) is dropped, and
-                                    konnect says so
 
   A machine that hosts carries out only requests sealed with its pairing code, which the service
   never has: so not the service's, nor a teammate's, nor one made with a copy of your login alone.
   It starts claude, codex or opencode as an agent of yours, with konnect's own options and nothing
-  else. A request may name a profile of yours and a level; the machine reads the profile itself and
-  holds the harness to the level, never above its own allowance, which no request, profile or
-  service raises. With neither, what that agent may do there is its harness's own settings. The
+  else. A request may name a profile of yours; the machine reads the profile itself. An agent
+  started on a request runs at ask, whatever its profile says. The
   code is kept in konnect's files on the hosting and the paired machines: what runs there as you
   can read it. In a terminal the code is also drawn as a QR code, for a phone's camera to read.
 
   A machine that hosts remembers the agents it was asked to run, and starts them again when it
   comes back (konnect host run after a restart, or at login once installed): each as its request
-  said, its profile read then, under the machine's allowance as it is then. An agent stopped with
+  said, its profile read then, at ask. An agent stopped with
   konnect agent stop, here or with --on, is forgotten; --new-code and konnect logout forget them all.`;
 
 const ARTIFACT = `  konnect artifact publish <file> --to '#channel'|@member

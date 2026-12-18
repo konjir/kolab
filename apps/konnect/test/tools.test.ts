@@ -31,7 +31,6 @@ test('konnect doctor says what works and what needs doing on this machine, chang
     'ok  agent helper is set up here for team hub',
     'ok  Claude Code 2.1.327: messages wake an idle session',
     'ok  tmux is installed: konnect agent run --background works',
-    '--  this machine accepts up to ask from a profile or another machine\'s request: konnect host allow <level> raises it',
     '--  an agent run in claude here, in team hub, asks at its own terminal only: once this machine hosts (konnect host run), its questions can be answered from a paired machine or phone',
     '',
     'Nothing needs doing.',
@@ -88,9 +87,9 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await next('profile', 'schedule', '')).toStrictEqual(['list', 'set', 'remove']);
   expect(await next('profile', 'schedule', 'set', 'x', 'morning-ci', '--')).toStrictEqual(['--cron', '--tz', '--every', '--while-idle', '--words', '--team', '--agent', '--json', '--help']);
   expect(await next('memory', '-')).toStrictEqual(['--profile', '--team', '--agent', '--json', '--help']);
-  expect(await next('profile', 'set', 'x', '--permissions', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
-  expect(await next('agent', 'run', '--permissions', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
-  expect(await next('host', 'allow', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
+  expect(await next('profile', 'set', 'x', '--permissions', '')).toStrictEqual(['ask', 'edits', 'all']);
+  expect(await next('agent', 'run', '-')).not.toContain('--permissions');
+  expect(await next('host', '')).not.toContain('allow');
   expect(await next('profile', 'set', 'x', '--clear', 'p')).toStrictEqual(['purpose', 'permissions']);
   await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers']);
   expect(await next('agent', 'run', '--profile', '')).toStrictEqual(['researcher']);

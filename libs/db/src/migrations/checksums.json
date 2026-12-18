@@ -79,5 +79,6 @@
   "0078_reply_to_by.sql": "f5cb0d4fb65c4eb36133b49b383c9e780e3278497e09a79230181300a86a21b8",
   "0079_pin_no_end_date.sql": "7f9ef6d1aea2fee3b6fa0f89ced0d2c2fa3faf2c194bb15fb6a0bbe54b55d870",
   "0080_artifact_tables.sql": "dfe06a35aa7306cdc8cb55d74d478ef742392a69ba7422641b21e815c01e7c9e",
+  "0081_agent_config_one_copy.sql": "bf30c8daafa73eae090649fc8d8cf6675d5adce9d9e87da4e0552d9e804def90",
   "baseline.sql": "3ab66da74bf73854aa176a50468f14e7c40504ed70f93d31437a1749209ea750"
 }

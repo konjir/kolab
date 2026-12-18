@@ -975,7 +975,7 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
     await db.exec(UNDO_0041);
     await db.exec(UNDO_0040);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81] });
     expect((await db.query(`select actor_id, machine_key, place, last_used_at from session order by actor_id`)).rows).toStrictEqual([
       { actor_id: 'alice', machine_key: `client:${s.client}`, place: null, last_used_at: null },
       { actor_id: 'alice-pm', machine_key: 'agent', place: null, last_used_at: null },
@@ -1098,7 +1098,7 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
     await db.query(`insert into admin_raise(id, session_id, actor_id, expires_at) values ($1, $2, 'lee', now() + interval '10 minutes')`, ['r'.repeat(43), session]);
     await db.query(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at, raise_id)
       values ($1, $2, 'github', 'konjir-raise', 'http://127.0.0.1:9/oauth/raise', $3, now() + interval '10 minutes', $4)`, ['b'.repeat(43), 's'.repeat(43), 'c'.repeat(43), 'r'.repeat(43)]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81] });
     expect((await db.query(`select client_id from oauth_request`)).rows).toStrictEqual([{ client_id: 'konjir-web' }]);
     expect((await db.query(`select to_regclass('admin_raise') as t`)).rows).toStrictEqual([{ t: null }]);
     for (const [table, column] of [['session', 'admin_until'], ['oauth_request', 'raise_id']]) {
@@ -1900,7 +1900,7 @@ test('a database at 0071 reaches 0072: Apple\'s identities go, their people stay
     await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at)
       values ('${'d'.repeat(43)}', '${'e'.repeat(43)}', 'github', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes')`);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72, 73, 74, 75, 76, 77, 78, 79, 80] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72, 73, 74, 75, 76, 77, 78, 79, 80, 81] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select provider, subject, actor_id from identity order by 1, 2`)).rows).toStrictEqual([{ provider: 'github', subject: '101', actor_id: 'ann' }]);
     // The people stay, Bo with no identity left.
@@ -1926,7 +1926,7 @@ test('a database at 0077 with replies reaches 0078: each channel message says wh
       ('c1', 'hub', $1, 'ann', 'Deployed', 0, null), ('c2', 'hub', $1, 'bo', 'thanks', 0, 'c1'), ('c3', 'hub', $1, 'ann', 'np', 0, 'c2')`, [general]);
     // An archived team's messages are given theirs too: the update is the migration's alone.
     await db.exec(`update team set archived_at = now() where id = 'hub'`);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [78, 79, 80] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [78, 79, 80, 81] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select id, reply_to_by from channel_message order by id`)).rows)
       .toStrictEqual([{ id: 'c1', reply_to_by: null }, { id: 'c2', reply_to_by: 'ann' }, { id: 'c3', reply_to_by: 'bo' }]);
@@ -1961,7 +1961,7 @@ test('a database at 0078 with pins reaches 0079: a pin has no end date, and a pi
     await db.query(`insert into pin(id, team_id, channel_id, channel_message_id, label, pinned_by, until) values
       ('p1', 'hub', $1, 'c1', 'Runbook', 'ann', null), ('p2', 'hub', $1, 'c2', null, 'ann', now() - interval '1 hour'),
       ('p3', 'hub', $1, 'c3', 'Freeze', 'ann', now() + interval '7 days')`, [general]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [79, 80] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [79, 80, 81] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select column_name from information_schema.columns where table_schema = 'public' and table_name = 'pin' and column_name = 'until'`)).rows).toStrictEqual([]);
     expect((await db.query(`select indexname from pg_indexes where indexname = 'pin_until'`)).rows).toStrictEqual([]);
@@ -1985,12 +1985,150 @@ test('a database at 0079 with artifacts reaches 0080: an artifact may be a table
     await insert('A2', 'code');
     // Before 0080, no table.
     expect(await rejection(insert('A3', 'table'))).toMatch(/artifact_kind_check/);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [80] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [80, 81] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     await insert('A3', 'table');
     expect(await rejection(insert('A4', 'spreadsheet'))).toMatch(/artifact_kind_check/);
     expect((await db.query(`select id, kind from artifact order by id`)).rows).toStrictEqual([{ id: 'A1', kind: 'markdown' }, { id: 'A2', kind: 'code' }, { id: 'A3', kind: 'table' }]);
     expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0080_artifact_tables\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0080 with layers reaches 0081: each team a person is tied to holds one copy of their instructions, profiles and memory, folded as an agent there read them; tools is edits; an agent named as a profile has it', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'agent_config_one_copy');
+  expect(MIGRATIONS[at].version).toBe(81);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
+    const q = (sql: string, args: unknown[] = []) => db.query(sql, args);
+    // People: ann; bo, archived; cy, a member of the organization acme; dan, whose instructions fold over the limit.
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo'), ('cy', 'user', 'cy', 'cy'), ('dan', 'user', 'dan', 'dan'), ('acme', 'organization', 'acme', 'cy')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo'), ('cy', 'cy', 'person', 'cy'), ('dan', 'dan', 'person', 'dan')`);
+    await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('ann-researcher', 'researcher', 'agent', 'ann', 'ann'), ('ann-review-2', 'review-2', 'agent', 'ann', 'ann'), ('ann-claude', 'claude', 'agent', 'ann', 'ann')`);
+    // hub and lab are ann's; old is hers and archived; left is bo's, where ann had a layer and holds nothing now; pub is bo's,
+    // public, where ann has nothing; bobs is bo's own; intra is acme's, internal, and secret acme's, private.
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann'), ('lab', 'ann', 'lab', 'private', 'ann'), ('old', 'ann', 'old', 'private', 'ann'),
+      ('left', 'bo', 'left', 'private', 'bo'), ('pub', 'bo', 'pub', 'public', 'bo'), ('bobs', 'bo', 'bobs', 'private', 'bo'), ('intra', 'acme', 'intra', 'internal', 'cy'), ('secret', 'acme', 'secret', 'private', 'cy'),
+      ('dteam', 'dan', 'dteam', 'private', 'dan')`);
+    await db.transaction(async (tx) => {
+      await tx.exec(`insert into org_member(org_id, user_id, role) values ('acme', 'cy', 'member')`);
+      await tx.exec(`insert into team_grant(team_id, agent_id, level) values ('hub', 'ann-researcher', 'write'), ('lab', 'ann-researcher', 'write'), ('hub', 'ann-review-2', 'write'), ('hub', 'ann-claude', 'write')`);
+      await tx.exec(`insert into audit_event(action, subject, detail, done_by) values ('member.set', 'cy', '{"org":"acme"}', 'cy')`);
+      await tx.exec(`insert into audit_event(action, team_id, subject, done_by) values ('grant.set', 'hub', 'ann-researcher', 'ann'), ('grant.set', 'lab', 'ann-researcher', 'ann'), ('grant.set', 'hub', 'ann-review-2', 'ann'), ('grant.set', 'hub', 'ann-claude', 'ann')`);
+    });
+    const t0 = '2026-12-01T00:00:00Z', t1 = '2026-12-10T00:00:00Z', t2 = '2026-12-15T00:00:00Z', long = '2026-10-01T00:00:00Z';
+    const profile = (o: { owner?: string; layer: string; name: string; sets?: string[] | null; removed?: boolean; version: number; by?: string; at?: string } & Record<string, unknown>) => q(
+      `insert into agent_profile(owner, layer, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, sets, removed, version, updated_by, updated_at)
+       values ($1, $2, $3, $4, $5, $6, $7::text[], $8::text[], $9::jsonb, $10::jsonb, $11::text[], $12, $13, $14, $15::timestamptz)`,
+      [o.owner ?? 'ann', o.layer, o.name, o.purpose ?? '', o.instructions ?? '', o.act_for ?? null, o.directed_by ?? [], o.wake_on ?? [], o.permissions === undefined ? null : JSON.stringify(o.permissions),
+        JSON.stringify(o.schedules ?? []), o.layer === '' ? null : o.sets ?? [], o.removed ?? false, o.version, o.by ?? o.owner ?? 'ann', o.at ?? t0]);
+    const pv = (layer: string, name: string, version: number, content: object, by = 'ann', at = t0, owner = 'ann') => q(
+      `insert into agent_profile_version(owner, layer, name, version, content, written_by, written_at) values ($1, $2, $3, $4, $5::jsonb, $6, $7::timestamptz)`, [owner, layer, name, version, JSON.stringify(content), by, at]);
+    const note = (layer: string, scope: string, name: string, summary: string, version: number, removed = false, at = t0) => q(
+      `insert into agent_note(owner, layer, profile, name, summary, body, removed, version, updated_by, updated_at) values ('ann', $1, $2, $3, $4, $4, $5, $6, 'ann', $7::timestamptz)`, [layer, scope, name, summary, removed, version, at]);
+    const nv = (layer: string, scope: string, name: string, version: number, summary: string) => q(
+      `insert into agent_note_version(owner, layer, profile, name, version, summary, body, written_by, written_at) values ('ann', $1, $2, $3, $4, $5, $5, 'ann', $6::timestamptz)`, [layer, scope, name, version, summary, t0]);
+
+    // Ann's base.
+    await profile({ layer: '', name: '', instructions: 'Be brief.', version: 2 });
+    await pv('', '', 1, { instructions: 'Be.' }); await pv('', '', 2, { instructions: 'Be brief.' });
+    const digest = { name: 'digest', every: '1d', words: 'Digest', last_run: '2026-12-14T09:00:00Z', last_run_by: 'ann-researcher' };
+    await profile({ layer: '', name: 'researcher', purpose: 'Finds papers', instructions: 'Cite.', wake_on: ['papers'], permissions: { level: 'tools', allow: ['Bash(ls)'] }, schedules: [digest], version: 3, at: t1 });
+    await pv('', 'researcher', 1, { purpose: 'Finds papers', permissions: { level: 'tools', allow: ['Bash(ls)'] } });
+    await pv('', 'researcher', 2, { purpose: 'Finds papers', permissions: { level: 'ask' } });
+    await pv('', 'researcher', 3, { purpose: 'Finds papers', instructions: 'Cite.', permissions: { level: 'tools', allow: ['Bash(ls)'] }, schedules: [{ name: 'digest', every: '1d', words: 'Digest' }] }, 'ann', t1);
+    await profile({ layer: '', name: 'writer', instructions: 'Write well.', permissions: { level: 'all' }, version: 1 }); await pv('', 'writer', 1, { instructions: 'Write well.' });
+    await profile({ layer: '', name: 'old-one', instructions: 'Gone.', removed: true, version: 2, at: long }); await pv('', 'old-one', 2, { removed: true });
+    await profile({ layer: '', name: 'shadow', instructions: 'Base shadow.', version: 1 }); await pv('', 'shadow', 1, { instructions: 'Base shadow.' });
+    await note('', '', 'style', 'Base style', 1); await nv('', '', 'style', 1, 'Base style');
+    await note('', '', 'tone', 'Base tone', 2); await nv('', '', 'tone', 1, 'Tone'); await nv('', '', 'tone', 2, 'Base tone');
+    await note('', '', 'back', 'Base back', 1); await nv('', '', 'back', 1, 'Base back');
+    await note('', '', 'binned', 'Base binned', 2, true);
+    await note('', 'researcher', 'sources', 'arXiv', 1); await nv('', 'researcher', 'sources', 1, 'arXiv');
+    await note('', 'old-one', 'kept', 'Old', 1);
+
+    // Hub's layer: its instructions, researcher's wake_on and schedules, shadow removed with a note, a note of its own for style,
+    // a removed note the base has live (back), and a note of old-one with no profile of that name.
+    await profile({ layer: 'hub', name: '', instructions: 'In hub, be briefer.', sets: ['instructions'], version: 1, by: 'ann-researcher', at: t2 });
+    const hourly = { name: 'hourly', every: '1h', words: 'Check', last_run: '2026-12-15T08:00:00Z' };
+    await profile({ layer: 'hub', name: 'researcher', wake_on: ['hub-papers'], schedules: [hourly], sets: ['wake_on', 'schedules'], version: 2, by: 'ann-researcher', at: t2 });
+    await pv('hub', 'researcher', 1, { wake_on: ['x'] }); await pv('hub', 'researcher', 2, { wake_on: ['hub-papers'] }, 'ann-researcher', t2);
+    await profile({ layer: 'hub', name: 'shadow', instructions: 'Hub shadow.', sets: ['instructions'], removed: true, version: 2 }); await pv('hub', 'shadow', 2, { instructions: 'Hub shadow.', removed: true });
+    await note('hub', 'shadow', 'hidden', 'Hidden', 1);
+    await note('hub', '', 'style', 'Hub style', 3); await nv('hub', '', 'style', 3, 'Hub style');
+    await note('hub', '', 'back', 'Hub back', 2, true);
+    await note('hub', 'old-one', 'stray', 'Stray', 1);
+    // Lab's layer: old-one, which the base removed, is lab's alone.
+    await profile({ layer: 'lab', name: 'old-one', instructions: 'Lab keeps it.', sets: ['instructions'], version: 1 });
+    await note('lab', 'old-one', 'lab-kept', 'Lab kept', 1);
+    // Left: ann's layer in a team she has since left sets researcher's purpose alone.
+    await profile({ layer: 'left', name: 'researcher', purpose: 'Left purpose', sets: ['purpose'], version: 1 });
+    // Bo, archived, and his own team; cy, through her organization's internal team; dan, over the limit.
+    await profile({ owner: 'bo', layer: '', name: '', instructions: 'Bo.', version: 1 });
+    await profile({ owner: 'cy', layer: '', name: '', instructions: 'Cy.', version: 1 });
+    await profile({ owner: 'dan', layer: '', name: '', instructions: 'a'.repeat(16_000), version: 1 });
+    await profile({ owner: 'dan', layer: 'dteam', name: '', instructions: 'b'.repeat(16_000), sets: ['instructions'], version: 1 });
+    await db.exec(`update account set archived_at = now() where id = 'bo'; update team set archived_at = now() where id = 'old'`);
+
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [81] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+
+    const profiles = async (owner = 'ann') => (await q(`select team_id, name, purpose, instructions, wake_on, permissions, schedules, removed, version, updated_by from agent_profile where owner = $1 order by team_id, name`, [owner])).rows;
+    const rows = await profiles();
+    const of = (team: string, name: string) => rows.find((r) => (r as { team_id: string }).team_id === team && (r as { name: string }).name === name) as Record<string, unknown> | undefined;
+    // No base: every row is a team's. Ann is tied to hub, lab and old (her own, archived or not) and to left (her layer there); not to pub.
+    expect([...new Set(rows.map((r) => (r as { team_id: string }).team_id))]).toStrictEqual(['hub', 'lab', 'left', 'old']);
+    // Her own instructions: the base's, a blank line, the team's; the base's alone where the team had none.
+    expect(of('hub', '')).toMatchObject({ instructions: 'Be brief.\n\nIn hub, be briefer.', version: 3, updated_by: 'ann-researcher' });
+    expect(of('lab', '')).toMatchObject({ instructions: 'Be brief.', version: 2, updated_by: 'ann' });
+    // A profile live in both: each field from the layer that sets it, the schedules with their last runs; tools is edits.
+    expect(of('hub', 'researcher')).toMatchObject({ purpose: 'Finds papers', instructions: 'Cite.', wake_on: ['hub-papers'], permissions: { level: 'edits' }, schedules: [hourly], version: 5, updated_by: 'ann-researcher' });
+    expect(of('left', 'researcher')).toMatchObject({ purpose: 'Left purpose', instructions: 'Cite.', wake_on: ['papers'], schedules: [digest], version: 4 });
+    // Live in the base alone: copied, with its version.
+    expect(of('lab', 'researcher')).toMatchObject({ purpose: 'Finds papers', wake_on: ['papers'], permissions: { level: 'edits' }, schedules: [digest], version: 3 });
+    expect(of('old', 'writer')).toMatchObject({ instructions: 'Write well.', permissions: { level: 'all' }, version: 1 });
+    // Live in the base, removed in the team: the base's. Removed in the base, live in the team: the team's alone; nowhere else.
+    expect(of('hub', 'shadow')).toMatchObject({ instructions: 'Base shadow.', removed: false, version: 1 });
+    expect(of('lab', 'old-one')).toMatchObject({ instructions: 'Lab keeps it.', version: 1 });
+    expect(rows.filter((r) => (r as { name: string }).name === 'old-one')).toHaveLength(1);
+    // Others: bo's in his own team, archived as he is; cy's in her organization's internal team and not its private one; dan's whole, over the limit.
+    expect((await profiles('bo')).map((r) => [(r as { team_id: string }).team_id, (r as { instructions: string }).instructions])).toStrictEqual([['bobs', 'Bo.'], ['left', 'Bo.'], ['pub', 'Bo.']]);
+    expect((await profiles('cy')).map((r) => [(r as { team_id: string }).team_id, (r as { instructions: string }).instructions])).toStrictEqual([['intra', 'Cy.']]);
+    expect(((await profiles('dan'))[0] as { instructions: string }).instructions).toHaveLength(32_002);
+
+    // Versions: a fold is one version, by whoever wrote last; a copy keeps its history, tools as edits and no allow rules in any.
+    const versions = async (team: string, name: string) => (await q(`select version, content, written_by from agent_profile_version where owner = 'ann' and team_id = $1 and name = $2 order by version`, [team, name])).rows;
+    expect(await versions('hub', 'researcher')).toStrictEqual([{ version: 5, written_by: 'ann-researcher', content: { purpose: 'Finds papers', instructions: 'Cite.', act_for: null, directed_by: [], wake_on: ['hub-papers'], permissions: { level: 'edits' }, schedules: [{ name: 'hourly', every: '1h', words: 'Check' }] } }]);
+    expect((await versions('lab', 'researcher')).map((v) => [(v as { version: number }).version, (v as { content: { permissions: unknown } }).content.permissions])).toStrictEqual([[1, { level: 'edits' }], [2, { level: 'ask' }], [3, { level: 'edits' }]]);
+    expect((await versions('lab', '')).map((v) => (v as { version: number }).version)).toStrictEqual([1, 2]);
+
+    // Notes: the team's over the base's of its name; the base's copied where its scope is shown; a team's removed note
+    // the base has live is the base's; nothing of a profile removed from the team, nor of one the base removed.
+    const notes = (await q(`select team_id, profile, name, summary, removed, version from agent_note where owner = 'ann' order by team_id, profile, name`)).rows;
+    expect(notes.filter((n) => (n as { team_id: string }).team_id === 'hub')).toStrictEqual([
+      { team_id: 'hub', profile: '', name: 'back', summary: 'Base back', removed: false, version: 1 },
+      { team_id: 'hub', profile: '', name: 'style', summary: 'Hub style', removed: false, version: 3 },
+      { team_id: 'hub', profile: '', name: 'tone', summary: 'Base tone', removed: false, version: 2 },
+      { team_id: 'hub', profile: 'researcher', name: 'sources', summary: 'arXiv', removed: false, version: 1 },
+    ]);
+    expect(notes.filter((n) => (n as { team_id: string }).team_id === 'lab').map((n) => `${(n as { profile: string }).profile}/${(n as { name: string }).name}`)).toStrictEqual(['/back', '/style', '/tone', 'old-one/lab-kept', 'researcher/sources']);
+    expect((await q(`select version, summary from agent_note_version where owner = 'ann' and team_id = 'lab' and profile = '' and name = 'tone' order by version`)).rows).toStrictEqual([{ version: 1, summary: 'Tone' }, { version: 2, summary: 'Base tone' }]);
+
+    // The checks: no level but ask, edits and all; instructions over the limit refused in a write; the own instructions still words alone.
+    expect(await rejection(q(`update agent_profile set permissions = '{"level":"tools"}' where owner = 'ann' and team_id = 'lab' and name = 'writer'`))).toMatch(/agent_profile_permissions_level/);
+    expect(await rejection(q(`update agent_profile set instructions = repeat('x', 16001) where owner = 'ann' and team_id = 'lab' and name = 'writer'`))).toMatch(/agent_profile_instructions_check/);
+    expect(await rejection(q(`update agent_profile set models = '{"claude":"opus"}' where owner = 'ann' and team_id = 'lab' and name = ''`))).toMatch(/agent_profile_own_is_words/);
+    await q(`update agent_profile set mcp = '[{"name":"github","url":"https://api.github.com/mcp"}]', models = '{"codex":"gpt"}' where owner = 'ann' and team_id = 'lab' and name = 'writer'`);
+    expect(await rejection(q(`insert into agent_profile(owner, team_id, name, version, updated_by) values ('ann', 'nowhere', 'x', 1, 'ann')`))).toMatch(/foreign key/);
+
+    // The profile each agent runs with: the one named as it is, in each team it holds a grant in; none for a -<n> name or a name no profile has.
+    expect((await q(`select team_id, agent_id, profile, set_by from agent_runs_with order by team_id, agent_id`)).rows).toStrictEqual([
+      { team_id: 'hub', agent_id: 'ann-researcher', profile: 'researcher', set_by: 'ann' },
+      { team_id: 'lab', agent_id: 'ann-researcher', profile: 'researcher', set_by: 'ann' },
+    ]);
+    expect(await rejection(q(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-claude', 'writer', 'bo')`))).toMatch(/no agent of bo's/);
+    expect(await rejection(q(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-claude', 'writer', 'ann-researcher')`))).toMatch(/no agent of/);
+    await q(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-claude', 'writer', 'ann')`);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0081_agent_config_one_copy\.sql, which this release of konnect doesn't know/);
   });
 });
 

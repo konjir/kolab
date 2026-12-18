@@ -7,7 +7,7 @@ import {
   MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_MENTIONS, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, MAX_AGENT_REPLY_CAP,
   ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX,
   DEFAULT_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, SAID_STATES,
-  AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATE_NOTE, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KINDS, HOST_REQUESTS_AT_ONCE, HOST_FORGOTTEN_DAYS, MAX_HOSTS_PER_PERSON,
+  AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATE_NOTE, MAX_RUNS_WORD, PERMISSION_LEVELS, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KINDS, HOST_REQUESTS_AT_ONCE, HOST_FORGOTTEN_DAYS, MAX_HOSTS_PER_PERSON,
   MAX_HOST_REQUESTS_WAITING, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, MAX_HOST_BODY, MAX_HOST_RESULT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, MAX_MESSAGE_TEXT, MAX_AGENT_STATES,
 } from '@konjir/types';
 import { AROUND, PAGED, around, paging } from './paging.js';
@@ -73,9 +73,19 @@ const claimLease = args({
 });
 const leaseNamed = args({ name: leaseName });
 const listLeases = args({});
+const runsWord = (what: string) => z.string().max(MAX_RUNS_WORD).nullable().optional().describe(what);
 const sayState = args({
   state: z.enum(SAID_STATES).describe('What you are doing now, as the description says'),
   note: z.string().optional().describe(`With blocked or failed: what you wait for, or how it failed, in a line of at most ${MAX_AGENT_STATE_NOTE} characters, for your owner alone`),
+  runs: z.strictObject({
+    profile: runsWord('Profile'),
+    profile_version: z.number().int().min(0).nullable().optional(),
+    harness: runsWord('claude, codex or opencode'),
+    harness_version: runsWord('Its version'),
+    level: z.enum(PERMISSION_LEVELS).nullable().optional(),
+    machine: runsWord('This machine'),
+    konnect: runsWord('konnect\'s version'),
+  }).optional().describe('What you started with: once, with your first state'),
 });
 const hostName = z.string().describe('The host\'s name among yours in this team: 1 to 40 lowercase letters, digits and hyphens');
 const hostInstance = z.string().describe('The process serving the host: 16 to 64 lowercase hex digits, chosen at random each time it starts');
@@ -457,15 +467,15 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_say_state',
-    description: `For an agent's own session: say what you are doing, so konjir_list_members tells the others whether you will answer: idle (a message starts a turn at once), working (in a turn), blocked (waiting on your owner), failed (your last turn failed), running (can't tell which), or gone (ended). note says what blocked or failed you, for your owner. Say it again every 30 seconds: it lasts ${AGENT_STATE_FRESH_SECONDS}.`,
+    description: `For an agent's own session: say what you are doing, so konjir_list_members tells the others whether you will answer: idle (a message starts a turn at once), working (in a turn), blocked (waiting on your owner), failed (your last turn failed), running (can't tell which), or gone (ended). note says what blocked or failed you, for your owner, and runs what you started with. Say it again every 30 seconds: it lasts ${AGENT_STATE_FRESH_SECONDS}.`,
     schema: sayState,
     annotations: { idempotentHint: true },
   })
-  sayState({ state, note }: z.infer<typeof sayState>, context?: McpToolContext) {
+  sayState({ state, note, runs }: z.infer<typeof sayState>, context?: McpToolContext) {
     return asAgent(context, async (s) => {
       const me = await this.konnect.agentStateSession(s);
       const was = this.states.saidBy(me.session);
-      this.states.say(me.session, me.actor, me.team, state, note);
+      this.states.say(me.session, me.actor, me.team, state, note, runs);
       // Stuck, as it begins and never at each repeat: its owner's phone is told, at most once an hour
       // an agent (Konnect.agentSaidStuck). Saying a state never fails for it.
       // A push that couldn't be queued is owed: the session's next say of the same state asks again.

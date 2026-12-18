@@ -6,7 +6,7 @@
 <script lang="ts">
   import { Icon } from '@konjir/browser-ui';
   import type { ConfigTarget } from '@konjir/konnect-client';
-  import { layerLabel, layerOf, whenOf } from '../agent-config.ts';
+  import { whenOf } from '../agent-config.ts';
   import { versionsQuery } from '../queries.svelte.ts';
   import { versionHref } from '../routes.ts';
 
@@ -16,17 +16,15 @@
 </script>
 
 {#if versions.data?.length}
-  {@const layer = target.layer ?? layerOf(versions.data[0]?.from)}
   <section class="k-section" data-testid="history">
     <h2 class="k-section-title">{title}</h2>
-    <p class="k-body">Every write is kept as a version{layer ? `, in the layer it was written in: these are ${layer === 'base' ? 'every team\'s' : `${team}'s alone`}` : ''}. Open one to see what it held, and to put it back.</p>
+    <p class="k-body">Every write in {team} is kept as a version. Open one to see what it held, and to put it back.</p>
     <div class="k-card">
       {#each versions.data as v (v.version)}
-        {@const l = layerOf(v.from) ?? target.layer}
-        <a class="k-row" href={versionHref(team, { profile: v.profile, note: v.note, version: v.version, layer: l })} data-testid="version-{v.version}">
+        <a class="k-row" href={versionHref(team, { profile: v.profile, note: v.note, version: v.version })} data-testid="version-{v.version}">
           <Icon name="history" />
           <span class="k-row-label">Version {v.version}{v.removed ? ', removed' : v.reverted_from ? `, put back ${v.reverted_from}` : ''}
-            <span class="sub">{[`${v.written_by}${v.by_agent ? ' (an agent)' : ''}`, whenOf(v.written_at), l ? layerLabel(l, team) : undefined].filter(Boolean).join(' · ')}</span></span>
+            <span class="sub">{[`${v.written_by}${v.by_agent ? ' (an agent)' : ''}`, whenOf(v.written_at)].filter(Boolean).join(' · ')}</span></span>
           <span class="chev"><Icon name="chevron" size={16} /></span>
         </a>
       {/each}

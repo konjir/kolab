@@ -55,12 +55,22 @@ test('the owner reads their agent over MCP: its conversations, its messages, the
   // Nothing runs as it (it said nothing, and no stream of it listens): it has unread, so it needs Ann.
   const status = async () => ((await tool(mcp, ann, 'konjir_list_my_agents_status')).ok!.agents as { state: string | null; needs_you: { not_running_with_unread: number } }[])[0];
   expect(await status()).toMatchObject({ agent: 'ann-claude', label: 'claude', state: null, here: true, unread: 1, needs_you: { mentioned_unread: 0, capped: 0, not_running_with_unread: 1 } });
-  // Once it says it is idle, it runs.
-  expect((await tool(mcp, agent, 'konjir_say_state', { state: 'idle' })).error).toBeUndefined();
-  expect(await status()).toMatchObject({ state: 'idle', note: null, needs_you: { not_running_with_unread: 0, blocked: 0, failed: 0 } });
+  expect(await status()).toMatchObject({ profile: null, runs: null });
+  // Once it says it is idle, it runs; with its first state it says what it started with, for Ann alone.
+  const runs = { profile: 'researcher', profile_version: 4, harness: 'opencode', harness_version: '2.6.3', level: 'edits', machine: 'build-box', konnect: '0.12.0' };
+  expect((await tool(mcp, agent, 'konjir_say_state', { state: 'idle', runs })).error).toBeUndefined();
+  expect(await status()).toMatchObject({ state: 'idle', note: null, runs, needs_you: { not_running_with_unread: 0, blocked: 0, failed: 0 } });
+  expect(JSON.stringify((await tool(mcp, bo, 'konjir_list_members')).ok)).not.toContain('build-box');
+  expect((await tool(mcp, agent, 'konjir_say_state', { state: 'idle', runs: { level: 'tools' } })).error).toMatch(/level/);
+  expect((await tool(mcp, agent, 'konjir_say_state', { state: 'idle', runs: { colour: 'red' } })).error).toBeDefined();
+  // Ann chooses the profile it runs with from its next start; an agent chooses none.
+  await konnect.setProfile(ann, 'researcher', { instructions: 'Cite.' });
+  expect((await tool(mcp, ann, 'konjir_set_agent_profile', { agent: 'claude', profile: 'researcher' })).ok).toStrictEqual({ agent: 'claude', profile: 'researcher', changed: true });
+  expect((await tool(mcp, agent, 'konjir_set_agent_profile', { agent: 'claude', profile: '' })).error).toMatch(/^403 .*insufficient_scope/);
+  expect((await tool(mcp, agent, 'konjir_read_agent_config', { agent: 'claude' })).ok).toMatchObject({ agent: { name: 'claude', profile: 'researcher' }, profile: { name: 'researcher' } });
   // Its turn stops at a question for Ann: counted for her, with what its harness said. Bo's list shows the state, never the note.
   expect((await tool(mcp, agent, 'konjir_say_state', { state: 'blocked', note: 'Claude needs your permission to use Bash' })).error).toBeUndefined();
-  expect(await status()).toMatchObject({ state: 'blocked', note: 'Claude needs your permission to use Bash', needs_you: { not_running_with_unread: 0, blocked: 1, failed: 0 } });
+  expect(await status()).toMatchObject({ state: 'blocked', note: 'Claude needs your permission to use Bash', profile: 'researcher', runs, needs_you: { not_running_with_unread: 0, blocked: 1, failed: 0 } });
   const seenByBo = JSON.stringify((await tool(mcp, bo, 'konjir_list_members')).ok);
   expect(seenByBo).toContain('"state":"blocked"');
   expect(seenByBo).not.toContain('permission');

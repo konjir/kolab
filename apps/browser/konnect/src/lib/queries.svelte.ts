@@ -6,7 +6,6 @@
  */
 import type { ConfigTarget } from '@konjir/konnect-client';
 import { keys } from '@konjir/konnect-client/query';
-import type { ConfigLayer } from '@konjir/types';
 import { McpHttpError } from '@konjir/konnect-client/mcp';
 import { createQuery } from '@tanstack/svelte-query';
 import { session } from './session.svelte.ts';
@@ -81,10 +80,10 @@ export const invitationsQuery = (team: () => string, enabled: () => boolean) => 
 
 // The person's instructions, profiles and memory (agent-config.ts), each read keyed [team, 'config', …] so a write re-reads them all.
 
-/** Their own instructions, both layers, and with `profile` that profile, merged (or `layer`'s alone). */
-export const configQuery = (team: () => string, profile: () => string = () => '', layer: () => ConfigLayer | undefined = () => undefined, enabled: () => boolean = () => true) => createQuery(() => ({
-  queryKey: keys.config(team(), 'read', profile(), layer() ?? ''),
-  queryFn: async () => (await session.api(team())).readConfig(profile(), layer()),
+/** Their own instructions in the team, and with `profile` that profile. */
+export const configQuery = (team: () => string, profile: () => string = () => '', enabled: () => boolean = () => true) => createQuery(() => ({
+  queryKey: keys.config(team(), 'read', profile()),
+  queryFn: async () => (await session.api(team())).readConfig(profile()),
   enabled: on() && enabled(),
   retry,
 }));
@@ -96,24 +95,24 @@ export const profilesQuery = (team: () => string) => createQuery(() => ({
   retry,
 }));
 
-/** A memory's notes: the person's own (`profile` ''), or a profile's; merged, or `layer`'s alone. */
-export const notesQuery = (team: () => string, profile: () => string, layer: () => ConfigLayer | undefined = () => undefined, enabled: () => boolean = () => true) => createQuery(() => ({
-  queryKey: keys.config(team(), 'notes', profile(), layer() ?? ''),
-  queryFn: async () => (await session.api(team())).notes(profile(), layer()),
+/** A memory's notes: the person's own (`profile` ''), or a profile's. */
+export const notesQuery = (team: () => string, profile: () => string, enabled: () => boolean = () => true) => createQuery(() => ({
+  queryKey: keys.config(team(), 'notes', profile()),
+  queryFn: async () => (await session.api(team())).notes(profile()),
   enabled: on() && enabled(),
   retry,
 }));
 
-export const noteQuery = (team: () => string, profile: () => string, name: () => string, layer: () => ConfigLayer | undefined, enabled: () => boolean) => createQuery(() => ({
-  queryKey: keys.config(team(), 'note', profile(), name(), layer() ?? ''),
-  queryFn: async () => (await session.api(team())).note(profile(), name(), layer()),
+export const noteQuery = (team: () => string, profile: () => string, name: () => string, enabled: () => boolean) => createQuery(() => ({
+  queryKey: keys.config(team(), 'note', profile(), name()),
+  queryFn: async () => (await session.api(team())).note(profile(), name()),
   enabled: on() && enabled(),
   retry: false,
 }));
 
 /** A profile's, a note's or the person's own instructions' versions, newest first. */
 export const versionsQuery = (team: () => string, target: () => ConfigTarget, enabled: () => boolean = () => true) => createQuery(() => ({
-  queryKey: keys.config(team(), 'versions', target().profile, target().note ?? '', target().layer ?? ''),
+  queryKey: keys.config(team(), 'versions', target().profile, target().note ?? ''),
   queryFn: async () => (await session.api(team())).versions(target()),
   enabled: on() && enabled(),
   retry,
@@ -121,7 +120,7 @@ export const versionsQuery = (team: () => string, target: () => ConfigTarget, en
 
 /** One version, with what it held. */
 export const versionQuery = (team: () => string, target: () => ConfigTarget, version: () => number) => createQuery(() => ({
-  queryKey: keys.config(team(), 'version', target().profile, target().note ?? '', target().layer ?? '', version()),
+  queryKey: keys.config(team(), 'version', target().profile, target().note ?? '', version()),
   queryFn: async () => (await session.api(team())).version(target(), version()),
   enabled: on() && version() > 0,
   retry,

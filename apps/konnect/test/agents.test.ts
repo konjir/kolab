@@ -163,7 +163,8 @@ test('konnect agent run <name> claude: the agent added and logged in on konnect\
   // The system prompt is Claude Code's own, added to it; the harness's own arguments follow, untouched.
   // Ann has no instructions and no profile yet: the prompt says where they are kept, and holds none.
   expect(prompt).toBe(systemPrompt({ team: 'hub', name: 'helper', owner: 'ann', actFor: 'me', wakeOn: ['general', 'deploys'], own: 'Be brief.', config: { owner: 'ann', instructions: { text: '', version: 0 }, profile: null, notes: [] } }));
-  expect(own).toStrictEqual(['--model', 'opus']);
+  // With no profile it runs at ask, set in the harness itself, before what the person gave it.
+  expect(own).toStrictEqual(['--permission-mode', 'default', '--model', 'opus']);
   // konnect commands run inside the harness act as the agent, and the hook reads the same.
   expect(started[0].env).toStrictEqual(entryEnv);
   // The agent's login is where konnect mcp reads it, the agent's own.
@@ -207,23 +208,16 @@ test('konnect agent run <name> claude: the agent added and logged in on konnect\
   expect(third.slice(-2)).toStrictEqual(['-p', 'hi']);
   expect(await fails(ann.run(['agent', 'run', 'helper', 'claude', '--settings', 'not json'], { self, start }))).toMatch(/^konnect couldn't read the --settings file not json/);
 
-  // --permissions: the level as Claude Code's own flag, before what the person passes it; one of the person's own stands alone.
-  await ann.run(['agent', 'run', '--permissions', 'edits', 'helper', 'claude', '--model', 'opus'], { self, start });
-  expect(started.at(-1)!.args.slice(-4)).toStrictEqual(['--permission-mode', 'acceptEdits', '--model', 'opus']);
-  await ann.run(['agent', 'run', '--permissions', 'all', 'helper', 'claude', '--permission-mode', 'plan'], { self, start });
+  // The level, with no profile: ask, as Claude Code's own flag, before what the person passes it; one of the person's own stands alone.
+  await ann.run(['agent', 'run', 'helper', 'claude', '--model', 'opus'], { self, start });
+  expect(started.at(-1)!.args.slice(-4)).toStrictEqual(['--permission-mode', 'default', '--model', 'opus']);
+  await ann.run(['agent', 'run', 'helper', 'claude', '--permission-mode', 'plan'], { self, start });
   expect(started.at(-1)!.args.filter((w) => w === '--permission-mode')).toHaveLength(1);
   expect(started.at(-1)!.args.slice(-2)).toStrictEqual(['--permission-mode', 'plan']);
-  // With none, konnect adds no flag: the harness runs as the person has set it up.
-  await ann.run(['agent', 'run', 'helper', 'claude'], { self, start });
-  expect(started.at(-1)!.args).not.toContain('--permission-mode');
-  // A level konnect can't give is refused before anything starts (2), and so is one for another machine.
+  // --permissions is a profile's, never agent run's (2), here or for another machine; nothing starts.
   const sofar = started.length;
-  expect(await fails(ann.run(['agent', 'run', '--permissions', 'tools', 'helper', 'claude'], { self, start }))).toBe('--permissions tools allows the tools a profile names, and this agent runs with no profile: konnect profile set <name> --permissions tools --allow <rule> names them');
-  expect(await exitOf(ann.run(['agent', 'run', '--permissions', 'tools', 'helper', 'claude'], { self, start }))).toBe(2);
-  expect(await fails(ann.run(['agent', 'run', '--permissions', 'tools', 'helper', 'codex'], { self, start }))).toBe('konnect can\'t set --permissions tools for Codex: it has no way konnect knows to allow the tools a profile names. Give ask, edits or all');
-  expect(await exitOf(ann.run(['agent', 'run', '--permissions', 'edits', 'helper', 'opencode'], { self, start }))).toBe(2);
-  // For another machine the level is asked of it (hosts.test.ts): here no machine hosts as desk.
-  expect(await fails(ann.run(['agent', 'run', '--on', 'desk', '--permissions', 'edits', 'helper', 'claude'], { self, start }))).toBe('no machine of yours is hosting as desk in team hub: on that machine, run konnect host run desk');
+  expect(await exitOf(ann.run(['agent', 'run', '--permissions', 'edits', 'helper', 'claude'], { self, start }))).toBe(2);
+  expect(await exitOf(ann.run(['agent', 'run', '--on', 'desk', '--permissions', 'edits', 'helper', 'claude'], { self, start }))).toBe(2);
   expect(started).toHaveLength(sofar);
 
   // Claude Code not installed: what to install, and the command to run it with.
@@ -254,16 +248,17 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
   const start = async (c: { cmd: string; args: string[]; env: Record<string, string> }) => { started.push(c); return 0; };
 
   await ann.run(['agent', 'run', 'coder', 'codex', 'exec', 'hi'], { open: allow, self, start });
-  expect(ann.err.join('\n')).toMatch(/^Your agent @ann\/coder is added to team hub\.\nCodex 0\.149 or later is woken by messages once the agent has used one of its konnect tools; an earlier Codex receives at the start of each turn\.$/m);
+  expect(ann.err.join('\n')).toMatch(/^Your agent @ann\/coder is added to team hub\.\nIt runs at ask, as it runs with no profile that names one: .*\nCodex 0\.149 or later is woken by messages once the agent has used one of its konnect tools; an earlier Codex receives at the start of each turn\.$/m);
   // The server, told that it wakes this session itself, and leave to call the agent's own tools: all as overrides
   // on Codex's command line, for this session alone. What the person gave Codex follows, untouched.
   // Where konnect keeps the agent's login rides in the entry too: Codex hands its own environment on to no server it starts.
   const overrides = ['-c', 'mcp_servers.konnect-coder.command="/usr/bin/node"', '-c', 'mcp_servers.konnect-coder.args=["/opt/konnect/konnect.mjs", "mcp"]', '-c', `mcp_servers.konnect-coder.env={ KONNECT_TEAM = "hub", KONNECT_AGENT = "coder", KONNECT_CONFIG_DIR = ${JSON.stringify(ann.env.KONNECT_CONFIG_DIR)}, KONNECT_ACT_FOR = "me", KONNECT_DIRECTED_BY = "", KONNECT_PROFILE = "", KONNECT_URL = ${JSON.stringify(server.url)}, KONNECT_WAKE = "codex" }`, '-c', 'mcp_servers.konnect-coder.default_tools_approval_mode="approve"'];
-  expect(started[0]).toStrictEqual({ cmd: 'codex', args: [...overrides, 'exec', 'hi'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_URL: server.url } });
+  // With no profile it runs at ask, set with Codex's own flags, before what the person gave it.
+  expect(started[0]).toStrictEqual({ cmd: 'codex', args: [...overrides, '--sandbox', 'read-only', '--ask-for-approval', 'on-request', 'exec', 'hi'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_URL: server.url } });
   // Given nothing of the person's own, Codex starts with a first turn that receives what waits: which is also how its session gets a name to wake.
   await ann.run(['agent', 'run', 'coder', 'codex'], { self, start });
   expect(ann.err.join('\n')).toContain('Codex starts with a first turn that receives what waits. From then on messages wake it (Codex 0.149 or later; an earlier one receives at the start of each turn).');
-  expect(started[1].args).toStrictEqual([...overrides, 'Receive your konnect messages now with konnect_receive, and answer any that are for you. Then end your turn: a new one starts by itself when a message arrives for you.']);
+  expect(started[1].args).toStrictEqual([...overrides, '--sandbox', 'read-only', '--ask-for-approval', 'on-request', 'Receive your konnect messages now with konnect_receive, and answer any that are for you. Then end your turn: a new one starts by itself when a message arrives for you.']);
   started.splice(1, 1);
   // OpenCode is woken by the konnect that started it: it is started on a port of its own, and konnect
   // stays beside it as the agent, submitting the notice of new messages as a prompt, until it ends.
@@ -499,7 +494,7 @@ test('konnect agent run --background keeps the harness in tmux, or in screen whe
 
   // With screen alone: the harness is started detached, with the agent's environment and Claude Code's command line.
   const out = await ann.run(['agent', 'run', '--background', '--act-for', 'me', 'helper', 'claude', '--model', 'opus'], { open: allow, self, exec, start });
-  expect(out).toMatch(/^Your agent @ann\/helper is added to team hub, and claude is running as it in the background \(screen session konnect_hub_helper\)\.\n {2}konnect agent attach helper {5}look in on it; Ctrl-a d leaves it running\n {2}konnect agent stop helper {7}end it\nThe first time in a folder, Claude Code asks whether to trust it: attach once and answer\.$/);
+  expect(out).toMatch(/^Your agent @ann\/helper is added to team hub, and claude is running as it in the background \(screen session konnect_hub_helper\)\.\nIt runs at ask, as it runs with no profile that names one: .*\n {2}konnect agent attach helper {5}look in on it; Ctrl-a d leaves it running\n {2}konnect agent stop helper {7}end it\nThe first time in a folder, Claude Code asks whether to trust it: attach once and answer\.$/);
   // screen is given konnect's own plumbing, where konnect keeps its files, and a file's name, never the words
   // themselves or the folder: what is to run, and where, waits in the file, the person's alone.
   const launch = ran.find((c) => c[0] === 'screen' && c[1] === '-dmS')!;
@@ -541,7 +536,7 @@ test('konnect agent run --background keeps the harness in tmux, or in screen whe
 
   // With tmux installed it is tmux, started in this folder.
   has.tmux = true;
-  expect(await ann.run(['agent', 'run', '--background', 'helper', 'codex'], { self, exec, start })).toMatch(/codex is running as it in the background \(tmux session konnect_hub_helper\)\.\n {2}konnect agent attach helper {5}look in on it; Ctrl-b d leaves it running/);
+  expect(await ann.run(['agent', 'run', '--background', 'helper', 'codex'], { self, exec, start })).toMatch(/codex is running as it in the background \(tmux session konnect_hub_helper\)\.\nIt runs at ask, .*\n {2}konnect agent attach helper {5}look in on it; Ctrl-b d leaves it running/);
   const tmux = ran.find((c) => c[0] === 'tmux' && c[1] === 'new-session')!;
   expect(tmux.slice(0, -1)).toStrictEqual(['tmux', 'new-session', '-d', '-s', 'konnect_hub_helper', 'env', `KONNECT_CONFIG_DIR=${ann.env.KONNECT_CONFIG_DIR}`, '/usr/bin/node', '/opt/konnect/konnect.mjs', '_start']);
   // The folder is never tmux's to read (it would run a #(...) in its name): it waits in the file with the rest.
@@ -558,7 +553,7 @@ test('konnect agent run --background keeps the harness in tmux, or in screen whe
   const dying = async (cmd: string, args: string[]) => { const r = await exec(cmd, args); if (args[0] === 'new-session') sessions.clear(); return r; };
   expect(await fails(ann.run(['agent', 'run', '--background', 'helper', 'claude'], { self, exec: dying, start }))).toBe('claude ended as soon as it was started in the background as helper: run konnect agent run helper claude in a terminal here to see why.');
   // In the background the level is said, since nobody watches that terminal.
-  expect(await ann.run(['agent', 'run', '--background', '--permissions', 'edits', 'helper', 'claude'], { self, exec, start })).toContain('\nIt runs with --permissions edits: it edits files in its folder without asking.\n');
+  expect(await ann.run(['agent', 'run', '--background', 'helper', 'claude'], { self, exec, start })).toContain('\nIt runs at ask, as it runs with no profile that names one: it asks before it changes anything, but for what its harness\'s own settings already allow.\n');
 
   // Stopping ends what the session runs, not only the session: the window's own group is hung up on, as a closed
   // terminal would, then told to end, and only then is a session still there closed. (On macOS, screen leaves a harness running.)
@@ -573,7 +568,7 @@ test('konnect agent run --background keeps the harness in tmux, or in screen whe
   // Under screen, the window's process is found beneath screen's own, by the session's full name.
   has.tmux = false;
   // And when the person's own flag for the harness stands in its place, that is said, never the level.
-  expect(await ann.run(['agent', 'run', '--background', '--permissions', 'ask', 'helper', 'claude', '--dangerously-skip-permissions'], { self, exec, start })).toContain('\n--permissions ask was not set: the flag you gave claude for the same thing stands.\n');
+  expect(await ann.run(['agent', 'run', '--background', 'helper', 'claude', '--dangerously-skip-permissions'], { self, exec, start })).toContain('\nThe level konnect would set (ask) was not set: the flag you gave claude for the same thing stands.\n');
   signals.length = 0; alive = true;
   await ann.run(['agent', 'stop', 'helper'], { exec: panes, signal, pause: async () => undefined });
   // Only a process seen to be the window's own is signalled: a child of screen's own process that leads its group.

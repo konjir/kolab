@@ -168,8 +168,8 @@ test('status: here, the newest message, the agent\'s unread, and what it needs o
   const { konnect, ann, bo, claude, codex } = await hub();
   const quiet = (await konnect.myAgentsStatus(ann));
   expect(quiet).toStrictEqual({ team: 'hub', agents: [
-    { agent: 'ann-claude', label: 'claude', state: null, here: true, last: null, unread: 0, channels: [{ channel: 'general', unread: 0 }], needs_you: { mentioned_unread: 0, capped: 0, not_running_with_unread: 0 } },
-    { agent: 'ann-codex', label: 'codex', state: null, here: true, last: null, unread: 0, channels: [{ channel: 'general', unread: 0 }], needs_you: { mentioned_unread: 0, capped: 0, not_running_with_unread: 0 } },
+    { agent: 'ann-claude', label: 'claude', state: null, here: true, last: null, unread: 0, channels: [{ channel: 'general', unread: 0 }], needs_you: { mentioned_unread: 0, capped: 0, not_running_with_unread: 0 }, profile: null },
+    { agent: 'ann-codex', label: 'codex', state: null, here: true, last: null, unread: 0, channels: [{ channel: 'general', unread: 0 }], needs_you: { mentioned_unread: 0, capped: 0, not_running_with_unread: 0 }, profile: null },
   ] });
   // Claude writes to Ann twice and mentions her once; Bo writes to Claude and mentions it.
   const long = `${'x'.repeat(120)}`;

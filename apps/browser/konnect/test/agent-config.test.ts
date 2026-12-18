@@ -4,15 +4,15 @@ import { describe, expect, test } from 'vitest';
 import { KonnectRefused } from '@konjir/konnect-client';
 import type { AgentProfile, ConfigVersion } from '@konjir/types';
 import {
-  accountsOf, afterWrite, asName, changesFor, changesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, isTeamOnly, layerLabel, layerOf, LIMITS,
-  namesOf, noteNameProblem, permissionsOf, profileNameProblem, removedProfiles, rulesOf, saidOf, teamFields, wakeOnProblem, whatOf,
+  accountsOf, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LIMITS,
+  namesOf, noteNameProblem, permissionsOf, profileNameProblem, removedProfiles, saidOf, toggled, wakeOnProblem, whatOf,
+  behind, runsLine,
 } from '#lib/agent-config.ts';
 import { noteHref, profileHref, teamHref, versionHref } from '#lib/routes.ts';
 
 const PROFILE: AgentProfile = {
   name: 'reviewer', purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: null, schedules: [],
   version: 2, updated_by: 'ann', updated_at: '2026-12-09T10:00:00Z',
-  from: { purpose: 'base', instructions: 'hub', act_for: 'base', directed_by: 'base', wake_on: 'base', permissions: 'base', schedules: 'base' }, team_version: 1,
 };
 const version = (v: Partial<ConfigVersion>): ConfigVersion => ({ kind: 'profile', profile: 'reviewer', version: 1, written_by: 'ann', by_agent: false, written_at: '2026-12-09T10:00:00Z', ...v });
 
@@ -42,17 +42,17 @@ describe('what the screens check and say', () => {
     expect(isOver('😀'.repeat(200), LIMITS.purpose)).toBe(false);
   });
 
-  test('a draft sends only what changed, with lists as typed and rules at the level tools alone', () => {
+  test('a draft sends only what changed', () => {
     const read = draftOf(PROFILE);
-    expect(read).toMatchObject({ directed_by: 'planner', wake_on: 'reviews', level: null, allow: '' });
+    expect(read).toEqual({ purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], level: 'ask' });
     expect(changesOf(read, read)).toEqual({});
-    expect(changesOf(read, { ...read, purpose: 'Reviews PRs', wake_on: '#reviews, builds' })).toEqual({ purpose: 'Reviews PRs', wake_on: ['reviews', 'builds'] });
+    expect(changesOf(read, { ...read, purpose: 'Reviews PRs', wake_on: ['reviews', 'builds'] })).toEqual({ purpose: 'Reviews PRs', wake_on: ['reviews', 'builds'] });
     expect(changesOf(read, { ...read, act_for: null })).toEqual({ act_for: null });
-    expect(changesOf(read, { ...read, level: 'tools', allow: 'Bash(npm test:*)\n\n Read ' })).toEqual({ permissions: { level: 'tools', allow: ['Bash(npm test:*)', 'Read'] } });
-    expect(permissionsOf({ level: 'all', allow: 'Read' })).toEqual({ level: 'all' });
-    expect(permissionsOf({ level: null, allow: 'Read' })).toBeNull();
+    expect(changesOf(read, { ...read, level: 'edits' })).toEqual({ permissions: { level: 'edits' } });
+    expect(changesOf({ ...read, level: 'edits' }, read)).toEqual({ permissions: { level: 'ask' } });
+    expect(permissionsOf({ level: 'all' })).toEqual({ level: 'all' });
+    expect(permissionsOf({ level: 'ask' })).toEqual({ level: 'ask' });
     expect(namesOf('@planner, lead  planner')).toEqual(['planner', 'lead']);
-    expect(rulesOf('a\n\n b ')).toEqual(['a', 'b']);
     expect(directedByProblem(['Planner!'])).toMatch(/isn't an agent's label/);
     expect(wakeOnProblem(Array.from({ length: 21 }, (_, i) => `c${i}`))).toMatch(/at most 20 channels/);
     expect(draftProblem({ ...read, instructions: 'a'.repeat(16_001) })).toBe('Instructions are at most 16,000 characters.');
@@ -73,10 +73,9 @@ describe('what the screens check and say', () => {
     expect(said('AccessError: ask through konjir_whatever now')).toBe('Ask through konnect now');
   });
 
-  test('a change is named for what it is of, its layer, and what it did', () => {
+  test('a change is named for what it is of, and what it did', () => {
     expect(whatOf({ profile: '' })).toBe('your instructions');
-    expect(whatOf({ profile: '', from: 'hub' })).toBe('your instructions (hub only)');
-    expect(whatOf({ profile: 'reviewer', from: 'base' })).toBe('profile reviewer');
+    expect(whatOf({ profile: 'reviewer' })).toBe('profile reviewer');
     expect(whatOf({ profile: '', note: 'deploy' })).toBe('note deploy in your memory');
     expect(whatOf({ profile: 'reviewer', note: 'style' })).toBe('note style in reviewer\'s memory');
     expect([didOf({ version: 1 }), didOf({ version: 2 }), didOf({ version: 3, removed: true }), didOf({ version: 4, reverted_from: 2 })]).toEqual(['wrote', 'changed', 'removed', 'put back version 2 of']);
@@ -84,27 +83,13 @@ describe('what the screens check and say', () => {
   });
 });
 
-describe('the layers', () => {
-  test('are said as their switch names them, and known by where something came from', () => {
-    expect([layerLabel('base', 'hub'), layerLabel('team', 'hub')]).toEqual(['Every team', 'hub only']);
-    expect([layerOf('base'), layerOf('hub'), layerOf(undefined)]).toEqual(['base', 'team', undefined]);
-    expect(teamFields(PROFILE)).toEqual(['instructions']);
-    expect(isTeamOnly(PROFILE)).toBe(false);
-    expect(isTeamOnly({ version: 0, team_version: 2 })).toBe(true);
-  });
-
-  test('a save to every team never carries a field this team sets', () => {
-    expect(changesFor({ purpose: 'x', instructions: 'y' }, 'base', ['instructions'])).toEqual({ purpose: 'x' });
-    expect(changesFor({ purpose: 'x', instructions: 'y' }, 'team', ['instructions'])).toEqual({ purpose: 'x', instructions: 'y' });
-  });
-
-  test('a write takes its place in the merged view: the team\'s over the base\'s, the base\'s where the base gives it', () => {
-    const team = afterWrite(PROFILE, { ...PROFILE, purpose: 'Team purpose', version: 2, sets: ['instructions', 'purpose'], from: undefined }, 'team', 'hub');
-    expect(team).toMatchObject({ purpose: 'Team purpose', version: 2, team_version: 2 });
-    expect(team.from).toMatchObject({ purpose: 'hub', instructions: 'hub' });
-    const base = afterWrite(PROFILE, { ...PROFILE, purpose: 'Base purpose', instructions: 'base words', version: 3, from: undefined }, 'base', 'hub');
-    // The base's instructions are hidden here by the team's: the merged view keeps the team's.
-    expect(base).toMatchObject({ purpose: 'Base purpose', instructions: 'Be kind.', version: 3, team_version: 1 });
+describe('names chosen from the team', () => {
+  test('are what the team has, with what the profile holds that it no longer has shown as gone', () => {
+    expect(choicesOf(['reviews', 'old'], ['builds', 'reviews'])).toEqual([{ name: 'builds', gone: false }, { name: 'old', gone: true }, { name: 'reviews', gone: false }]);
+    expect(choicesOf([], [])).toEqual([]);
+    expect(toggled(['a'], 'b', true)).toEqual(['a', 'b']);
+    expect(toggled(['a', 'b'], 'a', false)).toEqual(['b']);
+    expect(toggled(['a'], 'a', true)).toEqual(['a']);
   });
 
   test('a profile removed among the latest changes, and not there now, is listed as removed', () => {
@@ -119,9 +104,23 @@ describe('the screens\' addresses', () => {
     expect(teamHref('hub', 'members')).toBe('/hub/members');
     expect(teamHref('hub', 'instructions')).toBe('/hub/instructions');
     expect(profileHref('hub', 'reviewer')).toBe('/hub/profiles/reviewer');
-    expect(profileHref('hub', 'reviewer', 'team')).toBe('/hub/profiles/reviewer?layer=team');
     expect(noteHref('hub', '', 'deploy')).toBe('/hub/note?name=deploy');
-    expect(noteHref('hub', 'reviewer', 'style', { fresh: true, layer: 'team' })).toBe('/hub/note?name=style&profile=reviewer&fresh=1&layer=team');
-    expect(versionHref('hub', { profile: '', note: 'deploy', version: 4, layer: 'base' })).toBe('/hub/version?version=4&note=deploy&layer=base');
+    expect(noteHref('hub', 'reviewer', 'style', { fresh: true })).toBe('/hub/note?name=style&profile=reviewer&fresh=1');
+    expect(versionHref('hub', { profile: '', note: 'deploy', version: 4 })).toBe('/hub/version?version=4&note=deploy');
+  });
+});
+
+describe('what a running agent started with', () => {
+  const runs = { profile: 'researcher', profile_version: 4, harness: 'opencode', harness_version: '2.6.3', level: 'edits' as const, machine: 'build-box', konnect: '0.12.0' };
+  test('is said in one line, and nothing from a konnect that says none', () => {
+    expect(runsLine(runs)).toBe('OpenCode 2.6.3 on build-box, at edits, with researcher version 4');
+    expect(runsLine({ ...runs, harness: null, harness_version: null, level: null, profile: null, profile_version: null })).toBe('A harness konnect didn\'t start on build-box, with no profile');
+    expect(runsLine(null)).toBeNull();
+  });
+  test('is behind when its profile has moved on since it started', () => {
+    expect(behind(runs, { name: 'researcher', version: 5 })).toBe(true);
+    expect(behind(runs, { name: 'researcher', version: 4 })).toBe(false);
+    expect(behind(runs, undefined)).toBe(false);
+    expect(behind({ ...runs, profile_version: null }, { name: 'researcher', version: 5 })).toBe(false);
   });
 });

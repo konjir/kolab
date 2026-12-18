@@ -18,7 +18,7 @@ export async function agentsStatus(konnect: Konnect, states: AgentStates, stream
       const state = a.here ? said.get(a.agent) ?? (listening.has(a.agent) ? 'running' as const : null) : null;
       // Its harnesses that wait for their owner, or failed: every session that said so lately, whatever state wins.
       const needing = a.here ? states.needing(team, a.agent) : { blocked: 0, failed: 0, note: null };
-      return { ...a, state, note: needing.note, needs_you: { ...a.needs_you, not_running_with_unread: state === null ? a.unread : 0, blocked: needing.blocked, failed: needing.failed } };
+      return { ...a, state, note: needing.note, runs: a.here ? states.runsOf(team, a.agent) : null, needs_you: { ...a.needs_you, not_running_with_unread: state === null ? a.unread : 0, blocked: needing.blocked, failed: needing.failed } };
     }),
   };
 }

@@ -77,7 +77,8 @@ test('a command line that names no action prints the help and does nothing, exit
   expect(helpFor(['channel'])).toMatch(/^konnect channel: the team's channels\.\n\n {2}konnect channel list /);
   expect(helpFor(['team'])).toContain('  konnect team leave <team>');
   expect(helpFor(['agent'])).toContain('  --act-for me|nobody|team');
-  expect(helpFor(['agent'])).toContain('  --permissions ask|edits|tools|all');
+  expect(helpFor(['agent'])).not.toContain('--permissions');
+  expect(helpFor(['profile'])).toContain('  --permissions ask|edits|all');
   // Nothing was written: no login, no file in the folder.
   expect(m.out).toStrictEqual([]);
 });
@@ -123,7 +124,7 @@ test('an unknown command, verb or option, or one an option doesn\'t belong to, i
   expect(await usage(['history', '#general', '--in', '#general'])).toBe('konnect history takes no --in: konnect search, konnect find and konnect artifact list do');
   expect(await usage(['search'])).toBe('konnect search <words>: say what to search for');
   expect(await usage(['--wait', '5s', 'history', '#general'])).toBe('konnect history takes no --wait: konnect receive, konnect lease claim and konnect lease run do');
-  expect(await usage(['agent', 'add', 'helper', '--permissions', 'all'])).toBe('konnect agent add takes no --permissions: konnect agent run and konnect profile set do');
+  expect(await usage(['agent', 'add', 'helper', '--permissions', 'all'])).toBe('konnect agent add takes no --permissions: only konnect profile set does');
   expect(await usage(['team', 'list', '--act-for', 'me'])).toBe('konnect team list takes no --act-for: konnect agent add, konnect agent run and konnect profile set do');
   expect(await usage(['channel', 'list', '--wake-on', '#general'])).toBe('konnect channel list takes no --wake-on: konnect agent add, konnect agent run and konnect profile set do');
   expect(await usage(['agent', 'list', '--system-prompt', 'x'])).toBe('konnect agent list takes no --system-prompt: konnect agent add and konnect agent run do');
@@ -304,12 +305,8 @@ test('--permissions: a level as each harness\'s own flags, before the person\'s;
   expect(levelArgs('codex', 'ask', [])).toStrictEqual(['--sandbox', 'read-only', '--ask-for-approval', 'on-request']);
   expect(levelArgs('codex', 'edits', [])).toStrictEqual(['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request']);
   expect(levelArgs('codex', 'all', [])).toStrictEqual(['--dangerously-bypass-approvals-and-sandbox']);
-  // OpenCode's own default allows nearly everything, so no level is true of it until konnect writes its rules: each is refused.
-  for (const level of ['ask', 'edits', 'all'] as const) expect(() => levelArgs('opencode', level, ['--auto'])).toThrow('konnect can\'t set --permissions for OpenCode yet');
-  // tools: edits, and the profile's rules among Claude Code's allow rules (toolCommand adds them). Codex has none konnect knows, and is refused by name.
-  expect(levelArgs('claude', 'tools', [])).toStrictEqual(['--permission-mode', 'acceptEdits']);
-  expect(() => levelArgs('codex', 'tools', [])).toThrow('konnect can\'t set --permissions tools for Codex');
-  expect(() => levelArgs('opencode', 'tools', [])).toThrow('konnect can\'t set --permissions for OpenCode yet');
+  // OpenCode is held to no level by konnect yet: it is given nothing, and runs as it is set up.
+  for (const level of ['ask', 'edits', 'all'] as const) expect(levelArgs('opencode', level, ['--auto'])).toStrictEqual([]);
   // What the person passes the harness themselves stands, and konnect adds nothing beside it.
   expect(levelArgs('claude', 'ask', ['--permission-mode', 'plan'])).toStrictEqual([]);
   expect(levelArgs('claude', 'ask', ['--permission-mode=plan'])).toStrictEqual([]);
@@ -323,7 +320,7 @@ test('--permissions: a level as each harness\'s own flags, before the person\'s;
   expect(levelArgs('codex', 'ask', ['--full-auto'])).toStrictEqual([]);
   // Words after a lone -- are the person's prompt, not flags.
   expect(levelArgs('claude', 'ask', ['--', '--permission-mode'])).toStrictEqual(['--permission-mode', 'default']);
-  // The option itself: read, checked, and only konnect agent run's.
-  expect(parseArgs(['agent', 'run', '--permissions', 'edits', 'helper', 'claude']).permissions).toBe('edits');
-  expect(() => parseArgs(['agent', 'run', '--permissions', 'everything', 'helper', 'claude'])).toThrow('--permissions is ask, edits, tools or all (everything isn\'t one)');
+  // The option itself: read and checked; konnect profile set's alone (levels.test.ts).
+  expect(parseArgs(['profile', 'set', 'p', '--permissions', 'edits']).permissions).toBe('edits');
+  expect(() => parseArgs(['profile', 'set', 'p', '--permissions', 'everything'])).toThrow('--permissions is ask, edits or all (everything isn\'t one)');
 });
