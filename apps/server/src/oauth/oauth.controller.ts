@@ -890,7 +890,8 @@ export class OAuthController {
     try {
       const r = await this.konnect.useSetup(token, clientId, { mint: body.mint !== false });
       json(res, 200, {
-        person: r.person, team: r.team,
+        // kolab is team's older name, which published konnect (0.12.0 and before) needs here.
+        person: r.person, team: r.team, kolab: r.team,
         agents: r.agents.map((a) => ({
           // role is an older name (olderRole), which published konnect reads.
           label: a.label, agent: a.agent, role: olderRole('agent'), made: a.made,

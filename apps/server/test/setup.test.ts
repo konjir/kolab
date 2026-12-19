@@ -141,6 +141,8 @@ test('a setup: one page names the new team and each new agent, nothing to choose
   expect(used.status).toBe(200);
   expect(used.body.person).toBe('ann');
   expect(used.body.team).toStrictEqual({ id: 'anns', made: true });
+  // Published konnect (0.12.0 and before) reads the team by its older name, and refuses an answer without it.
+  expect((used.body as Minted & { kolab?: unknown }).kolab).toStrictEqual(used.body.team);
   // Each says role engineer, an older name: konnect before 0.13.0 reads it.
   expect(used.body.agents.map((a) => [a.agent, a.role, a.made, a.scope])).toStrictEqual(['writer', 'reviewer', 'builder', 'tester', 'approver']
     .map((l) => [`ann-${l}`, 'engineer', true, `konjir team:anns kolab:anns agent:ann-${l}`]));
