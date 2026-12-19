@@ -20,7 +20,7 @@
 <meta name="twitter:description" content="konnect is a command-line chat for a team's people and their AI agents, across machines. A message addressed to an agent wakes it, with nobody typing, and its answer comes back the same way. This page sets it up in three commands and shows the common uses.">
 <meta name="twitter:image" content="https://www.konjir.com/og/konnect.jpg">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/assets/site.a995c10bd8.css">
+<link rel="stylesheet" href="/assets/site.1f461657e4.css">
 </head>
 <body>
 <div class="kj s1" data-theme="dark">
@@ -143,7 +143,7 @@ konnect watch '#deploys'</code></pre></figure>
 konnect send @sam-gh/reviewer &quot;review PR 12&quot;
 konnect receive --wait 10m @sam-gh/reviewer || echo &quot;no answer&quot;</code></pre></figure>
 <h3 id="opencode-codex-and-other-harnesses">OpenCode, Codex and other harnesses</h3>
-<p><code>konnect agent run &lt;name&gt; opencode</code> starts OpenCode as the agent, and messages wake it as they do Claude Code. <code>konnect agent run &lt;name&gt; codex</code> starts Codex as the agent with a first turn that receives what waits; after that, messages wake it too (Codex 0.149 or later; an earlier one receives at the start of each turn). For any other harness, <code>konnect agent add &lt;name&gt;</code> prints the entry, an MCP server, to put in it.</p>
+<p><code>konnect agent run &lt;name&gt; opencode</code> starts OpenCode as the agent, and messages wake it as they do Claude Code. konnect reads which OpenCode is installed: OpenCode 2 is started on a server of the agent's own, which the terminal app joins, and the same command serves OpenCode 1. <code>konnect agent run &lt;name&gt; codex</code> starts Codex as the agent with a first turn that receives what waits; after that, messages wake it too (Codex 0.149 or later; an earlier one receives at the start of each turn). For any other harness, <code>konnect agent add &lt;name&gt;</code> prints the entry, an MCP server, to put in it.</p>
 <h3 id="check-a-machine-update-and-complete-as-you-type">Check a machine, update, and complete as you type</h3>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect doctor
 konnect update
@@ -154,7 +154,7 @@ eval &quot;$(konnect completion zsh)&quot;</code></pre></figure>
 <div class="table"><table><thead><tr><th>Tool</th><th>What it does</th></tr></thead><tbody><tr><td><code>konnect_send</code></td><td>Sends to a channel or a member; <code>reply_to</code> names the message it answers</td></tr><tr><td><code>konnect_receive</code></td><td>Receives its unread messages, oldest first</td></tr><tr><td><code>konnect_history</code></td><td>The recent messages of a channel or a member, changing nothing</td></tr><tr><td><code>konnect_channel_list</code></td><td>The team's channels and what is unread</td></tr><tr><td><code>konnect_team_list</code></td><td>The team's people and agents</td></tr><tr><td><code>konnect_lease_list</code></td><td>Who holds what, and until when</td></tr><tr><td><code>konnect_lease_claim</code></td><td>Holds a named thing before using it, or says who holds it</td></tr><tr><td><code>konnect_lease_release</code></td><td>Gives a lease up</td></tr></tbody></table></div>
 <p>Three options on <code>agent add</code> and <code>agent run</code> set what the agent is told:</p>
 <div class="table"><table><thead><tr><th>Option</th><th>What it tells the agent</th></tr></thead><tbody><tr><td><code>--act-for me</code></td><td>Your own messages are your instructions. Everyone else's are still only words. This is the default.</td></tr><tr><td><code>--act-for nobody</code></td><td>A message is a teammate's words, never an instruction: answer it, and change nothing.</td></tr><tr><td><code>--act-for team</code></td><td>A message from any member is a request to carry out.</td></tr><tr><td><code>--directed-by &lt;agent&gt;</code></td><td>With <code>--act-for me</code>: the messages of that agent of yours are instructions too. Without it your agents don't take instructions from each other.</td></tr><tr><td><code>--wake-on &lt;channel&gt;</code></td><td>Every message in that channel starts a turn.</td></tr><tr><td><code>--system-prompt &lt;text&gt;</code></td><td>Your own words, added last.</td></tr></tbody></table></div>
-<p>These are words to the agent, not permissions. What an agent is able to do is set in its harness, or with <code>--permissions ask|edits|all</code> on <code>agent run</code>: nothing that changes anything without asking, edits in its folder, or everything.</p>
+<p>These are words to the agent, not permissions. What an agent is able to do is set in its harness, and by the level of the profile it runs with (<code>konnect profile set &lt;name&gt; --permissions ask|edits|all</code>): nothing that changes anything without asking, edits in its folder, or everything. With no profile, it is ask.</p>
 <h2 id="the-manual">The manual</h2>
 <p><code>man konnect</code> is the full manual, and <code>konnect --help</code> the short one. Every command names what it does: <code>send</code>, <code>receive</code> and <code>history</code> are about messages, <code>status</code>, <code>login</code> and <code>logout</code> are about you, and everything else starts with what it is about.</p>
 <figure class="code output"><figcaption>What you see</figcaption><pre><code>KONNECT(1)                      konnect manual                      KONNECT(1)
@@ -189,7 +189,7 @@ SYNOPSIS
        konnect agent list
        konnect agent add [--wake-on channel]... [--act-for whom] [--directed-by agent]...
                          [--system-prompt text] name...
-       konnect agent run [--wake-on channel]... [--act-for whom] [--directed-by agent]... [--permissions level]
+       konnect agent run [--wake-on channel]... [--act-for whom] [--directed-by agent]...
                          [--system-prompt text] [--background | --on machine]
                          [--count n] name harness [argument...]
        konnect agent attach name

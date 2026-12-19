@@ -42,10 +42,10 @@ export interface Palette {
 
 /** Predawn, the dark theme: the default. */
 const PREDAWN: Palette = {
-  surface: '#16140f', 'surface-raised': '#211e18', 'surface-sunken': '#0e0d09',
-  line: '#3a352c', 'line-strong': '#776f5f',
-  ink: '#f2ebd3', 'ink-muted': '#b3ab98', secondary: '#bdb5a2',
-  accent: '#e9ba7b', 'on-accent': '#16140f', 'accent-soft': '#2e2618', 'accent-soft-strong': '#3d3220', focus: '#fef6bf',
+  surface: '#1b1f2c', 'surface-raised': '#262a3b', 'surface-sunken': '#131620',
+  line: '#3b4054', 'line-strong': '#777e9c',
+  ink: '#f2ebd3', 'ink-muted': '#b4bacf', secondary: '#b5bee3',
+  accent: '#e9ba7b', 'on-accent': '#131620', 'accent-soft': '#303755', 'accent-soft-strong': '#363f63', focus: '#fef6bf',
   clean: '#8fb7c9', stale: '#e9ba7b', question: '#b9b3d6', boundary: '#f08a5d',
   sun: '#e9ba7b', moon: '#fef6bf',
   'sky-zenith': '#656c82', 'sky-veil': '#aeadb3', 'sky-glow': '#fef6bf', 'sky-horizon': '#e9ba7b', 'sky-field': '#77695d',
@@ -54,12 +54,12 @@ const PREDAWN: Palette = {
 
 /** Daybreak, the light theme. Its sky keeps Predawn's zenith and veil. */
 const DAYBREAK: Palette = {
-  surface: '#f8f2d6', 'surface-raised': '#fdf9e8', 'surface-sunken': '#efe8cc',
-  line: '#d9d1b4', 'line-strong': '#8c8470',
-  ink: '#1e1b15', 'ink-muted': '#5c5646', secondary: '#4f4a3c',
-  accent: '#8a5410', 'on-accent': '#fff8e6', 'accent-soft': '#f3e3bf', 'accent-soft-strong': '#ead9b0', focus: '#8a5410',
-  clean: '#2c6378', stale: '#8a5410', question: '#5a4f8c', boundary: '#a8401c',
-  sun: '#b5741f', moon: '#3a3f52',
+  surface: '#e4e7f1', 'surface-raised': '#f4f6fa', 'surface-sunken': '#d1d5e5',
+  line: '#b9bfd4', 'line-strong': '#69708c',
+  ink: '#171b2b', 'ink-muted': '#495069', secondary: '#3c4b86',
+  accent: '#7f4c0c', 'on-accent': '#fff8e6', 'accent-soft': '#c9cfe9', 'accent-soft-strong': '#bcc4e6', focus: '#7f4c0c',
+  clean: '#2c6378', stale: '#7f4c0c', question: '#5a4f8c', boundary: '#963716',
+  sun: '#b5741f', moon: '#3c4b86',
   'sky-zenith': PREDAWN['sky-zenith'], 'sky-veil': PREDAWN['sky-veil'], 'sky-glow': '#f0d79b', 'sky-horizon': '#d9a15c', 'sky-field': '#16140f',
   ins: '#dfe9cf', del: '#f3d6c8',
 };

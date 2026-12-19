@@ -9,7 +9,7 @@ test('the manifest names konnect, standalone, at its whole origin, with icons th
   // Served uncached, as everything outside _app/immutable is.
   expect(res.headers()['cache-control']).toBe('no-cache');
   const m = await res.json();
-  expect(m).toMatchObject({ name: 'konnect', short_name: 'konnect', start_url: '/', scope: '/', id: '/', display: 'standalone', theme_color: '#16140f', background_color: '#16140f' });
+  expect(m).toMatchObject({ name: 'konnect', short_name: 'konnect', start_url: '/', scope: '/', id: '/', display: 'standalone', theme_color: '#1b1f2c', background_color: '#1b1f2c' });
   for (const icon of m.icons as { src: string; type: string }[]) {
     const r = await request.get(`${KONNECT}${icon.src}`);
     expect([icon.src, r.status(), r.headers()['content-type']?.split(';')[0]]).toStrictEqual([icon.src, 200, icon.type]);
