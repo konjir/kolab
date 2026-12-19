@@ -57,7 +57,7 @@ const DAYBREAK: Palette = {
   surface: '#e4e7f1', 'surface-raised': '#f4f6fa', 'surface-sunken': '#d1d5e5',
   line: '#b9bfd4', 'line-strong': '#69708c',
   ink: '#171b2b', 'ink-muted': '#495069', secondary: '#3c4b86',
-  accent: '#7f4c0c', 'on-accent': '#fff8e6', 'accent-soft': '#c9cfe9', 'accent-soft-strong': '#bcc4e6', focus: '#7f4c0c',
+  accent: '#294799', 'on-accent': '#fff8e6', 'accent-soft': '#c9cfe9', 'accent-soft-strong': '#bcc4e6', focus: '#294799',
   clean: '#2c6378', stale: '#7f4c0c', question: '#5a4f8c', boundary: '#963716',
   sun: '#b5741f', moon: '#3c4b86',
   'sky-zenith': PREDAWN['sky-zenith'], 'sky-veil': PREDAWN['sky-veil'], 'sky-glow': '#f0d79b', 'sky-horizon': '#d9a15c', 'sky-field': '#16140f',
