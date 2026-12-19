@@ -4,12 +4,11 @@
 //   node apps/konnect/scripts/package.mjs     -> apps/konnect/dist-npm/: the npm package
 //
 // One bundle, konnect.mjs, of the client and everything it imports (scripts/bundle.mjs, with the Bun
-// apps/cli/bun-runtimes.json pins, which `node apps/cli/scripts/package.mjs bun <dir>` installs),
+// apps/konnect/bun-runtimes.json pins, which `node apps/konnect/scripts/bun.mjs <dir>` installs),
 // with no dependencies, so npx @konjir/konnect works without this workspace. The version is
 // apps/konnect/package.json's; the build defines KONNECT_VERSION with it, for `konnect --version`.
 //
-// konnect is licensed Apache-2.0, as kolab is (D63): apps/konnect/LICENSE is the full text, the
-// same as apps/cli/LICENSE. The only first-party code the bundle may inline is apps/konnect/src,
+// konnect is licensed Apache-2.0 (D63): apps/konnect/LICENSE is the full text. The only first-party code the bundle may inline is apps/konnect/src,
 // libs/login/src, libs/brand/src and apps/channel-bridge/src (the subscription that wakes an
 // agent: bridge.ts, messages.ts and version.ts, never its NestJS server), each declaring
 // Apache-2.0: the rest of the repository is FSL-1.1-ALv2 (D64), and above all no server, engine,
@@ -26,7 +25,7 @@ import { bundledPackages, checkBun, fslPackages, notices, strayFirstParty } from
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = join(app, '../..');
 const manifest = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
-const pinned = JSON.parse(readFileSync(join(root, 'apps/cli/bun-runtimes.json'), 'utf8'));
+const pinned = JSON.parse(readFileSync(join(app, 'bun-runtimes.json'), 'utf8'));
 if (manifest.license !== 'Apache-2.0') throw new Error(`apps/konnect/package.json declares the licence ${manifest.license}, but konnect is Apache-2.0`);
 
 /** The packages whose source konnect.mjs may carry. */

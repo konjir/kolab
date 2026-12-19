@@ -1,0 +1,46 @@
+{
+  "name": "@konjir/browser-pins",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pins in konnect's app (docs/plans/konnect-pins.md), a module of their own: the strip of a conversation's pins under its header, the Pins panel (beside the conversation on a desk, a sheet on a phone), the popover that pins a message with a label and an end date, the marker on a pinned message, and the calls over /mcp that they make. The app provides one context (providePins) and places the pieces. Shipped as source: the app's Vite build compiles it",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "svelte": "./src/index.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "svelte": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings --output human",
+    "test": "vitest run",
+    "lint": "node ../../../tools/browser-lint.mjs ."
+  },
+  "peerDependencies": {
+    "@tanstack/svelte-query": "^6.4.10",
+    "svelte": "^5.60.2"
+  },
+  "dependencies": {
+    "@konjir/browser-items": "*",
+    "@konjir/browser-ui": "*",
+    "@konjir/types": "*"
+  },
+  "devDependencies": {
+    "@sveltejs/ts-content-mapper": "^0.2.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tanstack/svelte-query": "^6.4.10",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.8.0",
+    "vite": "^8.3.4",
+    "vitest": "^5.1.2"
+  },
+  "nx": {
+    "tags": [
+      "scope:browser"
+    ]
+  }
+}

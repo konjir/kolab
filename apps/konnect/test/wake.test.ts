@@ -1,4 +1,4 @@
-// Waking an agent through `konnect mcp`, against a Kolab started here: the agent, set up with
+// Waking an agent through `konnect mcp`, against a server started here: the agent, set up with
 // `konnect agent add <name> --wake-on`, is served by konnect mcp to an MCP client standing in for
 // Claude Code, which takes notifications/claude/channel. A mention wakes it once; a channel message
 // that doesn't mention it doesn't; any message in a channel it wakes on does; one past the loop cap
@@ -19,7 +19,7 @@ const quiet = () => new Promise((r) => setTimeout(r, 400));
 
 test('the wake notice says that messages wait and where, with the konnect_receive call to make, and never a message\'s words', () => {
   const after = {
-    actor: 'ann-helper', kolab: 'hub', queries: [],
+    actor: 'ann-helper', team: 'hub', queries: [],
     messages: { unread: 2, waking: 1, items: [{ id: 'm1', from: 'bo', message: 'ping <b> SECRET-DIRECT' }] },
     channels: [
       { channel: 'general', unread: 3, items: [{ id: 'c1', channel: 'general', from: 'bo', message: '@ann/helper look SECRET-MENTION', mentions_you: true, wakes: true }, { id: 'c2', channel: 'general', from: 'cy', message: 'chatter SECRET-CHATTER' }] },
@@ -42,18 +42,18 @@ test('the wake notice says that messages wait and where, with the konnect_receiv
 
   // Several in a channel it wakes on, none mentioning it: counted, and the one call named.
   const listened = describeWake(undefined, {
-    actor: 'ann-helper', kolab: 'hub', queries: [],
+    actor: 'ann-helper', team: 'hub', queries: [],
     channels: [{ channel: 'deploys', unread: 2, items: [{ id: 'd1', channel: 'deploys', from: 'bo', message: 'one SECRET' }, { id: 'd2', channel: 'deploys', from: 'cy', message: 'two SECRET' }] }],
   }, new Set(['deploys']))!;
   expect(listened.content).toBe('New for you in team hub: 2 messages in #deploys.\nReceive them now with konnect_receive from="#deploys", and answer with konnect_send (reply_to the message\'s id). Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.');
   expect(listened.meta).toStrictEqual({ kind: 'konnect', team: 'hub', channel: '2' });
   // One direct message: "it".
-  const one = describeWake(undefined, { actor: 'ann-helper', kolab: 'hub', queries: [], messages: { unread: 1, waking: 1, items: [{ id: 'm9', from: 'bo', message: 'hi SECRET' }] } }, new Set())!;
+  const one = describeWake(undefined, { actor: 'ann-helper', team: 'hub', queries: [], messages: { unread: 1, waking: 1, items: [{ id: 'm9', from: 'bo', message: 'hi SECRET' }] } }, new Set())!;
   expect(one.content).toBe('New for you in team hub: a direct message from @bo.\nReceive it now with konnect_receive, and answer with konnect_send (reply_to the message\'s id). Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.');
 });
 
 test('konnect mcp wakes its agent: a mention once, a listened channel, a direct message, after the stream drops too; not a plain channel message, nor one past the loop cap', async () => {
-  const { kolab, server, idp, signIn, ann: annId } = await teams();
+  const { konnect, server, idp, signIn, ann: annId } = await teams();
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
   await ann.run(['channel', 'create', 'deploys']);
@@ -70,15 +70,15 @@ test('konnect mcp wakes its agent: a mention once, a listened channel, a direct 
   try {
     expect(c.getServerCapabilities()?.experimental).toStrictEqual({ 'claude/channel': {} });
     await until('the waking stream listening', () => !!(s.bridge as unknown as { live?: unknown } | undefined)?.live);
-    const bo = await kolab.openSession('bo', 'product', { kolab: 'hub' });
+    const bo = await konnect.openSession('bo', { team: 'hub' });
 
     // A channel message that doesn't mention it: no turn.
-    await kolab.sendChannelMessage(bo, 'general', 'lunch?');
+    await konnect.sendChannelMessage(bo, 'general', 'lunch?');
     await quiet();
     expect(events).toStrictEqual([]);
 
     // One that mentions it: one turn, once.
-    await kolab.sendChannelMessage(bo, 'general', 'can you check the importer?', { mentions: ['ann/helper'] });
+    await konnect.sendChannelMessage(bo, 'general', 'can you check the importer?', { mentions: ['ann/helper'] });
     await until('the mention to wake it', () => events.length === 1);
     expect(events[0].content).toBe('New for you in team hub: a message in #general (mentioning you).\nAlso unread: 1 in #general.\nReceive it now with konnect_receive from="#general", and answer with konnect_send (reply_to the message\'s id). Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.');
     expect(events[0].content).not.toContain('importer');
@@ -86,35 +86,35 @@ test('konnect mcp wakes its agent: a mention once, a listened channel, a direct 
     expect(events).toHaveLength(1);
 
     // Any message in a channel it listens to.
-    await kolab.sendChannelMessage(bo, 'deploys', 'deploy is green');
+    await konnect.sendChannelMessage(bo, 'deploys', 'deploy is green');
     await until('the listened channel to wake it', () => events.length === 2);
     expect(events[1].content).toMatch(/^New for you in team hub: a message in #deploys\.\n/);
     expect(events[1].content).not.toContain('green');
 
     // Past the loop cap: an agent's second message in a row, with the cap at 1, starts no turn.
-    const owner = await kolab.openSession('ann', 'product', { kolab: 'hub' });
-    await kolab.setAgentReplyCap(owner, 1);
-    await kolab.addActor('bo-bot', { owner: 'bo' });
-    await kolab.grant('hub', 'bo-bot', 'write');
-    const bot = await kolab.openSession('bo-bot', 'engineer', { kolab: 'hub' });
-    await kolab.sendChannelMessage(bot, 'deploys', 'one');
+    const owner = await konnect.openSession('ann', { team: 'hub' });
+    await konnect.setAgentReplyCap(owner, 1);
+    await konnect.addActor('bo-bot', { owner: 'bo' });
+    await konnect.grant('hub', 'bo-bot', 'write');
+    const bot = await konnect.openSession('bo-bot', { team: 'hub' });
+    await konnect.sendChannelMessage(bot, 'deploys', 'one');
     await until('the bot\'s first message to wake it', () => events.length === 3);
-    await kolab.sendChannelMessage(bot, 'deploys', 'two, past the cap');
+    await konnect.sendChannelMessage(bot, 'deploys', 'two, past the cap');
     await quiet();
     expect(events).toHaveLength(3);
 
     // A direct message.
-    await kolab.sendMessage(bo, 'ann-helper', 'a word in private');
+    await konnect.sendMessage(bo, 'ann-helper', 'a word in private');
     await until('the direct message to wake it', () => events.length === 4);
     expect(events[3].content).toMatch(/^New for you in team hub: a direct message from @bo\.\n/);
     expect(events[3].content).not.toContain('private');
 
-    // The stream drops (Kolab restarted, a token renewed): it listens again, and still wakes it.
+    // The stream drops (konnect restarted, a token renewed): it listens again, and still wakes it.
     const bridge = s.bridge as unknown as { client?: { close(): Promise<void> }; live?: unknown };
     await bridge.client?.close();
     await until('the stream to drop', () => !bridge.live);
     await until('the stream to come back', () => !!bridge.live);
-    await kolab.sendMessage(bo, 'ann-helper', 'still there?');
+    await konnect.sendMessage(bo, 'ann-helper', 'still there?');
     await until('a direct message after the reconnect to wake it', () => events.length === 5);
     expect(events[4].content).toMatch(/^New for you in team hub: a direct message from @bo\.\n/);
     expect(events[4].content).not.toContain('still there');
@@ -125,11 +125,11 @@ test('konnect mcp wakes its agent: a mention once, a listened channel, a direct 
 }, 60_000);
 
 test('konnect wake, the hook a harness runs after each turn: it waits as the agent, exits 2 with the notice when a message comes, and announces each message once', async () => {
-  const { kolab, server, idp, signIn, ann: annId } = await teams();
+  const { konnect, server, idp, signIn, ann: annId } = await teams();
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
   await ann.run(['agent', 'add', 'helper'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
-  const bo = await kolab.openSession('bo', 'product', { kolab: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
   const asHelper = { env: { ...ann.env, KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper' }, hookInput: async () => '{"session_id":"one"}' };
 
   // It is the agent's to run: as the person, nothing is listened to. Its own mistakes never exit 2,
@@ -150,7 +150,7 @@ test('konnect wake, the hook a harness runs after each turn: it waits as the age
   // Its last turn failed meanwhile (that ends with no Stop, so this hook is still the one waiting): waking it starts another, and failed is said no more.
   await ann.run(['_harness'], { ...asHelper, hookInput: async () => '{"hook_event_name":"StopFailure","error":"rate_limit"}' });
   expect(harnessSaid('hub', 'helper', ann.env)).toStrictEqual({ state: 'failed', note: 'the model\'s service is at its rate limit' });
-  await kolab.sendMessage(bo, 'ann-helper', 'SECRET-WORDS are you there?');
+  await konnect.sendMessage(bo, 'ann-helper', 'SECRET-WORDS are you there?');
   const woke = await waiting.then(() => undefined, (e: unknown) => e);
   expect(woke).toBeInstanceOf(Woke);
   expect(harnessSaid('hub', 'helper', ann.env)).toBeUndefined();
@@ -168,7 +168,7 @@ test('konnect wake, the hook a harness runs after each turn: it waits as the age
   await quiet();
   expect(settled).toBe(false);
   // A new message does wake it, and says only what is new.
-  await kolab.sendChannelMessage(bo, 'general', 'and this?', { mentions: ['ann/helper'] });
+  await konnect.sendChannelMessage(bo, 'general', 'and this?', { mentions: ['ann/helper'] });
   const second = await again.then(() => undefined, (e: unknown) => e);
   expect((second as Error).message).toMatch(/^New for you in team hub: a message in #general \(mentioning you\)\.\nAlso unread: 1 more direct message\./);
 
@@ -196,7 +196,7 @@ test('konnect wake, the hook a harness runs after each turn: it waits as the age
 });
 
 test('Codex is woken with its own codex queue: its session is named by the agent\'s first konnect call, one wake waits at a time until the agent receives, and an older Codex is left to receive at each turn', async () => {
-  const { kolab, server, idp, signIn, ann: annId } = await teams();
+  const { konnect, server, idp, signIn, ann: annId } = await teams();
   const ann = machine(server.url, 'ann');
   await signIn(ann, annId, 'hub');
   await ann.run(['agent', 'add', 'helper'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
@@ -215,10 +215,10 @@ test('Codex is woken with its own codex queue: its session is named by the agent
   c.fallbackNotificationHandler = async (n) => { events.push(n); };
   await c.connect(a);
   const receive = (meta: Record<string, unknown>) => c.callTool({ name: 'konnect_receive', arguments: {}, _meta: meta });
-  const bo = await kolab.openSession('bo', 'product', { kolab: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
   try {
     await until('the waking stream listening', () => !!(s.bridge as unknown as { live?: unknown } | undefined)?.live);
-    const mention = (words: string) => kolab.sendChannelMessage(bo, 'general', words, { mentions: ['ann/helper'] });
+    const mention = (words: string) => konnect.sendChannelMessage(bo, 'general', words, { mentions: ['ann/helper'] });
 
     // Until the agent has called a konnect tool, konnect doesn't know which session is its own: nothing is run.
     await mention('are you there? SECRET');
@@ -267,9 +267,9 @@ test('Codex is woken with its own codex queue: its session is named by the agent
   try {
     await until('the waking stream listening', () => !!(s2.bridge as unknown as { live?: unknown } | undefined)?.live);
     await c2.callTool({ name: 'konnect_receive', arguments: {}, _meta: { threadId: THREAD } });
-    await kolab.sendChannelMessage(bo, 'general', 'hello', { mentions: ['ann/helper'] });
+    await konnect.sendChannelMessage(bo, 'general', 'hello', { mentions: ['ann/helper'] });
     await until('the old Codex to be said', () => logged.some((l) => l.includes('can\'t be woken by messages')));
-    await kolab.sendChannelMessage(bo, 'general', 'hello again', { mentions: ['ann/helper'] });
+    await konnect.sendChannelMessage(bo, 'general', 'hello again', { mentions: ['ann/helper'] });
     await quiet();
     expect(ran).toStrictEqual([['queue', '--help']]);
     expect(logged.filter((l) => l.includes('can\'t be woken by messages'))).toHaveLength(1);

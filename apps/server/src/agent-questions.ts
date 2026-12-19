@@ -6,18 +6,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { McpTool, type McpToolContext } from '@onivoro/server-mcp';
 import * as z from 'zod/v4';
-import { Kolab } from '@konjir/engine';
+import { Konnect } from '@konjir/engine';
 import { MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_AGENT_HOUR, MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, MAX_QUESTIONS_PER_HOUR, QUESTION_KEPT_S } from '@konjir/types';
 import { args } from './args.js';
 import { asAgent } from './results.js';
-import { KOLAB } from './tokens.js';
+import { KONNECT } from './tokens.js';
+import { PersonOnly } from './person-only.js';
 
 const KEPT = `${Math.round(QUESTION_KEPT_S / 60)} minutes`;
 const SEALED = `sealed by konnect with the pairing code of the machine the agent runs on, which the service never has, at most ${MAX_QUESTION_SEALED.toLocaleString('en-US')} characters`;
-const ref = z.string().describe('The asker\'s own word for the question, which its answer is bound to: 32 lowercase hex digits');
+const ref = z.string().describe('The question\'s ref: 32 lowercase hex digits');
 const noArgs = args({});
 const askQuestion = args({
-  host: z.string().describe('The machine the agent runs on, by the name its owner hosts it under in the team: 1 to 40 lowercase letters, digits and \'-\''),
+  host: z.string().describe('The machine you run on, by its host name in the team'),
   ref,
   sealed: z.string().describe(`The question, ${SEALED}`),
 });
@@ -30,20 +31,20 @@ const byRef = args({ ref });
 
 /**
  * The tools that carry an agent's question to its owner and the answer back. An agent of a person's
- * asks, reads its answer and withdraws; only that person lists and answers (Kolab.askQuestion and
+ * asks, reads its answer and withdraws; only that person lists and answers (Konnect.askQuestion and
  * the verbs beside it). Nothing here reads what is sealed.
  */
 @Injectable()
 export class AgentQuestionTools {
-  constructor(@Inject(KOLAB) private readonly kolab: Kolab) {}
+  constructor(@Inject(KONNECT) private readonly konnect: Konnect) {}
 
   @McpTool({
     name: 'konjir_ask_question',
-    description: `Leave a question for your owner, from the machine you run on: what your harness asks before it goes on, sealed, so the service keeps text it can't read. For a person's agent alone, in its team. It waits ${KEPT} for its owner, who is told at once where they have konnect open, and, unless they have konnect open in the team, by a push that says who asks and on which machine, never what (at most ${MAX_QUESTION_PUSHES_PER_HOUR} pushes an hour for one agent, under their settings for that agent). The machine is one your owner hosts in the team. At most ${MAX_OPEN_QUESTIONS} wait unanswered for one agent, an agent asks ${MAX_QUESTIONS_PER_AGENT_HOUR} times an hour, and a person's agents ask ${MAX_QUESTIONS_PER_HOUR} times an hour together. Read the answer with konjir_read_answer, and withdraw the question (konjir_withdraw_question) when it is answered where you run. Returns { asked_at, expires_at }.`,
+    description: `For a person's agent: leave a question for your owner, from the machine you run on, when your harness needs their answer to go on. It is sealed, so the service can't read it, and waits ${KEPT}; your owner is told who asks and where, never what. Read the answer with konjir_read_answer; withdraw it (konjir_withdraw_question) once answered where you run.`,
     schema: askQuestion,
   })
   askQuestion(input: z.infer<typeof askQuestion>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.askQuestion(s, input));
+    return asAgent(context, (s) => this.konnect.askQuestion(s, input));
   }
 
   @McpTool({
@@ -52,8 +53,9 @@ export class AgentQuestionTools {
     schema: noArgs,
     annotations: { readOnlyHint: true },
   })
+  @PersonOnly()
   listQuestions(_: z.infer<typeof noArgs>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.listQuestions(s));
+    return asAgent(context, (s) => this.konnect.listQuestions(s));
   }
 
   @McpTool({
@@ -61,8 +63,9 @@ export class AgentQuestionTools {
     description: 'Answer a question one of your agents waits on, from your own sign-in: the answer is sealed as the question was, on a device paired with the machine it was asked on, so the service can neither read it nor give one. Given once: a second answer is refused, as is one for a question withdrawn or lapsed. The asking agent is told at once. Returns { answered }.',
     schema: answerQuestion,
   })
+  @PersonOnly()
   answerQuestion(input: z.infer<typeof answerQuestion>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.answerQuestion(s, input));
+    return asAgent(context, (s) => this.konnect.answerQuestion(s, input));
   }
 
   @McpTool({
@@ -71,7 +74,7 @@ export class AgentQuestionTools {
     schema: byRef,
   })
   readAnswer({ ref: r }: z.infer<typeof byRef>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.readAnswer(s, r));
+    return asAgent(context, (s) => this.konnect.readAnswer(s, r));
   }
 
   @McpTool({
@@ -81,6 +84,6 @@ export class AgentQuestionTools {
     annotations: { idempotentHint: true },
   })
   withdrawQuestion({ ref: r }: z.infer<typeof byRef>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.kolab.withdrawQuestion(s, r));
+    return asAgent(context, (s) => this.konnect.withdrawQuestion(s, r));
   }
 }

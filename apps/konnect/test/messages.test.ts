@@ -1,4 +1,4 @@
-// konnect receive, history and search end to end, against a Kolab started here (test/team.ts):
+// konnect receive, history and search end to end, against a server started here (test/team.ts):
 // receive pages oldest first, at most -n (20 by default) across direct messages and every channel
 // followed, shows every message it receives (nothing is marked read unseen), and says how many more
 // wait; --wait looks again every 2 seconds until something comes or the time runs out (exit 5);
@@ -15,13 +15,13 @@ const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
 test('konnect receive pages oldest first, at most 20 by default, showing every message it receives, and says how many more wait', async () => {
-  const { kolab, server, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
   await signIn(bo, boId, 'hub');
-  const annS = await kolab.openSession('ann', 'product', { kolab: 'hub' });
-  for (let i = 1; i <= 45; i++) await kolab.sendChannelMessage(annS, 'general', `flood ${i}`);
+  const annS = await konnect.openSession('ann', { team: 'hub' });
+  for (let i = 1; i <= 45; i++) await konnect.sendChannelMessage(annS, 'general', `flood ${i}`);
 
   const words = (text: string) => text.split('\n').filter((l) => /^ {2}flood \d+$/.test(l)).map((l) => Number(l.slice(8)));
   const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -55,7 +55,7 @@ test('konnect receive pages oldest first, at most 20 by default, showing every m
 });
 
 test('konnect receive --wait: with nothing unread it looks again every 2 seconds until something comes, or the time runs out (exit 5)', async () => {
-  const { kolab, server, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
@@ -74,7 +74,7 @@ test('konnect receive --wait: with nothing unread it looks again every 2 seconds
   expect(paused).toStrictEqual([2_000, 2_000, 1_000]);
   expect(await exitOf(bo.run(['receive', '--wait', '1s'], { pause: idle }))).toBe(5);
   // From one member, or one channel: it says which. A message from someone else doesn't end the wait.
-  await kolab.sendMessage(await kolab.openSession('ann-reviewer', 'product', { kolab: 'hub' }), 'bo', 'not from ann');
+  await konnect.sendMessage(await konnect.openSession('ann-reviewer', { team: 'hub' }), 'bo', 'not from ann');
   expect(await fails(bo.run(['receive', '@ann', '--wait', '3s'], { pause: idle }))).toBe('nothing arrived from @ann in the time given');
   expect(await fails(bo.run(['receive', '#general', '--wait', '2s'], { pause: idle }))).toBe('nothing arrived in #general in the time given');
   // With something unread already, it doesn't wait at all.
@@ -110,7 +110,7 @@ test('konnect history: a channel\'s newest messages, newest last, at most -n, ch
 });
 
 test('konnect search: the messages you can read that have the words, newest first under where each was said, as a cut of each; --in narrows it, -n bounds it, and a -word is a word', async () => {
-  const { kolab, server, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
@@ -120,8 +120,8 @@ test('konnect search: the messages you can read that have the words, newest firs
   await ann.run(['send', '@bo', 'Can you watch the deploy?']);
   await bo.run(['send', '#general', 'Deployed, and it failed']);
   // Ann's agent's conversation with Bo is hers to search, as its owner, and his, as one end of it.
-  const reviewer = await kolab.openSession('ann-reviewer', 'engineer', { kolab: 'hub' });
-  await kolab.sendMessage(reviewer, 'bo', 'deploy review done');
+  const reviewer = await konnect.openSession('ann-reviewer', { team: 'hub' });
+  await konnect.sendMessage(reviewer, 'bo', 'deploy review done');
 
   expect(await ann.run(['search', 'depl'])).toMatch(/^@ann\/reviewer and @bo\n\S+ \S+ {2}@ann\/reviewer\n {2}deploy review done\n\n#general\n\S+ \S+ {2}@bo\n {2}Deployed, and it failed\n\n@bo\n\S+ \S+ {2}@ann\n {2}Can you watch the deploy\?\n\n#general\n\S+ \S+ {2}@ann\n {2}The deploy is at noon$/);
   expect((await bo.run(['search', 'deploy'])).match(/^ {2}.*$/gm)).toStrictEqual(['  deploy review done', '  Deployed, and it failed', '  Can you watch the deploy?', '  The deploy is at noon']);
@@ -137,13 +137,13 @@ test('konnect search: the messages you can read that have the words, newest firs
 });
 
 test('konnect watch prints messages as they arrive, from what you follow or from one place, and marks nothing; --json gives a line each', async () => {
-  const { kolab, server, signIn, ann: annId, bo: boId } = await teams();
+  const { konnect, server, signIn, ann: annId, bo: boId } = await teams();
   const ann = machine(server.url, 'ann');
   const bo = machine(server.url, 'bo');
   await signIn(ann, annId, 'hub');
   await signIn(bo, boId, 'hub');
   await ann.run(['send', '#general', 'before watching']);
-  const annSession = await kolab.openSession('ann', 'product', { kolab: 'hub' });
+  const annSession = await konnect.openSession('ann', { team: 'hub' });
   // What is asked of the service, as it is asked.
   const asked: string[] = [];
   globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -158,11 +158,11 @@ test('konnect watch prints messages as they arrive, from what you follow or from
   // Said once it knows where each place stands: whatever comes after is printed, even while its
   // subscription is still opening, so nothing more is waited for.
   await until(() => bo.err.some((l) => l.startsWith('Watching team hub as @bo.')));
-  await kolab.sendChannelMessage(annSession, 'general', 'first in general');
+  await konnect.sendChannelMessage(annSession, 'general', 'first in general');
   await until(() => lines.length === 1);
-  await kolab.sendMessage(annSession, 'bo', 'a direct one');
+  await konnect.sendMessage(annSession, 'bo', 'a direct one');
   await until(() => lines.length === 2);
-  await kolab.sendChannelMessage(annSession, 'general', 'second in general');
+  await konnect.sendChannelMessage(annSession, 'general', 'second in general');
   await until(() => lines.length === 3);
   end();
   await watching;
@@ -181,8 +181,8 @@ test('konnect watch prints messages as they arrive, from what you follow or from
   const before = listens();
   const one = bo.run(['watch', '--json', '@ann'], { out: (l) => json.push(l), waking: (e) => { end = e; } });
   await until(() => listens() > before);
-  await kolab.sendChannelMessage(annSession, 'general', 'not watched');
-  await kolab.sendMessage(annSession, 'bo', 'only this');
+  await konnect.sendChannelMessage(annSession, 'general', 'not watched');
+  await konnect.sendMessage(annSession, 'bo', 'only this');
   await until(() => json.length === 1);
   end();
   await one;

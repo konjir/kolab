@@ -1,5 +1,5 @@
-// The page a browser lands on at the CLI's loopback listener once Kolab has answered: Konjir's
-// standalone page (@konjir/brand), as Kolab's own sign-in pages are, saying how the sign-in ended.
+// The page a browser lands on at the CLI's loopback listener once konnect has answered: Konjir's
+// standalone page (@konjir/brand), as konnect's own sign-in pages are, saying how the sign-in ended.
 import { expect, test } from '@jest/globals';
 import { PALETTES, standalonePageCss } from '@konjir/brand';
 import { createHash } from 'node:crypto';

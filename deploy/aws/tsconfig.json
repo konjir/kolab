@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["${configDir}/src", "${configDir}/test", "${configDir}/bin", "${configDir}/scripts"]
+}

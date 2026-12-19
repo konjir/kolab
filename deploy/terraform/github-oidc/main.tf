@@ -15,7 +15,8 @@
 # install only through the SSM document below; and IAM only on the two roles the modules make,
 # never creating or deleting one (below). Never the break-glass admin token's parameter (W2.23a).
 #
-# IAM: the role may change only the instance role (konjir-test-kolab-*) and the snapshot role
+# IAM: the role may change only the instance role (konjir-test-kolab-*, the AWS name it has kept
+# since Kolab; deploy/terraform/modules/iam) and the snapshot role
 # (konjir-test-dlm-*), each only with its permissions boundary attached and only the one AWS-managed
 # policy the modules attach to it. It can't create or delete a role, or change a trust: IAM has no
 # condition key on a trust policy's contents, so a role made from CI could trust anyone. Creating
@@ -97,7 +98,10 @@ locals {
   zone_id   = "Z0507288XMQWHJUJUA0O" # konjir.com's hosted zone
   # An ACM DNS validation label after its underscore: 32 characters (an MD5 in hex).
   acm_label = join("", [for i in range(32) : "?"])
-  domain    = "kolab.konjir.com"
+  # konnect's one public host (deploy/terraform's domain_name), and the legacy alias it keeps for
+  # konnect clients set up before the move (legacy_domain_names), to be removed once they have moved.
+  domain        = "konnect.konjir.com"
+  legacy_domain = "kolab.konjir.com"
 
   # The OIDC subject of a job in the production environment: GitHub's default subject, which for a
   # repository with immutable subjects names the owner and repository with their ids. The workflow
@@ -114,7 +118,7 @@ locals {
   parameters   = "arn:${local.p}:ssm:${local.r}:${local.a}:parameter/konjir/${local.name}/*"
   admin_token  = "arn:${local.p}:ssm:${local.r}:${local.a}:parameter/konjir/${local.name}/admin-token"
   public_amis  = "arn:${local.p}:ssm:${local.r}::parameter/aws/service/*"
-  kolab_roles  = "arn:${local.p}:iam::${local.a}:role/${local.name}-kolab-*"
+  server_roles = "arn:${local.p}:iam::${local.a}:role/${local.name}-kolab-*"
   dlm_roles    = "arn:${local.p}:iam::${local.a}:role/${local.name}-dlm-*"
   profiles     = "arn:${local.p}:iam::${local.a}:instance-profile/${local.name}-kolab-*"
   log_group    = ["arn:${local.p}:logs:${local.r}:${local.a}:log-group:/konjir/${local.name}", "arn:${local.p}:logs:${local.r}:${local.a}:log-group:/konjir/${local.name}:*"]
@@ -159,8 +163,8 @@ data "aws_iam_openid_connect_provider" "github" {
 
 # ---- Which certificate authorities may issue for konjir.com
 
-# Only Amazon (ACM: the marketing site's certificate) and Let's Encrypt (Caddy's certificate for
-# kolab.konjir.com, which Let's Encrypt issues today) may issue for konjir.com and every name under
+# Only Amazon (ACM: the marketing site's certificate) and Let's Encrypt (Caddy's certificates for
+# konnect.konjir.com and the legacy kolab.konjir.com) may issue for konjir.com and every name under
 # it. Caddy's fallback to ZeroSSL is refused, and so is any other CA, so a TXT record CI could
 # write proves nothing to one. Here, in Lee's own stack, because the deploy role can't change CAA.
 resource "aws_route53_record" "caa" {
@@ -208,7 +212,7 @@ resource "aws_ssm_document" "install" {
 
 # ---- The permissions boundaries of the two roles deploy/terraform makes
 
-# The instance role: what Kolab's instance uses (AmazonSSMManagedInstanceCore and modules/iam's
+# The instance role: what konnect's server instance uses (AmazonSSMManagedInstanceCore and modules/iam's
 # policy), and only from an EC2 instance.
 resource "aws_iam_policy" "instance_boundary" {
   name        = "${local.name}-instance-boundary"
@@ -420,7 +424,7 @@ resource "aws_iam_policy" "read" {
           "iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies",
           "iam:ListInstanceProfilesForRole", "iam:ListRoleTags", "iam:GetInstanceProfile", "iam:ListInstanceProfileTags",
         ]
-        Resource = [local.kolab_roles, local.dlm_roles, local.profiles]
+        Resource = [local.server_roles, local.dlm_roles, local.profiles]
       },
     ]
   })
@@ -633,10 +637,14 @@ resource "aws_iam_policy" "write" {
       },
       # In the konjir.com zone only, each name only with the types production gives it. Never MX, NS
       # or CAA (the CAA record above is Lee's), and no _acme-challenge or other proof of control:
-      # - A and AAAA: kolab.konjir.com, the marketing site's apex and www aliases, and
-      #   konnect.konjir.com, konnect's web interface (docs/plans/konnect-web.md);
+      # - A and AAAA: kolab.konjir.com (the legacy alias), the marketing site's apex and www aliases,
+      #   and konnect.konjir.com, konnect's server, at its Elastic IP (it was konnect's Expo web
+      #   build on CloudFront, modules/konnect-web, whose A record deploy/terraform moves to the
+      #   server and whose AAAA record it deletes);
       # - CNAME: ACM's validation records, _<32 hex>.konjir.com, _<32 hex>.www.konjir.com and
-      #   _<32 hex>.konnect.konjir.com;
+      #   _<32 hex>.konnect.konjir.com (the last only for konnect-web's certificate, which the release
+      #   that moves konnect.konjir.com to the server deletes: remove it, and konnect's certificate
+      #   below, after that release);
       # - TXT: _dmarc, and the apex, which holds the site module's SPF record (v=spf1 -all). Moving
       #   SPF out of the site module would free the apex of TXT; until then CI can rewrite it.
       {
@@ -646,7 +654,7 @@ resource "aws_iam_policy" "write" {
         Resource = "arn:${local.p}:route53:::hostedzone/${local.zone_id}"
         Condition = {
           "ForAllValues:StringEquals" = {
-            "route53:ChangeResourceRecordSetsNormalizedRecordNames" = [local.domain, local.zone, "www.${local.zone}", "konnect.${local.zone}"]
+            "route53:ChangeResourceRecordSetsNormalizedRecordNames" = [local.legacy_domain, local.zone, "www.${local.zone}", local.domain]
             "route53:ChangeResourceRecordSetsRecordTypes"           = ["A", "AAAA"]
           }
         }
@@ -710,8 +718,9 @@ resource "aws_iam_policy" "write" {
 
 # ---- The marketing site (D81): CloudFront and its certificate, by tag
 #
-# konnect's web interface (deploy/terraform/modules/konnect-web) is covered by the same rules: its
-# bucket and function are named "konjir-test-site-konnect-…", within the site's names.
+# konnect's Expo web build (deploy/terraform/modules/konnect-web, deleted) was covered by the same
+# rules: its bucket and function are named "konjir-test-site-konnect-…", within the site's names,
+# which is how the release that deletes it can.
 
 # Distributions, functions and certificates are created only tagged Stack=konjir-test, and changed
 # or deleted only while they are. Functions are also limited to production's names. Origin access
@@ -756,8 +765,8 @@ resource "aws_iam_policy" "site" {
         ]
         Resource = "*"
       },
-      # konjir.com and www.konjir.com (the marketing site's), and konnect.konjir.com (konnect's web
-      # interface's), only.
+      # konjir.com and www.konjir.com (the marketing site's), and konnect.konjir.com (konnect-web's,
+      # deleted; remove it after the release that deletes that certificate), only.
       {
         Sid      = "RequestTaggedCertificate"
         Effect   = "Allow"
@@ -826,7 +835,7 @@ resource "aws_iam_policy" "roles" {
         Sid       = "InstanceRoleWithItsBoundary"
         Effect    = "Allow"
         Action    = ["iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:PutRolePermissionsBoundary"]
-        Resource  = local.kolab_roles
+        Resource  = local.server_roles
         Condition = { StringEquals = { "iam:PermissionsBoundary" = aws_iam_policy.instance_boundary.arn } }
       },
       {
@@ -840,7 +849,7 @@ resource "aws_iam_policy" "roles" {
         Sid      = "InstanceRoleManagedPolicy"
         Effect   = "Allow"
         Action   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
-        Resource = local.kolab_roles
+        Resource = local.server_roles
         Condition = {
           StringEquals = { "iam:PermissionsBoundary" = aws_iam_policy.instance_boundary.arn }
           ArnEquals    = { "iam:PolicyARN" = local.ssm_core }
@@ -860,13 +869,13 @@ resource "aws_iam_policy" "roles" {
         Sid      = "OwnRolesAndProfile"
         Effect   = "Allow"
         Action   = ["iam:TagRole", "iam:UntagRole", "iam:CreateInstanceProfile", "iam:DeleteInstanceProfile", "iam:AddRoleToInstanceProfile", "iam:RemoveRoleFromInstanceProfile", "iam:TagInstanceProfile", "iam:UntagInstanceProfile"]
-        Resource = [local.kolab_roles, local.dlm_roles, local.profiles]
+        Resource = [local.server_roles, local.dlm_roles, local.profiles]
       },
       {
         Sid       = "PassInstanceRole"
         Effect    = "Allow"
         Action    = ["iam:PassRole"]
-        Resource  = local.kolab_roles
+        Resource  = local.server_roles
         Condition = { StringEquals = { "iam:PassedToService" = "ec2.amazonaws.com" } }
       },
       {

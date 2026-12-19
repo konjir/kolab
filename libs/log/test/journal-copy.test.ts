@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@jest/globals';
 
 /**
- * The instance's journal copy (deploy/release/journal-copy.py) masks Caddy's and Kolab's lines as
+ * The instance's journal copy (deploy/release/journal-copy.py) masks Caddy's and konnect's lines as
  * this library does. Its Python tests run here, so `npm test` holds both maskings to the same
  * vectors (test/mask-vectors.json), and covers the copy's capping, forging and nesting cases.
  */

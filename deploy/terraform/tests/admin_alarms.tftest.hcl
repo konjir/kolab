@@ -1,7 +1,7 @@
 # The alarms on Konjir's admins (W2.22, Lee's ruling of 2026-10-23), planned against a mock AWS
-# provider: each counts one of Kolab's own log lines by its event, and emails the alarm topic when it
-# fires and when it recovers, as break-glass-used does. apps/cli/test/admins.test.ts checks that
-# Kolab logs each event these filters match.
+# provider: each counts one of the server's own log lines by its event, and emails the alarm topic when it
+# fires and when it recovers, as break-glass-used does. A test of the server's admins checks that
+# the server logs each event these filters match.
 mock_provider "aws" {
   override_data {
     target = data.aws_region.current
@@ -18,18 +18,18 @@ run "admin_alarms" {
 
   variables {
     name                   = "konjir-test"
-    domain_name            = "kolab.example.com"
+    domain_name            = "konnect.example.com"
     db_instance_identifier = "konjir-test-db"
     alarm_email            = "ops@example.com"
   }
 
   assert {
     condition     = aws_cloudwatch_log_metric_filter.break_glass.pattern == "{ $.event = \"break_glass_used\" && $._SYSTEMD_UNIT = \"konjir.service\" }"
-    error_message = "break-glass-used counts Kolab's break_glass_used lines"
+    error_message = "break-glass-used counts the server's break_glass_used lines"
   }
   assert {
     condition     = aws_cloudwatch_log_metric_filter.admin_granted.pattern == "{ $.event = \"admin_granted\" && $._SYSTEMD_UNIT = \"konjir.service\" }"
-    error_message = "admin-granted counts Kolab's admin_granted lines"
+    error_message = "admin-granted counts the server's admin_granted lines"
   }
   assert {
     condition = alltrue([for a in [aws_cloudwatch_metric_alarm.admin_granted] :

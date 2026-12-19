@@ -3,7 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { log, type LogFields, type Logger } from '@konjir/log';
 
 /**
- * NestJS's log lines, Kolab's own included (`new Logger('Push')` and the like), as Kolab's JSON
+ * NestJS's log lines, konnect's own included (`new Logger('Push')` and the like), as konnect's JSON
  * lines (P11, D68): `context` is the logger's name, and an error's stack rides as `stack`, masked
  * like everything else. Warn and error only, as before.
  *

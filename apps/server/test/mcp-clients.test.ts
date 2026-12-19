@@ -1,11 +1,11 @@
 // Who connects to /mcp is logged (mcpClients): each client's own name and version, at initialize (a
-// 2025-era client) and at server/discover (a 2026-07-28 one), once Kolab has answered it, and
+// 2025-era client) and at server/discover (a 2026-07-28 one), once konnect has answered it, and
 // nothing else of the request; a request that isn't answered, or isn't one of those, logs nothing.
-// Only a server given a clientLog logs them: `kolab serve` gives Kolab's logger.
+// Only a server given a clientLog logs them: `konnect-server` gives konnect's logger.
 import { EventEmitter } from 'node:events';
 import { expect, test } from '@jest/globals';
 import { createLogger, type LogLevel, type Logger } from '@konjir/log';
-import { closeAtEnd, openKolab } from '@konjir/engine/testing';
+import { closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { mcpClients } from '../src/mcp-clients.js';
 import { startServer } from '../src/server.js';
 
@@ -36,10 +36,10 @@ function capture() {
   return { lines, logger: createLogger((_level, line) => lines.push(JSON.parse(line))) };
 }
 
-/** A Kolab on loopback, logging the clients that connect to `clientLog`; and a POST to its /mcp, with what it answered. */
+/** A server on loopback, logging the clients that connect to `clientLog`; and a POST to its /mcp, with what it answered. */
 async function serve(clientLog?: Logger) {
-  const kolab = await openKolab();
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, clientLog });
+  const konnect = await openKonnect();
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null, clientLog });
   closeAtEnd(server);
   return (token: string | null, { headers, body }: { headers: Record<string, string>; body: unknown }, accept = 'application/json, text/event-stream') => fetch(server.url, {
     method: 'POST',
@@ -53,7 +53,7 @@ test('each client that connects is logged, by the name and version it gives, in 
   const post = await serve(logger);
   expect((await post('admin-token', connecting('discover', { name: 'konnect', version: '0.8.0' }))).status).toBe(200);
   expect((await post('admin-token', connecting('initialize', { name: 'konjir-cli', version: '0.6.0' }))).status).toBe(200);
-  // No token, or one that doesn't verify: refused (401) before Kolab answers, and not logged.
+  // No token, or one that doesn't verify: refused (401) before konnect answers, and not logged.
   expect((await post(null, connecting('discover', { name: 'nobody', version: '1' }))).status).toBe(401);
   expect((await post('kjs_not-a-session', connecting('initialize', { name: 'nobody', version: '2' }))).status).toBe(401);
   // Any other request isn't a connection.

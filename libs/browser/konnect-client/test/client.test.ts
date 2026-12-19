@@ -1,0 +1,127 @@
+import { describe, expect, test } from 'vitest';
+import { KonnectRefused, conversationPage, konnectApi, type ToolCaller } from '../src/index.ts';
+import { authedFetch } from '../src/mcp.ts';
+
+describe('calls', () => {
+  test('a result is its structuredContent; a refusal throws konnect\'s words', async () => {
+    const calls: unknown[] = [];
+    const client: ToolCaller = {
+      callTool: async (req) => {
+        calls.push(req);
+        return req.name === 'konjir_whoami'
+          ? { structuredContent: { actor: 'ann', team: 'hub', subscribe: [] } }
+          : { isError: true, content: [{ type: 'text', text: 'no channel named nope' }] };
+      },
+    };
+    const k = konnectApi(client);
+    expect((await k.whoami()).actor).toBe('ann');
+    await expect(k.channelMessages('nope', { around: 'm1' })).rejects.toThrow(new KonnectRefused('no channel named nope'));
+    expect(calls[1]).toStrictEqual({ name: 'konjir_list_channel_messages', arguments: { channel: 'nope', limit: 50, around: 'm1' } });
+  });
+
+  test('Activity asks for a page of rows with their windows, from a cursor', async () => {
+    const calls: unknown[] = [];
+    const k = konnectApi({ callTool: async (req) => { calls.push(req); return { structuredContent: { rows: [], next: null } }; } });
+    await k.activity();
+    await k.activity('c1', { newer: 1, older: 2 });
+    expect(calls).toStrictEqual([
+      { name: 'konjir_list_activity', arguments: { limit: 20, context: { newer: 6, older: 6 } } },
+      { name: 'konjir_list_activity', arguments: { limit: 20, context: { newer: 1, older: 2 }, cursor: 'c1' } },
+    ]);
+  });
+});
+
+describe('an agent\'s conversation', () => {
+  test('agentMessages reads one of the person\'s agents\' DMs, paged both ways and around a message', async () => {
+    const calls: unknown[] = [];
+    const k = konnectApi({ callTool: async (req) => { calls.push(req); return { structuredContent: { agent: 'ann-kj', with: 'cy', messages: [], next: null } }; } });
+    await k.agentMessages('ann-kj', 'cy');
+    await k.agentMessages('ann-kj', 'cy', { around: 'm5' });
+    await k.agentMessages('ann-kj', 'cy', { cursor: 'c1' });
+    expect(calls).toStrictEqual([
+      { name: 'konjir_list_agent_messages', arguments: { agent: 'ann-kj', with: 'cy', limit: 50 } },
+      { name: 'konjir_list_agent_messages', arguments: { agent: 'ann-kj', with: 'cy', limit: 50, around: 'm5' } },
+      { name: 'konjir_list_agent_messages', arguments: { agent: 'ann-kj', with: 'cy', limit: 50, cursor: 'c1' } },
+    ]);
+  });
+
+  test('conversationPage with an agent reads that agent\'s conversation, and its newest when the message isn\'t there', async () => {
+    const calls: { name: string; arguments?: Record<string, unknown> }[] = [];
+    const msg = { id: 'm9', from: 'cy', to: 'ann-kj', message: 'hi', reply_to: null, sent_at: '2026-12-18T00:00:00.000Z', read_at: null };
+    const k = konnectApi({
+      callTool: async (req) => {
+        calls.push(req);
+        return req.arguments?.around ? { isError: true, content: [{ type: 'text', text: 'no message m1 here' }] } : { structuredContent: { agent: 'ann-kj', with: 'cy', messages: [msg], next: null } };
+      },
+    });
+    const page = await conversationPage(k, 'dm', 'cy', { around: 'm1' }, 'ann-kj');
+    expect(page.opened).toBe('missing');
+    expect(page.messages.map((m) => m.id)).toStrictEqual(['m9']);
+    expect(calls.map((c) => [c.name, c.arguments?.agent, c.arguments?.with])).toStrictEqual([
+      ['konjir_list_agent_messages', 'ann-kj', 'cy'], ['konjir_list_agent_messages', 'ann-kj', 'cy'],
+    ]);
+  });
+});
+
+describe('authedFetch', () => {
+  test('sends the token, and once more with a renewed one after a 401', async () => {
+    const seen: string[] = [];
+    const send = (async (_i: RequestInfo | URL, init?: RequestInit) => {
+      const auth = new Headers(init?.headers).get('authorization')!;
+      seen.push(auth);
+      return new Response(null, { status: auth === 'Bearer old' ? 401 : 200 });
+    }) as typeof fetch;
+    const res = await authedFetch({ token: async () => 'old', renew: async () => 'new' }, send)('https://konnect.localhost/mcp', { method: 'POST' });
+    expect([res.status, seen]).toStrictEqual([200, ['Bearer old', 'Bearer new']]);
+  });
+});
+
+describe('query', () => {
+  test('a conversation pages older through next and newer through newer, and reads oldest first', async () => {
+    const { conversationQuery, keys, liveKeys, oldestFirst } = await import('../src/query.ts');
+    const q = conversationQuery(async () => { throw new Error('unused'); }, 'hub', 'channel', 'general', 'm5');
+    expect(q.queryKey).toStrictEqual(['hub', 'channel', 'general', 'around', 'm5']);
+    expect(keys.conversation('hub', 'dm', 'bo')).toStrictEqual(['hub', 'dm', 'bo']);
+    expect(q.initialPageParam).toStrictEqual({ around: 'm5' });
+    expect(q.getNextPageParam({ messages: [], next: 'o1' })).toStrictEqual({ cursor: 'o1' });
+    expect(q.getPreviousPageParam({ messages: [], newer: 'n1' })).toStrictEqual({ cursor: 'n1' });
+    expect(q.getNextPageParam({ messages: [] })).toBeUndefined();
+    const m = (id: string) => ({ id, from: 'bo', message: id, sent_at: '2026-12-12T00:00:00Z' });
+    // Pages newest first (a newer page fetched before the one opened at), each newest first.
+    expect(oldestFirst({ pages: [{ messages: [m('9'), m('8')] }, { messages: [m('7'), m('6')] }, { messages: [m('5')] }] }).map((x) => x.id)).toStrictEqual(['5', '6', '7', '8', '9']);
+    expect([liveKeys({ queryKey: ['hub', 'channel', 'general'] }), liveKeys({ queryKey: ['hub', 'search', 'x'] })]).toStrictEqual([true, false]);
+  });
+});
+
+describe('the session (prototype item 8)', async () => {
+  const { present, sessionFetch, signInHref, signOut } = await import('../src/index.ts');
+  const { konnectSession } = await import('../src/mcp.ts');
+
+  test('every call carries konnect\'s cookie, and a 401 says the session ended', async () => {
+    const seen: (RequestCredentials | undefined)[] = [];
+    let ended = 0;
+    const send = (async (_i: RequestInfo | URL, init?: RequestInit) => { seen.push(init?.credentials); return new Response(null, { status: seen.length === 1 ? 200 : 401 }); }) as typeof fetch;
+    const f = sessionFetch(() => { ended++; }, send);
+    expect((await f('https://konnect.konjir.com/mcp', { method: 'POST' })).status).toBe(200);
+    expect((await f('https://konnect.konjir.com/mcp', { method: 'POST' })).status).toBe(401);
+    expect([seen, ended]).toStrictEqual([['include', 'include'], 1]);
+  });
+
+  test('signing in goes to konnect\'s own sign-in, coming back to the page; signing out ends the shared session', async () => {
+    expect(signInHref('https://konnect.konjir.com', 'https://konnect.konjir.com/hub?x=1'))
+      .toBe('https://konnect.konjir.com/api/session/oauth/start?return=https%3A%2F%2Fkonnect.konjir.com%2Fhub%3Fx%3D1');
+    const seen: [string, RequestInit | undefined][] = [];
+    const send = (async (i: RequestInfo | URL, init?: RequestInit) => { seen.push([String(i), init]); return new Response(null, { status: 204 }); }) as typeof fetch;
+    await signOut('https://konnect.konjir.com', send);
+    expect(seen).toStrictEqual([['https://konnect.konjir.com/api/session', { method: 'DELETE', credentials: 'include' }]]);
+  });
+
+  test('nobody signed in in this browser: whoami is null, and /mcp is never asked', async () => {
+    const asked: string[] = [];
+    const send = (async (i: RequestInfo | URL) => { asked.push(new URL(String(i)).pathname); return Response.json({ present: false }); }) as typeof fetch;
+    expect(await present('https://konnect.konjir.com', send)).toBe(false);
+    expect(await konnectSession('https://konnect.konjir.com', { fetch: send }).whoami()).toBeNull();
+    expect(asked).toStrictEqual(['/api/session/present', '/api/session/present']);
+  });
+
+});

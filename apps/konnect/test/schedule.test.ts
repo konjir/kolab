@@ -2,7 +2,7 @@
 // move: when a cron line is due in its zone, across both changes of the clocks; `every`, counted
 // from the agent's start or the last run; the heartbeat, only once the agent has been idle that
 // long; one due while the agent works, which waits; one missed while nothing ran, which is not made
-// up; and, against a Kolab started here, the person's commands, the agent's tools, a schedule that
+// up; and, against a server started here, the person's commands, the agent's tools, a schedule that
 // fires in `konnect mcp` and in `konnect wake`, and a hosting machine that starts a remembered
 // agent once when its schedule comes due.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,6 +13,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { NotYet, TeamClient, Woke, parseArgs, serveMcp, type McpOptions } from '../src/konnect.js';
 import { ScheduleTimer, cronLine, cronTooOften, dueAt, everyMs, leavePending, nextCron, noticeOf, parseCron, schedFile, scheduleFault, schedulesOf, startCounting, unrunnable, writable, type ProfileSchedule } from '../src/schedule.js';
+import type { Profile } from '../src/config.js';
 import { scheduledStarts } from '../src/remembered.js';
 import { browse, exitOf, fails, machine, pressing, teams } from './team.js';
 
@@ -184,7 +185,7 @@ test('the timer: a schedule fires once at its time and is given again until the 
   expect(timer.when('hourly')! - clock.now()).toBe(59 * MIN);
   expect(iso(timer.when('morning-ci'))).toBe('2026-12-14T09:00:00.000Z');
 
-  // A new start counts from then: a konnect that wasn't running missed its times, and makes none up.
+  // A new start counts from then: a server that wasn't running missed its times, and makes none up.
   clock.go(26 * 60 * MIN);
   startCounting(file, clock.now());
   const later = new ScheduleTimer(file, clock.now);
@@ -337,7 +338,7 @@ test('a schedule added or given another time while the agent runs counts from wh
   expect(iso(tomorrow.when('half'))).toBe('2026-12-11T08:03:00.000Z');
 });
 
-// ---- against a Kolab started here ----------------------------------------------------------------
+// ---- against a server started here ----------------------------------------------------------------
 
 const connectTo = async (o: McpOptions) => {
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -403,14 +404,17 @@ test('konnect profile schedule: a person lists, sets and removes a profile\'s sc
 
   const real = TeamClient.prototype.agentConfig;
   // A schedule this konnect can't run (a zone this machine doesn't know, say) is shown as that, never left out, and a write of another keeps it.
-  const odd = jest.spyOn(TeamClient.prototype, 'agentConfig').mockImplementation(async function (this: TeamClient, ...a: Parameters<typeof real>) { const r = await real.apply(this, a); if (r.profile?.schedules) r.profile.schedules.push({ name: 'elsewhere', cron: '0 9 * * *', tz: 'Mars/Olympus', words: 'y' }); return r; });
+  const odder = <T extends { profile: Profile | null } | undefined>(r: T): T => { if (r?.profile?.schedules) r.profile.schedules.push({ name: 'elsewhere', cron: '0 9 * * *', tz: 'Mars/Olympus', words: 'y' }); return r; };
+  const realOf = TeamClient.prototype.agentConfigOf;
+  const odd = jest.spyOn(TeamClient.prototype, 'agentConfig').mockImplementation(async function (this: TeamClient, ...a: Parameters<typeof real>) { return odder(await real.apply(this, a)); });
+  const oddOf = jest.spyOn(TeamClient.prototype, 'agentConfigOf').mockImplementation(async function (this: TeamClient, ...a: Parameters<typeof realOf>) { return odder(await realOf.apply(this, a)); });
   const sent = jest.spyOn(TeamClient.prototype, 'setProfile').mockImplementation(async (name: string) => ({ changed: true, profile: { name, version: 9 } }) as never);
   try {
     expect((await ann.run(['profile', 'schedule', 'list', 'researcher'], { now })).split('\n').slice(-2)).toStrictEqual(['elsewhere  kept, but this konnect can\'t run it', '  why       the time zone "Mars/Olympus" isn\'t one this machine knows: a cron line needs one such as Europe/Berlin or America/Chicago']);
     expect(JSON.parse(await ann.run(['profile', 'schedule', 'list', 'researcher', '--json'], { now })).at(-1)).toMatchObject({ name: 'elsewhere', cannot_run: expect.stringMatching(/isn't one this machine knows/) });
     await ann.run(['profile', 'schedule', 'set', 'researcher', 'weekly', '--every', '7d', '--words', 'Sum up.']);
     expect((sent.mock.calls[0][1] as { schedules: ProfileSchedule[] }).schedules).toStrictEqual([{ name: 'morning-ci', cron: '30 8 * * *', tz: 'UTC', words: 'Check CI.' }, { name: 'elsewhere', cron: '0 9 * * *', tz: 'Mars/Olympus', words: 'y' }, { name: 'weekly', every: '7d', words: 'Sum up.' }]);
-  } finally { odd.mockRestore(); sent.mockRestore(); }
+  } finally { odd.mockRestore(); oddOf.mockRestore(); sent.mockRestore(); }
 
   // Against a service that keeps no schedules, a profile comes without the list: said, and nothing is written.
   const older = jest.spyOn(TeamClient.prototype, 'agentConfig').mockImplementation(async function (this: TeamClient, ...a: Parameters<typeof real>) { const r = await real.apply(this, a); if (r.profile) delete (r.profile as { schedules?: unknown }).schedules; return r; });
@@ -430,6 +434,7 @@ test('konnect mcp: the agent lists, sets and removes its profile\'s schedules; o
   for (const name of ['researcher', 'loner']) await ann.run(['agent', 'add', name, 'second'], { open: allow, self });
   const fileOf = (name: string) => `${ann.env.KONNECT_CONFIG_DIR}/agents/hub/${name}.json`;
   await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers', '--act-for', 'me']);
+  await ann.run(['agent', 'add', '--profile', 'researcher', 'researcher'], { self });
   const T0 = at(hourAhead());
   const clock = clockAt(iso(T0)!);
   const nine = iso(nextCron(parseCron('0 9 * * *')!, 'UTC', T0))!;
@@ -523,19 +528,24 @@ test('konnect mcp: the agent lists, sets and removes its profile\'s schedules; o
   // An older service gives a profile without schedules and knows no konjir_ran_schedule: no timer, and the tools say so.
   const real = TeamClient.prototype.agentConfig;
   const older = jest.spyOn(TeamClient.prototype, 'agentConfig').mockImplementation(async function (this: TeamClient, ...a: Parameters<typeof real>) { const r = await real.apply(this, a); if (r.profile) delete (r.profile as { schedules?: unknown }).schedules; return r; });
+  // It keeps no profile for an agent either: the entry names it (KONNECT_PROFILE).
+  const olderOf = jest.spyOn(TeamClient.prototype, 'agentConfigOf').mockImplementation(async () => undefined);
   ran.mockImplementation(async () => { throw new NotYet('the service can\'t keep when a schedule last ran yet'); });
   ran.mockClear();
-  const old = await connectTo(opts('researcher'));
+  const old = await connectTo(opts('researcher', { profile: 'researcher' }));
   pass = passing(old.s);
   try {
     await expect(call(old.c, 'konnect_schedule_list')).rejects.toThrow('konnect\'s service keeps no schedules yet: it is older than this konnect.');
     await pass(12);
     expect(old.events.filter((e) => e.meta.schedule)).toStrictEqual([]);
     expect(ran).not.toHaveBeenCalled();
-  } finally { await old.close(); older.mockRestore(); }
+  } finally { await old.close(); older.mockRestore(); olderOf.mockRestore(); }
 
   // A schedule this konnect can't run is said where the agent starts and in its list, and a write of another keeps it.
-  const odd = jest.spyOn(TeamClient.prototype, 'agentConfig').mockImplementation(async function (this: TeamClient, ...a: Parameters<typeof real>) { const r = await real.apply(this, a); if (r.profile?.schedules) r.profile.schedules.push({ name: 'elsewhere', cron: '0 9 * * *', tz: 'Mars/Olympus', words: 'y' }); return r; });
+  const odder = <T extends { profile: Profile | null } | undefined>(r: T): T => { if (r?.profile?.schedules) r.profile.schedules.push({ name: 'elsewhere', cron: '0 9 * * *', tz: 'Mars/Olympus', words: 'y' }); return r; };
+  const realOf = TeamClient.prototype.agentConfigOf;
+  const odd = jest.spyOn(TeamClient.prototype, 'agentConfig').mockImplementation(async function (this: TeamClient, ...a: Parameters<typeof real>) { return odder(await real.apply(this, a)); });
+  const oddOf = jest.spyOn(TeamClient.prototype, 'agentConfigOf').mockImplementation(async function (this: TeamClient, ...a: Parameters<typeof realOf>) { return odder(await realOf.apply(this, a)); });
   const said: string[] = [];
   const strange = await connectTo(opts('researcher', { log: (l) => said.push(l) }));
   try {
@@ -546,7 +556,7 @@ test('konnect mcp: the agent lists, sets and removes its profile\'s schedules; o
       await call(strange.c, 'konnect_schedule_remove', { name: 'often' });
       expect((sent.mock.calls[0][1] as { schedules: ProfileSchedule[] }).schedules.map((x) => x.name)).toContain('elsewhere');
     } finally { sent.mockRestore(); }
-  } finally { await strange.close(); odd.mockRestore(); }
+  } finally { await strange.close(); odd.mockRestore(); oddOf.mockRestore(); }
 
   // A service that keeps schedules but not when they ran: the schedule fires all the same.
   const half = await connectTo(opts('researcher'));
@@ -564,7 +574,7 @@ test('konnect wake: Claude Code\'s hook wakes the idle agent when a schedule is 
   await signIn(ann, annId, 'hub');
   await ann.run(['profile', 'set', 'helper', '--purpose', 'Helps']);
   await ann.run(['profile', 'schedule', 'set', 'helper', 'tidy', '--every', '10m', '--words', 'Tidy the branch list.']);
-  await ann.run(['agent', 'run', 'helper', 'claude'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self, start: async () => 0 });
+  await ann.run(['agent', 'run', '--profile', 'helper', 'helper', 'claude'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self, start: async () => 0 });
   const file = `${ann.env.KONNECT_CONFIG_DIR}/agents/hub/helper.json`;
   const clock = clockAt(hourAhead());
   // The agent's konnect started on the hour, as konnect mcp writes it.
@@ -668,7 +678,7 @@ test('a machine that hosts starts a remembered agent that isn\'t running when a 
     await eventually('the desk hosts, and says so', async () => /^desk\s+hosting/.test(await laptop.run(['host', 'list'])) && err.length > 0);
     const code = /konnect host pair desk (\S+)/.exec(err[0])![1];
     await laptop.run(['host', 'pair', 'desk', code]);
-    await laptop.run(['agent', 'run', '--on', 'desk', 'helper', 'claude'], { open: allow, pause: soon });
+    await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'helper', 'helper', 'claude'], { open: allow, pause: soon });
     expect(there.starts).toStrictEqual(['konnect_hub_helper']);
     const sched = schedFile(`${desk.env.KONNECT_CONFIG_DIR}/agents/hub/helper.json`);
 

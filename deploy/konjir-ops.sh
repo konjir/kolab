@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Day-to-day operations on the Terraform-managed Kolab. Provisioning lives in deploy/terraform and
-# runs from CI (.github/workflows/deploy.yml, D73); this reads Terraform's outputs, talks to the
-# running Kolab, and runs Terraform by hand.
+# Day-to-day operations on production's konnect server, which Terraform manages. Provisioning lives
+# in deploy/terraform and runs from CI (.github/workflows/deploy.yml, D73); this reads Terraform's
+# outputs, talks to the running server, and runs Terraform by hand.
 #
 #   deploy/konjir-ops.sh [--env production] <command> …
 #
 # --env names the environment, production, the only one there is (D83: staging dropped for now); it
 # is accepted so that scripts that name it, such as deploy/recovery-drill.sh, keep working.
 #
-#   connect <actor> <product|engineer> [owner]          register a person, or with owner an agent of that account,
-#                                                       granted Write in kolab $KONJIR_KOLAB (default kolab); open a session
-#   status                                              health, service state
-#   logs                                                last 200 lines from Kolab and Caddy
-#   cloudwatch-logs [since]                             Kolab's and Caddy's lines in CloudWatch Logs (default: the last 1h), following
+#   connect <actor> <team> [owner]                      register a person, or with owner an agent of that account,
+#                                                       granted Write in the team; open a session for it there
+#   status                                              health on the public host and each legacy host, service state
+#   logs                                                last 200 lines from the server and Caddy
+#   cloudwatch-logs [since]                             the server's and Caddy's lines in CloudWatch Logs (default: the last 1h), following
 #   alarms                                              each alarm's state, and the reason for it
 #   inject <kind> [min] [--yes-production]              set off one alarm on purpose, to check it emails (README: Logs and alarms):
 #                                                       crash, down [min], dead-job, errors, log-flood, disk-high [min],
@@ -24,7 +24,7 @@
 #                                                       deploying migration NNNN: its refusals, or that it applies cleanly;
 #                                                       an advisory one (0029) gates nothing, and says so
 #   admin-token                                         print the break-glass admin token
-#   rotate-admin-token [--off]                          write a new break-glass admin token to SSM and restart Kolab
+#   rotate-admin-token [--off]                          write a new break-glass admin token to SSM and restart the server
 #                                                       (W2.22); --off disables the break-glass instead, refused unless
 #                                                       a live admin can sign in (--off-without-an-admin-who-signs-in: anyway)
 #   terraform <args…>                                   terraform in deploy/terraform on production's state, e.g. terraform
@@ -68,12 +68,12 @@ admin_token() {
   aws ssm get-parameter --name "$(out admin_token_parameter)" --with-decryption --query Parameter.Value --output text
 }
 
-# Writes a new break-glass admin token to SSM, outside Terraform (W2.22, D69), and restarts Kolab
-# so it takes the new one: the old one stops working once Kolab is back. The value is never printed
-# or put on a command line; read it with admin-token when you need it. With --off, the parameter
-# holds `off` instead, and Kolab runs with the break-glass disabled: only Konjir admins, signed in
-# as themselves, run the admin verbs, and the last of them can't be removed. A new stack's Kolab
-# starts once this has written the parameter the first time.
+# Writes a new break-glass admin token to SSM, outside Terraform (W2.22, D69), and restarts the
+# server so it takes the new one: the old one stops working once the server is back. The value is
+# never printed or put on a command line; read it with admin-token when you need it. With --off, the
+# parameter holds `off` instead, and the server runs with the break-glass disabled: only Konjir
+# admins, signed in as themselves, run the admin verbs, and the last of them can't be removed. A new
+# stack's server starts once this has written the parameter the first time.
 cmd_rotate_admin_token() {
   local name file value off="" force=""
   for arg in "$@"; do
@@ -98,34 +98,45 @@ cmd_rotate_admin_token() {
   trap "rm -f '$file'" EXIT
   chmod 600 "$file"
   python3 -c 'import json, sys; print(json.dumps({"Name": sys.argv[1], "Type": "SecureString", "Overwrite": True, "Value": sys.stdin.read().strip(),
-    "Description": "Kolab break-glass admin token (W2.22): written by deploy/konjir-ops.sh rotate-admin-token, never by Terraform"}))' "$name" <<<"$value" >"$file"
+    "Description": "konnect break-glass admin token (W2.22): written by deploy/konjir-ops.sh rotate-admin-token, never by Terraform"}))' "$name" <<<"$value" >"$file"
   unset value
   aws ssm put-parameter --cli-input-json "file://$file" >/dev/null
-  echo "wrote a new value to $name; restarting Kolab so it takes it"
-  on_kolab "systemctl restart konjir.service && echo 'Kolab restarted'"
+  echo "wrote a new value to $name; restarting the server so it takes it"
+  on_server "systemctl restart konjir.service && echo 'the server restarted'"
   echo "the previous break-glass token no longer works. Read the new one with: deploy/konjir-ops.sh admin-token"
 }
 
-# Refuses unless Kolab has a live Konjir admin who can sign in, asked with the break-glass token in
-# SSM now. If that is already `off`, the break-glass is disabled already and there is nothing to
-# lose. Needs the kolab CLI locally (npm install), as connect does.
+# Runs an admin verb with this checkout's konnect CLI against production, with the break-glass token:
+#   konnect_admin <token> <verb> [key=value …]
+# The token goes in the CLI's environment (KONNECT_ADMIN_TOKEN), never on a command line. The verb's
+# result is printed as JSON, which the callers here read.
+konnect_admin() {
+  local token="$1" url
+  shift
+  url="$(out url)"
+  KONNECT_URL="$url" KONNECT_ADMIN_TOKEN="$token" "$ROOT/bin/konnect" admin "$@"
+}
+
+# Refuses unless the server has a live Konjir admin who can sign in, asked with the break-glass
+# token in SSM now. If that is already `off`, the break-glass is disabled already and there is
+# nothing to lose. Needs the konnect CLI locally (npm install), as connect does.
 require_an_admin_who_signs_in() {
   local current admins
   current="$(admin_token)"
   if [ "$current" = off ]; then unset current; return 0; fi
-  [ -d "$ROOT/node_modules" ] || die "run npm install in $ROOT first: --off checks Konjir's admins with the kolab CLI"
-  admins="$(KONJIR_URL="$(out url)" KONJIR_TOKEN="$current" "$ROOT/bin/kolab" admin_list_admins)" || { unset current; die "couldn't list Konjir's admins: $admins"; }
+  [ -d "$ROOT/node_modules" ] || die "run npm install in $ROOT first: --off checks Konjir's admins with the konnect CLI"
+  admins="$(konnect_admin "$current" list_admins)" || { unset current; die "couldn't list Konjir's admins: $admins"; }
   unset current
   python3 -c '
 import json, sys
 live = [a["actor"] for a in json.load(sys.stdin)["admins"] if not a["archived"] and a.get("signs_in")]
 if not live:
-    sys.exit("no live Konjir admin can sign in with GitHub, so with the break-glass off no one could run an admin verb. Make one first (kolab admin_make_admin, then admin_link_identity if they have no GitHub identity linked), or run rotate-admin-token --off-without-an-admin-who-signs-in to disable it anyway")
+    sys.exit("no live Konjir admin can sign in with GitHub, so with the break-glass off no one could run an admin verb. Make one first (konnect admin make_admin actor=<person>, then konnect admin link_identity if they have no GitHub identity linked), or run rotate-admin-token --off-without-an-admin-who-signs-in to disable it anyway")
 print("Konjir admins who can sign in: " + ", ".join(live))' <<<"$admins" || exit 1
 }
 
-# Run a shell command on Kolab through SSM Run Command and print its output.
-on_kolab() {
+# Run a shell command on the server's instance through SSM Run Command and print its output.
+on_server() {
   local instance cmd_id status
   instance="$(out instance_id)"
   cmd_id="$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
@@ -138,10 +149,10 @@ on_kolab() {
   done
   aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$instance" \
     --query '[StandardOutputContent, StandardErrorContent]' --output text
-  [ "$status" = Success ] || die "command on Kolab ended with status $status"
+  [ "$status" = Success ] || die "command on the server's instance ended with status $status"
 }
 
-# Runs deploy/preflight/<NNNN>.sql on Kolab's database, read-only, through Kolab's instance
+# Runs deploy/preflight/<NNNN>.sql on the database, read-only, through the server's instance
 # (deploy/preflight/run.cjs, as recovery-drill.sh runs recovery-verify.cjs): with the live release's
 # own pg module, the instance's environment (/etc/konjir/env) and its database URL from SSM, read
 # into a file only the konjir user can read, never printed or put on a command line. It prints the
@@ -163,50 +174,49 @@ printf '%s' '$sql' | base64 -d | gunzip >\"\$d/preflight.sql\"
 chown -R konjir:konjir \"\$d\"
 runuser -u konjir -- /usr/local/bin/node \"\$d/run.cjs\" \"\$d\" '$migration'"
   if head -1 "$HERE/preflight/$migration.sql" | grep -q '^-- advisory'; then
-    echo "preflight $migration (advisory: it gates nothing): read-only, on $ENV's database, through Kolab's instance with the live release's pg"
+    echo "preflight $migration (advisory: it gates nothing): read-only, on $ENV's database, through the server's instance with the live release's pg"
   else
-    echo "preflight $migration: read-only, on $ENV's database, through Kolab's instance with the live release's pg"
+    echo "preflight $migration: read-only, on $ENV's database, through the server's instance with the live release's pg"
   fi
-  on_kolab "$script"
+  on_server "$script"
 }
 
 cmd_connect() {
-  local actor="${1:-}" role="${2:-}" owner="${3:-}" kolab="${KONJIR_KOLAB:-kolab}" url admin token expires opened added granted existing
-  [ -n "$actor" ] && [[ "$role" =~ ^(product|engineer)$ ]] || die "usage: konjir-ops.sh connect <actor> <product|engineer> [owner]"
-  [ -d "$ROOT/node_modules" ] || die "run npm install in $ROOT first (the kolab CLI runs locally)"
+  local actor="${1:-}" team="${2:-}" owner="${3:-}" url admin token expires opened added granted existing
+  [ -n "$actor" ] && [ -n "$team" ] || die "usage: konjir-ops.sh connect <actor> <team> [owner]"
+  [ -d "$ROOT/node_modules" ] || die "run npm install in $ROOT first (the konnect CLI runs locally)"
   url="$(out url)"
   admin="$(admin_token)"
   # An actor registered already is reused only if it is what was asked for: a person, or an agent of
   # that same owner, with the access it already has. Any other refusal (an invalid id, an owner
-  # that isn't an account) stops here. A new actor gets Write on both layers of the kolab; an
-  # agent's grant is refused if its owner holds less there.
-  if added="$(KONJIR_URL="$url" KONJIR_TOKEN="$admin" "$ROOT/bin/kolab" admin_add_actor "id=$actor" ${owner:+"owner=$owner"} 2>&1)"; then
-    granted="$(KONJIR_URL="$url" KONJIR_TOKEN="$admin" "$ROOT/bin/kolab" admin_grant "kolab=$kolab" "to=$actor" level=write 2>&1)" \
-      || die "$actor was added, but not granted access to kolab $kolab: $granted"
+  # that isn't an account) stops here. A new actor gets Write in the team; an agent's grant is
+  # refused if its owner holds less there.
+  if added="$(konnect_admin "$admin" add_actor "id=$actor" ${owner:+"owner=$owner"} 2>&1)"; then
+    granted="$(konnect_admin "$admin" grant "team=$team" "to=$actor" level=write 2>&1)" \
+      || die "$actor was added, but not granted access to team $team: $granted"
   else
     [[ "$added" == *"actor $actor already exists"* ]] || die "$added"
-    existing="$(KONJIR_URL="$url" KONJIR_TOKEN="$admin" "$ROOT/bin/kolab" admin_list_actors \
+    existing="$(konnect_admin "$admin" list_actors \
       | python3 -c 'import json,sys;a=[x for x in json.load(sys.stdin)["actors"] if x["id"]==sys.argv[1]][0];print(a["owner"] or "")' "$actor")"
     [ "$existing" = "$owner" ] || die "$actor already exists as $([ -n "$existing" ] && echo "an agent of $existing" || echo "a person"), not as $([ -n "$owner" ] && echo "an agent of $owner" || echo "a person")"
   fi
-  opened="$(KONJIR_URL="$url" KONJIR_TOKEN="$admin" "$ROOT/bin/kolab" admin_open_session "actor=$actor" "role=$role" "kolab=$kolab")"
+  opened="$(konnect_admin "$admin" open_session "actor=$actor" "team=$team")"
+  unset admin
   token="$(python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])' <<<"$opened")"
   expires="$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("expires_at") or "never")' <<<"$opened")"
   unset opened
   cat <<EOF
 
-$actor ($role in kolab $kolab${owner:+, an agent of $owner}) can connect with this token. Send it privately; it works like a password.
-It expires at $expires (W2.22: hand-issued tokens last 30 days unless Kolab's KONJIR_HAND_ISSUED_TOKEN_DAYS says
+$actor (in team $team${owner:+, an agent of $owner}) can connect with this token. Send it privately; it works like a password.
+It expires at $expires (W2.22: hand-issued tokens last 30 days unless the server's KONJIR_HAND_ISSUED_TOKEN_DAYS says
 otherwise); run connect again for a new one then.
 
   Token:        $token
   Expires:      $expires
 
-  Claude Code:  claude mcp add --transport http konjir $url --header "Authorization: Bearer $token"
-  Shell / CLI:  export KONJIR_URL=$url KONJIR_TOKEN=$token
-                kolab instructions
+  Claude Code:  claude mcp add --transport http konnect $url --header "Authorization: Bearer $token"
 
-Revoke with:    KONJIR_URL=$url KONJIR_TOKEN=\$(deploy/konjir-ops.sh --env $ENV admin-token) bin/kolab admin_end_session actor=$actor
+Revoke with:    KONNECT_URL=$url KONNECT_ADMIN_TOKEN=\$(deploy/konjir-ops.sh --env $ENV admin-token) bin/konnect admin end_session actor=$actor
 EOF
 }
 
@@ -235,18 +245,18 @@ cmd_inject() {
     crash|down)
       site="https://$(out url | sed 's|^https://||; s|/mcp$||')"
       if [ "$what" = crash ]; then
-        echo "inject crash: kills the live Kolab at $site (SIGKILL); systemd restarts it 3 s later, and service-exited fires"
+        echo "inject crash: kills the live server at $site (SIGKILL); systemd restarts it 3 s later, and service-exited fires"
       else
         minutes="$(minutes_in "${minutes:-4}" 1 15 "down takes 1 to 15 minutes")"
-        echo "inject down: stops the live Kolab at $site for $minutes minutes, then systemd starts it again; healthz-failing fires"
+        echo "inject down: stops the live server at $site for $minutes minutes, then systemd starts it again; healthz-failing fires"
       fi
-      [ -n "$yes" ] || die "this breaks the production Kolab; run it again with --yes-production"
-      # down: systemd starts Kolab again from a timer of its own, so neither this shell nor SSM has
+      [ -n "$yes" ] || die "this breaks the production server; run it again with --yes-production"
+      # down: systemd starts the server again from a timer of its own, so neither this shell nor SSM has
       # to last the wait.
-      if [ "$what" = crash ]; then on_kolab_inject crash; else on_kolab_inject down "$minutes"; fi
+      if [ "$what" = crash ]; then on_server_inject crash; else on_server_inject down "$minutes"; fi
       return ;;
     dead-job)
-      line='{"level":"error","message":"injected by deploy/konjir-ops.sh inject dead-job: not a real job","event":"outbox_job_dead","kolab":"injected","_SYSTEMD_UNIT":"konjir.service"}' ;;
+      line='{"level":"error","message":"injected by deploy/konjir-ops.sh inject dead-job: not a real job","event":"outbox_job_dead","team":"injected","_SYSTEMD_UNIT":"konjir.service"}' ;;
     errors)
       # The alarm takes 2 of 3 five-minute periods, so 12 lines go in this period and 12 in the
       # one before.
@@ -314,18 +324,18 @@ await_alarm() {
 
 hhmm() { python3 -c 'import sys, time; print(time.strftime("%H:%MZ", time.gmtime(int(sys.argv[1]))))' "$1"; }
 
-# Runs inject_script on Kolab, through on_kolab, with a mode and its arguments (plain words). A
+# Runs inject_script on the server's instance, through on_server, with a mode and its arguments (plain words). A
 # preview runs from stdin and writes nothing. Every other mode runs the script from
 # /run/konjir-inject-<its hash>.sh, written only if absent (and atomically), since the units it
 # starts run that file: a later call never rewrites a script a unit is running. /run is a tmpfs.
-on_kolab_inject() {
+on_server_inject() {
   local encoded hash
   encoded="$(inject_script | gzip -9nc | base64 | tr -d '\n')"
   if [ "$1" = disk-high-preview ]; then
-    on_kolab "printf '%s' '$encoded' | base64 -d | gunzip | bash -s -- $*"
+    on_server "printf '%s' '$encoded' | base64 -d | gunzip | bash -s -- $*"
   else
     hash="$(inject_script | shasum -a 256 | cut -c1-12)"
-    on_kolab "f=/run/konjir-inject-$hash.sh; [ -f \$f ] || { printf '%s' '$encoded' | base64 -d | gunzip > \$f.new && mv -f \$f.new \$f; }; bash \$f $*"
+    on_server "f=/run/konjir-inject-$hash.sh; [ -f \$f ] || { printf '%s' '$encoded' | base64 -d | gunzip > \$f.new && mv -f \$f.new \$f; }; bash \$f $*"
   fi
 }
 
@@ -337,7 +347,7 @@ on_kolab_inject() {
 # but the group's IncomingBytes counts it), and is 16,000 bytes, under the copy's 16 KiB cap. They
 # are paced over 25 minutes, about 60 a second, well under journald's rate limit. The generator,
 # and the rotations it runs, are at the lowest CPU and I/O priority; journald, the copy and the
-# agent, which carry Kolab's own lines too, aren't (README: the log-flood row). The disk stays
+# agent, which carry the server's own lines too, aren't (README: the log-flood row). The disk stays
 # safe: journald compresses lines this repetitive to almost nothing; the flood rotates the copy
 # itself every 64 MB (its timer only runs every 10 minutes), so /var/log/konjir holds a few
 # hundred MB at most, and the rotated copies are removed when it ends; it stops if / has under
@@ -350,10 +360,10 @@ on_kolab_inject() {
 # refused unless the fill leaves 128 MB more than the floor, and the hold removes the file as soon
 # as / falls under the floor (a deploy's install, say). The file goes on any exit (a trap), after
 # it (ExecStopPost, even if killed), at the unit's bound, and at the next boot (a tmpfiles.d entry,
-# removed with the file). Kolab's database is on RDS, and its data volume (/var/lib/konjir) is a
+# removed with the file). The server's database is on RDS, and its data volume (/var/lib/konjir) is a
 # file system of its own, so neither is touched.
 #
-# no-logs: stops the CloudWatch agent, so nothing ships, while Kolab, Caddy and the journal copies
+# no-logs: stops the CloudWatch agent, so nothing ships, while the server, Caddy and the journal copies
 # keep running: their lines wait in /var/log/konjir, and the agent sends them, from where it
 # stopped, once it starts again. A systemd timer starts it at the bound whatever happens here (it
 # is enabled, so a reboot starts it too).
@@ -419,12 +429,12 @@ disk_plan() {
 case "$1" in
   crash)
     guard; need_agent
-    systemctl kill --signal=KILL konjir.service && echo "  killed Kolab; systemd restarts it in 3 s" ;;
+    systemctl kill --signal=KILL konjir.service && echo "  killed the server; systemd restarts it in 3 s" ;;
   down)
     guard
     systemctl reset-failed konjir-inject-start.timer konjir-inject-start.service 2>/dev/null || true
     systemd-run --quiet --collect --unit=konjir-inject-start --on-active="$2m" --timer-property=AccuracySec=1s /usr/bin/systemctl start konjir.service
-    systemctl stop konjir.service && echo "  stopped Kolab; systemd starts it again in $2 minutes (konjir-inject-start.timer)" ;;
+    systemctl stop konjir.service && echo "  stopped the server; systemd starts it again in $2 minutes (konjir-inject-start.timer)" ;;
 
   log-flood)
     target=$2 seconds=$3 delay=$4 unit=konjir-inject-log-flood
@@ -541,11 +551,11 @@ inject_log_flood() {
   [ "$into" -le 1800 ] || delay=$(( 3600 - into + 60 ))
   if [ "$delay" -eq 0 ]; then starts=now; else starts="at $(hhmm $(( now + delay ))) (in $(( delay / 60 )) minutes)"; fi
   echo "inject log-flood: writes $(( target >> 20 )) MiB of harmless lines, each marked 'konjir-ops inject log-flood', into konjir.service's"
-  echo "  journal, paced over $(( seconds / 60 )) minutes and starting $starts. They ship to the konjir stream like Kolab's own lines, and stay"
-  echo "  there 30 days, for about \$$(python3 -c 'import sys; print("%.2f" % (int(sys.argv[1]) / 1e9 * 0.5))' "$target") of ingestion. Kolab keeps running, but its own lines queue behind the flood's"
+  echo "  journal, paced over $(( seconds / 60 )) minutes and starting $starts. They ship to the konjir stream like the server's own lines, and stay"
+  echo "  there 30 days, for about \$$(python3 -c 'import sys; print("%.2f" % (int(sys.argv[1]) / 1e9 * 0.5))' "$target") of ingestion. The server keeps running, but its own lines queue behind the flood's"
   echo "  in the journal copy, and a line written as the copy is rotated (every minute or so) can be lost; the flood stops if / has under 2 GiB free."
   [ -n "$yes" ] || die "this floods the production instance's log shipping; run it again with --yes-production"
-  on_kolab_inject log-flood "$target" "$seconds" "$delay"
+  on_server_inject log-flood "$target" "$seconds" "$delay"
   echo "watch $alarm (deploy/konjir-ops.sh alarms): it fires once the hour's lines pass $(( threshold >> 20 )) MiB, so within the hour the"
   echo "flood ends in, and recovers in the hour after. To stop it early, in a shell: sudo systemctl stop konjir-inject-log-flood.timer konjir-inject-log-flood"
 }
@@ -558,19 +568,19 @@ inject_disk_high() {
   threshold="$(alarm_value "$alarm" Threshold)"; threshold="${threshold%.*}"
   echo "inject disk-high: fills the instance's root file system to $(( threshold + 1 ))%, past the alarm's ${threshold}%, with one file,"
   echo "  /var/tmp/konjir-inject-disk-high.fill, and holds it until the alarm fires, for at most $minutes minutes, then removes it."
-  echo "  Kolab keeps running; its database (RDS) and data volume aren't touched. The plan, from the instance (a read-only check):"
-  on_kolab_inject disk-high-preview "$threshold"
+  echo "  The server keeps running; its database (RDS) and data volume aren't touched. The plan, from the instance (a read-only check):"
+  on_server_inject disk-high-preview "$threshold"
   [ -n "$yes" ] || die "this fills the production instance's disk; run it again with --yes-production"
-  trap 'echo "interrupted: removing the file now"; on_kolab_inject disk-high-stop; exit 130' INT TERM HUP
-  on_kolab_inject disk-high-start "$threshold" $(( minutes * 60 ))
+  trap 'echo "interrupted: removing the file now"; on_server_inject disk-high-stop; exit 130' INT TERM HUP
+  on_server_inject disk-high-start "$threshold" $(( minutes * 60 ))
   echo "watching $alarm: the agent reports every minute, and the alarm takes two 5-minute periods over ${threshold}%, so 10 to 15 minutes"
   if await_alarm "$alarm" $(( minutes * 60 )); then
     trap - INT TERM HUP
-    on_kolab_inject disk-high-stop
+    on_server_inject disk-high-stop
     echo "$alarm fired; its email is on its way, and its OK one follows within about 10 minutes"
   else
     trap - INT TERM HUP
-    on_kolab_inject disk-high-stop
+    on_server_inject disk-high-stop
     die "$alarm didn't fire within $minutes minutes (if the hold ended early, its journal says why: journalctl -u konjir-inject-disk-high); see deploy/konjir-ops.sh alarms"
   fi
 }
@@ -581,30 +591,33 @@ inject_no_logs() {
   alarm="$(alarm_named no-logs)"
   refuse_if_alarm "$alarm"
   echo "inject no-logs: stops the CloudWatch agent on the instance until the alarm fires, for at most $minutes minutes, then starts it again."
-  echo "  Kolab, Caddy and the journal copies keep running, and their lines ship once the agent is back; meanwhile the other log alarms are blind."
+  echo "  The server, Caddy and the journal copies keep running, and their lines ship once the agent is back; meanwhile the other log alarms are blind."
   echo "  A deploy meanwhile starts the agent again (observe.sh), which ends the inject early, and the alarm doesn't fire."
   [ -n "$yes" ] || die "this stops log shipping from the production instance; run it again with --yes-production"
-  trap 'echo "interrupted: starting the agent again"; on_kolab_inject no-logs-restore; exit 130' INT TERM HUP
-  on_kolab_inject no-logs-start "$minutes"
+  trap 'echo "interrupted: starting the agent again"; on_server_inject no-logs-restore; exit 130' INT TERM HUP
+  on_server_inject no-logs-start "$minutes"
   echo "watching $alarm: it fires after three 10-minute periods with no fresh heartbeat, so in 30 to 45 minutes"
   if await_alarm "$alarm" $(( minutes * 60 )); then
     trap - INT TERM HUP
-    on_kolab_inject no-logs-restore
+    on_server_inject no-logs-restore
     echo "$alarm fired; its email is on its way. The heartbeats held back ship now, so its OK email follows within about 10 minutes"
   else
     trap - INT TERM HUP
-    on_kolab_inject no-logs-restore
+    on_server_inject no-logs-restore
     die "$alarm didn't fire within $minutes minutes (a deploy meanwhile starts the agent early); see deploy/konjir-ops.sh alarms"
   fi
 }
 
 case "${1:-}" in
   connect)       shift; cmd_connect "$@" ;;
-  status)        url="$(out url)"; printf 'health (%s): ' "${url%/mcp}/healthz"
-                 curl -fsS --max-time 5 "${url%/mcp}/healthz" || printf 'not answering'; echo
-                 on_kolab "systemctl --no-pager --lines=0 status konjir caddy | grep -E '●|Active:'; echo \"live release: \$(readlink -f /opt/konjir/current)\"" ;;
-  logs)          on_kolab "journalctl -u konjir -u caddy -n 200 --no-pager" ;;
-  bootstrap-log) on_kolab "tail -n 200 /var/log/konjir-bootstrap.log" ;;
+  status)        # shellcheck disable=SC2046 # one legacy URL per word; none from a state before them
+                 for url in "$(out url)" $(tf output -json legacy_urls 2>/dev/null | python3 -c 'import json,sys;print(" ".join(json.load(sys.stdin)))' 2>/dev/null); do
+                   printf 'health (%s): ' "${url%/mcp}/healthz"
+                   curl -fsS --max-time 5 "${url%/mcp}/healthz" || printf 'not answering'; echo
+                 done
+                 on_server "systemctl --no-pager --lines=0 status konjir caddy | grep -E '●|Active:'; echo \"live release: \$(readlink -f /opt/konjir/current)\"" ;;
+  logs)          on_server "journalctl -u konjir -u caddy -n 200 --no-pager" ;;
+  bootstrap-log) on_server "tail -n 200 /var/log/konjir-bootstrap.log" ;;
   shell)         command -v session-manager-plugin >/dev/null || die "install the Session Manager plugin: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
                  aws ssm start-session --target "$(out instance_id)" ;;
   admin-token)   admin_token ;;

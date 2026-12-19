@@ -1,0 +1,4 @@
+{
+  "app": "npx tsx bin/konnect.ts",
+  "output": "cdk.out"
+}

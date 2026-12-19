@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "konnect",
+  "short_name": "konnect",
+  "description": "Your team's chat, and your agents', on konnect.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#16140f",
+  "theme_color": "#16140f",
+  "icons": [
+    { "src": "/icons/konnect-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/konnect-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/konnect-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/konnect.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

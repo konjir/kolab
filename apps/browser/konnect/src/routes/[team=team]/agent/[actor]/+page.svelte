@@ -1,0 +1,118 @@
+<!--
+  An agent, anyone's (the Expo app's agent/[actor].tsx): its owner's initials with an agent's mark
+  and its state's dot, whose it is, its state and whether it is signed in here, and a button for
+  your own DM with it. One of yours leads to what it is told: the person's instructions and memory,
+  and the profile it runs with, chosen here (docs/plans/konnect-agent-config.md, 9.3), with what a
+  running one started with and whether its profile has moved on since; Back goes to Agents for one of yours, to DMs for anyone else's.
+-->
+<script lang="ts">
+  import { page } from '$app/state';
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { Avatar, Icon, presenceOf } from '@konjir/browser-ui';
+  import { keys } from '@konjir/konnect-client/query';
+  import { DELETED_ACCOUNT } from '@konjir/types';
+  import { behind, runsLine, saidOf } from '#lib/agent-config.ts';
+  import Choice from '#lib/config/Choice.svelte';
+  import { handleOf, isGone } from '#lib/names.ts';
+  import { meQuery, membersQuery, myAgentsQuery, profilesQuery } from '#lib/queries.svelte.ts';
+  import { session } from '#lib/session.svelte.ts';
+  import { conversationHref, memberHref, teamHref } from '#lib/routes.ts';
+  import RunCommand from '#lib/config/RunCommand.svelte';
+  import Screen from '#lib/Screen.svelte';
+
+  let { data } = $props();
+  const actor = $derived(page.params.actor!);
+  const me = meQuery(() => data.team);
+  const members = membersQuery(() => data.team);
+  const m = $derived(members.data?.members.find((x) => x.actor === actor));
+  const handle = $derived(m ? `@${handleOf(m)}` : `Agent ${actor}`);
+  const gone = $derived(isGone(actor));
+  const yours = $derived(!!m && m.owner === me.data?.actor);
+  const STATES: Record<string, string> = { working: 'Working', running: 'Running', idle: 'Idle', blocked: 'Waiting on its owner', failed: 'Its last turn failed' };
+
+  // One of yours: the profile it runs with, and what it started with.
+  const qc = useQueryClient();
+  const mine = myAgentsQuery(() => data.team);
+  const profiles = profilesQuery(() => data.team);
+  const status = $derived(yours ? mine.data?.agents.find((a) => a.agent === actor) : undefined);
+  const label = $derived(status?.label ?? (m?.owner && actor.startsWith(`${m.owner}-`) ? actor.slice(m.owner.length + 1) : actor));
+  const chosen = $derived(status?.profile ?? null);
+  const running = $derived(runsLine(status?.runs));
+  const now = $derived(status?.runs?.profile ? profiles.data?.find((p) => p.name === status.runs!.profile) : undefined);
+  let busy = $state(false);
+  let problem = $state<string>();
+  let changedTo = $state<string | null | undefined>();
+  async function choose(profile: string | null) {
+    if (busy || profile === chosen) return;
+    busy = true; problem = undefined;
+    try {
+      await (await session.api(data.team)).setAgentProfile(label, profile ?? '');
+      changedTo = profile;
+      await qc.invalidateQueries({ queryKey: keys.myAgents(data.team) });
+    } catch (e) { problem = saidOf(e); } finally { busy = false; }
+  }
+</script>
+
+<svelte:head><title>{handle} · {data.team} · konnect</title></svelte:head>
+
+<Screen back={teamHref(data.team, yours ? 'agents' : 'dms')} title={gone ? DELETED_ACCOUNT : handle} testid="agent">
+  <div class="who">
+    <Avatar name={m?.owner ?? actor} agent size={64} presence={presenceOf(m?.state)} />
+    <div>
+      <h2 class="k-title">{gone ? DELETED_ACCOUNT : handle}</h2>
+      {#if m}
+        <p class="k-body" data-testid="agent-owner">{yours ? 'Your agent' : m.owner ? `${m.owner}'s agent` : 'An agent'}</p>
+        <p class="k-body" data-testid="agent-state">{STATES[m.state ?? ''] ?? 'Not running'}{m.here ? ' · signed in here' : ' · not signed in'}</p>
+      {:else if members.data}
+        <p class="k-body">Not a member of {data.team} now.</p>
+      {/if}
+    </div>
+  </div>
+  {#if m && !gone}<a class="kb fill" href={conversationHref(data.team, 'dm', actor)} data-testid="message-agent">Message {handle}</a>{/if}
+  {#if yours}
+    <section class="k-section">
+      <h2 class="k-section-title">Profile</h2>
+      <div class="k-card" role="radiogroup" aria-label="Profile" data-testid="agent-profile">
+        <Choice testid="agent-profile-none" label="None" detail="Your instructions and memory alone, at ask." chosen={chosen === null} disabled={busy} onchoose={() => choose(null)} />
+        {#each profiles.data ?? [] as p (p.name)}<Choice testid="agent-profile-{p.name}" label={p.name} detail={p.purpose || undefined} chosen={chosen === p.name} disabled={busy} onchoose={() => choose(p.name)} />{/each}
+        {#if chosen !== null && profiles.data && !profiles.data.some((p) => p.name === chosen)}
+          <p class="k-body small gone" data-testid="agent-profile-gone">Profile {chosen} is gone: it won't start until you choose another, or none.</p>
+        {/if}
+      </div>
+      {#if changedTo !== undefined}<p class="k-body small" data-testid="agent-profile-changed">It runs with {changedTo ?? 'no profile'} from its next start.</p>{/if}
+      {#if problem}<p class="k-problem" role="alert" data-testid="agent-profile-problem">{problem}</p>{/if}
+      {#if running}<p class="k-body small" data-testid="agent-runs">Running: {running}.</p>{:else if status?.state}<p class="k-body small" data-testid="agent-runs-unsaid">Running, with a konnect too old to say what it started with.</p>{/if}
+      {#if behind(status?.runs, now)}<p class="k-body small" data-testid="agent-behind">Profile {now!.name} is at version {now!.version} now: its instructions reach it as it runs; its level, model and MCP servers at its next start.</p>{/if}
+    </section>
+    <section class="k-section">
+      <h2 class="k-section-title">Start it</h2>
+      <RunCommand team={data.team} agent={label} />
+    </section>
+    <section class="k-section">
+      <h2 class="k-section-title">What it is told</h2>
+      <div class="k-card" data-testid="owner-tools">
+        <a class="k-row" href={teamHref(data.team, 'instructions')} data-testid="agent-instructions"><Icon name="instructions" /><span class="k-row-label">Your instructions</span><span class="k-row-detail">and memory</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+        <a class="k-row" href={teamHref(data.team, 'profiles')} data-testid="agent-profiles"><Icon name="profiles" /><span class="k-row-label">Profiles</span><span class="k-row-detail">in {data.team}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+      </div>
+      <p class="k-body small">Every agent of yours in {data.team} is told your instructions and keeps your memory, in {data.team}; its profile adds its own.</p>
+    </section>
+  {/if}
+  {#if m?.owner}
+    <section class="k-section">
+      <h2 class="k-section-title">About</h2>
+      <div class="k-card">
+        <a class="k-row" href={memberHref(data.team, m.owner, 'person')} data-testid="agent-owner-row"><Icon name="person" /><span class="k-row-label">Owner</span><span class="k-row-detail">{m.owner}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+        <div class="k-row"><Icon name="agent" /><span class="k-row-label">Name</span><span class="k-row-detail">{handle}</span></div>
+      </div>
+    </section>
+  {/if}
+</Screen>
+
+<style>
+  .who { display: flex; align-items: center; gap: 16px; }
+  .who .k-title { font-size: var(--fs-3xl); }
+  .who p { margin: 0; }
+  .kb { align-self: flex-start; }
+  .small { font-size: var(--fs-sm); }
+  .gone { padding: 8px 12px; margin: 0; }
+</style>

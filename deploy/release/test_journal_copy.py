@@ -75,15 +75,15 @@ class Lines(unittest.TestCase):
         self.assertIsNone(jc.line_of(entry('  '), 'konjir'))
 
     def test_a_long_dead_job_line_is_capped_and_still_counts(self):
-        error = 'Error: cascade failed kjs_tok123 ' + 'x' * 40000 + '\n    at frame\n' * 200
-        raw = json.dumps({'time': 't', 'level': 'error', 'message': 'outbox job cascade for version v1 is dead after 10 failed attempts',
-                          'event': 'outbox_job_dead', 'id': '42', 'kolab': 'kolab', 'attempts': 10, 'error': error})
+        error = 'Error: push failed kjs_tok123 ' + 'x' * 40000 + '\n    at frame\n' * 200
+        raw = json.dumps({'time': 't', 'level': 'error', 'message': 'outbox job push is dead after 10 failed attempts',
+                          'event': 'outbox_job_dead', 'id': '42', 'team': 'hub', 'job': 'push', 'attempts': 10, 'error': error})
         self.assertGreater(len(raw), 40000)
         line = jc.line_of(entry(raw), 'konjir')
         self.assertLessEqual(len(line.encode('utf-8')), jc.MAX_LINE)
         parsed = json.loads(line)
-        self.assertEqual((parsed['level'], parsed['event'], parsed['id'], parsed['_SYSTEMD_UNIT'], parsed['truncated']), ('error', 'outbox_job_dead', '42', 'konjir.service', True))
-        self.assertTrue(parsed['error'].startswith('Error: cascade failed kjs_*** '))
+        self.assertEqual((parsed['level'], parsed['event'], parsed['id'], parsed['team'], parsed['_SYSTEMD_UNIT'], parsed['truncated']), ('error', 'outbox_job_dead', '42', 'hub', 'konjir.service', True))
+        self.assertTrue(parsed['error'].startswith('Error: push failed kjs_*** '))
         self.assertTrue(parsed['error'].endswith(jc.TRUNCATED))
 
     def test_a_json_line_of_many_fields_is_capped(self):

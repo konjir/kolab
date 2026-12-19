@@ -1,0 +1,41 @@
+{
+  "name": "@konjir/deploy-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Tests of the deploy and release scripts, the image's entry and the marketing site's build, which no other project owns",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
+  },
+  "devDependencies": {
+    "@konjir/db": "*",
+    "@konjir/engine": "*",
+    "@konjir/server": "*"
+  },
+  "nx": {
+    "targets": {
+      "test": {
+        "dependsOn": [
+          "^build"
+        ],
+        "inputs": [
+          "default",
+          "^production",
+          "jest",
+          "{workspaceRoot}/deploy/release/**/*",
+          "{workspaceRoot}/deploy/image/**/*",
+          "{workspaceRoot}/deploy/preflight/**/*",
+          "{workspaceRoot}/deploy/recovery-verify.cjs",
+          "{workspaceRoot}/deploy/site/**/*",
+          "{workspaceRoot}/site/**/*",
+          "{workspaceRoot}/tools/release-steps.mjs",
+          "{workspaceRoot}/.github/workflows/*.yml",
+          "{workspaceRoot}/deploy/terraform/modules/site/www-redirect.js.tftpl",
+          "{workspaceRoot}/brand/konjir-mark-tile.svg"
+        ]
+      }
+    }
+  }
+}

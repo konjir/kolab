@@ -1,4 +1,4 @@
-// NestJS's lines and 5xx answers as Kolab's JSON log lines (P11, D68).
+// NestJS's lines and 5xx answers as konnect's JSON log lines (P11, D68).
 import { EventEmitter } from 'node:events';
 import { expect, test } from '@jest/globals';
 import { createLogger, type LogLevel } from '@konjir/log';

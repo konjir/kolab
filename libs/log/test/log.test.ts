@@ -9,12 +9,12 @@ const VECTORS = JSON.parse(readFileSync(new URL('./mask-vectors.json', import.me
 const NOW = new Date('2026-10-22T12:00:00.000Z');
 
 test('a line is one JSON object: time, level and message first, then the fields', () => {
-  const line = logLine('error', 'outbox job is dead', { event: 'outbox_job_dead', kolab: 'kolab', actor: 'lee', attempts: 10 }, NOW);
+  const line = logLine('error', 'outbox job is dead', { event: 'outbox_job_dead', team: 'team', actor: 'lee', attempts: 10 }, NOW);
   expect(line).not.toContain('\n');
-  expect(Object.keys(JSON.parse(line))).toStrictEqual(['time', 'level', 'message', 'event', 'kolab', 'actor', 'attempts']);
+  expect(Object.keys(JSON.parse(line))).toStrictEqual(['time', 'level', 'message', 'event', 'team', 'actor', 'attempts']);
   expect(JSON.parse(line)).toStrictEqual({
     time: '2026-10-22T12:00:00.000Z', level: 'error', message: 'outbox job is dead',
-    event: 'outbox_job_dead', kolab: 'kolab', actor: 'lee', attempts: 10,
+    event: 'outbox_job_dead', team: 'team', actor: 'lee', attempts: 10,
   });
 });
 
@@ -81,7 +81,7 @@ test('an Error as the message is its masked message', () => {
   expect(JSON.parse(logLine('error', new Error('lost kjs_tok'), {}, NOW)).message).toBe('lost kjs_***');
 });
 
-test('maskTokens keeps its meaning: Kolab\'s and GitHub\'s tokens only', () => {
+test('maskTokens keeps its meaning: konnect\'s and GitHub\'s tokens only', () => {
   expect(maskTokens(new Error('kjs_abc postgres://u:p@h/d'))).toBe('kjs_*** postgres://u:p@h/d');
   expect(maskTokens('plain')).toBe('plain');
 });
@@ -89,13 +89,13 @@ test('maskTokens keeps its meaning: Kolab\'s and GitHub\'s tokens only', () => {
 test('a logger writes each line to its sink at its level, with its base fields under the line\'s own', () => {
   const lines: [LogLevel, Record<string, unknown>][] = [];
   const logger = createLogger((level, line) => lines.push([level, JSON.parse(line)]));
-  const scoped = logger.with({ kolab: 'kolab', actor: 'lee' });
+  const scoped = logger.with({ team: 'team', actor: 'lee' });
   scoped.info('one');
   scoped.warn('two', { actor: 'eng-1' });
   logger.error('three', { event: 'x' });
-  expect(lines.map(([level, l]) => [level, l.level, l.message, l.kolab, l.actor, l.event])).toStrictEqual([
-    ['info', 'info', 'one', 'kolab', 'lee', undefined],
-    ['warn', 'warn', 'two', 'kolab', 'eng-1', undefined],
+  expect(lines.map(([level, l]) => [level, l.level, l.message, l.team, l.actor, l.event])).toStrictEqual([
+    ['info', 'info', 'one', 'team', 'lee', undefined],
+    ['warn', 'warn', 'two', 'team', 'eng-1', undefined],
     ['error', 'error', 'three', undefined, undefined, 'x'],
   ]);
 });

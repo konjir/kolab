@@ -1,21 +1,21 @@
 /**
- * The Kolab side of the bridge: an MCP client of Kolab that subscribes to the
+ * The konnect side of the bridge: an MCP client of konnect that subscribes to the
  * session's inbox and answers over subscriptions/listen, reads each resource
- * Kolab signals, and hands a channel message for each change to `forward`.
- * It reconnects, with backoff, whenever Kolab goes away or stops answering.
+ * konnect signals, and hands a channel message for each change to `forward`.
+ * It reconnects, with backoff, whenever konnect goes away or stops answering.
  *
- * It reaches Kolab with a hand-issued session token (KONJIR_TOKEN), or with a
- * sign-in kept by @konjir/login (W3.5, D55), the one `kolab login` keeps for
- * the same MCP URL. A sign-in's access token lasts 15 minutes, and Kolab closes
+ * It reaches konnect with a hand-issued session token (KONJIR_TOKEN), or with a
+ * sign-in kept by @konjir/login (W3.5, D55), the one `konjir login` keeps for
+ * the same MCP URL. A sign-in's access token lasts 15 minutes, and konnect closes
  * a listen stream when its token expires or a refresh rotates it (API4): the
  * bridge then connects again, the MCP client refreshing the token under the
  * credentials file's lock, and re-reads what changed meanwhile.
  *
- * It also passes Kolab's own tools, resources and prompts through to Claude Code (W3.8, D61), on
+ * It also passes konnect's own tools, resources and prompts through to Claude Code (W3.8, D61), on
  * this same connection and sign-in, so Claude Code needs one Konjir server and one sign-in: one
- * session per agent (ENF4) holds. It lists them from Kolab, refreshing on list_changed and on each
+ * session per agent (ENF4) holds. It lists them from konnect, refreshing on list_changed and on each
  * reconnect, and forwards each call as it came. A call is sent once: the MCP client sends it again
- * only after Kolab answered 401, which Kolab gives before it runs anything (a token expired or
+ * only after konnect answered 401, which konnect gives before it runs anything (a token expired or
  * rotated mid-call, refreshed under the lock), never after a timeout or a lost connection.
  */
 import { Client, StreamableHTTPClientTransport, type FetchLike } from '@modelcontextprotocol/client';
@@ -32,11 +32,11 @@ export interface BridgeOptions {
   /** With no sign-in kept yet: another channel's browser sign-in is under way, which this one will use. */
   awaiting?: 'another-channel';
   /**
-   * What this bridge tells Kolab it is, at MCP's initialize: `konjir-channel-bridge` and its version
-   * by default, as konnect's bridges say; the kolab CLI's channel says `kolab` (words.ts, KOLAB_CLIENT).
+   * What this bridge tells konnect it is, at MCP's initialize: `konjir-channel-bridge` and its version
+   * by default, as konnect's bridges say.
    */
   clientInfo?: { name: string; version: string };
-  /** The command that signs this bridge's sign-in in again, as the session is told it; `kolab login --url <url>` by default. */
+  /** The command that signs this bridge's sign-in in again, as the session is told it; `konjir login --url <url>` by default. */
   loginCommand?: string;
   /** KONJIR_AGENT: the actor this bridge's sign-in must work as. Any other, and it serves and hears nothing. */
   agent?: string;
@@ -46,17 +46,17 @@ export interface BridgeOptions {
   log(line: string): void;
   /**
    * Reconnect delays: doubles from `initialMs` up to `maxMs`, back to `initialMs` only once a
-   * stream has lived `steadyMs` (60 s by default), so a Kolab that admits and closes at once is
+   * stream has lived `steadyMs` (60 s by default), so a server that admits and closes at once is
    * not asked again every second.
    */
   backoff?: { initialMs: number; maxMs: number; steadyMs?: number };
-  /** How often to check on Kolab while listening, and how long to wait for the reply. */
+  /** How often to check on konnect while listening, and how long to wait for the reply. */
   liveness?: { intervalMs: number; timeoutMs: number };
-  /** The fetch the Kolab transport uses (tests stand in a network here). */
+  /** The fetch the server transport uses (tests stand in a network here). */
   fetch?: FetchLike;
   /**
-   * Passing Kolab through (W3.8): how long a call waits for a connection to Kolab when there is
-   * none just now (reconnecting, say), and how long it waits for Kolab's answer once sent.
+   * Passing konnect through (W3.8): how long a call waits for a connection to konnect when there is
+   * none just now (reconnecting, say), and how long it waits for konnect's answer once sent.
    */
   passthrough?: { connectWaitMs?: number; callTimeoutMs?: number };
   /**
@@ -64,27 +64,27 @@ export interface BridgeOptions {
    * Konjir channel's own words (messages.ts) by default. konnect's `konnect mcp` gives its own.
    */
   describe?: { change: typeof describeChange; startup: typeof describeStartup };
-  /** Whether to read and pass through Kolab's lists of tools, prompts and resources (true by default); konnect serves its own tools. */
+  /** Whether to read and pass through konnect's lists of tools, prompts and resources (true by default); konnect serves its own tools. */
   catalog?: boolean;
   /** What the session calls this channel in what it is told: "Konjir channel" by default. */
   channelName?: string;
 }
 
-/** What Kolab lists, passed through to Claude Code. */
+/** What konnect lists, passed through to Claude Code. */
 export type ListKind = 'tools' | 'prompts' | 'resources' | 'resourceTemplates';
 const LIST_KINDS: ListKind[] = ['tools', 'prompts', 'resources', 'resourceTemplates'];
 
-/** A call the bridge didn't send to Kolab at all: nothing of it reached Kolab. */
+/** A call the bridge didn't send to konnect at all: nothing of it reached konnect. */
 export class NotSent extends Error {}
-/** A call the bridge couldn't pass to Kolab, because it has no connection to Kolab now. Nothing was sent. */
+/** A call the bridge couldn't pass to konnect, because it has no connection to konnect now. Nothing was sent. */
 export class NotConnected extends NotSent {}
 
 /** The sign-in kept for KONJIR_AGENT works as someone else: the bridge serves and hears nothing with it. */
 class WrongActor extends Error {}
 
-export interface Whoami { actor: string; role: string; layer: string; subscribe: string[] }
+export interface Whoami { actor: string; subscribe: string[] }
 
-/** Kolab answered, but the token can't drive a channel: it isn't an agent session token. */
+/** konnect answered, but the token can't drive a channel: it isn't an agent session token. */
 class NotAnAgentToken extends Error {}
 
 /** No sign-in is kept for the URL (the credentials file has none, or it was forgotten). */
@@ -93,14 +93,14 @@ class SignedOut extends Error {}
 /** Why a connection ended, other than the subscription closing. */
 type Ended = 'refused' | 'unresponsive' | 'stopped';
 
-export class KolabBridge {
+export class KonnectBridge {
   private stopped = false;
   private wake!: () => void;
   /** Resolves once stop() is called. */
   private readonly stopping = new Promise<'stopped'>((resolve) => { this.wake = () => resolve('stopped'); });
   /** The connection in use, so stop() can close it. */
   private client?: Client;
-  /** Aborts every request to Kolab, connecting included, when stop() is called. */
+  /** Aborts every request to konnect, connecting included, when stop() is called. */
   private readonly abort = new AbortController();
   private running?: Promise<void>;
   /** The last contents seen of each resource, so a change is described against what came before. */
@@ -113,23 +113,23 @@ export class KolabBridge {
   private hadSignIn = false;
   /** The problem last reported, so a retry loop doesn't repeat itself. */
   private lastProblem?: string;
-  /** Who this session is, once Kolab has said. */
+  /** Who this session is, once konnect has said. */
   me?: Whoami;
   /** Called each time a subscription is open and caught up; for tests. */
   onListening?: (me: Whoami) => void;
   /** Called with each reconnect delay as the bridge starts to wait it; for tests. */
   onBackoff?: (delayMs: number) => void;
-  /** Called when one of Kolab's lists, as passed through, has changed (or is first known). */
+  /** Called when one of konnect's lists, as passed through, has changed (or is first known). */
   onListChanged?: (kind: ListKind) => void;
-  /** Kolab's lists as last read: what Claude Code is shown, unchanged. */
+  /** konnect's lists as last read: what Claude Code is shown, unchanged. */
   private readonly catalog = new Map<ListKind, { json: string; items: unknown[] }>();
-  /** The connection to Kolab that is listening now, which passes calls through; none while (re)connecting. */
+  /** The connection to konnect that is listening now, which passes calls through; none while (re)connecting. */
   private live?: Client;
   private readonly liveWaiters = new Set<() => void>();
   /** Calls in flight on each connection, so a connection being replaced is closed only once they are answered. */
   private readonly inflight = new Map<Client, Set<Promise<unknown>>>();
   /** Why there is no connection just now, as the person should hear it. */
-  private down = 'it is still connecting to Kolab';
+  private down = 'it is still connecting to konnect';
 
   constructor(private readonly opts: BridgeOptions) {
     if (!!opts.token === !!opts.login) throw new Error('the bridge takes a token or a sign-in, exactly one');
@@ -139,10 +139,10 @@ export class KolabBridge {
   private get channel() { return this.opts.channelName ?? 'Konjir channel'; }
 
   /** The command the session is told signs this bridge in again. */
-  private get loginCommand() { return this.opts.loginCommand ?? `kolab login --url ${safeUrl(this.opts.url)}`; }
+  private get loginCommand() { return this.opts.loginCommand ?? `konjir login --url ${safeUrl(this.opts.url)}`; }
 
-  /** What the bridge reaches Kolab with, as the person knows it. */
-  private get credential() { return this.opts.login ? `the sign-in kolab login keeps for ${safeUrl(this.opts.url)}` : 'KONJIR_TOKEN'; }
+  /** What the bridge reaches konnect with, as the person knows it. */
+  private get credential() { return this.opts.login ? `the sign-in konjir login keeps for ${safeUrl(this.opts.url)}` : 'KONJIR_TOKEN'; }
 
   start() {
     this.running ??= this.run();
@@ -162,7 +162,7 @@ export class KolabBridge {
 
   /**
    * Any text fit to log or send: no token appears in it. The token given, the sign-in's tokens as
-   * kept now, and anything shaped like a Kolab secret (a session or access token kjs_, a refresh
+   * kept now, and anything shaped like a server secret (a session or access token kjs_, a refresh
    * token kjr_, a code kjc_) are masked.
    */
   redact(text: string) {
@@ -206,8 +206,8 @@ export class KolabBridge {
         const ended = new Promise<Ended>((resolve) => { end = resolve; });
         let endedBy: Ended | undefined;
         const stop = (why: Ended) => { endedBy ??= why; end(why); };
-        // Kolab closes an ended session's streams (D41). A read it refuses all the same
-        // (a Kolab from before that) ends this connection, so the loop reconnects and
+        // konnect closes an ended session's streams (D41). A read it refuses all the same
+        // (a server from before that) ends this connection, so the loop reconnects and
         // the reconnect reports the refusal.
         const c = client;
         const enqueue = (uri: string, onBody?: (body: unknown) => void) => {
@@ -217,7 +217,7 @@ export class KolabBridge {
           });
         };
         client.setNotificationHandler('notifications/resources/updated', (n) => enqueue(n.params.uri));
-        // Kolab's lists, passed through: re-read when Kolab says one changed.
+        // konnect's lists, passed through: re-read when konnect says one changed.
         // Without a catalog (konnect), none is asked for, and none read.
         const caps = this.opts.catalog === false ? {} : client.getServerCapabilities() ?? {};
         client.setNotificationHandler('notifications/tools/list_changed', () => { void this.refresh(c, ['tools']); });
@@ -240,13 +240,13 @@ export class KolabBridge {
 
         if (endedBy) {
           await subscription.close().catch(() => undefined);
-          this.log(`Kolab refused a read with ${this.credential}; reconnecting`);
+          this.log(`konnect refused a read with ${this.credential}; reconnecting`);
         } else {
           this.lastProblem = undefined;
-          // Kolab's lists, read afresh on every connection, so a change missed while away is caught.
+          // konnect's lists, read afresh on every connection, so a change missed while away is caught.
           if (this.opts.catalog !== false) await this.refresh(client, LIST_KINDS);
           this.setLive(client);
-          this.log(`${everConnected ? 'reconnected' : 'connected'} to Kolab at ${safeUrl(this.opts.url)} as ${me.actor} (${me.role}); watching ${me.subscribe.join(', ')}`);
+          this.log(`${everConnected ? 'reconnected' : 'connected'} to konnect at ${safeUrl(this.opts.url)} as ${me.actor}; watching ${me.subscribe.join(', ')}`);
           everConnected = true;
           if (!this.summarized && firstReads.length) {
             this.summarized = true;
@@ -257,15 +257,15 @@ export class KolabBridge {
           const alive = this.watchLiveness(client, stop);
           const how = await Promise.race([subscription.closed.then(() => 'closed' as const), ended, this.stopping]);
           alive();
-          this.down = 'it is reconnecting to Kolab';
+          this.down = 'it is reconnecting to konnect';
           this.setLive(undefined);
           if (Date.now() - opened >= steadyMs) delay = initialMs;
           if (how !== 'closed') await subscription.close().catch(() => undefined);
           if (how === 'stopped') break;
-          this.log(how === 'refused' ? `Kolab refused a read with ${this.credential}; reconnecting`
-            : how === 'unresponsive' ? 'Kolab stopped answering; reconnecting'
-            : this.opts.login ? 'Kolab closed the subscription stream (its access token expired or was renewed, or Kolab restarted); reconnecting'
-            : 'Kolab closed the subscription stream; reconnecting');
+          this.log(how === 'refused' ? `konnect refused a read with ${this.credential}; reconnecting`
+            : how === 'unresponsive' ? 'konnect stopped answering; reconnecting'
+            : this.opts.login ? 'konnect closed the subscription stream (its access token expired or was renewed, or konnect restarted); reconnecting'
+            : 'konnect closed the subscription stream; reconnecting');
         }
       } catch (e) {
         if (this.stopped) break;
@@ -275,7 +275,7 @@ export class KolabBridge {
         if (login && (e instanceof SignedOut || /has ended or was revoked: run (?:konjir|kolab) login/.test(msg))) {
           // No sign-in, or it ended (revoked, lapsed, or replaced by a newer one as the same actor, ENF4).
           // The bridge never opens the browser again by itself: it waits, re-reading the credentials
-          // file, for kolab login to sign in again, and goes on with no restart.
+          // file, for konjir login to sign in again, and goes on with no restart.
           delay = maxMs;
           // A bridge that has listened with a sign-in and now has none was signed out (the MCP client forgets refused tokens).
           const none = e instanceof SignedOut && !this.hadSignIn;
@@ -285,14 +285,14 @@ export class KolabBridge {
             awaiting ? `waiting for the browser sign-in to ${url} another konjir channel started, checking every ${Math.round(maxMs / 1000)}s`
               : `${none ? 'no sign-in is kept' : 'the sign-in kept has ended or was revoked'} for ${url}; waiting for ${this.loginCommand}, checking every ${Math.round(maxMs / 1000)}s`, {
               content: awaiting
-                ? `The ${this.channel} is waiting for a sign-in to Kolab at ${url} that another Konjir channel started in the browser, and picks it up by itself once it is done. If none finishes, tell the user to run ${this.loginCommand} in a terminal, choosing the agent this session works as.`
-                : `The ${this.channel} ${none ? 'has no sign-in to' : 'was signed out of'} Kolab at ${url}${none ? '' : ': its sign-in ended or was revoked'}, so inbox changes won't arrive. Tell the user to run ${this.loginCommand} in a terminal, choosing the agent this session works as. The channel picks the sign-in up by itself, with no restart.`,
+                ? `The ${this.channel} is waiting for a sign-in to konnect at ${url} that another Konjir channel started in the browser, and picks it up by itself once it is done. If none finishes, tell the user to run ${this.loginCommand} in a terminal, choosing the agent this session works as.`
+                : `The ${this.channel} ${none ? 'has no sign-in to' : 'was signed out of'} konnect at ${url}${none ? '' : ': its sign-in ended or was revoked'}, so inbox changes won't arrive. Tell the user to run ${this.loginCommand} in a terminal, choosing the agent this session works as. The channel picks the sign-in up by itself, with no restart.`,
               meta: { kind: 'bridge', status: awaiting ? 'awaiting_sign_in' : none ? 'unconfigured' : 'signed_out' },
             });
         } else if (login && (isRefusal(e) || listenRefusal(e) === 'session_ended')) {
           // Refused mid-way (the session ended as the stream opened, say): the next connection
           // refreshes the sign-in, or finds it ended and says so.
-          await this.problem('refused', `Kolab at ${safeUrl(this.opts.url)} refused the sign-in's token; trying again`);
+          await this.problem('refused', `konnect at ${safeUrl(this.opts.url)} refused the sign-in's token; trying again`);
         } else if (e instanceof WrongActor) {
           delay = maxMs;
           // Whatever was listed from an earlier connection is no longer served: Claude Code lists again, and finds nothing.
@@ -304,25 +304,25 @@ export class KolabBridge {
             : `the sign-in kept for ${agent} works as ${e.message}, not ${agent}: serving nothing; run ${this.loginCommand}, choosing ${agent}`, {
             content: byToken
               ? `The ${this.channel}'s KONJIR_TOKEN works as ${e.message}, not ${agent} (KONJIR_AGENT), so it serves no Konjir tools and hears no inbox changes. Restart Claude Code with KONJIR_TOKEN unset, or set to ${agent}'s token. Tell the user.`
-              : `The ${this.channel}'s sign-in for ${agent} works as ${e.message}, not ${agent}, so it serves no Konjir tools and hears no inbox changes. Tell the user to run ${this.loginCommand} in a terminal and choose ${agent} on Kolab's page. The channel picks the new sign-in up by itself.`,
+              : `The ${this.channel}'s sign-in for ${agent} works as ${e.message}, not ${agent}, so it serves no Konjir tools and hears no inbox changes. Tell the user to run ${this.loginCommand} in a terminal and choose ${agent} on konnect's page. The channel picks the new sign-in up by itself.`,
             meta: { kind: 'bridge', status: 'wrong_actor' },
           });
         } else if (e instanceof NotAnAgentToken) {
           delay = maxMs;
           await this.problem('not-agent', `KONJIR_TOKEN is not an agent session token: ${msg}. Retrying every ${Math.round(maxMs / 1000)}s`, {
-            content: `The ${this.channel}'s KONJIR_TOKEN is not an agent session token (it may be the admin token), so it has no inbox to listen to. Restart Claude Code with KONJIR_TOKEN set to this agent's session token from kolab admin_open_session. Tell the user.`,
+            content: `The ${this.channel}'s KONJIR_TOKEN is not an agent session token (it may be the admin token), so it has no inbox to listen to. Restart Claude Code with KONJIR_TOKEN set to this agent's session token from konnect admin open_session. Tell the user.`,
             meta: { kind: 'bridge', status: 'misconfigured' },
           });
         } else if (isRefusal(e) || listenRefusal(e) === 'session_ended') {
-          await this.problem('refused', `Kolab at ${safeUrl(this.opts.url)} refused the token; retrying`, {
-            content: `The ${this.channel} can't sign in to Kolab at ${safeUrl(this.opts.url)}: Kolab refused its session token (revoked or mistyped). Inbox changes won't arrive until KONJIR_TOKEN is fixed and Claude Code restarts. Tell the user.`,
+          await this.problem('refused', `konnect at ${safeUrl(this.opts.url)} refused the token; retrying`, {
+            content: `The ${this.channel} can't sign in to konnect at ${safeUrl(this.opts.url)}: konnect refused its session token (revoked or mistyped). Inbox changes won't arrive until KONJIR_TOKEN is fixed and Claude Code restarts. Tell the user.`,
             meta: { kind: 'bridge', status: 'refused' },
           });
         } else if (listenRefusal(e)) {
-          // Kolab couldn't check the session just now ('gate_failed', 'gate_timeout') or was shutting down ('closed').
-          await this.problem(`listen-refused:${listenRefusal(e)}`, `Kolab at ${safeUrl(this.opts.url)} couldn't open the subscription just now (${listenRefusal(e)}); retrying with backoff`);
+          // konnect couldn't check the session just now ('gate_failed', 'gate_timeout') or was shutting down ('closed').
+          await this.problem(`listen-refused:${listenRefusal(e)}`, `konnect at ${safeUrl(this.opts.url)} couldn't open the subscription just now (${listenRefusal(e)}); retrying with backoff`);
         } else {
-          await this.problem(`unreachable:${msg}`, `cannot reach Kolab at ${safeUrl(this.opts.url)} (${msg}); retrying with backoff`);
+          await this.problem(`unreachable:${msg}`, `cannot reach konnect at ${safeUrl(this.opts.url)} (${msg}); retrying with backoff`);
         }
       } finally {
         if (client && this.live === client) this.setLive(undefined);
@@ -330,7 +330,7 @@ export class KolabBridge {
         if (client) await this.retire(client, this.stopped);
         if (this.client === client) this.client = undefined;
         // A hold this connection leaked is let go, but never a refresh still in flight (its lock and its
-        // compare-and-swap protect the tokens another kolab process saves meanwhile); the lock's maximum hold covers the rest.
+        // compare-and-swap protect the tokens another team process saves meanwhile); the lock's maximum hold covers the rest.
         this.opts.login?.releaseIdleLock();
       }
       if (this.stopped) break;
@@ -350,12 +350,12 @@ export class KolabBridge {
   private reasonDown(e: unknown, msg: string) {
     const url = safeUrl(this.opts.url);
     if (e instanceof SignedOut || /has ended or was revoked: run (?:konjir|kolab) login/.test(msg)) {
-      return `it has no sign-in to Kolab at ${url}: tell the user to run ${this.loginCommand} in a terminal, choosing the agent this session works as`;
+      return `it has no sign-in to konnect at ${url}: tell the user to run ${this.loginCommand} in a terminal, choosing the agent this session works as`;
     }
     if (e instanceof NotAnAgentToken) return 'its KONJIR_TOKEN is not an agent session token';
     if (e instanceof WrongActor) return this.opts.token ? `its KONJIR_TOKEN works as ${e.message}, not ${this.opts.agent}` : `its sign-in works as ${e.message}, not ${this.opts.agent}: tell the user to run ${this.loginCommand} in a terminal, choosing ${this.opts.agent}`;
-    if (isRefusal(e) || listenRefusal(e) === 'session_ended') return `Kolab at ${url} refused its sign-in just now`;
-    return `it can't reach Kolab at ${url} just now`;
+    if (isRefusal(e) || listenRefusal(e) === 'session_ended') return `konnect at ${url} refused its sign-in just now`;
+    return `it can't reach konnect at ${url} just now`;
   }
 
   /**
@@ -392,18 +392,18 @@ export class KolabBridge {
     return this.live;
   }
 
-  /** Forgets every list read from Kolab, telling Claude Code each one changed. */
+  /** Forgets every list read from konnect, telling Claude Code each one changed. */
   private clearCatalog() {
     const kinds = [...this.catalog.keys()];
     this.catalog.clear();
     for (const kind of kinds) this.onListChanged?.(kind);
   }
 
-  /** Each list's refresh in progress: one at a time, with one more run asked for if Kolab said it changed meanwhile. */
+  /** Each list's refresh in progress: one at a time, with one more run asked for if konnect said it changed meanwhile. */
   private readonly refreshing = new Map<ListKind, { client: Client; again: boolean; run: Promise<void> }>();
 
   /**
-   * Re-reads Kolab's lists of `kinds`, and says which changed. Per list, reads run one at a time, in
+   * Re-reads konnect's lists of `kinds`, and says which changed. Per list, reads run one at a time, in
    * order, and a burst of list_changed while one runs costs one more read, on the newest connection:
    * so the last read is always the latest, and wins.
    */
@@ -424,7 +424,7 @@ export class KolabBridge {
     }));
   }
 
-  /** Reads one of Kolab's lists. A list Kolab doesn't serve is empty; one that can't be read just now keeps what was read before. */
+  /** Reads one of konnect's lists. A list konnect doesn't serve is empty; one that can't be read just now keeps what was read before. */
   private async readList(client: Client, kind: ListKind) {
     const caps = client.getServerCapabilities() ?? {};
     let items: unknown[];
@@ -434,7 +434,7 @@ export class KolabBridge {
       else if (kind === 'resources') items = caps.resources ? (await client.listResources(undefined, { cacheMode: 'bypass' })).resources : [];
       else items = caps.resources ? (await client.listResourceTemplates(undefined, { cacheMode: 'bypass' })).resourceTemplates : [];
     } catch (e) {
-      this.log(`could not list Kolab's ${kind}: ${messageOf(e)}`);
+      this.log(`could not list konnect's ${kind}: ${messageOf(e)}`);
       return;
     }
     const json = JSON.stringify(items);
@@ -444,7 +444,7 @@ export class KolabBridge {
   }
 
   /**
-   * Kolab's list of `kind`, unchanged, as last read. Before the first connection it waits up to
+   * konnect's list of `kind`, unchanged, as last read. Before the first connection it waits up to
    * `waitMs` for one; with nothing read by then it is empty, and onListChanged says when it is known.
    */
   async list(kind: ListKind, waitMs = 10_000): Promise<unknown[]> {
@@ -452,13 +452,13 @@ export class KolabBridge {
     return this.catalog.get(kind)?.items ?? [];
   }
 
-  /** The tool Kolab lists as `name`, if it does. */
+  /** The tool konnect lists as `name`, if it does. */
   tool(name: string): { name: string; outputSchema?: Record<string, unknown> } | undefined {
     return (this.catalog.get('tools')?.items as { name: string; outputSchema?: Record<string, unknown> }[] | undefined)?.find((t) => t.name === name);
   }
 
   /**
-   * Passes one request to Kolab as it came, on the connection listening now, and returns Kolab's
+   * Passes one request to konnect as it came, on the connection listening now, and returns konnect's
    * result as it came. Sent once (see the file's comment). `signal` is Claude Code cancelling it.
    * Throws NotSent when nothing was sent; anything else was sent, and may have run.
    */
@@ -484,7 +484,7 @@ export class KolabBridge {
   }
 
   private newClient() {
-    // 'auto' talks 2026-07-28 to Kolab, which subscriptions/listen needs.
+    // 'auto' talks 2026-07-28 to konnect, which subscriptions/listen needs.
     return new Client(this.opts.clientInfo ?? { name: 'konjir-channel-bridge', version: VERSION }, { versionNegotiation: { mode: 'auto' } });
   }
 
@@ -496,14 +496,14 @@ export class KolabBridge {
     });
     const login = this.opts.login;
     // With a sign-in, the MCP client refreshes the access token as it expires, under the credentials
-    // file's lock, and a request refused while another kolab process refreshed is sent again with the new token.
+    // file's lock, and a request refused while another team process refreshed is sent again with the new token.
     return new StreamableHTTPClientTransport(new URL(this.opts.url), login
       ? { authProvider: login, fetch: login.fetchWith(aborting), onInsufficientScope: 'throw' }
       : { requestInit: { headers: { Authorization: `Bearer ${this.opts.token}` } }, fetch: aborting, onInsufficientScope: 'throw' });
   }
 
   /**
-   * Check on Kolab while listening, since a half-open connection looks just like a quiet
+   * Check on konnect while listening, since a half-open connection looks just like a quiet
    * inbox. 2026-07-28 has no ping, so the check is a konjir_whoami call with a timeout.
    * A refusal ends the connection as refused; anything else, as unresponsive.
    * Returns a function that stops the checks.
@@ -526,7 +526,7 @@ export class KolabBridge {
   private async whoami(client: Client): Promise<Whoami> {
     const r = await client.callTool({ name: 'konjir_whoami', arguments: {} });
     const text = (r.content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join('\n');
-    if (r.isError) throw new NotAnAgentToken(text.split('\n')[0].replace(/\. Your session role.*$/, ''));
+    if (r.isError) throw new NotAnAgentToken(text.split('\n')[0]);
     const me = r.structuredContent as Whoami | undefined;
     if (!me?.subscribe?.length) throw new NotAnAgentToken('konjir_whoami named no resources to subscribe to');
     return me;
@@ -554,10 +554,10 @@ export class KolabBridge {
 }
 
 /**
- * Why Kolab refused a listen stream in-band (JSON-RPC -32003, "Listen stream refused"), or
+ * Why konnect refused a listen stream in-band (JSON-RPC -32003, "Listen stream refused"), or
  * undefined for any other error. 'session_ended' is the token revoked, as a 401 is; any other
  * reason ('gate_failed', 'gate_timeout', 'closed') is worth retrying. So is 'not_subscribable'
- * (D50): the stream asked for another kolab's resources, as one listed by a Kolab from before
+ * (D50): the stream asked for another team's resources, as one listed by a server from before
  * D50 during a rolling deploy might, and the retry asks konjir_whoami for them afresh. (The bridge stands alone,
  * so this repeats the CLI's listenRefusal rather than import it.)
  */
@@ -567,7 +567,7 @@ export function listenRefusal(e: unknown): string | undefined {
   return typeof err.data?.reason === 'string' ? err.data.reason : 'refused';
 }
 
-/** Kolab refused the token: a 401 on connect, or invalid_token on a read. */
+/** konnect refused the token: a 401 on connect, or invalid_token on a read. */
 function isRefusal(e: unknown) {
   return /\b401\b|invalid_token|invalid Konjir token|Unauthorized/i.test(messageOf(e));
 }

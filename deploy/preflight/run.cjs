@@ -1,6 +1,6 @@
 'use strict';
-// Runs a migration's preflight (deploy/preflight/NNNN.sql) on Kolab's database, changing nothing.
-// deploy/konjir-ops.sh preflight NNNN sends this and the SQL to the Kolab instance through SSM and
+// Runs a migration's preflight (deploy/preflight/NNNN.sql) on the database, changing nothing.
+// deploy/konjir-ops.sh preflight NNNN sends this and the SQL to the server's instance through SSM and
 // runs it there as the konjir user, since only the instance can reach RDS:
 //
 //   node run.cjs <dir> <NNNN>
@@ -73,6 +73,8 @@ async function main() {
       for (const q of plans) {
         for (const r of (await c.query(q)).rows) {
           planned++;
+          // 0027's rows, in the columns of Kolab's tables (kolab_id): Kolab's migrations stay in the
+          // database's history, and so do their preflights, already run on production.
           console.log('parent' in r ? `parent ${r.kolab_id}/${r.node} (${r.kind}) -> ${r.parent}: ${r.how}` : `plan   ${JSON.stringify(r)}`);
         }
       }

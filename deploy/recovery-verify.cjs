@@ -1,6 +1,6 @@
 'use strict';
-// Verifies a restored copy of Kolab's database (P12, D75; W2.24), changing nothing anywhere.
-// deploy/recovery-drill.sh sends it to the Kolab instance through SSM and runs it there as the
+// Verifies a restored copy of konnect's database (P12, D75; W2.24), changing nothing anywhere.
+// deploy/recovery-drill.sh sends it to the server's instance through SSM and runs it there as the
 // konjir user, since only the instance can reach RDS:
 //
 //   node recovery-verify.cjs <dir> <restored host> <restored port> [compare]
@@ -14,12 +14,14 @@
 //    checksum, and none it doesn't know. A copy behind the release is the "a release caused it"
 //    case: roll the release back first (docs/recovery.md).
 // 2. Tables: every table the copy's recorded migrations create is there, and it isn't empty.
-// 3. Smoke, with no write: a second Kolab from the live release, `serve --no-migrate --no-worker`,
+// 3. Smoke, with no write: a second server from the live release, with --no-migrate --no-worker,
 //    on 127.0.0.1:7499, over a read-only session (default_transaction_read_only), answers /healthz,
 //    refuses a token that is no session's with 401 once it has looked it up in the copy, and
-//    refuses admin_list_actors with the break-glass token, since that verb's audit row can't be
-//    written (W2.22; a live release from before W2.22 runs it instead); then it stops. It applies
-//    no migration, runs no outbox job and can't write.
+//    refuses konjir_admin_list_actors with the break-glass token, since that verb's audit row can't
+//    be written (W2.22; a live release from before W2.22 runs it instead); then it stops. It applies
+//    no migration, runs no outbox job and can't write. The live release may be one from before
+//    konnect's server had its own entry (apps/server/dist/main.js), rolled back to: then it is
+//    `apps/cli/dist/main.js serve`, as it was.
 //    Then the release's engine, opened read-only on the copy without migrating, lists its actors.
 // With `compare`, a separate, optional step then compares the copy with production: migrations
 // and row counts. Production unreachable is a note, not a failure.
@@ -77,14 +79,22 @@ async function snapshot(c) {
   return { migrations, counts };
 }
 
-/** The tables the given migration files leave: each one created, less each one dropped. */
+/**
+ * The tables the given migration files leave: each one created, less each one dropped (a drop may
+ * name several, as 0069's does), and each one renamed under its new name (as 0070's are), in order.
+ */
 function expectedTables(files) {
   const names = new Set();
+  const NAME = String.raw`(?:public\.)?"?[a-z_][a-z0-9_]*"?`;
+  const bare = (n) => n.replace(/^public\./i, '').replace(/"/g, '').toLowerCase();
+  const statement = new RegExp(String.raw`\b(?:(create)\s+table\s+(?:if\s+not\s+exists\s+)?(${NAME})|(drop)\s+table\s+(?:if\s+exists\s+)?(${NAME}(?:\s*,\s*${NAME})*)|alter\s+table\s+(?:if\s+exists\s+)?(${NAME})\s+(rename)\s+to\s+(${NAME}))`, 'gi');
   for (const f of [...files].sort()) {
     if (!fs.existsSync(path.join(MIGRATIONS, f))) continue;
     const sql = fs.readFileSync(path.join(MIGRATIONS, f), 'utf8').replace(/--[^\n]*/g, '');
-    for (const m of sql.matchAll(/\b(create|drop)\s+table\s+(?:if\s+(?:not\s+)?exists\s+)?(?:public\.)?"?([a-z_][a-z0-9_]*)"?/gi)) {
-      if (m[1].toLowerCase() === 'create') names.add(m[2].toLowerCase()); else names.delete(m[2].toLowerCase());
+    for (const m of sql.matchAll(statement)) {
+      if (m[1]) names.add(bare(m[2]));
+      else if (m[3]) for (const n of m[4].split(',')) names.delete(bare(n.trim()));
+      else if (m[6] && names.delete(bare(m[5]))) names.add(bare(m[7]));
     }
   }
   names.add('kj_migration');
@@ -123,28 +133,65 @@ function checkCopy(copy) {
 }
 
 /**
+ * How the live release starts its server: node on apps/server/dist/main.js, or, for a release from
+ * before that entry (one rolled back to), apps/cli/dist/main.js's `serve`. Null for neither.
+ */
+function serverCommand() {
+  if (fs.existsSync(path.join(REL, 'apps/server/dist/main.js'))) return ['apps/server/dist/main.js'];
+  if (fs.existsSync(path.join(REL, 'apps/cli/dist/main.js'))) return ['apps/cli/dist/main.js', 'serve'];
+  return null;
+}
+
+/** Calls one MCP tool on the server at `base` with `token`, without a client: the release carries none. */
+async function callTool(base, token, name) {
+  const res = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: {} } }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const text = await res.text();
+  // A JSON answer, or a stream whose data lines carry it.
+  const bodies = res.headers.get('content-type')?.includes('text/event-stream')
+    ? text.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim())
+    : [text];
+  for (const b of bodies) {
+    let j;
+    try { j = JSON.parse(b); } catch { continue; }
+    if (j && j.id === 2) return { status: res.status, answer: j };
+  }
+  return { status: res.status, answer: undefined, text: text.slice(0, 500) };
+}
+
+/** The text of a tool's answer, an error's or a result's. */
+const answerText = (a) => (a?.error ? `${a.error.message ?? ''} ${JSON.stringify(a.error.data ?? '')}`
+  : (a?.result?.content ?? []).map((c) => c.text ?? '').join('\n'));
+
+/**
  * The smoke check, which writes nothing. Since W2.22 nothing can both authenticate and read
- * through a Kolab without a write: every session is a row whose token is kept only as a hash, so
+ * through a server without a write: every session is a row whose token is kept only as a hash, so
  * the copy's own sessions can't be presented and a new one can't be opened; and each admin verb the
  * break-glass token runs writes its audit row (break_glass.used) first, and is refused if it can't.
  * So it proves the parts apart, each without a write:
- * - /healthz: the Kolab on the copy starts, and its database answers.
- * - Authentication reads the copy: a token that is no session's gets 401, which Kolab answers only
+ * - /healthz: the server on the copy starts, and its database answers.
+ * - Authentication reads the copy: a token that is no session's gets 401, which the server answers only
  *   once its lookup in the copy's sessions has run; a lookup that failed would be a 5xx.
- * - Break-glass stays audited: admin_list_actors with the break-glass token is refused because its
- *   audit row can't be written. Were it to run, the session wasn't read-only or the token's use went
- *   unrecorded, and either fails the check. The refusal must be that call's own: the CLI names the
- *   verb in its error, and Kolab's log line for the same tool says its insert was refused as
- *   read-only. A live release from before W2.22 (no recordBreakGlass) audits no verb, so there the
+ * - Break-glass stays audited: konjir_admin_list_actors with the break-glass token, called over MCP,
+ *   is refused because its audit row can't be written. Were it to run, the session wasn't read-only
+ *   or the token's use went unrecorded, and either fails the check. The refusal must be that call's
+ *   own: its answer is an error, and the server's log line for the same tool says its insert was
+ *   refused as read-only. A live release from before W2.22 (no recordBreakGlass) audits no verb, so there the
  *   verb must run and list the actors instead, as it always did.
  * - Real data, read by the release: its engine, opened read-only on the copy without migrating,
  *   lists every actor, as many as the copy holds.
  */
 async function smoke(url, copy) {
   if (result.behindRelease) return note('smoke: skipped, since the live release would refuse a copy it would migrate (--no-migrate)');
+  const command = serverCommand();
+  if (!command) return fail('smoke: the live release has no built server (apps/server/dist/main.js); deploy it, then verify again');
   // A release from before --no-migrate would ignore it. The read-only session would still stop any
-  // write, but such a Kolab couldn't start, so say why instead.
-  if (!fs.readFileSync(path.join(REL, 'apps/cli/src/cli.ts'), 'utf8').includes('--no-migrate')) {
+  // write, but such a server couldn't start, so say why instead.
+  if (command[1] === 'serve' && !fs.readFileSync(path.join(REL, 'apps/cli/src/cli.ts'), 'utf8').includes('--no-migrate')) {
     return fail('smoke: the live release predates serve --no-migrate (W2.24); deploy it, then verify again');
   }
   const token = crypto.randomBytes(24).toString('base64url');
@@ -154,12 +201,12 @@ async function smoke(url, copy) {
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   const env = { PATH: process.env.PATH, HOME: dir, KONJIR_DATABASE_URL: readOnly(url), KONJIR_ADMIN_TOKEN: token };
   const lines = [];
-  const kolab = spawn(process.execPath,
-    ['apps/cli/dist/main.js', 'serve', '--port', String(SMOKE_PORT), '--data', path.join(dir, 'data'), '--no-migrate', '--no-worker', '--quiet'],
+  const server = spawn(process.execPath,
+    [...command, '--port', String(SMOKE_PORT), '--data', path.join(dir, 'data'), '--no-migrate', '--no-worker', '--quiet'],
     { cwd: REL, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  for (const s of [kolab.stdout, kolab.stderr]) s.on('data', (b) => lines.push(...String(b).split('\n').filter(Boolean)));
+  for (const s of [server.stdout, server.stderr]) s.on('data', (b) => lines.push(...String(b).split('\n').filter(Boolean)));
   let exited = false;
-  kolab.on('exit', () => { exited = true; });
+  server.on('exit', () => { exited = true; });
   const show = (from) => { for (const l of lines.slice(from).slice(-20)) console.log(`     ${l}`); };
   try {
     const t0 = Date.now();
@@ -167,10 +214,10 @@ async function smoke(url, copy) {
     while (!exited && Date.now() - t0 < 180000 && (status = await answers()) !== 200) await sleep(1000);
     result.smokeStartSeconds = Math.round((Date.now() - t0) / 1000);
     if (status !== 200) {
-      fail(`smoke: a read-only Kolab on the copy gave no healthy /healthz in ${result.smokeStartSeconds} s (status ${status}); its last lines:`);
+      fail(`smoke: a read-only server on the copy gave no healthy /healthz in ${result.smokeStartSeconds} s (status ${status}); its last lines:`);
       return show(0);
     }
-    pass(`smoke: a read-only Kolab on the copy (no migration, no outbox worker) answered /healthz in ${result.smokeStartSeconds} s`);
+    pass(`smoke: a read-only server on the copy (no migration, no outbox worker) answered /healthz in ${result.smokeStartSeconds} s`);
 
     // Authentication reads the copy: a token that is no session's, nor the break-glass token
     const stranger = crypto.randomBytes(24).toString('base64url');
@@ -186,57 +233,55 @@ async function smoke(url, copy) {
     // Break-glass stays audited (W2.22): its verb is refused, since its audit row can't be written.
     // A live release from before W2.22 (rolled back to, in "If a release caused it") audits no
     // verb, so there the verb runs, read-only, as the smoke check always expected before.
-    const audits = fs.readFileSync(path.join(REL, 'apps/server/src/admin-tools.ts'), 'utf8').includes('recordBreakGlass');
+    // A release from W2.22 on records each break-glass use (recordBreakGlass); one whose admin tools
+    // file has moved since is taken to.
+    const adminTools = path.join(REL, 'apps/server/src/admin-tools.ts');
+    const audits = !fs.existsSync(adminTools) || fs.readFileSync(adminTools, 'utf8').includes('recordBreakGlass');
     const from = lines.length;
-    const out = await new Promise((resolve) => {
-      const cli = spawn(process.execPath, ['apps/cli/dist/main.js', 'admin_list_actors'],
-        { cwd: REL, env: { PATH: process.env.PATH, HOME: dir, KONJIR_URL: `${base}/mcp`, KONJIR_TOKEN: token }, stdio: ['ignore', 'pipe', 'pipe'] });
-      let stdout = '';
-      let stderr = '';
-      cli.stdout.on('data', (b) => { stdout += b; });
-      cli.stderr.on('data', (b) => { stderr += b; });
-      cli.on('exit', (code) => resolve({ code, stdout, stderr }));
-    });
+    const called = await callTool(base, token, 'konjir_admin_list_actors').catch((e) => ({ status: 0, answer: undefined, text: why(e) }));
+    const refusedCall = !!called.answer && (!!called.answer.error || called.answer.result?.isError === true);
+    const ranCall = !!called.answer?.result && called.answer.result.isError !== true;
     if (!audits) {
       let actors;
-      try { actors = JSON.parse(out.stdout).actors; } catch { actors = undefined; }
-      if (out.code === 0 && Array.isArray(actors)) {
+      try { actors = (called.answer.result.structuredContent ?? JSON.parse(answerText(called.answer))).actors; } catch { actors = undefined; }
+      if (ranCall && Array.isArray(actors)) {
         pass(`smoke: admin_list_actors through it lists ${actors.length} actors (the live release predates W2.22, so the break-glass token's verbs write no audit row)`);
       } else {
-        fail(`smoke: admin_list_actors through it failed (exit ${out.code}); the live release predates W2.22, so it writes nothing to run it. Its lines:`);
+        fail(`smoke: admin_list_actors through it failed (status ${called.status}); the live release predates W2.22, so it writes nothing to run it. Its lines:`);
         show(from);
       }
     } else {
-      // The refusal must be this call's own: the CLI names the verb in its error, and Kolab's log
-      // line for the same tool says its insert was refused as read-only. The guard's insert, into
+      // The refusal must be this call's own: its answer is an error, and the server's log line for
+      // the same tool says its insert was refused as read-only. The guard's insert, into
       // audit_event, is the only write the verb's request makes.
-      const cliRefused = out.code !== 0 && out.stderr.includes('konjir_admin_list_actors');
+      const refused = refusedCall;
       const unwritable = () => lines.slice(from).some((l) => {
         let j;
         try { j = JSON.parse(l); } catch { return false; }
         return /konjir_admin_list_actors/.test(String(j.message)) && /cannot execute INSERT in a read-only transaction/.test(String(j.detail));
       });
-      for (let i = 0; i < 10 && cliRefused && !unwritable(); i++) await sleep(200);   // its log line may trail the CLI's exit
-      if (out.code === 0) {
+      for (let i = 0; i < 10 && refused && !unwritable(); i++) await sleep(200);   // its log line may trail the answer
+      if (ranCall) {
         fail('smoke: the break-glass token ran admin_list_actors on the copy, though this release audits each of its verbs (W2.22): the session isn\'t read-only, or the token\'s use went unrecorded');
-      } else if (cliRefused && unwritable()) {
+      } else if (refused && unwritable()) {
         pass('smoke: the break-glass token\'s admin_list_actors is refused here, since its audit row (break_glass.used) can\'t be written to the read-only copy (W2.22)');
       } else {
-        fail(`smoke: admin_list_actors with the break-glass token failed (exit ${out.code}), but not because its audit row couldn't be written; its lines:`);
-        for (const l of out.stderr.split('\n').filter(Boolean).slice(-5)) console.log(`     ${l}`);
+        fail(`smoke: admin_list_actors with the break-glass token failed (status ${called.status}), but not because its audit row couldn't be written; its lines:`);
+        console.log(`     ${called.answer ? answerText(called.answer).slice(0, 500) : called.text}`);
         show(from);
       }
     }
   } finally {
-    kolab.kill('SIGTERM');
+    server.kill('SIGTERM');
     for (let i = 0; i < 30 && !exited; i++) await sleep(500);
-    if (!exited) kolab.kill('SIGKILL');
+    if (!exited) server.kill('SIGKILL');
   }
 
   // Real data, read by the release's own engine: on a read-only session, without migrating
   try {
     const engine = await import(pathToFileURL(require.resolve('@konjir/engine', { paths: [REL] })).href);
-    const k = await engine.Kolab.open({ databaseUrl: readOnly(url), migrate: false });
+    // Konnect, or Kolab in a release from before migration 0070, as a recovery may run an older one.
+    const k = await (engine.Konnect ?? engine.Kolab).open({ databaseUrl: readOnly(url), migrate: false });
     try {
       const actors = await k.listActors({ archived: true });
       result.smokeActors = actors.length;

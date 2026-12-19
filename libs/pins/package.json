@@ -1,0 +1,32 @@
+{
+  "name": "@konjir/pins",
+  "version": "0.1.0",
+  "private": true,
+  "description": "konnect's pins (docs/plans/konnect-pins.md): messages a conversation keeps in view, each with an optional label and end date, pinned and unpinned by whoever can send there. A module of its own: it never imports the engine, and talks to it through PinHost",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@konjir/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
+  },
+  "dependencies": {
+    "@konjir/db": "*",
+    "ulid": "^3.0.2"
+  },
+  "devDependencies": {
+    "@konjir/engine": "*"
+  },
+  "nx": {
+    "tags": [
+      "scope:shared"
+    ]
+  }
+}

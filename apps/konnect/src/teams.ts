@@ -4,7 +4,7 @@
  * konnect keeps one login per team, each in a file of its own, `teams/<team>.json` in konnect's
  * config folder (KONNECT_CONFIG_DIR, else `konnect` in $XDG_CONFIG_HOME, ~/.config by default),
  * never in konjir's. Each file is @konjir/login's credentials store, keyed by the service's MCP
- * URL, under its lock: a team is a kolab, and a session works in one kolab, so several teams are
+ * URL, under its lock: a session works in one team, so several teams are
  * several logins. The folders are the person's alone (0700) and the files too (0600).
  *
  * konnect keeps no file in the folder it is run in.
@@ -12,11 +12,15 @@
 import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, rmdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { checkKolabUrl, keptSignIns, safeUrl } from '@konjir/login';
+import { checkKonnectUrl, keptSignIns, safeUrl } from '@konjir/login';
 import { TEAM, printable } from './names.js';
 
-/** Konjir's hosted Kolab: where konnect talks by default. */
-export const HOSTED_URL = 'https://kolab.konjir.com/mcp';
+/**
+ * How an installation's address is shown in konnect's words. konnect names no installation of its
+ * own (Lee, 2026-12-15): each is someone's, at `konnect.<their domain>`, and konnect talks to the one
+ * it is given (--url, KONNECT_URL) or the one its logins are kept at (konnectUrl).
+ */
+export const EXAMPLE_URL = 'https://konnect.example.com';
 
 const codeOf = (e: unknown) => (e as { code?: string } | undefined)?.code;
 
@@ -26,7 +30,7 @@ export function configDir(env: Record<string, string | undefined> = process.env)
   return join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'konnect');
 }
 
-/** Refuses a team name that isn't a kolab's, before it names a file or reaches Kolab. */
+/** Refuses a team name that isn't a team's, before it names a file or reaches konnect. */
 export function checkTeam(team: string): string {
   if (!TEAM.test(team)) throw new Error(`${printable(team)} isn't a team's name: lowercase letters, digits and -, at most 40 characters`);
   return team;
@@ -78,7 +82,7 @@ function fileReady(file: string, env: Record<string, string | undefined>): strin
  * The file an agent's sign-in to a team is kept in: `agents/<team>/<label>.json` in konnect's config
  * folder, apart from the person's own (`teams/<team>.json`), so an agent's session never uses the
  * person's. `konnect mcp` reads it (KONNECT_CREDENTIALS names another), and `konnect agent add`
- * and `agent run` write it (setUpAgents, in agents.ts), as kolab connect claude keeps each agent's
+ * and `agent run` write it (setUpAgents, in agents.ts), as konjir connect claude keeps each agent's
  * sign-in apart.
  */
 export function agentFile(team: string, label: string, env: Record<string, string | undefined> = process.env): string {
@@ -130,7 +134,7 @@ export function teamsAt(url: string, env: Record<string, string | undefined> = p
   return allTeams(env).filter((t) => t.urls.includes(url)).map((t) => t.team);
 }
 
-/** Every team konnect keeps a sign-in for, at any Kolab, with the URLs it keeps one for. */
+/** Every team konnect keeps a sign-in for, at any server, with the URLs it keeps one for. */
 export function allTeams(env: Record<string, string | undefined> = process.env): { team: string; urls: string[] }[] {
   const dir = join(configDir(env), 'teams');
   let files: string[] = [];
@@ -147,10 +151,10 @@ export function wellFormedUrl(url: string): boolean {
   } catch { return false; }
 }
 
-/** Kolab's URL, checked as a sign-in needs it, said in konnect's words. */
+/** konnect's URL, checked as a sign-in needs it, said in konnect's words. */
 export function checkUrl(url: string, from: string): string {
-  try { checkKolabUrl(url); } catch {
-    throw new Error(`${from} names ${safeUrl(url)}, which konnect can't log in to: give the service's https URL, such as ${HOSTED_URL}`);
+  try { checkKonnectUrl(url); } catch {
+    throw new Error(`${from} names ${safeUrl(url)}, which konnect can't log in to: give the installation's https address, such as ${EXAMPLE_URL}`);
   }
   return url;
 }

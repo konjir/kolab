@@ -1,4 +1,4 @@
-// konnect is Apache-2.0 (as kolab is, D63) and the rest of this repository FSL-1.1-ALv2 (D64): the
+// konnect is Apache-2.0 (D63) and the rest of this repository FSL-1.1-ALv2 (D64): the
 // published konnect.mjs may carry the first-party source of apps/konnect, libs/login, libs/brand
 // and the channel bridge's subscription alone (scripts/package.mjs fails the build on anything else, through tools/npm-bundle.mjs). The
 // check is tested here on inputs a bundle could have, and, where the pinned Bun is installed, on the
@@ -20,11 +20,11 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 test('the bundle may carry konnect\'s, @konjir/login\'s and @konjir/brand\'s source and npm packages; any other first-party code fails the build', () => {
   expect(stray(['src/main.ts', 'src/konnect.ts', '../../libs/login/src/index.ts', '../../libs/brand/src/index.ts', '../../node_modules/zod/index.js', '../../node_modules/@modelcontextprotocol/client/dist/index.js'])).toStrictEqual([]);
-  for (const input of ['../../apps/server/src/agent-tools.ts', '../../libs/engine/src/kolab.ts', '../../libs/types/src/limits.ts', '../../apps/cli/src/cli.ts', 'scripts/bundle.mjs', '../../tools/npm-bundle.mjs']) {
+  for (const input of ['../../apps/server/src/agent-tools.ts', '../../libs/engine/src/index.ts', '../../libs/types/src/limits.ts', '../../libs/db/src/index.ts', 'scripts/bundle.mjs', '../../tools/npm-bundle.mjs']) {
     expect(stray([input])).toHaveLength(1);
   }
   // Through node_modules/@konjir/…, a workspace link, it is the same code.
-  expect(stray(['../../node_modules/@konjir/engine/src/kolab.ts'])).toHaveLength(1);
+  expect(stray(['../../node_modules/@konjir/engine/src/index.ts'])).toHaveLength(1);
 });
 
 test('the bundle\'s require loads Node\'s built-ins alone, and an import() of a computed name fails the build', () => {
@@ -35,7 +35,7 @@ test('the bundle\'s require loads Node\'s built-ins alone, and an import() of a 
   expect(() => guardBundle('console.log(1)', 'konjir')).toThrow(/doesn't define its require once/);
 });
 
-const pinned = JSON.parse(readFileSync(join(root, 'apps/cli/bun-runtimes.json'), 'utf8')).version as string;
+const pinned = JSON.parse(readFileSync(join(root, 'apps/konnect/bun-runtimes.json'), 'utf8')).version as string;
 let bun: string | undefined;
 try { bun = execFileSync('bun', ['--version'], { encoding: 'utf8' }).trim(); } catch { /* none */ }
 

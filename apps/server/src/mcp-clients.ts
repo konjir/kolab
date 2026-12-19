@@ -2,7 +2,7 @@ import { Inject, Injectable, type NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import type { Logger } from '@konjir/log';
 import { SERVER_OPTIONS, type ServerOptions } from './tokens.js';
-import { clientInfoOf } from './wording.js';
+import { clientInfoOf } from './client-info.js';
 
 /** The most of a name or a version a line keeps: the client chooses them. */
 const MAX_LENGTH = 100;
@@ -17,7 +17,7 @@ const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAX_LENGTH) : n
  * which versions, can be counted from the logs (CloudWatch Logs Insights: `filter event =
  * "mcp_client" | stats count() by client_name, client_version`): before the server changes
  * anything a released client depends on, such as the words of an error published konnect
- * recognises (docs/plans/rebrand-and-site.md).
+ * recognises (README.md, "Older konnect keeps working").
  *
  * A line means the request was authenticated and answered with HTTP 2xx: the transport refuses a
  * missing or failed token with 401 before then, so that logs nothing; a JSON-RPC error answered
@@ -44,8 +44,8 @@ export function mcpClients(logger: Logger) {
 }
 
 /**
- * mcpClients on /mcp, writing to the server's `clientLog` (ServerOptions): `kolab serve`, which
- * runs the deployed Kolab, gives Kolab's own logger. A server started without one (the tests',
+ * mcpClients on /mcp, writing to the server's `clientLog` (ServerOptions): `konnect-server`, which
+ * runs the deployed konnect, gives konnect's own logger. A server started without one (the tests',
  * in-process, whose stdout is often a CLI's under test) logs no such line.
  */
 @Injectable()

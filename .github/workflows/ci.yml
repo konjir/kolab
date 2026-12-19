@@ -4,8 +4,7 @@ name: CI
 # main requires three checks (D45):
 # - "Test on PGlite" and "Test on Postgres": both pass once every job below them has:
 #   - "Typecheck, build and lint": that site/ is built from site/src/ (D92), then typecheck, build
-#     and lint, then `npm run e2e:connect` (kolab connect against a local Kolab from the checkout,
-#     headless, in seconds; on every run, not only when affected).
+#     and lint.
 #   - the Jest suite on embedded Postgres (PGlite), and again on Postgres 18 through
 #     Testcontainers, as a non-superuser like RDS's (jest.global-setup.js), the runner's Docker
 #     hosting the container. Each is split over six machines by how long each file takes
@@ -16,7 +15,7 @@ name: CI
 #   path filter skips never reports, and the pull request waits for it forever.
 #
 # The test jobs run as production does: on arm64 (the instance is a t4g, Graviton), with the
-# Node version production installs, read from node_version in deploy/terraform/modules/kolab/main.tf.
+# Node version production installs, read from node_version in deploy/terraform/modules/konnect/main.tf.
 # The runner image is pinned, so a new ubuntu-latest can't turn a pull request red.
 #
 # Nx prints each task's output (--output-style=static), so the log shows Jest's results.
@@ -63,9 +62,9 @@ jobs:
       - name: Read production's Node version
         id: node
         run: |
-          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/kolab/main.tf)
+          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/konnect/main.tf)
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=deploy/terraform/modules/kolab/main.tf::can't read node_version's default (got '$version')"
+            echo "::error file=deploy/terraform/modules/konnect/main.tf::can't read node_version's default (got '$version')"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -100,11 +99,6 @@ jobs:
       - name: Typecheck, build and lint
         run: npx nx affected -t typecheck build lint --output-style=static
 
-      # kolab connect claude end to end, with no person (apps/cli/scripts/e2e-connect.mjs).
-      - name: End to end, kolab connect
-        timeout-minutes: 3
-        run: npm run e2e:connect
-
   suites:
     name: ${{ matrix.on }} ${{ matrix.shard }}/6
     runs-on: ubuntu-24.04-arm
@@ -131,9 +125,9 @@ jobs:
       - name: Read production's Node version
         id: node
         run: |
-          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/kolab/main.tf)
+          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/konnect/main.tf)
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=deploy/terraform/modules/kolab/main.tf::can't read node_version's default (got '$version')"
+            echo "::error file=deploy/terraform/modules/konnect/main.tf::can't read node_version's default (got '$version')"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -150,16 +144,10 @@ jobs:
       # Two projects at a time with two Jest workers each: Nx's three at once, each with a worker per
       # core and a PGlite database per suite, ran the arm64 runner out of memory, and it was shut
       # down mid-run. jest.sequencer.js deals each project's files out by how long they take; a
-      # project with fewer files than machines has none on some. The cli's tests build first (a
-      # start test runs the compiled CLI); Nx runs that build.
-      # In a Konjir job's environment, as a job runs them (W7.8): the suites clear it for themselves.
+      # project with fewer files than machines has none on some. The server's and the deploy tests
+      # build first (they start the compiled server); Nx runs that build.
       - name: Test
         env:
-          KONJIR_JOB: ci
-          KONJIR_ITEM: kj:kolab/kolab-binding#W7.8
-          KONJIR_JOB_KIND: build
-          KONJIR_TOKEN: kjs_not_a_real_token
-          KONJIR_URL: http://127.0.0.1:9/mcp
           SHARD: ${{ matrix.shard }}/6
         run: npx nx affected -t test --parallel=2 --output-style=static -- --maxWorkers=2 --passWithNoTests --shard="$SHARD"
 
@@ -269,8 +257,8 @@ jobs:
           terraform validate
           terraform test
 
-      # The shell scripts deploy.yml runs (pack.sh, plan.sh, smoke.sh, smoke-konnect-web.sh), konjir-ops.sh and simulate.sh.
+      # The shell scripts deploy.yml runs (pack.sh, plan.sh, smoke.sh), konjir-ops.sh and simulate.sh.
       - name: Check the deploy scripts
         working-directory: deploy
         # One at a time: bash -n a b c parses only a, and takes the rest as its arguments.
-        run: for f in plan.sh smoke.sh smoke-konnect-web.sh konjir-ops.sh release/pack.sh terraform/github-oidc/tests/simulate.sh; do bash -n "$f"; done
+        run: for f in plan.sh smoke.sh konjir-ops.sh release/pack.sh terraform/github-oidc/tests/simulate.sh; do bash -n "$f"; done

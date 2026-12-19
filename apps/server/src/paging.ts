@@ -3,17 +3,21 @@ import { PAGE_DEFAULT, PAGE_MAX } from '@konjir/types';
 
 /** Every list verb's paging parameters (W2.21, D71): where to start, and how many. */
 export const paging = {
-  cursor: z.string().optional().describe('The next a previous call returned, to read the page after it, with the same other parameters. Omit it for the first page.'),
+  cursor: z.string().optional().describe('A previous call\'s next, for the page after it'),
   limit: z.number().int().optional().describe(`How many to return: ${PAGE_DEFAULT} by default, at most ${PAGE_MAX}.`),
 };
 
 /** What a list verb's description says of its paging. */
-export const PAGED = ` Paged: returns at most limit items (${PAGE_DEFAULT} by default, at most ${PAGE_MAX}) and next. While next isn't null there are more: call again with cursor=next to read them.`;
+export const PAGED = ` Paged: at most limit items (${PAGE_DEFAULT} by default, ${PAGE_MAX} at most); while next isn't null, call again with cursor=next.`;
 
-/** A conversation's list's parameter to open it at a message (pageBothWays), as a search result does. */
+/**
+ * A conversation's list's parameters to open it at a message (pageBothWays), as a search result
+ * does, and to read what is newer than one, as an open screen does.
+ */
 export const around = {
-  around: z.string().optional().describe('The id of a message of this conversation: the page is centred on it, half older and half newer, with next for the older ones and newer for the newer ones. Not with cursor.'),
+  around: z.string().optional().describe('A message\'s id: the page is centred on it. Not with cursor'),
+  after: z.string().optional().describe('A message\'s id: only the messages newer than it. Not with cursor or around'),
 };
 
-/** What a conversation's list's description says of around. */
-export const AROUND = ' With around=<message id>, the page is centred on that message, as when opening a search result: it, up to half of limit older and the rest newer, and newer beside next: call with cursor=newer for the newer ones, which returns newer again, null when there are none.';
+/** What a conversation's list's description says of around and after. */
+export const AROUND = ' around=<message id> centres the page on that message, with newer beside next: cursor=newer reads the newer ones. after=<message id> reads only those newer than it.';

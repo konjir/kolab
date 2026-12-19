@@ -11,13 +11,13 @@
     ["github_pat_11ABCDEFG0abcdefghijkl_mnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", "github_pat_***"],
     ["the ghost_town and a ghoul stay", "the ghost_town and a ghoul stay"],
     ["éghp_16C7e42F292c6912E7710c838347Ae178B4a", "éghp_***"],
-    ["connect postgres://kolab:s3cr3t@db.internal:5432/kolab?sslmode=verify-full failed", "connect postgres://kolab:***@db.internal:5432/kolab?sslmode=verify-full failed"],
-    ["postgres://kolab:p@ss/w0rd@db.internal/kolab", "postgres://kolab:***@db.internal/kolab"],
-    ["postgresql://kolab:ab/cd@db", "postgresql://kolab:***@db"],
+    ["connect postgres://konnect:s3cr3t@db.internal:5432/konnect?sslmode=verify-full failed", "connect postgres://konnect:***@db.internal:5432/konnect?sslmode=verify-full failed"],
+    ["postgres://konnect:p@ss/w0rd@db.internal/konnect", "postgres://konnect:***@db.internal/konnect"],
+    ["postgresql://konnect:ab/cd@db", "postgresql://konnect:***@db"],
     ["{\"url\":\"postgres://u:pw@h/d\",\"to\":\"lee@konjir.com\"}", "{\"url\":\"postgres://u:***@h/d\",\"to\":\"lee@konjir.com\"}"],
-    ["host=db.internal port=5432 password=hunter2 dbname=kolab", "host=db.internal port=5432 password=*** dbname=kolab"],
-    ["host=db password='two words' user=kolab", "host=db password=*** user=kolab"],
-    ["https://kolab.konjir.com/healthz", "https://kolab.konjir.com/healthz"],
+    ["host=db.internal port=5432 password=hunter2 dbname=team", "host=db.internal port=5432 password=*** dbname=team"],
+    ["host=db password='two words' user=team", "host=db password=*** user=team"],
+    ["https://konnect.konjir.com/healthz", "https://konnect.konjir.com/healthz"],
     ["GET /api/session/oauth/callback?code=kjc_abc&state=xyz123 answered 502", "GET /api/session/oauth/callback?code=***&state=*** answered 502"],
     ["/oauth/callback/github?state=s1&code=3584d83530557fdd1f46", "/oauth/callback/github?state=***&code=***"],
     ["/token?client_secret=abc&access_token=def&refresh_token=ghi&code_verifier=jkl&token=mno&password=pqr&x=1", "/token?client_secret=***&access_token=***&refresh_token=***&code_verifier=***&token=***&password=***&x=1"],
@@ -38,5 +38,5 @@
     ["éBearer abcdefgh12345678 and épostgres://u:pw@h", "éBearer *** and épostgres://u:***@h"]
   ],
   "secretFields": ["token", "adminToken", "client_secret", "password", "Authorization", "cookie", "code_verifier", "codeVerifier", "apiKey", "refreshToken", "refresh_token", "code", "state", "privateKey", "private_key", "secret", "pass", "pwd", "sessionId", "session_id"],
-  "plainFields": ["event", "status", "codeName", "actor", "kolab", "session", "passes", "statement"]
+  "plainFields": ["event", "status", "codeName", "actor", "team", "session", "passes", "statement"]
 }

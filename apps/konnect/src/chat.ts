@@ -3,7 +3,7 @@
  * agent gets (`konnect mcp`, mcp.ts): where a message goes, sending it with its mentions, and
  * reading what is unread. Each is a few TeamClient calls; neither side formats anything here.
  *
- * Reading marks as it goes (each call of Kolab's read tools moves the reader's position), so what is
+ * Reading marks as it goes (each call of konnect's read tools moves the reader's position), so what is
  * read is handed to the caller block by block, as soon as each is read, and a failure partway
  * still hands over what was read before it: nothing marked read is ever lost unshown.
  */
@@ -27,14 +27,14 @@ export function targetOf(word: string, example: (name: string) => string): Targe
 /** What was sent: to a member, or to a channel with the members it mentions. */
 export type Sent = { kind: 'direct'; sent: Message } | { kind: 'channel'; sent: ChannelMessage; members: Member[] };
 
-/** Why a send might be refused for a mention: Kolab names the member who isn't one. */
+/** Why a send might be refused for a mention: konnect names the member who isn't one. */
 const NOT_A_MEMBER = /(\S+) is not a member of kolab \S+, so a message can't mention them/;
 
 /**
  * Sends `message` to `target`. A channel message mentions each member its words name (`@ann`,
  * `@ann/reviewer`), looked up in the team's members first; other `@words` stay words. A mention
- * never stops the message: if the members can't be listed it goes with none, past the 20 Kolab
- * takes the rest are words, and one Kolab refuses (they left the team meanwhile) is dropped and the
+ * never stops the message: if the members can't be listed it goes with none, past the 20 konnect
+ * takes the rest are words, and one server refuses (they left the team meanwhile) is dropped and the
  * message sent again, once. `warn` says each of these.
  */
 export async function send(client: TeamClient, target: Target, message: string, opts: { replyTo?: string; warn?: (line: string) => void } = {}): Promise<Sent> {

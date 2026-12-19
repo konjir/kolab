@@ -1,0 +1,50 @@
+{
+  "name": "@konjir/browser-uploads",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Uploads in konnect's app (docs/plans/konnect-uploads.md), a module of their own: the composer's attach menu and its tray of files being sent, a message's files (images in a grid with a lightbox, video and sound in place, any other file a chip), an upload's own page, and the calls to the server's /api/teams/:team/uploads that they make. The app provides one context (provideUploads) and places the pieces. Shipped as source: the app's Vite build compiles it",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "svelte": "./src/index.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "svelte": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./api": {
+      "types": "./src/api.ts",
+      "default": "./src/api.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings --output human",
+    "test": "vitest run",
+    "lint": "node ../../../tools/browser-lint.mjs ."
+  },
+  "peerDependencies": {
+    "@tanstack/svelte-query": "^6.4.10",
+    "svelte": "^5.60.2"
+  },
+  "dependencies": {
+    "@konjir/browser-items": "*",
+    "@konjir/types": "*",
+    "@konjir/uploads": "*"
+  },
+  "devDependencies": {
+    "@sveltejs/ts-content-mapper": "^0.2.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tanstack/svelte-query": "^6.4.10",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.8.0",
+    "vite": "^8.3.4",
+    "vitest": "^5.1.2"
+  },
+  "nx": {
+    "tags": [
+      "scope:browser"
+    ]
+  }
+}

@@ -2,7 +2,7 @@
 """A live check that a message wakes an idle Claude Code, OpenCode or Codex session started by `konnect agent run`.
 
 Not run in CI: it starts a real Claude Code session (yours, on your account) in a terminal it plays,
-against a Kolab started here by scripts/e2e.mjs. Run from the repository's root:
+against a server started here by scripts/e2e.mjs. Run from the repository's root:
 
     python3 apps/konnect/scripts/wake-live.py <konnect: a bundle or a wrapper that runs the source> [claude|opencode|codex]
 

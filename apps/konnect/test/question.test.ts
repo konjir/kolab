@@ -160,7 +160,7 @@ test('an answer is taken only when it opens as this question\'s: sealed with the
 test('Claude Code is given the hook that asks from elsewhere on a machine that hosts, beside the one it has, with time for ten minutes; not at all, and not where nothing hosts', () => {
   const entry = { command: '/usr/bin/node', args: ['/opt/konnect/konnect.mjs', 'mcp'], env: {} };
   const settings = (level?: 'ask' | 'all', ask?: { host: string; seconds: number; marks: string }) => {
-    const run = toolCommand('claude', 'konnect-helper', entry, [], undefined, '/c/agents/hub/helper.harness.json', level, undefined, ask);
+    const run = toolCommand('claude', 'konnect-helper', entry, [], undefined, '/c/agents/hub/helper.harness.json', level, ask);
     return JSON.parse(run.args[run.args.indexOf('--settings') + 1]) as { hooks: Record<string, { hooks: { command: string; async?: boolean; timeout?: number }[] }[]> };
   };
   const ask = { host: 'desk', seconds: ASK_HOOK_SECONDS, marks: '/c/agents/hub/helper.asking' };

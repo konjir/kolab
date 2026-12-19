@@ -1,21 +1,24 @@
 /**
- * konnect's client of Kolab: one team's sign-in, and one method per server tool it calls. Each
+ * konnect's client of konnect: one team's sign-in, and one method per server tool it calls. Each
  * command is built from these, so a new server tool is a new method here and nothing else changes
  * below the command.
  *
  * A tool an older service may not have (leases, hosts, direct-message history, removing an agent,
  * archiving or deleting a team, saying state) is called through `newer`, which refuses with NotYet,
- * said plainly, where Kolab's own refusal would mislead.
+ * said plainly, where konnect's own refusal would mislead.
  */
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StoredLogin, safeUrl } from '@konjir/login';
-import type { AgentConfig, ConfigVersion, Layer, Note, NoteLine, Profile, ProfileChanges, ProfileLine } from './config.js';
-import type { AgentState, Channel, ChannelMessage, Found, Member, Message } from './names.js';
+import type { AgentConfig, ConfigVersion, Note, NoteLine, Profile, ProfileChanges, ProfileLine } from './config.js';
+import type { AgentState, Channel, ChannelDeletion, ChannelMessage, DeletedChannel, Found, Member, Message } from './names.js';
 
 /** What a server that can't do something yet answers, said plainly. */
+/** What a running agent started with (konjir_say_state's runs, docs/plans/konnect-agent-config.md, 9.2): each null when unknown. */
+export interface Runs { profile: string | null; profile_version: number | null; harness: string | null; harness_version: string | null; level: string | null; machine: string | null; konnect: string | null }
+
 export class NotYet extends Error {}
 
-/** Kolab's own refusal of a call (a tool error), told apart from a call that never reached it. */
+/** konnect's own refusal of a call (a tool error), told apart from a call that never reached it. */
 export class Refused extends Error {}
 
 /**
@@ -27,14 +30,14 @@ export class SignInError extends Error {}
 /** What a drain of a read tool read: oldest first, how many are still unread, and what stopped it, if anything did. */
 export interface Drained<T> { messages: T[]; more: number; error?: Error }
 
-/** How long the unread line may wait for Kolab: a command that has done its work never stalls on it. */
+/** How long the unread line may wait for konnect: a command that has done its work never stalls on it. */
 export const UNREAD_WAIT_MS = 2_000;
 
 /** Who a session is, as konjir_whoami says. */
 /** A question one of the person's agents has waiting, as the service keeps it: sealed between the machine it asks on and a device paired with it. */
 export interface AgentQuestion { agent: string; host: string; ref: string; sealed: string; asked_at: string; expires_at: string }
 
-export interface Me { actor: string; kind: string; owner: string | null; kolab: string; role: string; subscribe?: string[] }
+export interface Me { actor: string; kind: string; owner: string | null; team: string; subscribe?: string[] }
 
 /** What is unread for the session, from its answers: direct messages, and each channel with any. */
 export interface Unread {
@@ -52,14 +55,14 @@ export type As = { kind: 'person' } | { kind: 'agent'; label: string; owner?: st
 export const DIRECT_HISTORY_TOOL = 'konjir_list_messages';
 export const REMOVE_AGENT_TOOL = 'konjir_remove_agent';
 
-/** The client's name on Kolab's sign-in page. */
+/** The client's name on konnect's sign-in page. */
 export const CLIENT_NAME = 'konnect';
 
 // The published build (scripts/bundle.mjs) defines this as the package's version.
 declare const KONNECT_VERSION: string | undefined;
 
 /**
- * Who konnect says it is as it connects (MCP's clientInfo), which Kolab logs (event mcp_client):
+ * Who konnect says it is as it connects (MCP's clientInfo), which konnect logs (event mcp_client):
  * its own version, so how many still run each one can be counted. Up to 0.8.0 it always said
  * 0.1.0. Its name stays `konnect`.
  */
@@ -67,7 +70,7 @@ export const CLIENT_INFO = { name: CLIENT_NAME, version: typeof KONNECT_VERSION 
 
 /** At most this many pages, or rounds of unread messages, in one command. */
 const MAX_ROUNDS = 50;
-/** Kolab's read tools read at most this many at a time (MESSAGES_AT_ONCE). */
+/** konnect's read tools read at most this many at a time (MESSAGES_AT_ONCE). */
 const AT_ONCE = 20;
 /** The most messages one drain reads, when no limit is given. */
 export const DRAIN_MAX = MAX_ROUNDS * AT_ONCE;
@@ -87,7 +90,7 @@ export class TeamClient {
 
   /**
    * Connects with the team's kept sign-in (`file`), and checks, before anything else is called,
-   * that it is `as` in the team's kolab (konjir_whoami): the person's own by default, or with `as`
+   * that it is `as` in the team (konjir_whoami): the person's own by default, or with `as`
    * an agent's, by its label. A file holding anyone else's sign-in is refused. Throws when there is
    * none, or it has ended.
    */
@@ -95,7 +98,7 @@ export class TeamClient {
     const c = await TeamClient.connect(team, url, file, as);
     try {
       const me = await c.whoami();
-      const ok = !!me && typeof me === 'object' && me.kolab === team && (as.kind === 'person'
+      const ok = !!me && typeof me === 'object' && me.team === team && (as.kind === 'person'
         ? me.kind === 'person'
         : me.kind === 'agent' && !!me.owner && me.actor === `${me.owner}-${as.label}` && (as.owner === undefined || me.owner === as.owner));
       if (!ok) {
@@ -134,11 +137,11 @@ export class TeamClient {
 
   /**
    * The MCP client itself, for what outlives one call. Nothing uses it: `konnect mcp` wakes an
-   * agent through the channel bridge's own subscription (KolabBridge, in mcp.ts).
+   * agent through the channel bridge's own subscription (KonnectBridge, in mcp.ts).
    */
   get session(): Client { return this.mcp; }
 
-  /** One tool call: its structured result, or Refused with Kolab's words. */
+  /** One tool call: its structured result, or Refused with konnect's words. */
   private async call<T>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
     let r: Awaited<ReturnType<Client['callTool']>>;
     try {
@@ -170,7 +173,7 @@ export class TeamClient {
    * Reads a read tool until nothing more is unread, or `max` are read (DRAIN_MAX by default):
    * oldest first, each marked read as it is read. A failure partway is returned with what was read
    * before it, never thrown, so the caller still shows what is now marked read. `more` is how many
-   * Kolab says are still unread after the last round.
+   * konnect says are still unread after the last round.
    */
   private async drain<T>(tool: string, args: Record<string, unknown>, max = DRAIN_MAX): Promise<Drained<T>> {
     const messages: T[] = [];
@@ -215,6 +218,17 @@ export class TeamClient {
   /** konjir_make_channel: made, and followed. */
   async makeChannel(channel: string): Promise<Channel> { return (await this.call<{ channel: Channel }>('konjir_make_channel', { channel })).channel; }
 
+  /** konjir_delete_channel: without `confirm`, what deleting it would take (nothing changes); with it, its name, deleted. A person's only. */
+  deleteChannel(channel: string, confirm?: string): Promise<ChannelDeletion> {
+    return this.call<ChannelDeletion>('konjir_delete_channel', { channel, ...(confirm !== undefined ? { confirm } : {}) });
+  }
+
+  /** konjir_restore_channel: a deleted channel back, whole. A team owner's only. */
+  restoreChannel(channel: string) { return this.call<{ channel: string; restored: true }>('konjir_restore_channel', { channel }); }
+
+  /** konjir_list_deleted_channels: the team's deleted channels not yet purged. A team owner's only. */
+  async deletedChannels(): Promise<DeletedChannel[]> { return (await this.call<{ channels: DeletedChannel[] }>('konjir_list_deleted_channels')).channels; }
+
   /** konjir_follow_channel. */
   follow(channel: string) { return this.call<{ channel: string; following: boolean }>('konjir_follow_channel', { channel }); }
 
@@ -243,12 +257,12 @@ export class TeamClient {
   }
 
   /**
-   * What is unread for the session, in one read of its answers (konjir://answers/<kolab>/<actor>):
+   * What is unread for the session, in one read of its answers (konjir://answers/<team>/<actor>):
    * how many direct messages, and per channel followed with any unread, or with an unread mention,
    * the counts. It reads; it marks nothing.
    */
   async unread(): Promise<Unread> {
-    const uri = `konjir://answers/${encodeURIComponent(this.me.kolab)}/${encodeURIComponent(this.me.actor)}`;
+    const uri = `konjir://answers/${encodeURIComponent(this.me.team)}/${encodeURIComponent(this.me.actor)}`;
     let body: { messages?: { unread?: number; unread_more?: boolean }; channels?: Unread['channels'] } = {};
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -274,7 +288,7 @@ export class TeamClient {
 
   /** konjir_invite: the owner invites people by their GitHub usernames (at most 10 a call). */
   invite(accounts: string[]) {
-    return this.call<{ kolab: string; invited: Invitation[]; already_invited: Invitation[]; already_members: string[]; declined_recently: string[] }>('konjir_invite', { accounts });
+    return this.call<{ team: string; invited: Invitation[]; already_invited: Invitation[]; already_members: string[]; declined_recently: string[] }>('konjir_invite', { accounts });
   }
 
   /** konjir_list_invitations, every page: the owner's invitations still waiting for an answer. */
@@ -284,7 +298,7 @@ export class TeamClient {
   async withdraw(invitation: string): Promise<Invitation> { return (await this.call<{ withdrawn: Invitation }>('konjir_withdraw_invitation', { invitation })).withdrawn; }
 
   /** konjir_remove_member: the owner removes a person, and their agents go with them. */
-  removeMember(member: string) { return this.call<{ kolab: string; removed: string; agents: string[]; ended: number }>('konjir_remove_member', { member }); }
+  removeMember(member: string) { return this.call<{ team: string; removed: string; agents: string[]; ended: number }>('konjir_remove_member', { member }); }
 
   /** A tool this service may not have yet (an older one): NotYet says so plainly, where a refusal would mislead. */
   private async newer<T>(tool: string, args: Record<string, unknown>, what: string): Promise<T> {
@@ -308,7 +322,7 @@ export class TeamClient {
 
   /** REMOVE_AGENT_TOOL: a person removes an agent of their own, by its name. */
   removeAgent(label: string) {
-    return this.newer<{ kolab: string; removed: string; label: string; revoked: number; ended: number }>(REMOVE_AGENT_TOOL, { agent: label }, 'remove an agent');
+    return this.newer<{ team: string; removed: string; label: string; revoked: number; ended: number }>(REMOVE_AGENT_TOOL, { agent: label }, 'remove an agent');
   }
 
   // ---- leases: a named thing one member holds at a time, for a while --------------------------------
@@ -328,7 +342,7 @@ export class TeamClient {
   async leases(): Promise<Lease[]> { return (await this.newer<{ leases: Lease[] }>('konjir_list_leases', {}, 'hold leases')).leases; }
 
   /** konjir_say_state: a running agent says what it is doing, for the lists; an older service that has no such tool is told nothing (NotYet). */
-  sayState(state: AgentState | 'gone', note?: string) { return this.newer<{ state: string }>('konjir_say_state', { state, ...(note ? { note } : {}) }, 'say what an agent is doing'); }
+  sayState(state: AgentState | 'gone', note?: string, runs?: Runs) { return this.newer<{ state: string }>('konjir_say_state', { state, ...(note ? { note } : {}), ...(runs ? { runs } : {}) }, 'say what an agent is doing'); }
 
   /** konjir_list_my_agents_status: each of the person's own agents, with its state and what it needs of them. */
   async agentsStatus(): Promise<AgentStatus[]> { return (await this.newer<{ agents: AgentStatus[] }>('konjir_list_my_agents_status', {}, 'say what your agents need of you')).agents; }
@@ -382,57 +396,306 @@ export class TeamClient {
   /** konjir_end_host: forgets a machine of the person's; with `instance`, only while it is still that one. */
   endHost(name: string, instance?: string) { return this.newer<{ ended: boolean }>('konjir_end_host', { name, ...(instance ? { instance } : {}) }, 'start agents on another machine'); }
 
-  /** konjir_archive_kolab: the owner archives the team, named: everything is kept, and a Konjir admin can unarchive it. */
-  archiveTeam(team: string) { return this.newer<{ archived: string; ended: number }>('konjir_archive_kolab', { kolab: team }, 'archive a team'); }
+  /** konjir_archive_team: the owner archives the team, named: everything is kept, and a Konjir admin can unarchive it. */
+  archiveTeam(team: string) { return this.newer<{ archived: string; ended: number }>('konjir_archive_team', { team: team }, 'archive a team'); }
 
-  /** konjir_erase_kolab: the owner deletes the team, named, and everything in it, for good. */
-  deleteTeam(team: string) { return this.newer<{ erased: string; ended: number; revoked: number; messages: number }>('konjir_erase_kolab', { kolab: team }, 'delete a team'); }
+  /** konjir_erase_team: the owner deletes the team, named, and everything in it, for good. */
+  deleteTeam(team: string) { return this.newer<{ erased: string; ended: number; revoked: number; messages: number }>('konjir_erase_team', { team: team }, 'delete a team'); }
 
-  /** konjir_leave_kolab: the person leaves the team, and their agents with them. */
-  leave() { return this.call<{ left: string; agents: string[]; ended: number }>('konjir_leave_kolab'); }
+  /** konjir_leave_team: the person leaves the team, and their agents with them. */
+  leave() { return this.call<{ left: string; agents: string[]; ended: number }>('konjir_leave_team'); }
 
   // ---- instructions, profiles and memory: the person's own, read and written by them and their agents ----
-  // Each names a layer only when it means one (`layer`): left out, a read is both layers merged, as
-  // an agent in this team is given them, and a write goes where the service says (agent-config.ts).
+  // Each reads and writes what the person keeps in this team (agent-config.ts).
 
   /** konjir_read_agent_config: the person's instructions, one profile when `profile` names one they have, and the memory index. */
-  agentConfig(profile?: string, layer?: Layer) { return this.newer<AgentConfig>('konjir_read_agent_config', { ...(profile ? { profile } : {}), ...(layer ? { layer } : {}) }, KEEPS); }
+  agentConfig(profile?: string) { return this.newer<AgentConfig>('konjir_read_agent_config', { ...(profile ? { profile } : {}) }, KEEPS); }
+
+  /**
+   * konjir_read_agent_config for the agent named `label`: with the profile its person keeps for it
+   * in this team (agent_runs_with). Undefined from a service older than that, which takes no agent.
+   */
+  async agentConfigOf(label: string): Promise<AgentConfig | undefined> {
+    try { return await this.newer<AgentConfig>('konjir_read_agent_config', { agent: label }, KEEPS); } catch (e) {
+      if (!(e instanceof NotYet) && /unknown argument.*\bagent\b/i.test(String((e as Error)?.message ?? e))) return undefined;
+      throw e;
+    }
+  }
+
+  /** konjir_copy_agent_config (a person): their instructions, or `profile`, from team `from` into this one, as a new version; never over what is here. */
+  copyAgentConfig(from: string, profile?: string) { return this.newer<{ profile: Profile; copied_from: string }>('konjir_copy_agent_config', { from, ...(profile ? { profile } : {}) }, 'copy from another team'); }
+
+  /** konjir_set_agent_profile (a person): the profile their agent `label` runs with here from its next start; '' for none. NotYet from a service that keeps none. */
+  setAgentProfile(label: string, profile: string) { return this.newer<{ agent: string; profile: string | null; changed: boolean }>('konjir_set_agent_profile', { agent: label, profile }, 'keep the profile an agent runs with'); }
 
   /** konjir_list_profiles. */
-  async profiles(layer?: Layer): Promise<ProfileLine[]> { return (await this.newer<{ profiles: ProfileLine[] }>('konjir_list_profiles', layer ? { layer } : {}, KEEPS)).profiles; }
+  async profiles(): Promise<ProfileLine[]> { return (await this.newer<{ profiles: ProfileLine[] }>('konjir_list_profiles', {}, KEEPS)).profiles; }
 
-  /** konjir_set_profile: only what `changes` names, over the version read (left out for a new one); the empty name is the person's own instructions. In the base unless `layer` is team. */
-  setProfile(name: string, changes: ProfileChanges, version?: number, layer?: Layer) {
-    return this.newer<{ profile: Profile; changed: boolean }>('konjir_set_profile', { name, ...(version ? { version } : {}), ...(layer ? { layer } : {}), ...changes }, KEEPS);
+  /** konjir_set_profile: only what `changes` names, over the version read (left out for a new one); the empty name is the person's own instructions. */
+  setProfile(name: string, changes: ProfileChanges, version?: number) {
+    return this.newer<{ profile: Profile; changed: boolean }>('konjir_set_profile', { name, ...(version ? { version } : {}), ...changes }, KEEPS);
   }
 
   /** konjir_ran_schedule: a schedule of a profile has just fired; the service keeps when. */
   ranSchedule(profile: string, name: string) { return this.newer<{ last_run: string }>('konjir_ran_schedule', { profile, name }, 'keep when a schedule last ran'); }
 
   /** konjir_remove_profile (a person). */
-  removeProfile(name: string, layer?: Layer) { return this.newer<{ removed: boolean }>('konjir_remove_profile', { name, ...(layer ? { layer } : {}) }, KEEPS); }
+  removeProfile(name: string) { return this.newer<{ removed: boolean }>('konjir_remove_profile', { name }, KEEPS); }
 
   /** konjir_list_notes: the memory index at one scope, the person's own unless `profile` names one. */
-  async notes(profile?: string, layer?: Layer): Promise<NoteLine[]> { return (await this.newer<{ notes: NoteLine[] }>('konjir_list_notes', { ...(profile ? { profile } : {}), ...(layer ? { layer } : {}) }, KEEPS)).notes; }
+  async notes(profile?: string): Promise<NoteLine[]> { return (await this.newer<{ notes: NoteLine[] }>('konjir_list_notes', { ...(profile ? { profile } : {}) }, KEEPS)).notes; }
 
   /** konjir_read_note: one note, whole. */
-  async note(name: string, profile?: string, layer?: Layer): Promise<Note> { return (await this.newer<{ note: Note }>('konjir_read_note', { name, ...(profile ? { profile } : {}), ...(layer ? { layer } : {}) }, KEEPS)).note; }
+  async note(name: string, profile?: string): Promise<Note> { return (await this.newer<{ note: Note }>('konjir_read_note', { name, ...(profile ? { profile } : {}) }, KEEPS)).note; }
 
   /** konjir_write_note: the note, whole, over the version read (left out for a new one). */
-  writeNote(n: { name: string; profile?: string; version?: number; summary: string; text: string; layer?: Layer }) {
-    return this.newer<{ note: NoteLine; changed: boolean }>('konjir_write_note', { name: n.name, ...(n.profile ? { profile: n.profile } : {}), ...(n.version ? { version: n.version } : {}), ...(n.layer ? { layer: n.layer } : {}), summary: n.summary, text: n.text }, KEEPS);
+  writeNote(n: { name: string; profile?: string; version?: number; summary: string; text: string }) {
+    return this.newer<{ note: NoteLine; changed: boolean }>('konjir_write_note', { name: n.name, ...(n.profile ? { profile: n.profile } : {}), ...(n.version ? { version: n.version } : {}), summary: n.summary, text: n.text }, KEEPS);
   }
 
   /** konjir_remove_note. */
-  removeNote(name: string, profile?: string, layer?: Layer) { return this.newer<{ removed: boolean }>('konjir_remove_note', { name, ...(profile ? { profile } : {}), ...(layer ? { layer } : {}) }, KEEPS); }
+  removeNote(name: string, profile?: string) { return this.newer<{ removed: boolean }>('konjir_remove_note', { name, ...(profile ? { profile } : {}) }, KEEPS); }
 
   /** konjir_list_config_versions: the kept versions of a profile ('' for the person's own instructions); with `version`, that one with what it held. */
-  async configVersions(profile: string, version?: number, layer?: Layer): Promise<ConfigVersion[]> {
-    return (await this.newer<{ versions: ConfigVersion[] }>('konjir_list_config_versions', { profile, ...(version !== undefined ? { version } : {}), ...(layer ? { layer } : {}) }, KEEPS)).versions;
+  async configVersions(profile: string, version?: number): Promise<ConfigVersion[]> {
+    return (await this.newer<{ versions: ConfigVersion[] }>('konjir_list_config_versions', { profile, ...(version !== undefined ? { version } : {}) }, KEEPS)).versions;
   }
 
   /** konjir_revert_config: puts a version of a profile back (a person). */
-  revertProfile(profile: string, version: number, layer?: Layer) { return this.newer<{ profile: Profile }>('konjir_revert_config', { profile, version, ...(layer ? { layer } : {}) }, KEEPS); }
+  revertProfile(profile: string, version: number) { return this.newer<{ profile: Profile }>('konjir_revert_config', { profile, version }, KEEPS); }
+
+  // ---- artifacts: team files with versions, posted in a conversation (docs/plans/konnect-artifacts.md) ----
+
+  /** One of the service's artifact tools (konjir_publish_artifact, konjir_read_artifact…), for what needs no upload. */
+  artifactTool<T>(tool: string, args: Record<string, unknown>) { return this.newer<T>(tool, args, ARTIFACTS); }
+
+  /** POST /api/teams/:team/artifacts: publishes `bytes`, what they are in headers, and posts its card. */
+  publishArtifact(bytes: Uint8Array, meta: ArtifactMeta & { to: string }) {
+    return this.artifactHttp<ArtifactPosted>('', { method: 'POST', bytes, meta });
+  }
+
+  /** POST /api/teams/:team/artifacts/:id/versions: `bytes` as its next version. */
+  addArtifactVersion(id: string, bytes: Uint8Array, meta: Pick<ArtifactMeta, 'file_name' | 'content_type' | 'message'> = {}) {
+    return this.artifactHttp<ArtifactPosted>(`/${encodeURIComponent(id)}/versions`, { method: 'POST', bytes, meta });
+  }
+
+  /** GET /api/teams/:team/artifacts: those the session can see, newest first. */
+  artifacts(o: { in?: string; made_by?: string; limit?: number; before?: string } = {}) {
+    const q = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
+    return this.artifactHttp<{ artifacts: ArtifactView[]; next: string | null }>(q.size ? `?${q}` : '');
+  }
+
+  /** GET /api/teams/:team/artifacts/:id: one, with every version, at `version` (else the latest); with `text`, a text kind's text. */
+  artifact(id: string, o: { version?: number; text?: boolean } = {}) {
+    const q = new URLSearchParams({ ...(o.version ? { v: String(o.version) } : {}), ...(o.text ? { text: '1' } : {}) });
+    return this.artifactHttp<ArtifactView>(`/${encodeURIComponent(id)}${q.size ? `?${q}` : ''}`);
+  }
+
+  /** GET /api/teams/:team/artifacts/:id/content: a version's bytes, as a download. */
+  async artifactContent(id: string, version?: number): Promise<{ bytes: Uint8Array; contentType: string }> {
+    const res = await this.artifactFetch(`/${encodeURIComponent(id)}/content?download=1${version ? `&v=${version}` : ''}`);
+    return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? 'application/octet-stream' };
+  }
+
+  /** POST …/:id/share: a public link to the version given (else the latest), or, with `public` false, none. */
+  shareArtifact(id: string, isPublic: boolean, version?: number) {
+    return this.artifactHttp<ArtifactView>(`/${encodeURIComponent(id)}/share`, { method: 'POST', json: { public: isPublic, ...(version ? { version } : {}) } });
+  }
+
+  /** POST …/:id/edit: who may add versions. */
+  setArtifactEdit(id: string, edit: 'maker' | 'members') {
+    return this.artifactHttp<ArtifactView>(`/${encodeURIComponent(id)}/edit`, { method: 'POST', json: { edit } });
+  }
+
+  /** DELETE …/:id: every version of it, for everyone. */
+  deleteArtifact(id: string) {
+    return this.artifactHttp<{ deleted: string; title: string }>(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  // ---- items: what a message can point at (docs/plans/konnect-references.md) ----
+
+  /** konjir_find_items: the channels, artifacts and files the session can open whose titles have `query`, those in `in` first. */
+  findItems(o: { query: string; in?: string; kinds?: string[]; limit?: number }) {
+    return this.newer<{ items: TeamItem[]; kinds: string[] }>('konjir_find_items', o, ITEMS);
+  }
+
+  // ---- pins: messages a conversation keeps in view (docs/plans/konnect-pins.md) ----
+
+  /** konjir_list_pins: a conversation's pins ('#name', or a member), newest first, each with its message. */
+  pins(to: string) { return this.newer<PinList>('konjir_list_pins', { to }, PINS); }
+
+  /** konjir_list_pins version_only: what a conversation's pins are now, in a few characters, and how many. */
+  pinsVersion(to: string) { return this.newer<{ conversation: string; version: string; count: number }>('konjir_list_pins', { to, version_only: true }, PINS); }
+
+  /** konjir_pin_message: pins a message in its own conversation. */
+  pin(message: string, o: { label?: string; to?: string } = {}) {
+    return this.newer<PinView>('konjir_pin_message', { message, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.to ? { to: o.to } : {}) }, PINS);
+  }
+
+  /** konjir_change_pin: a pin's label; null clears it. */
+  changePin(message: string, o: { label: string | null }) {
+    return this.newer<PinView>('konjir_change_pin', { message, label: o.label }, PINS);
+  }
+
+  /** konjir_unpin_message: unpins a message, whoever pinned it. */
+  unpin(message: string) { return this.newer<{ unpinned: string; conversation: string; label: string | null; pinned_by: string }>('konjir_unpin_message', { message }, PINS); }
+
+  // ---- uploads: files attached to a message (docs/plans/konnect-uploads.md) ----
+
+  /** One of the service's upload tools (konjir_read_upload). */
+  uploadTool<T>(tool: string, args: Record<string, unknown>) { return this.newer<T>(tool, args, UPLOADS); }
+
+  /** POST /api/teams/:team/uploads: one file's bytes, pending until a message is sent with it. */
+  uploadFile(bytes: Uint8Array, meta: { to: string; file_name: string; content_type?: string }) {
+    return this.moduleHttp<UploadView>('uploads', '', { method: 'POST', bytes, meta });
+  }
+
+  /** POST /api/teams/:team/uploads/send: one message with these pending uploads, its words before them. */
+  sendUploads(o: { to: string; uploads: string[]; message?: string; reply_to?: string }) {
+    return this.moduleHttp<UploadsSent>('uploads', '/send', { method: 'POST', json: o });
+  }
+
+  /** GET /api/teams/:team/uploads?ids=…: those of them the session can see. */
+  async uploadsInfo(ids: string[]): Promise<UploadView[]> {
+    return (await this.moduleHttp<{ uploads: UploadView[] }>('uploads', `?ids=${ids.map(encodeURIComponent).join(',')}`)).uploads;
+  }
+
+  /** GET /api/teams/:team/uploads/limits: the largest file the installation takes, and the most a message carries. */
+  uploadLimits() {
+    return this.moduleHttp<{ max_bytes: number; per_message: number }>('uploads', '/limits');
+  }
+
+  /** DELETE /api/teams/:team/uploads/:id: a pending one goes whole; a sent one says "File deleted". */
+  deleteUpload(id: string) {
+    return this.moduleHttp<{ deleted: string; file_name: string; was?: string }>('uploads', `/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  /** GET /api/teams/:team/uploads/:id: its bytes, as a download, to read as a stream (`body`), never whole. */
+  uploadContent(id: string): Promise<Response> {
+    return this.moduleFetch('uploads', `/${encodeURIComponent(id)}?download=1`);
+  }
+
+  /** Where the installation's routes of a module are for this team: its address without /mcp. */
+  private moduleBase(module: 'artifacts' | 'uploads'): string {
+    const u = new URL(this.url);
+    u.pathname = `${u.pathname.replace(/\/mcp\/?$/, '')}/api/teams/${encodeURIComponent(this.team)}/${module}`;
+    return u.toString().replace(/\/$/, '');
+  }
+
+  private async moduleHttp<T>(module: 'artifacts' | 'uploads', path: string, o: { method?: string; bytes?: Uint8Array; meta?: Record<string, string | undefined>; json?: unknown } = {}): Promise<T> {
+    return (await (await this.moduleFetch(module, path, o)).json()) as T;
+  }
+
+  private async artifactHttp<T>(path: string, o: { method?: string; bytes?: Uint8Array; meta?: ArtifactMeta & { to?: string }; json?: unknown } = {}): Promise<T> {
+    return this.moduleHttp<T>('artifacts', path, o as { meta?: Record<string, string | undefined> });
+  }
+
+  private artifactFetch(path: string, o: { method?: string; bytes?: Uint8Array; meta?: ArtifactMeta & { to?: string }; json?: unknown } = {}): Promise<Response> {
+    return this.moduleFetch('artifacts', path, o as { meta?: Record<string, string | undefined> });
+  }
+
+  /**
+   * One request to a module's routes (artifacts', uploads'), with this sign-in's bearer token: an upload over HTTP, not
+   * MCP, so a file up to the installation's limit needn't fit in a tool's arguments. The routes
+   * aren't MCP, so they don't renew a lapsed token: a 401 is followed by one MCP call, which does,
+   * and the request is sent once more. A refusal comes back as Refused in the service's words.
+   */
+  private async moduleFetch(module: 'artifacts' | 'uploads', path: string, o: { method?: string; bytes?: Uint8Array; meta?: Record<string, string | undefined>; json?: unknown } = {}): Promise<Response> {
+    const headers: Record<string, string> = {};
+    let body: BodyInit | undefined;
+    if (o.bytes) {
+      headers['content-type'] = 'application/octet-stream';
+      // Each header URI-encoded, so any title or message survives as HTTP's headers carry only Latin-1.
+      for (const [k, v] of Object.entries(o.meta ?? {})) if (v !== undefined && v !== '') headers[`konnect-${k.replace(/_/g, '-')}`] = encodeURIComponent(String(v));
+      body = o.bytes as Uint8Array<ArrayBuffer>;
+    } else if (o.json !== undefined) {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(o.json);
+    }
+    const send = async () => {
+      const token = (await this.login.tokens())?.access_token;
+      if (!token) throw new SignInError(`your login to team ${this.team} has ended: ${renewAdvice(this.team, this.as)}`);
+      return this.login.fetch(`${this.moduleBase(module)}${path}`, { method: o.method ?? 'GET', headers: { ...headers, authorization: `Bearer ${token}` }, ...(body !== undefined ? { body } : {}) });
+    };
+    let res: Response;
+    try {
+      res = await send();
+      if (res.status === 401) {
+        await res.body?.cancel();
+        await this.whoami();
+        res = await send();
+      }
+    } catch (e) {
+      throw said(e, this.team, this.url, this.as);
+    } finally {
+      this.login.releaseIdleLock();
+    }
+    if (res.ok) return res;
+    const text = await res.text();
+    let answer: { error?: string; message?: string } | undefined;
+    try { answer = JSON.parse(text) as typeof answer; } catch { /* not the routes' own answer */ }
+    // Not the routes' answer at all: a service from before the module, which has no such path.
+    if (!answer?.error && (res.status === 404 || res.status === 405)) throw new NotYet(`the service at ${safeUrl(this.url)} can't ${module === 'uploads' ? UPLOADS : ARTIFACTS} yet`);
+    if (res.status === 401) throw new SignInError(`your login to team ${this.team} has ended or was revoked: ${renewAdvice(this.team, this.as)}`);
+    const words = answer?.message ?? (text.trim().slice(0, 200) || `the service answered ${res.status}`);
+    if (res.status >= 500 && res.status !== 503) throw new Error(words);
+    throw new Refused(words);
+  }
+}
+
+/** What a service older than artifacts can't do yet. */
+const ARTIFACTS = 'keep artifacts';
+/** What a service older than references can't do yet. */
+const ITEMS = 'find channels, artifacts and files to point at';
+
+/**
+ * Something a message can point at, as the service gives it (Item in @konjir/items): `ref` is
+ * what a message carries to point at it, `#channel` or `[title](link)`.
+ */
+export interface TeamItem {
+  kind: string; id: string; title: string; href: string; ref: string;
+  where: { label: string; to: string | null } | null;
+  by: string | null; at: string; glyph: string; thumb?: string; detail?: string; pending?: true;
+}
+
+/** What a service older than pins can't do yet. */
+const PINS = 'keep pins';
+
+/** A pinned message, as the service gives one (PinView in @konjir/pins). */
+export interface PinView {
+  id: string; team: string; conversation: string; message_id: string;
+  message: { id: string; from: string; message: string; reply_to: string | null; sent_at: string; channel?: string; to?: string; from_deleted?: true };
+  label: string | null; pinned_by: string; pinned_at: string; changed_by: string | null; changed_at: string | null;
+}
+/** A conversation's pins (PinList in @konjir/pins). */
+export interface PinList { team: string; conversation: string; to: string | null; can_pin: boolean; version: string; max: number; pins: PinView[] }
+
+/** What a service older than uploads can't do yet. */
+const UPLOADS = 'keep files sent with messages';
+
+/** A file sent with a message, as the service gives one (UploadView in @konjir/uploads). */
+export interface UploadView {
+  id: string; team: string; conversation: string; file_name: string; content_type: string; bytes: number;
+  uploaded_by: string; made_at: string; message_id: string | null; sent_at: string | null; deleted: boolean;
+  link: string; can_delete: boolean; text?: string; text_cut?: boolean;
+}
+/** What sending uploads gives back: the message, and the uploads it carries. */
+export interface UploadsSent { message: string; uploads: UploadView[] }
+
+/** An artifact as the service gives one (ArtifactView in @konjir/artifacts): konnect keeps no copy of that library. */
+export interface ArtifactView {
+  id: string; team: string; title: string; kind: string; language: string | null; edit: 'maker' | 'members';
+  conversation: string; made_by: string; made_at: string; latest_version: number;
+  version: ArtifactVersion; versions?: ArtifactVersion[];
+  link: string; public: { url: string; version: number } | null;
+  can_edit: boolean; can_manage: boolean; text?: string;
+}
+export interface ArtifactVersion { n: number; bytes: number; content_type: string; file_name: string | null; sha256: string; made_by: string; made_at: string }
+/** What publishing and a new version give back: the artifact, and the message that told its conversation. */
+export interface ArtifactPosted { artifact: ArtifactView; message: string | null }
+/** What an upload says of its bytes, each in a konnect-<name> header. */
+export interface ArtifactMeta {
+  title?: string; kind?: string; language?: string; file_name?: string; content_type?: string; message?: string; reply_to?: string; edit?: 'maker' | 'members';
 }
 
 /** What a service older than instructions, profiles and memory can't do yet. */
@@ -444,17 +707,17 @@ export interface AgentStatus {
   needs_you: { mentioned_unread: number; capped: number; not_running_with_unread: number; blocked?: number; failed?: number };
 }
 
-/** A machine of the person's that hosts, as Kolab's host tools give one: `serving` while it has said so in the last half minute. */
+/** A machine of the person's that hosts, as konnect's host tools give one: `serving` while it has said so in the last half minute. */
 export interface Host { name: string; folder: string | null; serving: boolean; started_at: string; seen_at: string; agents: string[]; running: string[]; public_key: string }
 
 /** A request a hosting machine took: `from` is who asked, always the machine's own person. */
 export interface HostRequest { id: string; kind: 'hello' | 'start' | 'stop' | 'end'; body: string; from: string; requested_at: string; expires_at: string }
 
-/** A lease, as Kolab's lease tools give one: `holder` a stored name. */
+/** A lease, as konnect's lease tools give one: `holder` a stored name. */
 export interface Lease { name: string; holder: string; claimed_at: string; expires_at: string; note: string | null }
 
-/** An invitation, as Kolab's invitation tools give one. */
-export interface Invitation { id: string; kolab: string; account: string; state: string; invited_by: string; created_at: string }
+/** An invitation, as konnect's invitation tools give one. */
+export interface Invitation { id: string; team: string; account: string; state: string; invited_by: string; created_at: string }
 
 /** An error from the transport or the sign-in, in konnect's words, with what to do next. */
 export function said(e: unknown, team: string, url: string, as: As = { kind: 'person' }): Error {

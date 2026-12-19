@@ -6,16 +6,19 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  MAX_ELEMENT_TEXT, MAX_ELEMENTS, MAX_EVIDENCE, MAX_EVIDENCE_TEXT, MAX_TEXT, MAX_VERSION_BYTES, PAGE_DEFAULT, PAGE_MAX, textLength,
+  MAX_TEXT, PAGE_DEFAULT, PAGE_MAX, textLength,
 } from '@konjir/types';
 
-/** A request over one of Kolab's limits, or a cursor that isn't one Kolab gave for that list. Nothing was written. */
+/** A request over one of konnect's limits, or a cursor that isn't one server gave for that list. Nothing was written. */
 export class LimitError extends Error { name = 'LimitError'; }
 
 /** What a list's caller asks for: where to start (a `next` it was given) and how many. */
 export interface PageOpts { cursor?: string | null; limit?: number | null }
-/** A conversation's page as its caller asks for it: as PageOpts, or centred on the message `around` (pageBothWays). */
-export interface AroundOpts extends PageOpts { around?: string | null }
+/**
+ * A conversation's page as its caller asks for it: as PageOpts, or centred on the message `around`,
+ * or the messages newer than the message `after` (pageBothWays).
+ */
+export interface AroundOpts extends PageOpts { around?: string | null; after?: string | null }
 
 /** The page size asked for, checked: PAGE_DEFAULT by default, at most PAGE_MAX. */
 export function pageSize(limit?: number | null): number {
@@ -27,7 +30,7 @@ export function pageSize(limit?: number | null): number {
 /**
  * What each part of a list's sort key is, so a cursor's key is checked against it before it
  * reaches the database: `ts`, a timestamp as Postgres writes it (`2026-10-22 18:14:13.123456+00`),
- * or `infinity` or `-infinity`, which keys a ruling given before rulings had dates (0013); `int`,
+ * or `infinity` or `-infinity`; `int`,
  * a whole number from 0 that fits Postgres's `int`; `text`, a string of at most 2,048 characters
  * with no NUL, which Postgres can't store in text.
  */
@@ -126,18 +129,33 @@ const newerList = (list: string) => `${list}+newer`;
  * - with `cursor` a `newer`, the `size` newer than it, with `newer` again and `next` from the
  *   oldest of them.
  *
- * `newer` is there only when `around` or a `newer` was given, so a list read as before answers as
- * before. `missing` is the refusal for an `around` that names no message of the conversation.
+ * - with `after` a message's id, the `size` messages just newer than it, as a `newer` cursor reads
+ *   them: `newer` again when there are more, and `next` from the oldest of them (an open screen
+ *   asking for what came since the newest it holds; 1.1 of docs/plans/konnect-streamline.md).
+ *
+ * `newer` is there only when `around`, `after` or a `newer` was given, so a list read as before
+ * answers as before. `missing` is the refusal for an `around` or an `after` (`what`) that names no
+ * message of the conversation.
  */
 export async function pageBothWays<R extends { id: string }>(
-  read: ReadToward<R>, list: string, page: AroundOpts, size: number, missing: () => Error,
+  read: ReadToward<R>, list: string, page: AroundOpts, size: number, missing: (what: 'around' | 'after') => Error,
 ): Promise<{ rows: R[]; next: string | null; newer?: string | null }> {
   const around = page.around === undefined || page.around === null ? null : page.around;
+  const after = page.after === undefined || page.after === null ? null : page.after;
+  const cursor = page.cursor !== undefined && page.cursor !== null && page.cursor !== '';
+  if (after !== null) {
+    if (around !== null) throw new LimitError('give after or around, not both: after reads what is newer than a message, around opens the conversation at one');
+    if (cursor) throw new LimitError('give after or cursor, not both: after reads what is newer than a message, and its newer pages on from there');
+    if (typeof after !== 'string' || !after || after.length > 2048 || after.includes('\u0000')) throw missing('after');
+    const [from] = await read('=', after, 1);
+    if (!from) throw missing('after');
+    return newerThan(read, list, after, size);
+  }
   if (around !== null) {
-    if (page.cursor !== undefined && page.cursor !== null && page.cursor !== '') throw new LimitError('give around or cursor, not both: around opens a conversation at a message, and its next and newer page on from there');
-    if (typeof around !== 'string' || !around || around.length > 2048 || around.includes('\u0000')) throw missing();
+    if (cursor) throw new LimitError('give around or cursor, not both: around opens a conversation at a message, and its next and newer page on from there');
+    if (typeof around !== 'string' || !around || around.length > 2048 || around.includes('\u0000')) throw missing('around');
     const [at] = await read('=', around, 1);
-    if (!at) throw missing();
+    if (!at) throw missing('around');
     const older = await read('<', around, size);
     const later = await read('>', around, size);
     // Half each side, the older side the larger when size is even, and what one side lacks to the other.
@@ -152,17 +170,50 @@ export async function pageBothWays<R extends { id: string }>(
     };
   }
   const toNewer = directedKeyOf(list, page.cursor);
-  if (toNewer?.newer) {
-    const later = await read('>', toNewer.id, size + 1);
-    const rows = later.slice(0, size).reverse();
-    return {
-      rows,
-      next: rows.length ? cursorFor(list, [rows[rows.length - 1].id]) : null,
-      newer: later.length > size ? cursorFor(newerList(list), [rows[0].id]) : null,
-    };
-  }
+  if (toNewer?.newer) return newerThan(read, list, toNewer.id, size);
   const { rows, next } = pageOf(await read('<', toNewer?.id ?? null, size + 1), size, list, (r) => [r.id]);
   return { rows, next };
+}
+
+/** The `size` messages just newer than `id`, newest first, with `next` from the oldest of them and `newer` when there are more (pageBothWays). */
+async function newerThan<R extends { id: string }>(read: ReadToward<R>, list: string, id: string, size: number): Promise<{ rows: R[]; next: string | null; newer: string | null }> {
+  const later = await read('>', id, size + 1);
+  const rows = later.slice(0, size).reverse();
+  return {
+    rows,
+    next: rows.length ? cursorFor(list, [rows[rows.length - 1].id]) : null,
+    newer: later.length > size ? cursorFor(newerList(list), [rows[0].id]) : null,
+  };
+}
+
+/**
+ * A conversation's messages around the one `at` (which `read` must find): it, up to `newer` newer
+ * and `older` older, newest first, with the cursors pageBothWays gives under `list`: `next` toward
+ * the older ones, `newer` toward the newer ones, each null when there are none. So a client reads on
+ * from a window with the conversation's own list, as from a page opened `around` the message
+ * (konjir_list_activity's windows).
+ */
+export async function windowAround<R extends { id: string }>(
+  read: ReadToward<R>, list: string, at: R, newer: number, older: number,
+): Promise<{ rows: R[]; next: string | null; newer: string | null }> {
+  // One more each way than shown, to say whether there are more.
+  return windowOf(list, at, await read('<', at.id, older + 1), await read('>', at.id, newer + 1), newer, older);
+}
+
+/**
+ * windowAround's window from rows read already: `before`, the messages older than `at`, newest
+ * first, at least `older` + 1 of them when there are; `after`, those newer, oldest first, at least
+ * `newer` + 1 when there are. So one query reads the windows of many rows (activityPage).
+ */
+export function windowOf<R extends { id: string }>(
+  list: string, at: R, before: R[], after: R[], newer: number, older: number,
+): { rows: R[]; next: string | null; newer: string | null } {
+  const rows = [...after.slice(0, newer).reverse(), at, ...before.slice(0, older)];
+  return {
+    rows,
+    next: before.length > older ? cursorFor(list, [rows[rows.length - 1].id]) : null,
+    newer: after.length > newer ? cursorFor(newerList(list), [rows[0].id]) : null,
+  };
 }
 
 /** The id a conversation's cursor carries, and whether it pages toward newer messages (pageBothWays); undefined for the first page. */
@@ -181,40 +232,4 @@ export function checkText(what: string, text: string | null | undefined, max = M
   if (typeof text !== 'string') return;
   const n = textLength(text);
   if (n > max) throw new LimitError(`${what} is ${n.toLocaleString('en')} characters; the limit is ${max.toLocaleString('en')}. Shorten it${max === MAX_TEXT ? ', or link to the detail by address' : ''}`);
-}
-
-/** Refuses evidence over MAX_EVIDENCE items, or an item over MAX_EVIDENCE_TEXT characters. */
-export function checkEvidence(evidence: string[]) {
-  if (evidence.length > MAX_EVIDENCE) throw new LimitError(`that is ${evidence.length} items of evidence; the limit is ${MAX_EVIDENCE}. Cite the strongest`);
-  evidence.forEach((e, i) => checkText(`evidence item ${i + 1}`, e, MAX_EVIDENCE_TEXT));
-}
-
-/**
- * Refuses a draft's input before any work is done on it: more elements or changes than a version
- * may hold, or an element's text over MAX_ELEMENT_TEXT.
- */
-export function checkDraftInput(input: { elements?: { id?: string; text: string }[]; deltas?: { element: string; text?: string }[] }) {
-  const n = input.elements?.length ?? input.deltas?.length ?? 0;
-  if (n > MAX_ELEMENTS) {
-    throw new LimitError(`that draft sends ${n.toLocaleString('en')} ${input.elements ? 'elements' : 'changes'}; a version holds at most ${MAX_ELEMENTS.toLocaleString('en')} elements. Split the node into several nodes`);
-  }
-  for (const e of input.elements ?? []) checkText(`element ${e.id ?? '(new)'}'s text`, e.text, MAX_ELEMENT_TEXT);
-  for (const d of input.deltas ?? []) checkText(`element ${d.element}'s text`, d.text, MAX_ELEMENT_TEXT);
-}
-
-/** Refuses a version, as drafted, of more than MAX_ELEMENTS elements or MAX_VERSION_BYTES of text, work fields included. */
-export function checkVersion(els: { element_id: string; text: string; parent_element_id: string | null; work?: unknown }[]) {
-  if (els.length > MAX_ELEMENTS) {
-    throw new LimitError(`that version would hold ${els.length.toLocaleString('en')} elements; the limit is ${MAX_ELEMENTS.toLocaleString('en')}. Split the node into several nodes`);
-  }
-  let bytes = 0;
-  for (const e of els) {
-    checkText(`element ${e.element_id}'s text`, e.text, MAX_ELEMENT_TEXT);
-    bytes += Buffer.byteLength(e.element_id) + Buffer.byteLength(e.text) + (e.parent_element_id ? Buffer.byteLength(e.parent_element_id) : 0)
-      // A work package's fields count too (D98), as they are stored.
-      + (e.work ? Buffer.byteLength(JSON.stringify(e.work)) : 0);
-  }
-  if (bytes > MAX_VERSION_BYTES) {
-    throw new LimitError(`that version would hold ${Math.ceil(bytes / 1024).toLocaleString('en')} KiB of text; the limit is ${MAX_VERSION_BYTES / 1024} KiB. Split the node into several nodes`);
-  }
 }

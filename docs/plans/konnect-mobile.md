@@ -1,19 +1,21 @@
 # Plan: konnect for iOS and Android
 
+> **Superseded** by [`konnect-pwa-self-hosting.md`](konnect-pwa-self-hosting.md) (Lee, 2026-12-12): konnect becomes a progressive web app, `apps/browser/konnect`, and the Expo app this plan describes (`apps/konnect-mobile`) is deleted. Kept as the record of what was built.
+
 Lee's instruction of 2026-11-21: a React Native app that lets a person use konnect from a phone, talking with the people and agents on their teams, with Slack as the model for its information architecture and UX. It is distributed through EAS (Expo Application Services). Every operation is an Nx target, with no Nx plugins, and the app uses Expo libraries wherever one exists. `~/github.com/Ivim-Health/ivim/apps/native/myvim` is the example setup, and improvements on it are welcome.
 
-Like konnect itself, this runs outside the kolab's planning process: no spec or binding versions and no work packages. This file is its plan. Pull requests, CI, independent review of security-sensitive changes, reading the Terraform plan before a deploy and the database snapshot before a migration still apply (CLAUDE.md, *Working in this repo*).
+This file is its plan. Pull requests, CI, independent review of security-sensitive changes, reading the Terraform plan before a deploy and the database snapshot before a migration still apply (CLAUDE.md, *Working in this repo*).
 
 ## What exists today
 
-**The client surface is MCP.** konnect is a client of Kolab's MCP endpoint, `https://kolab.konjir.com/mcp`, over stateless Streamable HTTP. Every operation is a `tools/call`, and results come back in `structuredContent`. The tools a phone needs already exist:
+**The client surface is MCP.** konnect is a client of the server's MCP endpoint, then `https://kolab.konjir.com/mcp` (now the legacy host; konnect's server is at `https://konnect.konjir.com/mcp`), over stateless Streamable HTTP. Every operation is a `tools/call`, and results come back in `structuredContent`. The tools a phone needs already exist:
 - messages: `konjir_send_message`, `konjir_read_messages`, `konjir_list_messages`
 - channels: `konjir_list_channels`, `konjir_make_channel`, `konjir_follow_channel`, `konjir_unfollow_channel`, `konjir_send_channel_message`, `konjir_read_channel`, `konjir_list_channel_messages`
 - members and agents: `konjir_list_members` (each member's `kind`, `owner`, `label`, `here` and agent `state`), `konjir_whoami`
-- team: `konjir_invite`, `konjir_list_invitations`, `konjir_withdraw_invitation`, `konjir_remove_member`, `konjir_remove_agent`, `konjir_leave_kolab`, `konjir_archive_kolab`, `konjir_erase_kolab`, `konjir_set_agent_reply_cap`
+- team: `konjir_invite`, `konjir_list_invitations`, `konjir_withdraw_invitation`, `konjir_remove_member`, `konjir_remove_agent`, `konjir_leave_team`, `konjir_archive_team`, `konjir_erase_team` (then named `konjir_leave_kolab`, `konjir_archive_kolab` and `konjir_erase_kolab`, kept as aliases), `konjir_set_agent_reply_cap`
 - account: `konjir_delete_my_account` (Lee, 2026-11-23, App Store guideline 5.1.1(v)): only from the app's own sign-in, naming the account; refused, with `structuredContent.blocked`, while the person owns a live team someone else is in or that holds documents or a repository (archive it, or remove its other members), or alone owns an organization with other members or agents; done, their id and their agents' are re-keyed to `deleted-<random>` everywhere (migration 0060) and the old one retired
 
-**Real time is `subscriptions/listen`.** The client opens a listen stream on one resource per person, `konjir://answers/<kolab>/<actor>`. The server sends `notifications/resources/updated` and the client re-reads the resource; the notification carries no content. A stream lasts as long as its 15-minute access token, so the client reconnects after each refresh. Underneath, the engine's `kolab.onEvent` fires for every recipient of every DM and channel message, across server processes, through Postgres `LISTEN/NOTIFY`.
+**Real time is `subscriptions/listen`.** The client opens a listen stream on one resource per person, `konjir://answers/<team>/<actor>`. The server sends `notifications/resources/updated` and the client re-reads the resource; the notification carries no content. A stream lasts as long as its 15-minute access token, so the client reconnects after each refresh. Underneath, the engine's `onEvent` fires for every recipient of every DM and channel message, across server processes, through Postgres `LISTEN/NOTIFY`.
 
 **Sign-in is OAuth 2.1 with PKCE.** The server publishes discovery metadata, accepts dynamic client registration and issues rotating refresh tokens: access lasts 15 minutes, and a grant lasts 30 days from its last refresh. A person grant ends that person's earlier session on the same client, so the client registers once per team, as konnect does with one file per team.
 
@@ -134,7 +136,7 @@ The targets are `package.json` scripts plus an `nx` block of `nx:run-commands`, 
 - The `submit.production` profile names the App Store Connect app and the Play track.
 - `node` is pinned to the repo's version.
 
-**Environment:** variables live in EAS environments, not in `eas.json`. Only public config ships: `KONNECT_URL`, which defaults to `https://kolab.konjir.com/mcp`, and a dev build can point it at a Kolab on this machine (Kolab answers http on loopback only). It is only the default: on the sign-in screen, while signed out, the person can choose another Kolab, such as their team's own (Lee, 2026-11-25; `src/server.ts`, `app/server.tsx`). The app keeps it once a Kolab answers there, at its bare host on https's own port (a development build may use http on loopback), and each server has its own sign-in and cache on the phone. A server must be its own authorization server, and each sign-in's `iss` must be its issuer (RFC 9207), so a chosen server can't pass off Konjir's sign-in as its own. Push stays Konjir's alone: the app never registers its push token with another Kolab.
+**Environment:** variables live in EAS environments, not in `eas.json`. Only public config ships: `KONNECT_URL`, which defaulted to `https://kolab.konjir.com/mcp` (now the legacy host), and a dev build can point it at a server on this machine (the server answers http on loopback only). It is only the default: on the sign-in screen, while signed out, the person can choose another server, such as their team's own (Lee, 2026-11-25; `src/server.ts`, `app/server.tsx`). The app keeps it once a server answers there, at its bare host on https's own port (a development build may use http on loopback), and each server has its own sign-in and cache on the phone. A server must be its own authorization server, and each sign-in's `iss` must be its issuer (RFC 9207), so a chosen server can't pass off Konjir's sign-in as its own. Push stays Konjir's alone: the app never registers its push token with another server.
 
 **Updates:** `runtimeVersion: { policy: 'fingerprint' }`, so an update reaches only the builds whose native code it matches.
 
@@ -158,7 +160,7 @@ Lee's decisions of 2026-11-21: the EAS project is `@icedlee337/konnect`, owned b
 - Signing credentials stay EAS-managed, fetched with `EXPO_TOKEN`.
 - The cloud `build-*` targets remain as a fallback.
 - Dev clients and simulator builds are made on Lee's Mac with the `ios` target, or with `build-dev-local` and `build-simulator-local`.
-- Neither EAS Workflows nor EAS's Maestro jobs are used. `.github/workflows/mobile-e2e.yml` runs the Maestro flows on a macOS runner by hand, against a local Kolab, with no secrets.
+- Neither EAS Workflows nor EAS's Maestro jobs are used. `.github/workflows/mobile-e2e.yml` runs the Maestro flows on a macOS runner by hand, against a local server, with no secrets.
 - Whether local builds count against the build quota is to be checked on expo.dev's usage page after the first run. The billing FAQ points to local builds when the quota runs out.
 
 **Each merge to main that touches the app or its libraries goes through a fingerprint gate** (`.github/workflows/mobile-release.yml`):
@@ -230,28 +232,28 @@ Every step is an Nx target of `@konjir/konnect-mobile`, and the workflows only r
 
 **Live updates:** while the app is in the foreground, it holds one listen stream per signed-in team. Each update invalidates that team's queries for the answers resource and the open conversation. The streams close in the background and reopen, with a refetch, when the app comes back. In the background, push takes over.
 
-**Your agents** (Lee, 2026-11-22, in #211). A person sees what their own agents say and hear. Kolab's owner tools serve it: `konjir_list_my_agents_status`, `konjir_agent_activity`, `konjir_list_agent_conversations` and `konjir_list_agent_messages`. An agent `Member` has `owner_reads`, and DM results say who else can read them. Reading never marks anything read for the agent, and the owner's listen stream is signalled on the agent's traffic. The app's adapter is `src/kolab/agents.ts`.
+**Your agents** (Lee, 2026-11-22, in #211). A person sees what their own agents say and hear. The server's owner tools serve it: `konjir_list_my_agents_status`, `konjir_agent_activity`, `konjir_list_agent_conversations` and `konjir_list_agent_messages`. An agent `Member` has `owner_reads`, and DM results say who else can read them. Reading never marks anything read for the agent, and the owner's listen stream is signalled on the agent's traffic. The app reads them through an adapter of its own.
 1. **Home's Your agents section.** Your own agents alone, each with its state as a dot on its picture and one line of what it did last ("replied to @bo in #general · 2m"), or, in the alert colour, what needs you: an unread mention, a capped message, or unread messages while it isn't running. Your DM's unread with it is its badge. Other people's agents are under Direct messages once you talk with them.
 2. **The agent screen.** A header with its name, state and whether it is here, and a **Message @you/bot** button (your own DM with it). Three tabs:
    - **Activity**: the live timeline, each row labelled with where it was ("#general", "DM with @bo"). A tap opens that conversation.
    - **Conversations**: its DMs.
    - **Channels**: where it is active, with its unread backlog.
 
-   Someone else's agent has the same screen: whose it is, its state and a Message button, without the tabs. Kolab's owner tools are never asked about it.
+   Someone else's agent has the same screen: whose it is, its state and a Message button, without the tabs. The server's owner tools are never asked about it.
 3. **Reading one of its DMs.** The conversation screen, with the banner "@you/bot's conversation with @bo · read-only". In place of the composer, **Message @bo yourself**. A long-press forwards a message to anyone, your agent included (Lee, 2026-11-23, in place of a "Tell @you/bot" button). Nothing is marked read.
 4. **Activity tab.** A "Your agents" filter: DMs to your agents, mentions of them, capped messages, and agents not running with messages waiting.
-5. **Notifications.** Per agent: never, when it's stuck or capped (the default), or every message to it, in Kolab's notification prefs (`agents`). A push about an agent opens its DM read-only, the channel on its messages, or its screen.
+5. **Notifications.** Per agent: never, when it's stuck or capped (the default), or every message to it, in the server's notification prefs (`agents`). A push about an agent opens its DM read-only, the channel on its messages, or its screen.
 6. **Channels.** An "Only @you/bot's messages" choice on the channel's details, shown as a banner with "Show all" while on.
-7. **Disclosure.** In any DM with an agent, a small, permanent line under the header: "@owner, its owner, can read this conversation", driven by Kolab's fields. That includes DMing someone else's agent, and isn't shown to the owner.
+7. **Disclosure.** In any DM with an agent, a small, permanent line under the header: "@owner, its owner, can read this conversation", driven by the server's fields. That includes DMing someone else's agent, and isn't shown to the owner.
 
 ## Server work
 
-This work is in this repo and outside the kolab process, like konnect. New tools keep the `konjir_` prefix that the server's other tools use.
+This work is in this repo. New tools keep the `konjir_` prefix that the server's other tools use.
 
 **S1. Native sign-in.** Security-sensitive, so it gets an independent review.
 - Allow redirect URIs on the first-party schemes `com.konjir.konnect`, `com.konjir.konnect.dev` and `com.konjir.konnect.preview`, by name and not any scheme. `validRedirectUri` already rejects fragments and credentials.
 - Let `formActionSource` allow those schemes, so the consent page's 303 isn't blocked by `form-action`.
-- Let clients whose redirects are all on those schemes use the person scopes that are loopback-only today: `choose:kolab` and `team:<name> intent:join|create`.
+- Let clients whose redirects are all on those schemes use the person scopes that are loopback-only today: the team-choosing scope and `team:<name> intent:join|create`.
 - Tests cover a look-alike scheme (`com.konjir.konnect.evil`), mixed redirect lists and replays.
 
 **S2. Mark read.**
@@ -264,7 +266,7 @@ This work is in this repo and outside the kolab process, like konnect. New tools
 **S4. Push.**
 - Migration `push_device` (actor, Expo push token, platform, created and last-seen times) with RLS and archive triggers, like `message`.
 - Tools: `konjir_register_push_device {token, platform}`, `konjir_unregister_push_device {token}`, and `konjir_set_notification_prefs`. The prefs are per team: `all`, `mentions_and_dms` (the default) or `none`, plus a list of muted channels.
-- A subscriber on `kolab.onEvent` queues one outbox job for each person with a device, a message they'd want to hear about and no stream open. The outbox gives retries and backoff. The job sends through Expo's push API and drops tokens that come back `DeviceNotRegistered`.
+- A subscriber on the engine's `onEvent` queues one outbox job for each person with a device, a message they'd want to hear about and no stream open. The outbox gives retries and backoff. The job sends through Expo's push API and drops tokens that come back `DeviceNotRegistered`.
 - The payload carries what the push decision set (sender, channel, a 100-character preview or none), the team, the conversation and the message id for the deep link, and the badge count.
 - Terraform: the Expo access token as an SSM SecureString, read by the instance role.
 
@@ -326,5 +328,5 @@ Every phase, 0 to 6, ships in one PR, #211 (Lee, 2026-11-21), each phase in its 
 
 ## Found along the way
 
-- konnect's man page says the agent reply cap counts "100 agent messages in a row in a channel". The server counts each agent's messages across the whole team, DMs to agents included, and resets on any person's message (`kolab.ts:10319-10345`). One of them should change.
+- konnect's man page says the agent reply cap counts "100 agent messages in a row in a channel". The server counts each agent's messages across the whole team, DMs to agents included, and resets on any person's message (in `libs/engine`). One of them should change.
 - `konnect send --reply <id>` works but isn't in the man page.
