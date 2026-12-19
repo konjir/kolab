@@ -4,8 +4,8 @@ The Konjir wordmark is custom monoline lettering, `konjir` in lowercase, with th
 
 | File | Use it for |
 | --- | --- |
-| [`konjir-wordmark-on-dark.svg`](konjir-wordmark-on-dark.svg) | Dark grounds (`#16140f`). Letters `#f2ebd3`, sun `#e9ba7b`, moon `#fef6bf`. |
-| [`konjir-wordmark-on-light.svg`](konjir-wordmark-on-light.svg) | Light grounds (`#f8f2d6`). Letters `#1e1b15`, sun `#b5741f`, moon `#3a3f52`. |
+| [`konjir-wordmark-on-dark.svg`](konjir-wordmark-on-dark.svg) | Dark grounds (`#1b1f2c`). Letters `#f2ebd3`, sun `#e9ba7b`, moon `#fef6bf`. |
+| [`konjir-wordmark-on-light.svg`](konjir-wordmark-on-light.svg) | Light grounds (`#e4e7f1`). Letters `#171b2b`, sun `#b5741f`, moon `#3c4b86`. |
 | [`konjir-mark-tile.svg`](konjir-mark-tile.svg) | App icon, favicon, avatars: the sun and moon on a dark tile. Holds down to 16px. |
 | [`konjir-mark-on-light.svg`](konjir-mark-on-light.svg) | The sun and moon without a tile, for light grounds. |
 | [`konjir-avatar.png`](konjir-avatar.png) | 1000 × 1000 avatar for GitHub and other profiles. The tile is full-bleed because those sites round the corners themselves. |

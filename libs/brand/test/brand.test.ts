@@ -47,7 +47,7 @@ test('the tokens are the brand\'s: the wordmark files in brand/ carry each theme
 test('as CSS: Predawn by default, Daybreak where the system prefers light or the page says so, and the constants once', () => {
   const css = themeCss();
   const [dark, system, chosen] = css.split('\n');
-  expect(dark.startsWith(':root{--surface:#16140f;')).toBe(true);
+  expect(dark.startsWith(':root{--surface:#1b1f2c;')).toBe(true);
   expect(dark).toContain('color-scheme:dark');
   expect(dark).toContain(`--font-display:${FONTS.display}`);
   expect(dark).toContain(`--r-md:${RADII.md}`);
