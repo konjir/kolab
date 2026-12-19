@@ -48,7 +48,7 @@
   let { draft, to, toLabel, destinations = [], replyTo, onClose, onPosted }: Props = $props();
   const host = artifactsHost();
   const qc = useQueryClient();
-  const TEXT_CHOICES: readonly ArtifactKind[] = ['markdown', 'code', 'html', 'svg', 'mermaid'];
+  const TEXT_CHOICES: readonly ArtifactKind[] = ['markdown', 'code', 'html', 'svg', 'mermaid', 'table'];
 
   let dialog = $state<HTMLDialogElement>();
   let title = $state('');
@@ -90,6 +90,7 @@
     svg: 'One <svg> element, with its xmlns and viewBox.',
     mermaid: 'A Mermaid diagram, such as flowchart LR, then A --> B.',
     code: 'Paste or write code, and name its language.',
+    table: 'CSV: a header row of column names, then a row per line. Agents can read and edit its rows.',
   };
 
   async function post(e: SubmitEvent) {
