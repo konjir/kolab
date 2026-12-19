@@ -162,9 +162,150 @@ test('a table Ann may not edit (Ed\'s, in ops, only its maker\'s) is read-only: 
   await page.keyboard.type('x');
   await expect(grid.getByTestId('table-cell-input')).toHaveCount(0);
   await expect(grid.getByTestId('table-add-row')).toHaveCount(0);
-  await expect(grid.getByTestId('table-row-menu')).toHaveCount(0);
+  // A row's ⋯ offers its view alone: nothing that changes the table.
+  await grid.getByTestId('table-row-menu').first().click();
+  await expect(grid.getByTestId('table-row-menu-menu').getByRole('button')).toHaveText(['View row']);
+  await grid.getByTestId('table-view-row').click();
+  const dialog = page.getByTestId('table-row-dialog');
+  await expect(dialog.getByTestId('table-row-value')).toHaveText(['mon', 'ed']);
+  await expect(dialog.getByTestId('table-row-input')).toHaveCount(0);
+  await expect(dialog.getByTestId('table-row-save')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
   await grid.getByTestId('table-column').filter({ hasText: 'who' }).getByTestId('table-sort').click();
   await expect(grid.getByTestId('table-row').first()).toHaveAttribute('data-row', '1');
+});
+
+test('a row\'s ⋯, View row, shows it whole in a dialog, a field for each column; its arrows step through the rows in the grid\'s order, sorted too, without closing it', async () => {
+  const long = 'A long note that a cell of the grid cuts off, '.repeat(6).trim();
+  const id = await publish('hub', seeded().tokens.bo!, 'Row view', `task,owner,notes\r\nWrite the notes,bo,"${long}"\r\nCheck the phone,cy,\r\nShip it,ann,"two\nlines"\r\n`);
+  const page = await open(`${ROOM}?artifact=${id}`);
+  const panel = page.getByTestId('artifact-panel');
+  const grid = panel.getByTestId('table-grid');
+  const dialog = page.getByTestId('table-row-dialog');
+  const inputs = dialog.getByTestId('table-row-input');
+  const values = () => inputs.evaluateAll((es) => es.map((e) => (e as HTMLTextAreaElement).value));
+
+  await grid.locator('[data-testid="table-row"][data-row="0"]').getByTestId('table-row-menu').click();
+  await grid.getByTestId('table-view-row').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading')).toHaveText('Row 1');
+  await expect(dialog.getByTestId('table-row-position')).toHaveText('1 of 3');
+  await expect(dialog.getByTestId('table-row-field').locator('.name')).toHaveText(['task', 'owner', 'notes']);
+  expect(await values()).toStrictEqual(['Write the notes', 'bo', long]);
+  // Whole, wrapped: the long value's field is taller than a line, and none of it is cut off sideways.
+  const box = await inputs.nth(2).evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth, height: e.clientHeight }));
+  expect(box.scroll).toBeLessThanOrEqual(box.client);
+  expect(box.height).toBeGreaterThan(60);
+  await expect(dialog.getByTestId('table-row-prev')).toBeDisabled();
+  await expect(dialog.getByTestId('table-row-save')).toBeDisabled();
+
+  // Forward and back, by the arrows and by the keys, the dialog open throughout.
+  await dialog.getByTestId('table-row-next').click();
+  await expect(dialog.getByRole('heading')).toHaveText('Row 2');
+  expect(await values()).toStrictEqual(['Check the phone', 'cy', '']);
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByRole('heading')).toHaveText('Row 3');
+  expect((await values())[2]).toBe('two\nlines');
+  await expect(dialog.getByTestId('table-row-next')).toBeDisabled();
+  await page.keyboard.press('ArrowLeft');
+  await dialog.getByTestId('table-row-prev').click();
+  await expect(dialog.getByRole('heading')).toHaveText('Row 1');
+
+  // Escape closes it, leaving the panel open on a cell of the row last shown.
+  await dialog.getByTestId('table-row-next').click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(panel).toBeVisible();
+  await expect(cell(grid, 1, 'task')).toBeFocused();
+
+  // Sorted by owner (ann, bo, cy): it steps in that order.
+  await grid.getByTestId('table-column').filter({ hasText: 'owner' }).getByTestId('table-sort').click();
+  await grid.getByTestId('table-row').first().getByTestId('table-row-menu').click();
+  await grid.getByTestId('table-view-row').click();
+  await expect(dialog.getByRole('heading')).toHaveText('Row 3');
+  await dialog.getByTestId('table-row-next').click();
+  await expect(dialog.getByRole('heading')).toHaveText('Row 1');
+  await dialog.getByTestId('table-row-close').click();
+  await expect(dialog).toBeHidden();
+});
+
+test('the row\'s form edits and saves: Save keeps the fields changed as one edit; stepping saves first; someone else\'s change meanwhile is a conflict, settled by saving again; unsaved changes are asked about before they go', async () => {
+  const id = await publish('hub', seeded().tokens.bo!, 'Row form', CSV);
+  const page = await open(`${ROOM}?artifact=${id}`);
+  const panel = page.getByTestId('artifact-panel');
+  const grid = panel.getByTestId('table-grid');
+  const view = panel.getByTestId('artifact-view');
+  const dialog = page.getByTestId('table-row-dialog');
+  const field = (column: string) => dialog.locator(`[data-testid="table-row-field"][data-column="${column}"]`).getByTestId('table-row-input');
+  const bo = (row: number, column: string, value: string, was: string) => fetch(`${KONNECT}/api/teams/hub/artifacts/${id}/table`, {
+    method: 'POST', headers: { authorization: `Bearer ${seeded().tokens.bo}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ ops: [{ op: 'set', row, column, value, was }] }),
+  });
+
+  await grid.locator('[data-testid="table-row"][data-row="0"]').getByTestId('table-row-menu').click();
+  await grid.getByTestId('table-view-row').click();
+  await expect(field('task')).toHaveValue('Write the notes');
+
+  // Two fields changed, one Save: one new version, both cells in the grid and on the server.
+  await field('status').fill('done');
+  await field('task').fill('Write the release notes\nwith a second line');
+  await expect(dialog).toHaveAttribute('data-dirty', 'true');
+  await dialog.getByTestId('table-row-save').click();
+  await expect(dialog.getByTestId('table-row-saved')).toBeVisible();
+  await expect(dialog).toHaveAttribute('data-dirty', 'false');
+  await expect(view).toHaveAttribute('data-version', '2');
+  await expect(cell(grid, 0, 'status')).toHaveText('done');
+  expect((await rows(id)).rows[0].values).toStrictEqual({ task: 'Write the release notes\nwith a second line', owner: 'bo', status: 'done' });
+
+  // Stepping with a change unsaved saves it first; the arrow keys move the caret in a field, never the row.
+  await field('owner').fill('ann');
+  await field('owner').press('ArrowLeft');
+  await expect(dialog.getByRole('heading')).toHaveText('Row 1');
+  await dialog.getByTestId('table-row-next').click();
+  await expect(dialog.getByRole('heading')).toHaveText('Row 2');
+  await expect(dialog.getByTestId('table-row-carried')).toHaveText('Your changes to row 1 were saved.');
+  await expect(view).toHaveAttribute('data-version', '3');
+  expect((await rows(id)).rows[0].values.owner).toBe('ann');
+
+  // Stepping back and on again with nothing changed says nothing of saving.
+  await dialog.getByTestId('table-row-prev').click();
+  await dialog.getByTestId('table-row-next').click();
+  await expect(dialog.getByTestId('table-row-carried')).toHaveCount(0);
+
+  // A field not touched follows the table as someone else changes it.
+  expect((await bo(1, 'status', 'doing', 'todo')).status).toBe(200);
+  await expect(field('status')).toHaveValue('doing', { timeout: 10_000 });
+
+  // Ann changes owner while Bo does too: her Save is a conflict that says what is there now, and keeps hers.
+  await field('owner').fill('di');
+  expect((await bo(1, 'owner', 'bo', 'cy')).status).toBe(200);
+  await dialog.getByTestId('table-row-save').click();
+  const conflict = dialog.getByTestId('table-row-conflict');
+  await expect(conflict).toBeVisible();
+  await expect(conflict.getByTestId('table-row-conflict-current')).toHaveText('bo');
+  await expect(field('owner')).toHaveValue('di');
+  expect((await rows(id)).rows[1].values.owner).toBe('bo');
+  // Saved again (Ctrl+Enter), hers goes over his.
+  await field('owner').press('Control+Enter');
+  await expect(conflict).toBeHidden();
+  await expect(dialog.getByTestId('table-row-saved')).toBeVisible();
+  expect((await rows(id)).rows[1].values.owner).toBe('di');
+  await expect(cell(grid, 1, 'owner')).toHaveText('di');
+
+  // Closing with a change unsaved asks first: Cancel keeps the form as it was; dropping them closes it and saves nothing.
+  await field('task').fill('Never mind');
+  await page.keyboard.press('Escape');
+  const ask = page.getByTestId('ask');
+  await expect(ask).toBeVisible();
+  await ask.getByTestId('ask-cancel').click();
+  await expect(dialog).toBeVisible();
+  await expect(field('task')).toHaveValue('Never mind');
+  await dialog.getByTestId('table-row-close').click();
+  await ask.getByTestId('ask-yes').click();
+  await expect(dialog).toBeHidden();
+  expect((await rows(id)).rows[1].values.task).toBe('Check the phone');
+  await expect(cell(grid, 1, 'task')).toHaveText('Check the phone');
 });
 
 test('at a phone\'s width the table is its own page: the grid scrolls sideways under a header that stays, and a cell is edited there', async () => {

@@ -10,6 +10,10 @@
   - **Edits.** Each cell kept is one edit (`onEdit`), with what the cell held when it was opened
     (`was`). A row's ⋯ inserts a row above or below or deletes it; a column's ⋯ sorts, renames,
     inserts a column beside it or deletes it; Add row and + (a column) are at the ends.
+  - **A row whole.** A row's ⋯, View row (in any table, read-only too), shows it in a dialog, each
+    column's name over its value, long ones wrapped (RowDialog.svelte); its arrows step through the
+    rows in the grid's order without closing it. In a table the person may edit it is a form, saved
+    as one edit.
   - **Sorting** is the view's alone, never saved: a heading pressed sorts up, then down, then not.
   - **When the table changes** under an open cell (someone else's edit), the cell stays open with what
     was typed. Kept, an edit whose cell changed meanwhile is a conflict: the grid says what is there
@@ -32,6 +36,7 @@
   import Glyph from './Glyph.svelte';
   import { freshColumn, moved, nextSort, rowOrder, type EditOutcome, type Move, type Sort } from './grid.ts';
   import Menu from './Menu.svelte';
+  import RowDialog from './RowDialog.svelte';
 
   interface Props {
     table: Table;
@@ -64,6 +69,26 @@
   let problem = $state('');
   let busy = $state(false);
   let root = $state<HTMLElement>();
+  /** The row shown whole in the dialog, by its index in the table. */
+  let viewing = $state<number | null>(null);
+
+  /** Keeps an edit from the row dialog, which says itself what came of it. */
+  async function saveRow(ops: TableOp[]): Promise<EditOutcome> {
+    const out = await apply(ops);
+    problem = '';
+    return out;
+  }
+
+  /** Closes the row dialog, and picks a cell of the row it last showed, drawing it if it isn't yet. */
+  function closeRow() {
+    const r = viewing;
+    viewing = null;
+    if (r === null || r >= table.rows.length || !table.columns.length) return;
+    const i = order.indexOf(r);
+    if (i >= shownRows) shownRows = Math.ceil((i + 1) / ROWS_SHOWN) * ROWS_SHOWN;
+    active = { row: r, column: active?.column && table.columns.includes(active.column) ? active.column : table.columns[0] };
+    void focusCell(active.row, active.column);
+  }
 
   const valueAt = (row: number, column: string) => {
     const j = table.columns.indexOf(column);
@@ -287,17 +312,19 @@
       <div class="row" role="row" data-testid="table-row" data-row={row}>
         <div class="rn" role="rowheader">
           <span class="n">{row + 1}</span>
-          {#if canEdit}
-            <Menu label="Row {row + 1}" testid="table-row-menu" align="start" class="rn-menu">
-              {#snippet button()}<Glyph name="more" size={14} />{/snippet}
-              {#snippet children(close)}
+          <Menu label="Row {row + 1}" testid="table-row-menu" align="start" class="rn-menu">
+            {#snippet button()}<Glyph name="more" size={14} />{/snippet}
+            {#snippet children(close)}
+              <button type="button" class="ka-item" onclick={() => { close(); if (editing) void keep(); viewing = row; }} data-testid="table-view-row"><Glyph name="expand" />View row</button>
+              {#if canEdit}
+                <div class="ka-sep"></div>
                 <button type="button" class="ka-item" onclick={() => { close(); void addRow(row); }} data-testid="table-insert-above">Insert a row above</button>
                 <button type="button" class="ka-item" onclick={() => { close(); void addRow(row + 1); }} data-testid="table-insert-below">Insert a row below</button>
                 <div class="ka-sep"></div>
                 <button type="button" class="ka-item ka-danger" onclick={() => { close(); void deleteRow(row); }} data-testid="table-delete-row"><Glyph name="delete" />Delete row</button>
-              {/snippet}
-            </Menu>
-          {/if}
+              {/if}
+            {/snippet}
+          </Menu>
         </div>
         {#each table.columns as column, j (column)}
           {@const open = editing?.row === row && editing.column === column}
@@ -327,6 +354,8 @@
     {#if note}<span class="note" data-testid="table-note">{note}</span>{/if}
   </div>
 </div>
+
+<RowDialog {table} {order} row={viewing} onClose={closeRow} onStep={(r) => { viewing = r; }} onSave={canEdit ? saveRow : undefined} {confirm} />
 
 
 <style>
