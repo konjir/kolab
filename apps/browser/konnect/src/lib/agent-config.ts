@@ -287,21 +287,6 @@ export const whenOf = (iso: string | undefined) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
-/**
- * What a running agent started with, as one line (docs/plans/konnect-agent-config.md, 9.3):
- * "OpenCode 2.6.3 on build-box, at edits, with researcher version 4". Null when it said nothing,
- * as an older konnect doesn't.
- */
-export function runsLine(r: AgentRuns | null | undefined): string | null {
-  if (!r) return null;
-  const harness = r.harness ? `${harnessName(r.harness)}${r.harness_version ? ` ${r.harness_version}` : ''}` : 'A harness konnect didn\'t start';
-  return [
-    `${harness}${r.machine ? ` on ${r.machine}` : ''}`,
-    ...(r.level ? [`at ${r.level}`] : []),
-    r.profile ? `with ${r.profile}${r.profile_version !== null ? ` version ${r.profile_version}` : ''}` : 'with no profile',
-  ].join(', ');
-}
-
 /** Whether a running agent's profile has moved on since it started: then its instructions reach it as it runs, and its level, model and MCP servers at its next start. */
 export const behind = (r: AgentRuns | null | undefined, now: { name: string; version: number } | undefined) =>
   !!r?.profile && !!now && r.profile === now.name && r.profile_version !== null && now.version > r.profile_version;

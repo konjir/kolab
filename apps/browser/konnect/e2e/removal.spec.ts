@@ -5,8 +5,8 @@
  * channel from Home's +, its name checked as it is typed; Create #name from the composer's picker;
  * Delete channel… with konnect's counts and the typed name, a second window's sidebar losing the
  * channel live and its open conversation saying so, Undo, and Deleted channels' Restore and Delete
- * now; and a conversation with Ann's agent cleared from its row and from its header, with Show
- * earlier messages.
+ * now; and a conversation with Ann's agent cleared from its row, from its header and from the
+ * agent's page, with Show earlier messages.
  */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { konnectApi } from '@konjir/konnect-client';
@@ -129,16 +129,20 @@ test('Delete channel… says what will go, wants the name typed, takes it from a
   expect(await (await as('bo')).checkChannelName(name)).toStrictEqual({ channel: name, free: true });
 });
 
-test('a conversation with Ann\'s agent, cleared from its row in Chats and from its header: it starts empty for her, and Show earlier messages greys what was before', async () => {
+test('a conversation with Ann\'s agent, cleared from its row in Chats, from its header and from the agent\'s page: it starts empty for her, and Show earlier messages greys what was before', async () => {
   const k = await as('ann');
   await k.sendMessage('ann-kj', `first ask ${RUN}`);
   await k.sendMessage('ann-kj', `second ask ${RUN}`);
   const page = await open('/hub');
   const side = page.getByTestId('sidebar');
   await side.getByTestId('nav-tab-chats').click();
-  await side.getByTestId('dm-row-ann-kj').click({ button: 'right' });
+  // The row is drawn from the team's members before her conversations are read, and only a row with
+  // a conversation offers this: asked again until it does.
   const dialog = page.getByTestId('clear-conversation-dialog').first();
-  await expect(dialog).toContainText('Clear your conversation with');
+  await expect(async () => {
+    await side.getByTestId('dm-row-ann-kj').click({ button: 'right' });
+    await expect(dialog).toContainText('Clear your conversation with', { timeout: 1_000 });
+  }).toPass();
   await expect(dialog.getByTestId('clear-agent-too')).toBeChecked();
   await dialog.getByTestId('clear-conversation-confirm').click();
   await expect(page.getByTestId('toast-cleared')).toBeVisible();
@@ -159,4 +163,15 @@ test('a conversation with Ann\'s agent, cleared from its row in Chats and from i
   await page.getByTestId('clear-conversation-dialog').last().getByTestId('clear-conversation-confirm').click();
   await expect(page.getByTestId('cleared-note')).toContainText('Show earlier messages');
   await expect(page.getByTestId('message')).toHaveCount(0);
+
+  // And the agent's own page, among what she does with it, while there is a conversation to clear.
+  await k.sendMessage('ann-kj', `fourth ask ${RUN}`);
+  await page.goto(`${KONNECT}/hub/agent/ann-kj`);
+  await page.getByTestId('agent-actions').getByTestId('clear-conversation').click();
+  const fromPage = page.getByTestId('clear-conversation-dialog').last();
+  await expect(fromPage).toContainText('Clear your conversation with @ann/kj?');
+  await expect(fromPage.getByTestId('clear-agent-too')).toBeChecked();
+  await fromPage.getByTestId('clear-conversation-confirm').click();
+  await expect(page.getByTestId('toast-cleared').last()).toBeVisible();
+  expect((await k.directMessages('ann-kj')).messages).toStrictEqual([]);
 });
