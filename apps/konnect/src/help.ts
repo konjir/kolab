@@ -122,7 +122,10 @@ const AGENT = `  konnect agent list                your agents in the team, what
   on the machine an agent runs on, an agent that is allowed to run commands can act as you
   there, so keep one you don't trust with a shell at a level that asks.`;
 
-const CONFIG = `  konnect instructions [show]       your instructions, which every agent of yours reads as it starts
+const CONFIG = `  konnect instructions [show]       your instructions, which every agent of yours reads as it starts;
+                                    with the team's guidance before them, when its owner has written
+                                    any (every agent in the team is told it, and its owner changes
+                                    it in konnect's app)
   konnect instructions edit         write them in your editor (VISUAL, else EDITOR, else vi)
   konnect instructions set [<text>] write them as given, from the first word of the text on (text that
                                     starts with a dash follows --); with no text, from standard

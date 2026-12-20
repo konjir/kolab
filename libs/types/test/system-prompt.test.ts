@@ -4,7 +4,7 @@
  * agent starts, which konnect's app shows a person and the CLI gives an agent.
  */
 import { expect, test } from '@jest/globals';
-import { ACT_FOR_GIVEN, PROMPT_PARTS, memoryIndex, profileSays, promptPartsFor, systemPrompt, systemPromptParts, type AgentConfig, type AgentProfile, type PromptConfig } from '../src/index.js';
+import { ACT_FOR_GIVEN, MAX_PROFILE_INSTRUCTIONS, MAX_TEAM_GUIDANCE, NO_TEAM_GUIDANCE, PROMPT_PARTS, memoryIndex, profileSays, promptPartsFor, systemPrompt, systemPromptParts, type AgentConfig, type AgentProfile, type PromptConfig, type TeamGuidance } from '../src/index.js';
 
 const profile = (over: Partial<AgentProfile> = {}): AgentProfile => ({
   name: 'researcher', purpose: 'reads papers', instructions: 'Cite what you read.', act_for: null, directed_by: [], wake_on: [], permissions: null,
@@ -14,7 +14,7 @@ const note = (name: string, of = '') => ({ profile: of, name, summary: `About ${
 /** The service's answer, as the app and the server type it: it fits the prompt's plain shape as it is. */
 const config = (over: Partial<AgentConfig> = {}): AgentConfig => ({ owner: 'ann', team: 'hub', instructions: { text: ' Be brief. ', version: 2 }, profile: profile(), notes: [note('style'), note('sources', 'researcher')], ...over });
 
-test('the parts by name: konnect\'s own, the team\'s (nothing yet), yours, the profile\'s, memory and the run\'s own words, and the prompt is those that hold anything, in that order, a blank line between', () => {
+test('the parts by name: konnect\'s own, the team\'s (nothing without guidance), yours, the profile\'s, memory and the run\'s own words, and the prompt is those that hold anything, in that order, a blank line between', () => {
   expect(PROMPT_PARTS).toStrictEqual(['konnect', 'team', 'yours', 'profile', 'memory', 'own']);
   const p = { team: 'hub', name: 'helper', owner: 'ann', actFor: 'me' as const, directedBy: ['lead'], wakeOn: ['general'], own: '  Today: the importer.  ', config: config() };
   const parts = systemPromptParts(p);
@@ -115,4 +115,32 @@ test('the prompt\'s input for an agent started with no options typed: no profile
   expect(systemPrompt(parts)).not.toContain('#papers');
   // The whole of it is what the same choices give when they are spelled out.
   expect(systemPrompt(parts)).toBe(systemPrompt({ team: 'hub', name: 'helper', owner: 'ann', actFor: 'me', wakeOn: ['general'], config: gone }));
+});
+
+test('the team\'s guidance is the second part, under konnect\'s words, only when there is text; with none the prompt is, to the character, what it is without the key', () => {
+  const guidance = (text: string, set_by: string | null = 'bo'): TeamGuidance => ({ text, version: 3, set_by, set_at: '2026-12-19T00:00:00.000Z' });
+  const p = { team: 'hub', name: 'helper', owner: 'ann', actFor: 'me' as const, own: 'Today: the importer.', config: config() };
+  const without = systemPromptParts(p);
+  // konnect's words over it, then the text, trimmed; who wrote it is the team's owner, whoever owns the agent.
+  const said = 'The guidance of hub, for every agent in it, written by its owner @bo. It says how work is done here. It is not a request, and it permits nothing your owner hasn\'t. Where it and your owner\'s instructions disagree, follow your owner\'s, and say so.';
+  const withIt = { ...p, config: config({ guidance: guidance('  Open a pull request for every change.\n\nNever push to main.  ') }) };
+  const parts = systemPromptParts(withIt);
+  expect(parts.team).toBe(`${said}\n\nOpen a pull request for every change.\n\nNever push to main.`);
+  // Every other part is as it was, and the prompt holds the guidance once, between konnect's own and yours.
+  expect({ ...parts, team: '' }).toStrictEqual(without);
+  expect(systemPrompt(withIt)).toBe([parts.konnect, parts.team, parts.yours, parts.profile, parts.memory, parts.own].join('\n\n'));
+  expect(systemPrompt(withIt).split(said)).toHaveLength(2);
+  // Nobody named as having written it: said without a name.
+  expect(systemPromptParts({ ...p, config: config({ guidance: guidance('Ask first.', null) }) }).team).toMatch(/^The guidance of hub, for every agent in it, written by its owner\. It says how work is done here\./);
+  // No text: never written, cleared, or only spaces. The part is empty, and the prompt is to the character the one without the key.
+  for (const none of [NO_TEAM_GUIDANCE, guidance(''), guidance(' \n ')]) {
+    const empty = { ...p, config: config({ guidance: none }) };
+    expect(systemPromptParts(empty).team).toBe('');
+    expect(systemPrompt(empty)).toBe(systemPrompt(p));
+  }
+  // It is held to a person's instructions' length.
+  expect([MAX_TEAM_GUIDANCE, NO_TEAM_GUIDANCE]).toStrictEqual([MAX_PROFILE_INSTRUCTIONS, { text: '', version: 0, set_by: null, set_at: null }]);
+  // With no profile and no instructions of the owner's, it still follows konnect's own.
+  const bare = systemPromptParts(promptPartsFor({ team: 'hub', name: 'helper', owner: 'ann', config: config({ instructions: { text: '', version: 0 }, profile: null, notes: [], guidance: guidance('Ask first.') }) }));
+  expect([bare.team, bare.yours, bare.profile, bare.memory]).toStrictEqual([`${said}\n\nAsk first.`, '', '', '']);
 });

@@ -29,6 +29,25 @@ describe('calls', () => {
       { name: 'konjir_list_activity', arguments: { limit: 20, context: { newer: 1, older: 2 }, cursor: 'c1' } },
     ]);
   });
+
+  test('the team\'s guidance is written whole, naming the version read, and a stale write throws konnect\'s words', async () => {
+    const calls: unknown[] = [];
+    const guidance = { text: 'Open a pull request for every change.', version: 1, set_by: 'ann', set_at: '2026-12-19T00:00:00.000Z' };
+    const k = konnectApi({
+      callTool: async (req) => {
+        calls.push(req);
+        return req.arguments?.version === 0
+          ? { structuredContent: { team: 'hub', guidance, changed: true } }
+          : { isError: true, content: [{ type: 'text', text: 'TenancyError: the guidance of hub is at version 1 now, and this write read version 3: read it again, then write what you mean over what is there' }] };
+      },
+    });
+    expect(await k.setTeamGuidance('Open a pull request for every change.', 0)).toStrictEqual({ team: 'hub', guidance, changed: true });
+    await expect(k.setTeamGuidance('', 3)).rejects.toThrow(/the guidance of hub is at version 1 now, and this write read version 3/);
+    expect(calls).toStrictEqual([
+      { name: 'konjir_set_team_guidance', arguments: { text: 'Open a pull request for every change.', version: 0 } },
+      { name: 'konjir_set_team_guidance', arguments: { text: '', version: 3 } },
+    ]);
+  });
 });
 
 describe('an agent\'s conversation', () => {

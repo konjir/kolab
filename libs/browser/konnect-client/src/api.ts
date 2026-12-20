@@ -7,7 +7,7 @@
 import {
   SEARCH_PAGE_DEFAULT,
   type ActivityRow, type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigVersion, type Conversation,
-  type InvitationView, type Member, type Message, type MyTeams, type NotificationPrefs, type SearchResult,
+  type InvitationView, type Member, type Message, type MyTeams, type NotificationPrefs, type SearchResult, type TeamGuidance,
   type ChannelDeletion, type ChannelNameCheck, type ClearMark, type DeletedChannel,
 } from '@konjir/types';
 import type { Item, ItemRead } from '@konjir/items';
@@ -165,6 +165,12 @@ export const konnectApi = (client: ToolCaller) => ({
   setAgentProfile: (agent: string, profile: string) => call<{ agent: string; profile: string | null; changed: boolean }>(client, 'konjir_set_agent_profile', { agent, profile }),
   /** Copies the person's own instructions, or with `profile` that profile, from another team of theirs into this one, as a new version; refused when this team has them already. */
   copyAgentConfig: (from: string, profile?: string) => call<{ profile: AgentProfile; copied_from: string }>(client, 'konjir_copy_agent_config', { from, ...(profile ? { profile } : {}) }),
+  /**
+   * Writes the team's guidance, which every agent in the team is told (konjir_set_team_guidance): the team's owner alone, the whole
+   * text, empty to clear it. `version` is the one read (readConfig's `guidance.version`; 0 before it is first written): over a newer
+   * one it is refused, in the words a stale profile's write is.
+   */
+  setTeamGuidance: (text: string, version: number) => call<{ team: string; guidance: TeamGuidance; changed: boolean }>(client, 'konjir_set_team_guidance', { text, version }),
   notes: async (profile = '') => (await call<{ notes: AgentNoteLine[] }>(client, 'konjir_list_notes', scoped(profile))).notes,
   note: async (profile: string, name: string) => (await call<{ note: AgentNote }>(client, 'konjir_read_note', { name, ...scoped(profile) })).note,
   writeNote: (profile: string, name: string, summary: string, text: string, version?: number) =>

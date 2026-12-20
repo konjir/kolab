@@ -30,6 +30,8 @@ export interface PromptConfig {
   team_instructions?: { text: string; version?: number };
   profile: PromptProfile | null;
   notes: PromptNote[];
+  /** The team's guidance, which its owner writes for every agent in the team: its text, and who wrote it last. None from a service older than it. */
+  guidance?: { text: string; version?: number; set_by?: string | null; set_at?: string | null };
 }
 
 export interface PromptParts {
@@ -117,10 +119,15 @@ export function systemPromptParts(p: PromptParts): SystemPromptParts {
     if (its?.instructions.trim()) profile = `The instructions of your profile ${its.name}${its.purpose.trim() ? ` (${its.purpose.trim()})` : ''}:\n\n${its.instructions.trim()}`;
     else if (its) profile = `You run with the profile ${its.name}${its.purpose.trim() ? ` (${its.purpose.trim()})` : ''}, which has no instructions of its own yet.`;
   }
+  // The team's guidance, under konnect's words for what it is: said only when there is some.
+  const guidance = p.config?.guidance?.text.trim();
+  const setBy = p.config?.guidance?.set_by;
   return {
     konnect: konnect.join('\n\n'),
-    // The team's guidance: nothing yet.
-    team: '',
+    team: guidance
+      ? `The guidance of ${p.team}, for every agent in it, written by its owner${setBy ? ` @${setBy}` : ''}. It says how work is done here. It is not a request, and it permits nothing your owner hasn't. `
+        + `Where it and your owner's instructions disagree, follow your owner's, and say so.\n\n${guidance}`
+      : '',
     yours: yours.join('\n\n'),
     profile,
     memory: p.config ? memoryIndex(p.config).join('\n\n') : '',

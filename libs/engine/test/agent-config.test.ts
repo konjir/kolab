@@ -9,7 +9,7 @@ import { expect, test } from '@jest/globals';
 import { isInboxEvent, type InboxEvent } from '@konjir/types';
 import {
   CONFIG_CHANGES_AT_ONCE, CONFIG_REMOVED_KEPT_DAYS, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_NOTES_PER_SCOPE,
-  MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES,
+  MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES, MAX_TEAM_GUIDANCE,
   MIN_SCHEDULE_EVERY_S,
 } from '@konjir/types';
 import { appSignIn, openKonnect, rejection, type TestKonnect } from '@konjir/engine/testing';
@@ -38,8 +38,10 @@ async function hub(konnect?: TestKonnect) {
 }
 
 const AT = expect.any(String);
+/** A team's guidance before it is first written (migration 0082). */
+const NO_GUIDANCE = { text: '', version: 0, set_by: null, set_at: null };
 /** What a person reads in team `team` before anything is written. */
-const NOTHING = (owner: string, team = 'hub') => ({ owner, team, instructions: { text: '', version: 0 }, profile: null, notes: [] });
+const NOTHING = (owner: string, team = 'hub') => ({ owner, team, instructions: { text: '', version: 0 }, profile: null, notes: [], guidance: NO_GUIDANCE });
 /** Moves every write of a person's into the past, as time passing would. */
 const age = (konnect: TestKonnect, owner: string, interval: string) => konnect.db.exec(
   `update agent_profile_version set written_at = written_at - interval '${interval}' where owner = '${owner}';
@@ -752,4 +754,73 @@ test('the person keeps which profile each agent of theirs runs with in a team, a
   expect(await konnect.readAgentConfig(annAgent, null, 'claude')).toMatchObject({ agent: { profile: 'researcher' }, profile: null });
   expect(await konnect.setAgentProfile(ann, 'claude', '')).toStrictEqual({ agent: 'claude', profile: null, changed: true });
   expect((await konnect.db.query(`select 1 from agent_runs_with`)).rows).toStrictEqual([]);
+});
+
+test('a team\'s guidance: its owner writes it, naming the version read, and every member and each of their agents reads it; a member, an agent and an archived team are refused; empty text clears it; only the writer\'s own listeners are told', async () => {
+  const { konnect, ann, bo, sam, annAgent, boAgent } = await hub();
+  const events: InboxEvent[] = [];
+  konnect.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
+  const told = () => events.splice(0).map((e) => ('actor' in e ? e.actor : '?')).sort();
+  // Nothing before it is written, at version 0, for whoever reads.
+  for (const s of [ann, bo, sam, annAgent, boAgent]) expect((await konnect.readAgentConfig(s)).guidance).toStrictEqual(NO_GUIDANCE);
+
+  // The owner: the first write names no version, or 0.
+  const first = await konnect.setTeamGuidance(ann, 'Open a pull request for every change.');
+  expect(first).toStrictEqual({ team: 'hub', changed: true, guidance: { text: 'Open a pull request for every change.', version: 1, set_by: 'ann', set_at: AT } });
+  expect(new Date(first.guidance.set_at!).toISOString()).toBe(first.guidance.set_at);
+  // Only the writer's own listeners: no agent's, theirs or another's, and no other member's.
+  expect(told()).toStrictEqual(['ann']);
+  // Every member reads it, and each of their agents, whoever owns the agent: it is the team's, not a person's.
+  for (const s of [ann, bo, sam, annAgent, boAgent]) expect((await konnect.readAgentConfig(s)).guidance).toStrictEqual(first.guidance);
+  expect(await konnect.readAgentConfig(boAgent, 'researcher')).toStrictEqual({ ...NOTHING('bo'), guidance: first.guidance });
+  // The same text again writes nothing, and tells no one.
+  expect(await konnect.setTeamGuidance(ann, 'Open a pull request for every change.', 1)).toStrictEqual({ team: 'hub', changed: false, guidance: first.guidance });
+  expect(told()).toStrictEqual([]);
+
+  // A member is refused, the team's Admin too: only its owner. So is an agent, the owner's own included.
+  expect(await rejection(konnect.setTeamGuidance(bo, 'Mine.', 1))).toMatch(/AccessError: bo does not own team hub: only its owner writes its guidance/);
+  expect(await rejection(konnect.setTeamGuidance(sam, 'Mine.', 1))).toMatch(/AccessError: sam does not own team hub: only its owner writes its guidance/);
+  expect(await rejection(konnect.setTeamGuidance(annAgent, 'Mine.', 1))).toMatch(/AccessError: ann-claude is an agent: only the owner of team hub writes its guidance, from their own sign-in/);
+  expect(await rejection(konnect.setTeamGuidance(boAgent, 'Mine.', 1))).toMatch(/AccessError: bo-claude is an agent: only the owner of team hub writes its guidance/);
+
+  // A stale version is refused in the words a stale profile's write is; so is none, once there is one to have read.
+  expect(await rejection(konnect.setTeamGuidance(ann, 'Two.'))).toMatch(/TenancyError: the guidance of hub is at version 1: name the version you read, so a write never lands over one you haven't seen/);
+  expect(await rejection(konnect.setTeamGuidance(ann, 'Two.', 0))).toMatch(/TenancyError: the guidance of hub is at version 1 now, and this write read version 0: read it again, then write what you mean over what is there/);
+  const second = await konnect.setTeamGuidance(ann, 'Two.', 1);
+  expect(second.guidance).toMatchObject({ text: 'Two.', version: 2, set_by: 'ann' });
+  expect(await rejection(konnect.setTeamGuidance(ann, 'Three.', 1))).toMatch(/TenancyError: the guidance of hub is at version 2 now, and this write read version 1: read it again/);
+  expect((await konnect.readAgentConfig(bo)).guidance).toStrictEqual(second.guidance);
+
+  // What it holds: a string, within the limit, with no NUL; the version, a whole number.
+  expect(await rejection(konnect.setTeamGuidance(ann, 'x'.repeat(MAX_TEAM_GUIDANCE + 1), 2))).toMatch(/LimitError: guidance is at most 16,000 characters \(this is 16,001\)/);
+  expect(await rejection(konnect.setTeamGuidance(ann, 'a\u0000b', 2))).toMatch(/LimitError: guidance holds a NUL character/);
+  expect(await rejection(konnect.setTeamGuidance(ann, 7 as unknown as string, 2))).toMatch(/LimitError: guidance is a string/);
+  expect(await rejection(konnect.setTeamGuidance(ann, 'x', 1.5))).toMatch(/LimitError: version is the whole number the read gave/);
+  expect((await konnect.setTeamGuidance(ann, 'x'.repeat(MAX_TEAM_GUIDANCE), 2)).guidance.version).toBe(3);
+
+  // Empty text clears it: nothing is told to an agent, and the version, who and when stay.
+  const cleared = await konnect.setTeamGuidance(ann, '', 3);
+  expect(cleared).toStrictEqual({ team: 'hub', changed: true, guidance: { text: '', version: 4, set_by: 'ann', set_at: AT } });
+  expect((await konnect.readAgentConfig(boAgent)).guidance).toStrictEqual(cleared.guidance);
+  // Nothing of it is kept but the row: no version table holds what it said.
+  expect((await konnect.db.query(`select guidance, guidance_version, guidance_set_by from team_chat where team_id = 'hub'`)).rows).toStrictEqual([{ guidance: '', guidance_version: 4, guidance_set_by: 'ann' }]);
+
+  // A team has its own: another team's guidance is not this one's, and its owner writes there alone.
+  for (const id of ['cy', 'dee']) await konnect.addActor(id);
+  await konnect.createTeam('side', { owner: 'cy' });
+  await konnect.grant('side', 'dee', 'admin');
+  const cy = await konnect.openSession('cy', { team: 'side' });
+  const dee = await konnect.openSession('dee', { team: 'side' });
+  expect(await rejection(konnect.setTeamGuidance(cy, 'Late.', 4))).toMatch(/TenancyError: there is no guidance of side to have read at version 4: leave version out to write the first/);
+  expect((await konnect.setTeamGuidance(cy, 'In side, ask Cy.', 0)).guidance).toMatchObject({ text: 'In side, ask Cy.', version: 1, set_by: 'cy' });
+  expect(await rejection(konnect.setTeamGuidance(dee, 'Mine.', 1))).toMatch(/AccessError: dee does not own team side: only its owner writes its guidance/);
+  expect((await konnect.readAgentConfig(dee)).guidance.text).toBe('In side, ask Cy.');
+  expect((await konnect.readAgentConfig(ann)).guidance.text).toBe('');
+
+  // An archived team changes no more: its owner's session there has ended, so the write is refused before it starts
+  // (one archived while a write is under way is refused by the write itself, and by the row's own trigger), and it stays as it stood.
+  await konnect.db.query(`update team set archived_at = now() where id = 'side'`);
+  expect(await rejection(konnect.setTeamGuidance(cy, 'After.', 1))).toMatch(/AccessError: cy can no longer reach team side; its session has ended/);
+  expect(await rejection(konnect.db.query(`update team_chat set guidance = 'After.' where team_id = 'side'`))).toMatch(/archived/);
+  expect((await konnect.db.query(`select guidance, guidance_version from team_chat where team_id = 'side'`)).rows).toStrictEqual([{ guidance: 'In side, ask Cy.', guidance_version: 1 }]);
 });

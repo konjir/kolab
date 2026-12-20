@@ -74,6 +74,15 @@ function profileStart(ctx: Ctx, team: string, name: string, tool: Tool, profile:
   return { more: { ...(servers.length ? { mcp: servers } : {}), ...(model ? { model } : {}), ...(instructionsFile ? { instructionsFile } : {}) }, said };
 }
 
+/**
+ * What konnect says of the team's guidance as an agent starts (docs/plans/konnect-control-board.md,
+ * step 5): its version and who set it, where the level is said. Nothing for a team with none.
+ */
+export function guidanceLines(team: string, config: AgentConfig | null | undefined, several = false): string[] {
+  const g = config?.guidance;
+  if (!g?.text.trim()) return [];
+  return [`${several ? 'Each is' : 'It is'} told the guidance of ${team} (version ${g.version}${g.set_by ? `, set by @${printable(g.set_by)}` : ''}), after konnect's own words and before your instructions.`];
+}
 /** What sets the agent's system prompt, from this command line: saidHere, below. */
 /** The agents of yours --directed-by names, checked: each a name alone, and only for an agent that carries out your messages, started on this machine. */
 function directedBy(ctx: Ctx): string[] {
@@ -631,6 +640,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       ctx.err([
         `Your agent @${printable(r.owner)}/${name} is ${a.made ? 'added to' : 'in'} team ${team}${profile ? `, and runs with your profile ${profile}` : ''}.`,
         ...levelWords(runs, tool, extra, { profile }),
+        ...guidanceLines(team, config),
         ...said,
         ...(tool === 'codex' ? [extra.length
           ? 'Codex 0.149 or later is woken by messages once the agent has used one of its konnect tools; an earlier Codex receives at the start of each turn.'
@@ -686,6 +696,8 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
         const each = ran.map(([n, p]) => [n, levelWords(runsOf(n), tool, extra, { profile: p?.name, several: count !== undefined })] as const);
         return new Set(each.map(([, l]) => l.join('\n'))).size === 1 ? each[0][1] : each.flatMap(([n, l]) => l.map((line) => `${n}: ${line.replace(/^Each runs/, 'It runs')}`));
       })(),
+      // The team's guidance is the same for each.
+      ...guidanceLines(team, configOf(first), count !== undefined),
       `  konnect agent attach ${first}     look in on it; ${leave} leaves it running`,
       `  konnect agent stop ${first}       end it`,
       ...(tool === 'claude' ? ['The first time in a folder, Claude Code asks whether to trust it: attach once and answer.'] : []),

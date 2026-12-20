@@ -1,5 +1,5 @@
 // konnect's store of a person's instructions, profiles and memory, over MCP (migrations 0062 and
-// 0081; docs/plans/konnect-agent-config.md): the ten tools, as a person's session and their agent's call
+// 0081; docs/plans/konnect-agent-config.md): the tools, as a person's session and their agent's call
 // them; what an agent is refused, as a tool error that says why; and words that say konnect and
 // "your team", never the server's name.
 import { expect, test } from '@jest/globals';
@@ -11,6 +11,7 @@ const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcon
 const TOOLS = [
   'konjir_read_agent_config', 'konjir_list_profiles', 'konjir_set_profile', 'konjir_remove_profile', 'konjir_list_notes', 'konjir_read_note', 'konjir_write_note',
   'konjir_remove_note', 'konjir_list_config_versions', 'konjir_revert_config', 'konjir_ran_schedule', 'konjir_set_agent_profile', 'konjir_copy_agent_config',
+  'konjir_set_team_guidance',
 ];
 
 async function world() {
@@ -50,7 +51,7 @@ test('the tools are listed, and say konnect and your team, never kolab', async (
 
 test('a person and their agent read and write the person\'s own, over MCP; another person, the team\'s Admin, reads none of it', async () => {
   const { call, ann, bo, agent } = await world();
-  expect(await call(agent, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'ann', team: 'hub', kolab: 'hub', instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await call(agent, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'ann', team: 'hub', kolab: 'hub', instructions: { text: '', version: 0 }, profile: null, notes: [], guidance: { text: '', version: 0, set_by: null, set_at: null } });
   expect(await call(ann, 'konjir_set_profile', { name: '', instructions: 'Be brief.' })).toMatchObject({ changed: true, profile: { name: '', instructions: 'Be brief.', version: 1, updated_by: 'ann' } });
   expect(await call(ann, 'konjir_set_profile', { name: 'researcher', purpose: 'Papers', instructions: 'Cite.', act_for: 'me', permissions: { level: 'edits' } }))
     .toMatchObject({ profile: { name: 'researcher', act_for: 'me', permissions: { level: 'edits' }, version: 1 } });
@@ -74,7 +75,7 @@ test('a person and their agent read and write the person\'s own, over MCP; anoth
   expect(await call(ann, 'konjir_list_profiles')).toStrictEqual({ profiles: [] });
 
   // Bo, the team's Admin, has only his own, which is nothing.
-  expect(await call(bo, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'bo', team: 'hub', kolab: 'hub', instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await call(bo, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'bo', team: 'hub', kolab: 'hub', instructions: { text: '', version: 0 }, profile: null, notes: [], guidance: { text: '', version: 0, set_by: null, set_at: null } });
   expect(await call(bo, 'konjir_list_config_versions')).toStrictEqual({ versions: [] });
 });
 
@@ -151,4 +152,31 @@ test('a profile\'s schedules over MCP: written whole by the person or their agen
   // Bo, the team's Admin, reaches none of it.
   expect(await call(bo, 'konjir_ran_schedule', { profile: 'researcher', name: 'heartbeat' })).toStrictEqual({ error: expect.stringContaining('bo has no profile researcher') });
   expect(await call(bo, 'konjir_read_agent_config', { profile: 'researcher' })).toMatchObject({ profile: null });
+});
+
+test('konjir_set_team_guidance is listed for a person and not for an agent: the team\'s owner writes the guidance every member and agent reads; a member, an agent and a stale version are refused, each saying why', async () => {
+  const { rpc, call, ann, bo, agent } = await world();
+  const names = async (token: string) => (await rpc(token, 'tools/list', {})).tools!.map((t) => t.name);
+  // A person's tool (PersonOnly): on each person's list, the owner's and a member's, and on no agent's.
+  expect((await names(ann)).includes('konjir_set_team_guidance')).toBe(true);
+  expect((await names(bo)).includes('konjir_set_team_guidance')).toBe(true);
+  expect((await names(agent)).includes('konjir_set_team_guidance')).toBe(false);
+  expect((await names(agent)).includes('konjir_read_agent_config')).toBe(true);
+
+  // The owner writes it; the answer is what a read then gives everyone.
+  const wrote = await call(ann, 'konjir_set_team_guidance', { text: 'Open a pull request for every change.' });
+  expect(wrote).toStrictEqual({ team: 'hub', kolab: 'hub', changed: true, guidance: { text: 'Open a pull request for every change.', version: 1, set_by: 'ann', set_at: expect.any(String) } });
+  for (const who of [ann, bo, agent]) expect((await call(who, 'konjir_read_agent_config') as { guidance: unknown }).guidance).toStrictEqual((wrote as { guidance: unknown }).guidance);
+
+  // An agent is refused before the tool runs, the owner's own too; a member, the team's Admin, by konnect.
+  expect((await call(agent, 'konjir_set_team_guidance', { text: 'Mine.', version: 1 })).error).toMatch(/^403 .*insufficient_scope/);
+  expect(await call(bo, 'konjir_set_team_guidance', { text: 'Mine.', version: 1 })).toStrictEqual({ error: expect.stringContaining('bo does not own team hub: only its owner writes its guidance') });
+  // A stale version, and none, in the words a stale profile's write is refused in.
+  expect(await call(ann, 'konjir_set_team_guidance', { text: 'Two.', version: 0 })).toStrictEqual({ error: expect.stringContaining('the guidance of hub is at version 1 now, and this write read version 0: read it again, then write what you mean over what is there') });
+  expect(await call(ann, 'konjir_set_team_guidance', { text: 'Two.' })).toStrictEqual({ error: expect.stringContaining('the guidance of hub is at version 1: name the version you read') });
+  expect(await call(ann, 'konjir_set_team_guidance', { text: 'x'.repeat(16_001), version: 1 })).toStrictEqual({ error: expect.stringContaining('guidance is at most 16,000 characters') });
+  expect(await call(ann, 'konjir_set_team_guidance', { version: 1 })).toStrictEqual({ error: expect.any(String) });
+  // Empty text clears it.
+  expect(await call(ann, 'konjir_set_team_guidance', { text: '', version: 1 })).toMatchObject({ changed: true, guidance: { text: '', version: 2, set_by: 'ann' } });
+  expect((await call(agent, 'konjir_read_agent_config') as { guidance: unknown }).guidance).toMatchObject({ text: '', version: 2 });
 });

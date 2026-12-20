@@ -10,6 +10,7 @@ import { Konnect, LimitError } from '@konjir/engine';
 import {
   ACT_FOR, CONFIG_CHANGES_AT_ONCE, CONFIG_REMOVED_KEPT_DAYS, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_NOTES_PER_SCOPE,
   MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES, MIN_SCHEDULE_EVERY_S, PERMISSION_LEVELS, MAX_PROFILE_MCP, HARNESSES,
+  MAX_TEAM_GUIDANCE,
 } from '@konjir/types';
 import { args } from './args.js';
 import { asAgent } from './results.js';
@@ -42,6 +43,10 @@ const setAgentProfile = args({
 const copyAgentConfig = args({
   from: z.string().describe('Another team of yours, by name'),
   profile: z.string().optional().describe('A profile of yours there; none for your instructions'),
+});
+const setTeamGuidance = args({
+  text: z.string().describe(`The guidance, whole, at most ${MAX_TEAM_GUIDANCE.toLocaleString('en-US')} characters; empty clears it`),
+  version: z.number().int().optional().describe('The version you read (guidance.version); 0 or left out before the first'),
 });
 const listProfiles = args({ layer });
 const setProfile = args({
@@ -93,7 +98,9 @@ const revertConfig = args({ ...target, version: z.number().int().describe('The v
 /**
  * The tools that read and write a person's instructions, profiles and memory. Each is for the
  * session's own person, or an agent of theirs, and reaches only that person's (Konnect.configSession).
- * A write spends the config budget, never the message budget.
+ * A write spends the config budget, never the message budget. With them, the one that writes the
+ * team's guidance (docs/plans/konnect-control-board.md, step 5): the team's, written by its owner
+ * alone, and read with a person's own by every member and each of their agents.
  */
 @Injectable()
 export class AgentConfigTools {
@@ -101,7 +108,8 @@ export class AgentConfigTools {
 
   @McpTool({
     name: 'konjir_read_agent_config',
-    description: `What an agent of a person's is told and remembers: the person's own instructions, one profile (the one profile names, else the one agent runs with), and the memory index, each note by name with its one line (konjir_read_note reads one). Read it as a session starts; each part's version is what a write names. ${WHOSE} ${HERE}`,
+    // An agent's whole list is held under 40 kB (person-scope.test.ts), with little to spare: these words were shortened to name the guidance.
+    description: `What a person's agent is told and remembers: the team's guidance, the person's own instructions, one profile (the one named, else the one agent runs with), and the memory index, each note by name with its line (konjir_read_note reads one). Read it as a session starts; each part's version is what a write names. ${WHOSE} ${HERE}`,
     schema: readAgentConfig,
     annotations: { readOnlyHint: true },
   })
@@ -118,6 +126,16 @@ export class AgentConfigTools {
   @PersonOnly()
   setAgentProfile({ agent, profile }: z.infer<typeof setAgentProfile>, context?: McpToolContext) {
     return asAgent(context, (s) => this.konnect.setAgentProfile(s, agent, profile));
+  }
+
+  @McpTool({
+    name: 'konjir_set_team_guidance',
+    description: 'For your team\'s owner: write the team\'s guidance, one text told to every agent in your team, whoever owns the agent, after konnect\'s own words and before its owner\'s instructions. It says how work is done here, and permits nothing an agent\'s owner hasn\'t. version is the one you read (konjir_read_agent_config\'s guidance.version); over a newer one it is refused. Empty text clears it. No history is kept: its version, who wrote it and when.',
+    schema: setTeamGuidance,
+  })
+  @PersonOnly()
+  setTeamGuidance({ text, version }: z.infer<typeof setTeamGuidance>, context?: McpToolContext) {
+    return asAgent(context, (s) => this.konnect.setTeamGuidance(s, text, version));
   }
 
   @McpTool({
