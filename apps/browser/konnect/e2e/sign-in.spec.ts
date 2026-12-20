@@ -88,6 +88,20 @@ test('an access token that expires is refreshed by konnect as konnect calls, uns
   expect(calls.filter((x) => x.status === 401)).toStrictEqual([]);
 });
 
+test('one call refused 401 while the sign-in is good (its token met as it expired, say) is asked once more, and konnect stays signed in', async ({ page }) => {
+  await signInFromKonnect(page);
+  // konnect refuses the next call once, as it does a call that reaches it as its access token expires.
+  let refused = 0;
+  await page.route(`${KONNECT}/mcp`, (route) => (route.request().method() === 'POST' && refused++ === 0
+    ? route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'invalid_token', error_description: 'expired' }) })
+    : route.fallback()));
+  await page.getByTestId('call').click();
+  await expect(page.getByTestId('channels')).toHaveText('1 channel');
+  expect(refused).toBeGreaterThan(1);
+  await expect(page.getByTestId('ended')).toBeHidden();
+  await expect(page.getByTestId('who')).toHaveText(/^ada-e2e in /);
+});
+
 test('a session whose grant expires signs konnect out at its next call', async ({ page }) => {
   await signInFromKonnect(page);
   await page.waitForTimeout(13_000); // past the 12 s grant, with no call to renew it

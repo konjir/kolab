@@ -113,17 +113,53 @@ describe('query', () => {
 });
 
 describe('the session (prototype item 8)', async () => {
-  const { present, sessionFetch, signInHref, signOut } = await import('../src/index.ts');
+  const { askedTwice, present, sessionFetch, signInHref, signOut } = await import('../src/index.ts');
   const { konnectSession } = await import('../src/mcp.ts');
 
-  test('every call carries konnect\'s cookie, and a 401 says the session ended', async () => {
+  test('every call carries konnect\'s cookie, and a 401 asked again and answered 401 once more says the session ended', async () => {
     const seen: (RequestCredentials | undefined)[] = [];
     let ended = 0;
     const send = (async (_i: RequestInfo | URL, init?: RequestInit) => { seen.push(init?.credentials); return new Response(null, { status: seen.length === 1 ? 200 : 401 }); }) as typeof fetch;
     const f = sessionFetch(() => { ended++; }, send);
     expect((await f('https://konnect.konjir.com/mcp', { method: 'POST' })).status).toBe(200);
-    expect((await f('https://konnect.konjir.com/mcp', { method: 'POST' })).status).toBe(401);
-    expect([seen, ended]).toStrictEqual([['include', 'include'], 1]);
+    expect((await f('https://konnect.konjir.com/mcp', { method: 'POST', body: '{}' })).status).toBe(401);
+    expect([seen, ended]).toStrictEqual([['include', 'include', 'include'], 1]);
+  });
+
+  test('one 401 is not the session ended: a call that met its token as it expired is asked once more, the same call, and goes on signed in', async () => {
+    const bodies: (BodyInit | null | undefined)[] = [];
+    let ended = 0;
+    // The first answer refuses the call as its access token expired; asked again, konnect refreshes it from the refresh token's cookie.
+    const send = (async (_i: RequestInfo | URL, init?: RequestInit) => { bodies.push(init?.body); return new Response(null, { status: bodies.length === 1 ? 401 : 200 }); }) as typeof fetch;
+    const f = sessionFetch(() => { ended++; }, send);
+    expect((await f('https://konnect.konjir.com/mcp', { method: 'POST', body: '{"jsonrpc":"2.0"}' })).status).toBe(200);
+    expect([bodies, ended]).toStrictEqual([['{"jsonrpc":"2.0"}', '{"jsonrpc":"2.0"}'], 0]);
+  });
+
+  test('artifacts\' and uploads\' calls are asked once more after a 401 too, with the call\'s own credentials (a public artifact\'s read sends none)', async () => {
+    const seen: (RequestCredentials | undefined)[] = [];
+    const send = (async (_i: RequestInfo | URL, init?: RequestInit) => { seen.push(init?.credentials); return new Response(null, { status: seen.length === 1 ? 401 : 200 }); }) as typeof fetch;
+    expect((await askedTwice(send)('https://konnect.konjir.com/api/teams/hub/artifacts', { credentials: 'omit' })).status).toBe(200);
+    expect(seen).toStrictEqual(['omit', 'omit']);
+  });
+
+  test('a body read as it is sent (a stream) can\'t be sent again: its 401 is the session ended at once', async () => {
+    let asked = 0;
+    let ended = 0;
+    const send = (async () => { asked++; return new Response(null, { status: 401 }); }) as typeof fetch;
+    const f = sessionFetch(() => { ended++; }, send);
+    const body = new ReadableStream({ start(c) { c.close(); } });
+    expect((await f('https://konnect.konjir.com/api/teams/hub/uploads', { method: 'POST', body, duplex: 'half' } as RequestInit)).status).toBe(401);
+    expect([asked, ended]).toStrictEqual([1, 1]);
+  });
+
+  test('only konnect\'s own answer says nobody is signed in: a proxy\'s 502 or a page that isn\'t its JSON is an error, and whoami doesn\'t take it for nobody', async () => {
+    for (const answer of [new Response('', { status: 502 }), new Response('<html>offline</html>', { status: 200, headers: { 'content-type': 'text/html' } })]) {
+      const send = (async () => answer.clone()) as typeof fetch;
+      await expect(present('https://konnect.konjir.com', send)).rejects.toThrow(/couldn't be asked whether this browser is signed in/);
+      await expect(konnectSession('https://konnect.konjir.com', { fetch: send }).whoami()).rejects.toThrow(/couldn't be asked/);
+    }
+    expect(await present('https://konnect.konjir.com', (async () => Response.json({ present: true })) as typeof fetch)).toBe(true);
   });
 
   test('signing in goes to konnect\'s own sign-in, coming back to the page; signing out ends the shared session', async () => {
