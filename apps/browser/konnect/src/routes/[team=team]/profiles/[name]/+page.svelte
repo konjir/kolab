@@ -30,6 +30,8 @@
   import Moved from '#lib/config/Moved.svelte';
   import NameChoices from '#lib/config/NameChoices.svelte';
   import NotesSection from '#lib/config/NotesSection.svelte';
+  import { agentForProfile } from '#lib/config/prompt-preview.ts';
+  import PromptPreview from '#lib/config/PromptPreview.svelte';
   import { channelsQuery, configQuery, meQuery, myAgentsQuery } from '#lib/queries.svelte.ts';
   import { changesHref, teamHref } from '#lib/routes.ts';
   import RunCommand from '#lib/config/RunCommand.svelte';
@@ -164,6 +166,11 @@
         {/each}
       </div>
     </section>
+    {#if config.data}
+      <section class="k-section">
+        <PromptPreview {team} agent={agentForProfile(agents.data?.agents, name, me.data?.actor)} config={config.data} {draft} channels={channelNames} />
+      </section>
+    {/if}
     {#if stale || d.moved}<Moved what="Profile {name}" onreload={reload} />{/if}
     <div class="actions">
       <button type="button" class="kb fill" data-testid="profile-save" disabled={busy || !d.dirty} onclick={save}>{busy ? 'Saving…' : saved && !d.dirty ? 'Saved' : `Save in ${team}`}</button>
