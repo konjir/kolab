@@ -56,9 +56,12 @@ test('a profile is made, edited with names chosen from hub, and removed', async 
   await page.getByTestId('new-profile').fill(name);
   await page.getByTestId('new-profile-create').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/profiles/${name}`);
-  // The command that starts an agent with it: this profile chosen, the agent named.
+  // Start, in the bar: the command that starts an agent with it, this profile chosen, the agent named.
+  await page.getByTestId('start-agent').click();
   await page.getByTestId('run-agent-new').fill('reviewer-9');
   await expect(page.getByTestId('run-command-line')).toHaveText(new RegExp(`^konnect agent run --profile ${name} (--team hub )?reviewer-9 claude$`));
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('run-command')).toHaveCount(0);
   await page.getByTestId('profile-purpose').fill('Reviews pull requests');
   await page.getByTestId('profile-instructions').fill('Read the whole diff before saying anything.');
   await page.getByTestId('act-for-me').click();

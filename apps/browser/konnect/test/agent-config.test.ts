@@ -6,7 +6,7 @@ import type { AgentProfile, ConfigVersion } from '@konjir/types';
 import {
   accountsOf, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LIMITS,
   namesOf, noteNameProblem, permissionsOf, profileNameProblem, removedProfiles, saidOf, toggled, wakeOnProblem, whatOf,
-  behind, runsLine, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
+  behind, boardOrder, boardRuns, needsOf, runsLine, stateWord, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
   emptyMcpForm, formOf, looksSecret, mcpFormProblem, mcpWhat, modelsDraftOf, modelsOf, serverOf, urlLooksSecret,
 } from '#lib/agent-config.ts';
 import { noteHref, profileHref, teamHref, versionHref } from '#lib/routes.ts';
@@ -175,6 +175,37 @@ describe('what a running agent started with', () => {
     expect(behind(runs, { name: 'researcher', version: 4 })).toBe(false);
     expect(behind(runs, undefined)).toBe(false);
     expect(behind({ ...runs, profile_version: null }, { name: 'researcher', version: 5 })).toBe(false);
+  });
+});
+
+describe('the board of a person\'s agents', () => {
+  const none = { mentioned_unread: 0, capped: 0, not_running_with_unread: 0, blocked: 0, failed: 0 };
+  const runs = { profile: 'researcher', profile_version: 4, harness: 'opencode', harness_version: '2.6.3', level: 'edits' as const, machine: 'build-box', konnect: '0.12.0' };
+  test('what an agent needs of its owner: each in a few words, the harness\'s note with the first of blocked and failed', () => {
+    expect(needsOf({ needs_you: none })).toStrictEqual([]);
+    // A server older than blocked and failed leaves them out.
+    expect(needsOf({ needs_you: { mentioned_unread: 0, capped: 0, not_running_with_unread: 0 }, note: null })).toStrictEqual([]);
+    expect(needsOf({ needs_you: { ...none, blocked: 1 }, note: 'May I run the tests?' })).toStrictEqual(['Waiting on you: May I run the tests?']);
+    expect(needsOf({ needs_you: { ...none, failed: 1 }, note: 'Out of credit' })).toStrictEqual(['Its last turn failed: Out of credit']);
+    expect(needsOf({ needs_you: { ...none, failed: 1 }, note: null })).toStrictEqual(['Its last turn failed']);
+    expect(needsOf({ needs_you: { mentioned_unread: 2, capped: 1, not_running_with_unread: 3, blocked: 1, failed: 2 }, note: 'May I?' }))
+      .toStrictEqual(['Waiting on you: May I?', 'Its last turn failed', '3 unread, not running', '2 for you', '1 past the reply cap']);
+  });
+  test('what it runs with: harness · machine · level · profile while it runs, the kept profile alone when it doesn\'t', () => {
+    expect(boardRuns({ runs, profile: 'writer' })).toBe('OpenCode · build-box · edits · researcher');
+    expect(boardRuns({ runs: { ...runs, harness: 'pi', level: null, profile: null }, profile: null })).toBe('pi · build-box');
+    expect(boardRuns({ runs: null, profile: 'writer' })).toBe('writer');
+    expect(boardRuns({ profile: null })).toBe('');
+  });
+  test('a state is a word, and none is Not running', () => {
+    expect(['working', 'running', 'idle', 'blocked', 'failed', null, undefined].map(stateWord)).toStrictEqual(['Working', 'Running', 'Idle', 'Blocked', 'Failed', 'Not running', 'Not running']);
+  });
+  test('the order: those that need their owner, then the running, then the stopped, each by name', () => {
+    const a = (agent: string, state: 'idle' | 'working' | null, needs_you = none) => ({ agent, state, needs_you });
+    const agents = [a('ann-zed', null), a('ann-idle', 'idle'), a('ann-busy', 'working'), a('ann-asks', 'working', { ...none, mentioned_unread: 1 }), a('ann-alpha', null), a('ann-unread', null, { ...none, not_running_with_unread: 2 })];
+    expect(boardOrder(agents).map((x) => x.agent)).toStrictEqual(['ann-asks', 'ann-unread', 'ann-busy', 'ann-idle', 'ann-alpha', 'ann-zed']);
+    // By the name shown, when one is given.
+    expect(boardOrder([a('ann-b', null), a('ann-a', null)], (x) => (x.agent === 'ann-b' ? '@ann/a' : '@ann/z')).map((x) => x.agent)).toStrictEqual(['ann-b', 'ann-a']);
   });
 });
 

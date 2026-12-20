@@ -39,6 +39,8 @@
   const chosen = $derived(status?.profile ?? null);
   const running = $derived(runsLine(status?.runs));
   const now = $derived(status?.runs?.profile ? profiles.data?.find((p) => p.name === status.runs!.profile) : undefined);
+  /** The button Start was opened from, while it is open. */
+  let starting = $state<HTMLElement>();
   let busy = $state(false);
   let problem = $state<string>();
   let changedTo = $state<string | null | undefined>();
@@ -84,10 +86,7 @@
       {#if running}<p class="k-body small" data-testid="agent-runs">Running: {running}.</p>{:else if status?.state}<p class="k-body small" data-testid="agent-runs-unsaid">Running, with a konnect too old to say what it started with.</p>{/if}
       {#if behind(status?.runs, now)}<p class="k-body small" data-testid="agent-behind">Profile {now!.name} is at version {now!.version} now: its instructions reach it as it runs; its level, model and MCP servers at its next start.</p>{/if}
     </section>
-    <section class="k-section">
-      <h2 class="k-section-title">Start it</h2>
-      <RunCommand team={data.team} agent={label} />
-    </section>
+    <button type="button" class="kb line" data-testid="start-agent" onclick={(e) => { starting = e.currentTarget; }}>Start it</button>
     <section class="k-section">
       <h2 class="k-section-title">What it is told</h2>
       <div class="k-card" data-testid="owner-tools">
@@ -107,6 +106,8 @@
     </section>
   {/if}
 </Screen>
+
+{#if starting}<RunCommand team={data.team} agent={label} anchor={starting} onclose={() => { starting = undefined; }} />{/if}
 
 <style>
   .who { display: flex; align-items: center; gap: 16px; }
