@@ -6,7 +6,8 @@
   message it, start it (RunCommand's dialog, the agent fixed), clear your conversation with it, and
   remove it from the team, which asks first. Someone else's: its state and whether it is signed in
   here, a button for your own DM with it, and its owner. Back goes to Agents for one of yours, to
-  DMs for anyone else's.
+  the team's home for anyone else's. Under the profile, what it is told (step 6): the assembled
+  prompt, read when opened.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -22,6 +23,7 @@
   import { conversationsQuery, meQuery, membersQuery, myAgentsQuery, profilesQuery } from '#lib/queries.svelte.ts';
   import { session } from '#lib/session.svelte.ts';
   import { conversationHref, memberHref, teamHome, teamHref } from '#lib/routes.ts';
+  import PromptPreview from '#lib/config/PromptPreview.svelte';
   import RunCommand from '#lib/config/RunCommand.svelte';
   import Screen from '#lib/Screen.svelte';
 
@@ -120,6 +122,9 @@
         {/if}
       </div>
       {#if changedTo !== undefined}<p class="k-body small" data-testid="agent-profile-changed">It runs with {changedTo ?? 'no profile'} from its next start.</p>{/if}
+    </section>
+    <section class="k-section">
+      <PromptPreview team={data.team} agent={label} owner={m?.owner} profile={chosen} />
     </section>
     <section class="k-section">
       <div class="k-card" data-testid="agent-actions">
