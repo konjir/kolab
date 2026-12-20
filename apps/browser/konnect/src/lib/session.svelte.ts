@@ -50,6 +50,9 @@ class Session {
   cache = $state.raw<Cache>(cacheOf(globalThis.localStorage?.getItem(LAST_PERSON) ?? null));
 
   #session: KonnectSession | undefined;
+  /** When konnect couldn't be asked: the next check, and how long after the one before. */
+  #again: ReturnType<typeof setTimeout> | undefined;
+  #delay = 2_000;
   /** The session's client, made on first use. */
   private async session(): Promise<KonnectSession> {
     if (!server) throw new Error('konnect doesn\'t know where its server is');
@@ -66,6 +69,7 @@ class Session {
 
   async check() {
     if (!server) { this.me = null; this.error = 'konnect doesn\'t know where its server is'; return; }
+    clearTimeout(this.#again);
     try {
       const me = await (await this.session()).whoami();
       this.error = undefined;
@@ -73,10 +77,19 @@ class Session {
       this.me = me;
       this.ended = false;
       await this.use(me.actor);
+      this.#delay = 2_000;
     } catch (e) {
-      // konnect couldn't be asked: the last person's cache keeps showing.
+      // konnect couldn't be asked (restarting for a release, say, or offline): the last person's
+      // cache keeps showing, and konnect is asked again, 2 s doubling to a minute, until it answers.
       this.error = e instanceof Error ? e.message : String(e);
+      this.#again = setTimeout(() => void this.check(), this.#delay);
+      this.#delay = Math.min(this.#delay * 2, 60_000);
     }
+  }
+
+  /** Asks again at once if the last check couldn't ask konnect: the browser is back online, or konnect comes to the front. */
+  retry() {
+    if (this.error && server) void this.check();
   }
 
   /** Where to sign in, coming back to `next`, a page of konnect's own (any other address comes back to its start). */

@@ -38,10 +38,12 @@
   onMount(() => {
     void session.check();
     badge.opened();
-    const front = () => { if (document.visibilityState === 'visible') badge.opened(); };
+    const front = () => { if (document.visibilityState === 'visible') { badge.opened(); session.retry(); } };
+    const online = () => session.retry();
     document.addEventListener('visibilitychange', front);
+    window.addEventListener('online', online);
     const stop = followTappedPushes();
-    return () => { stop(); document.removeEventListener('visibilitychange', front); };
+    return () => { stop(); document.removeEventListener('visibilitychange', front); window.removeEventListener('online', online); };
   });
 </script>
 
