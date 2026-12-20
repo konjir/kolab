@@ -85,12 +85,17 @@ export function wakeOnProblem(names: readonly string[]): string | undefined {
   return bad ? `${bad} isn't a channel's name.` : undefined;
 }
 
-export const ACT_FOR_CHOICES: { value: ActFor | null; label: string; says: string }[] = [
-  { value: null, label: 'Not set', says: 'Left to where the agent is started.' },
-  { value: 'nobody', label: 'Nobody', says: 'It reads and answers, and carries out nobody\'s messages.' },
+/**
+ * Whose messages a profile's agent carries out. A profile that names nobody (`act_for` null) is
+ * shown as Me, which is how konnect's command line reads it; only a choice writes one.
+ */
+export const ACT_FOR_CHOICES: { value: ActFor; label: string; says: string }[] = [
   { value: 'me', label: 'Me', says: 'It carries out what you ask of it.' },
   { value: 'team', label: 'Your team', says: 'It carries out what anyone in your team asks of it.' },
+  { value: 'nobody', label: 'Nobody', says: 'It reads and answers, and carries out nobody\'s messages.' },
 ];
+/** The choice a profile's `act_for` shows as. */
+export const actForShown = (act_for: ActFor | null | undefined): ActFor => act_for ?? 'me';
 
 /** The three levels (docs/plans/konnect-agent-config.md, 8), each with what the agent does without asking. A profile that names none is ask. */
 export const LEVEL_CHOICES: { value: PermissionLevel; label: string; says: string }[] = [
@@ -268,16 +273,6 @@ export function doneOf(v: Pick<ConfigVersion, 'version' | 'removed' | 'reverted_
   if (v.removed) return 'removed';
   if (v.reverted_from) return `put back from version ${v.reverted_from}`;
   return v.version === 1 ? 'written' : 'changed';
-}
-
-/**
- * The profiles removed and not put back, as far as the latest changes tell: those whose newest
- * write among them is its removal, and that aren't among the profiles there now (`have`).
- */
-export function removedProfiles(versions: readonly ConfigVersion[] | null | undefined, have: readonly string[]): ConfigVersion[] {
-  const newest = new Map<string, ConfigVersion>();
-  for (const v of versions ?? []) if (v.kind === 'profile' && v.profile && !v.note && !newest.has(v.profile)) newest.set(v.profile, v);
-  return [...newest.values()].filter((v) => v.removed && !have.includes(v.profile));
 }
 
 /** A short date and time, as the history lists one: "9 Dec, 14:05". */

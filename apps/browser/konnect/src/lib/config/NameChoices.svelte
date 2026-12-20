@@ -1,7 +1,8 @@
 <!--
   Names a profile picks from what the team has (docs/plans/konnect-agent-config.md, 6): its channels,
   or the person's agents in it. Each is a row ticked when chosen; a name the profile holds that the
-  team no longer has is shown as such, to be taken out.
+  team no longer has is shown as such, to be taken out. Its rows go inside a card, beside what else
+  the card holds.
 -->
 <script lang="ts">
   import { Icon } from '@konjir/browser-ui';
@@ -23,7 +24,7 @@
   const choices = $derived(choicesOf(value, have ?? []));
 </script>
 
-<div class="k-card" role="group" aria-label={label} data-testid={testid}>
+<div role="group" aria-label={label} data-testid={testid}>
   {#if have === undefined}<p class="k-hint">Reading…</p>
   {:else if choices.length === 0}<p class="k-hint">{none}</p>{/if}
   {#each choices as c (c.name)}

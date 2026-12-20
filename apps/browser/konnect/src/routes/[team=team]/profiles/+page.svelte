@@ -1,32 +1,26 @@
 <!--
-  Profiles, from You (the Expo app's agent-profiles.tsx): the person's profiles in this team, each
-  saying how an agent that runs with it behaves (konnect agent run --profile <name>), and a name to
-  make a new one, or to copy one from another team of theirs. Under them, the profiles removed among the latest changes,
-  each opening its screen, whose history puts it back; and the latest changes to any of it, the
-  person's and their agents', each opening the version it wrote.
+  Profiles: the person's profiles in this team, each saying how an agent that runs with it behaves
+  (konnect agent run --profile <name>); a name to make a new one, or to copy one from another team
+  of theirs; and one row to Changes, where every write is kept and a removed profile is put back
+  (docs/plans/konnect-control-board.md, step 3).
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { Icon } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
-  import { CONFIG_REMOVED_KEPT_DAYS, MAX_PROFILES, } from '@konjir/types';
-  import { asName, didOf, profileNameProblem, removedProfiles, saidOf, whatOf, whenOf } from '#lib/agent-config.ts';
+  import { MAX_PROFILES } from '@konjir/types';
+  import { asName, profileNameProblem, saidOf } from '#lib/agent-config.ts';
   import CopyFrom from '#lib/config/CopyFrom.svelte';
   import Field from '#lib/config/Field.svelte';
-  import { changesQuery, profilesQuery } from '#lib/queries.svelte.ts';
-  import { profileHref, teamHref, versionHref } from '#lib/routes.ts';
+  import { profilesQuery } from '#lib/queries.svelte.ts';
+  import { changesHref, profileHref, teamHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
   import { session } from '#lib/session.svelte.ts';
-
-  /** How many of the latest changes the list shows: each profile's and note's own history has the rest. */
-  const RECENT = 10;
 
   let { data } = $props();
   const qc = useQueryClient();
   const profiles = profilesQuery(() => data.team);
-  const changes = changesQuery(() => data.team);
-  const removed = $derived(profiles.data ? removedProfiles(changes.data, profiles.data.map((x) => x.name)) : []);
   let name = $state('');
   let busy = $state(false);
   let problem = $state<string>();
@@ -75,36 +69,9 @@
     <CopyFrom team={data.team} what="profile" have={(profiles.data ?? []).map((x) => x.name)} />
   </section>
 
-  {#if removed.length}
-    <section class="k-section">
-      <h2 class="k-section-title">Removed</h2>
-      <p class="k-body">Removed among your latest changes, and kept {CONFIG_REMOVED_KEPT_DAYS} days from then. Open one: its history puts it back, with its notes.</p>
-      <div class="k-card">
-        {#each removed as v (v.profile)}
-          <a class="k-row" href={profileHref(data.team, v.profile)} data-testid="removed-{v.profile}">
-            <Icon name="profiles" /><span class="k-row-label">{v.profile}<span class="sub">removed {whenOf(v.written_at)}</span></span><span class="chev"><Icon name="chevron" size={16} /></span>
-          </a>
-        {/each}
-      </div>
-    </section>
-  {/if}
-
-  {#if changes.data?.length}
-    <section class="k-section">
-      <h2 class="k-section-title">Latest changes</h2>
-      <p class="k-body">Yours and your agents', newest first. Open one to see what it wrote, and to put a version back: a profile or a note that was removed comes back that way, for {CONFIG_REMOVED_KEPT_DAYS} days.</p>
-      <div class="k-card">
-        {#each changes.data.slice(0, RECENT) as v (`${v.profile}/${v.note ?? ''}/${v.version}`)}
-          <a class="k-row" href={versionHref(data.team, { profile: v.profile, note: v.note, version: v.version })}
-            data-testid="change-{v.profile || 'own'}-{v.note ?? 'profile'}-{v.version}">
-            <Icon name={v.note ? 'note' : v.profile ? 'profiles' : 'instructions'} />
-            <span class="k-row-label">{v.written_by} {didOf(v)} {whatOf(v)}<span class="sub">Version {v.version}{v.by_agent ? ', by an agent of yours' : ''} · {whenOf(v.written_at)}</span></span>
-            <span class="chev"><Icon name="chevron" size={16} /></span>
-          </a>
-        {/each}
-      </div>
-    </section>
-  {/if}
+  <div class="k-card">
+    <a class="k-row" href={changesHref(data.team)} data-testid="changes-all"><Icon name="history" /><span class="k-row-label">Changes</span><span class="k-row-detail">every write</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+  </div>
 </Screen>
 
 <style>

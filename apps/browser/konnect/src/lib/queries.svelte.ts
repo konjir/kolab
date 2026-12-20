@@ -128,9 +128,9 @@ export const versionQuery = (team: () => string, target: () => ConfigTarget, ver
 }));
 
 /** The person's latest writes across all of it, theirs and their agents'. */
-export const changesQuery = (team: () => string) => createQuery(() => ({
+export const changesQuery = (team: () => string, enabled: () => boolean = () => true) => createQuery(() => ({
   queryKey: keys.config(team(), 'changes'),
   queryFn: async () => (await session.api(team())).changes(),
-  enabled: on(),
+  enabled: on() && enabled(),
   retry,
 }));

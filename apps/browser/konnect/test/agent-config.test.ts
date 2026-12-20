@@ -2,20 +2,19 @@
 // as the Expo app's test/agent-config.test.tsx checked them.
 import { describe, expect, test } from 'vitest';
 import { KonnectRefused } from '@konjir/konnect-client';
-import type { AgentProfile, ConfigVersion } from '@konjir/types';
+import type { ActFor, AgentProfile } from '@konjir/types';
 import {
-  accountsOf, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LIMITS,
-  namesOf, noteNameProblem, permissionsOf, profileNameProblem, removedProfiles, saidOf, toggled, wakeOnProblem, whatOf,
+  ACT_FOR_CHOICES, accountsOf, actForShown, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LIMITS,
+  namesOf, noteNameProblem, permissionsOf, profileNameProblem, saidOf, toggled, wakeOnProblem, whatOf,
   behind, boardOrder, boardRuns, needsOf, stateWord, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
   emptyMcpForm, formOf, looksSecret, mcpFormProblem, mcpWhat, modelsDraftOf, modelsOf, serverOf, urlLooksSecret,
 } from '#lib/agent-config.ts';
-import { noteHref, profileHref, teamHref, versionHref } from '#lib/routes.ts';
+import { changesHref, changesTarget, noteHref, profileHref, teamHref, versionHref } from '#lib/routes.ts';
 
 const PROFILE: AgentProfile = {
   name: 'reviewer', purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: null, schedules: [], mcp: [], models: {},
   version: 2, updated_by: 'ann', updated_at: '2026-12-09T10:00:00Z',
 };
-const version = (v: Partial<ConfigVersion>): ConfigVersion => ({ kind: 'profile', profile: 'reviewer', version: 1, written_by: 'ann', by_agent: false, written_at: '2026-12-09T10:00:00Z', ...v });
 
 describe('what the screens check and say', () => {
   test('names are lowercase letters, digits and -, and one there already is refused', () => {
@@ -145,10 +144,16 @@ describe('names chosen from the team', () => {
     expect(toggled(['a'], 'a', true)).toEqual(['a']);
   });
 
-  test('a profile removed among the latest changes, and not there now, is listed as removed', () => {
-    const versions = [version({ profile: 'old', version: 3, removed: true }), version({ profile: 'old', version: 2 }), version({ profile: 'back', version: 4, removed: true }), version({ profile: '', version: 5 })];
-    expect(removedProfiles(versions, ['back']).map((v) => v.profile)).toEqual(['old']);
-    expect(removedProfiles(null, [])).toEqual([]);
+  test('whose messages it carries out: Me, the team or nobody; a profile that names none shows Me, and only a choice writes one', () => {
+    expect(ACT_FOR_CHOICES.map((c) => c.value)).toStrictEqual(['me', 'team', 'nobody']);
+    expect([null, undefined, 'me', 'team', 'nobody'].map((a) => actForShown(a as ActFor | null | undefined))).toStrictEqual(['me', 'me', 'me', 'team', 'nobody']);
+    // Shown as Me, the draft is what was read: nothing to save.
+    const read = draftOf({ ...PROFILE, act_for: null });
+    expect(read.act_for).toBeNull();
+    expect(changesOf(read, structuredClone(read))).toStrictEqual({});
+    // Chosen, it is written, Me included.
+    expect(changesOf(read, { ...read, act_for: 'me' })).toStrictEqual({ act_for: 'me' });
+    expect(changesOf(read, { ...read, act_for: 'nobody' })).toStrictEqual({ act_for: 'nobody' });
   });
 });
 
@@ -160,6 +165,20 @@ describe('the screens\' addresses', () => {
     expect(noteHref('hub', '', 'deploy')).toBe('/hub/note?name=deploy');
     expect(noteHref('hub', 'reviewer', 'style', { fresh: true })).toBe('/hub/note?name=style&profile=reviewer&fresh=1');
     expect(versionHref('hub', { profile: '', note: 'deploy', version: 4 })).toBe('/hub/version?version=4&note=deploy');
+  });
+  test('Changes: the latest writes to all of it, or narrowed to one profile, one note or the person\'s own instructions', () => {
+    for (const [of, href] of [
+      [undefined, '/hub/changes'],
+      [{ profile: 'reviewer' }, '/hub/changes?profile=reviewer'],
+      [{ profile: 'reviewer', note: 'style' }, '/hub/changes?profile=reviewer&note=style'],
+      [{ profile: '', note: 'deploy' }, '/hub/changes?note=deploy'],
+      [{ profile: '' }, '/hub/changes?instructions=1'],
+    ] as const) {
+      expect(changesHref('hub', of)).toBe(href);
+      // And read back from the address, as the screen reads it.
+      expect(changesTarget(new URL(href, 'http://konnect.test').searchParams)).toStrictEqual(of);
+    }
+    expect(changesHref('a b', { profile: '' })).toBe('/a%20b/changes?instructions=1');
   });
 });
 

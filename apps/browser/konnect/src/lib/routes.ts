@@ -18,7 +18,7 @@ const seg = encodeURIComponent;
 export const teamHome = (team: string) => `/${seg(team)}`;
 
 /** One of a team's screens that has no name of its own in its address. */
-export type TeamScreen = 'activity' | 'agents' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'deleted-channels';
+export type TeamScreen = 'activity' | 'agents' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'changes' | 'deleted-channels';
 export const teamHref = (team: string, screen: TeamScreen, query?: Record<string, string>) =>
   `/${seg(team)}/${screen}${query && Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`;
 
@@ -27,7 +27,7 @@ export type Tab = 'home' | 'activity' | 'agents';
 
 /** Each tab's screens under it, besides its own: what the person's agents are told under Agents. The team's people and notifications are under no tab. */
 const UNDER: Partial<Record<Tab, readonly string[]>> = {
-  agents: ['instructions', 'profiles', 'note', 'version'],
+  agents: ['instructions', 'profiles', 'note', 'version', 'changes'],
 };
 
 /**
@@ -83,3 +83,17 @@ export const noteHref = (team: string, profile: string, name: string, opts: { fr
 /** One version of a profile, of the person's instructions (`profile` '') or of a note. */
 export const versionHref = (team: string, v: { profile: string; note?: string; version: number }) =>
   `/${seg(team)}/version${query({ version: String(v.version), profile: v.profile || undefined, note: v.note })}`;
+
+/**
+ * Changes: the person's latest writes to their instructions, profiles and notes; with `of`, one
+ * profile's (`?profile=`), one note's (`?note=`, with its profile's name unless it is in their own
+ * memory) or their own instructions' (`?instructions=1`) versions alone.
+ */
+export const changesHref = (team: string, of?: { profile: string; note?: string }) =>
+  `/${seg(team)}/changes${of ? query({ profile: of.profile || undefined, note: of.note, instructions: !of.profile && !of.note ? '1' : undefined }) : ''}`;
+
+/** What a Changes address is narrowed to (changesHref's `of`), or nothing for the latest writes to all of it. */
+export const changesTarget = (q: Pick<URLSearchParams, 'get'>): { profile: string; note?: string } | undefined => {
+  const [profile, note] = [q.get('profile') ?? '', q.get('note') ?? ''];
+  return profile || note || q.get('instructions') === '1' ? { profile, ...(note ? { note } : {}) } : undefined;
+};

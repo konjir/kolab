@@ -1,7 +1,7 @@
 <!--
-  A memory's notes (the Expo app's config-ui NotesSection), each opening its own screen, and a name
-  for a new one. `profile` '' is the person's own. `writable` is false where no new note is made (a
-  profile not yet saved).
+  A memory's notes, as a disclosure (docs/plans/konnect-control-board.md, step 3): closed at first,
+  and the notes are read when it opens, not with the page. Each note opens its own screen, and a
+  name makes a new one. `profile` '' is the person's own.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -11,10 +11,11 @@
   import { noteHref } from '../routes.ts';
   import Field from './Field.svelte';
 
-  interface Props { team: string; profile: string; title: string; writable?: boolean }
-  let { team, profile, title, writable = true }: Props = $props();
+  interface Props { team: string; profile: string; title: string }
+  let { team, profile, title }: Props = $props();
 
-  const notes = notesQuery(() => team, () => profile);
+  let open = $state(false);
+  const notes = notesQuery(() => team, () => profile, () => open);
   let name = $state('');
   let problem = $state<string>();
 
@@ -28,29 +29,40 @@
   }
 </script>
 
-<section class="k-section" data-testid="notes{profile ? `-${profile}` : ''}">
-  <h2 class="k-section-title">{title}</h2>
-  <p class="k-body">{profile ? `What agents that run with ${profile} keep between runs.` : 'What every agent of yours keeps between runs.'} Each note has one line your agents are shown as they start; they read the rest when they need it. These notes are kept in {team}.</p>
-  <div class="k-card">
-    {#if notes.error}<p class="k-hint k-problem">{saidOf(notes.error)}</p>{/if}
-    {#if notes.isPending}<p class="k-hint">Reading…</p>{/if}
-    {#if notes.data?.length === 0}<p class="k-hint">No notes yet.</p>{/if}
-    {#each notes.data ?? [] as n (n.name)}
-      <a class="k-row" href={noteHref(team, profile, n.name)} data-testid="note-{n.name}">
-        <Icon name="note" /><span class="k-row-label">{n.name}<span class="sub">{n.summary}</span></span><span class="chev"><Icon name="chevron" size={16} /></span>
-      </a>
-    {/each}
-  </div>
-  {#if writable}
-    <form class="k-card" onsubmit={add}>
-      <Field testid="new-note" label="A new note's name" bind:value={name} oninput={(v) => { name = asName(v); }} placeholder="A new note's name" plain />
-      <button type="submit" class="k-row" data-testid="new-note-add"><Icon name="add" /><span class="k-row-label">Write a new note</span></button>
-    </form>
+<details bind:open data-testid="notes{profile ? `-${profile}` : ''}">
+  <summary data-testid="memory"><Icon name="note" /><span class="k-row-label">{title}</span><span class="k-row-detail">notes kept between runs</span><span class="chev"><Icon name="chevron" size={16} /></span></summary>
+  {#if open}
+    <div class="k-section body">
+      <p class="k-body">{profile ? `What agents that run with ${profile} keep between runs.` : 'What every agent of yours keeps between runs.'} Each note has one line your agents are shown as they start; they read the rest when they need it. These notes are kept in {team}.</p>
+      <div class="k-card">
+        {#if notes.error}<p class="k-hint k-problem">{saidOf(notes.error)}</p>{/if}
+        {#if notes.isPending}<p class="k-hint">Reading…</p>{/if}
+        {#if notes.data?.length === 0}<p class="k-hint">No notes yet.</p>{/if}
+        {#each notes.data ?? [] as n (n.name)}
+          <a class="k-row" href={noteHref(team, profile, n.name)} data-testid="note-{n.name}">
+            <Icon name="note" /><span class="k-row-label">{n.name}<span class="sub">{n.summary}</span></span><span class="chev"><Icon name="chevron" size={16} /></span>
+          </a>
+        {/each}
+      </div>
+      <form class="k-card" onsubmit={add}>
+        <Field testid="new-note" label="A new note's name" bind:value={name} oninput={(v) => { name = asName(v); }} placeholder="A new note's name" plain />
+        <button type="submit" class="k-row" data-testid="new-note-add"><Icon name="add" /><span class="k-row-label">Write a new note</span></button>
+      </form>
+      {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
+    </div>
   {/if}
-  {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
-</section>
+</details>
 
 <style>
+  /* The summary is a card of one row (a card and a row can't be one element: the row's own border wins). */
+  summary { display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-height: 48px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary:hover { background: var(--accent-soft); }
+  summary > :global(.kj-icon:first-child) { color: var(--accent); }
+  /* The chevron turns down while it is open. */
+  .chev { display: inline-flex; color: var(--ink-muted); }
+  details[open] > summary .chev { transform: rotate(90deg); }
   .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .k-row-label { min-width: 0; }
+  .body { margin-top: 8px; }
 </style>
