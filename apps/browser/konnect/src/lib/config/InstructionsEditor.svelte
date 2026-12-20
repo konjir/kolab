@@ -68,7 +68,7 @@
     <div class="k-card">
       <Field testid="{testid}-text" label={title} bind:value={() => d.draft ?? "", (v) => { d.draft = v; }} oninput={() => { saved = false; }} {placeholder} max={LIMITS.instructions} lines={10} />
     </div>
-    {#if stale || d.moved}<Moved {what} onreload={reload} />{/if}
+    {#if stale || d.moved}<Moved {what} who={write ? 'you wrote to it somewhere else' : undefined} onreload={reload} />{/if}
     <div class="actions">
       <button type="button" class="kb fill" data-testid="{testid}-save" disabled={busy || !d.dirty} onclick={save}>{busy ? 'Saving…' : saved && !d.dirty ? 'Saved' : 'Save'}</button>
       {#if d.base?.version}<span class="k-body small">Version {d.base.version}</span>{/if}

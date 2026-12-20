@@ -15,11 +15,8 @@ import { profileHref, teamHref } from '../routes.ts';
 /** The line under the preview: what it can't know of the machine the agent runs on. */
 export const PREVIEW_SAID = 'As this release of konnect writes it. What is typed on the machine (`--act-for`, `--system-prompt`) is added there, and an older konnect on the machine may word its own part differently, or leave the team\'s guidance out.';
 
-/**
- * The team's guidance's screen (step 5). The one place its address is built: `teamHref(team,
- * 'guidance')` takes its place once `lib/routes.ts` has that screen.
- */
-export const guidanceHref = (team: string) => `/${encodeURIComponent(team)}/guidance`;
+/** The team's guidance's screen (step 5). */
+export const guidanceHref = (team: string) => teamHref(team, 'guidance');
 
 /**
  * Whose prompt, and from what: the team, the agent's name (its label) and its owner, what the
