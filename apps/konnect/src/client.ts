@@ -637,6 +637,8 @@ export class TeamClient {
     // Not the routes' answer at all: a service from before the module, which has no such path.
     if (!answer?.error && (res.status === 404 || res.status === 405)) throw new NotYet(`the service at ${safeUrl(this.url)} can't ${module === 'uploads' ? UPLOADS : ARTIFACTS} yet`);
     if (res.status === 401) throw new SignInError(`your login to team ${this.team} has ended or was revoked: ${renewAdvice(this.team, this.as)}`);
+    // A proxy's answer while konnect is away, not konnect's own refusal (whose 503 says what is off).
+    if (AWAY.has(res.status) && !answer?.error) throw unreachable(this.url, res.status);
     const words = answer?.message ?? (text.trim().slice(0, 200) || `the service answered ${res.status}`);
     if (res.status >= 500 && res.status !== 503) throw new Error(words);
     throw new Refused(words);
@@ -719,13 +721,30 @@ export interface Lease { name: string; holder: string; claimed_at: string; expir
 /** An invitation, as konnect's invitation tools give one. */
 export interface Invitation { id: string; team: string; account: string; state: string; invited_by: string; created_at: string }
 
+/** The statuses a proxy in front of konnect answers while konnect is away (restarting for a release, say). */
+const AWAY = new Set([502, 503, 504]);
+
+/** Whether an answer's body is konnect's own (its routes' JSON, or JSON-RPC), not a proxy's page or nothing. */
+const konnects = (text: string | undefined) => {
+  try { const a = JSON.parse(text ?? '') as Record<string, unknown> | null; return !!a && typeof a === 'object' && ('error' in a || 'jsonrpc' in a); } catch { return false; }
+};
+
+/**
+ * The service out of reach, in the words an agent's prompt names (RETRY_PART, system-prompt.ts):
+ * no connection, or a proxy answering 502, 503 or 504 for it, as while a release restarts it.
+ */
+export const unreachable = (url: string, status?: number) =>
+  new Error(`can't reach the service at ${safeUrl(url)}${status ? ` (it answered ${status})` : ''}: check your connection and try again${url.includes('127.0.0.1') || url.includes('localhost') ? ', or start the local one' : ''}`);
+
 /** An error from the transport or the sign-in, in konnect's words, with what to do next. */
 export function said(e: unknown, team: string, url: string, as: As = { kind: 'person' }): Error {
   const msg = String((e as Error)?.message ?? e);
   const cause = String((e as { cause?: unknown })?.cause ?? '');
-  if (/fetch failed|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT/.test(`${msg} ${cause}`)) {
-    return new Error(`can't reach the service at ${safeUrl(url)}: check your connection and try again${url.includes('127.0.0.1') || url.includes('localhost') ? ', or start the local one' : ''}`);
-  }
+  if (/fetch failed|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT/.test(`${msg} ${cause}`)) return unreachable(url);
+  // The MCP client's HTTP error: its status kept beside the message (SdkHttpError's data), or in it.
+  const http = (e as { data?: { status?: unknown; text?: unknown } })?.data;
+  const status = typeof http?.status === 'number' ? http.status : Number(/\(HTTP (\d{3})\)/.exec(msg)?.[1]);
+  if (AWAY.has(status) && !konnects(typeof http?.text === 'string' ? http.text : msg.replace(/^[^:]*: /, ''))) return unreachable(url, status);
   if (e instanceof SignInError || e instanceof Refused) return e;
   if (/401|Unauthorized|has ended or was revoked|run konjir login|invalid Konjir token/i.test(msg)) {
     return new SignInError(as.kind === 'person'

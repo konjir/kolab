@@ -352,3 +352,32 @@ test('8b. the frame says what the sender is to the agent reading, from the membe
   expect(relationOf(odd, [{ actor: odd, kind: 'person' } as never], { actor: 'x-helper', owner: odd })).toBe('teammate');
   expect(RELATION.owner).toBe('your owner');
 });
+
+test('konnect away behind its proxy (502, 503 or 504 with the proxy\'s page or nothing) reads as out of reach, in the words an agent\'s prompt names; konnect\'s own answer with those statuses stays its own', async () => {
+  const { server, idp, signIn, ann: annId } = await teams();
+  const ann = machine(server.url, 'ann');
+  await signIn(ann, annId, 'hub');
+  // As Caddy answers while konnect restarts: 502, nothing in it.
+  intercept(tool('konjir_send_message'), () => new Response('', { status: 502 }));
+  expect(await fails(ann.run(['send', '@bo', 'hi']))).toMatch(/^can't reach the service at .* \(it answered 502\): check your connection and try again/);
+  // As a load balancer answers with no healthy target: 503, its own page.
+  intercept(tool('konjir_send_message'), () => new Response('<html><body>503 Service Temporarily Unavailable</body></html>', { status: 503, headers: { 'content-type': 'text/html' } }));
+  expect(await fails(ann.run(['send', '@bo', 'hi']))).toMatch(/^can't reach the service at .* \(it answered 503\)/);
+  // konnect's own answer, JSON-RPC, is never taken for the proxy's.
+  intercept(tool('konjir_send_message'), () => new Response(JSON.stringify({ jsonrpc: '2.0', id: 0, error: { code: -32000, message: 'konnect is busy' } }), { status: 503, headers: { 'content-type': 'application/json' } }));
+  expect(await fails(ann.run(['send', '@bo', 'hi']))).not.toMatch(/can't reach the service/);
+
+  // An agent's tool says it the same way: konnect_send's text names it, for its prompt's paragraph.
+  globalThis.fetch = realFetch;
+  const file = agentFile('hub', 'reviewer', ann.env);
+  await agentSignIn(server, idp, annId, 'ann-reviewer', 'hub', file);
+  intercept((body) => /"name":"konjir_send/.test(body), () => new Response('', { status: 504 }));
+  const { c, close } = await connectTo({ team: 'hub', url: server.url, file, label: 'reviewer' });
+  try {
+    const r = await call(c, 'konnect_send', { to: '@ann', message: 'hi' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/can't reach the service at .* \(it answered 504\)/);
+  } finally {
+    await close();
+  }
+});
