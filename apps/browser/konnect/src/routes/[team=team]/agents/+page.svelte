@@ -4,7 +4,8 @@
   its state, its name (opening its page), what it needs of them, what it runs with, its newest
   message's time, and a way to message it. Those that need the person are first, then the running,
   then the stopped. Above it, Start an agent, a dialog (RunCommand) that reads nothing until it is
-  opened; under it, what every agent of theirs is told: their instructions, and their profiles.
+  opened; under it, what an agent of theirs is told, in the order it is told it: the team's
+  guidance, their instructions, and their profiles.
   Teammates' agents aren't here: they are in Chats, under their owners.
 -->
 <script lang="ts">
@@ -62,8 +63,11 @@
   </section>
 
   <div class="k-card">
+    <a class="k-row" href={teamHref(data.team, 'guidance')} data-testid="agent-guidance">
+      <Icon name="team" /><span class="k-row-label">{data.team}'s guidance</span><span class="k-row-detail">for every agent here</span><span class="chev"><Icon name="chevron" size={16} /></span>
+    </a>
     <a class="k-row" href={teamHref(data.team, 'instructions')} data-testid="instructions">
-      <Icon name="instructions" /><span class="k-row-label">Instructions</span><span class="k-row-detail">and your memory</span><span class="chev"><Icon name="chevron" size={16} /></span>
+      <Icon name="instructions" /><span class="k-row-label">Your instructions</span><span class="k-row-detail">and your memory</span><span class="chev"><Icon name="chevron" size={16} /></span>
     </a>
     <a class="k-row" href={teamHref(data.team, 'profiles')} data-testid="agent-profiles">
       <Icon name="profiles" /><span class="k-row-label">Profiles</span><span class="k-row-detail">and their schedules</span><span class="chev"><Icon name="chevron" size={16} /></span>

@@ -18,7 +18,7 @@ const seg = encodeURIComponent;
 export const teamHome = (team: string) => `/${seg(team)}`;
 
 /** One of a team's screens that has no name of its own in its address. */
-export type TeamScreen = 'activity' | 'agents' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'changes' | 'deleted-channels';
+export type TeamScreen = 'activity' | 'agents' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'changes' | 'guidance' | 'deleted-channels';
 export const teamHref = (team: string, screen: TeamScreen, query?: Record<string, string>) =>
   `/${seg(team)}/${screen}${query && Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`;
 
@@ -27,7 +27,7 @@ export type Tab = 'home' | 'activity' | 'agents';
 
 /** Each tab's screens under it, besides its own: what the person's agents are told under Agents. The team's people and notifications are under no tab. */
 const UNDER: Partial<Record<Tab, readonly string[]>> = {
-  agents: ['instructions', 'profiles', 'note', 'version', 'changes'],
+  agents: ['instructions', 'profiles', 'note', 'version', 'changes', 'guidance'],
 };
 
 /**

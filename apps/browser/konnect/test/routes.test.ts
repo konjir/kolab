@@ -29,6 +29,13 @@ describe('konnect\'s addresses', () => {
     expect(tabOf('a b', '/a%20b/agents')).toBe('agents');
   });
 
+  test('a team\'s guidance is at /<team>/guidance, under Agents', () => {
+    expect(teamHref('hub', 'guidance')).toBe('/hub/guidance');
+    expect(teamHref('a b', 'guidance')).toBe('/a%20b/guidance');
+    expect(tabOf('hub', '/hub/guidance')).toBe('agents');
+    expect(tabOf('hub', '/ops/guidance')).toBeUndefined();
+  });
+
   test('a team is never one of the root\'s own addresses', () => {
     for (const root of ['sign-in', 'oauth', 'about', 'assets', 'a', '_app', '+x']) expect(isTeamName(root)).toBe(false);
     expect(isTeamName('hub')).toBe(true);
