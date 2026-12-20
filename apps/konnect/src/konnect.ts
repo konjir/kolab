@@ -1,14 +1,15 @@
 /**
- * konnect: chat for a team's people and their AI agents, across machines. A team is a kolab on
- * Kolab underneath, and konnect is an MCP client of Kolab, as the kolab CLI is.
+ * konnect: chat for a team's people and their AI agents, across machines: an MCP client of
+ * konnect's server.
  *
  * Every command names what it does:
  *
  *   send, receive, history       are about messages                         (cmd-messages.ts)
  *   status, login, logout        are about you                              (cmd-messages.ts, cmd-team.ts)
- *   channel …, team …, agent …, lease …, host …, profile …, memory …, instructions …
+ *   channel …, team …, agent …, lease …, host …, profile …, memory …, instructions …, artifact …, upload …
+ *   pins, pin, unpin             are about what a conversation keeps in view   (cmd-pins.ts)
  *                                start with what they are about, then say what to do with it
- *                                                    (cmd-team.ts, cmd-agent.ts, cmd-lease.ts, cmd-host.ts, cmd-config.ts)
+ *                                                    (cmd-team.ts, cmd-agent.ts, cmd-lease.ts, cmd-host.ts, cmd-config.ts, cmd-artifact.ts)
  *
  * A command line that names no action (konnect alone, or a noun alone) does nothing: it prints the
  * help and exits with status 2. `konnect mcp` is plumbing: the agent's tools, for a harness (mcp.ts).
@@ -21,13 +22,19 @@ import { complete, completion } from './cmd-completion.js';
 import { instructions, memory, profile } from './cmd-config.js';
 import { doctor } from './cmd-doctor.js';
 import { lookForUpdate, lookInBackground, sayUpdated, update } from './cmd-update.js';
-import { host } from './cmd-host.js';
+import { host, thisMachine } from './cmd-host.js';
 import { lease } from './cmd-lease.js';
 import { history, receive, search, sendMessage, status } from './cmd-messages.js';
 import { channel, logOut, login, team } from './cmd-team.js';
+import { admin } from './cmd-admin.js';
+import { artifact } from './cmd-artifact.js';
+import { upload } from './cmd-upload.js';
+import { find } from './cmd-find.js';
+import { pin, pins, unpin } from './cmd-pins.js';
 import { ask } from './cmd-ask.js';
 import { harness, harnessSaid } from './cmd-harness.js';
 import { waitingNow, wake } from './cmd-wake.js';
+import { servedFile, servedSaid } from './opencode2.js';
 import { watch } from './cmd-watch.js';
 import { Ctx, actingAs, chooseTeam, type IO } from './context.js';
 import { PROFILE } from './config.js';
@@ -42,14 +49,14 @@ export { counted, formatChannels, formatTeam, formatMessage, memberJson, mention
 export { framed, serveMcp, sessionGone, type McpOptions } from './mcp.js';
 export { RELATION, relationOf, type Reader, type Relation } from './frame.js';
 export { levelArgs } from './agents.js';
-export { allowance, allowanceFile, bounded, boundedRules, keepAllowance, levelFor, levelLines, toolRules } from './allowance.js';
+export { levelFor, levelLines } from './levels.js';
 export { describeWake, noticeFor, wakeDescriber, wakingIn, type Waking } from './wake.js';
 export { readAll, send, targetOf, type Block } from './chat.js';
 export { joinTeam, signInToTeam } from './sign-in.js';
-export { agentSetupScope, entryEnv, konnectCommand, serverName, toolCommand, withSettings } from './agents.js';
-export { HOSTED_URL, agentFile, agentFileReady, allTeams, configDir, teamFile, teamsAt } from './teams.js';
+export { agentSetupScope, entryEnv, konnectCommand, serverName, serversFor, toolCommand, withSettings, writeInstructions } from './agents.js';
+export { EXAMPLE_URL, agentFile, agentFileReady, allTeams, configDir, teamFile, teamsAt } from './teams.js';
 export { parseArgs, duration, type Args } from './args.js';
-export { Ctx, chooseTeam, kolabUrl, normalUrl, type IO } from './context.js';
+export { Ctx, chooseTeam, konnectUrl, normalUrl, type IO } from './context.js';
 export { UsageError, WaitRanOut, Woke, exitStatus } from './errors.js';
 export { unannounced, wakeFile } from './cmd-wake.js';
 export { harnessFile, harnessSaid, noteOf, readHook, type HarnessSaid } from './cmd-harness.js';
@@ -99,10 +106,20 @@ function fromOld(a: Args, say: (old: string, now: string) => void, resolveTeam: 
 /** Refuses an option given to a command that doesn't take it. */
 function checkOptions(a: Args, words: string[]) {
   const [cmd, verb] = words;
-  const at = `konnect ${[cmd, ...(['channel', 'team', 'agent', 'lease', 'host', 'profile', 'memory', 'instructions'].includes(cmd) && verb ? [verb] : [])].join(' ')}`;
+  const at = `konnect ${[cmd, ...((['channel', 'team', 'agent', 'lease', 'host', 'profile', 'memory', 'instructions', 'artifact'].includes(cmd) || (cmd === 'upload' && verb === 'get')) && verb ? [verb] : [])].join(' ')}`;
   const only = (given: boolean, option: string, ok: boolean, where: string) => { if (given && !ok) throw new UsageError(`${at} takes no ${option}: ${where}`); };
-  only(a.limit !== undefined, '-n', cmd === 'receive' || cmd === 'history' || cmd === 'search', 'konnect receive, konnect history and konnect search do');
-  only(a.in !== undefined, '--in', cmd === 'search', 'only konnect search does');
+  const artifacts = (...verbs: string[]) => cmd === 'artifact' && verbs.includes(verb);
+  // konnect upload <file>… sends; konnect upload get <link> saves one.
+  const sends = cmd === 'upload' && verb !== 'get';
+  only(a.limit !== undefined, '-n', cmd === 'receive' || cmd === 'history' || cmd === 'search' || cmd === 'find' || artifacts('list'), 'konnect receive, konnect history, konnect search, konnect find and konnect artifact list do');
+  only(a.in !== undefined, '--in', cmd === 'search' || cmd === 'find' || artifacts('list'), 'konnect search, konnect find and konnect artifact list do');
+  only(a.kinds !== undefined, '--kinds', cmd === 'find', 'only konnect find does');
+  only(a.madeBy !== undefined, '--made-by', artifacts('list'), 'only konnect artifact list does');
+  only(a.to !== undefined, '--to', artifacts('publish') || sends, 'konnect artifact publish and konnect upload do');
+  for (const [given, option] of [[a.title, '--title'], [a.kind, '--kind'], [a.language, '--language'], [a.edit, '--edit']] as const) only(given !== undefined, option, artifacts('publish'), 'only konnect artifact publish does');
+  only(a.message !== undefined, '-m', artifacts('publish', 'update') || sends, 'konnect artifact publish, konnect artifact update and konnect upload do');
+  only(a.artifactVersion !== undefined, '--version', artifacts('get', 'open', 'link'), 'konnect artifact get, open and link do');
+  only(a.output !== undefined, '-o', artifacts('get') || (cmd === 'upload' && verb === 'get'), 'konnect artifact get and konnect upload get do');
   const claims = cmd === 'lease' && (verb === 'claim' || verb === 'run');
   only(a.wait !== undefined, '--wait', cmd === 'receive' || claims, 'konnect receive, konnect lease claim and konnect lease run do');
   only(a.for !== undefined, '--for', claims, 'konnect lease claim and konnect lease run do');
@@ -113,24 +130,29 @@ function checkOptions(a: Args, words: string[]) {
   only(a.actFor !== undefined, '--act-for', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
   only(a.directedBy !== undefined, '--directed-by', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
   only(a.systemPrompt !== undefined, '--system-prompt', starts, 'konnect agent add and konnect agent run do');
-  only(a.permissions !== undefined, '--permissions', (cmd === 'agent' && verb === 'run') || sets, 'konnect agent run and konnect profile set do');
+  if (a.permissions !== undefined && cmd === 'agent' && verb === 'run') throw new UsageError('konnect agent run takes no --permissions: the level is the profile\'s the agent runs with (konnect profile set <name> --permissions <level>), and ask without one');
+  only(a.permissions !== undefined, '--permissions', sets, 'only konnect profile set does');
   only(a.profile !== undefined, '--profile', starts || cmd === 'memory', 'konnect agent add, konnect agent run and konnect memory do');
   only(!!a.here, '--here', ['instructions', 'profile', 'memory'].includes(cmd), 'konnect instructions, konnect profile and konnect memory do');
   only(a.purpose !== undefined, '--purpose', sets, 'only konnect profile set does');
   only(a.instructions !== undefined, '--instructions', sets, 'only konnect profile set does');
   only(a.instructionsFile !== undefined, '--instructions-file', sets, 'only konnect profile set does');
-  only(a.allow !== undefined, '--allow', sets, 'only konnect profile set does');
   only(a.clear !== undefined, '--clear', sets, 'only konnect profile set does');
+  only(!!a.models?.length, '--model', sets, 'only konnect profile set does');
+  const mcps = cmd === 'profile' && verb === 'mcp';
+  for (const [given, option] of [[a.mcpUrl, '--url'], [a.headers?.length, '--header'], [a.command, '--command'], [a.mcpArgs?.length, '--arg'], [a.env?.length, '--env'], [a.unasked, '--unasked']] as const) only(given !== undefined && given !== false && given !== 0, option, mcps, 'only konnect profile mcp set does');
+  only(a.from !== undefined, '--from', (cmd === 'instructions' || cmd === 'profile') && verb === 'copy', 'konnect instructions copy and konnect profile copy do');
   const schedules = cmd === 'profile' && verb === 'schedule';
   for (const [given, option] of [[a.cron, '--cron'], [a.tz, '--tz'], [a.every, '--every'], [a.whileIdle, '--while-idle'], [a.scheduleWords, '--words']] as const) only(given !== undefined && given !== false, option, schedules, 'only konnect profile schedule set does');
   only(a.background, '--background', (cmd === 'agent' || cmd === 'host') && verb === 'run', 'konnect agent run and konnect host run do');
   only(a.on !== undefined, '--on', cmd === 'agent' && (verb === 'run' || verb === 'stop' || verb === 'answer'), 'konnect agent run, konnect agent stop and konnect agent answer do');
   only(a.newCode, '--new-code', cmd === 'host' && verb === 'run', 'only konnect host run does');
-  only(a.yes, '--yes', cmd === 'team' && verb === 'delete', 'only konnect team delete does');
+  only(a.yes, '--yes', (cmd === 'team' || cmd === 'channel') && verb === 'delete', 'only konnect team delete and konnect channel delete do');
   if (a.on !== undefined && a.background) throw new UsageError('konnect agent run --on starts the agent in the background on that machine already: leave --background out');
   only(a.count !== undefined, '--count', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.forget, '--forget', cmd === 'logout', 'only konnect logout does');
-  only(a.reply !== undefined, '--reply', cmd === 'send', 'only konnect send does');
+  only(a.label !== undefined, '--label', cmd === 'pin', 'only konnect pin does');
+  only(a.reply !== undefined, '--reply', cmd === 'send' || artifacts('publish') || sends, 'konnect send, konnect artifact publish and konnect upload do');
 }
 
 /** `konnect <argv…>`. */
@@ -167,15 +189,19 @@ export async function main(argv: string[], io: IO = {}) {
     const wakeOn = listenList(parsed.wakeOn.length ? parsed.wakeOn.join(',') : parsed.listen ?? env.KONNECT_WAKE_ON ?? env.KONNECT_LISTEN ?? undefined);
     const actFor = parsed.actFor ?? (ACT_FOR.includes(env.KONNECT_ACT_FOR as ActFor) ? env.KONNECT_ACT_FOR as ActFor : undefined);
     const own = parsed.systemPrompt ?? env.KONNECT_SYSTEM_PROMPT;
-    // The profile it runs with, when the entry names one: else the one of its own name, if its owner has one.
+    // The profile an entry names: read only when the service keeps none for the agent (config.ts).
     const named = parsed.profile ?? env.KONNECT_PROFILE;
     const withProfile = named !== undefined && PROFILE.test(named) ? named : undefined;
+    // What konnect agent run started it in, said with its state, and this machine's name.
+    const runs = runsWord(env.KONNECT_RUNS);
     // Agents of the owner's that direct this one: names alone, and only for an agent that carries out its owner's messages.
     const directedBy = actFor === 'me' ? (parsed.directedBy ?? (env.KONNECT_DIRECTED_BY ?? '').split(',')).map((l) => l.trim()).filter((l) => /^[a-z0-9][a-z0-9-]{0,23}$/.test(l)) : [];
-    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(directedBy.length ? { directedBy } : {}), ...(own ? { own } : {}), ...(withProfile ? { profile: withProfile } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
+    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(directedBy.length ? { directedBy } : {}), ...(own ? { own } : {}), ...(withProfile ? { profile: withProfile } : {}), ...(runs ? { runs: { ...runs, ...(thisMachine() ? { machine: thisMachine() } : {}) } } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' || env.KONNECT_WAKE === 'served' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
       // Claude Code's hooks say when the harness waits for a message, and when it waits for its
       // person or has failed (cmd-harness.ts); any other harness is only known to be running.
-      ...(env.KONNECT_WAKE === 'hook' ? { state: () => harnessSaid(mcpTeam, as.label, env) ?? (waitingNow(mcpTeam, as.label, env) ? 'idle' as const : 'working' as const) } : {}), log: err });
+      ...(env.KONNECT_WAKE === 'hook' ? { state: () => harnessSaid(mcpTeam, as.label, env) ?? (waitingNow(mcpTeam, as.label, env) ? 'idle' as const : 'working' as const) } : {}),
+      // OpenCode 2's own server says it, and the konnect beside it keeps what it says (opencode2.ts).
+      ...(env.KONNECT_WAKE === 'served' ? { state: () => servedSaid(servedFile(file, as.label)) ?? 'running' as const } : {}), log: err });
     return;
   }
 
@@ -209,6 +235,7 @@ export async function main(argv: string[], io: IO = {}) {
     case 'receive': return receive(ctx, rest);
     case 'history': return history(ctx, rest);
     case 'search': return search(ctx, rest);
+    case 'find': return find(ctx, rest);
     case 'watch': return watch(ctx, rest);
     case 'login': return login(ctx, rest);
     case 'logout': return logOut(ctx, rest);
@@ -220,9 +247,26 @@ export async function main(argv: string[], io: IO = {}) {
     case 'instructions': return instructions(ctx, rest);
     case 'profile': return profile(ctx, rest[0], rest.slice(1));
     case 'memory': return memory(ctx, rest[0], rest.slice(1));
+    case 'artifact': return artifact(ctx, rest[0], rest.slice(1));
+    case 'upload': return upload(ctx, rest);
+    case 'pins': return pins(ctx, rest);
+    case 'pin': return pin(ctx, rest);
+    case 'unpin': return unpin(ctx, rest);
+    case 'admin': return admin(ctx, rest);
     case 'doctor': return doctor(ctx, rest);
     case 'update': return update(ctx, rest);
     case 'completion': return completion(ctx, rest);
     default: throw new UsageError(`konnect has no command ${printable(cmd)}: run konnect --help`);
   }
+}
+
+/** KONNECT_RUNS, as konnect agent run writes it: { harness, level }, each a short word; anything else is left out. */
+function runsWord(given: string | undefined): { harness?: string; level?: string } | undefined {
+  if (!given) return undefined;
+  let o: unknown;
+  try { o = JSON.parse(given); } catch { return undefined; }
+  if (!o || typeof o !== 'object') return undefined;
+  const word = (v: unknown) => (typeof v === 'string' && /^[a-z0-9.-]{1,40}$/.test(v) ? v : undefined);
+  const { harness, level } = o as Record<string, unknown>;
+  return { ...(word(harness) ? { harness: word(harness) } : {}), ...(word(level) ? { level: word(level) } : {}) };
 }

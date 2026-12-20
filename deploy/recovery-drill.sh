@@ -3,7 +3,7 @@
 #
 #   deploy/recovery-drill.sh --env production
 #        restore the stack's latest restorable time into a scratch RDS instance, <db>-drill-<UTC date-time>;
-#        wait for it; verify it through Kolab's instance (deploy/recovery-verify.cjs, over SSM) and compare
+#        wait for it; verify it through the server's instance (deploy/recovery-verify.cjs, over SSM) and compare
 #        it with the stack's database; log the timings to deploy/drills/<scratch>.log; then delete it, with
 #        no final snapshot. It asks before creating anything and before deleting.
 #   deploy/recovery-drill.sh --env production verify <id> [--compare-production]
@@ -21,7 +21,7 @@
 # names, or it refuses; `vars` prints them, for the runbook (docs/recovery.md). It never
 # modifies, restarts or deletes the stack's database, and never changes a parameter: the database is
 # only described, restored from, and read through read-only sessions. The scratch instance gets the
-# stack's subnet group, security group and class, so only Kolab's instance can reach it, and costs
+# stack's subnet group, security group and class, so only the server's instance can reach it, and costs
 # about $0.02 an hour while it exists.
 set -euo pipefail
 
@@ -132,10 +132,10 @@ not_production() {
   [ "$(lower "$1")" != "$(lower "$DB")" ] || die "$1 is $ENV's database; refusing"
 }
 
-# Runs a shell script on Kolab's instance through SSM Run Command, as deploy/konjir-ops.sh does, and
+# Runs a shell script on the server's instance through SSM Run Command, as deploy/konjir-ops.sh does, and
 # prints its output. Returns the command's status. It is called where set -e doesn't apply
 # (if verify ...), so each step checks for itself.
-on_kolab() {
+on_server() {
   local instance cmd_id status t0
   instance="$(out instance_id)" || return 1
   cmd_id="$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
@@ -161,7 +161,7 @@ on_kolab() {
   [ "$status" = Success ]
 }
 
-# Verifies a restored instance through Kolab's instance (deploy/recovery-verify.cjs), changing
+# Verifies a restored instance through the server's instance (deploy/recovery-verify.cjs), changing
 # nothing. The stack's URL is read there, from its SSM parameter (which must be $PARAM, the one
 # the instance itself uses), into a file only the konjir user can read; it is never printed or put
 # on a command line. compare: also compare with the stack's database, if reachable.
@@ -183,8 +183,8 @@ aws ssm get-parameter --region \"\$AWS_REGION\" --name \"\$KONJIR_DATABASE_PARAM
 printf '%s' '$verifier' | base64 -d | gunzip >\"\$d/verify.cjs\"
 chown -R konjir:konjir \"\$d\"
 runuser -u konjir -- /usr/local/bin/node \"\$d/verify.cjs\" \"\$d\" '$host' '$port' '$mode'"
-  log "verify: $id ($host), $([ "$mode" = compare ] && echo "compared with $DB" || echo "on its own"), through Kolab's instance"
-  on_kolab "$script" 2>&1 | tee -a "$LOG" || status=$?
+  log "verify: $id ($host), $([ "$mode" = compare ] && echo "compared with $DB" || echo "on its own"), through the server's instance"
+  on_server "$script" 2>&1 | tee -a "$LOG" || status=$?
   return "$status"
 }
 
@@ -232,7 +232,7 @@ drill_exit() {
 }
 
 drill() {
-  local status retention latest kolab ping scratch leftovers t_start t_avail t_verified lag verified=0 last="" s
+  local status retention latest server ping scratch leftovers t_start t_avail t_verified lag verified=0 last="" s
   exists "$DB" || die "$ENV's database $DB not found; the drill restores a running database (docs/recovery.md covers a lost one)"
   status="$(field "$DB" DBInstanceStatus)"
   retention="$(field "$DB" BackupRetentionPeriod)"
@@ -240,9 +240,9 @@ drill() {
   [ "$status" = available ] || die "$DB is $status, not available; try later"
   [ "$retention" -gt 0 ] 2>/dev/null || die "$DB keeps no automated backups, so has no point-in-time recovery"
   [ -n "$latest" ] && [ "$latest" != None ] || die "$DB has no latest restorable time yet"
-  kolab="$(out instance_id)"
-  ping="$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$kolab" --query 'InstanceInformationList[0].PingStatus' --output text)"
-  [ "$ping" = Online ] || die "Kolab's instance $kolab isn't online in Systems Manager ($ping), so the drill couldn't verify; nothing was done"
+  server="$(out instance_id)"
+  ping="$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$server" --query 'InstanceInformationList[0].PingStatus' --output text)"
+  [ "$ping" = Online ] || die "the server's instance $server isn't online in Systems Manager ($ping), so the drill couldn't verify; nothing was done"
   leftovers="$(aws rds describe-db-instances --query "DBInstances[?starts_with(DBInstanceIdentifier, '$(lower "$DB")-drill-')].DBInstanceIdentifier" --output text)"
   [ -z "$leftovers" ] || die "an earlier drill's instance still exists: $leftovers. Delete it first: deploy/recovery-drill.sh --env $ENV delete <id>"
 
@@ -258,8 +258,8 @@ Restore drill (P12, D75), $ENV
   Recovery point: its latest restorable time, $latest
   Scratch:        $scratch, a new $CLASS ($STORAGE) in subnet group
                   $SUBNETS and security group $SGS
-  Verify:         through Kolab's instance $kolab (SSM), changing nothing: migrations, tables, and a
-                  read-only Kolab (no migration, no outbox) on its 127.0.0.1:7499, briefly; then a
+  Verify:         through the server's instance $server (SSM), changing nothing: migrations, tables, and a
+                  read-only server (no migration, no outbox) on its 127.0.0.1:7499, briefly; then a
                   comparison with $DB
   Cost:           about \$0.02 an hour while the scratch instance exists; the drill takes 20-60 minutes
   Log:            $LOG_DIR/$scratch.log

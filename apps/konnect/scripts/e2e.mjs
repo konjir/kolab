@@ -1,26 +1,26 @@
 #!/usr/bin/env node
-// A headless end-to-end check of a published konnect against a Kolab started from this checkout,
+// A headless end-to-end check of a published konnect against a server started from this checkout,
 // with no person:
 //
 //   node apps/konnect/scripts/e2e.mjs --konnect <konnect: the bundle, apps/konnect/dist-npm/konnect.mjs,
 //                                                 or an installed package's bin/konnect>
 //
-// It starts a local Kolab (scripts/e2e-kolab.ts: the checkout's server, on PGlite in a temp folder,
+// It starts a local konnect (scripts/e2e-konnect.ts: the checkout's server, on PGlite in a temp folder,
 // on a free 127.0.0.1 port) with the stub identity provider in GitHub's place, told on its stdin who
-// signs in next, and which GitHub accounts exist. It never reaches any other Kolab, nor GitHub.
+// signs in next, and which GitHub accounts exist. It never reaches any other konnect, nor GitHub.
 // Each person's konnect has its own HOME and config in a temp folder.
 //
 // The person's browser is a stand-in `open` (and `xdg-open`) on PATH that records the URL; this
 // script plays the browser with fetch, keeping cookies, and presses the page's button.
 //
-//   1. lead creates a team: konnect team create <team>, Allow on Kolab's page
+//   1. lead creates a team: konnect team create <team>, Allow on konnect's page
 //   2. lead invites peer by GitHub username: konnect team invite peer
-//   3. peer runs konnect login with no team: Kolab's page lists the invitation; peer accepts and lands in it
+//   3. peer runs konnect login with no team: konnect's page lists the invitation; peer accepts and lands in it
 //   4. both talk in #general: konnect send, konnect receive and konnect status, each from their own place
-//   5. lead adds an agent: konnect agent add helper (Kolab's setup page, Allow); the entry it prints
+//   5. lead adds an agent: konnect agent add helper (konnect's setup page, Allow); the entry it prints
 //      names no token, and konnect writes nothing in the folder
 //   6. lead writes instructions and a profile named as the agent is; the entry is started as Claude
-//      Code starts it (stdio MCP): its nineteen tools, the channel capability, the system prompt as
+//      Code starts it (stdio MCP): its tools, the channel capability, the system prompt as
 //      its instructions, with lead's instructions and the profile's in it, and when peer mentions @lead/helper in #general, a
 //      notifications/claude/channel event that says a message waits, never its words; konnect_receive
 //      then gives the message, once
@@ -75,8 +75,8 @@ async function claudeSession(entry, cwd, act, wanted) {
     check(init.result?.serverInfo?.name === 'konnect' && init.result?.capabilities?.experimental?.['claude/channel'], `konnect mcp's initialize: ${JSON.stringify(init).slice(0, 300)}`);
     p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const tools = ((await request('tools/list')).result?.tools ?? []).map((t) => t.name).sort();
-    check(JSON.stringify(tools) === JSON.stringify(['konnect_channel_list', 'konnect_history', 'konnect_instructions', 'konnect_instructions_set', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_memory_list', 'konnect_memory_read', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_profile_list', 'konnect_profile_set', 'konnect_receive', 'konnect_schedule_list', 'konnect_schedule_remove', 'konnect_schedule_set', 'konnect_send', 'konnect_team_list']), `konnect mcp's tools: ${JSON.stringify(tools)}`);
-    // The person's instructions, then the profile named as the agent is, after konnect's own words.
+    check(JSON.stringify(tools) === JSON.stringify(['konnect_artifact_delete', 'konnect_artifact_edit_table', 'konnect_artifact_list', 'konnect_artifact_publish', 'konnect_artifact_read', 'konnect_artifact_read_table', 'konnect_artifact_set_edit', 'konnect_artifact_share', 'konnect_artifact_update', 'konnect_channel_create', 'konnect_channel_list', 'konnect_find', 'konnect_history', 'konnect_instructions', 'konnect_instructions_set', 'konnect_lease_claim', 'konnect_lease_list', 'konnect_lease_release', 'konnect_memory_list', 'konnect_memory_read', 'konnect_memory_remove', 'konnect_memory_write', 'konnect_pin', 'konnect_pins', 'konnect_profile_list', 'konnect_profile_set', 'konnect_receive', 'konnect_schedule_list', 'konnect_schedule_remove', 'konnect_schedule_set', 'konnect_send', 'konnect_team_list', 'konnect_unpin', 'konnect_upload_read', 'konnect_upload_send']), `konnect mcp's tools: ${JSON.stringify(tools)}`);
+    // The person's instructions, then the profile chosen for the agent, after konnect's own words.
     check(/@lead's instructions, for every agent of theirs:\n\nBe brief\.\n\nThe instructions of your profile helper \(Helps\):\n\nCheck the importer first\./.test(init.result?.instructions ?? ''), `konnect mcp's instructions hold lead's instructions and the profile's: ${JSON.stringify(init.result?.instructions)}`);
     const under = (await request('tools/call', { name: 'konnect_instructions', arguments: {} })).result;
     check(!under?.isError && under.structuredContent?.instructions?.text === 'Be brief.' && under.structuredContent?.profile?.name === 'helper', `konnect_instructions as the agent: ${JSON.stringify(under).slice(0, 300)}\n${err}`);
@@ -84,7 +84,7 @@ async function claudeSession(entry, cwd, act, wanted) {
     const who = (await request('tools/call', { name: 'konnect_team_list', arguments: {} })).result;
     check(!who?.isError && /lead\/helper \(you\)/.test(JSON.stringify(who)), `konnect_team_list as the agent: ${JSON.stringify(who).slice(0, 300)}\n${err}`);
     // Its subscription is open once it has said so on stderr.
-    for (const end = Date.now() + 30_000; !/connected to Kolab/.test(err); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > end) fail(`konnect mcp's waking stream never connected:\n${err}`);
+    for (const end = Date.now() + 30_000; !/connected to konnect/.test(err); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > end) fail(`konnect mcp's waking stream never connected:\n${err}`);
     await act();
     for (const end = Date.now() + 30_000; !events.some(wanted); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > end) fail(`no channel event woke the agent in 30s (events: ${JSON.stringify(events)}):\n${err}`);
     // The notice carried no words: konnect_receive gives them, once.
@@ -106,10 +106,10 @@ async function main() {
   step(`konnect: ${h.konnectCmd.join(' ')}`);
   const version = await konnect(lead, ['--version']);
   check(version.code === 0 && /^\d+\.\d+\.\d+/.test(version.out.trim()), `konnect --version: ${version.code} ${version.out}${version.err}`);
-  step(`starting a local Kolab (stub identity) in ${h.tmp}`);
-  await h.startKolab();
+  step(`starting a local konnect (stub identity) in ${h.tmp}`);
+  await h.startKonnect();
   for (const who of Object.values(PEOPLE)) await say(`account ${who.subject} ${who.login}`);
-  step(`Kolab at ${h.url}`);
+  step(`konnect at ${h.url}`);
 
   step('a newer konnect kept in the config folder runs in this one\'s place, unless KONNECT_UPDATE is off');
   const bin = join(lead.home, '.config', 'konnect', 'bin');
@@ -155,7 +155,7 @@ async function main() {
   const waiting = await konnect(lead, ['team', 'list']);
   check(waiting.code === 0 && /@lead \(you\)\s+person/.test(waiting.out) && /@peer\s+person\s+invited \d{4}-\d\d-\d\d/.test(waiting.out), `konnect team list, as the owner: ${waiting.out}${waiting.err}`);
 
-  step('peer runs konnect login with no team, and accepts the invitation on Kolab\'s page');
+  step('peer runs konnect login with no team, and accepts the invitation on konnect\'s page');
   const joined = await signingIn(peer, PEOPLE.peer, ['login'], 'pick=accept:');
   check(joined.out.startsWith(`You're in team ${TEAM}, as @peer.`) && /@lead\b/.test(joined.out), `konnect login: ${joined.out}${joined.err}`);
 
@@ -197,11 +197,14 @@ async function main() {
   const notAnAgents = await konnect(lead, ['--agent', 'helper', 'team', 'invite', 'peer']);
   check(notAnAgents.code === 4, `konnect --agent helper team invite: ${notAnAgents.code} ${notAnAgents.out}${notAnAgents.err}`);
 
-  step('lead writes instructions, and a profile named as the agent is');
+  step('lead writes instructions, and a profile, and chooses it for the agent');
   const wrote = await konnect(lead, ['instructions', 'set', 'Be brief.']);
-  check(wrote.code === 0 && /^Your instructions are written \(version 1\)\./.test(wrote.out), `konnect instructions set: ${wrote.code} ${wrote.out}${wrote.err}`);
+  check(wrote.code === 0 && /^Your instructions in \S+ are written \(version 1\)\./.test(wrote.out), `konnect instructions set: ${wrote.code} ${wrote.out}${wrote.err}`);
   const profiled = await konnect(lead, ['profile', 'set', 'helper', '--purpose', 'Helps', '--instructions', 'Check the importer first.']);
-  check(profiled.code === 0 && /^Made profile helper \(version 1\)\./.test(profiled.out), `konnect profile set: ${profiled.code} ${profiled.out}${profiled.err}`);
+  check(profiled.code === 0 && /^Made profile helper in \S+ \(version 1\)\./.test(profiled.out), `konnect profile set: ${profiled.code} ${profiled.out}${profiled.err}`);
+  // An agent runs with a profile once it is chosen for it: adding the agent again with --profile keeps it.
+  const chose = await konnect(lead, ['agent', 'add', '--profile', 'helper', 'helper'], { env: { KONNECT_TERMINAL: '' } });
+  check(chose.code === 0 && chose.out.includes('"konnect-helper"'), `konnect agent add --profile: ${chose.code} ${chose.out}${chose.err}`);
   // A schedule in it, far enough off that nothing fires while this runs.
   const scheduled = await konnect(lead, ['profile', 'schedule', 'set', 'helper', 'yearly', '--cron', '0 0 1 1 *', '--tz', 'UTC', '--words', 'Say happy new year.']);
   check(scheduled.code === 0 && /^The schedule yearly is set in profile helper \(version 2\): 0 0 1 1 \* \(UTC\)\./.test(scheduled.out), `konnect profile schedule set: ${scheduled.code} ${scheduled.out}${scheduled.err}`);
@@ -222,7 +225,7 @@ async function main() {
   check(received[0].includes('please check the importer') && !received[1].includes('please check the importer'), `konnect_receive after the wake: ${received.join('\n')}`);
 
   // E2E_HOLD=<file>: for a live check with a real harness (scripts/wake-live.py). Says where
-  // everything is, then keeps the Kolab up until <file>.done appears.
+  // everything is, then keeps the server up until <file>.done appears.
   if (process.env.E2E_HOLD) {
     writeFileSync(process.env.E2E_HOLD, JSON.stringify({ url: h.url, team: TEAM, konnect: h.konnectCmd, lead: { work: lead.work, config: join(lead.home, '.config', 'konnect') }, peer: { work: peer.work, config: join(peer.home, '.config', 'konnect') } }));
     step(`holding for a live check: ${process.env.E2E_HOLD}`);

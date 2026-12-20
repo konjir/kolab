@@ -1,0 +1,25 @@
+{
+  "name": "@konjir/items",
+  "version": "0.1.0",
+  "private": true,
+  "description": "konnect's team items (docs/plans/konnect-references.md): one contract for the things a message can point at (channels, artifacts, uploads, and a fork's own kinds), each kind registered by its module, with the links that name them read the same by the server and konnect's app. Pure: no Node, no module of konnect's",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@konjir/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
+  },
+  "nx": {
+    "tags": [
+      "scope:shared"
+    ]
+  }
+}

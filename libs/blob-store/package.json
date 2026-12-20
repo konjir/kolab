@@ -1,0 +1,28 @@
+{
+  "name": "@konjir/blob-store",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Where konnect's modules keep bytes (artifacts' versions, uploads): an S3 bucket on an installation, a folder in development. It knows nothing of the modules: each checks its own keys",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@konjir/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.700.0"
+  },
+  "nx": {
+    "tags": [
+      "scope:shared"
+    ]
+  }
+}

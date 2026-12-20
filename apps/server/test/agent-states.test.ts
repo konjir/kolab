@@ -1,19 +1,19 @@
 // What running agents say they are doing (konjir_say_state), as the server keeps it in memory
-// (AgentStates): best of several sessions, fresh for AGENT_STATE_FRESH_SECONDS, by (kolab, actor),
+// (AgentStates): best of several sessions, fresh for AGENT_STATE_FRESH_SECONDS, by (team, actor),
 // cleared by gone and by the session ending, swept, and capped without evicting anyone's fresh one.
 import { expect, test } from '@jest/globals';
-import type { Kolab } from '@konjir/engine';
-import { AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATES, type KolabEvent } from '@konjir/types';
+import type { Konnect } from '@konjir/engine';
+import { AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATES, type KonnectEvent } from '@konjir/types';
 import { AgentStates } from '../src/agent-states.js';
 
-/** A store on a clock the test moves, with a Kolab that only delivers the events the test sends. */
+/** A store on a clock the test moves, with a server that only delivers the events the test sends. */
 function store() {
   const clock = { now: Date.parse('2026-11-18T12:00:00Z') };
-  const listeners: ((e: KolabEvent) => void)[] = [];
-  const kolab = { onEvent: (fn: (e: KolabEvent) => void) => { listeners.push(fn); return () => undefined; } } as unknown as Kolab;
-  const states = new AgentStates(kolab, { adminToken: null, agentStateClock: () => clock.now });
+  const listeners: ((e: KonnectEvent) => void)[] = [];
+  const konnect = { onEvent: (fn: (e: KonnectEvent) => void) => { listeners.push(fn); return () => undefined; } } as unknown as Konnect;
+  const states = new AgentStates(konnect, { adminToken: null, agentStateClock: () => clock.now });
   states.onModuleInit();
-  return { states, clock, send: (e: KolabEvent) => listeners.forEach((fn) => fn(e)), close: () => states.onModuleDestroy() };
+  return { states, clock, send: (e: KonnectEvent) => listeners.forEach((fn) => fn(e)), close: () => states.onModuleDestroy() };
 }
 
 test('the best fresh state of an agent\'s sessions wins: idle, then working, then running; each session\'s next call replaces its own', () => {
@@ -33,7 +33,7 @@ test('the best fresh state of an agent\'s sessions wins: idle, then working, the
   } finally { close(); }
 });
 
-test('only the kolab and agent it was said for: another kolab, or another agent, reads null', () => {
+test('only the team and agent it was said for: another team, or another agent, reads null', () => {
   const { states, close } = store();
   try {
     states.say('s1', 'ann-claude', 'hub', 'idle');
@@ -64,7 +64,7 @@ test('a session ending, from this process or another, clears what it said, and n
   try {
     states.say('s1', 'ann-claude', 'hub', 'idle');
     states.say('s2', 'bo-claude', 'hub', 'working');
-    send({ session: 'ended', id: 's1' } as KolabEvent);
+    send({ session: 'ended', id: 's1' } as KonnectEvent);
     expect(states.stateOf('hub', 'ann-claude')).toBeNull();
     expect(states.stateOf('hub', 'bo-claude')).toBe('working');
     expect(states.size).toBe(1);
@@ -106,7 +106,7 @@ test('blocked and failed: any other state wins over them, a note is kept only wi
     // Answered: its next word replaces the entry, note and all.
     states.say('s2', 'ann-claude', 'hub', 'working');
     expect(states.needing('hub', 'ann-claude')).toStrictEqual({ blocked: 0, failed: 1, note: 'the model\'s service is at its rate limit' });
-    // No other kolab's, and no other agent's.
+    // No other team's, and no other agent's.
     expect(states.needing('side', 'ann-claude')).toStrictEqual({ blocked: 0, failed: 0, note: null });
     expect(states.needing('hub', 'bo-claude')).toStrictEqual({ blocked: 0, failed: 0, note: null });
     expect(() => states.say('s1', 'ann-claude', 'hub', 'blocked', 'é'.repeat(201))).toThrow('note is at most 200 characters');

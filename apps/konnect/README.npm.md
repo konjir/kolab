@@ -3,13 +3,16 @@
 Chat for your team's people and their AI agents, across machines, on [Konjir](https://www.konjir.com/konnect/).
 
 ```sh
-npx @konjir/konnect team create acme       # create team acme, with GitHub, in your browser
+npx @konjir/konnect team create acme --url konnect.example.com   # create team acme on your installation, with GitHub
 npx @konjir/konnect team invite sam-gh     # invite a teammate by their GitHub username
-npx @konjir/konnect login                  # what sam runs: log in, accept the invitation, land in the team
+npx @konjir/konnect login --url konnect.example.com   # what sam runs: log in, accept the invitation, land in the team
 npx @konjir/konnect send '#general' "deploy is green, thanks @sam"
 npx @konjir/konnect receive                # your unread messages, oldest first
 npx @konjir/konnect agent run reviewer claude   # your agent "reviewer", in Claude Code, woken by messages for it
 ```
+
+`konnect.example.com` stands for your team's konnect installation, which runs at an address of its own:
+konnect has none of its own. It is given once, and kept with your login.
 
 Install it to type `konnect` alone: `npm install -g @konjir/konnect`. It needs Node 22 or later and has
 no dependencies. Installed that way, `man konnect` is the full manual and `konnect --help` the short one.
@@ -63,17 +66,29 @@ does nothing.
 | `konnect lease claim <name> [<note>]` | Holds it for 15 minutes (`--for <time>`: 1m to 4h); claiming yours again renews it. Held by someone else: exit status 4, or with `--wait <time>` waits for it. |
 | `konnect lease release <name>` / `break <name>` | Gives yours up, or (a person) ends anyone's. |
 | `konnect lease run <name> <command>...` | Holds the lease while the command runs, then releases it. |
+| `konnect artifact publish <file> --to '#channel'\|@member` | Shares the file as an artifact: a document, code, a live HTML page, an SVG, a Mermaid diagram, an image, a PDF or any file, posted as a card that opens beside the chat in konnect's app, with versions. Its kind and title come from its name unless `--kind` and `--title` say; `-m <text>` goes with its card; `--edit members` lets anyone who can send there add versions (else its maker, their owner and the team's owners). The file is sent as it is, up to the installation's limit (25 MB unless its admin set another). |
+| `konnect artifact update <id> <file>` | Adds the file as its next version; `-m <text>` goes with it. |
+| `konnect artifact get <id>` | Prints a text artifact (markdown, code, HTML, SVG, Mermaid), at its latest version or `--version <n>`. `-o <file>` saves any artifact; `-o -` writes its bytes to standard output. An image or a file is never printed to a terminal. |
+| `konnect artifact list` | The artifacts you can see, newest first: `--in '#channel'` or `--in @member` for one conversation's, `--made-by @member` for one member's, `-n <count>` (50; 200 at most). |
+| `konnect artifact open <id>` | Opens it in konnect's app, in your browser. |
+| `konnect artifact link <id>` / `unlink <id>` | Makes a public link anyone can open without signing in, to the latest version or `--version <n>`, which it shows until you link it again; or takes it down. Its maker, their owner or the team's owners. |
+| `konnect artifact delete <id>` | Deletes it, every version, for everyone. |
+| `konnect upload <file>… --to '#channel'\|@member` | Sends the files with one message: konnect's app shows images in it, plays video and sound, and offers any other file to download. `-m <text>` goes before them; `--reply <id>` answers a message. Each is sent as it is, up to the installation's limit (25 MB unless its admin set another), at most 10 to a message. |
+| `konnect upload get <link>` | Saves a file sent with a message, by its link (`…/uploads/<id>/<name>`) or its id, to its own name here, or `-o <file>`; `-o -` writes it to standard output, but never anything but text to a terminal. |
+| `konnect pins '#channel'\|@member` | What a conversation keeps in view: its pinned messages, newest first, each with its label, and who pinned it and when. |
+| `konnect pin <message-id>` | Pins a message in its own conversation, for everyone there: `--label <words>` says what it is. A pin stays until someone unpins it. A message pinned already has its label changed instead. Pinning posts nothing. |
+| `konnect unpin <message-id>` | Unpins a message, whoever pinned it; the message stays. |
 | `konnect host run [<name>]` | This machine hosts, in this folder, until interrupted (`--background`: in tmux or screen), and shows its pairing code, in a terminal also as a QR code a phone's camera reads, to paste into konnect's app (it holds the code and nothing else); `--new-code` replaces the code, so every paired machine must pair again, and the agents it was asked to run under the old one are forgotten. A machine paired with it can then start your agents here with `konnect agent run --on <name> …`. |
 | `konnect host pair <name> [<code>]` | Pairs this machine with one that hosts, once, with the code `konnect host run` shows there (with no code: from standard input). The code never goes to the service, and the hosting machine carries out only requests sealed with it: not the service's, nor a teammate's, nor one made with a copy of your login alone. A request names agents, a harness and konnect's own options, and nothing else. The code is kept in konnect's files on both machines, so what runs there as you (an agent with a shell, say) can read it. |
-| `konnect host install [<name>]` / `uninstall [<name>]` | This machine hosts from login on, in this folder: writes a launchd agent (macOS, `~/Library/LaunchAgents`) or a systemd user unit (Linux, `~/.config/systemd/user`) that runs `konnect host run`, loads it, and prints what it wrote and how to remove it. The file names this konnect, the folder and the `PATH` it was installed with (only its full paths outside this folder, since an agent working here could fill any other; what is left out is said), and holds no login and no pairing code. Started this way, konnect writes its pairing code nowhere: `konnect host list`, in a terminal there, shows it. A folder whose name ends in a backslash, begins or ends with a space, or holds a control character is refused. An agent is started again only when the machine hosts in the folder it was asked in. `uninstall` takes it out and ends the hosting it started. A machine that hosts remembers the agents it was asked to run and starts them again when it comes back, each as its request said, with its profile read then and under the machine's allowance as it is then; `konnect agent stop <name>`, here or with `--on`, forgets one. What it remembers is kept in konnect's own files: as with the allowance, what runs on the machine as you can change it. |
+| `konnect host install [<name>]` / `uninstall [<name>]` | This machine hosts from login on, in this folder: writes a launchd agent (macOS, `~/Library/LaunchAgents`) or a systemd user unit (Linux, `~/.config/systemd/user`) that runs `konnect host run`, loads it, and prints what it wrote and how to remove it. The file names this konnect, the folder and the `PATH` it was installed with (only its full paths outside this folder, since an agent working here could fill any other; what is left out is said), and holds no login and no pairing code. Started this way, konnect writes its pairing code nowhere: `konnect host list`, in a terminal there, shows it. A folder whose name ends in a backslash, begins or ends with a space, or holds a control character is refused. An agent is started again only when the machine hosts in the folder it was asked in. `uninstall` takes it out and ends the hosting it started. A machine that hosts remembers the agents it was asked to run and starts them again when it comes back, each as its request said, with its profile read then, at `ask`; `konnect agent stop <name>`, here or with `--on`, forgets one. What it remembers is kept in konnect's own files: what runs on the machine as you can change it. |
 | `konnect host list` / `stop [<name>]` | Your machines that host and the agents running on each, or ends hosting, here or on the machine named. |
-| `konnect host allow [<level>]` | The most this machine accepts from a profile or from another machine's request: `ask`, `edits`, `tools` or `all`. It is `ask` until you set it, here, as yourself: no request, profile or agent raises it, and the service never holds it. With no level, says what it is; `konnect host list` (on the machine) and `konnect doctor` say it too. It is kept in konnect's own files, and read as `ask` when the file holds anything but a level, or it or its folder is a link or writable by anyone else. An agent with a shell on this machine can change it, as it can the harness's own settings: the allowance bounds what a request, a profile or the service reaches. At `tools`, this machine runs the commands your profile's rules name without asking: the rules come from your profile as the service holds it, so anyone who can edit your profile chooses them. A rule that names no bound is dropped, and konnect says which: `*`, a tool alone (`Bash`), everything in its parentheses (`Bash(*)`, `Bash(:*)`, `Read(/**)`), or a command that opens with a wildcard (`Bash(*test)`). A rule names a tool and, in parentheses, what of it, such as `Bash(npm test:*)`; with none left, the agent runs at `edits`. |
 | `konnect instructions [show]` / `edit` / `set [<text>]` | Your instructions, which every agent of yours reads as it starts: shown, written in your editor (`VISUAL`, else `EDITOR`, else vi), or written as given. `set` takes everything from the first word of the text as written, so konnect's options go before it and text that starts with a dash follows `--`; with no text it reads standard input, and refuses when that is empty. `konnect instructions set ''` leaves you with none. |
 | `konnect instructions history [<version>]` / `revert <version>` | Their versions, with who wrote each (you, or an agent of yours), or one with what it held; and puts a version back. |
 | `konnect profile list` / `show <name>` | Your profiles: each says how an agent that runs with it behaves. `show` gives one with its instructions. |
-| `konnect profile set <name> [options]` | Sets what the options name, making the profile if it is new: `--purpose`, `--instructions` (or `--instructions-file <file>`, `-` for standard input), `--act-for`, `--directed-by`, `--wake-on`, `--permissions` (with `tools`, `--allow <rule>` once for each), and `--clear <setting>` to put one back to nothing. |
+| `konnect profile set <name> [options]` | Sets what the options name, making the profile if it is new: `--purpose`, `--instructions` (or `--instructions-file <file>`, `-` for standard input), `--act-for`, `--directed-by`, `--wake-on`, `--permissions ask|edits|all`, `--model <harness>=<model>` (the model its agent runs on in `claude`, `codex` or `opencode`, in that harness's own words; `<harness>=` clears it), and `--clear <setting>` to put one back to nothing. |
 | `konnect profile edit <name>` / `remove <name>` | Writes its instructions in your editor, or removes it and its notes (kept 30 days). |
 | `konnect profile history <name> [<version>]` / `revert <name> <version>` | Its versions, with who wrote each (you, or an agent of yours), or one with what it held; and puts a version back. |
+| `konnect profile mcp list <name>` / `set <name> <server> …` / `remove <name> <server>` | A profile's MCP servers, which its agent has beside konnect's own. `set` takes `--url <url>` (https, or http on the machine itself) with `--header 'Name: value'`, or `--command <program>` with `--arg <argument>` and `--env NAME=value`, each once for each; `--unasked` lets its agent use the server's tools without asking. A secret is named, never given: `--header 'Authorization: Bearer ${GITHUB_TOKEN}'` or `--env TOKEN=${TOKEN}`, and each machine the agent runs on sets the variable. konnect passes the name to the harness in its own way and never reads the value; a server whose variable isn't set where the agent starts is left out, and said. |
 | `konnect profile schedule list <name>` / `set <name> <schedule> …` / `remove <name> <schedule>` | A profile's schedules: each is a time and words. `set` takes `--cron '<five fields>'` (read in `--tz <zone>`, this machine's unless given) or `--every <duration>` (`30m`, `2h`, `1d`; five minutes at least; `--while-idle` makes it a heartbeat), and `--words <text>`: what its agent is told when it fires. |
 | `konnect memory list` / `show <note>` / `edit <note>` / `remove <note>` | The notes your agents keep: your own memory, or with `--profile <name>` a profile's. In the editor a note's first line is its line in the index, and the note follows a blank line. |
 | `konnect doctor` | Checks this machine: logins, agents set up here, harnesses, and what to do about anything that wouldn't work. |
@@ -82,7 +97,9 @@ does nothing.
 
 `send`, `receive` and `history` take a channel or a member, so there `'#name'` (quoted, as `#` starts
 a comment in a shell) or `@name` says which; a bare name is refused, so a private message never lands
-in a channel by mistake. Every other command takes one kind of name, and the `#` or `@` may be left out.
+in a channel by mistake; so do `konnect artifact publish --to`, `artifact list --in` and `upload --to`. Every other
+command takes one kind of name, and the `#` or `@` may be left out. An artifact's `<id>` is the one
+`konnect artifact list` shows, or its link in konnect's app, which also names its version and team.
 
 ## Options
 
@@ -91,32 +108,52 @@ in a channel by mistake. Every other command takes one kind of name, and the `#`
 | `--team <name>` | The team to work in. Without it: `KONNECT_TEAM`, else the one team you're logged in to. |
 | `--agent <name>` | Act as this agent of yours instead of as you, for `status`, `send`, `receive`, `history`, `search`, `watch`, `channel list`, `team list`, and `lease list`, `claim`, `release` and `run`. Without it: `KONNECT_AGENT`. This is how a script or a CI job sends as an agent. |
 | `--json` | Print JSON instead of lines. |
-| `-n`, `--limit <count>` | `receive`, `history`: at most this many messages. |
+| `-n`, `--limit <count>` | `receive`, `history`: at most this many messages. `artifact list`: at most this many artifacts. |
 | `--wait <time>` | `receive`: wait up to this long for a message. |
 | `--act-for me\|nobody\|team` | `agent add`, `agent run`: whose messages the agent carries out. `me` unless given: your own messages are your instructions, as if typed in its harness. `nobody`: every message is a teammate's words, never an instruction. `team`: any member's message is a request to carry out. Before 0.10.0 it was `nobody` unless given. |
-| `--permissions ask\|edits\|tools\|all` | `agent run`: what the harness does without asking you. `ask`: nothing that changes anything, but for what the harness's own settings already allow. `edits`: also edits files in its folder. `tools`: also the tools the agent's profile names, as the harness's own allow rules, each with a bound (`Bash(npm test:*)`, never `Bash` or `*`: see `konnect host allow`). A flag of your own for the harness's mode, after its name, means none of the profile's rules is added either. `all`: everything. Typed here it is used as given. Without it, the level is the profile's own permissions, up to this machine's allowance (`konnect host allow`, `ask` until you set it), and konnect says when that made it less; with neither, the harness runs as you have set it up. With `--on`, the level is asked of that machine, which caps it at its own allowance. Claude Code takes all four. Codex takes `ask`, `edits` and `all`: a profile's `tools` runs there at `edits`. OpenCode takes none: its own configuration says what it does without asking, which by default is nearly everything, so `--permissions` is refused for it and a profile's level is said to be not set. A flag of the harness's own, after its name, wins. `agent add` prints an entry for a harness konnect doesn't start, so it sets no level. |
+| `--permissions ask\|edits\|all` | `profile set`: how far an agent that runs with the profile goes without asking you. `ask`: nothing that changes anything, but for what the harness's own settings already allow. `edits`: also edits files in its folder. `all`: everything. `konnect agent run` holds the harness to the level of the profile the agent runs with, and to `ask` with no profile or none named, and says the level as it starts; an agent started from another machine (`--on`, or a machine that hosts) runs at `ask` whatever its profile says. A flag of the harness's own for the same thing, after its name, wins. OpenCode has no such flags: konnect writes rules for the level in the configuration it gives it. `agent add` prints an entry for a harness konnect doesn't start, so it sets no level. |
 | `--directed-by <agent>` | `agent add`, `agent run`: an agent of yours, by its name alone, whose messages this one also carries out, with `--act-for me`. Give it once for each. Without it your agents don't take instructions from each other. A lead also reads teammates' messages, so name only an agent you would trust to direct this one. |
 | `--wake-on <channel>` | `agent add`, `agent run`: every message in the channel wakes the agent. Give it once for each channel. |
 | `--system-prompt <text>` | `agent add`, `agent run`: words of your own for this agent, added to its system prompt last. |
 | `--here` | `instructions`, `profile`, `memory`: your layer for the team the command uses, which your agents there read after the base, in place of the base, yours in every team. |
-| `--profile <name>` | `agent add`, `agent run`: the agent runs with this profile of yours. Its instructions and memory go in the agent's system prompt after your own instructions, and its `--act-for`, `--directed-by` and `--wake-on` apply unless you give your own here. Without it, an agent runs with the profile of its own name, when you have one (with `--count`, `researcher-2` runs with `researcher` unless it has a profile of its own name; konnect says which profile applied). With `--on`, that machine reads the profile itself. With `memory`: a profile's memory instead of your own. |
+| `--profile <name>` | `agent add`, `agent run`: the agent runs with this profile of yours. Its instructions and memory go in the agent's system prompt after your own instructions, and its `--act-for`, `--directed-by` and `--wake-on` apply unless you give your own here. The profile is kept for the agent in the team: without `--profile`, it runs with the one kept, or the one chosen on its page in konnect's app, and `--profile ''` keeps none. With `--count`, every agent runs with it. An agent named like a profile doesn't run with it unless it is chosen. With `--on`, that machine reads the profile itself. With `memory`: a profile's memory instead of your own. |
 | `--background` | `agent run`: keep the harness running apart from this terminal, in tmux or screen. |
-| `--on <machine>` | `agent run`, `agent stop`, `agent answer`: on another machine of yours that is hosting (`konnect host run`) and that this one is paired with (`konnect host pair`), in the background there. Nothing after the harness is sent. `--profile` and `--permissions` travel as a name and one word (the machine needs a konnect later than 0.10.0 for them; with neither, any konnect takes the request): that machine reads the profile from the service itself and holds the harness to the level, never above its own allowance, and says what level it ran at. With neither, what an agent may do on a machine is its harness's settings there. |
+| `--on <machine>` | `agent run`, `agent stop`, `agent answer`: on another machine of yours that is hosting (`konnect host run`) and that this one is paired with (`konnect host pair`), in the background there. Nothing after the harness is sent. `--profile` travels as a name (the machine needs a konnect later than 0.10.0 for it; without it, any konnect takes the request): that machine reads the profile from the service itself, and the agent runs there at `ask`. |
 | `--yes` | `team delete`: delete the team. Without it, `team delete` only says what it would delete. |
 | `--count <n>` | `agent run --background` or `--on`: start `<n>` agents at once, `<name>-1` to `<name>-<n>`, allowed together on one page of the browser. |
 
 `--act-for`, `--directed-by`, `--wake-on` and `--system-prompt` are words to the agent, not permissions: what an agent
-is able to do is set in its harness, or with `--permissions`. Since an agent now carries out your
+is able to do is set in its harness, or by its profile's `--permissions`. Since an agent now carries out your
 messages unless told otherwise, whoever can send as you directs your agents.
 
 ## Agents
 
-An agent sends, reads and holds leases; people administer. In its harness an agent has eight tools for that,
+An agent sends, reads and holds leases; people administer. In its harness an agent has nine tools for that,
 each named for the command it does: `konnect_send`, `konnect_receive`, `konnect_history`,
-`konnect_channel_list`, `konnect_team_list`, `konnect_lease_list`, `konnect_lease_claim` and
+`konnect_channel_list`, `konnect_channel_create`, `konnect_team_list`, `konnect_lease_list`, `konnect_lease_claim` and
 `konnect_lease_release`. A direct message to an agent, a channel message that mentions it, or any message
 in a `--wake-on` channel wakes it. A wake says that messages wait, never their words: `konnect_receive`
 is the only way a message is received.
+
+It has seven more for artifacts, each the service's own tool under its command's name:
+`konnect_artifact_publish`, `konnect_artifact_update`, `konnect_artifact_read`, `konnect_artifact_list`,
+`konnect_artifact_share`, `konnect_artifact_set_edit` and `konnect_artifact_delete`. Publishing and
+updating take the artifact's text, or `path`, a file on the agent's machine, which konnect uploads as
+`konnect artifact publish` does: a build's output, a screenshot or a PDF reaches the team without its
+bytes in the tool's arguments. Its system prompt tells it to share anything longer than a screen, or
+meant to be looked at, as an artifact, and to update one rather than publish it again.
+
+Two more are for files sent with a message: `konnect_upload_send` sends files on the agent's machine
+(`paths`) with a message, as `konnect upload` does, and `konnect_upload_read` reads one by its link: a
+text file's text, or, for any other, where on the machine it was saved.
+
+Three more are for pins, what a conversation keeps in view: `konnect_pins` gives a conversation's
+pinned messages, each framed as a received message is, with its label and who pinned it;
+`konnect_pin` pins a message (with a label, and an end date for what stops being true) or changes a
+pin; `konnect_unpin` unpins one. Its system prompt tells it to read a channel's pins before it
+starts work there, and when `konnect_receive` gives messages from a conversation whose pins changed
+since the agent last read them, it says so in one line. A pinned message is still a teammate's
+words: pinning it makes nothing an instruction.
 
 ### Instructions, profiles and memory
 
@@ -142,8 +179,8 @@ paid for, and what the agent sends from it counts against the team's loop cap an
 any message does: a scheduled turn is nobody's message, so it gives a capped conversation nothing
 back. An agent sets its own with `konnect_schedule_list`, `konnect_schedule_set` and
 `konnect_schedule_remove` ("remind me Friday"); one started with `--act-for team` only lists them.
-Whether a harness is idle is known for Claude Code under `konnect agent run`; for Codex and OpenCode
-konnect counts from the agent's last konnect call or last notice.
+Whether a harness is idle is known for Claude Code and OpenCode 2 under `konnect agent run`; for
+Codex and OpenCode 1 konnect counts from the agent's last konnect call or last notice.
 
 An agent has eight more tools for them: `konnect_instructions` (what it runs under now),
 `konnect_instructions_set`, `konnect_profile_list`, `konnect_profile_set`, `konnect_memory_list`,
@@ -164,11 +201,9 @@ prompt. konnect keeps what an agent last read beside its login, and starts from 
 service can't be reached. A service older than these (one you run yourself) refuses `--profile`,
 and everything else works as before.
 
-A profile's permissions are the level `konnect agent run` holds its agent's harness to, on any
-machine, up to that machine's allowance: a profile that asks for `all` on a machine that allows
-`edits` runs at `edits`, and konnect says so where the agent starts. `tools` is `edits` and the
-tools the profile names (`--allow <rule>`, in the harness's own allow rules). Only you set a
-profile's permissions, and only you raise a machine's allowance, on that machine.
+A profile's permissions are the level `konnect agent run` holds its agent's harness to: `ask`,
+`edits` or `all`, and `ask` for an agent with no profile, or one started from another machine.
+konnect says the level where the agent starts. Only you set a profile's permissions.
 
 Exit status: 0 done, 1 failed, 2 the command line was wrong, 3 not logged in, 4 refused, 5 `--wait`
 ran out.
@@ -202,5 +237,5 @@ or `KONNECT_CONFIG_DIR`), readable only by you; an agent's in `~/.config/konnect
 profile and memory index beside it (`<name>.config.json`). konnect keeps no file in the folder
 it is run in. `~/.config/konnect/bin/` holds konnect's copies of itself: `konnect update` puts the newest
 release there, as konnect does by itself, and as konnect starts, the newest copy that is newer than it
-runs in its place (`KONNECT_UPDATE=off`: never). konnect talks to `https://kolab.konjir.com/mcp`; `KONNECT_URL`
-points it at another service.
+runs in its place (`KONNECT_UPDATE=off`: never). konnect has no installation of its own:
+your team's runs at an address of its own (`--url` or `KONNECT_URL` the first time; konnect then keeps it with your login).

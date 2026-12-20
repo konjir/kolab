@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger, type NestMiddleware } from '@nestjs/common';
 import { verifyBearerToken } from '@modelcontextprotocol/server';
 import { MCP_LISTEN_STREAM_REFUSED, McpHttpService } from '@onivoro/server-mcp';
-import { Kolab, maskTokens } from '@konjir/engine';
-import { KOLAB } from './tokens.js';
+import { Konnect, maskTokens } from '@konjir/engine';
+import { KONNECT } from './tokens.js';
 import { subscribableBy } from './uris.js';
 
 type Req = { body?: unknown; headers: { authorization?: string } };
@@ -13,7 +13,7 @@ export const SCOPE_TIMEOUT_MS = 10_000;
 /**
  * The transport's own DNS-rebinding guard (McpHttpService's isHostAllowed and isOriginAllowed),
  * which it runs before anything else. They aren't in its public types, so ListenScope checks they
- * exist when it is made: a release of @onivoro/server-mcp without them stops Kolab starting
+ * exist when it is made: a release of @onivoro/server-mcp without them stops konnect starting
  * rather than let this answer a request the guard would have refused.
  */
 type HostGuard = { isHostAllowed(req: Req): boolean; isOriginAllowed(req: Req): boolean };
@@ -33,12 +33,11 @@ const tokenOf = (header: string | undefined) => verifyBearerToken(header, {
 
 /**
  * A subscriptions/listen stream may subscribe only to its own session's resources (D50, TEN12):
- * each layer's inbox in the session's kolab, and its own answers there. Kolab signals each
- * kolab's changes on that kolab's URIs alone, so a session that could name another kolab's
- * inbox would hear when that kolab changes: this refuses it, before the stream opens, in-band
+ * its own answers in the session's team. konnect signals each team's changes on that team's
+ * URIs alone, so a session that could name another team's would hear when that team changes: this refuses it, before the stream opens, in-band
  * as the transport refuses a stream (JSON-RPC -32003), with `data.reason` 'not_subscribable'.
  *
- * Middleware, because neither the transport nor its listen-stream gate shows Kolab the URIs a
+ * Middleware, because neither the transport nor its listen-stream gate shows konnect the URIs a
  * stream asks for. It only ever refuses, and only what the transport would have let through to
  * the stream: a request its Host/Origin guard refuses, one with no valid request id, or one it
  * can't place (no session, an ended one, the admin token, anything but a listen) goes on to the
@@ -48,7 +47,7 @@ const tokenOf = (header: string | undefined) => verifyBearerToken(header, {
  *
  * It covers subscriptions/listen alone, which holds only while the transport is stateless: a
  * 2025-era resources/subscribe needs a session (McpHttpModule's `session`), and would bypass
- * this. apps/cli/test/listen.test.ts pins that down.
+ * this.
  */
 @Injectable()
 export class ListenScope implements NestMiddleware {
@@ -56,7 +55,7 @@ export class ListenScope implements NestMiddleware {
 
   private readonly guard: HostGuard;
 
-  constructor(@Inject(KOLAB) private readonly kolab: Kolab, @Inject(McpHttpService) mcp: McpHttpService) {
+  constructor(@Inject(KONNECT) private readonly konnect: Konnect, @Inject(McpHttpService) mcp: McpHttpService) {
     const guard = mcp as unknown as Partial<HostGuard>;
     if (typeof guard.isHostAllowed !== 'function' || typeof guard.isOriginAllowed !== 'function') {
       throw new Error('ListenScope needs @onivoro/server-mcp\'s Host/Origin guard (McpHttpService.isHostAllowed, isOriginAllowed), which this release lacks');
@@ -74,30 +73,30 @@ export class ListenScope implements NestMiddleware {
     if (!Array.isArray(asked) || !asked.length) return next();
     const token = await tokenOf(req.headers.authorization);
     if (!token) return next();
-    let scope: Awaited<ReturnType<Kolab['sessionScope']>>;
+    let scope: Awaited<ReturnType<Konnect['sessionScope']>>;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const timedOut = new Promise<'timeout'>((r) => { timer = setTimeout(() => r('timeout'), SCOPE_TIMEOUT_MS); timer.unref(); });
-      const found = await Promise.race([this.kolab.sessionScope(token), timedOut]);
+      const found = await Promise.race([this.konnect.sessionScope(token), timedOut]);
       if (found === 'timeout') {
         this.logger.warn(`could not check which resources a listening session may subscribe to within ${SCOPE_TIMEOUT_MS} ms, so its stream was refused`);
-        return refuse(res, body.id, 'gate_timeout', 'Kolab could not check the session in time; retry');
+        return refuse(res, body.id, 'gate_timeout', 'konnect could not check the session in time; retry');
       }
       scope = found;
     } catch (e) {
       // Fail closed, as the gate does when it can't check a session, and log it without a token.
       this.logger.warn(`could not check which resources a listening session may subscribe to, so its stream was refused: ${maskTokens(e)}`);
-      return refuse(res, body.id, 'gate_failed', 'Kolab could not check the session just now; retry');
+      return refuse(res, body.id, 'gate_failed', 'konnect could not check the session just now; retry');
     } finally {
       clearTimeout(timer);
     }
     // Not an open session's token: the admin token, or one the transport will refuse.
     if (!scope) return next();
-    const allowed = new Set(subscribableBy(scope.kolab, scope.actor));
+    const allowed = new Set(subscribableBy(scope.team, scope.actor));
     const refused = asked.filter((u) => typeof u !== 'string' || !allowed.has(u));
     if (!refused.length) return next();
     return refuse(res, body.id, NOT_SUBSCRIBABLE,
-      'a session can subscribe only to its own kolab\'s inboxes and its own answers there, as konjir_whoami lists them');
+      'a session can subscribe only to its own team\'s inboxes and its own answers there, as konjir_whoami lists them');
   }
 }
 

@@ -1,4 +1,4 @@
-// konnect lease, against a Kolab started here: a named thing one member, a person or an agent, holds
+// konnect lease, against a server started here: a named thing one member, a person or an agent, holds
 // at a time, for a while. Claiming, renewing, being told who holds it, waiting for it, giving it up,
 // a person ending someone's, holding one while a command runs, and the agent's three lease tools.
 import { afterEach, expect, test } from '@jest/globals';

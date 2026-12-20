@@ -7,6 +7,7 @@
  *   konnect lease run <name> <command> …     everything after <name> is the command to run while holding it
  *   konnect instructions set <text…>         everything from the first word of the text is the instructions, as written
  *   konnect search <words…>                  a word that starts with a dash and is no option of konnect's (-word) is a word
+ *   konnect find <words…>                    the same
  * `--` ends konnect's options wherever it stands.
  */
 import { UsageError } from './errors.js';
@@ -14,18 +15,22 @@ import { UsageError } from './errors.js';
 /** Whose messages an agent carries out (`--act-for`). */
 export type ActFor = 'nobody' | 'me' | 'team';
 export const ACT_FOR: readonly ActFor[] = ['nobody', 'me', 'team'];
-/** What an agent does without asking (`--permissions`): konnect's own tools alone, also edits in its folder, also the tools a profile names, or everything. */
-export type Level = 'ask' | 'edits' | 'tools' | 'all';
-export const LEVELS: readonly Level[] = ['ask', 'edits', 'tools', 'all'];
+/** What an agent does without asking, a profile's `--permissions`: nothing that changes anything, also edits in its folder, or everything. */
+export type Level = 'ask' | 'edits' | 'all';
+export const LEVELS: readonly Level[] = ['ask', 'edits', 'all'];
 
 export interface Args {
   words: string[];
   json: boolean; help: boolean; version: boolean;
   team?: string; agent?: string;
+  /** --url: the installation to talk to (else KONNECT_URL, else the one logins are kept at). */
+  url?: string;
   /** -n, --limit: receive, history, search. */
   limit?: number;
-  /** --in: search, in one conversation: '#channel' or @member. */
+  /** --in: search, in one conversation: '#channel' or @member; find, whose come first. */
   in?: string;
+  /** --kinds: find, only these kinds, by commas: channel,artifact,upload. */
+  kinds?: string;
   /** --wait, in milliseconds: receive, lease claim, lease run. */
   wait?: number;
   /** --for, in milliseconds: lease claim, lease run. */
@@ -34,16 +39,22 @@ export interface Args {
   wakeOn: string[]; actFor?: ActFor; systemPrompt?: string;
   /** --directed-by, once for each: agents of yours whose messages the agent also carries out. */
   directedBy?: string[];
-  /** --permissions: agent run, profile set. */
+  /** --permissions: profile set. */
   permissions?: Level;
   /** --profile: agent add, agent run (the profile the agent runs with), and memory (whose memory). */
   profile?: string;
-  /** profile set: --purpose, --instructions or --instructions-file (- for standard input), --allow once for each rule, --clear once for each setting. */
-  purpose?: string; instructions?: string; instructionsFile?: string; allow?: string[]; clear?: string[];
+  /** profile set: --purpose, --instructions or --instructions-file (- for standard input), --clear once for each setting. */
+  purpose?: string; instructions?: string; instructionsFile?: string; clear?: string[];
   /** --here: instructions, profile and memory, in your layer for the team the command uses, not the base. */
   here?: boolean;
   /** profile schedule set: --cron (with --tz) or --every (with --while-idle), and --words. */
   cron?: string; tz?: string; every?: string; whileIdle?: boolean; scheduleWords?: string;
+  /** profile mcp set: --url (with --header, each 'Name: value') or --command (with --arg and --env, each NAME=value), and --unasked. */
+  mcpUrl?: string; headers?: string[]; command?: string; mcpArgs?: string[]; env?: string[]; unasked?: boolean;
+  /** profile set: --model <harness>=<name>, once for each harness. */
+  models?: string[];
+  /** instructions copy, profile copy: --from <team>, the team to copy from. */
+  from?: string;
   /** --background, --count: agent run (and --background: host run). */
   background: boolean; count?: number;
   /** --new-code: host run, with a new pairing code in place of the one it had. */
@@ -52,6 +63,14 @@ export interface Args {
   on?: string;
   /** --yes: team delete, which can't be undone. */
   yes: boolean;
+  /** artifact publish: --to, --title, --kind, --language, --edit; publish and update: -m (--message). */
+  to?: string; title?: string; kind?: string; language?: string; edit?: 'maker' | 'members'; message?: string;
+  /** artifact get, link: --version <n> (anywhere else, --version is konnect's own); get: -o (--output), a file or - for standard output. */
+  artifactVersion?: number; output?: string;
+  /** artifact list: --made-by. */
+  madeBy?: string;
+  /** pin: --label (a few words; '' for none). */
+  label?: string;
   /** Plumbing: konnect logout --forget. */
   forget: boolean;
   /** Names from 0.1.0, still read (aliases in konnect.ts). */
@@ -66,7 +85,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--kinds', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--header', '--command', '--arg', '--env', '--unasked', '--model', '--from', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--label', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
@@ -96,18 +115,40 @@ export function parseArgs(argv: string[]): Args {
       break;
     }
     // A search's words: one that starts with a dash and is no option of konnect's leaves a word out of it (-word).
-    if (a.words[0] === 'search' && /^-[^-]/.test(w) && !OPTIONS.has(w)) { a.words.push(w); continue; }
+    if ((a.words[0] === 'search' || a.words[0] === 'find') && /^-[^-]/.test(w) && !OPTIONS.has(w)) { a.words.push(w); continue; }
     if (w === '--json') { a.json = true; continue; }
     if (w === '--help' || w === '-h') { a.help = true; continue; }
+    // After `artifact`, --version names one of an artifact's versions; anywhere else it asks for konnect's own.
+    if (w === '--version' && a.words[0] === 'artifact') {
+      const v = value(i, 'a version\'s number');
+      if (!/^[1-9]\d{0,8}$/.test(v)) throw new UsageError(`--version is an artifact's version, a whole number from 1 (${v} isn't one)`);
+      a.artifactVersion = Number(v); i++; continue;
+    }
     if (w === '--version' || w === '-V') { a.version = true; continue; }
     if (w === '--team') { a.team = value(i, 'a team\'s name'); i++; continue; }
     if (w === '--agent') { a.agent = value(i, 'an agent\'s name'); i++; continue; }
+    // After `profile mcp`, --url is the server's; anywhere else it is konnect's service's.
+    const mcp = a.words[0] === 'profile' && a.words[1] === 'mcp';
+    if (w === '--url' && mcp) { a.mcpUrl = value(i, 'the MCP server\'s address, such as https://example.com/mcp'); i++; continue; }
+    if (w === '--header') { (a.headers ??= []).push(value(i, 'a header, quoted, such as \'Authorization: Bearer ${GITHUB_TOKEN}\'')); i++; continue; }
+    if (w === '--from') { a.from = value(i, 'the team to copy from'); i++; continue; }
+    if (w === '--command') { a.command = value(i, 'the program that is the MCP server, such as npx'); i++; continue; }
+    if (w === '--arg') {
+      // One of the program's own arguments: it may start with dashes.
+      if (argv[i + 1] === undefined) throw new UsageError('--arg needs the argument');
+      (a.mcpArgs ??= []).push(argv[i + 1]); i++; continue;
+    }
+    if (w === '--env') { (a.env ??= []).push(value(i, 'a variable, as NAME=value or NAME=${OTHER}')); i++; continue; }
+    if (w === '--unasked') { a.unasked = true; continue; }
+    if (w === '--model') { (a.models ??= []).push(value(i, 'a harness and its model, such as claude=claude-sonnet-5-5')); i++; continue; }
+    if (w === '--url') { a.url = value(i, 'an installation\'s address, such as https://konnect.example.com'); i++; continue; }
     if (w === '--limit' || w === '-n') {
       const n = Number(value(i, 'a number'));
       if (!Number.isInteger(n) || n < 1 || n > 200) throw new UsageError(`${w} is a whole number from 1 to 200`);
       a.limit = n; i++; continue;
     }
     if (w === '--in') { a.in = value(i, 'a channel or a member: \'#channel\' or @member'); i++; continue; }
+    if (w === '--kinds') { a.kinds = value(i, 'kinds, by commas: channel,artifact,upload'); i++; continue; }
     if (w === '--wait') { a.wait = duration(value(i, 'how long to wait, such as 30s')); i++; continue; }
     if (w === '--for') { a.for = duration(value(i, 'how long to hold it, such as 15m'), '--for'); i++; continue; }
     if (w === '--wake-on') { a.wakeOn.push(value(i, 'a channel')); i++; continue; }
@@ -118,12 +159,13 @@ export function parseArgs(argv: string[]): Args {
       a.actFor = v as ActFor; i++; continue;
     }
     if (w === '--permissions') {
-      const v = value(i, 'ask, edits, tools or all');
-      if (!LEVELS.includes(v as Level)) throw new UsageError(`--permissions is ask, edits, tools or all (${v} isn't one)`);
+      const v = value(i, 'ask, edits or all');
+      if (v === 'tools') throw new UsageError('--permissions tools is gone: the levels are ask, edits and all');
+      if (!LEVELS.includes(v as Level)) throw new UsageError(`--permissions is ask, edits or all (${v} isn't one)`);
       a.permissions = v as Level; i++; continue;
     }
     if (w === '--profile') { a.profile = value(i, 'a profile\'s name'); i++; continue; }
-    if (w === '--allow') { (a.allow ??= []).push(value(i, 'a rule of the harness\'s own, such as Bash(npm test:*)')); i++; continue; }
+    if (w === '--allow') throw new UsageError('--allow is gone: a profile\'s level is ask, edits or all, set with konnect profile set <name> --permissions <level>');
     if (w === '--clear') { (a.clear ??= []).push(value(i, 'what to clear: purpose, instructions, act-for, directed-by, wake-on or permissions')); i++; continue; }
     if (w === '--cron') { a.cron = value(i, 'a cron line of five fields, quoted, such as \'0 9 * * 1-5\''); i++; continue; }
     if (w === '--tz') { a.tz = value(i, 'a time zone, such as Europe/Berlin'); i++; continue; }
@@ -156,6 +198,27 @@ export function parseArgs(argv: string[]): Args {
     if (w === '--on') { a.on = value(i, 'the name of a machine of yours that is hosting'); i++; continue; }
     if (w === '--new-code') { a.newCode = true; continue; }
     if (w === '--yes') { a.yes = true; continue; }
+    if (w === '--to') { a.to = value(i, 'where to post it: \'#channel\' or @member'); i++; continue; }
+    if (w === '--kind') { a.kind = value(i, 'a kind: markdown, code, html, svg, mermaid, table, image, pdf or file'); i++; continue; }
+    if (w === '--language') { a.language = value(i, 'a code artifact\'s language, such as ts or python'); i++; continue; }
+    if (w === '--edit') {
+      const v = value(i, 'maker or members');
+      if (v !== 'maker' && v !== 'members') throw new UsageError(`--edit is maker or members (${v} isn't one)`);
+      a.edit = v; i++; continue;
+    }
+    if (w === '--label') {
+      // A person's own words: they may start with dashes, and '' clears a label.
+      if (argv[i + 1] === undefined) throw new UsageError(`${w} needs the words`);
+      a.label = argv[i + 1]; i++; continue;
+    }
+    if (w === '--made-by') { a.madeBy = value(i, 'a member, such as @ann or @ann/reviewer'); i++; continue; }
+    if (w === '--output' || w === '-o') { if (argv[i + 1] === undefined) throw new UsageError(`${w} needs a file to save it to, or - for standard output`); a.output = argv[i + 1]; i++; continue; }
+    if (w === '--title' || w === '--message' || w === '-m') {
+      // A person's own words: they may start with dashes.
+      if (argv[i + 1] === undefined) throw new UsageError(`${w} needs the words`);
+      if (w === '--title') a.title = argv[i + 1]; else a.message = argv[i + 1];
+      i++; continue;
+    }
     if (w === '--forget') { a.forget = true; continue; }
     // 0.1.0's options.
     if (w === '--history') { a.history = true; continue; }

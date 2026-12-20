@@ -5,10 +5,9 @@
 // The root: the .kj element that holds the page and the theme's colours (site/src/site.css), written
 // dark (Predawn); site.js applies the stored or preferred theme before the page paints.
 //
-// The header: the Konjir mark, linking to the org page (/); a switcher between the products
-// (Kolab, konnect), the current one marked; and a menu holding the section's own links, the theme
-// switch, which deploy/site/site.js runs, and on Kolab's pages, its "Sign in" and "Sign up with
-// GitHub". The footer ends with the source and licences (SOURCE_NAV).
+// The header: the Konjir mark, linking to the org page (/); the products' switcher (konnect, Konjir's
+// one product), the current one marked; and a menu holding the section's own links and the theme
+// switch, which deploy/site/site.js runs. The footer ends with the source and licences (SOURCE_NAV).
 
 const esc = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
@@ -24,12 +23,8 @@ const mark = (width, height) => `<svg viewBox="0 0 122 56" width="${width}" heig
 
 /** The products the switcher offers, each the section it leads to. */
 export const PRODUCTS = [
-  { section: 'kolab', name: 'Kolab', href: '/kolab/' },
   { section: 'konnect', name: 'konnect', href: '/konnect/' },
 ];
-
-const SIGN_IN = `<a href="https://kolab.konjir.com/" style="font-size: 15px;">Sign in</a>
-<a href="https://kolab.konjir.com/api/session/oauth/start" class="kb fill" style="--kb-h: 44px; --kb-fill: var(--accent); --kb-line: var(--accent); padding: 0 22px; color: var(--on-accent); font-weight: 600; font-size: 15px;">Sign up with GitHub</a>`;
 
 // The theme switch, a radio group, written dark first; site.js applies the stored or preferred
 // theme before the page paints, and keeps the radios in step with it.
@@ -47,13 +42,13 @@ const MENU_ICON = `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="
  * entry for the section is marked as the current one, and as the current page only when no
  * section link is, so one link at most says "page".
  *
- * The section's links, the theme switch and the sign-in are in a <details>, the menu. On a wide
+ * The section's links and the theme switch are in a <details>, the menu. On a wide
  * screen the stylesheet (site/src/site.css) lays them out in the header's one row and hides
  * the menu's summary; on a narrow one the row is the mark, the switcher and the summary, the menu
  * button, and they open beneath it. It opens and closes with no script; site.js keeps it open on a
  * wide screen, and closes it on Escape, a click outside it, or focus leaving it.
  */
-export function header({ section, path, links, signIn }) {
+export function header({ section, path, links }) {
   const linked = links.some((l) => l.href === path);
   const product = (p) => {
     const here = p.section === section;
@@ -82,7 +77,7 @@ ${PRODUCTS.map(product).join('\n')}
 <div class="menu-links">${links.length ? `\n${links.map(link).join('\n')}\n` : ''}</div>
 <div class="menu-end">
 ${THEME}
-${signIn ? `${SIGN_IN}\n` : ''}</div>
+</div>
 </div>
 </details>
 </nav>
@@ -90,20 +85,17 @@ ${signIn ? `${SIGN_IN}\n` : ''}</div>
 }
 
 /**
- * Where the source, the packages and their licences are: every footer's, site/src/kolab/footer.html's
- * included (it writes this nav as it is here; a test holds them equal). Kolab's server, the rest of
- * the repository, is FSL-1.1-ALv2 (LICENSE.md); the CLIs, kolab and konnect, are Apache-2.0, each
- * with its LICENSE (README.md, Licence). There is no privacy policy or terms yet, and the
- * repository names no contact, so neither is linked.
+ * Where the source, the package and the licences are, and the privacy policy: every footer's.
+ * konnect's server, the rest of the repository, is FSL-1.1-ALv2 (LICENSE.md); konnect's command line
+ * is Apache-2.0, with its own LICENSE. There are no terms yet, and the repository names no contact,
+ * so neither is linked.
  */
 export const SOURCE_LINKS = [
   { href: 'https://github.com/konjir/kolab', text: 'GitHub' },
-  { href: 'https://github.com/konjir/kolab/tree/main/apps/server', text: 'Kolab server source' },
-  { href: 'https://github.com/konjir/kolab/tree/main/apps/konnect-mobile', text: 'konnect app source' },
-  { href: 'https://www.npmjs.com/package/@konjir/kolab', text: '@konjir/kolab on npm' },
+  { href: 'https://github.com/konjir/kolab/tree/main/apps/server', text: 'konnect server source' },
+  { href: 'https://github.com/konjir/kolab/tree/main/apps/browser/konnect', text: 'konnect app source' },
   { href: 'https://www.npmjs.com/package/@konjir/konnect', text: '@konjir/konnect on npm' },
-  { href: 'https://github.com/konjir/kolab/blob/main/LICENSE.md', text: 'Kolab server licence (FSL-1.1-ALv2)' },
-  { href: 'https://github.com/konjir/kolab/blob/main/apps/cli/LICENSE', text: 'kolab CLI licence (Apache-2.0)' },
+  { href: 'https://github.com/konjir/kolab/blob/main/LICENSE.md', text: 'konnect server licence (FSL-1.1-ALv2)' },
   { href: 'https://github.com/konjir/kolab/blob/main/apps/konnect/LICENSE', text: 'konnect licence (Apache-2.0)' },
   { href: '/privacy/', text: 'Privacy' },
 ];

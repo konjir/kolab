@@ -1,4 +1,4 @@
-// konnect doctor and shell completion, against a Kolab started here: what doctor says of a machine
+// konnect doctor and shell completion, against a server started here: what doctor says of a machine
 // where everything works and of one where things need doing, and what completion offers at each
 // place on the command line, from what konnect itself knows and from the team's channels and members.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ test('konnect doctor says what works and what needs doing on this machine, chang
 
   // Not logged in anywhere: that is the thing to do (1).
   const nobody = await ann.run(['doctor'], { exec, latest });
-  expect(nobody).toMatch(/^-- {2}konnect is running from source\nok {2}Node\.js \d+\.\d+\.\d+\n-- {2}KONNECT_URL points konnect at \S+\n!! {2}you aren't logged in to a team at http:\/\/127\.0\.0\.1:\d+\/mcp\n {6}konnect login, or konnect team create <name>\n/);
+  expect(nobody).toMatch(/^-- {2}konnect is running from source\nok {2}Node\.js \d+\.\d+\.\d+\n-- {2}konnect talks to the installation at http:\/\/127\.0\.0\.1:\d+\/mcp \(KONNECT_URL\)\n!! {2}you aren't logged in to a team at http:\/\/127\.0\.0\.1:\d+\/mcp\n {6}konnect login, or konnect team create <name>\n/);
   expect(nobody).toMatch(/\n1 thing needs doing\.$/);
   expect(await exitOf(ann.run(['doctor', 'x'], { exec, latest }))).toBe(2);
 
@@ -26,12 +26,11 @@ test('konnect doctor says what works and what needs doing on this machine, chang
   expect(fine.split('\n')).toStrictEqual([
     '--  konnect is running from source',
     expect.stringMatching(/^ok {2}Node\.js /),
-    expect.stringMatching(/^-- {2}KONNECT_URL points konnect at http:\/\/127\.0\.0\.1:\d+\/mcp$/),
+    expect.stringMatching(/^-- {2}konnect talks to the installation at http:\/\/127\.0\.0\.1:\d+\/mcp \(KONNECT_URL\)$/),
     'ok  logged in to team hub as @ann',
     'ok  agent helper is set up here for team hub',
     'ok  Claude Code 2.1.327: messages wake an idle session',
     'ok  tmux is installed: konnect agent run --background works',
-    '--  this machine accepts up to ask from a profile or another machine\'s request: konnect host allow <level> raises it',
     '--  an agent run in claude here, in team hub, asks at its own terminal only: once this machine hosts (konnect host run), its questions can be answered from a paired machine or phone',
     '',
     'Nothing needs doing.',
@@ -73,7 +72,7 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await fails(ann.run(['completion', 'tcsh']))).toMatch(/^konnect completion <shell>: bash, zsh or fish\./);
 
   // Commands, verbs and options: what konnect itself knows.
-  expect(await next('')).toStrictEqual(['status', 'send', 'receive', 'history', 'search', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'doctor', 'update', 'completion']);
+  expect(await next('')).toStrictEqual(['status', 'send', 'receive', 'history', 'search', 'find', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'pins', 'pin', 'unpin', 'doctor', 'update', 'completion']);
   expect(await next('re')).toStrictEqual(['receive']);
   expect(await next('agent', '')).toStrictEqual(['list', 'add', 'run', 'attach', 'stop', 'remove', 'questions', 'answer']);
   expect(await next('agent', 'answer', 'x', 'abcdef12', '')).toStrictEqual(['allow', 'deny', 'always']);
@@ -84,13 +83,14 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await next('agent', 'run', '--act-for', 'me', 'helper', '')).toStrictEqual(['claude', 'codex', 'opencode']);
   expect(await next('completion', '')).toStrictEqual(['bash', 'zsh', 'fish']);
   // Instructions, profiles and memory: their verbs and options, and the person's own profiles by name.
-  expect(await next('profile', '')).toStrictEqual(['list', 'show', 'edit', 'set', 'remove', 'history', 'revert', 'schedule']);
+  expect(await next('profile', '')).toStrictEqual(['list', 'show', 'edit', 'set', 'remove', 'history', 'revert', 'copy', 'schedule', 'mcp']);
+  expect(await next('profile', 'mcp', '')).toStrictEqual(['list', 'set', 'remove']);
   expect(await next('profile', 'schedule', '')).toStrictEqual(['list', 'set', 'remove']);
   expect(await next('profile', 'schedule', 'set', 'x', 'morning-ci', '--')).toStrictEqual(['--cron', '--tz', '--every', '--while-idle', '--words', '--team', '--agent', '--json', '--help']);
   expect(await next('memory', '-')).toStrictEqual(['--profile', '--team', '--agent', '--json', '--help']);
-  expect(await next('profile', 'set', 'x', '--permissions', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
-  expect(await next('agent', 'run', '--permissions', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
-  expect(await next('host', 'allow', '')).toStrictEqual(['ask', 'edits', 'tools', 'all']);
+  expect(await next('profile', 'set', 'x', '--permissions', '')).toStrictEqual(['ask', 'edits', 'all']);
+  expect(await next('agent', 'run', '-')).not.toContain('--permissions');
+  expect(await next('host', '')).not.toContain('allow');
   expect(await next('profile', 'set', 'x', '--clear', 'p')).toStrictEqual(['purpose', 'permissions']);
   await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers']);
   expect(await next('agent', 'run', '--profile', '')).toStrictEqual(['researcher']);

@@ -21,7 +21,7 @@ import { teamFileReady, teamsAt } from './teams.js';
 /** How a sign-in reaches the person: their browser, and where the steps are said. */
 export interface SignInIO { open?: (u: URL) => void | Promise<void>; log: (l: string) => void; env: Record<string, string | undefined> }
 
-/** Kolab's own words, made konnect's: a hint written for konjir (run konjir login) becomes konnect's. */
+/** konnect's own words, made konnect's: a hint written for konjir (run konjir login) becomes konnect's. */
 const konnectWords = (text: string, again: string) => text.replace(/run konjir login( again)?/g, again).replace(/\bkonjir login\b/g, again).replace(/\bkolab(s?)\b/g, 'team$1');
 
 /** Whether a login to a named team must find it (`konnect login <team>`) or must create it (`konnect team create <name>`). */
@@ -32,7 +32,7 @@ export type Intent = 'join' | 'create';
  * must be there, and the person in it or invited to it; with 'create' the name must be free. A login
  * kept already that still works is used as it is (`fresh` false).
  */
-export async function signInToTeam(team: string, url: string, io: SignInIO, intent: Intent): Promise<{ me: { actor: string; kolab: string }; fresh: boolean }> {
+export async function signInToTeam(team: string, url: string, io: SignInIO, intent: Intent): Promise<{ me: { actor: string; team: string }; fresh: boolean }> {
   const file = teamFileReady(team, io.env);
   const again = intent === 'create' ? `run konnect team create ${team} again` : `run konnect login ${team} again`;
   if (teamsAt(url, io.env).includes(team)) {
@@ -67,9 +67,9 @@ export async function signInToTeam(team: string, url: string, io: SignInIO, inte
 
 /**
  * `konnect login` with no team: signs in naming no team, and keeps the
- * sign-in under the team picked on Kolab's page. The sign-in is first kept in a file of its own in
+ * sign-in under the team picked on konnect's page. The sign-in is first kept in a file of its own in
  * the teams folder, then moved under the team's name (any sign-in that file kept before for this
- * Kolab is revoked: this one replaces it), and the first file removed whatever happens.
+ * konnect is revoked: this one replaces it), and the first file removed whatever happens.
  */
 export async function joinTeam(url: string, io: SignInIO): Promise<{ team: string; actor: string }> {
   // A file of its own, in the teams folder, made ready as a team's is; never read as a team (its name starts with a dot).
@@ -86,7 +86,7 @@ export async function joinTeam(url: string, io: SignInIO): Promise<{ team: strin
     } catch (e) {
       if (e instanceof SignInRefused) {
         if (e.nothingToChoose) {
-          throw new Refused('there is nothing to log in to yet: no invitation waits for your GitHub account, and you are in no team. Create your own with konnect team create <name>, or ask a team\'s owner to run konnect team invite <your GitHub username>, then run konnect login again');
+          throw new Refused('there is nothing to log in to yet: no invitation waits for your GitHub account, and you are in no team. Ask a team\'s owner to run konnect team invite <your GitHub username>, then run konnect login again (a Konjir admin makes a team with konnect team create <name>)');
         }
         if (e.denied) throw new Refused('you cancelled the login: nothing was kept');
         throw new Refused(`the service didn't log you in: ${konnectWords(e.message, 'run konnect login again')}`);
@@ -95,11 +95,11 @@ export async function joinTeam(url: string, io: SignInIO): Promise<{ team: strin
     }
     const saved = JSON.parse(readFileSync(tmp, 'utf8'))[url];
     if (!saved?.client || !saved?.tokens) throw new Error('the service logged you in, but konnect couldn\'t keep the login: run konnect login again');
-    await keepSignIn(url, teamFileReady(me.kolab, io.env), { client: saved.client, tokens: saved.tokens, ...(saved.discovery ? { discovery: saved.discovery } : {}) });
+    await keepSignIn(url, teamFileReady(me.team, io.env), { client: saved.client, tokens: saved.tokens, ...(saved.discovery ? { discovery: saved.discovery } : {}) });
     moved = true;
-    return { team: me.kolab, actor: me.actor };
+    return { team: me.team, actor: me.actor };
   } finally {
-    // One not moved under its team (something failed after Kolab signed in) is revoked, never left.
+    // One not moved under its team (something failed after konnect signed in) is revoked, never left.
     if (!moved) await logout(url, { path: tmp, forget: true }).catch(() => undefined);
     try { unlinkSync(tmp); } catch { /* none kept */ }
   }

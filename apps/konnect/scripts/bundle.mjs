@@ -2,7 +2,7 @@
 //
 //   bun scripts/bundle.mjs <out dir> <version>   -> <out dir>/konnect.mjs and <out dir>/.metafile.json
 //
-// konnect is an MCP client of Kolab, and for an agent (`konnect mcp`) a stdio MCP server: its own
+// konnect is an MCP client of konnect, and for an agent (`konnect mcp`) a stdio MCP server: its own
 // source, @konjir/login (the OAuth client and its credentials store) with @konjir/brand (the
 // sign-in page's tokens), the channel bridge's subscription (apps/channel-bridge's bridge.ts and
 // messages.ts, which wake an agent), the MCP client and server SDKs, zod, which the server's tools use,

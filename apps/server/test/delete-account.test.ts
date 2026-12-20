@@ -1,14 +1,14 @@
 // konjir_delete_my_account over HTTP, with the stub identity provider in GitHub's place (Lee's
 // decision of 2026-11-23, "remove me, keep my words"; migration 0060): only a person's own sign-in
 // through konnect's app deletes its account, naming it; an agent's token, the admin token and any
-// other app's sign-in are refused. Refused while the person owns a kolab someone else is in, with
-// each such kolab in the refusal's structuredContent for the app to list, and what works to do
+// other app's sign-in are refused. Refused while the person owns a team someone else is in, with
+// each such team in the refusal's structuredContent for the app to list, and what works to do
 // about it. Once deleted, the sign-in's tokens reach nothing, what they said is from an opaque id
 // that says nothing of who they were, and the same identity signing in again is a new person.
 import { createHash } from 'node:crypto';
 import { expect, test } from '@jest/globals';
-import type { Kolab } from '@konjir/engine';
-import { closeAtEnd, openKolab, type TestKolab } from '@konjir/engine/testing';
+import type { Konnect } from '@konjir/engine';
+import { closeAtEnd, openKonnect, type TestKonnect } from '@konjir/engine/testing';
 import { StubIdentity, startServer } from '../src/server.js';
 
 const APP = 'https://www.konjir.com/konnect/app/oauth';
@@ -19,14 +19,14 @@ const BOB = { subject: '22', login: 'bob' };
 const PROTOCOL = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'konnect-app', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 
-async function serve(kolab: Kolab) {
+async function serve(konnect: Konnect) {
   const idp = new StubIdentity();
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity: idp });
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null, identity: idp });
   closeAtEnd(server);
   return { base: new URL(server.url).origin, mcp: server.url, idp };
 }
 
-/** A browser: cookies kept, Kolab's redirects followed, stopping at one that leaves it. */
+/** A browser: cookies kept, konnect's redirects followed, stopping at one that leaves it. */
 class Browser {
   readonly cookies = new Map<string, string>();
   constructor(readonly base: string) {}
@@ -58,7 +58,7 @@ const tokenEndpoint = async (base: string, form: Record<string, string>) => {
   return { status: r.status, body: await r.json() as Record<string, string> };
 };
 
-/** `who` signs in through konnect's app, Continue on Kolab's page: the app's tokens. */
+/** `who` signs in through konnect's app, Continue on konnect's page: the app's tokens. */
 async function appTokens(base: string, idp: StubIdentity, client: string, who: { subject: string; login: string }) {
   const browser = new Browser(base);
   idp.next(who);
@@ -91,47 +91,48 @@ async function tool(mcp: string, token: string, name: string, args: Record<strin
 }
 
 /** Ann owns `anns`, where Bob holds Read; Bob owns `bobs`, alone; Bob's agent works in anns with a token of its own. */
-async function world(kolab: TestKolab) {
-  for (const who of [ANN, BOB]) await kolab.signInWith({ provider: 'stub', ...who });
-  await kolab.makeOwnKolab('ann', 'anns', 'Ann\'s');
-  await kolab.makeOwnKolab('bob', 'bobs', 'Bob\'s');
-  await kolab.grant('anns', 'bob', 'read');
-  await kolab.addActor('bob-claude', { owner: 'bob' });
-  await kolab.grant('anns', 'bob-claude', 'read');
-  return { agent: await kolab.openSession('bob-claude', 'engineer', { kolab: 'anns' }) };
+async function world(konnect: TestKonnect) {
+  for (const who of [ANN, BOB]) await konnect.signInWith({ provider: 'stub', ...who });
+  await konnect.makeOwnTeam('ann', 'anns', 'Ann\'s');
+  await konnect.makeOwnTeam('bob', 'bobs', 'Bob\'s');
+  await konnect.grant('anns', 'bob', 'read');
+  await konnect.addActor('bob-claude', { owner: 'bob' });
+  await konnect.grant('anns', 'bob-claude', 'read');
+  return { agent: await konnect.openSession('bob-claude', { team: 'anns' }) };
 }
 
 test('only a person\'s own sign-in through konnect\'s app deletes its account, naming it: an agent\'s token, the admin token and another person\'s sign-in are refused, and nothing changes', async () => {
-  const kolab = await openKolab();
-  const { base, mcp, idp } = await serve(kolab);
-  const { agent } = await world(kolab);
+  const konnect = await openKonnect();
+  const { base, mcp, idp } = await serve(konnect);
+  const { agent } = await world(konnect);
   const app = await register(base);
   const bob = await appTokens(base, idp, app, BOB);
   const ann = await appTokens(base, idp, app, ANN);
 
-  expect((await tool(mcp, agent, 'konjir_delete_my_account', { account: 'bob' })).error).toMatch(/^AccessError: bob-claude is an agent: only a person deletes their account/);
-  expect((await tool(mcp, 'admin-token', 'konjir_delete_my_account', { account: 'bob' })).error).toMatch(/^RoleError: this tool needs a person's own sign-in/);
+  // An agent's, and the break-glass token's, are refused before the tool runs (PersonOnly).
+  expect(await tool(mcp, agent, 'konjir_delete_my_account', { account: 'bob' })).toStrictEqual({ status: 403 });
+  expect(await tool(mcp, 'admin-token', 'konjir_delete_my_account', { account: 'bob' })).toStrictEqual({ status: 403 });
   expect((await tool(mcp, ann.access_token, 'konjir_delete_my_account', { account: 'bob' })).error).toMatch(/^TenancyError: name the account to delete: type ann/);
   expect((await tool(mcp, bob.access_token, 'konjir_delete_my_account', {})).error).toMatch(/account/);
-  // Ann owns a kolab Bob is in: refused, and the app is told which, to list.
+  // Ann owns a team Bob is in: refused, and the app is told which, to list.
   const refused = await tool(mcp, ann.access_token, 'konjir_delete_my_account', { account: 'ann' });
-  expect(refused.error).toMatch(/^TenancyError: your account can't be deleted yet: kolab anns is yours and has 2 other members: archive it \(konjir_archive_kolab\), which you can do with them in it, or remove them \(konjir_remove_member\)\. Deal with it first/);
-  expect(refused.structured).toStrictEqual({ blocked: [{ name: 'anns', kind: 'kolab', reason: 'members', why: expect.stringContaining('kolab anns is yours') }] });
+  expect(refused.error).toMatch(/^TenancyError: your account can't be deleted yet: team anns is yours and has 2 other members: archive it \(konjir_archive_team\), which you can do with them in it, or remove them \(konjir_remove_member\)\. Deal with it first/);
+  expect(refused.structured).toStrictEqual({ blocked: [{ name: 'anns', kind: 'team', reason: 'members', why: expect.stringContaining('team anns is yours') }] });
   // Nothing changed: both still signed in, Bob still a member.
   expect((await tool(mcp, ann.access_token, 'konjir_whoami')).ok).toMatchObject({ actor: 'ann' });
   expect((await tool(mcp, bob.access_token, 'konjir_whoami')).ok).toMatchObject({ actor: 'bob' });
-  expect((await kolab.db.query(`select 1 from identity where actor_id = 'bob'`)).rows).toHaveLength(1);
+  expect((await konnect.db.query(`select 1 from identity where actor_id = 'bob'`)).rows).toHaveLength(1);
 });
 
 test('the person deletes their account in the app: its tokens reach nothing, its words stay as a deleted account\'s, and the same identity signing in again is a new person', async () => {
-  const kolab = await openKolab();
-  const { base, mcp, idp } = await serve(kolab);
-  const { agent } = await world(kolab);
+  const konnect = await openKonnect();
+  const { base, mcp, idp } = await serve(konnect);
+  const { agent } = await world(konnect);
   const app = await register(base);
   const bob = await appTokens(base, idp, app, BOB);
   const ann = await appTokens(base, idp, app, ANN);
   // Bob's app opened anns, the first of his teams by name; he says something there first.
-  expect((await tool(mcp, bob.access_token, 'konjir_whoami')).ok).toMatchObject({ actor: 'bob', kolab: 'anns' });
+  expect((await tool(mcp, bob.access_token, 'konjir_whoami')).ok).toMatchObject({ actor: 'bob', team: 'anns' });
   expect((await tool(mcp, bob.access_token, 'konjir_send_channel_message', { channel: 'general', message: 'Bye all' })).ok).toBeDefined();
 
   const done = await tool(mcp, bob.access_token, 'konjir_delete_my_account', { account: '@bob' });
@@ -148,7 +149,7 @@ test('the person deletes their account in the app: its tokens reach nothing, its
   // What every client reads (the CLI, the agents' bridge, the web) names Bob nowhere.
   expect(JSON.stringify(general)).not.toMatch(/bob/);
   // The same GitHub account signs in again: a new person, who holds nothing of the old one's.
-  const again = await kolab.signInWith({ provider: 'stub', ...BOB });
+  const again = await konnect.signInWith({ provider: 'stub', ...BOB });
   expect(again).toStrictEqual({ actor: 'bob_2', created: true });
-  expect(await kolab.reachable('bob_2')).toStrictEqual([]);
+  expect(await konnect.reachable('bob_2')).toStrictEqual([]);
 });

@@ -2,20 +2,20 @@ name: Release konnect
 run-name: Release konnect ${{ inputs.version }}${{ inputs.release && format(' for release {0}', inputs.release) || '' }}
 
 # Publishes konnect: the npm package @konjir/konnect, and a GitHub release named konnect@<version>
-# with its tarball. Modelled on release-cli.yml, which publishes kolab. release.yml starts it, as one
+# with its tarball. release.yml starts it, as one
 # part of a release of everything; by hand from main (Actions > Release konnect > Run workflow) it
 # releases konnect alone, or does a dry run. It never runs on its own: a merge publishes nothing.
 # konnects from 0.10.0 on install a release a day after it was signed, and only one this workflow
 # built on main, so it keeps its name (apps/konnect/src/provenance.ts).
 #
-# The version is worked out here, from the newest konnect@* tag, and never committed, as kolab's is:
+# The version is worked out here, from the newest konnect@* tag, and never committed:
 # apps/konnect/package.json and the manual's heading on main say the release they were last set to.
 #
 # Five jobs, each with only the permissions it needs:
 # 1. "Build konnect release" (read-only): validates the version and sets it in the runner (from the
 #    newest konnect@* tag, or apps/konnect/package.json's before the first release), refuses a
 #    version npm or a tag already has, builds and packs the npm tarball, checks it carries LICENSE
-#    (Apache-2.0) and the third-party notices, runs it against a Kolab started from the checkout
+#    (Apache-2.0) and the third-party notices, runs it against a server started from the checkout
 #    (apps/konnect/scripts/e2e.mjs, and compat.mjs, konnect-compat.yml's checks), runs npm publish
 #    --dry-run on it, and uploads it as an artifact. It is the only job that installs dependencies
 #    or runs Bun.
@@ -110,9 +110,9 @@ jobs:
       - name: Read production's Node version
         id: node
         run: |
-          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/kolab/main.tf)
+          version=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/konnect/main.tf)
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=deploy/terraform/modules/kolab/main.tf::can't read node_version's default (got '$version')"
+            echo "::error file=deploy/terraform/modules/konnect/main.tf::can't read node_version's default (got '$version')"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -126,7 +126,7 @@ jobs:
 
       - name: Install Bun
         run: |
-          bun=$(node apps/cli/scripts/package.mjs bun "$RUNNER_TEMP/bun")
+          bun=$(node apps/konnect/scripts/bun.mjs "$RUNNER_TEMP/bun")
           dirname "$bun" >> "$GITHUB_PATH"
 
       # Plain semver, computed here rather than by nx release (release-cli.yml's): a bump from the
@@ -177,7 +177,7 @@ jobs:
       - name: Check the licence ships
         run: apps/konnect/scripts/check-licence.sh "$RUNNER_TEMP"/release/konjir-konnect-*.tgz
 
-      - name: konnect against a local Kolab, as the bundle and as the installed package
+      - name: konnect against a local server, as the bundle and as the installed package
         timeout-minutes: 5
         run: |
           node apps/konnect/scripts/e2e.mjs --konnect apps/konnect/dist-npm/konnect.mjs
@@ -260,7 +260,8 @@ jobs:
           subject-path: |
             release/konjir-konnect-*.tgz
 
-      # Not marked latest: the repository's latest release stays kolab's.
+      # Not marked latest: the repository's latest release stays the one it was (konnect's releases
+      # are found by their konnect@* tags, not by latest).
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}

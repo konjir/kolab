@@ -14,12 +14,11 @@ import { test } from './migrations.part.js';
 import {
   BASELINE, MIGRATIONS, checkMigrations, checksum, loadMigrations, migrate, openDb, statements, type Db, type Migration,
 } from '@konjir/db';
-import { IMPORT_FORMAT, Kolab, elementFingerprint, sessionKey } from '@konjir/engine';
-import { fingerprint } from '@konjir/address';
-import { commitReviewed, drainAfterWrites, els, marksOn, people, persistentStore, registeredRepository, rejection, setup, testPolicy, testStore, thrown, type Store, TestKolab, UNDO_0060_SCHEMA } from '@konjir/engine/testing';
-import { ARCHIVABLE, AUDIT_ACTIONS, KINDS,
-  ACCESS_LEVELS, ACCOUNT_KINDS, ACTOR_KINDS, CASE_FILE_STATES, INVITE_LEVELS, MARK_REASONS, ORG_ROLES, OUTBOX_KINDS, OUTBOX_STATES, POSITION_VERDICTS, QUERY_KINDS, QUERY_STATES,
-  ACT_FOR, DOC_MARK_REASONS, DOC_MARK_SETTLED, EVIDENCE_KINDS, HOST_REQUEST_KINDS, NOTIFICATION_LEVELS, PUSH_PLATFORMS, JOB_ENDS, JOB_KINDS, JOB_OUTCOMES, REVIEW_REQUEST_STATES, RULING_EFFECTS, VERSION_STATES, VISIBILITIES, WORK_EVENT_KINDS, WORK_STATES, type WorkFields,
+import { Konnect, sessionKey } from '@konjir/engine';
+import { people, persistentStore, rejection, testStore, thrown, type Store, TestKonnect, UNDO_0060_SCHEMA } from '@konjir/engine/testing';
+import {
+  ARCHIVABLE, AUDIT_ACTIONS, ACCESS_LEVELS, ACCOUNT_KINDS, ACTOR_KINDS, INVITE_LEVELS, ORG_ROLES, OUTBOX_KINDS, OUTBOX_STATES,
+  ACT_FOR, HOST_REQUEST_KINDS, NOTIFICATION_LEVELS, PUSH_PLATFORMS, VISIBILITIES,
 } from '@konjir/types';
 
 const versions = MIGRATIONS.map((m) => m.version);
@@ -28,6 +27,153 @@ const versions = MIGRATIONS.map((m) => m.version);
 const UNDO_0060 = `${UNDO_0060_SCHEMA}
   delete from kj_migration where version = 60;`;
 
+/**
+ * How many migrations take a database to 0068. 0069 drops Kolab's tables, which no undo puts back,
+ * so a case that undoes migrations from today's schema starts at 0068 instead: migrated there
+ * (migrate's `migrations`), or filled with a database's rows that today's Kolab wrote (at0068).
+ */
+const AT_0068 = 68;
+
+/**
+ * 0070 renames konnect's tables and columns (and an organization's teams to org teams). A case of
+ * an older migration stops at 0069, the schema the names its rows use belong to, and compares what
+ * it reached with a fresh database at 0069 (schemaAt0069).
+ */
+const TO_0069 = { migrations: MIGRATIONS.slice(0, 69) };
+
+/** The schema a fresh database reaches through the files up to 0069. */
+async function schemaAt0069() {
+  return withDb(async (db) => { await migrate(db, TO_0069); return schemaOf(db); });
+}
+
+/** Up to 0070: 0071 drops the role and the layers, which the case of 0070 still fills and reads. */
+const TO_0070 = { migrations: MIGRATIONS.slice(0, 70) };
+
+/** The schema a fresh database reaches through the files up to 0070. */
+async function schemaAt0070() {
+  return withDb(async (db) => { await migrate(db, TO_0070); return schemaOf(db); });
+}
+
+/** Up to 0071: 0072 drops what only Sign in with Apple used. */
+const TO_0071 = { migrations: MIGRATIONS.slice(0, 71) };
+
+/** The schema a fresh database reaches through the files up to 0071. */
+async function schemaAt0071() {
+  return withDb(async (db) => { await migrate(db, TO_0071); return schemaOf(db); });
+}
+
+/**
+ * What 0070 renamed, as at0068 copies a database at today's schema into one at 0068: each table's
+ * old name by its new one, each column's old name by its table's new name and its own (and every
+ * team_id was a kolab_id), and the values whose words it changed, back as they were.
+ */
+const RENAMED_0070: Record<string, string> = {
+  org_team: 'team', org_team_member: 'team_member',
+  team: 'kolab', team_chat: 'kolab_chat', team_chat_agent: 'kolab_chat_agent', team_grant: 'kolab_grant', team_host: 'kolab_host',
+  team_host_request: 'kolab_host_request', team_invitation: 'kolab_invitation', team_lease: 'kolab_lease',
+};
+const RENAMED_COLUMNS_0070: Record<string, Record<string, string>> = {
+  org_team_member: { org_team_id: 'team_id' },
+  team_grant: { org_team_id: 'team_id', team_id: 'kolab_id' },
+  oauth_code: { team: 'kolab' },
+  oauth_setup: { team: 'kolab', team_made: 'kolab_made' },
+};
+/** A column's value at 0068, as SQL, from today's column `c` of table `t`. */
+const valueAt0068 = (t: string, c: string, now: string) =>
+  t === 'archive_event' && c === 'target_kind' ? `case "${now}" when 'team' then 'kolab' else "${now}" end`
+  : t === 'audit_event' && c === 'action' ? `case "${now}" when 'team.erased' then 'kolab.erased' else "${now}" end`
+  : /_by$/.test(c) ? `case "${now}" when 'system' then 'kolab' else "${now}" end`
+  : `"${now}"`;
+
+/**
+ * What 0071 dropped, as at0068 fills it from a row at today's schema, by each table's name at 0068:
+ * a session's role (an agent's was engineer, a person's product), a code's role, and a grant's
+ * layers (Write and above covered both, Read and Triage neither).
+ */
+const DROPPED_0071: Record<string, Record<string, string>> = {
+  session: { active_role: `case when exists (select 1 from actor a where a.id = session.actor_id and a.kind = 'agent') then 'engineer' else 'product' end` },
+  oauth_code: { role: `'product'` },
+  kolab_grant: { functional: `level not in ('read', 'triage')`, technical: `level not in ('read', 'triage')` },
+};
+
+/**
+ * Makes `into` a database at 0068 holding every row of `from`, a database at today's schema that a
+ * case filled through Kolab: 0069 dropped nothing konnect's tables hold, so each of them is copied
+ * as it is, parents first, with the tables' own triggers off as it runs (the database's foreign
+ * keys still check every row), and their sequences moved past what was copied. What 0071 dropped is
+ * filled in (DROPPED_0071).
+ */
+async function at0068(from: Store, into: Store) {
+  await withDb(async (src) => withDb(async (dst) => {
+    await migrate(dst, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    const names = async (db: Db) => new Set((await db.query<{ t: string }>(`select tablename as t from pg_tables where schemaname = 'public' and tablename <> 'kj_migration'`)).rows.map((r) => r.t));
+    // Each table at 0068 by its name today (RENAMED_0070), and each of its columns.
+    const today = new Map(Object.entries(RENAMED_0070).map(([now, then]) => [then, now]));
+    const nowName = (t: string) => today.get(t) ?? t;
+    const nowColumn = (t: string, c: string) => Object.entries(RENAMED_COLUMNS_0070[nowName(t)] ?? {}).find(([, then]) => then === c)?.[0] ?? (c === 'kolab_id' ? 'team_id' : c);
+    const have = await names(src);
+    const tables = [...await names(dst)].filter((t) => have.has(nowName(t))).sort();
+    const refs = (await dst.query<{ t: string; ref: string }>(
+      `select conrelid::regclass::text as t, confrelid::regclass::text as ref from pg_constraint where contype = 'f' and connamespace = 'public'::regnamespace`)).rows;
+    const ordered: string[] = [];
+    const visit = (t: string, seen: string[] = []) => {
+      if (ordered.includes(t) || seen.includes(t)) return;
+      for (const r of refs) if (r.t === t && r.ref !== t && tables.includes(r.ref)) visit(r.ref, [...seen, t]);
+      ordered.push(t);
+    };
+    for (const t of tables) visit(t);
+    await dst.transaction(async (tx) => {
+      for (const t of ordered) await tx.exec(`alter table ${t} disable trigger user`);
+      for (const t of ordered) {
+        const cols = (await tx.query<{ c: string }>(
+          `select column_name as c from information_schema.columns where table_schema = 'public' and table_name = $1 and is_generated = 'NEVER'`, [t])).rows.map((r) => r.c);
+        const srcCols = (await src.query<{ c: string; type: string }>(`select column_name as c, data_type as type from information_schema.columns where table_schema = 'public' and table_name = $1`, [nowName(t)])).rows;
+        const there = new Set(srcCols.map((r) => r.c));
+        const text = new Set(srcCols.filter((r) => r.type === 'text').map((r) => r.c));
+        const filled = DROPPED_0071[t] ?? {};
+        const copied = cols.filter((c) => there.has(nowColumn(t, c)) || c in filled);
+        const list = copied.map((c) => `"${c}"`).join(', ');
+        const valueOf = (c: string) => (c in filled && !there.has(nowColumn(t, c)) ? filled[c]
+          : text.has(nowColumn(t, c)) ? valueAt0068(t, c, nowColumn(t, c)) : `"${nowColumn(t, c)}"`);
+        const rows = (await src.query<{ rows: unknown[] }>(
+          `select coalesce(json_agg(x), '[]'::json) as rows from (select ${copied.map((c) => `${valueOf(c)} as "${c}"`).join(', ')} from ${nowName(t)}) x`)).rows[0].rows;
+        if (rows.length) await tx.query(`insert into ${t} (${list}) overriding system value select ${list} from json_populate_recordset(null::${t}, $1)`, [JSON.stringify(rows)]);
+        for (const c of cols) {
+          const seq = (await tx.query<{ s: string | null }>(`select pg_get_serial_sequence($1, $2) as s`, [t, c])).rows[0].s;
+          if (seq && rows.length) await tx.query(`select setval($1, (select max("${c}") from ${t}))`, [seq]);
+        }
+      }
+      for (const t of ordered) await tx.exec(`alter table ${t} enable trigger user`);
+    });
+  }, into), from);
+}
+
+/** Undoes 0068 on a database at 0068: team sessions' column, indexes and trigger. */
+const UNDO_0068 = String.raw`drop trigger session_end_teams on session;
+  drop function kj_session_end_teams();
+  drop index one_open_team_session;
+  drop index one_open_session_per_machine;
+  create unique index one_open_session_per_machine on session(actor_id, machine_key) where ended_at is null;
+  alter table session drop constraint session_team_of_not_own;
+  alter table session drop column team_of;
+  delete from kj_migration where version = 68;`;
+/** Undoes 0067 on a database at 0067: web push's two tables, and the audit log's action. */
+const UNDO_0067 = String.raw`drop table web_push_subscription;
+  drop table web_push_vapid;
+  create or replace function kj_audit_subject_is_actor(p_action text) returns boolean
+  language sql immutable as $$
+  select p_action in ('grant.set', 'grant.removed', 'member.set', 'member.removed', 'team_member.added', 'team_member.removed',
+                      'admin.granted', 'admin.revoked', 'admin.elevated', 'admin.lowered', 'push_device.unregistered', 'host.ended',
+                      'account.deleted')
+$$;
+  alter table audit_event drop constraint audit_event_action_check;
+  alter table audit_event add constraint audit_event_action_check check (action in
+  ('grant.set', 'grant.removed', 'member.set', 'member.removed',
+   'team_member.added', 'team_member.removed', 'outbox.retried',
+   'admin.granted', 'admin.revoked', 'admin.elevated', 'admin.lowered', 'break_glass.used',
+   'work_lease.set', 'repository.registered', 'repository.archived', 'policy.set', 'ruling.backdated',
+   'host.ended', 'kolab.erased', 'push_device.unregistered', 'account.deleted'));
+  delete from kj_migration where version = 67;`;
 /** Undoes 0066 on a database at 0066. */
 const UNDO_0066 = String.raw`drop table doc_link_removal;
   drop table doc_mark;
@@ -135,16 +281,15 @@ test('a fresh database reaches the current schema through the files, and Kolab w
     expect((await schemaOf(db)).filter((l) => l.startsWith('grant') && l.includes(' kj_migration '))).toStrictEqual([]);
   }, store);
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
-    await people(kolab, 'alice');
-    const product = await kolab.openSession('alice', 'product');
-    await kolab.createNode(product, 'spec', 'Orders', 'orders');
-    await kolab.commit(product, 'orders', { elements: els({ R1: 'Orders can be cancelled.' }) });
-  } finally { await kolab.close(); }
+    await people(konnect, 'alice');
+    const product = await konnect.openSession('alice');
+    await konnect.sendChannelMessage(product, 'general', 'Orders can be cancelled.');
+  } finally { await konnect.close(); }
 });
 
-test("the database's value lists are @konjir/types' MARK_REASONS, QUERY_KINDS, QUERY_STATES, ACTOR_KINDS, ACCOUNT_KINDS, ORG_ROLES, ACCESS_LEVELS, VISIBILITIES, VERSION_STATES, REVIEW_REQUEST_STATES, OUTBOX_KINDS, OUTBOX_STATES, CASE_FILE_STATES, POSITION_VERDICTS, RULING_EFFECTS, ARCHIVABLE, AUDIT_ACTIONS, KINDS, WORK_STATES, WORK_EVENT_KINDS, EVIDENCE_KINDS, JOB_KINDS, JOB_OUTCOMES, JOB_ENDS, HOST_REQUEST_KINDS, PUSH_PLATFORMS and NOTIFICATION_LEVELS", async () => {
+test("the database's value lists are @konjir/types' ACTOR_KINDS, ACCOUNT_KINDS, ORG_ROLES, ACCESS_LEVELS, VISIBILITIES, OUTBOX_KINDS, OUTBOX_STATES, ARCHIVABLE, AUDIT_ACTIONS, INVITE_LEVELS, HOST_REQUEST_KINDS, PUSH_PLATFORMS, NOTIFICATION_LEVELS and ACT_FOR", async () => {
   // A new value in either list needs a migration that redefines the check (README.md, "Changing the schema").
   await withDb(async (db) => {
     await migrate(db);
@@ -152,41 +297,21 @@ test("the database's value lists are @konjir/types' MARK_REASONS, QUERY_KINDS, Q
       const r = await db.query<{ def: string }>(`select pg_get_constraintdef(oid) as def from pg_constraint where conname = $1`, [name]);
       return [...r.rows[0].def.matchAll(/'([^']*)'/g)].map((m) => m[1]).sort();
     };
-    expect(await check('invalidation_reason_check')).toStrictEqual([...MARK_REASONS].sort());
-    expect(await check('query_kind_check')).toStrictEqual([...QUERY_KINDS].sort());
-    expect(await check('query_state_check')).toStrictEqual([...QUERY_STATES].sort());
     expect(await check('actor_kind_check')).toStrictEqual([...ACTOR_KINDS].sort());
     expect(await check('account_kind_check')).toStrictEqual([...ACCOUNT_KINDS].sort());
     expect(await check('org_member_role_check')).toStrictEqual([...ORG_ROLES].sort());
-    expect(await check('kolab_grant_level_check')).toStrictEqual([...ACCESS_LEVELS].sort());
-    expect(await check('kolab_base_permission_check')).toStrictEqual([...ACCESS_LEVELS].sort());
-    expect(await check('kolab_visibility_check')).toStrictEqual([...VISIBILITIES].sort());
-    expect(await check('version_state_check')).toStrictEqual([...VERSION_STATES].sort());
-    expect(await check('review_request_state_check')).toStrictEqual([...REVIEW_REQUEST_STATES].sort());
+    expect(await check('team_grant_level_check')).toStrictEqual([...ACCESS_LEVELS].sort());
+    expect(await check('team_base_permission_check')).toStrictEqual([...ACCESS_LEVELS].sort());
+    expect(await check('team_visibility_check')).toStrictEqual([...VISIBILITIES].sort());
     expect(await check('outbox_kind_check')).toStrictEqual([...OUTBOX_KINDS].sort());
     expect(await check('outbox_state_check')).toStrictEqual([...OUTBOX_STATES].sort());
-    expect(await check('case_file_state_check')).toStrictEqual([...CASE_FILE_STATES].sort());
-    expect(await check('position_verdict_check')).toStrictEqual([...POSITION_VERDICTS].sort());
     expect(await check('archive_event_kind_check')).toStrictEqual([...ARCHIVABLE].sort());
     expect(await check('audit_event_action_check')).toStrictEqual([...AUDIT_ACTIONS].sort());
-    expect(await check('ruling_verdict_check')).toStrictEqual([...POSITION_VERDICTS].sort());
-    expect(await check('ruling_effect_check')).toStrictEqual([...RULING_EFFECTS].sort());
-    expect(await check('position_seeks_check')).toStrictEqual([...RULING_EFFECTS].sort());
-    expect(await check('kolab_invite_level_check')).toStrictEqual([...INVITE_LEVELS].sort());
-    expect(await check('kolab_invitation_level_check')).toStrictEqual([...INVITE_LEVELS].sort());
-    expect(await check('node_kind_check')).toStrictEqual([...KINDS].sort());
-    expect(await check('work_package_state_check')).toStrictEqual([...WORK_STATES].sort());
-    expect(await check('work_event_kind_check')).toStrictEqual([...WORK_EVENT_KINDS].sort());
-    expect(await check('evidence_kind_check')).toStrictEqual([...EVIDENCE_KINDS].sort());
-    expect(await check('job_kind_check')).toStrictEqual([...JOB_KINDS].sort());
-    expect(await check('job_outcome_check')).toStrictEqual([...JOB_OUTCOMES].sort());
-    expect(await check('job_said_check')).toStrictEqual([...JOB_ENDS].sort());
-    expect(await check('kolab_host_request_kind_check')).toStrictEqual([...HOST_REQUEST_KINDS].sort());
+    expect(await check('team_invitation_level_check')).toStrictEqual([...INVITE_LEVELS].sort());
+    expect(await check('team_host_request_kind_check')).toStrictEqual([...HOST_REQUEST_KINDS].sort());
     expect(await check('push_device_platform_check')).toStrictEqual([...PUSH_PLATFORMS].sort());
     expect(await check('notification_pref_level_check')).toStrictEqual([...NOTIFICATION_LEVELS].sort());
     expect(await check('agent_profile_act_for_check')).toStrictEqual([...ACT_FOR].sort());
-    expect(await check('doc_mark_reason_check')).toStrictEqual([...DOC_MARK_REASONS].sort());
-    expect(await check('doc_mark_settled_how_check')).toStrictEqual([...DOC_MARK_SETTLED].sort());
   });
 });
 
@@ -224,7 +349,7 @@ test('a database from release 0.5, before the query columns, is baselined and re
   });
 });
 
-test('a database at 0001 reaches 0002: its actors become persons, their sessions and authorship hold, and they can own agents', async () => {
+test('a database at 0001 reaches 0002: its actors become persons, their sessions hold, and they can own agents', async () => {
   const store = await persistentStore();
   await withDb(async (db) => {
     // What the test server's RDS database is before this release: 0001, with people, a session and a version.
@@ -246,200 +371,19 @@ test('a database at 0001 reaches 0002: its actors become persons, their sessions
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
-    expect(await kolab.sessionInfo('kjs_old')).toStrictEqual({
-      session: sessionKey('kjs_old'), actor: 'lee', kind: 'person', owner: null, role: 'product', layer: 'functional',
-      kolab: 'kolab', access: { level: 'write', layers: ['functional', 'technical'] },   // 0006
+    expect(await konnect.sessionInfo('kjs_old')).toStrictEqual({
+      session: sessionKey('kjs_old'), actor: 'lee', kind: 'person', owner: null,
+      team: 'kolab', access: { level: 'write' },   // 0006
     });
-    expect(await kolab.author('v1')).toStrictEqual({ actor: 'lee', kind: 'person', owner: null, role: 'product' });
-    await kolab.addActor('lee-pm', { owner: 'lee' });
-    await kolab.grant('kolab', 'lee-pm', 'write');
-    const token = await kolab.openSession('lee-pm', 'product');   // beside Lee's own open session
-    // Lee's own session, from before 0002, makes him a reviewer of his agent's versions (D33).
-    const v2 = await commitReviewed(kolab, token, 'kjs_old', 'orders', { elements: els({ R1: 'Orders can be cancelled within an hour.' }) });
-    expect(await kolab.author(v2)).toStrictEqual({ actor: 'lee-pm', kind: 'agent', owner: 'lee', role: 'product' });
-  } finally { await kolab.close(); }
-});
-
-test('a database at 0002 reaches 0003: settled versions get the base the old check implied, and open drafts none, so they are redrafted', async () => {
-  const store = await persistentStore();
-  await withDb(async (db) => {
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, 2) })).toStrictEqual({ baselined: false, applied: [1, 2] });
-    // Lee's draft d2 was opened on v1; Pat committed v3 since. A rejected r4 and an open draft d5 sit above it.
-    await db.exec(`
-      insert into actor(id, name) values ('lee', 'Lee'), ('pat', 'Pat');
-      insert into session(id, actor_id, active_role) values ('kjs_lee', 'lee', 'product');
-      insert into node(id, kind, layer, title) values ('orders', 'functional_spec', 'functional', 'Orders');
-      insert into version(id, node_id, seq, layer, state, actor_id, active_role) values
-        ('v1', 'orders', 1, 'functional', 'committed', 'lee', 'product'),
-        ('d2', 'orders', 2, 'functional', 'drafted', 'lee', 'product'),
-        ('v3', 'orders', 3, 'functional', 'committed', 'pat', 'product'),
-        ('r4', 'orders', 4, 'functional', 'rejected', 'pat', 'product'),
-        ('d5', 'orders', 5, 'functional', 'drafted', 'lee', 'product');
-      insert into element(version_id, element_id, ord, text, fingerprint) values
-        ('v1', 'R1', 0, 'Orders can be cancelled.', 'x'), ('d2', 'R1', 0, 'Orders can be cancelled by Lee.', 'x'),
-        ('v3', 'R1', 0, 'Orders can be cancelled by Pat.', 'x'), ('r4', 'R1', 0, 'No.', 'x'),
-        ('d5', 'R1', 0, 'Orders can be cancelled within an hour.', 'x');`);
-
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: versions.slice(2) });
-    expect((await db.query(`select id, base_version_id from version order by seq`)).rows).toStrictEqual([
-      { id: 'v1', base_version_id: null },
-      { id: 'd2', base_version_id: null },   // open drafts: their true base is unknowable
-      { id: 'v3', base_version_id: 'v1' },
-      { id: 'r4', base_version_id: 'v3' },
-      { id: 'd5', base_version_id: null },
-    ]);
-  }, store);
-  expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
-
-  const kolab = await TestKolab.open(store);
-  try {
-    // Each open draft is rejected as stale, to be redrafted, rather than risk committing over an
-    // edit it never saw: d5 may have been drafted before v3 committed.
-    expect(await kolab.review('d2')).toMatchObject({ ok: false, stale: true });
-    expect(await kolab.review('d5')).toMatchObject({ ok: false, stale: true });
-    expect((await kolab.latestCommitted('orders'))!.id).toBe('v3');
-  } finally { await kolab.close(); }
-});
-
-test('a database at 0003 reaches 0004: marks from failed rebases become rebase_failed, one open per variant on its live version, each with a question', async () => {
-  const store = await persistentStore();
-  await withDb(async (db) => {
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, 3) })).toStrictEqual({ baselined: false, applied: [1, 2, 3] });
-    // P is at p4. Variant V sits on p1. Before W1.17, rebases onto p2 and p3 failed, leaving mA
-    // and mB; then W1.17 re-pointed the older, mA, at p4's failure and reworded its question.
-    // V also has an older, settled failure (m0) and a changed mark (m4).
-    // W's failure has no question: W1.17's first commit could swallow a failure to ask.
-    // X's failure was marked on x1 just after x2 superseded it, with no lock to stop it.
-    // Y's failure sits on y0, but Y has since committed y1 onto p4, P's latest.
-    await db.exec(`
-      insert into actor(id, name) values ('lee', 'Lee');
-      insert into session(id, actor_id, active_role) values ('kjs_lee', 'lee', 'product');
-      insert into node(id, kind, layer, title) values
-        ('P', 'functional_spec', 'functional', 'P'), ('V', 'prototype', 'functional', 'V'),
-        ('W', 'prototype', 'functional', 'W'), ('X', 'prototype', 'functional', 'X'),
-        ('Y', 'prototype', 'functional', 'Y');   -- the variants are prototypes: a kolab holds one spec (0027)
-      insert into version(id, node_id, seq, parent_version_id, base_version_id, layer, state, actor_id, active_role) values
-        ('p1', 'P', 1, null, null, 'functional', 'committed', 'lee', 'product'),
-        ('p2', 'P', 2, null, 'p1', 'functional', 'committed', 'lee', 'product'),
-        ('p3', 'P', 3, null, 'p2', 'functional', 'committed', 'lee', 'product'),
-        ('p4', 'P', 4, null, 'p3', 'functional', 'committed', 'lee', 'product'),
-        ('v1', 'V', 1, 'p1', null, 'functional', 'committed', 'lee', 'product'),
-        ('w1', 'W', 1, 'p1', null, 'functional', 'committed', 'lee', 'product'),
-        ('x1', 'X', 1, 'p1', null, 'functional', 'committed', 'lee', 'product'),
-        ('x2', 'X', 2, 'p1', 'x1', 'functional', 'committed', 'lee', 'product'),
-        ('y0', 'Y', 1, 'p1', null, 'functional', 'committed', 'lee', 'product'),
-        ('y1', 'Y', 2, 'p4', 'y0', 'functional', 'committed', 'lee', 'product');
-      insert into element(version_id, element_id, ord, text, fingerprint) values
-        ('p1', 'E1', 0, 'One.', 'x'), ('p2', 'E1', 0, 'Two.', 'x'), ('p3', 'E1', 0, 'Three.', 'x'),
-        ('p4', 'E1', 0, 'Four.', 'x'), ('v1', 'E1', 0, 'One.', 'x'), ('w1', 'E1', 0, 'One.', 'x'),
-        ('x1', 'E1', 0, 'One.', 'x'), ('x2', 'E1', 0, 'One.', 'x'), ('y0', 'E1', 0, 'One.', 'x'),
-        ('y1', 'E1', 0, 'Four.', 'x');
-      insert into invalidation(id, version_id, triggered_by, reason, state, cleared_by, created_at) values
-        ('m0', 'v1', 'p1', 'review_failed', 'cleared', 'rebase v0 passed review', '2026-01-01'),
-        ('mA', 'v1', 'p4', 'review_failed', 'open', null, '2026-01-02'),
-        ('mB', 'v1', 'p3', 'review_failed', 'open', null, '2026-01-03'),
-        ('m3', 'w1', 'p3', 'review_failed', 'open', null, '2026-01-03'),
-        ('m4', 'v1', 'p2', 'changed', 'open', null, '2026-01-02'),
-        ('mX', 'x1', 'p3', 'review_failed', 'open', null, '2026-01-03'),
-        ('mY', 'y0', 'p3', 'review_failed', 'open', null, '2026-01-03');
-      insert into query(id, version_id, invalidation_id, question) values
-        ('qA', 'v1', 'mA', 'Rebasing onto the new parent failed review: p4 says no.'),
-        ('qB', 'v1', 'mB', 'Rebasing onto the new parent failed review: p3 says no.'),
-        ('qX', 'x1', 'mX', 'Rebasing onto the new parent failed review: no.'),
-        ('qY', 'y0', 'mY', 'Rebasing onto the new parent failed review: no.');`);
-
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: versions.slice(3) });
-    expect((await db.query(`select id, version_id, triggered_by, reason, state, cleared_by from invalidation order by id collate "C"`)).rows).toStrictEqual([
-      { id: 'm0', version_id: 'v1', triggered_by: 'p1', reason: 'rebase_failed', state: 'cleared', cleared_by: 'rebase v0 passed review' },
-      { id: 'm3', version_id: 'w1', triggered_by: 'p3', reason: 'rebase_failed', state: 'open', cleared_by: null },
-      { id: 'm4', version_id: 'v1', triggered_by: 'p2', reason: 'changed', state: 'open', cleared_by: null },
-      // The newest parent wins, not the newest mark.
-      { id: 'mA', version_id: 'v1', triggered_by: 'p4', reason: 'rebase_failed', state: 'open', cleared_by: null },
-      { id: 'mB', version_id: 'v1', triggered_by: 'p3', reason: 'rebase_failed', state: 'cleared', cleared_by: 'merged into mA by migration 0004' },
-      // Moved to X's live version, where the engine finds it.
-      { id: 'mX', version_id: 'x2', triggered_by: 'p3', reason: 'rebase_failed', state: 'open', cleared_by: null },
-      { id: 'mY', version_id: 'y1', triggered_by: 'p3', reason: 'rebase_failed', state: 'cleared',
-        cleared_by: "settled by migration 0004: y1 sits on the parent's latest version" },
-    ]);
-    expect((await db.query(`select id, invalidation_id, state, answer from query order by id collate "C"`)).rows).toStrictEqual([
-      { id: 'q0004_m3', invalidation_id: 'm3', state: 'open', answer: null },
-      { id: 'qA', invalidation_id: 'mA', state: 'open', answer: null },
-      { id: 'qB', invalidation_id: 'mB', state: 'answered', answer: 'merged into mark mA, the one failed rebase this variant keeps open' },
-      { id: 'qX', invalidation_id: 'mX', state: 'open', answer: null },
-      { id: 'qY', invalidation_id: 'mY', state: 'answered', answer: "resolved: the variant sits on its parent's latest version" },
-    ]);
-  }, store);
-  expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
-
-  const kolab = await TestKolab.open(store);
-  try {
-    expect((await kolab.openQueries()).find((q) => q.id === 'q0004_m3')?.question).toMatch(/^Rebasing onto the new parent failed; the reason was not recorded\./);
-    // P's next commit rebases the variants, and each rebase that passes settles its mark.
-    await kolab.commit('kjs_lee', 'P', { elements: els({ E1: 'Five.' }) });
-    await kolab.drainOutbox();
-    expect((await kolab.openMarks()).map((m) => m.reason)).toStrictEqual(['changed']);
-    expect((await kolab.openQueries())).toStrictEqual([]);
-  } finally { await kolab.close(); }
-});
-
-test('a database at 0004 reaches 0005: a ruling can be stored with no case file, naming what it rules on, and positions carry their own verdicts', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'optional_case_file');
-  expect(at).toBe(4);
-  await withDb(async (db) => {
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, at) })).toStrictEqual({ baselined: false, applied: versions.slice(0, at) });
-    await db.exec(`
-      insert into actor(id, name) values ('lee', 'Lee');
-      insert into node(id, kind, layer, title) values ('orders', 'functional_spec', 'functional', 'Orders');
-      insert into version(id, node_id, seq, layer, state, actor_id, active_role) values
-        ('v1', 'orders', 1, 'functional', 'committed', 'lee', 'product');
-      insert into case_file(id, version_id, element_id, state) values ('c1', 'v1', 'R1', 'ruled');
-      insert into position(id, case_file_id, actor_id, claim, evidence) values
-        ('p1', 'c1', 'lee-pm', 'R1 stands.', '[]'), ('p2', 'c1', 'lee-eng', 'R1 cannot be met.', '[]');
-      insert into ruling(id, case_file_id, actor_id, verdict, text) values ('r1', 'c1', 'lee', 'sustained', 'The spec stands.');`);
-    // Before: a ruling needs a case file.
-    expect(await rejection(db.query(`insert into ruling(id, actor_id, verdict, text) values ('r0', 'lee', 'sustained', 'No case.')`)))
-      .toMatch(/case_file_id/);
-
-    // Checked at 0005 itself, so each assertion below hits the constraint it names; 0006's kolab
-    // keys would otherwise refuse some of these rows first.
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).toStrictEqual({ baselined: false, applied: [versions[at]] });
-    // A ruling given directly (CASE3, D16): its author, what it rules on, its body and what it
-    // replaces. No case file, and no sustained/overruled outcome.
-    await db.exec(`
-      insert into ruling(id, actor_id, version_id, element_id, text, replaces) values
-        ('d16', 'lee', 'v1', 'R1', 'A ruling can stand without a case file.', 'A ruling only resolves a case file.');
-      insert into ruling(id, actor_id, version_id, text) values ('d17', 'lee', 'v1', 'Prior Art stays outside the model.');`);
-    expect((await db.query(`select id, case_file_id, version_id, element_id, actor_id, verdict, text, replaces from ruling order by id collate "C"`)).rows).toStrictEqual([
-      { id: 'd16', case_file_id: null, version_id: 'v1', element_id: 'R1', actor_id: 'lee', verdict: null,
-        text: 'A ruling can stand without a case file.', replaces: 'A ruling only resolves a case file.' },
-      { id: 'd17', case_file_id: null, version_id: 'v1', element_id: null, actor_id: 'lee', verdict: null,
-        text: 'Prior Art stays outside the model.', replaces: null },
-      { id: 'r1', case_file_id: 'c1', version_id: null, element_id: null, actor_id: 'lee', verdict: 'sustained', text: 'The spec stands.', replaces: null },
-    ]);
-    // Each position of a case file gets its own outcome (CASE2).
-    await db.exec(`update position set verdict = case id when 'p1' then 'sustained' else 'overruled' end`);
-    expect((await db.query(`select id, verdict from position order by id`)).rows)
-      .toStrictEqual([{ id: 'p1', verdict: 'sustained' }, { id: 'p2', verdict: 'overruled' }]);
-    expect(await rejection(db.query(`update position set verdict = 'maybe' where id = 'p1'`))).toMatch(/position_verdict_check/);
-
-    // A ruling rules on a case file or on a version, never neither or both, and an element only
-    // within a version.
-    expect(await rejection(db.query(`insert into ruling(id, actor_id, text) values ('r2', 'lee', 'On nothing.')`)))
-      .toMatch(/ruling_subject_check/);
-    expect(await rejection(db.query(`insert into ruling(id, case_file_id, version_id, actor_id, text) values ('r3', 'c1', 'v1', 'lee', 'Both.')`)))
-      .toMatch(/ruling_subject_check/);
-    expect(await rejection(db.query(`insert into ruling(id, case_file_id, element_id, actor_id, text) values ('r4', 'c1', 'R1', 'lee', 'Stray element.')`)))
-      .toMatch(/ruling_subject_check/);
-    expect(await rejection(db.query(`insert into ruling(id, version_id, actor_id, text) values ('r5', 'nope', 'lee', 'No such version.')`)))
-      .toMatch(/ruling_version_id_fkey/);
-    expect(await rejection(db.query(`insert into ruling(id, case_file_id, actor_id, verdict, text) values ('r6', 'c1', 'lee', 'maybe', 'Neither.')`)))
-      .toMatch(/ruling_verdict_check/);
-    expect((await migrate(db)).applied).toStrictEqual(versions.slice(at + 1));
-  }, store);
-  expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
+    await konnect.addActor('lee-pm', { owner: 'lee' });
+    await konnect.grant('kolab', 'lee-pm', 'write');
+    const token = await konnect.openSession('lee-pm');   // beside Lee's own open session
+    // Lee's agent and Lee's own session, from before 0002, both work.
+    await konnect.sendMessage(token, 'lee', 'Orders can be cancelled within an hour.');
+    expect((await konnect.readMessages('kjs_old')).messages.map((m) => m.message)).toStrictEqual(['Orders can be cancelled within an hour.']);
+  } finally { await konnect.close(); }
 });
 
 test('a database at 0005 reaches 0006: its data becomes the kolab `kolab` of the organization konjir, and everyone keeps working in it', async () => {
@@ -475,48 +419,44 @@ test('a database at 0005 reaches 0006: its data becomes the kolab `kolab` of the
       insert into ruling(id, case_file_id, actor_id, text) values ('r1', 'c1', 'lee', 'It stands.');`);
 
     expect(await migrate(db)).toStrictEqual({ baselined: false, applied: versions.slice(at) });
-    expect((await db.query(`select id, owner_id, title, visibility from kolab`)).rows).toStrictEqual([{ id: 'kolab', owner_id: 'konjir', title: 'Kolab', visibility: 'private' }]);
+    expect((await db.query(`select id, owner_id, title, visibility from team`)).rows).toStrictEqual([{ id: 'kolab', owner_id: 'konjir', title: 'Kolab', visibility: 'private' }]);
     expect((await db.query(`select id, kind from account order by id collate "C"`)).rows).toStrictEqual([
       { id: 'konjir', kind: 'organization' }, { id: 'lee', kind: 'user' }, { id: 'mirror-product', kind: 'user' }, { id: 'pat', kind: 'user' },
     ]);
     expect((await db.query(`select user_id, role from org_member where org_id = 'konjir' order by user_id collate "C"`)).rows).toStrictEqual([
       { user_id: 'lee', role: 'member' }, { user_id: 'mirror-product', role: 'member' }, { user_id: 'pat', role: 'member' },
     ]);
-    expect((await db.query(`select coalesce(user_id, agent_id) as who, level, functional, technical from kolab_grant order by coalesce(user_id, agent_id) collate "C"`)).rows).toStrictEqual([
-      { who: 'lee', level: 'write', functional: true, technical: true },
-      { who: 'lee-pm', level: 'write', functional: true, technical: true },
-      { who: 'mirror-product', level: 'write', functional: true, technical: true },
-      { who: 'pat', level: 'write', functional: true, technical: true },
+    expect((await db.query(`select coalesce(user_id, agent_id) as who, level from team_grant order by coalesce(user_id, agent_id) collate "C"`)).rows).toStrictEqual([
+      { who: 'lee', level: 'write' }, { who: 'lee-pm', level: 'write' }, { who: 'mirror-product', level: 'write' }, { who: 'pat', level: 'write' },
     ]);
-    // Every row is keyed by it.
-    for (const t of ['session', 'node', 'version', 'element', 'delta', 'edge', 'invalidation', 'invalidation_cause', 'query', 'case_file', 'position', 'precedent', 'ruling']) {
-      expect(`${t}: ${JSON.stringify((await db.query(`select distinct kolab_id from ${t}`)).rows)}`).toBe(`${t}: [{"kolab_id":"kolab"}]`);
+    // Every row is keyed by it (Kolab's own tables, which 0069 drops, as well).
+    for (const t of ['session']) {
+      expect(`${t}: ${JSON.stringify((await db.query(`select distinct team_id from ${t}`)).rows)}`).toBe(`${t}: [{"team_id":"kolab"}]`);
     }
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
     // Open sessions keep working, in kolab, with the access everyone had before.
-    expect(await kolab.sessionInfo('kjs_pm')).toMatchObject({ actor: 'lee-pm', owner: 'lee', kolab: 'kolab', access: { level: 'write', layers: ['functional', 'technical'] } });
-    // Everyone holds Write on both layers, so pat, say, reviews lee-pm's version (W1.6).
-    const pat = await kolab.openSession('pat', 'product');
-    const v2 = await commitReviewed(kolab, 'kjs_pm', pat, 'kolab', { elements: els({ TEN1: 'Konjir is one hosted service that every account shares.' }) });
-    expect(await kolab.author(v2)).toStrictEqual({ actor: 'lee-pm', kind: 'agent', owner: 'lee', role: 'product' });
-    expect((await kolab.listNodes(undefined, 'kolab')).map((n) => n.id)).toStrictEqual(['kolab-binding', 'kolab']);
+    expect(await konnect.sessionInfo('kjs_pm')).toMatchObject({ actor: 'lee-pm', owner: 'lee', team: 'kolab', access: { level: 'write' } });
+    // Everyone is a member, so lee-pm, say, writes to pat.
+    const pat = await konnect.openSession('pat');
+    await konnect.sendMessage('kjs_pm', 'pat', 'Konjir is one hosted service that every account shares.');
+    expect((await konnect.readMessages(pat)).messages.map((m) => m.from)).toStrictEqual(['lee-pm']);
     // An agent of the organization now, which a person's agent couldn't be before.
-    await kolab.addActor('konjir-bot', { owner: 'konjir' });
-    await kolab.grant('kolab', 'konjir-bot', 'read');
-    expect(await kolab.access('konjir-bot', 'kolab')).toStrictEqual({ level: 'read', layers: [] });
+    await konnect.addActor('konjir-bot', { owner: 'konjir' });
+    await konnect.grant('kolab', 'konjir-bot', 'read');
+    expect(await konnect.access('konjir-bot', 'kolab')).toStrictEqual({ level: 'read' });
     // Lee's grant can shrink like anyone's: her agent's open session narrows to it.
-    await kolab.grant('kolab', 'lee', 'write', { layers: ['technical'] });
-    expect((await kolab.sessionInfo('kjs_pm')).access).toStrictEqual({ level: 'write', layers: ['technical'] });
+    await konnect.grant('kolab', 'lee', 'triage');
+    expect((await konnect.sessionInfo('kjs_pm')).access).toStrictEqual({ level: 'triage' });
     const ended: string[] = [];
-    kolab.onEvent((e) => { if ('session' in e) ended.push(e.id); });
+    konnect.onEvent((e) => { if ('session' in e) ended.push(e.id); });
     // With no grant, and no base permission for members, Lee reaches nothing: her session ends, and so does her agent's.
-    expect(await kolab.revoke('kolab', 'lee')).toStrictEqual({ ended: 2 });
+    expect(await konnect.revoke('kolab', 'lee')).toStrictEqual({ ended: 2 });
     expect(ended.sort()).toStrictEqual([sessionKey('kjs_lee'), sessionKey('kjs_pm')].sort());
-  } finally { await kolab.close(); }
+  } finally { await konnect.close(); }
 });
 
 test("0006 refuses a database where an actor named konjir would take the organization's id", async () => {
@@ -533,67 +473,6 @@ test("0006 refuses a database where an actor named konjir would take the organiz
     await db.exec(`insert into actor(id, name) values ('lee', 'Lee'); insert into actor(id, name, kind, owner_id) values ('konjir', 'konjir', 'agent', 'lee')`);
     expect(await rejection(migrate(db))).toMatch(/an actor named konjir exists/);
   });
-});
-
-test('0008 refuses a database with a node name no address can name, naming it', async () => {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'node_names');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    await db.exec(`
-      insert into account(id, kind, name) values ('konjir', 'organization', 'Konjir');
-      insert into kolab(id, owner_id, title) values ('kolab', 'konjir', 'Kolab');
-      insert into node(id, kind, layer, title, kolab_id) values
-        ('shop/x', 'functional_spec', 'functional', 'X', 'kolab'), ('fine', 'functional_spec', 'functional', 'Fine', 'kolab');`);
-    expect(await rejection(migrate(db))).toMatch(/0008_node_names\.sql failed: .*these nodes have names no address can name.*: shop\/x \(kolab kolab\); rename them first/);
-    expect((await recorded(db)).map((r) => r.version)).toStrictEqual(versions.slice(0, at));
-  });
-});
-
-test('a database at 0007 reaches 0008: each node keeps its id, which becomes its name in its kolab, and another kolab may use the name', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'node_names');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    // The test server after 0006: Konjir's own kolab, with the spec, its binding and its plan.
-    await db.exec(`
-      insert into account(id, kind, name) values ('konjir', 'organization', 'Konjir'), ('lee', 'user', 'Lee');
-      insert into actor(id, name) values ('lee', 'Lee');
-      insert into kolab(id, owner_id, title) values ('kolab', 'konjir', 'Kolab');
-      insert into node(id, kind, layer, title, kolab_id) values
-        ('kolab', 'functional_spec', 'functional', 'Kolab', 'kolab'),
-        ('kolab-binding', 'technical_binding', 'technical', 'Binding', 'kolab'),
-        ('kolab-plan', 'wbs', 'technical', 'Plan', 'kolab');
-      insert into version(id, node_id, seq, layer, state, actor_id, active_role) values
-        ('s1', 'kolab', 1, 'functional', 'committed', 'lee', 'product');
-      insert into element(version_id, element_id, ord, text, fingerprint) values ('s1', 'TEN1', 0, 'Konjir is one hosted service.', 'x');`);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: versions.slice(at) });
-    expect((await db.query(`select id, name, kolab_id from node order by id`)).rows).toStrictEqual([
-      { id: 'kolab', name: 'kolab', kolab_id: 'kolab' },
-      { id: 'kolab-binding', name: 'kolab-binding', kolab_id: 'kolab' },
-      { id: 'kolab-plan', name: 'kolab-plan', kolab_id: 'kolab' },
-    ]);
-  }, store);
-  expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
-
-  const kolab = await TestKolab.open(store);
-  try {
-    // kj:kolab/kolab, the spec's own address (D15), resolves from anywhere.
-    expect(await kolab.resolve('kj:kolab/kolab@1#TEN1', { system: 'shop' })).toMatchObject({ status: 'ok', content: 'Konjir is one hosted service.' });
-    // 0027: the plan is a plan now, of its kolab's one binding, which binds its kolab's one spec (D77, D78).
-    expect((await kolab.db.query(`select name, kind, parent_node_id from node order by name`)).rows).toStrictEqual([
-      { name: 'kolab', kind: 'spec', parent_node_id: null },
-      { name: 'kolab-binding', kind: 'binding', parent_node_id: 'kolab' },
-      { name: 'kolab-plan', kind: 'plan', parent_node_id: 'kolab-binding' },
-    ]);
-    // Another kolab's binding may be called kolab-binding too, beside its own spec.
-    await kolab.createKolab('shop', { owner: 'lee' });
-    const pm = await kolab.openSession('lee', 'product', { kolab: 'shop' });
-    await kolab.createNode(pm, 'spec', 'Shop', 'shop');
-    await kolab.endSession(pm, { by: 'lee' });
-    const s = await kolab.openSession('lee', 'engineer', { kolab: 'shop' });
-    expect(await kolab.createNode(s, 'binding', 'Binding', 'kolab-binding')).toMatch(/^~[0-9A-Z]{26}$/);
-    expect((await kolab.listNodes(undefined, 'kolab')).map((n) => n.name)).toStrictEqual(['kolab-binding', 'kolab-plan', 'kolab']);   // by kind, then name
-  } finally { await kolab.close(); }
 });
 
 test('a database at 0010 reaches 0011: each session is stored by the hash of its token, and every token handed out keeps working', async () => {
@@ -620,77 +499,33 @@ test('a database at 0010 reaches 0011: each session is stored by the hash of its
       .toStrictEqual([sessionKey(lee), sessionKey(pm), sessionKey(old)].sort());
     expect((await db.query(`select 1 from session where id like 'kjs_%'`)).rows).toStrictEqual([]);
     // And none can be stored again.
-    expect(await rejection(db.query(`insert into session(id, actor_id, active_role, kolab_id, expires_at) values ('kjs_plain', 'lee', 'product', 'kolab', now() + interval '1 day')`)))
+    expect(await rejection(db.query(`insert into session(id, actor_id, team_id, expires_at) values ('kjs_plain', 'lee', 'kolab', now() + interval '1 day')`)))
       .toMatch(/session_id_is_key/);
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
     // Both open tokens still work, the agent's included; whoami names each by its key, never its token.
-    expect(await kolab.sessionOpen(lee)).toBe(true);
-    expect(await kolab.sessionInfo(pm)).toMatchObject({ session: sessionKey(pm), actor: 'lee-pm', owner: 'lee', kolab: 'kolab' });
-    expect(JSON.stringify(await kolab.sessionInfo(pm))).not.toContain(pm);
-    expect(await kolab.sessionOpen(old)).toBe(false);
+    expect(await konnect.sessionOpen(lee)).toBe(true);
+    expect(await konnect.sessionInfo(pm)).toMatchObject({ session: sessionKey(pm), actor: 'lee-pm', owner: 'lee', team: 'kolab' });
+    expect(JSON.stringify(await konnect.sessionInfo(pm))).not.toContain(pm);
+    expect(await konnect.sessionOpen(old)).toBe(false);
     // The hash itself is no token.
-    expect(await kolab.sessionOpen(sessionKey(pm))).toBe(false);
-    expect(await kolab.sessionInfo(lee)).toMatchObject({ session: sessionKey(lee), actor: 'lee', role: 'engineer' });
+    expect(await konnect.sessionOpen(sessionKey(pm))).toBe(false);
+    expect(await konnect.sessionInfo(lee)).toMatchObject({ session: sessionKey(lee), actor: 'lee' });
     // Lee's session ends by her actor, since an admin who didn't keep a token can't name it by one.
-    expect(await kolab.endSession({ actor: 'lee' })).toBe(sessionKey(lee));
-    expect(await kolab.sessionOpen(lee)).toBe(false);
-    // The agent writes with its old token, and Lee, in a new session, reviews it.
-    const reviewer = await kolab.openSession('lee', 'product');
-    const spec = await kolab.createNode(pm, 'spec', 'Kolab', 'kolab');
-    await commitReviewed(kolab, pm, reviewer, spec, { elements: els({ TEN1: 'Konjir is one hosted service.' }) });
+    expect(await konnect.endSession({ actor: 'lee' })).toBe(sessionKey(lee));
+    expect(await konnect.sessionOpen(lee)).toBe(false);
+    // The agent writes with its old token.
+    await konnect.sendChannelMessage(pm, 'general', 'Konjir is one hosted service.');
     // Ending a migrated session by its token tells listeners by the same key.
     const ended: string[] = [];
-    kolab.onEvent((e) => { if ('session' in e) ended.push(e.id); });
-    expect(await kolab.endSession(pm)).toBe(sessionKey(pm));
+    konnect.onEvent((e) => { if ('session' in e) ended.push(e.id); });
+    expect(await konnect.endSession(pm)).toBe(sessionKey(pm));
     expect(ended).toStrictEqual([sessionKey(pm)]);
-    expect(await kolab.sessionOpen(pm)).toBe(false);
-  } finally { await kolab.close(); }
-});
-
-test('a database reaches the rulings migration: rows made before it keep their unknown dates, and every new ruling is dated, says what it does and is a person\'s', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'rulings_and_case_files');
-  expect(at).toBeGreaterThan(MIGRATIONS.findIndex((x) => x.name === 'durable_waits'));
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    // No verb wrote these tables before, so what is there was written by hand, with no dates.
-    await db.exec(`
-      insert into account(id, kind, name) values ('konjir', 'organization', 'Konjir'), ('lee', 'user', 'Lee');
-      insert into actor(id, name) values ('lee', 'Lee');
-      insert into actor(id, name, kind, owner_id) values ('lee-pm', 'Lee PM', 'agent', 'lee');
-      insert into kolab(id, owner_id, title) values ('kolab', 'konjir', 'Kolab');
-      insert into node(id, name, kind, layer, title, kolab_id) values ('kolab', 'kolab', 'functional_spec', 'functional', 'Kolab', 'kolab');
-      insert into version(id, node_id, seq, layer, state, actor_id, active_role) values ('s1', 'kolab', 1, 'functional', 'committed', 'lee', 'product');
-      insert into case_file(id, version_id, element_id, state) values ('c1', 's1', 'CASE4', 'ruled');
-      insert into position(id, case_file_id, actor_id, claim, evidence) values ('p1', 'c1', 'lee-pm', 'Dates matter.', '{"by": "hand"}');
-      insert into ruling(id, case_file_id, actor_id, verdict, text) values ('r1', 'c1', 'lee-pm', 'sustained', 'Record the date.');
-      insert into ruling(id, version_id, element_id, actor_id, text) values ('d16', 's1', 'CASE3', 'lee', 'A ruling can stand without a case file.');`);
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).toStrictEqual({ baselined: false, applied: [versions[at]] });
-    // Nothing is guessed: their dates and effects stay unknown, and the agent's old ruling stays.
-    expect((await db.query(`select id, ruled_at, effect from ruling order by id`)).rows).toStrictEqual([
-      { id: 'd16', ruled_at: null, effect: null }, { id: 'r1', ruled_at: null, effect: null },
-    ]);
-    expect((await db.query(`select id, opened_at, opened_by from case_file`)).rows).toStrictEqual([{ id: 'c1', opened_at: null, opened_by: null }]);
-    // Every new one is dated by the database, says what it does (CASE6), and is a person's (CASE2).
-    await db.query(`insert into ruling(id, version_id, actor_id, text, effect) values ('d50', 's1', 'lee', 'Complete it all.', 'change_intent')`);
-    expect((await db.query<{ ruled_at: Date | string }>(`select ruled_at from ruling where id = 'd50'`)).rows[0].ruled_at).not.toBeNull();
-    expect(await rejection(db.query(`insert into ruling(id, version_id, actor_id, text) values ('x1', 's1', 'lee', 'No effect.')`))).toMatch(/ruling_has_effect/);
-    expect(await rejection(db.query(`insert into ruling(id, version_id, actor_id, text, effect) values ('x2', 's1', 'lee-pm', 'An agent.', 'keep_intent')`)))
-      .toMatch(/lee-pm is not a person/);
-    expect(await rejection(db.query(`insert into ruling(id, version_id, actor_id, text, effect) values ('x3', 's1', 'lee', 'Bad.', 'perhaps')`)))
-      .toMatch(/ruling_effect_check/);
-    // A case file is ruled on once, and a new one says who opened it on what question.
-    expect(await rejection(db.query(`insert into ruling(id, case_file_id, actor_id, text, effect) values ('x4', 'c1', 'lee', 'Again.', 'keep_intent')`)))
-      .toMatch(/one_ruling_per_case_file/);
-    expect(await rejection(db.query(`insert into case_file(id, version_id, element_id) values ('c2', 's1', 'CASE1')`))).toMatch(/case_file_opened/);
-    expect(await rejection(db.query(`update ruling set text = 'Rewritten.' where id = 'd16'`))).toMatch(/a ruling never changes once given/);
-    expect((await migrate(db)).applied).toStrictEqual(versions.slice(at + 1));
-  }, store);
-  expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
+    expect(await konnect.sessionOpen(pm)).toBe(false);
+  } finally { await konnect.close(); }
 });
 
 test('a database reaches the archiving migration: nothing is archived, open sessions keep working, and an archive then ends them', async () => {
@@ -706,17 +541,17 @@ test('a database reaches the archiving migration: nothing is archived, open sess
       insert into kolab_grant(kolab_id, user_id, level, functional, technical) values ('kolab', 'lee', 'write', true, true);
       insert into session(id, actor_id, active_role, kolab_id) values ('${sessionKey(lee)}', 'lee', 'product', 'kolab');`);
     expect(await migrate(db)).toStrictEqual({ baselined: false, applied: versions.slice(at) });
-    expect((await db.query(`select 1 from kolab where archived_at is not null union all select 1 from account where archived_at is not null`)).rows).toStrictEqual([]);
+    expect((await db.query(`select 1 from team where archived_at is not null union all select 1 from account where archived_at is not null`)).rows).toStrictEqual([]);
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
-    expect(await kolab.sessionInfo(lee)).toMatchObject({ actor: 'lee', kolab: 'kolab', access: { level: 'write' } });
-    expect((await kolab.listKolabs()).map((k) => k.id)).toStrictEqual(['kolab']);
-    expect(await kolab.archive({ organization: 'konjir' })).toMatchObject({ kolabs: ['kolab'], ended: 1 });
-    expect(await kolab.sessionOpen(lee)).toBe(false);
-  } finally { await kolab.close(); }
+    expect(await konnect.sessionInfo(lee)).toMatchObject({ actor: 'lee', team: 'kolab', access: { level: 'write' } });
+    expect((await konnect.listTeams()).map((k) => k.id)).toStrictEqual(['kolab']);
+    expect(await konnect.archive({ organization: 'konjir' })).toMatchObject({ teams: ['kolab'], ended: 1 });
+    expect(await konnect.sessionOpen(lee)).toBe(false);
+  } finally { await konnect.close(); }
 });
 
 test('a database reaches the write-actors migration: rows made before it keep no actor, nothing is guessed, and every write after names one', async () => {
@@ -742,16 +577,16 @@ test('a database reaches the write-actors migration: rows made before it keep no
   }, store);
   expect(await withDb(schemaOf, store)).toStrictEqual(await currentSchema());
 
-  const kolab = await TestKolab.open(store);
+  const konnect = await TestKonnect.open(store);
   try {
     // A session opened before it still works, and ending it records who did.
-    expect(await kolab.sessionInfo(lee)).toMatchObject({ actor: 'lee', kolab: 'kolab' });
-    await kolab.endSession(lee);
-    expect((await kolab.db.query(`select opened_by, ended_by from session where id = $1`, [sessionKey(lee)])).rows).toStrictEqual([{ opened_by: null, ended_by: 'lee' }]);
+    expect(await konnect.sessionInfo(lee)).toMatchObject({ actor: 'lee', team: 'kolab' });
+    await konnect.endSession(lee);
+    expect((await konnect.db.query(`select opened_by, ended_by from session where id = $1`, [sessionKey(lee)])).rows).toStrictEqual([{ opened_by: null, ended_by: 'lee' }]);
     // Archiving an old actor or kolab still works: nothing about it is checked again.
-    await kolab.archive({ kolab: 'kolab' });
-    await kolab.unarchive({ kolab: 'kolab' });
-  } finally { await kolab.close(); }
+    await konnect.archive({ team: 'kolab' });
+    await konnect.unarchive({ team: 'kolab' });
+  } finally { await konnect.close(); }
 });
 
 test("0024 refuses a database where an actor or account is named admin or kolab in any case, naming it", async () => {
@@ -802,7 +637,7 @@ test('a fresh database whose first migration fails gets no record at all', async
 test('Kolab refuses a database that a newer release has migrated', async () => {
   await withDb(async (db) => {
     await migrate(db, { migrations: [m1, m2] });
-    expect(await rejection(migrate(db, { migrations: [m1] }))).toMatch(/has migration 0002_m2\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(migrate(db, { migrations: [m1] }))).toMatch(/has migration 0002_m2\.sql, which this release of konnect doesn't know/);
   });
 });
 
@@ -816,25 +651,25 @@ test('checkMigrations passes a database at exactly these migrations, and refuses
     expect((await db.query(`select n from t`)).rows).toStrictEqual([]);
     expect((await recorded(db)).map((r) => r.version)).toStrictEqual([1]);
     await migrate(db, { migrations: [m1, m2] });
-    expect(await rejection(checkMigrations(db, { migrations: [m1] }))).toMatch(/has migration 0002_m2\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(checkMigrations(db, { migrations: [m1] }))).toMatch(/has migration 0002_m2\.sql, which this release of konnect doesn't know/);
     expect(await rejection(checkMigrations(db, { migrations: [m1, m(2, `insert into t values (3)`)] }))).toMatch(/migration 0002_m2\.sql has changed/);
   });
 });
 
 test('Kolab opened without migrating refuses a database that needs a migration, and opens a current one unchanged', async () => {
   const fresh = await persistentStore();
-  expect(await rejection(Kolab.open({ ...fresh, migrate: false }))).toMatch(/no migration record/);
+  expect(await rejection(Konnect.open({ ...fresh, migrate: false }))).toMatch(/no migration record/);
   await withDb(async (db) => {
     expect((await db.query<{ t: string | null }>(`select to_regclass('public.kj_migration')::text as t`)).rows[0].t).toBeNull();
   }, fresh);
 
   const store = await persistentStore();
   await withDb((db) => migrate(db), store);
-  const kolab = await Kolab.open({ ...store, migrate: false });
+  const konnect = await Konnect.open({ ...store, migrate: false });
   try {
-    expect((await recorded(kolab.db)).map((r) => r.version)).toStrictEqual(versions);
+    expect((await recorded(konnect.db)).map((r) => r.version)).toStrictEqual(versions);
   } finally {
-    await kolab.close();
+    await konnect.close();
   }
 });
 
@@ -850,7 +685,7 @@ test('Kolab processes opening one database at once migrate it once', async () =>
   const store = await persistentStore();
   if (store.databaseUrl) {
     // Separate pools, as separate processes would have: the advisory lock makes the others wait.
-    const opened = await Promise.all([1, 2, 3, 4].map(() => TestKolab.open(store)));
+    const opened = await Promise.all([1, 2, 3, 4].map(() => TestKonnect.open(store)));
     try {
       expect((await recorded(opened[0].db)).map((r) => r.version)).toStrictEqual(versions);
       await opened[1].addActor('alice');
@@ -1058,996 +893,18 @@ test('on Postgres, the suite runs as a login that is not a superuser, as on RDS'
 
 // ---- 0027: typed konstruct kinds (W4.1; D77, D78, D79) ---------------------------------------
 
-/** One element row, with its real fingerprint, as Kolab writes it. */
-const elRow = (version: string, id: string, ord: number, text: string) => `('${version}', '${id}', ${ord}, '${text}', '${fingerprint(text)}')`;
-/** One link row, pinned to its target's text as it was linked. */
-const edgeRow = (id: string, kind: string, source: string, sourceEl: string | null, target: string, targetEl: string, text: string, heldBy = 'mirror-engineer') =>
-  `('${id}', '${kind}', '${source}', ${sourceEl === null ? 'null' : `'${sourceEl}'`}, '${target}', '${targetEl}', '${fingerprint(text)}', '${heldBy}')`;
-const V = 'insert into version(id, node_id, seq, base_version_id, layer, state, actor_id, active_role, submitted_by) values';
-const N = 'insert into node(id, name, kind, layer, title, kolab_id, created_by) values';
-const E = 'insert into element(version_id, element_id, ord, text, fingerprint) values';
-const L = 'insert into edge(id, kind, source_version_id, source_element_id, target_version_id, target_element_id, target_fingerprint, held_by) values';
-
-/**
- * Production as 0026 leaves it, by its shapes: Konjir's own kolab with its spec, its binding, its
- * plan (a wbs) and a prototype, the binding with a version in review; the demo walkthrough's two
- * kolabs (a spec and its binding; a spec alone, whose node name another kolab has); a kolab with
- * two bindings whose wbs links one; an archived kolab with a spec, a binding and a wbs; and a
- * superseded plan version that linked the spec directly, before D78.
- */
-const BEFORE_KINDS = `
-  insert into account(id, kind, name, created_by) values ('konjir', 'organization', 'Konjir', 'admin'), ('lee', 'user', 'Lee', 'admin'),
-    ('acme-r1', 'organization', 'Acme', 'admin'), ('globex-r1', 'organization', 'Globex', 'admin');
-  insert into actor(id, name, created_by) values ('lee', 'Lee', 'admin');
-  insert into actor(id, name, kind, owner_id, created_by) values ('mirror-product', 'mirror-product', 'agent', 'konjir', 'admin'),
-    ('mirror-engineer', 'mirror-engineer', 'agent', 'konjir', 'admin');
-  insert into kolab(id, owner_id, title, created_by) values ('kolab', 'konjir', 'Kolab', 'admin'), ('acme-demo-r1', 'acme-r1', 'Acme', 'admin'),
-    ('globex-demo-r1', 'globex-r1', 'Globex', 'admin'), ('lab', 'lee', 'Lab', 'admin'), ('old', 'lee', 'Old', 'admin');
-  ${N} ('kolab', 'kolab', 'functional_spec', 'functional', 'Kolab — Functional Spec', 'kolab', 'admin'),
-    ('kolab-binding', 'kolab-binding', 'technical_binding', 'technical', 'Kolab — Technical Binding', 'kolab', 'admin'),
-    ('kolab-plan', 'kolab-plan', 'wbs', 'technical', 'Kolab — Plan', 'kolab', 'admin'),
-    ('kolab-page', 'kolab-page', 'prototype', 'functional', 'Konjir Kolab', 'kolab', 'admin'),
-    ('invitations', 'invitations', 'functional_spec', 'functional', 'Team invitations', 'acme-demo-r1', 'admin'),
-    ('invitations-binding', 'invitations-binding', 'technical_binding', 'technical', 'Team invitations on Node', 'acme-demo-r1', 'admin'),
-    ('~01JG0000000000000000000000', 'invitations', 'functional_spec', 'functional', 'Globex invitations', 'globex-demo-r1', 'admin'),
-    ('lab-spec', 'lab-spec', 'functional_spec', 'functional', 'Lab', 'lab', 'admin'),
-    ('lab-api', 'lab-api', 'technical_binding', 'technical', 'Lab API', 'lab', 'admin'),
-    ('lab-ui', 'lab-ui', 'technical_binding', 'technical', 'Lab UI', 'lab', 'admin'),
-    ('lab-plan', 'lab-plan', 'wbs', 'technical', 'Lab API plan', 'lab', 'admin'),
-    ('old-spec', 'old-spec', 'functional_spec', 'functional', 'Old', 'old', 'admin'),
-    ('old-binding', 'old-binding', 'technical_binding', 'technical', 'Old binding', 'old', 'admin'),
-    ('old-plan', 'old-plan', 'wbs', 'technical', 'Old plan', 'old', 'admin');
-  ${V} ('s1', 'kolab', 1, null, 'functional', 'committed', 'mirror-product', 'product', 'mirror-product'),
-    ('s2', 'kolab', 2, 's1', 'functional', 'committed', 'mirror-product', 'product', 'mirror-product'),
-    ('b1', 'kolab-binding', 1, null, 'technical', 'committed', 'mirror-engineer', 'engineer', 'mirror-engineer'),
-    ('b2', 'kolab-binding', 2, 'b1', 'technical', 'committed', 'mirror-engineer', 'engineer', 'mirror-engineer'),
-    ('b3', 'kolab-binding', 3, 'b2', 'technical', 'in_review', 'mirror-engineer', 'engineer', 'mirror-engineer'),
-    ('w1', 'kolab-plan', 1, null, 'technical', 'committed', 'mirror-engineer', 'engineer', 'mirror-engineer'),
-    ('w2', 'kolab-plan', 2, 'w1', 'technical', 'committed', 'mirror-engineer', 'engineer', 'mirror-engineer'),
-    ('k1', 'kolab-page', 1, null, 'functional', 'committed', 'mirror-product', 'product', 'mirror-product'),
-    ('ai1', 'invitations', 1, null, 'functional', 'committed', 'mirror-product', 'product', 'mirror-product'),
-    ('ab1', 'invitations-binding', 1, null, 'technical', 'committed', 'mirror-engineer', 'engineer', 'mirror-engineer'),
-    ('gi1', '~01JG0000000000000000000000', 1, null, 'functional', 'committed', 'mirror-product', 'product', 'mirror-product'),
-    ('ls1', 'lab-spec', 1, null, 'functional', 'committed', 'lee', 'product', 'lee'),
-    ('la1', 'lab-api', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee'),
-    ('lu1', 'lab-ui', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee'),
-    ('lp1', 'lab-plan', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee'),
-    ('os1', 'old-spec', 1, null, 'functional', 'committed', 'lee', 'product', 'lee');
-  ${E} ${elRow('s1', 'TEN1', 0, 'Konjir is one hosted service.')}, ${elRow('s1', 'KON1', 1, 'A kolab holds specs.')},
-    ${elRow('s2', 'TEN1', 0, 'Konjir is one hosted service.')}, ${elRow('s2', 'KON1', 1, 'A kolab holds exactly one functional spec.')},
-    ${elRow('b1', 'TEN-DATA', 0, 'Every row carries its kolab.')}, ${elRow('b2', 'TEN-DATA', 0, 'Every row carries its kolab.')},
-    ${elRow('b2', 'KON-MODEL', 1, 'Node kinds are free labels.')},
-    ${elRow('b3', 'TEN-DATA', 0, 'Every row carries its kolab.')}, ${elRow('b3', 'KON-MODEL', 1, 'Node kinds are typed.')},
-    ${elRow('w1', 'W1.3', 0, 'Accounts and kolabs.')}, ${elRow('w2', 'W1.3', 0, 'Accounts and kolabs.')}, ${elRow('w2', 'W4.1', 1, 'Typed konstruct kinds.')},
-    ${elRow('k1', 'home', 0, 'https://claude.ai/artifact/99doLyY9QFgZZkENDb4GNa')},
-    ${elRow('ai1', 'R1', 0, 'An admin invites a teammate by email.')}, ${elRow('ab1', 'b1', 0, 'An invites table.')},
-    ${elRow('gi1', 'R1', 0, 'Globex invites by link.')}, ${elRow('ls1', 'R1', 0, 'Lab runs.')},
-    ${elRow('la1', 'a1', 0, 'An API.')}, ${elRow('lu1', 'u1', 0, 'A page.')}, ${elRow('lp1', 'p1', 0, 'Build the API.')},
-    ${elRow('os1', 'R1', 0, 'Old runs.')};
-  ${L} ${edgeRow('e-b1', 'dependency', 'b1', 'TEN-DATA', 's1', 'TEN1', 'Konjir is one hosted service.')},
-    ${edgeRow('e-b2', 'dependency', 'b2', 'TEN-DATA', 's2', 'TEN1', 'Konjir is one hosted service.')},
-    ${edgeRow('e-b2k', 'dependency', 'b2', 'KON-MODEL', 's2', 'KON1', 'A kolab holds exactly one functional spec.')},
-    ${edgeRow('e-b3', 'dependency', 'b3', 'TEN-DATA', 's2', 'TEN1', 'Konjir is one hosted service.')},
-    ${edgeRow('e-b3k', 'dependency', 'b3', 'KON-MODEL', 's2', 'KON1', 'A kolab holds exactly one functional spec.')},
-    ${edgeRow('e-w1', 'dependency', 'w1', 'W1.3', 's1', 'TEN1', 'Konjir is one hosted service.')},
-    ${edgeRow('e-w2', 'dependency', 'w2', 'W1.3', 'b2', 'TEN-DATA', 'Every row carries its kolab.')},
-    ${edgeRow('e-w2k', 'dependency', 'w2', 'W4.1', 'b2', 'KON-MODEL', 'Node kinds are free labels.')},
-    ${edgeRow('e-k1', 'equivalence', 'k1', 'home', 's2', 'TEN1', 'Konjir is one hosted service.', 'mirror-product')},
-    ${edgeRow('e-ab1', 'dependency', 'ab1', 'b1', 'ai1', 'R1', 'An admin invites a teammate by email.')},
-    ${edgeRow('e-la1', 'dependency', 'la1', 'a1', 'ls1', 'R1', 'Lab runs.', 'lee')},
-    ${edgeRow('e-lu1', 'dependency', 'lu1', 'u1', 'ls1', 'R1', 'Lab runs.', 'lee')},
-    ${edgeRow('e-lp1', 'dependency', 'lp1', 'p1', 'la1', 'a1', 'An API.', 'lee')};
-  update kolab set archived_at = now() where id = 'old';`;
-
-/** Every row of a database's Konjir data but the nodes, to show a migration lost nothing. */
-async function konjirRows(db: Db) {
-  const rows: Record<string, unknown[]> = {};
-  for (const [t, key] of [['version', 'id'], ['element', 'version_id, element_id'], ['edge', 'id'], ['delta', 'id'], ['invalidation', 'id'], ['query', 'id'],
-    ['kolab', 'id'], ['account', 'id'], ['actor', 'id']] as const) {
-    rows[t] = (await db.query(`select * from ${t} order by ${key}`)).rows;
-  }
-  return rows;
-}
-
-test('a database at 0026 reaches 0027: each node is mapped by its label, wbs becomes plan, each binding names its spec and each plan its binding, and nothing else changes', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    await db.exec(BEFORE_KINDS);
-    const before = await konjirRows(db);
-    const nodesBefore = (await db.query<Record<string, unknown>>(`select * from node order by id`)).rows;
-    // The preflight finds nothing to refuse, and says which parent 0027 will give each node and why.
-    const { refusals, parents } = await preflight0027(db);
-    expect(refusals).toStrictEqual([]);
-    expect(parents.filter((p) => p.kolab_id === 'kolab' || p.kolab_id === 'lab')).toStrictEqual([
-      { kolab_id: 'kolab', node: 'kolab-binding', kind: 'binding', parent: 'kolab', how: 'its kolab\'s one spec' },
-      { kolab_id: 'kolab', node: 'kolab-plan', kind: 'plan', parent: 'kolab-binding', how: 'the one binding its links reach' },
-      { kolab_id: 'lab', node: 'lab-api', kind: 'binding', parent: 'lab-spec', how: 'its kolab\'s one spec' },
-      { kolab_id: 'lab', node: 'lab-ui', kind: 'binding', parent: 'lab-spec', how: 'its kolab\'s one spec' },
-      { kolab_id: 'lab', node: 'lab-plan', kind: 'plan', parent: 'lab-api', how: 'the one binding its links reach' },
-    ]);
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).toStrictEqual({ baselined: false, applied: [versions[at]] });
-    // Each parent is the one the preflight named.
-    const given = (await db.query<{ name: string; parent: string }>(`select n.name, p.name as parent from node n join node p on p.id = n.parent_node_id`)).rows;
-    expect(given.map((g) => `${g.name}>${g.parent}`).sort()).toStrictEqual(parents.map((p) => `${p.node}>${p.parent}`).sort());
-    expect((await db.query(`select kolab_id, name, kind, layer, parent_node_id from node order by kolab_id, name`)).rows).toStrictEqual([
-      { kolab_id: 'acme-demo-r1', name: 'invitations', kind: 'spec', layer: 'functional', parent_node_id: null },
-      { kolab_id: 'acme-demo-r1', name: 'invitations-binding', kind: 'binding', layer: 'technical', parent_node_id: 'invitations' },
-      { kolab_id: 'globex-demo-r1', name: 'invitations', kind: 'spec', layer: 'functional', parent_node_id: null },
-      { kolab_id: 'kolab', name: 'kolab', kind: 'spec', layer: 'functional', parent_node_id: null },
-      { kolab_id: 'kolab', name: 'kolab-binding', kind: 'binding', layer: 'technical', parent_node_id: 'kolab' },
-      { kolab_id: 'kolab', name: 'kolab-page', kind: 'prototype', layer: 'functional', parent_node_id: null },
-      { kolab_id: 'kolab', name: 'kolab-plan', kind: 'plan', layer: 'technical', parent_node_id: 'kolab-binding' },
-      // Of lab's two bindings, the plan's links deliver lab-api's alone: that is its binding.
-      { kolab_id: 'lab', name: 'lab-api', kind: 'binding', layer: 'technical', parent_node_id: 'lab-spec' },
-      { kolab_id: 'lab', name: 'lab-plan', kind: 'plan', layer: 'technical', parent_node_id: 'lab-api' },
-      { kolab_id: 'lab', name: 'lab-spec', kind: 'spec', layer: 'functional', parent_node_id: null },
-      { kolab_id: 'lab', name: 'lab-ui', kind: 'binding', layer: 'technical', parent_node_id: 'lab-spec' },
-      // An archived kolab's nodes are mapped too, and it stays archived.
-      { kolab_id: 'old', name: 'old-binding', kind: 'binding', layer: 'technical', parent_node_id: 'old-spec' },
-      { kolab_id: 'old', name: 'old-plan', kind: 'plan', layer: 'technical', parent_node_id: 'old-binding' },
-      { kolab_id: 'old', name: 'old-spec', kind: 'spec', layer: 'functional', parent_node_id: null },
-    ]);
-    // No data lost: every other row is as it was, and each node differs only in its kind's name (D77, D95) and its new parent.
-    expect(await konjirRows(db)).toStrictEqual(before);
-    const relabel = (n: Record<string, unknown>) => ({ ...n, kind: ({ wbs: 'plan', functional_spec: 'spec', technical_binding: 'binding' } as Record<string, string>)[n.kind as string] ?? n.kind });
-    expect((await db.query<Record<string, unknown>>(`select * from node order by id`)).rows.map(({ parent_node_id: _, ...n }) => n)).toStrictEqual(nodesBefore.map(relabel));
-    // The archived kolab still refuses every write.
-    expect(await rejection(db.query(`update node set title = 'x' where id = 'old-spec'`))).toMatch(/kolab old is archived/);
-  }, store);
-  // The migrations after 0027 then bring it to the schema a fresh database reaches.
-  expect(await withDb(async (db) => { await migrate(db); return schemaOf(db); }, store)).toStrictEqual(await currentSchema());
-
-  const kolab = await TestKolab.open(store);
-  try {
-    // Kolab works on what was migrated: the mirror agents write the spec, its binding and its plan (D47's actors).
-    await kolab.grant('kolab', 'mirror-product', 'write', { layers: ['functional'] });
-    await kolab.grant('kolab', 'mirror-engineer', 'write', { layers: ['technical'] });
-    const pm = await kolab.openSession('mirror-product', 'product', { kolab: 'kolab' });
-    const eng = await kolab.openSession('mirror-engineer', 'engineer', { kolab: 'kolab' });
-    // No person writes this kolab's spec, so an agent's version of it would wait for one (AUT2): let agents approve it here.
-    await testPolicy(kolab, { approve_functional: 'agent' }, 'kolab');
-    expect(await rejection(kolab.createNode(pm, 'spec', 'A second spec', 'kolab-2'))).toMatch(/kolab kolab already holds its spec, kolab/);
-    // No plan is made any more (D104, 0033).
-    expect(await rejection(kolab.createNode(eng, 'plan', 'A second plan', 'kolab-plan-2'))).toMatch(/the plan kind is retired \(D104\)/);
-    // A spec change flags the binding element that serves it, the work package that relies on that
-    // (in the binding since 0033, D104), and the prototype's screen that shows it (M4's done-when, D93).
-    await kolab.commit(pm, 'kolab', { elements: els({ TEN1: 'Konjir is one hosted service, at kolab.konjir.com.', KON1: 'A kolab holds exactly one functional spec.' }) });
-    const on = async (node: string) => (await marksOn(kolab, node)).map((m) => [m.element_id, m.reason]);
-    // The binding's committed version, which 0033 wrote. Its version in review, built on b2, 0033
-    // rejected, as one it would have dropped the packages from: it takes no mark.
-    const b4 = (await kolab.latestCommitted('kolab-binding'))!.id;
-    expect((await marksOn(kolab, 'kolab-binding')).map((m) => [m.version_id, m.element_id, m.reason]).sort()).toStrictEqual(
-      [[b4, 'TEN-DATA', 'changed'], [b4, 'W1.3', 'upstream_dirty']]);
-    expect(await on('kolab-plan')).toStrictEqual([]);
-    expect(await on('kolab-page')).toStrictEqual([['home', 'changed']]);
-    // A plan, retired, takes no new link (D104).
-    const plan = (await kolab.latestCommitted('kolab-plan'))!.id;
-    expect(await rejection(kolab.link(eng, { kind: 'dependency', source: plan, sourceElement: 'W4.1', target: (await kolab.latestCommitted('kolab'))!.id, targetElement: 'KON1' })))
-      .toMatch(/kolab-plan is a plan, and the plan kind is retired \(D104\)/);
-    // The binding's version in review was rejected by 0033, which wrote a newer version it would have dropped packages from.
-    expect((await kolab.version('b3')).state).toBe('rejected');
-    // Listings and reads name each node's parent.
-    expect((await kolab.listNodes(undefined, 'kolab')).map((n) => [n.name, n.kind, n.parent])).toStrictEqual([
-      ['kolab-binding', 'binding', 'kolab'], ['kolab-plan', 'plan', 'kolab-binding'], ['kolab-page', 'prototype', null], ['kolab', 'spec', null],
-    ]);
-    expect((await kolab.readNode(eng, 'kolab-plan')).parent).toBe('kolab-binding');
-  } finally { await kolab.close(); }
-});
-
-/** deploy/preflight/0027.sql, run as it ships: its refusals (no rows when 0027 applies) and the parents it infers. */
-const PREFLIGHT_0027 = readFileSync(new URL('../../../deploy/preflight/0027.sql', import.meta.url), 'utf8');
-async function preflight0027(db: Db) {
-  const [refusals, parents] = PREFLIGHT_0027.split(/;\s*\n/).map((s) => s.trim()).filter((s) => s.replace(/^--.*$/gm, '').trim());
-  return {
-    refusals: (await db.query<{ ord: number; why: string; nodes: string }>(refusals)).rows,
-    parents: (await db.query<{ kolab_id: string; node: string; kind: string; parent: string; how: string }>(parents)).rows,
-  };
-}
-
-test('the preflight runs 0027\'s own check and its own inference of parents, text for text', () => {
-  const migration = MIGRATIONS.find((x) => x.name === 'konstruct_kinds')!.sql;
-  const block = (sql: string, name: string) => [...sql.matchAll(new RegExp(`-- ${name}:begin\\n([\\s\\S]*?)-- ${name}:end`, 'g'))].map((m) => m[1]);
-  for (const name of ['check', 'parents']) {
-    const ours = block(migration, name);
-    expect(ours).toHaveLength(1);
-    expect(block(PREFLIGHT_0027, name)).toStrictEqual(ours);
-  }
-  // The inference the check reasons about is the one the migration applies.
-  expect(block(migration, 'check')[0].startsWith(block(migration, 'parents')[0])).toBe(true);
-});
-
-/** Migrates a fresh database to 0026, runs `seed`, then expects 0027 to stop with `refusal` and change nothing. */
-async function refuses0027(seed: string, refusal: RegExp) {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    await db.exec(seed);
-    const before = await konjirRows(db);
-    const nodes = (await db.query(`select * from node order by id`)).rows;
-    // The preflight predicts it: it finds a refusal, and so does 0027.
-    expect((await preflight0027(db)).refusals.length).toBeGreaterThan(0);
-    expect(await rejection(migrate(db))).toMatch(new RegExp(`0027_konstruct_kinds\\.sql failed: migration 0027: .*${refusal.source}`, 'i'));
-    expect((await recorded(db)).map((r) => r.version)).toStrictEqual(versions.slice(0, at));
-    expect(await konjirRows(db)).toStrictEqual(before);
-    expect((await db.query(`select * from node order by id`)).rows).toStrictEqual(nodes);
-  });
-}
-
-const BASE_0026 = `
-  insert into account(id, kind, name, created_by) values ('lee', 'user', 'Lee', 'admin');
-  insert into actor(id, name, created_by) values ('lee', 'Lee', 'admin');
-  insert into kolab(id, owner_id, title, created_by) values ('shop', 'lee', 'Shop', 'admin'), ('mall', 'lee', 'Mall', 'admin');`;
-
-test('0027 refuses, naming them, nodes that are a work_package or an implementation: neither is a kind any more (D77, KON5, KON7)', async () => {
-  await refuses0027(`${BASE_0026} ${N} ('wp1', 'wp1', 'work_package', 'technical', 'WP', 'shop', 'lee'), ('impl', 'impl', 'implementation', 'technical', 'I', 'mall', 'lee');`,
-    /a node's kind is now one of spec, prototype, binding or plan \(D77, D95\).*These nodes have no kind to map to: mall\/impl \(implementation\), shop\/wp1 \(work_package\)\. Decide what each becomes\./);
-});
-
-test('0027 refuses a kolab with more than one spec, naming them: it won\'t choose which is the spec (KON1)', async () => {
-  await refuses0027(`${BASE_0026} ${N} ('a', 'a', 'functional_spec', 'functional', 'A', 'shop', 'lee'), ('b', 'b', 'functional_spec', 'functional', 'B', 'shop', 'lee'),
-      ('c', 'c', 'functional_spec', 'functional', 'C', 'mall', 'lee');`,
-    /a kolab holds exactly one spec \(KON1, D77\), and these hold more: kolab shop: a, b\. Kolab won't choose which is the spec/);
-});
-
-test('0027 refuses a binding whose kolab holds no spec (D78)', async () => {
-  await refuses0027(`${BASE_0026} ${N} ('b', 'b', 'technical_binding', 'technical', 'B', 'shop', 'lee'), ('s', 's', 'functional_spec', 'functional', 'S', 'mall', 'lee');`,
-    /each binding names the spec it binds \(D78\), but these bindings' kolabs hold no spec: shop\/b\./);
-});
-
-test('0027 refuses a plan whose binding can\'t be told: no links and several bindings, none at all, or links into more than one (D78)', async () => {
-  const two = `${BASE_0026} ${N} ('s', 's', 'functional_spec', 'functional', 'S', 'shop', 'lee'), ('b1', 'b1', 'technical_binding', 'technical', 'B1', 'shop', 'lee'),
-      ('b2', 'b2', 'technical_binding', 'technical', 'B2', 'shop', 'lee'), ('w', 'w', 'wbs', 'technical', 'W', 'shop', 'lee');`;
-  await refuses0027(two, /each plan names the binding it plans \(D78\), and these plans' bindings can't be told: shop\/w\./);
-  await refuses0027(`${BASE_0026} ${N} ('s', 's', 'functional_spec', 'functional', 'S', 'shop', 'lee'), ('w', 'w', 'wbs', 'technical', 'W', 'shop', 'lee');`,
-    /these plans' bindings can't be told: shop\/w\./);
-  await refuses0027(`${two}
-    ${V} ('b1v', 'b1', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee'), ('b2v', 'b2', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee'),
-      ('wv', 'w', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee');
-    ${E} ${elRow('b1v', 'x', 0, 'X.')}, ${elRow('b2v', 'y', 0, 'Y.')}, ${elRow('wv', 'w1', 0, 'Build X.')}, ${elRow('wv', 'w2', 1, 'Build Y.')};
-    ${L} ${edgeRow('e1', 'dependency', 'wv', 'w1', 'b1v', 'x', 'X.', 'lee')}, ${edgeRow('e2', 'dependency', 'wv', 'w2', 'b2v', 'y', 'Y.', 'lee')};`,
-  /these plans' bindings can't be told: shop\/w\./);
-});
-
-test('0027 refuses two plans of one binding (KON5)', async () => {
-  await refuses0027(`${BASE_0026} ${N} ('s', 's', 'functional_spec', 'functional', 'S', 'shop', 'lee'), ('b', 'b', 'technical_binding', 'technical', 'B', 'shop', 'lee'),
-      ('w1', 'w1', 'wbs', 'technical', 'W1', 'shop', 'lee'), ('w2', 'w2', 'wbs', 'technical', 'W2', 'shop', 'lee');`,
-    /a binding has at most one plan \(KON5, D96\), and these bindings would have more: shop\/b: w1, w2\./);
-});
-
-test('0027 refuses a live link outside its parent, a plan\'s into the spec or a binding\'s into another kolab\'s spec; a superseded version\'s is history (D78, KON6)', async () => {
-  const seed = `${BASE_0026}
-    ${N} ('s', 's', 'functional_spec', 'functional', 'S', 'shop', 'lee'), ('b', 'b', 'technical_binding', 'technical', 'B', 'shop', 'lee'),
-      ('w', 'w', 'wbs', 'technical', 'W', 'shop', 'lee'), ('m', 'm', 'functional_spec', 'functional', 'M', 'mall', 'lee');
-    ${V} ('sv', 's', 1, null, 'functional', 'committed', 'lee', 'product', 'lee'), ('bv', 'b', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee'),
-      ('wv1', 'w', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee'), ('wv2', 'w', 2, 'wv1', 'technical', 'committed', 'lee', 'engineer', 'lee'),
-      ('mv', 'm', 1, null, 'functional', 'committed', 'lee', 'product', 'lee');
-    ${E} ${elRow('sv', 'R1', 0, 'S runs.')}, ${elRow('bv', 'b1', 0, 'A table.')}, ${elRow('wv1', 'W1', 0, 'Build it.')}, ${elRow('wv2', 'W1', 0, 'Build it.')},
-      ${elRow('mv', 'M1', 0, 'M runs.')};
-    ${L} ${edgeRow('e-b', 'dependency', 'bv', 'b1', 'sv', 'R1', 'S runs.', 'lee')},
-      ${edgeRow('e-old', 'dependency', 'wv1', 'W1', 'sv', 'R1', 'S runs.', 'lee')},
-      ${edgeRow('e-w', 'dependency', 'wv2', 'W1', 'bv', 'b1', 'A table.', 'lee')}`;
-  // As it stands, it migrates: the plan's live version delivers the binding, and its superseded one's link into the spec is history.
-  const at = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    await db.exec(`${seed};`);
-    expect((await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).applied).toStrictEqual([versions[at]]);
-  });
-  // The plan's live version into the spec, or the binding's into another kolab's spec, stops it.
-  await refuses0027(`${seed}, ${edgeRow('e-bad', 'dependency', 'wv2', 'W1', 'sv', 'R1', 'S runs.', 'lee')};`,
-    /a plan's links deliver its own binding's elements, never the spec \(KON6, D78\).*These links don't: shop\/w@2#W1 -> shop\/s@1#R1\. Decide what each should link to/);
-  await refuses0027(`${seed}, ${edgeRow('e-bad', 'dependency', 'bv', 'b1', 'mv', 'M1', 'M runs.', 'lee')};`,
-    /These links don't: shop\/b@1#b1 -> mall\/m@1#M1\./);
-});
-
-test('0027 refuses a node whose layer isn\'t its kind\'s, naming it, rather than move it (KON8)', async () => {
-  await refuses0027(`${BASE_0026} ${N} ('s', 's', 'functional_spec', 'technical', 'S', 'shop', 'lee');`,
-    /a node's layer follows from its kind \(KON8, D77\), and these nodes' don't: shop\/s \(functional_spec in the technical layer\)/);
-});
-
-/** A spec with R1 and R2, its binding, and a wbs with a committed version that delivers the binding: what the review's probes started from. */
-const PLAN_0026 = `${BASE_0026}
-  ${N} ('s', 's', 'functional_spec', 'functional', 'S', 'shop', 'lee'), ('b', 'b', 'technical_binding', 'technical', 'B', 'shop', 'lee'),
-    ('w', 'w', 'wbs', 'technical', 'W', 'shop', 'lee');
-  ${V} ('sv', 's', 1, null, 'functional', 'committed', 'lee', 'product', 'lee'), ('bv', 'b', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee'),
-    ('wv1', 'w', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee');
-  ${E} ${elRow('sv', 'R1', 0, 'S runs.')}, ${elRow('sv', 'R2', 1, 'S ships.')}, ${elRow('bv', 'b1', 0, 'A table.')}, ${elRow('wv1', 'W1', 0, 'Build it.')};
-  ${L} ${edgeRow('e-b', 'dependency', 'bv', 'b1', 'sv', 'R1', 'S runs.', 'lee')}, ${edgeRow('e-w1', 'dependency', 'wv1', 'W1', 'bv', 'b1', 'A table.', 'lee')}`;
-
-test('an abandoned plan draft that linked the spec is history: 0027 applies, and a spec commit that leaves its element as it was re-pins it, and the cascade finishes (review H1)', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    // w@2, drafted on w@1 and abandoned (rejected), linked spec element R2.
-    await db.exec(`${PLAN_0026};
-      ${V} ('wv2', 'w', 2, 'wv1', 'technical', 'rejected', 'lee', 'engineer', 'lee');
-      ${E} ${elRow('wv2', 'W1', 0, 'Build it.')};
-      ${L} ${edgeRow('e-w2', 'dependency', 'wv2', 'W1', 'sv', 'R2', 'S ships.', 'lee')};`);
-    expect((await preflight0027(db)).refusals).toStrictEqual([]);
-    expect((await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).applied).toStrictEqual([versions[at]]);
-  }, store);
-  const kolab = await TestKolab.open(store);
-  try {
-    const pm = await kolab.openSession('lee', 'product', { kolab: 'shop' });   // lee owns shop
-    await kolab.drainOutbox();   // the cascade 0033 owes for the version it wrote
-    // R1 changes and R2 doesn't. The abandoned draft's link to R2 is history: since 0033 a plan's
-    // links are no cascade's (D104), and it stays where it was. The cascade finishes.
-    await kolab.commit(pm, 's', { elements: els({ R1: 'S runs fast.', R2: 'S ships.' }) });
-    expect((await kolab.db.query(`select target_version_id from edge where id = 'e-w2'`)).rows).toStrictEqual([{ target_version_id: 'sv' }]);
-    expect(await kolab.outboxJobs()).toStrictEqual([]);
-    // The binding element is marked, and the plan's work package through it, in the binding it moved to (0033).
-    expect((await marksOn(kolab, 'b')).map((m) => [m.element_id, m.reason]).sort()).toStrictEqual([['W1', 'upstream_dirty'], ['b1', 'changed']]);
-    expect(await marksOn(kolab, 'w')).toStrictEqual([]);
-    // A link can't be moved onto another source to get outside its parent, for any role.
-    expect(await rejection(kolab.db.query(`update edge set source_version_id = 'wv1' where id = 'e-w2'`))).toMatch(/a plan's links deliver its own binding's elements/);
-  } finally { await kolab.close(); }
-});
-
-test('a cascade still owed would carry an unchecked link: 0027 refuses until the outbox drains, then applies (review H2)', async () => {
-  // w@1 linked the spec; w@2 delivers the binding, and its after_commit job, which copies w@1's links onto it, hasn't run.
-  const owed = (state: string) => `${PLAN_0026};
-    ${V} ('wv2', 'w', 2, 'wv1', 'technical', 'committed', 'lee', 'engineer', 'lee');
-    ${E} ${elRow('wv2', 'W1', 0, 'Build it.')}, ${elRow('wv2', 'W2', 1, 'Ship it.')};
-    ${L} ${edgeRow('e-old', 'dependency', 'wv1', 'W1', 'sv', 'R2', 'S ships.', 'lee')}, ${edgeRow('e-w2', 'dependency', 'wv2', 'W2', 'bv', 'b1', 'A table.', 'lee')};
-    insert into outbox(id, kind, version_id, state) values ('01JOB', 'after_commit', 'wv2', '${state}');`;
-  for (const state of ['pending', 'dead']) {
-    await refuses0027(owed(state),
-      /A cascade Kolab still owes \(an after_commit job in the outbox, waiting or dead\) would carry these links forward, and they break the same rules: shop\/w@1#W1 -> shop\/s@1#R2\. Let the outbox drain first/);
-  }
-  // Drained, w@2's links are its own (it never had w@1's), and its superseded version is history.
-  const at = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    await db.exec(owed('pending'));
-    await db.exec(`delete from outbox`);
-    expect((await preflight0027(db)).refusals).toStrictEqual([]);
-    expect((await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).applied).toStrictEqual([versions[at]]);
-  });
-});
-
-test('the preflight names every refusal at once, in 0027\'s order, and 0027 reports each of them', async () => {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    await db.exec(`${BASE_0026} ${N} ('a', 'a', 'functional_spec', 'functional', 'A', 'shop', 'lee'), ('a2', 'a2', 'functional_spec', 'functional', 'A2', 'shop', 'lee'),
-      ('x', 'x', 'work_package', 'technical', 'X', 'shop', 'lee'), ('b', 'b', 'technical_binding', 'technical', 'B', 'mall', 'lee'),
-      ('w1', 'w1', 'wbs', 'technical', 'W1', 'mall', 'lee'), ('w2', 'w2', 'wbs', 'technical', 'W2', 'mall', 'lee');`);
-    expect((await preflight0027(db)).refusals).toStrictEqual([
-      { ord: 1, why: 'not a kind', nodes: 'shop/x (work_package)' },
-      { ord: 3, why: 'more than one spec', nodes: 'kolab shop: a, a2' },
-      { ord: 4, why: 'binding with no spec', nodes: 'mall/b' },
-      { ord: 6, why: 'two plans of one binding', nodes: 'mall/b: w1, w2' },
-    ]);
-    const said = await rejection(migrate(db));
-    for (const s of ['These nodes have no kind to map to: shop/x', 'these hold more: kolab shop: a, a2', 'hold no spec: mall/b', 'would have more: mall/b: w1, w2']) expect(said).toContain(s);
-  });
-});
-
-test('0027 refuses a live version that is a variant of another kind: a plan or a binding on a spec\'s version (D95, KON6); a prototype on the spec\'s is fine', async () => {
-  const seed = `${BASE_0026}
-    ${N} ('s', 's', 'functional_spec', 'functional', 'S', 'shop', 'lee'), ('b', 'b', 'technical_binding', 'technical', 'B', 'shop', 'lee'),
-      ('u', 'u', 'prototype', 'functional', 'U', 'shop', 'lee'), ('w', 'w', 'wbs', 'technical', 'W', 'shop', 'lee');
-    ${V} ('sv', 's', 1, null, 'functional', 'committed', 'lee', 'product', 'lee'), ('bv', 'b', 1, null, 'technical', 'committed', 'lee', 'engineer', 'lee');
-    insert into version(id, node_id, seq, parent_version_id, layer, state, actor_id, active_role, submitted_by) values
-      ('uv', 'u', 1, 'sv', 'functional', 'committed', 'lee', 'product', 'lee')`;
-  const at = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    await db.exec(`${seed};`);
-    expect((await preflight0027(db)).refusals).toStrictEqual([]);
-    expect((await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).applied).toStrictEqual([versions[at]]);
-  });
-  await refuses0027(`${seed}, ('wv', 'w', 1, 'sv', 'technical', 'committed', 'lee', 'engineer', 'lee');`,
-    /A variant is of its parent's kind, and only a prototype may be derived from the spec \(KON3, KON6, D95\), and these live versions aren't: shop\/w@1 \(wbs\) on shop\/s@1 \(functional_spec\)\./);
-});
 
 // ---- 0029: work-package fields (W5.1a; PLN1, PLN2, D98) ------------------------------------------
 
-test('a database at 0028 reaches 0029: nothing is rewritten, every element and link keeps its fingerprint, a plan then takes work fields, and the release before 0029 refuses it (D98)', async () => {
-  const store = await persistentStore();
-  const kinds = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  const at = MIGRATIONS.findIndex((x) => x.name === 'work_fields');
-  expect(MIGRATIONS[at].version).toBe(29);
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, kinds) });
-    await db.exec(BEFORE_KINDS);
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    const before = await konjirRows(db);
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).toStrictEqual({ baselined: false, applied: [29] });
-    // Every element and delta gains an empty work column, and nothing else changes: fingerprints, links, versions.
-    const after = await konjirRows(db);
-    for (const t of ['element', 'delta'] as const) {
-      expect(after[t].every((r) => (r as { work: unknown }).work === null)).toBe(true);
-      after[t] = after[t].map((r) => { const { work: _w, ...rest } = r as Record<string, unknown>; return rest; });
-    }
-    expect(after).toStrictEqual(before);
-    // The release before 0029 refuses the database now: going back means restoring a snapshot (README, "Deploying to AWS").
-    expect(await rejection(migrate(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0029_work_fields\.sql, which this release of Kolab doesn't know/);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0029_work_fields\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => { await migrate(db); return schemaOf(db); }, store)).toStrictEqual(await currentSchema());
-
-  const kolab = await TestKolab.open(store);
-  try {
-    // Lee's lab plan, made before work fields, is lab-api's since 0033 (D104), and takes them there:
-    // its link to the API's decision passes PLN2.
-    const lee = await kolab.openSession('lee', 'engineer', { kolab: 'lab' });
-    const r = await kolab.submit(lee, await kolab.draft(lee, 'lab-api', { elements: [
-      { id: 'a1', text: 'An API.' },
-      { id: 'p1', text: 'Build the API.', work: { done_when: 'The API answers.', size: 'M' } },
-      { id: 'M1', text: 'Lab ships.', work: { milestone: true, depends_on: ['p1'], target_date: '2026-12-01' } },
-    ] }));
-    expect(r).toMatchObject({ ok: true });
-    const la3 = (await kolab.latestCommitted('lab-api'))!.id;
-    expect((await kolab.elements(la3)).map((e) => [e.element_id, e.work])).toStrictEqual([
-      ['a1', undefined], ['p1', { done_when: 'The API answers.', size: 'M' }], ['M1', { depends_on: ['p1'], milestone: true, target_date: '2026-12-01' }],
-    ]);
-    // The version before keeps the fingerprint its element always had.
-    expect((await kolab.elements('lp1'))[0].fingerprint).toBe(fingerprint('Build the API.'));
-  } finally { await kolab.close(); }
-});
-
-/** deploy/preflight/0029.sql, as it ships: advisory, one query, rows (ord, why, nodes). */
-const PREFLIGHT_0029 = readFileSync(new URL('../../../deploy/preflight/0029.sql', import.meta.url), 'utf8');
-
-test('preflight 0029 is advisory, runs on a database at 0028, and names exactly the links PLN2 then refuses a plan\'s next version for (review: production impact)', async () => {
-  expect(PREFLIGHT_0029.split('\n')[0]).toBe('-- advisory');
-  // On a database at 0028, before work fields exist: it runs, and finds nothing in an empty one.
-  const at = MIGRATIONS.findIndex((x) => x.name === 'work_fields');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    expect((await db.query(PREFLIGHT_0029)).rows).toStrictEqual([]);
-  });
-  // A plan with links written before PLN2, on a database at 0029: a derivation, one from the whole
-  // plan, one to the whole binding. (Plans are retired since 0033, D104, so it is written as 0029 left them.)
-  const kinds = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, kinds) });
-    await db.exec(BEFORE_KINDS);
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) });
-    expect((await db.query(PREFLIGHT_0029)).rows).toStrictEqual([]);
-    await db.exec(`insert into edge(id, kind, source_version_id, source_element_id, target_version_id, target_element_id, target_fingerprint, held_by) values
-                     ('d1', 'derivation', 'lp1', 'p1', 'la1', 'a1', 'x', 'lee'), ('d2', 'dependency', 'lp1', null, 'la1', 'a1', 'x', 'lee'),
-                     ('d3', 'dependency', 'lp1', 'p1', 'la1', null, 'x', 'lee')`);
-    expect((await db.query(PREFLIGHT_0029)).rows).toStrictEqual([
-      { ord: 2, why: 'Delivers of another kind than dependency', nodes: 'lab/lab-plan@1#p1 -> lab/lab-api@1#a1 [d1] derivation' },
-      { ord: 3, why: 'Delivers from the whole plan version', nodes: 'lab/lab-plan@1 -> lab/lab-api@1#a1 [d2]' },
-      { ord: 4, why: 'Delivers to the whole binding', nodes: 'lab/lab-plan@1#p1 -> lab/lab-api@1 [d3]' },
-    ]);
-  });
-});
-
 // ---- 0030: work state, events and the lease (W5.1b; PLN4, PLN5, PLN12–PLN15, D98) ----------------
-
-test('a database at 0029 reaches 0030: each plan\'s latest committed version gets a To do package per element, added by its author, nothing else changes, and the release before 0030 refuses it (D98)', async () => {
-  const store = await persistentStore();
-  const kinds = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  const at = MIGRATIONS.findIndex((x) => x.name === 'work_state');
-  expect(MIGRATIONS[at].version).toBe(30);
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, kinds) });
-    await db.exec(BEFORE_KINDS);
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    const before = await konjirRows(db);
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).toStrictEqual({ baselined: false, applied: [30] });
-    // Nothing is rewritten: each kolab only gains its lease length, 30 minutes.
-    const after = await konjirRows(db);
-    expect(after.kolab.every((k) => (k as { work_lease_s: number }).work_lease_s === 1800)).toBe(true);
-    after.kolab = after.kolab.map((k) => { const { work_lease_s: _l, ...rest } = k as Record<string, unknown>; return rest; });
-    expect(after).toStrictEqual(before);
-    // Each plan's latest committed version: kolab-plan@2 (W1.3, W4.1) and lab-plan@1 (p1); old-plan has none.
-    expect((await db.query(`select kolab_id, plan_node_id, element_id, state, assignee_id, lease_until, milestone, removed_in_version_id
-                              from work_package order by plan_node_id, element_id`)).rows).toStrictEqual([
-      { kolab_id: 'kolab', plan_node_id: 'kolab-plan', element_id: 'W1.3', state: 'todo', assignee_id: null, lease_until: null, milestone: false, removed_in_version_id: null },
-      { kolab_id: 'kolab', plan_node_id: 'kolab-plan', element_id: 'W4.1', state: 'todo', assignee_id: null, lease_until: null, milestone: false, removed_in_version_id: null },
-      { kolab_id: 'lab', plan_node_id: 'lab-plan', element_id: 'p1', state: 'todo', assignee_id: null, lease_until: null, milestone: false, removed_in_version_id: null },
-    ]);
-    // Each with an added event by the version's author, naming what it delivers at the binding's latest committed version.
-    // Each dated, and named, by the committed version that brought it in: W1.3 by w1, W4.1 by w2.
-    const evs = (await db.query<{ id: string; element_id: string; kind: string; actor_id: string; plan_version_id: string; concerned: unknown; note: string; dated: boolean }>(
-      `select e.id, e.element_id, e.kind, e.actor_id, e.plan_version_id, e.concerned, e.note, e.at = v.created_at as dated
-         from work_event e join version v on v.id = e.plan_version_id order by e.id`)).rows;
-    expect(evs.every((e) => e.dated)).toBe(true);
-    expect(evs.map(({ element_id, kind, actor_id, plan_version_id, concerned }) => ({ element_id, kind, actor_id, plan_version_id, concerned }))).toStrictEqual([
-      { element_id: 'W1.3', kind: 'added', actor_id: 'mirror-engineer', plan_version_id: 'w1', concerned: [{ address: 'kj:kolab-binding@2#TEN-DATA', version_id: 'b2', fingerprint: fingerprint('Every row carries its kolab.') }] },
-      { element_id: 'W4.1', kind: 'added', actor_id: 'mirror-engineer', plan_version_id: 'w2', concerned: [{ address: 'kj:kolab-binding@2#KON-MODEL', version_id: 'b2', fingerprint: fingerprint('Node kinds are free labels.') }] },
-      { element_id: 'p1', kind: 'added', actor_id: 'lee', plan_version_id: 'lp1', concerned: [{ address: 'kj:lab-api@1#a1', version_id: 'la1', fingerprint: fingerprint('An API.') }] },
-    ]);
-    expect(evs.every((e) => /^0030\d{22}$/.test(e.id) && /migration 0030/.test(e.note))).toBe(true);
-    // The release before 0030 refuses the database now: going back means restoring a snapshot (README, "Deploying to AWS").
-    expect(await rejection(migrate(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0030_work_state\.sql, which this release of Kolab doesn't know/);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0030_work_state\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => { await migrate(db); return schemaOf(db); }, store)).toStrictEqual(await currentSchema());
-
-  const kolab = await TestKolab.open(store);
-  try {
-    // Lee pulls the lab plan's one package, lab-api's since 0033 (D104); its events follow the one the
-    // migration recorded, and its old address still names it.
-    const lee = await kolab.openSession('lee', 'engineer', { kolab: 'lab' });
-    expect(await kolab.pullWork(lee)).toMatchObject({ pulled: true, item: { work: 'kj:lab-api#p1', assignee: 'lee' } });
-    expect((await kolab.readWork(lee, 'kj:lab-plan#p1')).events.map((e) => [e.kind, e.actor])).toStrictEqual([['added', 'lee'], ['pulled', 'lee']]);
-  } finally { await kolab.close(); }
-});
 
 // ---- 0031: submitting, reviewing and delivering work (W5.1c; PLN16, PLN18, VER17, D98) --------------
 
-test('a database at 0030 reaches 0031: review requests and work state are kept as they are, a package In progress is touched when it was last changed, and the release before 0031 refuses it (D98)', async () => {
-  const store = await persistentStore();
-  const kinds = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  const at = MIGRATIONS.findIndex((x) => x.name === 'work_review');
-  expect(MIGRATIONS[at].version).toBe(31);
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, kinds) });
-    await db.exec(BEFORE_KINDS);
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    // Lee holds the lab plan's package In progress, and has a version's review request.
-    await db.exec(`update work_package set state = 'in_progress', assignee_id = 'lee', lease_until = now() + interval '30 minutes',
-                     updated_at = '2026-10-28 10:00:00+00' where plan_node_id = 'lab-plan' and element_id = 'p1';
-                   insert into review_request(id, version_id, reviewer_id) values ('rq1', 'lp1', 'lee');`);
-    const before = await konjirRows(db);
-    const requests = (await db.query(`select * from review_request order by id`)).rows;
-    const packages = (await db.query(`select * from work_package order by plan_node_id, element_id`)).rows;
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).toStrictEqual({ baselined: false, applied: [31] });
-    expect(await konjirRows(db)).toStrictEqual(before);
-    // Review requests keep every column, and name no work package.
-    expect((await db.query(`select * from review_request order by id`)).rows)
-      .toStrictEqual(requests.map((r) => ({ ...(r as object), plan_node_id: null, element_id: null })));
-    // Work packages gain `returned` (false) and `touched_at`: for one In progress, when it last changed.
-    expect((await db.query(`select * from work_package order by plan_node_id, element_id`)).rows).toStrictEqual(packages.map((p) => {
-      const w = p as { state: string; updated_at: Date };
-      return { ...w, returned: false, touched_at: w.state === 'in_progress' ? w.updated_at : null };
-    }));
-    expect((await db.query(`select count(*)::int as n from evidence`)).rows).toStrictEqual([{ n: 0 }]);
-    // The release before 0031 refuses the database now: going back means restoring a snapshot (README, "Deploying to AWS").
-    expect(await rejection(migrate(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0031_work_review\.sql, which this release of Kolab doesn't know/);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0031_work_review\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => { await migrate(db); return schemaOf(db); }, store)).toStrictEqual(await currentSchema());
-
-  const kolab = await TestKolab.open(store);
-  try {
-    // Lee, alone on the lab's technical layer, submits the package it holds: Done, unreviewed. Its
-    // commit is in the lab API's repository, which Lee, its owner, registers first (0032, W5.2a).
-    const lee = await kolab.openSession('lee', 'engineer', { kolab: 'lab' });
-    await kolab.registerRepository(lee, { url: 'https://github.com/acme/lab', root_sha: 'f'.repeat(40), binding: 'lab-api' });
-    expect(await kolab.submitWork(lee, 'kj:lab-plan#p1', { evidence: [{ kind: 'commit', sha: 'c'.repeat(40) }] })).toMatchObject({ state: 'done', unreviewed: true });
-  } finally { await kolab.close(); }
-});
-
 // ---- 0032: repositories, and evidence tied to them (W5.2a; KON7, D98 rulings 1 and 2) -----------------
-
-test('a database at 0031 reaches 0032: evidence recorded before keeps every column, names no repository and is marked as before repositories, which never confirms one; the release before 0032 refuses it (D98)', async () => {
-  const store = await persistentStore();
-  const kinds = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  const at = MIGRATIONS.findIndex((x) => x.name === 'repositories');
-  expect(MIGRATIONS[at].version).toBe(32);
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, kinds) });
-    await db.exec(BEFORE_KINDS);
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    // Lee submitted the lab plan's package before repositories existed: a commit and a test run.
-    await db.exec(`update work_package set state = 'in_review', assignee_id = 'lee', updated_at = '2026-10-28 10:00:00+00' where plan_node_id = 'lab-plan' and element_id = 'p1';
-                   insert into work_event(id, plan_node_id, element_id, kind, from_state, to_state, actor_id, assignee_from, assignee_to, plan_version_id, concerned)
-                     values ('ev1', 'lab-plan', 'p1', 'submitted', 'in_progress', 'in_review', 'lee', 'lee', 'lee', 'lp1', '[]');
-                   insert into evidence(id, plan_node_id, element_id, event_id, kind, ref, url, title, files, recorded_by) values
-                     ('e1', 'lab-plan', 'p1', 'ev1', 'commit', '${'c'.repeat(40)}', 'https://github.com/acme/lab/commit/${'c'.repeat(40)}', 'Old commit', '{src/a.ts}', 'lee'),
-                     ('e2', 'lab-plan', 'p1', 'ev1', 'test_run', null, null, 'npm test: 1 passed', null, 'lee');`);
-    const before = await konjirRows(db);
-    const evidence = (await db.query(`select * from evidence order by id`)).rows;
-    const audit = (await db.query(`select * from audit_event order by id`)).rows;
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).toStrictEqual({ baselined: false, applied: [32] });
-    expect(await konjirRows(db)).toStrictEqual(before);
-    // Evidence keeps every column, names no repository, and is marked as recorded before repositories.
-    expect((await db.query(`select * from evidence order by id`)).rows)
-      .toStrictEqual(evidence.map((e) => ({ ...(e as object), repository_id: null, before_repositories: true })));
-    expect((await db.query(`select * from audit_event order by id`)).rows).toStrictEqual(audit);
-    expect((await db.query(`select count(*)::int as n from repository`)).rows).toStrictEqual([{ n: 0 }]);
-    // Nothing recorded from now on is marked so, whatever an insert says, and a commit then names its repository.
-    expect(await rejection(db.query(`insert into evidence(id, plan_node_id, element_id, event_id, kind, ref, recorded_by, before_repositories)
-                                     values ('e3', 'lab-plan', 'p1', 'ev1', 'commit', '${'d'.repeat(40)}', 'lee', true)`)))
-      .toMatch(/evidence_repository/);
-    // The release before 0032 refuses the database now: going back means restoring a snapshot (README, "Deploying to AWS").
-    expect(await rejection(migrate(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0032_repositories\.sql, which this release of Kolab doesn't know/);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0032_repositories\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => { await migrate(db); return schemaOf(db); }, store)).toStrictEqual(await currentSchema());
-
-  const kolab = await TestKolab.open(store);
-  try {
-    // Lee, the lab's owner, registers the lab API's repository; Kim, an engineer there, approves the
-    // package submitted before it. Its evidence names no repository and is from before repositories,
-    // so the approval confirms nothing (Q1 of #82).
-    const lee = await kolab.openSession('lee', 'engineer', { kolab: 'lab' });
-    const repo = await kolab.registerRepository(lee, { url: 'https://github.com/acme/lab', root_sha: 'f'.repeat(40), binding: 'lab-api' });
-    await kolab.addActor('kim');
-    await kolab.grant('lab', 'kim', 'write', { layers: ['technical'] });
-    const kim = await kolab.openSession('kim', 'engineer', { kolab: 'lab' });
-    expect(await kolab.reviewWork(kim, 'kj:lab-plan#p1', { verdict: 'approve' })).toMatchObject({ state: 'done', confirmed_repositories: [] });
-    expect((await kolab.listRepositories(kim)).items).toStrictEqual([expect.objectContaining({ id: repo.id, confirmed: false, confirmed_by: null })]);
-    // read_work labels it: a commit with no repository, unconfirmed, from before repositories; a test run has neither.
-    const w = await kolab.readWork(kim, 'kj:lab-plan#p1');
-    expect(w.evidence.map((e) => [e.kind, e.repository, e.confirmed, e.before_repositories])).toStrictEqual([
-      ['commit', null, false, true], ['test_run', undefined, undefined, undefined],
-    ]);
-  } finally { await kolab.close(); }
-});
 
 // ---- 0033: work planned in the binding (W5.1d; KON5, PLN1, PLN2, PLN4, D104) -----------------------------
 
-/**
- * The lab plan as 0032 leaves it, grown: a second committed version whose W1 (In progress, with
- * evidence and an at-risk mark on its link) relies on lab-api's a1; an `a1` of its own, which the
- * binding has too, so it moves as lab-plan.a1 (In review, with a work review request), with a child
- * of no work field; and a milestone over both. A link between two packages, with an open mark and its
- * question. A draft of the plan and a version of it in review, with its review request, which 0033
- * rejects. The lab's repository, confirmed by W1's approval. And lab-var, a variant of lab-api with a
- * plan of its own and a draft, and lab-var2, a variant with only a draft: 0033 rejects both drafts.
- */
-const LAB_PLAN_0032 = (() => {
-  const W = (version: string, id: string, ord: number, text: string, work: WorkFields | null, parent: string | null = null) =>
-    `('${version}', '${id}', ${parent === null ? 'null' : `'${parent}'`}, ${ord}, '${text}', '${elementFingerprint(text, work)}', ${work === null ? 'null' : `'${JSON.stringify(work)}'`})`;
-  return `
-  insert into version(id, node_id, seq, base_version_id, layer, state, actor_id, active_role, submitted_by) values
-    ('lp2', 'lab-plan', 2, 'lp1', 'technical', 'committed', 'lee', 'engineer', 'lee'),
-    ('lp3', 'lab-plan', 3, 'lp2', 'technical', 'drafted', 'lee', 'engineer', null);
-  insert into element(version_id, element_id, parent_element_id, ord, text, fingerprint, work) values
-    ${W('lp2', 'W1', 0, 'Build the API.', { done_when: 'It  answers\nfast.' })},
-    ${W('lp2', 'a1', 1, 'Write the docs.', { depends_on: ['W1'], size: 'S' })},
-    ${W('lp2', 'a1.1', 2, 'Document the errors.', null, 'a1')},
-    ${W('lp2', 'M1', 3, 'The API ships.', { depends_on: ['a1', 'W1'], milestone: true, target_date: '2026-12-01' })},
-    ${W('lp3', 'W1', 0, 'Build the API.', null)};
-  insert into edge(id, kind, source_version_id, source_element_id, target_version_id, target_element_id, target_fingerprint, held_by) values
-    ('e-lp2', 'dependency', 'lp2', 'W1', 'la1', 'a1', '${fingerprint('An API.')}', 'lee'),
-    ('e-lp2w', 'dependency', 'lp2', null, 'la1', null, 'whole', 'lee'),
-    ('e-lp2a', 'dependency', 'lp2', 'a1', 'lp1', 'p1', '${fingerprint('Build the API.')}', 'lee');
-  insert into invalidation(id, version_id, element_id, edge_id, triggered_by, reason) values ('m-w1', 'lp2', 'W1', 'e-lp2', 'la1', 'changed');
-  insert into work_package(plan_node_id, element_id, state, assignee_id, lease_until, touched_at) values
-    ('lab-plan', 'W1', 'in_progress', 'lee', now() + interval '30 minutes', now());
-  insert into work_package(plan_node_id, element_id) values ('lab-plan', 'a1'), ('lab-plan', 'a1.1');
-  insert into work_package(plan_node_id, element_id, milestone) values ('lab-plan', 'M1', true);
-  update work_package set removed_in_version_id = 'lp2' where plan_node_id = 'lab-plan' and element_id = 'p1';
-  insert into work_event(id, plan_node_id, element_id, kind, from_state, to_state, actor_id, assignee_to, plan_version_id, concerned) values
-    ('ev-w1', 'lab-plan', 'W1', 'pulled', 'todo', 'in_progress', 'lee', 'lee', 'lp2', '[]');
-  insert into repository(id, kolab_id, url, root_sha, binding_node_id, registered_by) values ('r1', 'lab', 'https://github.com/acme/lab', '${'f'.repeat(40)}', 'lab-api', 'lee');
-  insert into evidence(id, plan_node_id, element_id, event_id, kind, ref, recorded_by, repository_id) values
-    ('ev1', 'lab-plan', 'W1', 'ev-w1', 'commit', '${'c'.repeat(40)}', 'lee', 'r1');
-  insert into version(id, node_id, seq, base_version_id, layer, state, actor_id, active_role, submitted_by) values
-    ('lp4', 'lab-plan', 4, 'lp2', 'technical', 'in_review', 'lee', 'engineer', 'lee');
-  insert into review_request(id, version_id, reviewer_id) values ('rq-lp4', 'lp4', 'mirror-engineer');
-  insert into invalidation(id, version_id, element_id, edge_id, triggered_by, reason) values ('m-a1', 'lp2', 'a1', 'e-lp2a', 'lp1', 'changed');
-  insert into query(id, version_id, element_id, invalidation_id, question) values ('q-a1', 'lp2', 'a1', 'm-a1', 'Does a1 still hold?');
-  update work_package set state = 'in_review', assignee_id = 'lee' where plan_node_id = 'lab-plan' and element_id = 'a1';
-  insert into review_request(id, plan_node_id, element_id, reviewer_id) values ('rq-a1', 'lab-plan', 'a1', 'mirror-engineer');
-  update repository set confirmed_by = 'mirror-engineer', confirmed_at = now(), confirmed_plan_node_id = 'lab-plan', confirmed_element_id = 'W1' where id = 'r1';
-  insert into node(id, name, kind, layer, title, kolab_id, parent_node_id, created_by) values
-    ('lab-var', 'lab-var', 'binding', 'technical', 'Lab API, varied', 'lab', 'lab-spec', 'lee'),
-    ('lab-var2', 'lab-var2', 'binding', 'technical', 'Lab API, varied again', 'lab', 'lab-spec', 'lee'),
-    ('lab-var-plan', 'lab-var-plan', 'plan', 'technical', 'Lab API, varied: plan', 'lab', 'lab-var', 'lee');
-  insert into version(id, node_id, seq, parent_version_id, base_version_id, layer, state, actor_id, active_role, submitted_by) values
-    ('lv1', 'lab-var', 1, 'la1', null, 'technical', 'committed', 'lee', 'engineer', 'lee'),
-    ('lv2', 'lab-var', 2, 'la1', 'lv1', 'technical', 'drafted', 'lee', 'engineer', null),
-    ('lw1', 'lab-var2', 1, 'la1', null, 'technical', 'drafted', 'lee', 'engineer', null),
-    ('lvp1', 'lab-var-plan', 1, null, null, 'technical', 'committed', 'lee', 'engineer', 'lee');
-  insert into element(version_id, element_id, parent_element_id, ord, text, fingerprint, work) values
-    ${W('lv1', 'a1', 0, 'An API.', null)}, ${W('lv1', 'v1', 1, 'A varied endpoint.', null)},
-    ${W('lv2', 'a1', 0, 'An API.', null)}, ${W('lv2', 'v1', 1, 'A varied endpoint, again.', null)},
-    ${W('lw1', 'a1', 0, 'An API.', null)}, ${W('lvp1', 'X1', 0, 'Build the varied endpoint.', null)};
-  insert into delta(id, version_id, element_id, kind, text, ord, state) values ('d-lv1', 'lv1', 'v1', 'add', 'A varied endpoint.', 1, 'clean');
-  insert into work_package(plan_node_id, element_id) values ('lab-var-plan', 'X1');`;
-})();
-
-test('a database at 0032 reaches 0033: each plan\'s packages move onto its binding with their state, events, evidence and marks, a colliding id becomes <plan>.<id>, old addresses still resolve, and the plan kind is retired (D104)', async () => {
-  const store = await persistentStore();
-  const kinds = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  const at = MIGRATIONS.findIndex((x) => x.name === 'work_in_binding');
-  expect(MIGRATIONS[at].version).toBe(33);
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, kinds) });
-    await db.exec(BEFORE_KINDS);
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    await db.exec(LAB_PLAN_0032);
-    // The preflight finds nothing to refuse, and lists each move.
-    const { refusals, moves, rejected } = await preflight0033(db);
-    expect(refusals).toStrictEqual([]);
-    expect(moves.filter((m) => m.kolab_id === 'lab').map((m) => [m.plan_element, m.binding, m.element_id, m.renamed])).toStrictEqual([
-      ['M1', 'lab-api', 'M1', false], ['W1', 'lab-api', 'W1', false], ['a1', 'lab-api', 'lab-plan.a1', true], ['a1.1', 'lab-api', 'a1.1', false], ['p1', 'lab-api', 'p1', false],
-      ['X1', 'lab-var', 'X1', false],
-    ]);
-    // And the versions 0033 rejects: the plan's draft and version in review, kolab-binding's version in
-    // review (it receives packages), and the drafts of lab-api's variants.
-    expect(rejected.map((v) => [v.kolab_id, v.name, v.seq, v.state])).toStrictEqual([
-      ['kolab', 'kolab-binding', 3, 'in_review'], ['lab', 'lab-plan', 3, 'drafted'], ['lab', 'lab-plan', 4, 'in_review'],
-      ['lab', 'lab-var', 2, 'drafted'], ['lab', 'lab-var2', 1, 'drafted'],
-    ]);
-    const events = (await db.query(`select * from work_event order by id`)).rows as Record<string, unknown>[];
-    const requests = (await db.query(`select * from review_request where plan_node_id is not null order by id`)).rows as Record<string, unknown>[];
-    const repositories = (await db.query(`select * from repository order by id`)).rows as Record<string, unknown>[];
-    const evidence = (await db.query(`select * from evidence order by id`)).rows as Record<string, unknown>[];
-    const packages = (await db.query(`select * from work_package order by plan_node_id, element_id`)).rows as Record<string, unknown>[];
-    expect(await migrate(db, { migrations: MIGRATIONS.slice(0, at + 1) })).toStrictEqual({ baselined: false, applied: [33] });
-
-    // Each binding with a plan gets one new committed version, by Kolab, its own elements then the plan's.
-    const added = (await db.query<{ node_id: string; seq: number; state: string; actor_id: string; active_role: string; base_version_id: string; parent_version_id: string }>(
-      `select node_id, seq, state, actor_id, active_role, base_version_id, parent_version_id from version where id like '0033%' order by node_id`)).rows;
-    expect(added).toStrictEqual([
-      { node_id: 'kolab-binding', seq: 4, state: 'committed', actor_id: 'kolab', active_role: 'system', base_version_id: 'b2', parent_version_id: 'b2' },
-      { node_id: 'lab-api', seq: 2, state: 'committed', actor_id: 'kolab', active_role: 'system', base_version_id: 'la1', parent_version_id: 'la1' },
-      // A variant keeps its foreign parent, and its own exceptions beside the package added.
-      { node_id: 'lab-var', seq: 3, state: 'committed', actor_id: 'kolab', active_role: 'system', base_version_id: 'lv1', parent_version_id: 'la1' },
-    ]);
-    const lv3 = (await db.query<{ id: string }>(`select id from version where node_id = 'lab-var' and seq = 3`)).rows[0].id;
-    expect((await db.query(`select element_id, work from element where version_id = $1 order by ord`, [lv3])).rows)
-      .toStrictEqual([{ element_id: 'a1', work: null }, { element_id: 'v1', work: null }, { element_id: 'X1', work: {} }]);
-    expect((await db.query(`select element_id, kind from delta where version_id = $1 order by element_id`, [lv3])).rows)
-      .toStrictEqual([{ element_id: 'X1', kind: 'add' }, { element_id: 'v1', kind: 'add' }]);
-    // Their cascades are owed, as any commit's: the variants' rebases come of them.
-    expect((await db.query(`select o.kind, n.name from outbox o join version v on v.id = o.version_id join node n on n.id = v.node_id order by n.name`)).rows)
-      .toStrictEqual([{ kind: 'after_commit', name: 'kolab-binding' }, { kind: 'after_commit', name: 'lab-api' }, { kind: 'after_commit', name: 'lab-var' }]);
-    const lab = (await db.query<{ id: string }>(`select id from version where node_id = 'lab-api' and seq = 2`)).rows[0].id;
-    const els = (await db.query<{ element_id: string; parent_element_id: string | null; ord: number; text: string; fingerprint: string; work: WorkFields | null }>(
-      `select element_id, parent_element_id, ord, text, fingerprint, work from element where version_id = $1 order by ord`, [lab])).rows;
-    expect(els.map((e) => [e.element_id, e.parent_element_id, e.ord, e.work])).toStrictEqual([
-      ['a1', null, 0, null],
-      ['W1', null, 1, { done_when: 'It  answers\nfast.' }],
-      ['lab-plan.a1', null, 2, { depends_on: ['W1'], size: 'S' }],
-      ['a1.1', 'lab-plan.a1', 3, {}],
-      ['M1', null, 4, { depends_on: ['lab-plan.a1', 'W1'], milestone: true, target_date: '2026-12-01' }],
-    ]);
-    // Every fingerprint is the engine's: one renamed Depends on, and a package with no fields yet, are changes.
-    for (const e of els) expect(e.fingerprint).toBe(elementFingerprint(e.text, e.work));
-    expect((await db.query(`select element_id, kind from delta where version_id = $1 order by element_id`, [lab])).rows)
-      .toStrictEqual([{ element_id: 'M1', kind: 'add' }, { element_id: 'W1', kind: 'add' }, { element_id: 'a1.1', kind: 'add' }, { element_id: 'lab-plan.a1', kind: 'add' }]);
-
-    // State, events and evidence are kept, keyed to the binding; events still name the plan version they stood in.
-    const moved: Record<string, string> = { a1: 'lab-plan.a1' };
-    const key = (r: Record<string, unknown>) => (r.plan_node_id === 'lab-plan'
-      ? { binding_node_id: 'lab-api', element_id: moved[r.element_id as string] ?? r.element_id }
-      : r.plan_node_id === 'kolab-plan' ? { binding_node_id: 'kolab-binding', element_id: r.element_id }
-        : r.plan_node_id === 'lab-var-plan' ? { binding_node_id: 'lab-var', element_id: r.element_id } : { binding_node_id: r.plan_node_id, element_id: r.element_id });
-    const rekey = (r: Record<string, unknown>) => { const { plan_node_id: _p, plan_version_id, ...rest } = r; return { ...rest, ...key(r), ...(plan_version_id ? { version_id: plan_version_id } : {}) }; };
-    const sort = (rows: Record<string, unknown>[]) => rows.sort((x, y) => `${x.binding_node_id}#${x.element_id}`.localeCompare(`${y.binding_node_id}#${y.element_id}`));
-    expect(sort((await db.query(`select * from work_package`)).rows as Record<string, unknown>[])).toStrictEqual(sort(packages.map(rekey)));
-    expect((await db.query(`select * from work_event order by id`)).rows).toStrictEqual(events.map(rekey));
-    expect((await db.query(`select * from evidence order by id`)).rows).toStrictEqual(evidence.map(rekey));
-    expect((await db.query(`select * from review_request where binding_node_id is not null order by id`)).rows).toStrictEqual(requests.map(rekey));
-    expect((await db.query(`select * from repository order by id`)).rows).toStrictEqual(repositories.map((r) => {
-      const { confirmed_plan_node_id: _p, ...rest } = r;
-      return { ...rest, confirmed_binding_node_id: 'lab-api' };
-    }));
-    // W1's link into the binding moved with it, and so did its open mark; the plan-wide link and the
-    // link between two packages stayed with the plan, as history.
-    expect((await db.query(`select id, source_version_id, source_element_id, target_version_id from edge where id in ('e-lp2', 'e-lp2w', 'e-lp2a') order by id`)).rows).toStrictEqual([
-      { id: 'e-lp2', source_version_id: lab, source_element_id: 'W1', target_version_id: 'la1' },
-      { id: 'e-lp2a', source_version_id: 'lp2', source_element_id: 'a1', target_version_id: 'lp1' },
-      { id: 'e-lp2w', source_version_id: 'lp2', source_element_id: null, target_version_id: 'la1' },
-    ]);
-    expect((await db.query(`select version_id, element_id, edge_id, state from invalidation where id = 'm-w1'`)).rows).toStrictEqual([{ version_id: lab, element_id: 'W1', edge_id: 'e-lp2', state: 'open' }]);
-    // A mark on a link that stays with the plan is settled there, and its question answered.
-    expect((await db.query(`select version_id, state, cleared_by from invalidation where id = 'm-a1'`)).rows)
-      .toStrictEqual([{ version_id: 'lp2', state: 'cleared', cleared_by: expect.stringMatching(/^settled by migration 0033: its link stays on the plan, as history/) }]);
-    expect((await db.query(`select state, answered_by from query where id = 'q-a1'`)).rows).toStrictEqual([{ state: 'answered', answered_by: 'kolab' }]);
-    // The binding's own links carry forward to its new version.
-    expect((await db.query(`select source_element_id, target_version_id, target_element_id from edge where source_version_id = $1 and id like '0033%'`, [lab])).rows)
-      .toStrictEqual([{ source_element_id: 'a1', target_version_id: 'ls1', target_element_id: 'R1' }]);
-    // The plan's draft and version in review are rejected, saying why, and its review request withdrawn;
-    // so are the versions open on the bindings that received packages and on their variants.
-    expect((await db.query(`select id, state, review_note from version where id in ('lp3', 'lp4', 'lv2', 'lw1', 'b3') order by id`)).rows).toStrictEqual([
-      { id: 'b3', state: 'rejected', review_note: expect.stringMatching(/^rejected by migration 0033: a plan's work packages moved into a binding this was built on/) },
-      { id: 'lp3', state: 'rejected', review_note: expect.stringMatching(/migration 0033: the plan kind is retired \(D104\)/) },
-      { id: 'lp4', state: 'rejected', review_note: expect.stringMatching(/migration 0033: the plan kind is retired \(D104\)/) },
-      { id: 'lv2', state: 'rejected', review_note: expect.stringMatching(/^rejected by migration 0033: a plan's work packages moved/) },
-      { id: 'lw1', state: 'rejected', review_note: expect.stringMatching(/^rejected by migration 0033: a plan's work packages moved/) },
-    ]);
-    expect((await db.query(`select state from review_request where id = 'rq-lp4'`)).rows).toStrictEqual([{ state: 'withdrawn' }]);
-    // Each move is recorded, for old addresses.
-    expect((await db.query(`select plan_element_id, binding_node_id, element_id from work_package_moved where plan_node_id = 'lab-plan' order by plan_element_id`)).rows).toStrictEqual([
-      { plan_element_id: 'M1', binding_node_id: 'lab-api', element_id: 'M1' }, { plan_element_id: 'W1', binding_node_id: 'lab-api', element_id: 'W1' },
-      { plan_element_id: 'a1', binding_node_id: 'lab-api', element_id: 'lab-plan.a1' }, { plan_element_id: 'a1.1', binding_node_id: 'lab-api', element_id: 'a1.1' },
-      { plan_element_id: 'p1', binding_node_id: 'lab-api', element_id: 'p1' },
-    ]);
-    // No role makes a plan, or writes a version of one, any more; work fields are a binding's.
-    expect(await rejection(db.query(`insert into node(id, name, kind, layer, title, kolab_id, parent_node_id, created_by) values ('p2', 'p2', 'plan', 'technical', 'P', 'lab', 'lab-api', 'lee')`)))
-      .toMatch(/the plan kind is retired \(D104\)/);
-    expect(await rejection(db.query(`insert into version(id, node_id, seq, layer, state, actor_id, active_role) values ('lp4', 'lab-plan', 4, 'technical', 'drafted', 'lee', 'engineer')`)))
-      .toMatch(/a plan takes no new version/);
-    expect(await rejection(db.query(`insert into element(version_id, element_id, ord, text, fingerprint, work) values ('ls1', 'R9', 9, 'x', 'x', '{}')`)))
-      .toMatch(/only on a binding's elements/);
-    // The release before 0033 refuses the database now: going back means restoring a snapshot (README, "Deploying to AWS").
-    expect(await rejection(migrate(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0033_work_in_binding\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => { await migrate(db); return schemaOf(db); }, store)).toStrictEqual(await currentSchema());
-
-  const kolab = await TestKolab.open(store);
-  try {
-    // The cascades 0033 queued run: lab-var is rebased onto lab-api's new version, and takes none of its packages (D104).
-    await kolab.drainOutbox();
-    expect(await kolab.outboxJobs()).toStrictEqual([]);
-    const lv4 = (await kolab.latestCommitted('lab-var'))!;
-    expect((await kolab.elements(lv4.id)).map((e) => e.element_id).sort()).toStrictEqual(['M1', 'W1', 'X1', 'a1', 'a1.1', 'lab-plan.a1', 'v1']);
-    expect((await kolab.db.query(`select element_id from work_package where binding_node_id = 'lab-var'`)).rows).toStrictEqual([{ element_id: 'X1' }]);
-    const lee = await kolab.openSession('lee', 'engineer', { kolab: 'lab' });
-    // The board is the bindings': their packages, in natural order; a1, a decision, is never work.
-    expect((await kolab.listWork(lee)).items.map((i) => [i.work, i.state, i.assignee])).toStrictEqual([
-      ['kj:lab-api#M1', 'todo', null], ['kj:lab-api#W1', 'in_progress', 'lee'], ['kj:lab-api#a1.1', 'todo', null], ['kj:lab-api#lab-plan.a1', 'in_review', 'lee'],
-      ['kj:lab-var#X1', 'todo', null],
-    ]);
-    // The work review request moved with its package: a1 waits for mirror-engineer.
-    expect((await kolab.readWork(lee, 'kj:lab-plan#a1')).reviews).toMatchObject([{ reviewer: 'mirror-engineer', state: 'open' }]);
-    // The repository's confirmation names the package where it moved.
-    expect((await kolab.listRepositories(lee)).items).toMatchObject([{ confirmed: true, confirmed_by_work: 'kj:lab-api#W1' }]);
-    // An old address, as an old commit's trailer gives it, names the package where it moved.
-    const w1 = await kolab.readWork(lee, 'kj:lab/lab-plan#W1');
-    expect(w1).toMatchObject({ work: 'kj:lab-api#W1', binding: 'lab-api', state: 'in_progress', trailer: 'Konjir-Work: kj:lab/lab-api#W1' });
-    expect(w1.events.map((e) => [e.kind, e.version])).toStrictEqual([['pulled', 'kj:lab-plan@2']]);
-    expect(w1.open_marks).toStrictEqual([expect.objectContaining({ mark: 'm-w1', reason: 'changed' })]);
-    expect((await kolab.readWork(lee, 'kj:lab-plan#a1')).work).toBe('kj:lab-api#lab-plan.a1');
-    // Its work goes on: Lee submits it, alone on the technical layer, so it is Done, unreviewed.
-    expect(await kolab.submitWork(lee, 'kj:lab-plan#W1', { evidence: [{ kind: 'commit', sha: 'd'.repeat(40) }] })).toMatchObject({ work: 'kj:lab-api#W1', state: 'done' });
-    // A plan is made, and drafted, no more.
-    expect(await rejection(kolab.createNode(lee, 'plan', 'Another plan', 'lab-plan-2'))).toMatch(/the plan kind is retired \(D104\)/);
-    expect(await rejection(kolab.draft(lee, 'lab-plan', { elements: els({ W1: 'Build it.' }) }))).toMatch(/lab-plan is a plan, and the plan kind is retired \(D104\).*moved onto its binding, lab-api/);
-  } finally { await kolab.close(); }
-});
-
-test('the preflight runs 0033\'s own check, and lists the versions it rejects, text for text', () => {
-  const migration = MIGRATIONS.find((x) => x.name === 'work_in_binding')!.sql;
-  for (const name of ['check', 'rejected']) {
-    const block = (sql: string) => [...sql.matchAll(new RegExp(`-- ${name}:begin\\n([\\s\\S]*?)-- ${name}:end`, 'g'))].map((m) => m[1]);
-    expect(block(migration)).toHaveLength(1);
-    expect(block(PREFLIGHT_0033)).toStrictEqual(block(migration));
-  }
-});
-
-test('0033 refuses, naming it, a package whose <plan>.<id> is taken too, by the binding or by another of the plan\'s packages, and a job still owed on a plan or its binding; it changes nothing', async () => {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'work_in_binding');
-  const kinds = MIGRATIONS.findIndex((x) => x.name === 'konstruct_kinds');
-  await withDb(async (db) => {
-    await migrate(db, { migrations: MIGRATIONS.slice(0, kinds) });
-    await db.exec(BEFORE_KINDS);
-    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
-    // lab-api has had both p1 and lab-plan.p1; kolab-plan has a package W1.3 and one already called
-    // kolab-plan.W1.3, which W1.3 would become; kolab-binding@2's cascade is owed, and a settle on a plan.
-    await db.exec(`insert into version(id, node_id, seq, base_version_id, layer, state, actor_id, active_role, submitted_by) values
-                     ('la2', 'lab-api', 2, 'la1', 'technical', 'committed', 'lee', 'engineer', 'lee');
-                   insert into element(version_id, element_id, ord, text, fingerprint) values
-                     ('la2', 'p1', 0, 'A p1.', '${fingerprint('A p1.')}'), ('la2', 'lab-plan.p1', 1, 'Another.', '${fingerprint('Another.')}');
-                   insert into element(version_id, element_id, ord, text, fingerprint) values ('b2', 'W1.3', 9, 'A W1.3.', '${fingerprint('A W1.3.')}');
-                   insert into work_package(plan_node_id, element_id) values ('kolab-plan', 'kolab-plan.W1.3');
-                   insert into outbox(id, kind, version_id) values ('job1', 'after_commit', 'b2'), ('job2', 'settle', 'w2');`);
-    const before = await konjirRows(db);
-    const { refusals } = await preflight0033(db);
-    expect(refusals.map((r) => r.items)).toStrictEqual([
-      'after_commit job job1, kolab/kolab-binding@2, settle job job2, kolab/kolab-plan@2', 'kolab/kolab-plan#W1.3 (kolab-binding#kolab-plan.W1.3), lab/lab-plan#p1 (lab-api#lab-plan.p1)']);
-    expect(await rejection(migrate(db))).toMatch(/0033_work_in_binding\.sql failed: migration 0033: A job Kolab still owes .*after_commit job job1, kolab\/kolab-binding@2, settle job job2.* these names are taken too, by the binding or by another of the plan's packages: kolab\/kolab-plan#W1\.3 .*lab\/lab-plan#p1/);
-    expect((await recorded(db)).map((r) => r.version)).toStrictEqual(versions.slice(0, at));
-    expect(await konjirRows(db)).toStrictEqual(before);
-  });
-});
-
-/** deploy/preflight/0033.sql, run as it ships: its refusals (no rows when 0033 applies) and the moves it lists. */
-const PREFLIGHT_0033 = readFileSync(new URL('../../../deploy/preflight/0033.sql', import.meta.url), 'utf8');
-async function preflight0033(db: Db) {
-  const [refusals, moves, rejected] = PREFLIGHT_0033.split(/;\s*\n/).map((s) => s.trim()).filter((s) => s.replace(/^--.*$/gm, '').trim());
-  return {
-    refusals: (await db.query<{ ord: number; items: string }>(refusals)).rows,
-    moves: (await db.query<{ kolab_id: string; plan: string; plan_element: string; binding: string; element_id: string; renamed: boolean }>(moves)).rows,
-    rejected: (await db.query<{ kolab_id: string; name: string; seq: number; state: string }>(rejected)).rows,
-  };
-}
-
 // ---- 0039: questions, marks and spec elements as job items (W5.11; JOB6, D108) -----------------
-
-/**
- * Takes a database at 0039 back to 0038 by hand, as 0039 found it: what 0039 adds dropped, and what
- * it replaces (job_item, the kind and outcome checks, kj_job_fixed) as 0034 wrote it. The test
- * checks the result is 0038's schema, line for line, so the rows it keeps are a 0038 database's.
- */
-function undo0039(): string {
-  const m0034 = MIGRATIONS.find((m) => m.version === 34)!.sql;
-  const fixed = /create function kj_job_fixed\(\)[\s\S]*?\n\$\$;/.exec(m0034)![0].replace('create function', 'create or replace function');
-  return `revoke select on job from kj_agent;
-    grant select on job to kj_agent;
-    drop trigger version_submitted_at on version;
-    drop function kj_version_submitted_at();
-    alter table version drop column submitted_at;
-    alter table job drop constraint job_item, drop constraint job_kind_check, drop constraint job_outcome_check;
-    alter table job drop column query_id, drop column mark_id, drop column spec_node_id, drop column spec_element_id;
-    alter table query drop constraint query_id_kolab_key;
-    alter table job add constraint job_kind_check check (kind in ('build', 'review'));
-    alter table job add constraint job_outcome_check check (outcome in ('submitted', 'reviewed', 'released', 'lapsed', 'stopped'));
-    alter table job add constraint job_item check ((version_id is null) <> (binding_node_id is null) and (binding_node_id is null) = (element_id is null)
-                             and (kind = 'review' or binding_node_id is not null) and (kind = 'review' or review_request_id is null));
-    ${fixed}
-    revoke execute on function kj_job_fixed() from public;
-    delete from kj_migration where version = 39;`;
-}
-
-test('a database at 0038 holding live and ended build and review jobs reaches 0039: every job keeps its item and how it ended, with none of the new ones, and the live ones go on (JOB6)', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'job_queue_items');
-  expect(MIGRATIONS[at].version).toBe(39);
-  // The jobs, written by this release; then the database is taken back to 0038 as 0039 found it.
-  let kolab = await TestKolab.open(store);
-  drainAfterWrites(kolab);
-  let lee = '';
-  try {
-    await people(kolab, 'alice', { layers: ['functional'] });
-    await people(kolab, ['bob', 'lee'], { layers: ['technical'] });
-    const product = await kolab.openSession('alice', 'product');
-    const bob = await kolab.openSession('bob', 'engineer');
-    lee = await kolab.openSession('lee', 'engineer');
-    await kolab.createNode(product, 'spec', 'Orders', 'orders');
-    await kolab.commit(product, 'orders', { elements: els({ R1: 'One.', R2: 'Two.' }) });
-    const spec = (await kolab.latestCommitted('orders'))!.id;
-    await kolab.createNode(bob, 'binding', 'Orders on Postgres', 'orders-pg');
-    const v = await kolab.draft(bob, 'orders-pg', {
-      elements: [{ id: 'W1', text: 'Build one.', work: {} }, { id: 'W2', text: 'Build two.', work: {} }],
-      links: [{ kind: 'dependency', sourceElement: 'W1', target: spec, targetElement: 'R1' }, { kind: 'dependency', sourceElement: 'W2', target: spec, targetElement: 'R2' }],
-    });
-    await kolab.submit(bob, v);
-    expect(await kolab.recordReview(lee, v, { verdict: 'approve' })).toMatchObject({ ok: true });
-    const take = async (s: string) => { const r = await kolab.takeJob(s, { machine: 'm' }); if (!r.taken) throw new Error(r.why); return r; };
-    const built = await take(lee);
-    await registeredRepository(kolab, { binding: 'orders-pg' });
-    await kolab.submitWork(built.token, built.item, { evidence: [{ kind: 'commit', sha: 'a'.repeat(40), title: 'Build one' }] });
-    await kolab.endJob(lee, { job: built.job, outcome: 'done' });
-    expect(await take(bob)).toMatchObject({ kind: 'review', item: 'kj:orders-pg#W1' });
-    expect(await take(lee)).toMatchObject({ kind: 'build', item: 'kj:orders-pg#W2' });
-  } finally { await kolab.close(); }
-
-  await withDb(async (db) => {
-    const jobs = (await db.query<Record<string, unknown>>(`select * from job order by id`)).rows;
-    expect(jobs.map((j) => [j.kind, j.outcome])).toStrictEqual([['build', 'submitted'], ['review', null], ['build', null]]);
-    // Each of these people and agents holds one open session, so 0040 goes back too, and 0041 and 0042 before it.
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    await db.exec(UNDO_0048);
-    await db.exec(UNDO_0047);
-    await db.exec(UNDO_0046);
-    await db.exec(UNDO_0045);
-    await db.exec(UNDO_0044);
-    await db.exec(UNDO_0043);
-    await db.exec(UNDO_0042);
-    await db.exec(UNDO_0041);
-    await db.exec(UNDO_0040);
-    await db.exec(undo0039());
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    // Every job as it was: its item and how it ended, the new items empty.
-    expect((await db.query(`select * from job order by id`)).rows)
-      .toStrictEqual(jobs.map((j) => ({ ...j, query_id: null, mark_id: null, spec_node_id: null, spec_element_id: null })));
-    // The release before 0039 refuses the database now: going back means restoring a snapshot.
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0039_job_queue_items\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => schemaOf(db), store)).toStrictEqual(await currentSchema());
-
-  // The live jobs go on, and their items are still each one's.
-  kolab = await TestKolab.open(store);
-  try {
-    expect((await kolab.listJobs(lee, { live: true })).jobs.map((j) => `${j.kind} ${j.item}`).sort()).toStrictEqual(['build kj:orders-pg#W2', 'review kj:orders-pg#W1']);
-    expect(await kolab.takeJob(lee, { machine: 'm', kinds: ['build', 'review', 'answer', 'mark', 'serve'] })).toMatchObject({ taken: false });
-  } finally { await kolab.close(); }
-});
 
 // ---- 0040: sessions per machine (W6.1; D103, ENF4, DEL7) -------------------------------------------
 
@@ -2062,30 +919,34 @@ const UNDO_0040 = `drop index one_open_session_per_machine;
 
 test('a database at 0039 with open and ended sessions reaches 0040: each open one is given its machine, agents\' all `agent`, and everyone stays signed in (D103)', async () => {
   const store = await persistentStore();
+  const seeded = await persistentStore();
   const at = MIGRATIONS.findIndex((x) => x.name === 'machine_sessions');
   expect(MIGRATIONS[at].version).toBe(40);
-  let kolab = await TestKolab.open(store);
+  let konnect = await TestKonnect.open(seeded);
   const s = { alice: '', bob: '', agent: '', carol: '', client: '' };
   try {
-    await people(kolab, 'alice', { layers: ['functional'] });
-    await people(kolab, ['bob', 'carol'], { layers: ['technical'] });
-    await kolab.addActor('alice-pm', { owner: 'alice' });
-    await kolab.grant('test', 'alice-pm', 'write', { layers: ['functional'] });
+    await people(konnect, 'alice');
+    await people(konnect, ['bob', 'carol']);
+    await konnect.addActor('alice-pm', { owner: 'alice' });
+    await konnect.grant('test', 'alice-pm', 'write');
     // Alice signed in through an app; bob and her agent with tokens an admin opened; carol's ended.
     const { createHash, randomBytes } = await import('node:crypto');
-    s.client = (await kolab.registerClient({ name: 'konjir CLI', redirectUris: ['http://127.0.0.1:9/cb'] })).id;
+    s.client = (await konnect.registerClient({ name: 'konjir CLI', redirectUris: ['http://127.0.0.1:9/cb'] })).id;
     const verifier = randomBytes(32).toString('base64url');
-    const begun = await kolab.beginAuthorization({ provider: 'github', clientId: s.client, redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: createHash('sha256').update(verifier).digest('base64url') });
-    const { csrf } = await kolab.identifyAuthorization(begun.binding, begun.state, 'alice');
-    const { code } = await kolab.consent(begun.binding, csrf, { as: { kind: 'self' }, kolab: 'test', role: 'product' });
-    s.alice = (await kolab.exchangeCode({ code, clientId: s.client, redirectUri: 'http://127.0.0.1:9/cb', codeVerifier: verifier })).accessToken;
-    s.bob = await kolab.openSession('bob', 'engineer');
-    s.agent = await kolab.openSession('alice-pm', 'product');
-    s.carol = await kolab.openSession('carol', 'engineer');
-    await kolab.endSession(s.carol);
-  } finally { await kolab.close(); }
+    const begun = await konnect.beginAuthorization({ provider: 'github', clientId: s.client, redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: createHash('sha256').update(verifier).digest('base64url') });
+    const { csrf } = await konnect.identifyAuthorization(begun.binding, begun.state, 'alice');
+    const { code } = await konnect.consent(begun.binding, csrf, { as: { kind: 'self' }, team: 'test' });
+    s.alice = (await konnect.exchangeCode({ code, clientId: s.client, redirectUri: 'http://127.0.0.1:9/cb', codeVerifier: verifier })).accessToken;
+    s.bob = await konnect.openSession('bob');
+    s.agent = await konnect.openSession('alice-pm');
+    s.carol = await konnect.openSession('carol');
+    await konnect.endSession(s.carol);
+  } finally { await konnect.close(); }
+  await at0068(seeded, store);
 
   await withDb(async (db) => {
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -2114,26 +975,26 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
     await db.exec(UNDO_0041);
     await db.exec(UNDO_0040);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81] });
     expect((await db.query(`select actor_id, machine_key, place, last_used_at from session order by actor_id`)).rows).toStrictEqual([
       { actor_id: 'alice', machine_key: `client:${s.client}`, place: null, last_used_at: null },
       { actor_id: 'alice-pm', machine_key: 'agent', place: null, last_used_at: null },
       { actor_id: 'bob', machine_key: 'token', place: null, last_used_at: null },
       { actor_id: 'carol', machine_key: null, place: null, last_used_at: null },
     ]);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0040_machine_sessions\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0040_machine_sessions\.sql, which this release of konnect doesn't know/);
   }, store);
   expect(await withDb(async (db) => schemaOf(db), store)).toStrictEqual(await currentSchema());
 
   // Everyone is still signed in; each machine's next sign-in replaces only its own.
-  kolab = await TestKolab.open(store);
+  konnect = await TestKonnect.open(store);
   try {
-    for (const t of [s.alice, s.bob, s.agent]) expect(await kolab.sessionOpen(t)).toBe(true);
-    expect(await rejection(kolab.openSession('alice-pm', 'product'))).toMatch(/already has an open session/);
-    expect(await rejection(kolab.openSession('bob', 'engineer'))).toMatch(/already has an open session/);
-    const more = await kolab.openSession('alice', 'product');   // a token beside her sign-in through the app: another machine
-    for (const t of [s.alice, s.bob, more]) expect(await kolab.sessionOpen(t)).toBe(true);
-  } finally { await kolab.close(); }
+    for (const t of [s.alice, s.bob, s.agent]) expect(await konnect.sessionOpen(t)).toBe(true);
+    expect(await rejection(konnect.openSession('alice-pm'))).toMatch(/already has an open session/);
+    expect(await rejection(konnect.openSession('bob'))).toMatch(/already has an open session/);
+    const more = await konnect.openSession('alice');   // a token beside her sign-in through the app: another machine
+    for (const t of [s.alice, s.bob, more]) expect(await konnect.sessionOpen(t)).toBe(true);
+  } finally { await konnect.close(); }
 });
 
 // ---- 0041: a kolab's autonomy policy (W6.2; AUT1–AUT5, AUT7, VER13; POL1–POL4) --------------------
@@ -2153,91 +1014,6 @@ const UNDO_0041 = `drop table kolab_policy;
      'work_lease.set', 'repository.registered', 'repository.archived'));
   delete from kj_migration where version = 41;`;
 
-test('a database at 0040 with versions in review, review requests and answered questions reaches 0041: no kolab gets a policy row, every request and answer is kept, and the defaults apply at once (W6.2)', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'kolab_policy');
-  expect(MIGRATIONS[at].version).toBe(41);
-  let kolab = await TestKolab.open(store);
-  drainAfterWrites(kolab);
-  let v2 = '';
-  let q = '';
-  let dave = '';
-  try {
-    // Alice writes the spec, and her agent and Dave may write it too; Bob writes the binding.
-    await people(kolab, ['alice', 'dave'], { layers: ['functional'] });
-    await people(kolab, ['alice-pm', 'alice-pm-2'], { owner: 'alice', layers: ['functional'] });
-    await people(kolab, 'bob', { layers: ['technical'] });
-    const pm = await kolab.openSession('alice-pm', 'product');
-    const bob = await kolab.openSession('bob', 'engineer');
-    dave = await kolab.openSession('dave', 'product');
-    await kolab.createNode(pm, 'spec', 'Orders', 'orders');
-    await commitReviewed(kolab, pm, dave, 'orders', { elements: els({ R1: 'One.', R2: 'The first is the one.' }) });
-    q = await kolab.raiseQuery(bob, 'kj:orders#R1', 'Which one?');
-    await kolab.answerQuery(pm, q, 'The first.', { cites: ['kj:orders@1#R2'] });
-    v2 = await kolab.draft(pm, 'orders', { elements: els({ R1: 'One, the first.' }) });
-    expect(await kolab.submit(pm, v2)).toMatchObject({ in_review: true, reviewers: ['alice', 'dave'] });
-  } finally { await kolab.close(); }
-
-  await withDb(async (db) => {
-    const requests = (await db.query<Record<string, unknown>>(`select * from review_request order by id`)).rows;
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    await db.exec(UNDO_0048);
-    await db.exec(UNDO_0047);
-    await db.exec(UNDO_0046);
-    await db.exec(UNDO_0045);
-    await db.exec(UNDO_0044);
-    await db.exec(UNDO_0043);
-    await db.exec(UNDO_0042);
-    await db.exec(UNDO_0041);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect((await db.query<Record<string, unknown>>(`select * from review_request order by id`)).rows).toStrictEqual(requests.map(({ product: _, ...r }) => r));
-    // As the release before 0041 wrote it, alice-pm-2, an agent with Write on the layer, was asked too.
-    await db.query(`insert into review_request(id, version_id, reviewer_id) values ('01ZZZZZZZZZZZZZZZZZZZZAGNT', $1, 'alice-pm-2')`, [v2]);
-    const before = (await db.query<Record<string, unknown>>(`select * from review_request order by id`)).rows;
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    // Nothing rewritten: each request as it was, of its version's own layer; no kolab has a policy row; no answer cites anything.
-    expect((await db.query(`select * from review_request order by id`)).rows).toStrictEqual(before.map((r) => ({ ...r, product: false })));
-    expect((await db.query(`select * from kolab_policy`)).rows).toStrictEqual([]);
-    expect((await db.query(`select id, answer, answer_cites from query`)).rows).toStrictEqual([{ id: q, answer: 'The first.', answer_cites: null }]);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0041_kolab_policy\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => schemaOf(db), store)).toStrictEqual(await currentSchema());
-
-  // The defaults hold at once (POL1): opening, Kolab gives the requests waiting again under them, so the
-  // agent's request from before is withdrawn; a person approves the spec; an agent's verdict is refused.
-  kolab = await TestKolab.open(store);
-  drainAfterWrites(kolab);
-  try {
-    expect((await kolab.db.query(`select reviewer_id, state from review_request where version_id = $1 order by reviewer_id`, [v2])).rows).toStrictEqual([
-      { reviewer_id: 'alice', state: 'open' }, { reviewer_id: 'alice-pm-2', state: 'withdrawn' }, { reviewer_id: 'dave', state: 'open' },
-    ]);
-    // Run again, it changes nothing.
-    expect(await kolab.resyncReviewRequests()).toStrictEqual({ added: 0, withdrawn: 0 });
-    expect(await kolab.policyIn(kolab.db, 'test')).toMatchObject({ approve_functional: 'person', approve_technical: 'agent', updated_by: null });
-    await people(kolab, 'dave-pm', { owner: 'dave', layers: ['functional'] });
-    const agent = await kolab.openSession('dave-pm', 'product');
-    expect(await rejection(kolab.recordReview(agent, v2, { verdict: 'approve' }))).toMatch(/AccessError: kolab test's policy keeps reviewing functional versions for a person/);
-    expect(await kolab.recordReview(dave, v2, { verdict: 'approve' })).toMatchObject({ ok: true });
-  } finally { await kolab.close(); }
-});
-
 // ---- 0042: a ruling's ref, and when it was recorded (W6.3; D15, D104, D109) --------------------------
 
 /** Takes a database at 0042 back to 0041 by hand, as 0042 found it. */
@@ -2252,66 +1028,6 @@ const UNDO_0042 = `drop index ruling_ref_per_kolab;
      'admin.granted', 'admin.revoked', 'admin.elevated', 'admin.lowered', 'break_glass.used',
      'work_lease.set', 'repository.registered', 'repository.archived', 'policy.set'));
   delete from kj_migration where version = 42;`;
-
-test('a database at 0041 with rulings reaches 0042: every ruling is kept as it was, with no ref and no recorded_at, and a ruling after it records both (W6.3)', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'ruling_refs');
-  expect(MIGRATIONS[at].version).toBe(42);
-  let kolab = await TestKolab.open(store);
-  drainAfterWrites(kolab);
-  try {
-    await people(kolab, 'alice', { layers: ['functional'] });
-    const pm = await kolab.openSession('alice', 'product');
-    await kolab.createNode(pm, 'spec', 'Orders', 'orders');
-    await kolab.commit(pm, 'orders', { elements: els({ R1: 'One.' }) });
-    await kolab.rule(pm, { address: 'kj:orders#R1', text: 'One means one.', effect: 'keep_intent' });
-  } finally { await kolab.close(); }
-
-  await withDb(async (db) => {
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    await db.exec(UNDO_0048);
-    await db.exec(UNDO_0047);
-    await db.exec(UNDO_0046);
-    await db.exec(UNDO_0045);
-    await db.exec(UNDO_0044);
-    await db.exec(UNDO_0043);
-    await db.exec(UNDO_0042);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    const before = (await db.query<Record<string, unknown>>(`select * from ruling order by id`)).rows;
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect((await db.query(`select * from ruling order by id`)).rows).toStrictEqual(before.map((r) => ({ ...r, ref: null, recorded_at: null })));
-    expect(await rejection(db.query(`insert into ruling(id, version_id, kolab_id, actor_id, text, effect, ref) select 'r2', version_id, kolab_id, actor_id, 'Two.', 'keep_intent', 'not a ref' from ruling limit 1`)))
-      .toMatch(/ruling_ref_form/);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0042_ruling_refs\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => schemaOf(db), store)).toStrictEqual(await currentSchema());
-
-  kolab = await TestKolab.open(store);
-  try {
-    await kolab.endSession({ actor: 'alice' });
-    const pm = await kolab.openSession('alice', 'product');
-    await kolab.rule(pm, { address: 'kj:orders#R1', text: 'One, once.', effect: 'keep_intent', ref: 'D1' });
-    const rows = (await kolab.db.query<{ ref: string | null; recorded_at: Date | null }>(`select ref, recorded_at from ruling order by ref nulls first`)).rows;
-    expect(rows.map((r) => [r.ref, r.recorded_at === null])).toStrictEqual([[null, true], ['D1', false]]);
-  } finally { await kolab.close(); }
-});
 
 // ---- 0043: an admin's own session runs the admin verbs, with no raising (W6.5; D111) ---------------
 
@@ -2336,19 +1052,22 @@ const UNDO_0043 = `alter table session add column admin_until timestamptz;
 
 test('a database at 0042 with raised sessions, raise requests and past raises in its audit log reaches 0043: what raising stored goes, a raise\'s sign-in with it, and everything else is kept (W6.5, D111)', async () => {
   const store = await persistentStore();
+  const seeded = await persistentStore();
   const at = MIGRATIONS.findIndex((x) => x.name === 'admins_without_raising');
   expect(MIGRATIONS[at].version).toBe(43);
-  let kolab = await TestKolab.open(store);
-  drainAfterWrites(kolab);
+  let konnect = await TestKonnect.open(seeded);
   try {
-    await people(kolab, 'lee', { layers: ['functional'] });
-    await kolab.makeAdmin('lee');
-    await kolab.openSession('lee', 'product');
-    await kolab.beginAuthorization({ provider: 'github', clientId: 'konjir-web', redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: 'c'.repeat(43) });
-    await kolab.db.query(`insert into audit_event(action, subject, detail, done_by) values ('admin.elevated', 'lee', '{"session":"s"}', 'lee'), ('admin.lowered', 'lee', '{"session":"s"}', 'lee')`);
-  } finally { await kolab.close(); }
+    await people(konnect, 'lee');
+    await konnect.makeAdmin('lee');
+    await konnect.openSession('lee');
+    await konnect.beginAuthorization({ provider: 'github', clientId: 'konjir-web', redirectUri: 'http://127.0.0.1:9/cb', codeChallenge: 'c'.repeat(43) });
+    await konnect.db.query(`insert into audit_event(action, subject, detail, done_by) values ('admin.elevated', 'lee', '{"session":"s"}', 'lee'), ('admin.lowered', 'lee', '{"session":"s"}', 'lee')`);
+  } finally { await konnect.close(); }
+  await at0068(seeded, store);
 
   await withDb(async (db) => {
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -2379,116 +1098,24 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
     await db.query(`insert into admin_raise(id, session_id, actor_id, expires_at) values ($1, $2, 'lee', now() + interval '10 minutes')`, ['r'.repeat(43), session]);
     await db.query(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at, raise_id)
       values ($1, $2, 'github', 'konjir-raise', 'http://127.0.0.1:9/oauth/raise', $3, now() + interval '10 minutes', $4)`, ['b'.repeat(43), 's'.repeat(43), 'c'.repeat(43), 'r'.repeat(43)]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81] });
     expect((await db.query(`select client_id from oauth_request`)).rows).toStrictEqual([{ client_id: 'konjir-web' }]);
     expect((await db.query(`select to_regclass('admin_raise') as t`)).rows).toStrictEqual([{ t: null }]);
     for (const [table, column] of [['session', 'admin_until'], ['oauth_request', 'raise_id']]) {
       expect((await db.query(`select 1 from information_schema.columns where table_name = $1 and column_name = $2`, [table, column])).rows).toStrictEqual([]);
     }
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0043_admins_without_raising\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0043_admins_without_raising\.sql, which this release of konnect doesn't know/);
   }, store);
   expect(await withDb(async (db) => schemaOf(db), store)).toStrictEqual(await currentSchema());
 
-  kolab = await TestKolab.open(store);
+  konnect = await TestKonnect.open(store);
   try {
-    expect((await kolab.auditLog({ subject: 'lee' })).filter((e) => e.action === 'admin.elevated' || e.action === 'admin.lowered').map((e) => e.action).sort()).toStrictEqual(['admin.elevated', 'admin.lowered']);
-    expect(await kolab.isAdmin('lee')).toBe(true);
-  } finally { await kolab.close(); }
+    expect((await konnect.auditLog({ subject: 'lee' })).filter((e) => e.action === 'admin.elevated' || e.action === 'admin.lowered').map((e) => e.action).sort()).toStrictEqual(['admin.elevated', 'admin.lowered']);
+    expect(await konnect.isAdmin('lee')).toBe(true);
+  } finally { await konnect.close(); }
 });
 
 const UNDO_0044 = `delete from kj_migration where version = 44;`;
-
-test('a database at 0043 with the mirrors reaches 0044: the kolab kolab\'s three nodes are retitled, and nothing else is', async () => {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'retitle_mirrors');
-  expect(MIGRATIONS[at].version).toBe(44);
-  const SPEC = 'Kolab — Functional Spec (mirror of claude.ai, D32)';
-  const BINDING = 'Kolab — Technical Binding (mirror of claude.ai, D32)';
-  const PLAN = 'Kolab — Plan (mirror of claude.ai, D32)';
-  await withDb(async (db) => {
-    await migrate(db);
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    await db.exec(UNDO_0048);
-    await db.exec(UNDO_0047);
-    await db.exec(UNDO_0046);
-    await db.exec(UNDO_0045);
-    await db.exec(UNDO_0044);
-    await db.query(`insert into account(id, kind, name, created_by) values ('konjir', 'organization', 'Konjir', 'admin')`);
-    await db.query(`insert into kolab(id, owner_id, title, created_by) values ('kolab', 'konjir', 'Kolab', 'admin'), ('other', 'konjir', 'Other', 'admin')`);
-    const node = (id: string, kolab: string, name: string, kind: string, layer: string, title: string, parent: string | null) => db.query(
-      `insert into node(id, kolab_id, name, kind, layer, title, parent_node_id, created_by) values ($1, $2, $3, $4, $5, $6, $7, 'admin')`, [id, kolab, name, kind, layer, title, parent]);
-    await node('kolab', 'kolab', 'kolab', 'spec', 'functional', SPEC, null);
-    await node('kolab-binding', 'kolab', 'kolab-binding', 'binding', 'technical', BINDING, 'kolab');
-    // A plan from before D104, as production's is: the kind takes no new node now.
-    await db.exec(`alter table node disable trigger user`);
-    await node('kolab-plan', 'kolab', 'kolab-plan', 'plan', 'technical', PLAN, 'kolab-binding');
-    await node('~01ARZ3NDEKTSV4RRFFQ69G5FAV', 'other', 'kolab', 'spec', 'functional', SPEC, null);
-    await node('~01ARZ3NDEKTSV4RRFFQ69G5FAW', 'other', 'kolab-binding', 'binding', 'technical', BINDING, '~01ARZ3NDEKTSV4RRFFQ69G5FAV');
-    await node('~01ARZ3NDEKTSV4RRFFQ69G5FAX', 'other', 'kolab-plan', 'plan', 'technical', PLAN, '~01ARZ3NDEKTSV4RRFFQ69G5FAW');
-    await db.exec(`alter table node enable trigger user`);
-    await node('notes', 'kolab', 'notes', 'binding', 'technical', PLAN, 'kolab');
-    await node('notes-2', 'kolab', 'notes-2', 'binding', 'technical', BINDING, 'kolab');
-    // As production's are: the mirrors were made before Kolab recorded who makes a node.
-    await db.query(`update node set created_by = null, created_at = null where id = 'kolab'`);
-
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    const titles = async () => Object.fromEntries((await db.query<{ id: string; title: string }>(`select id, title from node`)).rows.map((r) => [r.id, r.title]));
-    expect(await titles()).toStrictEqual({
-      kolab: 'Kolab — Functional Spec', 'kolab-binding': 'Kolab — Technical Binding', 'kolab-plan': 'Kolab — Plan (history, D104)',
-      '~01ARZ3NDEKTSV4RRFFQ69G5FAV': SPEC, '~01ARZ3NDEKTSV4RRFFQ69G5FAW': BINDING, '~01ARZ3NDEKTSV4RRFFQ69G5FAX': PLAN, notes: PLAN, 'notes-2': BINDING,
-    });
-
-    expect((await db.query(`select created_by, created_at from node where id = 'kolab'`)).rows).toStrictEqual([{ created_by: null, created_at: null }]);
-
-    // A title changed since is left as it is, and running it over changes nothing.
-    await db.query(`update node set title = title || ' (ours)' where id in ('kolab', 'kolab-binding', 'kolab-plan')`);
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    await db.exec(UNDO_0048);
-    await db.exec(UNDO_0047);
-    await db.exec(UNDO_0046);
-    await db.exec(UNDO_0045);
-    await db.exec(UNDO_0044);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await titles()).toMatchObject({
-      kolab: 'Kolab — Functional Spec (ours)', 'kolab-binding': 'Kolab — Technical Binding (ours)', 'kolab-plan': 'Kolab — Plan (history, D104) (ours)',
-    });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0044_retitle_mirrors\.sql, which this release of Kolab doesn't know/);
-  });
-});
 
 const UNDO_0045 = `alter table delta drop column top_level;
   delete from kj_migration where version = 45;`;
@@ -2572,39 +1199,6 @@ $$;
   drop function kj_evidence_checks_valid(jsonb);
   delete from kj_migration where version = 48;`;
 
-test('a database at 0047 reaches 0048, which lets a test run carry acceptance checks, and the current schema (W8.4, REV9)', async () => {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'acceptance_checks');
-  expect(MIGRATIONS[at].version).toBe(48);
-  await withDb(async (db) => {
-    await migrate(db);
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    await db.exec(UNDO_0048);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
-    const ok = '[{"address": "kj:k/s#R1", "version": 1, "passed": false}]';
-    expect((await db.query(`select kj_evidence_checks_valid($1::jsonb) as a, kj_evidence_checks_valid(null) as b, kj_evidence_checks_valid('[]'::jsonb) as c`, [ok])).rows)
-      .toStrictEqual([{ a: true, b: true, c: false }]);
-  });
-});
-
 /** Takes a database at 0052 back to 0051: no channels, and a new kolab gets none. */
 const UNDO_0052 = String.raw`drop trigger kolab_general on kolab;
   drop function kj_kolab_general();
@@ -2623,7 +1217,9 @@ test('a database at 0051 with kolabs, one archived, reaches 0052: each has gener
   const at = MIGRATIONS.findIndex((x) => x.name === 'channels');
   expect(MIGRATIONS[at].version).toBe(52);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -2643,8 +1239,8 @@ test('a database at 0051 with kolabs, one archived, reaches 0052: each has gener
     await db.query(`insert into account(id, kind, name, created_by) values ('acme', 'organization', 'Acme', 'admin')`);
     await db.query(`insert into kolab(id, owner_id, title, created_by, archived_at) values ('hub', 'acme', 'Hub', 'admin', null), ('old', 'acme', 'Old', 'admin', now())`);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     expect((await db.query(`select id, kolab_id, name, made_by from channel order by kolab_id`)).rows).toStrictEqual([
       { id: 'general:hub', kolab_id: 'hub', name: 'general', made_by: null },
       { id: 'general:old', kolab_id: 'old', name: 'general', made_by: null },
@@ -2656,7 +1252,7 @@ test('a database at 0051 with kolabs, one archived, reaches 0052: each has gener
       ['hub', 'new', 'old'].map((kolab_id) => ({ kolab_id, person_seq: 0, agent_reply_cap: 100, cap_set_by: null })));
     // Only general is made by no one.
     expect(await rejection(db.query(`insert into channel(id, kolab_id, name) values ('c', 'hub', 'other')`))).toMatch(/channel_made_by/);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0052_channels\.sql, which this release of Kolab doesn't know/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0052_channels\.sql, which this release of konnect doesn't know/);
   });
 });
 
@@ -2666,36 +1262,6 @@ const UNDO_0051 = String.raw`alter table work_package drop constraint work_packa
   drop function kj_work_found_built();
   alter table work_package drop column found_built;
   delete from kj_migration where version = 51;`;
-
-test('a database at 0050 reaches 0051: no package it holds is found built, and one is only while In review or Done', async () => {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'found_built');
-  expect(MIGRATIONS[at].version).toBe(51);
-  await withDb(async (db) => {
-    await migrate(db);
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
-    expect((await db.query(`select column_default, is_nullable from information_schema.columns where table_name = 'work_package' and column_name = 'found_built'`)).rows)
-      .toStrictEqual([{ column_default: 'false', is_nullable: 'NO' }]);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0051_found_built\.sql, which this release of Kolab doesn't know/);
-  });
-});
 
 /** Takes a database at 0050 back to 0049: no messages, and the rate budget counts asks and drafts alone, as 0025 made it. */
 const UNDO_0050 = String.raw`drop table message_receipt;
@@ -2714,45 +1280,6 @@ begin
 end $$;
   delete from kj_migration where version = 50;`;
 
-test('a database at 0049 with questions and drafts counted in its rate budget reaches 0050: they stay counted, a message is counted beside them, and no table that was there changes', async () => {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'messages');
-  expect(MIGRATIONS[at].version).toBe(50);
-  await withDb(async (db) => {
-    await migrate(db);
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    await db.query(`insert into rate_event(id, owner_id, kind, held) values ('ask:ann:${'a'.repeat(32)}', 'ann', 'ask', false), ('draft:ann:${'b'.repeat(32)}', 'ann', 'draft', true)`);
-    expect(await rejection(db.query(`insert into rate_event(id, owner_id, kind) values ('m', 'ann', 'message')`))).toMatch(/rate_event_kind_check/);
-    expect(await rejection(db.query(`select kj_rate_use('message:ann:${'c'.repeat(32)}')`))).toMatch(/not a rate hold/);
-
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
-    await db.query(`select kj_rate_use('draft:ann:${'b'.repeat(32)}')`);
-    await db.query(`select kj_rate_use('message:ann:${'c'.repeat(32)}')`);
-    expect((await db.query(`select kind, held from rate_event order by kind`)).rows).toStrictEqual([
-      { kind: 'ask', held: false }, { kind: 'draft', held: false }, { kind: 'message', held: false },
-    ]);
-    expect((await db.query(`select (select count(*)::int from message) as messages, (select count(*)::int from message_receipt) as receipts`)).rows).toStrictEqual([{ messages: 0, receipts: 0 }]);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0050_messages\.sql, which this release of Kolab doesn't know/);
-  });
-});
-
 /** Takes a database at 0049 back to 0048: no node_name, and a node's id and name fixed as 0008 wrote it. */
 const UNDO_0049 = String.raw`drop trigger node_named on node;
   drop function kj_node_named();
@@ -2770,324 +1297,6 @@ $$;
   alter table node add constraint node_id_name_check check (id = name or id ~ '^~[0-9A-HJKMNP-TV-Z]{26}$');
   delete from kj_migration where version = 49;`;
 
-test('a database at 0048 reaches 0049: every node\'s name is in node_name, kolab-wbs is a former name of the kolab kolab\'s plan, and kj:kolab/kolab-wbs finds it (W8.5, DAT22, D37)', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'node_name');
-  expect(MIGRATIONS[at].version).toBe(49);
-  await withDb(async (db) => {
-    await migrate(db);
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    await db.query(`insert into account(id, kind, name, created_by) values ('konjir', 'organization', 'Konjir', 'admin')`);
-    await db.query(`insert into kolab(id, owner_id, title, created_by) values ('kolab', 'konjir', 'Kolab', 'admin'), ('other', 'konjir', 'Other', 'admin')`);
-    const node = (id: string, kolab: string, name: string, kind: string, layer: string, parent: string | null) => db.query(
-      `insert into node(id, kolab_id, name, kind, layer, title, parent_node_id, created_by) values ($1, $2, $3, $4, $5, 'T', $6, 'admin')`, [id, kolab, name, kind, layer, parent]);
-    await node('kolab', 'kolab', 'kolab', 'spec', 'functional', null);
-    await node('kolab-binding', 'kolab', 'kolab-binding', 'binding', 'technical', 'kolab');
-    // Plans from before D104, as production's is: the kind takes no new node now.
-    await db.exec(`alter table node disable trigger user`);
-    await node('kolab-plan', 'kolab', 'kolab-plan', 'plan', 'technical', 'kolab-binding');
-    await node('~01ARZ3NDEKTSV4RRFFQ69G5FAV', 'other', 'kolab', 'spec', 'functional', null);
-    await node('~01ARZ3NDEKTSV4RRFFQ69G5FAW', 'other', 'kolab-binding', 'binding', 'technical', '~01ARZ3NDEKTSV4RRFFQ69G5FAV');
-    await node('~01ARZ3NDEKTSV4RRFFQ69G5FAX', 'other', 'kolab-plan', 'plan', 'technical', '~01ARZ3NDEKTSV4RRFFQ69G5FAW');
-    await db.exec(`alter table node enable trigger user`);
-
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
-    expect((await db.query(`select kolab_id, name, node_id from node_name order by kolab_id, name`)).rows).toStrictEqual([
-      { kolab_id: 'kolab', name: 'kolab', node_id: 'kolab' },
-      { kolab_id: 'kolab', name: 'kolab-binding', node_id: 'kolab-binding' },
-      { kolab_id: 'kolab', name: 'kolab-plan', node_id: 'kolab-plan' },
-      { kolab_id: 'kolab', name: 'kolab-wbs', node_id: 'kolab-plan' },
-      { kolab_id: 'other', name: 'kolab', node_id: '~01ARZ3NDEKTSV4RRFFQ69G5FAV' },
-      { kolab_id: 'other', name: 'kolab-binding', node_id: '~01ARZ3NDEKTSV4RRFFQ69G5FAW' },
-      { kolab_id: 'other', name: 'kolab-plan', node_id: '~01ARZ3NDEKTSV4RRFFQ69G5FAX' },
-    ]);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0049_node_name\.sql, which this release of Kolab doesn't know/);
-  }, store);
-
-  const kolab = await TestKolab.open(store);
-  try {
-    // The plan's old address finds it, by its name now, in its kolab alone.
-    expect((await kolab.locateNode({ system: 'kolab' }, 'kj:kolab/kolab-wbs')).name).toBe('kolab-plan');
-    expect((await kolab.nodeForAdmin('kolab-wbs')).id).toBe('kolab-plan');
-    expect(await rejection(kolab.locateNode({ system: 'other' }, 'kj:other/kolab-wbs'))).toBe('Error: no node kolab-wbs in kolab other');
-  } finally { await kolab.close(); }
-});
-
-test('a database at 0046 reaches 0047, which makes release a work field that a milestone never carries, and the current schema (W7.7)', async () => {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'release');
-  expect(MIGRATIONS[at].version).toBe(47);
-  await withDb(async (db) => {
-    await migrate(db);
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    await db.exec(UNDO_0048);
-    await db.exec(UNDO_0047);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    // A release isn't evidence yet, nor release a work field.
-    expect((await db.query(`select kj_work_valid('{"release": true}'::jsonb) as ok`)).rows).toStrictEqual([{ ok: false }]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect((await db.query(`select kj_work_valid('{"release": true, "done_when": "x"}'::jsonb) as a, kj_work_valid('{"release": false}'::jsonb) as b,
-      kj_work_valid('{"release": true, "milestone": true}'::jsonb) as c`)).rows).toStrictEqual([{ a: true, b: false, c: false }]);
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
-  });
-});
-
-test('a database at 0045 with questions answer jobs handed to a person reaches 0046: each open one waits on people from its newest hand-off, and nothing else does (W7.9, JOB6)', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'handed_queries');
-  expect(MIGRATIONS[at].version).toBe(46);
-  let kolab = await TestKolab.open(store);
-  drainAfterWrites(kolab);
-  const q: Record<string, string> = {};
-  try {
-    await people(kolab, 'alice', { layers: ['functional'] });
-    await people(kolab, ['bob', 'lee'], { layers: ['technical'] });
-    const alice = await kolab.openSession('alice', 'product');
-    const bob = await kolab.openSession('bob', 'engineer');
-    const lee = await kolab.openSession('lee', 'engineer');
-    await kolab.createNode(alice, 'spec', 'S', 's');
-    const spec = await kolab.commit(alice, 's', { elements: [{ id: 'R1', text: 'One.' }] });
-    await kolab.createNode(bob, 'binding', 'B', 'b');
-    const v = await kolab.draft(bob, 'b', { elements: [{ id: 'b1', text: 'Its way.' }], links: [{ kind: 'dependency', sourceElement: 'b1', target: spec, targetElement: 'R1' }] });
-    await kolab.submit(bob, v);
-    await kolab.recordReview(lee, v, { verdict: 'approve' });
-    for (const k of ['twice', 'once', 'failed', 'answered']) q[k] = await kolab.raiseQuery(bob, 'kj:b#b1', `Question ${k}?`);
-    const end = async (k: string, outcome: 'done' | 'failed', note?: string) => {
-      const j = await kolab.takeJob(lee, { machine: 'lee-laptop', kinds: ['answer'] });
-      if (!j.taken) throw new Error(j.why);
-      expect(j.item).toBe(q[k]);
-      await kolab.endJob(lee, { job: j.job, outcome, note });
-      return j.job;
-    };
-    await end('twice', 'done', 'Handed to a person: the first time.');
-    await end('once', 'done', 'Handed to a person: whether it is in scope.');
-    await end('failed', 'failed', 'The harness crashed.');
-    await end('answered', 'done', 'Handed to a person: and then bob answered it.');
-    await kolab.answerQuery(bob, q.answered, 'b1 is the primary key.');
-  } finally { await kolab.close(); }
-
-  await withDb(async (db) => {
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    await db.exec(UNDO_0048);
-    await db.exec(UNDO_0047);
-    await db.exec(UNDO_0046);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    // A second hand-off of the first question, an hour on, as a release before this one gave it.
-    const first = (await db.query<{ id: string }>(`select id from job where query_id = $1`, [q.twice])).rows[0].id;
-    const cols = (await db.query<{ column_name: string }>(`select column_name from information_schema.columns where table_name = 'job' order by ordinal_position`)).rows.map((r) => r.column_name);
-    const copy = cols.map((c) => (c === 'id' ? `'01ZZZZZZZZZZZZZZZZZZZZTWCE'` : ['started_at', 'lease_until', 'ended_at'].includes(c) ? `${c} + interval '1 hour'` : c === 'note' ? `'  Handed to a person: again.'` : c));
-    await db.query(`insert into job(${cols.join(', ')}) select ${copy.join(', ')} from job where id = $1`, [first]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    const handed = async () => Object.fromEntries((await db.query<{ id: string; job: string | null; at: boolean }>(
-      `select q.id, q.handed_off_job_id as job, q.handed_off_at = j.ended_at as at from query q left join job j on j.id = q.handed_off_job_id`)).rows.map((r) => [r.id, r.job && { job: r.job, at: r.at }]));
-    expect(await handed()).toStrictEqual({
-      [q.twice]: { job: '01ZZZZZZZZZZZZZZZZZZZZTWCE', at: true },
-      [q.once]: { job: expect.any(String), at: true },
-      [q.failed]: null, [q.answered]: null,
-    });
-    // A hand-off names its job, and a job its hand-off.
-    expect(await rejection(db.query(`update query set handed_off_at = now() where id = $1`, [q.failed]))).toMatch(/query_handed_off_with_job/);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0046_handed_queries\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => schemaOf(db), store)).toStrictEqual(await currentSchema());
-
-  // Once open, Kolab finds the two waiting on a person; the failed one is held back for its hour, and then taken.
-  kolab = await TestKolab.open(store);
-  try {
-    const lee = await kolab.endSession({ actor: 'lee' }).then(() => kolab.openSession('lee', 'engineer'));
-    expect(await kolab.takeJob(lee, { machine: 'lee-laptop', kinds: ['answer'] })).toMatchObject({ taken: false, counts: { answer: 0, waiting_on_person: 2 } });
-    await kolab.db.query(`alter table job disable trigger job_fixed`);
-    await kolab.db.query(`update job set ended_at = ended_at - interval '61 minutes' where query_id = $1`, [q.failed]);
-    await kolab.db.query(`alter table job enable trigger job_fixed`);
-    expect(await kolab.takeJob(lee, { machine: 'lee-laptop', kinds: ['answer'] })).toMatchObject({ taken: true, item: q.failed });
-  } finally { await kolab.close(); }
-});
-
-test('a database at 0044 with moves on a variant reaches 0045: the moves that stand are recorded, nothing else is, and the next rebase keeps them (W7.2, OVR3)', async () => {
-  const store = await persistentStore();
-  const at = MIGRATIONS.findIndex((x) => x.name === 'delta_top_level');
-  expect(MIGRATIONS[at].version).toBe(45);
-  const up = [
-    { id: 'A', text: 'A section' }, { id: 'A1', text: 'One.', parent: 'A' }, { id: 'A2', text: 'Two.', parent: 'A' },
-    { id: 'A3', text: 'Three.', parent: 'A' }, { id: 'A4', text: 'Four.', parent: 'A' }, { id: 'T', text: 'Top.' },
-  ];
-  let kolab = await TestKolab.open(store);
-  drainAfterWrites(kolab);
-  let variant: string;
-  let first: string;
-  let foldShaped: string;
-  let orphaned: string;
-  let imported: string;
-  let odd: string;
-  let followed: string;
-  try {
-    await people(kolab, 'lee', { layers: ['functional'] });
-    const lee = await kolab.openSession('lee', 'product');
-    await kolab.createNode(lee, 'spec', 'S', 's');
-    const p1 = await kolab.commit(lee, 's', { elements: up });
-    first = p1;
-    await kolab.createNode(lee, 'prototype', 'P', 'p');
-    variant = await kolab.commit(lee, 'p', { parent: p1, elements: [
-      up[0],
-      { id: 'A1', text: 'One.', parent: null },        // moved: the one to record
-      { id: 'A2', text: 'Two, its way.', parent: 'A' }, // kept, by name
-      { id: 'A3', text: 'Three, its way.' },            // kept, the parent left out: its row's parent is null too
-      { id: 'T', text: 'Top, its way.', parent: null }, // at the top level in the parent as well
-      { id: 'X', text: 'Its own.' },
-    ] });
-    // A fold's rows, once the UNDO below has made them as the release before wrote them.
-    await kolab.createNode(lee, 'prototype', 'F', 'f');
-    foldShaped = await kolab.commit(lee, 'f', { parent: p1, elements: [up[0], { id: 'A1', text: 'One.', parent: null }, up[2], up[3], up[4], up[5]] });
-    // An orphan's: a separate upstream, which then deletes the element the variant moved.
-    await kolab.createNode(lee, 'prototype', 'O', 'o');
-    const o1 = await kolab.commit(lee, 'o', { elements: up });
-    await kolab.createNode(lee, 'prototype', 'V', 'v');
-    await kolab.commit(lee, 'v', { parent: o1, elements: [up[0], { id: 'A1', text: 'One.', parent: null }, up[2], up[3], up[4], { id: 'T', text: 'Top, its way.', parent: null }] });
-    await kolab.commit(lee, 'o', { elements: up.filter((e) => e.id !== 'A1' && e.id !== 'T') });
-    await kolab.drainOutbox();
-    orphaned = (await kolab.latestCommitted('v'))!.id;
-    // An import's: a fork the file moves an element on, in another kolab.
-    await kolab.createKolab('forked', { owner: 'test-org' });
-    await kolab.addActor('mia');
-    await kolab.grant('forked', 'mia', 'admin');
-    await kolab.grant('test', 'mia', 'read');
-    const there = await kolab.openSession('mia', 'product', { kolab: 'forked' });
-    const fork = await kolab.createNode(there, 'spec', 'Fork', 'shop');
-    await kolab.submit(there, await kolab.draft(there, fork, { parent: p1, deltas: [] }));
-    expect(await kolab.importKolab(there, { format: IMPORT_FORMAT, kolab: 'forked', spec: { name: 'shop', title: 'Fork', elements: [up[0], { id: 'A1', text: 'One.' }, ...up.slice(2)] } }, { update: true })).toMatchObject({ complete: true });
-    imported = (await kolab.latestCommitted(fork))!.id;
-    // A stale override, whose element followed upstream to the top level: its base has it in a section, and it moved nothing.
-    await kolab.createNode(lee, 'prototype', 'Q', 'q');
-    const q1 = await kolab.commit(lee, 'q', { elements: up });
-    await kolab.createNode(lee, 'prototype', 'R', 'r');
-    await kolab.commit(lee, 'r', { parent: q1, elements: [up[0], up[1], { id: 'A2', text: 'Two, its way.' }, up[3], up[4], up[5]] });
-    await kolab.commit(lee, 'q', { elements: [up[0], up[1], { id: 'A2', text: 'Two, moved upstream.', parent: null }, up[3], up[4], up[5]] });
-    await kolab.drainOutbox();
-    followed = (await kolab.latestCommitted('r'))!.id;
-    // Two rows no release wrote, which the update must pass over: below, one is made an add and one names a parent.
-    await kolab.createNode(lee, 'prototype', 'Odd', 'odd');
-    odd = await kolab.commit(lee, 'odd', { parent: p1, elements: [up[0], { id: 'A1', text: 'One.', parent: null }, { id: 'A2', text: 'Two.', parent: null }, up[3], up[4], up[5]] });
-  } finally { await kolab.close(); }
-
-  await withDb(async (db) => {
-    await db.exec(UNDO_0066);
-    await db.exec(UNDO_0065);
-    await db.exec(UNDO_0064);
-    await db.exec(UNDO_0063);
-    await db.exec(UNDO_0062);
-    await db.exec(UNDO_0061);
-    await db.exec(UNDO_0060);
-    await db.exec(UNDO_0059);
-    await db.exec(UNDO_0058);
-    await db.exec(UNDO_0057);
-    await db.exec(UNDO_0056);
-    await db.exec(UNDO_0055);
-    await db.exec(UNDO_0054);
-    await db.exec(UNDO_0053);
-    await db.exec(UNDO_0052);
-    await db.exec(UNDO_0051);
-    await db.exec(UNDO_0050);
-    await db.exec(UNDO_0049);
-    await db.exec(UNDO_0048);
-    await db.exec(UNDO_0047);
-    await db.exec(UNDO_0046);
-    await db.exec(UNDO_0045);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    // As a fold wrote it before this release: the row says nothing of the move, and the version doesn't hold it.
-    await db.query(`update element set parent_element_id = 'A' where version_id = $1 and element_id = 'A1'`, [foldShaped]);
-    // An override's row on a version with no parent version: there's nothing it could have moved out of.
-    await db.query(`insert into delta(id, version_id, element_id, kind, text, parent_element_id, base_fingerprint, state) values ('01ZZZZZZZZZZZZZZZZZZZZNOPV', $1, 'T', 'override', 'Top.', null, null, 'clean')`, [first]);
-    await db.query(`update delta set kind = 'add', base_version_id = null, base_fingerprint = null where version_id = $1 and element_id = 'A1'`, [odd]);
-    await db.query(`update delta set parent_element_id = 'A' where version_id = $1 and element_id = 'A2'`, [odd]);
-    const before = (await db.query<Record<string, unknown>>(`select * from delta order by id`)).rows;
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    // Nothing else is rewritten: every row as it was, with the new column.
-    expect((await db.query<Record<string, unknown>>(`select * from delta order by id`)).rows.map(({ top_level: _, ...r }) => r)).toStrictEqual(before);
-    const movedIn = async (v: string) => (await db.query(`select element_id from delta where version_id = $1 and top_level`, [v])).rows;
-    expect(await movedIn(variant)).toStrictEqual([{ element_id: 'A1' }]);
-    expect(await movedIn(imported)).toStrictEqual([{ element_id: 'A1' }]);
-    expect(await movedIn(foldShaped)).toStrictEqual([]);
-    expect(await movedIn(first)).toStrictEqual([]);
-    expect(await movedIn(odd)).toStrictEqual([]);
-    expect((await db.query(`select state from delta where version_id = $1 and element_id = 'A2'`, [followed])).rows).toStrictEqual([{ state: 'dirty' }]);
-    expect(await movedIn(followed)).toStrictEqual([]);
-    // An orphan's parent has no such element, so its base says where it was: A1 was moved, and T was at the top level all along.
-    expect(await movedIn(orphaned)).toStrictEqual([{ element_id: 'A1' }]);
-    expect((await db.query(`select state, parent_element_id from delta where version_id = $1 and element_id = 'A1'`, [orphaned])).rows).toStrictEqual([{ state: 'orphaned', parent_element_id: null }]);
-    expect((await db.query(`select 1 from delta where version_id = $1 and not top_level`, [variant])).rows.length).toBeGreaterThanOrEqual(4);
-    // A row can't both name a parent and say top level.
-    expect(await rejection(db.query(`update delta set top_level = true where version_id = $1 and element_id = 'A2'`, [variant]))).toMatch(/delta_top_level_has_no_parent/);
-    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0045_delta_top_level\.sql, which this release of Kolab doesn't know/);
-  }, store);
-  expect(await withDb(async (db) => schemaOf(db), store)).toStrictEqual(await currentSchema());
-
-  kolab = await TestKolab.open(store);
-  drainAfterWrites(kolab);
-  try {
-    const lee = await kolab.endSession({ actor: 'lee' }).then(() => kolab.openSession('lee', 'product'));
-    await kolab.commit(lee, 's', { elements: up.map((e) => (e.id === 'A4' ? { ...e, text: 'Four, revised.' } : e)) });
-    await kolab.drainOutbox();
-    const now = await kolab.elements((await kolab.latestCommitted('p'))!.id);
-    expect(Object.fromEntries(now.map((e) => [e.element_id, e.parent_element_id]))).toMatchObject({ A1: null, A2: 'A', A3: 'A' });
-    // The orphan keeps its move when upstream adds the element back to its section.
-    await kolab.commit(lee, 'o', { elements: up });
-    await kolab.drainOutbox();
-    expect((await kolab.elements((await kolab.latestCommitted('v'))!.id)).find((e) => e.element_id === 'A1')!.parent_element_id).toBeNull();
-  } finally { await kolab.close(); }
-});
-
 /** Takes a database at 0053 back to 0052: no invitations by account. */
 const UNDO_0053 = String.raw`drop table kolab_invitation;
   delete from kj_migration where version = 53;`;
@@ -3096,7 +1305,9 @@ test('a database at 0052 reaches 0053: invitations by account, a new table, and 
   const at = MIGRATIONS.findIndex((x) => x.name === 'kolab_invitations');
   expect(MIGRATIONS[at].version).toBe(53);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3112,8 +1323,8 @@ test('a database at 0052 reaches 0053: invitations by account, a new table, and 
     await db.exec(UNDO_0054);
     await db.exec(UNDO_0053);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     // At most one of accepted, declined and withdrawn, each with who did it.
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
@@ -3135,7 +1346,9 @@ test('a database at 0053 reaches 0054: leases, a new table, and nothing that exi
   const at = MIGRATIONS.findIndex((x) => x.name === 'kolab_leases');
   expect(MIGRATIONS[at].version).toBe(54);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3150,8 +1363,8 @@ test('a database at 0053 reaches 0054: leases, a new table, and nothing that exi
     await db.exec(UNDO_0055);
     await db.exec(UNDO_0054);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
     await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('anns', 'ann', 'anns', 'private', 'ann')`);
@@ -3182,7 +1395,9 @@ test('a database at 0054 reaches 0055: hosts, two new tables, and nothing that e
   const at = MIGRATIONS.findIndex((x) => x.name === 'kolab_hosts');
   expect(MIGRATIONS[at].version).toBe(55);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3196,8 +1411,8 @@ test('a database at 0054 reaches 0055: hosts, two new tables, and nothing that e
     await db.exec(UNDO_0056);
     await db.exec(UNDO_0055);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
     await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('anns', 'ann', 'anns', 'private', 'ann')`);
@@ -3273,7 +1488,9 @@ test('a database at 0055 reaches 0056: messages may be deleted only while their 
   const at = MIGRATIONS.findIndex((x) => x.name === 'erase_kolab');
   expect(MIGRATIONS[at].version).toBe(56);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3286,8 +1503,8 @@ test('a database at 0055 reaches 0056: messages may be deleted only while their 
     await db.exec(UNDO_0057);
     await db.exec(UNDO_0056);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     expect((await db.query<{ e: boolean }>(`select kj_erasing('anns') as e`)).rows[0].e).toBe(false);
   });
 });
@@ -3300,7 +1517,9 @@ test('a database at 0056 with messages reaches 0057: two indexes for conversatio
   const at = MIGRATIONS.findIndex((x) => x.name === 'conversations');
   expect(MIGRATIONS[at].version).toBe(57);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3316,8 +1535,8 @@ test('a database at 0056 with messages reaches 0057: two indexes for conversatio
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
     await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('anns', 'ann', 'anns', 'private', 'ann')`);
     await db.exec(`insert into message(id, kolab_id, sent_by, sent_to, body) values ('m1', 'anns', 'ann', 'bo', 'hi'), ('m2', 'anns', 'bo', 'ann', 'hello')`);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [57, 58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     expect((await db.query(`select id, sent_by from message order by id`)).rows).toStrictEqual([{ id: 'm1', sent_by: 'ann' }, { id: 'm2', sent_by: 'bo' }]);
   });
 });
@@ -3326,7 +1545,9 @@ test('a database at 0059 reaches 0060: a person\'s account may be deleted, for g
   const at = MIGRATIONS.findIndex((x) => x.name === 'delete_account');
   expect(MIGRATIONS[at].version).toBe(60);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3348,8 +1569,8 @@ test('a database at 0059 reaches 0060: a person\'s account may be deleted, for g
     await db.exec(`insert into kolab(id, owner_id, title, created_by) values ('anns', 'ann', 'Ann''s', 'ann')`);
     await db.exec(`insert into message(id, kolab_id, sent_by, sent_to, body) values ('01M3', 'anns', 'bo', 'ann', 'bo'), ('01M4', 'anns', 'ann', 'bo', 'Hi Bo')`);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [60, 61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     expect((await db.query(`select id, deleted_at from account order by id`)).rows).toStrictEqual([
       { id: 'acme', deleted_at: null }, { id: 'ann', deleted_at: null }, { id: 'bo', deleted_at: null },
     ]);
@@ -3487,7 +1708,9 @@ test('0060 refuses a database where an actor\'s or account\'s id starts with del
   expect(block(migration)).toHaveLength(1);
   expect(block(PREFLIGHT_0060)).toStrictEqual(block(migration));
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3508,75 +1731,529 @@ test('0060 refuses a database where an actor\'s or account\'s id starts with del
   });
 });
 
-test('a database at 0065 reaches 0066: docs, statements, links and marks, seven new tables, and nothing that exists changes', async () => {
-  const at = MIGRATIONS.findIndex((x) => x.name === 'docs');
-  expect(MIGRATIONS[at].version).toBe(66);
+test('a database at 0069 reaches 0070: a kolab is a team and an organization\'s teams are org teams, row for row; konnect\'s own work is by system; access, archives and the audit log still hold', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'team_rename');
+  expect(MIGRATIONS[at].version).toBe(70);
   await withDb(async (db) => {
-    await migrate(db);
-    await db.exec(UNDO_0066);
-    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [66] });
+    await migrate(db, TO_0069);
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo'), ('acme', 'organization', 'Acme', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
+    await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('ann-pm', 'ann-pm', 'agent', 'ann', 'ann')`);
+    await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('hub', 'acme', 'hub', 'private', 'ann'), ('old', 'ann', 'old', 'private', 'ann')`);
+    await db.transaction(async (tx) => {
+      await tx.exec(`insert into org_member(org_id, user_id, role) values ('acme', 'bo', 'member')`);
+      await tx.exec(`insert into team(id, org_id, name, created_by) values ('acme/ops', 'acme', 'ops', 'ann')`);
+      await tx.exec(`insert into team_member(team_id, user_id) values ('acme/ops', 'bo')`);
+      await tx.exec(`insert into kolab_grant(kolab_id, team_id, level, functional, technical) values ('hub', 'acme/ops', 'write', true, false)`);
+      await tx.exec(`insert into kolab_grant(kolab_id, agent_id, level, functional, technical) values ('old', 'ann-pm', 'write', true, false)`);
+      await tx.exec(`insert into audit_event(action, subject, detail, done_by) values ('member.set', 'bo', '{"org":"acme"}', 'ann'), ('team_member.added', 'bo', '{"team":"acme/ops"}', 'ann')`);
+      await tx.exec(`insert into audit_event(action, kolab_id, subject, done_by) values ('grant.set', 'hub', 'acme/ops', 'ann'), ('grant.set', 'old', 'ann-pm', 'ann')`);
+    });
+    // konnect's own work, as 0069 recorded it: by kolab.
+    await db.transaction(async (tx) => {
+      await tx.exec(`insert into konjir_admin(actor_id, granted_by) values ('ann', 'kolab')`);
+      await tx.exec(`insert into audit_event(action, subject, detail, done_by) values ('admin.granted', 'ann', '{"initial_admin":true}', 'kolab')`);
+    });
+    await db.exec(`insert into audit_event(action, kolab_id, subject, done_by) values ('kolab.erased', 'gone', 'gone', 'ann')`);
+    await db.exec(`insert into message(id, kolab_id, sent_by, sent_to, body) values ('m1', 'hub', 'ann', 'bo', 'hi')`);
+    await db.exec(`update kolab set archived_at = now() where id = 'old'`);
+    await db.exec(`insert into archive_event(target_kind, target_id, archived, done_by) values ('kolab', 'old', true, 'ann')`);
+    const access = `select rank, functional, technical from kj_access('bo', 'hub')`;
+    const before = (await db.query(access)).rows;
+    expect(before).toStrictEqual([{ rank: 3, functional: true, technical: false }]);
+    expect(await migrate(db, TO_0070)).toStrictEqual({ baselined: false, applied: [70] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0070());
+    // Every table, column, index, constraint, trigger and function is named for teams and org teams.
+    expect((await db.query(`select relname from pg_class where relnamespace = 'public'::regnamespace and relname ~ 'kolab'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select table_name, column_name from information_schema.columns where table_schema = 'public' and column_name ~ 'kolab'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select conname from pg_constraint where connamespace = 'public'::regnamespace and conname ~ 'kolab'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select tgname from pg_trigger where not tgisinternal and tgname ~ 'kolab'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select proname from pg_proc where pronamespace = 'public'::regnamespace and (proname ~ 'kolab' or prosrc ~ 'kolab' or array_to_string(proargnames, ' ') ~ 'kolab')`)).rows).toStrictEqual([]);
+    expect((await db.query(`select id, org_id, name, created_by from org_team`)).rows).toStrictEqual([{ id: 'acme/ops', org_id: 'acme', name: 'ops', created_by: 'ann' }]);
+    expect((await db.query(`select org_team_id, user_id from org_team_member`)).rows).toStrictEqual([{ org_team_id: 'acme/ops', user_id: 'bo' }]);
+    expect((await db.query(`select team_id, org_team_id, agent_id, level from team_grant order by team_id`)).rows).toStrictEqual([
+      { team_id: 'hub', org_team_id: 'acme/ops', agent_id: null, level: 'write' }, { team_id: 'old', org_team_id: null, agent_id: 'ann-pm', level: 'write' }]);
+    expect((await db.query(`select id, owner_id from team order by id`)).rows).toStrictEqual([{ id: 'hub', owner_id: 'acme' }, { id: 'old', owner_id: 'ann' }]);
+    expect((await db.query(`select id, team_id from message`)).rows).toStrictEqual([{ id: 'm1', team_id: 'hub' }]);
+    expect((await db.query(`select team_id from team_chat order by team_id`)).rows).toStrictEqual([{ team_id: 'hub' }, { team_id: 'old' }]);
+    for (const t of ['kolab', 'kolab_grant', 'team_member']) expect((await db.query<{ t: string | null }>(`select to_regclass($1) as t`, [t])).rows[0].t).toBeNull();
+    // The words in the rows.
+    expect((await db.query(`select granted_by from konjir_admin`)).rows).toStrictEqual([{ granted_by: 'system' }]);
+    expect((await db.query(`select action, done_by from audit_event where action in ('admin.granted', 'team.erased', 'kolab.erased') order by action`)).rows)
+      .toStrictEqual([{ action: 'admin.granted', done_by: 'system' }, { action: 'team.erased', done_by: 'ann' }]);
+    expect((await db.query(`select target_kind, target_id from archive_event`)).rows).toStrictEqual([{ target_kind: 'team', target_id: 'old' }]);
+    expect(await rejection(db.exec(`insert into archive_event(target_kind, target_id, archived, done_by) values ('kolab', 'hub', true, 'ann')`))).toMatch(/archive_event_kind_check/);
+    expect(await rejection(db.exec(`insert into audit_event(action, subject, done_by) values ('kolab.erased', 'x', 'ann')`))).toMatch(/audit_event_action_check/);
+    // The logs are never edited, still.
+    expect(await rejection(db.exec(`update audit_event set done_by = 'bo' where action = 'admin.granted'`))).toMatch(/audit/);
+    // Neither system nor kolab can be an actor's or an account's name.
+    for (const id of ['system', 'System', 'kolab']) {
+      expect(await rejection(db.exec(`insert into actor(id, name, kind, created_by) values ('${id}', 'x', 'person', 'ann')`))).toMatch(/actor_not_doer|actor_id_check/);
+      expect(await rejection(db.exec(`insert into account(id, kind, name, created_by) values ('${id}', 'user', 'x', 'ann')`))).toMatch(/account_not_doer|account_id_check/);
+    }
+    // The org team still gives its members access, an agent its grant, and a change of either is still audited.
+    expect((await db.query(access)).rows).toStrictEqual(before);
+    expect(await rejection(db.exec(`insert into org_team_member(org_team_id, user_id) values ('acme/ops', 'ann')`))).toMatch(/org_team_member: a change of access to ann must be recorded in the audit log/);
+    expect(await rejection(db.exec(`insert into team_grant(team_id, user_id, level, functional, technical) values ('hub', 'ann', 'read', false, false)`))).toMatch(/team_grant: a change of access to ann must be recorded in the audit log/);
+    // An archived team is kept as it is: nothing opens or changes in it.
+    expect((await db.query(`select kj_team_archived('old') as a, kj_team_archived('hub') as b`)).rows).toStrictEqual([{ a: true, b: false }]);
+    expect((await db.query(`select rank from kj_access('ann-pm', 'old')`)).rows).toStrictEqual([{ rank: 0 }]);
+    expect(await rejection(db.exec(`insert into message(id, team_id, sent_by, sent_to, body) values ('m2', 'old', 'ann', 'bo', 'hi')`))).toMatch(/team old is archived/);
+    // A new team gets its chat and its #general, and a message in it is kept as written.
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('lab', 'ann', 'lab', 'private', 'system')`);
+    expect((await db.query(`select id, team_id, name from channel where team_id = 'lab'`)).rows).toStrictEqual([{ id: 'general:lab', team_id: 'lab', name: 'general' }]);
+    await db.exec(`insert into message(id, team_id, sent_by, sent_to, body) values ('m3', 'lab', 'ann', 'bo', 'hi')`);
+    expect(await rejection(db.exec(`update message set team_id = 'hub' where id = 'm3'`))).toMatch(/never edited/);
+    // Who may run the functions made again is as it was.
+    const acl = async (f: string) => (await db.query<{ acl: string | null }>(`select proacl::text as acl from pg_proc where proname = $1`, [f])).rows[0].acl;
+    expect(await acl('kj_access')).toMatch(/kj_system=X/);
+    expect(await acl('kj_access')).not.toMatch(/(^|[{,])=X/);
+    for (const f of ['kj_person_access', 'kj_agent_cap', 'kj_team_archived']) expect(await acl(f)).not.toMatch(/(^|[{,])=X/);
+    expect(await acl('kj_session_team')).toMatch(/kj_agent=X/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0070_team_rename\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0070 reaches 0071: no session role, no code role, no write layers; access is the rank it was, and the functions that returned layers return the rank alone', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'drop_role_and_layers');
+  expect(MIGRATIONS[at].version).toBe(71);
+  await withDb(async (db) => {
+    await migrate(db, TO_0070);
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo'), ('cy', 'user', 'cy', 'cy')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo'), ('cy', 'cy', 'person', 'cy')`);
+    await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('bo-pm', 'bo-pm', 'agent', 'bo', 'bo')`);
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann')`);
+    // Bo writes one layer, his agent the other, and Cy triages: each only as its level says, from now on.
+    await db.transaction(async (tx) => {
+      await tx.exec(`insert into team_grant(team_id, user_id, level, functional, technical) values ('hub', 'bo', 'write', true, false), ('hub', 'cy', 'triage', false, false)`);
+      await tx.exec(`insert into team_grant(team_id, agent_id, level, functional, technical) values ('hub', 'bo-pm', 'write', false, true)`);
+      await tx.exec(`insert into audit_event(action, team_id, subject, detail, done_by) values
+        ('grant.set', 'hub', 'bo', '{"level":"write","layers":["functional"]}', 'ann'), ('grant.set', 'hub', 'cy', '{"level":"triage","layers":[]}', 'ann'),
+        ('grant.set', 'hub', 'bo-pm', '{"level":"write","layers":["technical"]}', 'bo')`);
+    });
+    const key = (n: string) => n.padEnd(43, 'x');
+    await db.exec(`insert into session(id, actor_id, active_role, team_id, expires_at, opened_by, machine_key) values
+      ('${key('bo')}', 'bo', 'product', 'hub', now() + interval '1 day', 'bo', 'token'), ('${key('pm')}', 'bo-pm', 'engineer', 'hub', now() + interval '1 day', 'bo', 'agent')`);
+    await db.exec(`insert into oauth_client(id, name, redirect_uris) values ('kjcl_${'c'.repeat(22)}', 'konjir CLI', '{http://127.0.0.1:9/cb}')`);
+    await db.exec(`insert into oauth_code(key, client_id, redirect_uri, code_challenge, person_id, actor_id, team, role, scope, expires_at) values
+      ('${key('code')}', 'kjcl_${'c'.repeat(22)}', 'http://127.0.0.1:9/cb', '${key('ch')}', 'bo', 'bo-pm', 'hub', 'engineer', 'konjir kolab:hub role:engineer agent:bo-pm', now() + interval '1 minute')`);
+    await db.exec(`insert into oauth_setup(id, client_id, redirect_uri, code_challenge, person_id, team, team_made, agents, made_agents, code_expires_at) values
+      ('${key('setup')}', 'kjcl_${'c'.repeat(22)}', 'http://127.0.0.1:9/cb', '${key('ch')}', 'bo', 'hub', false,
+       '[{"label":"pm","agent":"bo-pm","role":"engineer","made":false},{"label":"dev","agent":"bo-dev","role":"product","made":true}]', 1, now() + interval '1 minute')`);
+    const ranks = `select a.who, (select r.rank from kj_access(a.who, 'hub') r) as rank from unnest(array['ann', 'bo', 'bo-pm', 'cy']) a(who) order by 1`;
+    const before = (await db.query<{ who: string; rank: number }>(ranks)).rows;
+    expect(before).toStrictEqual([{ who: 'ann', rank: 5 }, { who: 'bo', rank: 3 }, { who: 'bo-pm', rank: 3 }, { who: 'cy', rank: 2 }]);
+    const sessions = (await db.query(`select * from session order by id`)).rows as Record<string, unknown>[];
+
+    expect(await migrate(db, TO_0071)).toStrictEqual({ baselined: false, applied: [71] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0071());
+    // The columns, and the check that tied the layers to the level, are gone; every row is kept, as it was but for them.
+    expect((await db.query(`select table_name, column_name from information_schema.columns where table_schema = 'public'
+      and (column_name in ('active_role', 'functional', 'technical') or (table_name = 'oauth_code' and column_name = 'role')) order by 1, 2`)).rows).toStrictEqual([]);
+    expect((await db.query(`select conname from pg_constraint where connamespace = 'public'::regnamespace and conname in ('team_grant_layers', 'session_active_role_check', 'oauth_code_role_check')`)).rows).toStrictEqual([]);
+    expect((await db.query(`select * from session order by id`)).rows).toStrictEqual(sessions.map(({ active_role: _r, ...r }) => r));
+    expect((await db.query(`select coalesce(user_id, agent_id) as who, level from team_grant order by 1`)).rows)
+      .toStrictEqual([{ who: 'bo', level: 'write' }, { who: 'bo-pm', level: 'write' }, { who: 'cy', level: 'triage' }]);
+    expect((await db.query(`select actor_id, team, scope from oauth_code`)).rows).toStrictEqual([{ actor_id: 'bo-pm', team: 'hub', scope: 'konjir kolab:hub role:engineer agent:bo-pm' }]);
+    expect((await db.query(`select agents from oauth_setup`)).rows).toStrictEqual([{ agents: [{ label: 'pm', agent: 'bo-pm', made: false }, { label: 'dev', agent: 'bo-dev', made: true }] }]);
+    // The audit log is kept as written, layers and all.
+    expect((await db.query(`select detail from audit_event where subject = 'bo'`)).rows).toStrictEqual([{ detail: { level: 'write', layers: ['functional'] } }]);
+    // Access is the rank it was; the functions return it alone, and the session helpers no role.
+    expect((await db.query(ranks)).rows).toStrictEqual(before);
+    for (const f of ['kj_access', 'kj_person_access', 'kj_agent_cap']) {
+      expect((await db.query(`select pg_get_function_result(oid) as r from pg_proc where proname = $1`, [f])).rows).toStrictEqual([{ r: 'integer' }]);
+    }
+    expect((await db.query(`select proname from pg_proc where proname in ('kj_session_role', 'kj_session_belongs')`)).rows).toStrictEqual([]);
+    // An agent is still capped at its owner's: Bo's agent, granted Write, holds Read when Bo does.
+    await db.transaction(async (tx) => {
+      await tx.exec(`update team_grant set level = 'read' where user_id = 'bo'`);
+      await tx.exec(`insert into audit_event(action, team_id, subject, detail, done_by) values ('grant.set', 'hub', 'bo', '{"level":"read"}', 'ann')`);
+    });
+    expect((await db.query(`select rank from kj_access('bo-pm', 'hub')`)).rows).toStrictEqual([{ rank: 1 }]);
+    // A grant of any level is simply its level now, and a change of one is still audited.
+    expect(await rejection(db.exec(`insert into team_grant(team_id, user_id, level) values ('hub', 'ann', 'read')`))).toMatch(/team_grant: a change of access to ann must be recorded in the audit log/);
+    // Who may run the functions made again is as it was.
+    const acl = async (f: string) => (await db.query<{ acl: string | null }>(`select proacl::text as acl from pg_proc where proname = $1`, [f])).rows[0].acl;
+    expect(await acl('kj_access')).toMatch(/kj_system=X/);
+    expect(await acl('kj_access')).not.toMatch(/(^|[{,])=X/);
+    for (const f of ['kj_person_access', 'kj_agent_cap']) expect(await acl(f)).not.toMatch(/(^|[{,])=X/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0071_drop_role_and_layers\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0071 reaches 0072: Apple\'s identities go, their people stay, and a sign-in no longer waits for a username', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'drop_apple_sign_in');
+  expect(MIGRATIONS[at].version).toBe(72);
+  await withDb(async (db) => {
+    await migrate(db, TO_0071);
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
+    // Ann signs in with GitHub and Apple, Bo with Apple alone.
+    const apple = (n: string) => `00123${n}.0123456789abcdef0123456789abcdef.1234`;
+    await db.transaction(async (tx) => {
+      await tx.exec(`insert into identity(provider, subject, actor_id, login, linked_by) values
+        ('github', '101', 'ann', 'ann', 'ann'), ('apple', '${apple('4')}', 'ann', 'ann', 'ann'), ('apple', '${apple('5')}', 'bo', 'bo', 'bo')`);
+    });
+    // A first Apple sign-in waiting for its username, and a GitHub sign-in.
+    await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at, pending_subject)
+      values ('${'a'.repeat(43)}', '${'b'.repeat(43)}', 'apple', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes', '${apple('6')}')`);
+    await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at)
+      values ('${'d'.repeat(43)}', '${'e'.repeat(43)}', 'github', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes')`);
+
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72, 73, 74, 75, 76, 77, 78, 79, 80, 81] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect((await db.query(`select provider, subject, actor_id from identity order by 1, 2`)).rows).toStrictEqual([{ provider: 'github', subject: '101', actor_id: 'ann' }]);
+    // The people stay, Bo with no identity left.
+    expect((await db.query(`select id from actor order by 1`)).rows).toStrictEqual([{ id: 'ann' }, { id: 'bo' }]);
+    expect((await db.query(`select column_name from information_schema.columns where table_schema = 'public' and column_name = 'pending_subject'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select conname from pg_constraint where conname = 'oauth_request_pending_or_person'`)).rows).toStrictEqual([]);
+    // Both sign-ins are kept, to expire as any does.
+    expect((await db.query(`select provider, actor_id from oauth_request order by 1`)).rows).toStrictEqual([{ provider: 'apple', actor_id: null }, { provider: 'github', actor_id: null }]);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0072_drop_apple_sign_in\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0077 with replies reaches 0078: each channel message says whose message it answers, the ones there given theirs and each new one its own, read from one index range', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'reply_to_by');
+  expect(MIGRATIONS[at].version).toBe(78);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann')`);
+    const general = (await db.query<{ id: string }>(`select id from channel where team_id = 'hub' and name = 'general'`)).rows[0].id;
+    await db.query(`insert into channel_message(id, team_id, channel_id, sent_by, body, agent_run, reply_to) values
+      ('c1', 'hub', $1, 'ann', 'Deployed', 0, null), ('c2', 'hub', $1, 'bo', 'thanks', 0, 'c1'), ('c3', 'hub', $1, 'ann', 'np', 0, 'c2')`, [general]);
+    // An archived team's messages are given theirs too: the update is the migration's alone.
+    await db.exec(`update team set archived_at = now() where id = 'hub'`);
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [78, 79, 80, 81] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect((await db.query(`select id, reply_to_by from channel_message order by id`)).rows)
+      .toStrictEqual([{ id: 'c1', reply_to_by: null }, { id: 'c2', reply_to_by: 'ann' }, { id: 'c3', reply_to_by: 'bo' }]);
+    await db.exec(`update team set archived_at = null where id = 'hub'`);
+    // A new message is given its own, whatever its insert says; and messages stay unedited.
+    await db.query(`insert into channel_message(id, team_id, channel_id, sent_by, body, agent_run, reply_to, reply_to_by) values ('c4', 'hub', $1, 'bo', 'again', 0, 'c3', 'bo')`, [general]);
+    expect((await db.query(`select reply_to_by from channel_message where id = 'c4'`)).rows).toStrictEqual([{ reply_to_by: 'ann' }]);
+    expect(await rejection(db.exec(`update channel_message set reply_to_by = 'bo' where id = 'c4'`))).toMatch(/never edited or removed/);
+    // Activity's reply arm reads the answers to one member, newest first, from one index range.
+    await db.exec(`set enable_seqscan = off`);
+    const plan = (await db.query<{ 'QUERY PLAN': string }>(`explain select m.id from channel_message m where m.reply_to_by = 'ann' and m.team_id = 'hub' and m.sent_by <> 'ann' and m.id < 'z' order by m.id desc limit 21`))
+      .rows.map((r) => r['QUERY PLAN']).join('\n');
+    expect(plan).toMatch(/Index Scan Backward using channel_message_replies_to on channel_message m\s/);
+    expect(plan).toMatch(/Index Cond: \(\(reply_to_by = 'ann'::text\) AND \(team_id = 'hub'::text\) AND \(id < 'z'::text\)\)/);
+    expect(plan).not.toMatch(/Sort/);
+    await db.exec(`reset enable_seqscan`);
+  });
+});
+
+test('a database at 0078 with pins reaches 0079: a pin has no end date, and a pin that had one, ended or not, is there after it, pinned', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'pin_no_end_date');
+  expect(MIGRATIONS[at].version).toBe(79);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
-    await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('anns', 'ann', 'anns', 'private', 'ann')`);
-    const doc = (id: string, name: string) => db.exec(`insert into doc(id, kolab_id, name, owner, made_by) values ('${id}', 'anns', '${name}', 'ann', 'ann')`);
-    await doc('d1', 'export');
-    expect((await db.query(`select seq, placed_seq from doc`)).rows).toStrictEqual([{ seq: 0, placed_seq: 0 }]);
-    // A name is one doc's in its kolab, and holds nothing an address couldn't.
-    expect(await rejection(doc('d2', 'export'))).toMatch(/doc_kolab_name_key/);
-    for (const bad of ['a b', 'a/b', 'a#b', 'a@b', 'a~b', '', 'x'.repeat(101), 'kj:export']) expect(await rejection(doc('d3', bad))).toMatch(/doc_name_check/);
-    await db.exec(`insert into doc_version(doc_id, seq, kolab_id, by) values ('d1', 1, 'anns', 'ann')`);
-    const statement = (id: string, extra = '', values = '') => db.exec(
-      `insert into doc_statement(doc_id, id, kolab_id, seq, ord, text, fingerprint, tree_fingerprint${extra}) values ('d1', '${id}', 'anns', 1, 1, 'words', 'f', 'f'${values})`);
-    await statement('R1');
-    await statement('R2', ', parent_id', `, 'R1'`);
-    // An id is one statement's in its doc; a statement is in a version that exists, under a statement that does, never itself.
-    expect(await rejection(statement('R1'))).toMatch(/doc_statement_pkey/);
-    expect(await rejection(statement('a b'))).toMatch(/doc_statement_id_check/);
-    expect(await rejection(statement('a~b'))).toMatch(/doc_statement_id_check/);
-    expect(await rejection(statement('R3', ', parent_id', `, 'R9'`))).toMatch(/doc_statement_doc_id_parent_id_fkey/);
-    expect(await rejection(statement('R3', ', parent_id', `, 'R3'`))).toMatch(/doc_statement_not_own_parent/);
-    expect(await rejection(statement('R3', ', became', `, '{R1}'`))).toMatch(/doc_statement_became/);
-    expect(await rejection(db.exec(`update doc_statement set seq = 2 where id = 'R1'`))).toMatch(/doc_statement_doc_id_seq_fkey/);
-    expect(await rejection(db.exec(`update doc_statement set text = '' where id = 'R1'`))).toMatch(/doc_statement_text_check/);
-    const link = (id: string, cols: string, values: string) => db.exec(
-      `insert into doc_link(id, kolab_id, target_doc, target_statement, pinned_fingerprint, pinned_seq, pinned_by, made_by, ${cols}) values ('${id}', 'anns', 'd1', 'R1', 'f', 1, 'ann', 'ann', ${values})`);
-    await link('l1', 'ref', `'pr 1'`);
-    await link('l2', 'holder_doc, holder_statement', `'d1', 'R2'`);
-    // One link from a member's reference to a statement, and one from a statement; a holder is one or the other; nothing relies on itself.
-    expect(await rejection(link('l3', 'ref', `'pr 1'`))).toMatch(/doc_link_ref/);
-    expect(await rejection(link('l3', 'holder_doc, holder_statement', `'d1', 'R2'`))).toMatch(/doc_link_statement/);
-    expect(await rejection(link('l3', 'holder_doc, holder_statement, ref', `'d1', 'R2', 'pr 2'`))).toMatch(/doc_link_holder/);
-    expect(await rejection(link('l3', 'note', `'neither'`))).toMatch(/doc_link_holder/);
-    expect(await rejection(link('l3', 'holder_doc, holder_statement', `'d1', 'R1'`))).toMatch(/doc_link_not_itself/);
-    expect(await rejection(link('l3', 'ref', `'${'x'.repeat(301)}'`))).toMatch(/doc_link_ref_check/);
-    const mark = (id: string, reason = 'changed', extra = '', values = '') => db.exec(`insert into doc_mark(id, kolab_id, link_id, reason, seq${extra}) values ('${id}', 'anns', 'l1', '${reason}', 1${values})`);
-    await mark('m1');
-    // At most one open mark for a link; a settled one says how.
-    expect(await rejection(mark('m2'))).toMatch(/doc_mark_open/);
-    expect(await rejection(mark('m2', 'stale'))).toMatch(/doc_mark_reason_check/);
-    expect(await rejection(mark('m2', 'changed', ', settled_at', ', now()'))).toMatch(/doc_mark_settled/);
-    await db.exec(`update doc_mark set settled_at = now(), settled_how = 'restored' where id = 'm1'`);
-    await mark('m2', 'retired');
-    // A link removed takes its marks.
-    await db.exec(`delete from doc_link where id = 'l1'`);
-    expect((await db.query(`select id from doc_mark`)).rows).toStrictEqual([]);
-    // A removal names the statement relied on, who removed it, and a holder whole or not at all.
-    const removal = (id: string, cols = '', values = '') => db.exec(`insert into doc_link_removal(id, kolab_id, target_doc, target_statement, removed_by${cols}) values ('${id}', 'anns', 'd1', 'R1', 'ann'${values})`);
-    await removal('l1');
-    expect(await rejection(removal('l1'))).toMatch(/doc_link_removal_pkey/);
-    expect(await rejection(removal('l9', ', holder_doc', `, 'd1'`))).toMatch(/doc_link_removal_holder/);
-    expect(await rejection(db.exec(`insert into doc_link_removal(id, kolab_id, target_doc, target_statement, removed_by) values ('l9', 'anns', 'd1', 'R9', 'ann')`))).toMatch(/doc_link_removal_target_doc_target_statement_fkey/);
-    // No session's role reads or writes any of it: Kolab does, as kj_system.
-    for (const t of ['doc', 'doc_version', 'doc_statement', 'doc_statement_rev', 'doc_link', 'doc_mark', 'doc_link_removal']) {
-      expect((await db.query<{ agent: boolean; system: boolean }>(
-        `select has_table_privilege('kj_agent', $1, 'select') as agent, has_table_privilege('kj_system', $1, 'select, insert, update, delete') as system`, [t])).rows[0]).toStrictEqual({ agent: false, system: true });
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann')`);
+    const general = (await db.query<{ id: string }>(`select id from channel where team_id = 'hub' and name = 'general'`)).rows[0].id;
+    await db.query(`insert into channel_message(id, team_id, channel_id, sent_by, body, agent_run) values
+      ('c1', 'hub', $1, 'ann', 'Runbook', 0), ('c2', 'hub', $1, 'ann', 'Standup moved', 0), ('c3', 'hub', $1, 'ann', 'Freeze', 0)`, [general]);
+    // One pinned for good, one whose end date passed before a sweep came, one ending next week.
+    await db.query(`insert into pin(id, team_id, channel_id, channel_message_id, label, pinned_by, until) values
+      ('p1', 'hub', $1, 'c1', 'Runbook', 'ann', null), ('p2', 'hub', $1, 'c2', null, 'ann', now() - interval '1 hour'),
+      ('p3', 'hub', $1, 'c3', 'Freeze', 'ann', now() + interval '7 days')`, [general]);
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [79, 80, 81] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect((await db.query(`select column_name from information_schema.columns where table_schema = 'public' and table_name = 'pin' and column_name = 'until'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select indexname from pg_indexes where indexname = 'pin_until'`)).rows).toStrictEqual([]);
+    expect((await db.query(`select id, channel_message_id, label from pin order by id`)).rows).toStrictEqual([
+      { id: 'p1', channel_message_id: 'c1', label: 'Runbook' }, { id: 'p2', channel_message_id: 'c2', label: null }, { id: 'p3', channel_message_id: 'c3', label: 'Freeze' }]);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0079_pin_no_end_date\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0079 with artifacts reaches 0080: an artifact may be a table, every one kept stays as it was, and a kind outside the list is still refused', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'artifact_tables');
+  expect(MIGRATIONS[at].version).toBe(80);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann')`);
+    const general = (await db.query<{ id: string }>(`select id from channel where team_id = 'hub' and name = 'general'`)).rows[0].id;
+    const insert = (id: string, kind: string) => db.query(`insert into artifact(id, team_id, channel_id, title, kind, made_by) values ($1, 'hub', $2, $1, $3, 'ann')`, [id, general, kind]);
+    await insert('A1', 'markdown');
+    await insert('A2', 'code');
+    // Before 0080, no table.
+    expect(await rejection(insert('A3', 'table'))).toMatch(/artifact_kind_check/);
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [80, 81] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    await insert('A3', 'table');
+    expect(await rejection(insert('A4', 'spreadsheet'))).toMatch(/artifact_kind_check/);
+    expect((await db.query(`select id, kind from artifact order by id`)).rows).toStrictEqual([{ id: 'A1', kind: 'markdown' }, { id: 'A2', kind: 'code' }, { id: 'A3', kind: 'table' }]);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0080_artifact_tables\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0080 with layers reaches 0081: each team a person is tied to holds one copy of their instructions, profiles and memory, folded as an agent there read them; tools is edits; an agent named as a profile has it', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'agent_config_one_copy');
+  expect(MIGRATIONS[at].version).toBe(81);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
+    const q = (sql: string, args: unknown[] = []) => db.query(sql, args);
+    // People: ann; bo, archived; cy, a member of the organization acme; dan, whose instructions fold over the limit.
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo'), ('cy', 'user', 'cy', 'cy'), ('dan', 'user', 'dan', 'dan'), ('acme', 'organization', 'acme', 'cy')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo'), ('cy', 'cy', 'person', 'cy'), ('dan', 'dan', 'person', 'dan')`);
+    await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('ann-researcher', 'researcher', 'agent', 'ann', 'ann'), ('ann-review-2', 'review-2', 'agent', 'ann', 'ann'), ('ann-claude', 'claude', 'agent', 'ann', 'ann')`);
+    // hub and lab are ann's; old is hers and archived; left is bo's, where ann had a layer and holds nothing now; pub is bo's,
+    // public, where ann has nothing; bobs is bo's own; intra is acme's, internal, and secret acme's, private.
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann'), ('lab', 'ann', 'lab', 'private', 'ann'), ('old', 'ann', 'old', 'private', 'ann'),
+      ('left', 'bo', 'left', 'private', 'bo'), ('pub', 'bo', 'pub', 'public', 'bo'), ('bobs', 'bo', 'bobs', 'private', 'bo'), ('intra', 'acme', 'intra', 'internal', 'cy'), ('secret', 'acme', 'secret', 'private', 'cy'),
+      ('dteam', 'dan', 'dteam', 'private', 'dan')`);
+    await db.transaction(async (tx) => {
+      await tx.exec(`insert into org_member(org_id, user_id, role) values ('acme', 'cy', 'member')`);
+      await tx.exec(`insert into team_grant(team_id, agent_id, level) values ('hub', 'ann-researcher', 'write'), ('lab', 'ann-researcher', 'write'), ('hub', 'ann-review-2', 'write'), ('hub', 'ann-claude', 'write')`);
+      await tx.exec(`insert into audit_event(action, subject, detail, done_by) values ('member.set', 'cy', '{"org":"acme"}', 'cy')`);
+      await tx.exec(`insert into audit_event(action, team_id, subject, done_by) values ('grant.set', 'hub', 'ann-researcher', 'ann'), ('grant.set', 'lab', 'ann-researcher', 'ann'), ('grant.set', 'hub', 'ann-review-2', 'ann'), ('grant.set', 'hub', 'ann-claude', 'ann')`);
+    });
+    const t0 = '2026-12-01T00:00:00Z', t1 = '2026-12-10T00:00:00Z', t2 = '2026-12-15T00:00:00Z', long = '2026-10-01T00:00:00Z';
+    const profile = (o: { owner?: string; layer: string; name: string; sets?: string[] | null; removed?: boolean; version: number; by?: string; at?: string } & Record<string, unknown>) => q(
+      `insert into agent_profile(owner, layer, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, sets, removed, version, updated_by, updated_at)
+       values ($1, $2, $3, $4, $5, $6, $7::text[], $8::text[], $9::jsonb, $10::jsonb, $11::text[], $12, $13, $14, $15::timestamptz)`,
+      [o.owner ?? 'ann', o.layer, o.name, o.purpose ?? '', o.instructions ?? '', o.act_for ?? null, o.directed_by ?? [], o.wake_on ?? [], o.permissions === undefined ? null : JSON.stringify(o.permissions),
+        JSON.stringify(o.schedules ?? []), o.layer === '' ? null : o.sets ?? [], o.removed ?? false, o.version, o.by ?? o.owner ?? 'ann', o.at ?? t0]);
+    const pv = (layer: string, name: string, version: number, content: object, by = 'ann', at = t0, owner = 'ann') => q(
+      `insert into agent_profile_version(owner, layer, name, version, content, written_by, written_at) values ($1, $2, $3, $4, $5::jsonb, $6, $7::timestamptz)`, [owner, layer, name, version, JSON.stringify(content), by, at]);
+    const note = (layer: string, scope: string, name: string, summary: string, version: number, removed = false, at = t0) => q(
+      `insert into agent_note(owner, layer, profile, name, summary, body, removed, version, updated_by, updated_at) values ('ann', $1, $2, $3, $4, $4, $5, $6, 'ann', $7::timestamptz)`, [layer, scope, name, summary, removed, version, at]);
+    const nv = (layer: string, scope: string, name: string, version: number, summary: string) => q(
+      `insert into agent_note_version(owner, layer, profile, name, version, summary, body, written_by, written_at) values ('ann', $1, $2, $3, $4, $5, $5, 'ann', $6::timestamptz)`, [layer, scope, name, version, summary, t0]);
+
+    // Ann's base.
+    await profile({ layer: '', name: '', instructions: 'Be brief.', version: 2 });
+    await pv('', '', 1, { instructions: 'Be.' }); await pv('', '', 2, { instructions: 'Be brief.' });
+    const digest = { name: 'digest', every: '1d', words: 'Digest', last_run: '2026-12-14T09:00:00Z', last_run_by: 'ann-researcher' };
+    await profile({ layer: '', name: 'researcher', purpose: 'Finds papers', instructions: 'Cite.', wake_on: ['papers'], permissions: { level: 'tools', allow: ['Bash(ls)'] }, schedules: [digest], version: 3, at: t1 });
+    await pv('', 'researcher', 1, { purpose: 'Finds papers', permissions: { level: 'tools', allow: ['Bash(ls)'] } });
+    await pv('', 'researcher', 2, { purpose: 'Finds papers', permissions: { level: 'ask' } });
+    await pv('', 'researcher', 3, { purpose: 'Finds papers', instructions: 'Cite.', permissions: { level: 'tools', allow: ['Bash(ls)'] }, schedules: [{ name: 'digest', every: '1d', words: 'Digest' }] }, 'ann', t1);
+    await profile({ layer: '', name: 'writer', instructions: 'Write well.', permissions: { level: 'all' }, version: 1 }); await pv('', 'writer', 1, { instructions: 'Write well.' });
+    await profile({ layer: '', name: 'old-one', instructions: 'Gone.', removed: true, version: 2, at: long }); await pv('', 'old-one', 2, { removed: true });
+    await profile({ layer: '', name: 'shadow', instructions: 'Base shadow.', version: 1 }); await pv('', 'shadow', 1, { instructions: 'Base shadow.' });
+    await note('', '', 'style', 'Base style', 1); await nv('', '', 'style', 1, 'Base style');
+    await note('', '', 'tone', 'Base tone', 2); await nv('', '', 'tone', 1, 'Tone'); await nv('', '', 'tone', 2, 'Base tone');
+    await note('', '', 'back', 'Base back', 1); await nv('', '', 'back', 1, 'Base back');
+    await note('', '', 'binned', 'Base binned', 2, true);
+    await note('', 'researcher', 'sources', 'arXiv', 1); await nv('', 'researcher', 'sources', 1, 'arXiv');
+    await note('', 'old-one', 'kept', 'Old', 1);
+
+    // Hub's layer: its instructions, researcher's wake_on and schedules, shadow removed with a note, a note of its own for style,
+    // a removed note the base has live (back), and a note of old-one with no profile of that name.
+    await profile({ layer: 'hub', name: '', instructions: 'In hub, be briefer.', sets: ['instructions'], version: 1, by: 'ann-researcher', at: t2 });
+    const hourly = { name: 'hourly', every: '1h', words: 'Check', last_run: '2026-12-15T08:00:00Z' };
+    await profile({ layer: 'hub', name: 'researcher', wake_on: ['hub-papers'], schedules: [hourly], sets: ['wake_on', 'schedules'], version: 2, by: 'ann-researcher', at: t2 });
+    await pv('hub', 'researcher', 1, { wake_on: ['x'] }); await pv('hub', 'researcher', 2, { wake_on: ['hub-papers'] }, 'ann-researcher', t2);
+    await profile({ layer: 'hub', name: 'shadow', instructions: 'Hub shadow.', sets: ['instructions'], removed: true, version: 2 }); await pv('hub', 'shadow', 2, { instructions: 'Hub shadow.', removed: true });
+    await note('hub', 'shadow', 'hidden', 'Hidden', 1);
+    await note('hub', '', 'style', 'Hub style', 3); await nv('hub', '', 'style', 3, 'Hub style');
+    await note('hub', '', 'back', 'Hub back', 2, true);
+    await note('hub', 'old-one', 'stray', 'Stray', 1);
+    // Lab's layer: old-one, which the base removed, is lab's alone.
+    await profile({ layer: 'lab', name: 'old-one', instructions: 'Lab keeps it.', sets: ['instructions'], version: 1 });
+    await note('lab', 'old-one', 'lab-kept', 'Lab kept', 1);
+    // Left: ann's layer in a team she has since left sets researcher's purpose alone.
+    await profile({ layer: 'left', name: 'researcher', purpose: 'Left purpose', sets: ['purpose'], version: 1 });
+    // Bo, archived, and his own team; cy, through her organization's internal team; dan, over the limit.
+    await profile({ owner: 'bo', layer: '', name: '', instructions: 'Bo.', version: 1 });
+    await profile({ owner: 'cy', layer: '', name: '', instructions: 'Cy.', version: 1 });
+    await profile({ owner: 'dan', layer: '', name: '', instructions: 'a'.repeat(16_000), version: 1 });
+    await profile({ owner: 'dan', layer: 'dteam', name: '', instructions: 'b'.repeat(16_000), sets: ['instructions'], version: 1 });
+    await db.exec(`update account set archived_at = now() where id = 'bo'; update team set archived_at = now() where id = 'old'`);
+
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [81] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+
+    const profiles = async (owner = 'ann') => (await q(`select team_id, name, purpose, instructions, wake_on, permissions, schedules, removed, version, updated_by from agent_profile where owner = $1 order by team_id, name`, [owner])).rows;
+    const rows = await profiles();
+    const of = (team: string, name: string) => rows.find((r) => (r as { team_id: string }).team_id === team && (r as { name: string }).name === name) as Record<string, unknown> | undefined;
+    // No base: every row is a team's. Ann is tied to hub, lab and old (her own, archived or not) and to left (her layer there); not to pub.
+    expect([...new Set(rows.map((r) => (r as { team_id: string }).team_id))]).toStrictEqual(['hub', 'lab', 'left', 'old']);
+    // Her own instructions: the base's, a blank line, the team's; the base's alone where the team had none.
+    expect(of('hub', '')).toMatchObject({ instructions: 'Be brief.\n\nIn hub, be briefer.', version: 3, updated_by: 'ann-researcher' });
+    expect(of('lab', '')).toMatchObject({ instructions: 'Be brief.', version: 2, updated_by: 'ann' });
+    // A profile live in both: each field from the layer that sets it, the schedules with their last runs; tools is edits.
+    expect(of('hub', 'researcher')).toMatchObject({ purpose: 'Finds papers', instructions: 'Cite.', wake_on: ['hub-papers'], permissions: { level: 'edits' }, schedules: [hourly], version: 5, updated_by: 'ann-researcher' });
+    expect(of('left', 'researcher')).toMatchObject({ purpose: 'Left purpose', instructions: 'Cite.', wake_on: ['papers'], schedules: [digest], version: 4 });
+    // Live in the base alone: copied, with its version.
+    expect(of('lab', 'researcher')).toMatchObject({ purpose: 'Finds papers', wake_on: ['papers'], permissions: { level: 'edits' }, schedules: [digest], version: 3 });
+    expect(of('old', 'writer')).toMatchObject({ instructions: 'Write well.', permissions: { level: 'all' }, version: 1 });
+    // Live in the base, removed in the team: the base's. Removed in the base, live in the team: the team's alone; nowhere else.
+    expect(of('hub', 'shadow')).toMatchObject({ instructions: 'Base shadow.', removed: false, version: 1 });
+    expect(of('lab', 'old-one')).toMatchObject({ instructions: 'Lab keeps it.', version: 1 });
+    expect(rows.filter((r) => (r as { name: string }).name === 'old-one')).toHaveLength(1);
+    // Others: bo's in his own team, archived as he is; cy's in her organization's internal team and not its private one; dan's whole, over the limit.
+    expect((await profiles('bo')).map((r) => [(r as { team_id: string }).team_id, (r as { instructions: string }).instructions])).toStrictEqual([['bobs', 'Bo.'], ['left', 'Bo.'], ['pub', 'Bo.']]);
+    expect((await profiles('cy')).map((r) => [(r as { team_id: string }).team_id, (r as { instructions: string }).instructions])).toStrictEqual([['intra', 'Cy.']]);
+    expect(((await profiles('dan'))[0] as { instructions: string }).instructions).toHaveLength(32_002);
+
+    // Versions: a fold is one version, by whoever wrote last; a copy keeps its history, tools as edits and no allow rules in any.
+    const versions = async (team: string, name: string) => (await q(`select version, content, written_by from agent_profile_version where owner = 'ann' and team_id = $1 and name = $2 order by version`, [team, name])).rows;
+    expect(await versions('hub', 'researcher')).toStrictEqual([{ version: 5, written_by: 'ann-researcher', content: { purpose: 'Finds papers', instructions: 'Cite.', act_for: null, directed_by: [], wake_on: ['hub-papers'], permissions: { level: 'edits' }, schedules: [{ name: 'hourly', every: '1h', words: 'Check' }] } }]);
+    expect((await versions('lab', 'researcher')).map((v) => [(v as { version: number }).version, (v as { content: { permissions: unknown } }).content.permissions])).toStrictEqual([[1, { level: 'edits' }], [2, { level: 'ask' }], [3, { level: 'edits' }]]);
+    expect((await versions('lab', '')).map((v) => (v as { version: number }).version)).toStrictEqual([1, 2]);
+
+    // Notes: the team's over the base's of its name; the base's copied where its scope is shown; a team's removed note
+    // the base has live is the base's; nothing of a profile removed from the team, nor of one the base removed.
+    const notes = (await q(`select team_id, profile, name, summary, removed, version from agent_note where owner = 'ann' order by team_id, profile, name`)).rows;
+    expect(notes.filter((n) => (n as { team_id: string }).team_id === 'hub')).toStrictEqual([
+      { team_id: 'hub', profile: '', name: 'back', summary: 'Base back', removed: false, version: 1 },
+      { team_id: 'hub', profile: '', name: 'style', summary: 'Hub style', removed: false, version: 3 },
+      { team_id: 'hub', profile: '', name: 'tone', summary: 'Base tone', removed: false, version: 2 },
+      { team_id: 'hub', profile: 'researcher', name: 'sources', summary: 'arXiv', removed: false, version: 1 },
+    ]);
+    expect(notes.filter((n) => (n as { team_id: string }).team_id === 'lab').map((n) => `${(n as { profile: string }).profile}/${(n as { name: string }).name}`)).toStrictEqual(['/back', '/style', '/tone', 'old-one/lab-kept', 'researcher/sources']);
+    expect((await q(`select version, summary from agent_note_version where owner = 'ann' and team_id = 'lab' and profile = '' and name = 'tone' order by version`)).rows).toStrictEqual([{ version: 1, summary: 'Tone' }, { version: 2, summary: 'Base tone' }]);
+
+    // The checks: no level but ask, edits and all; instructions over the limit refused in a write; the own instructions still words alone.
+    expect(await rejection(q(`update agent_profile set permissions = '{"level":"tools"}' where owner = 'ann' and team_id = 'lab' and name = 'writer'`))).toMatch(/agent_profile_permissions_level/);
+    expect(await rejection(q(`update agent_profile set instructions = repeat('x', 16001) where owner = 'ann' and team_id = 'lab' and name = 'writer'`))).toMatch(/agent_profile_instructions_check/);
+    expect(await rejection(q(`update agent_profile set models = '{"claude":"opus"}' where owner = 'ann' and team_id = 'lab' and name = ''`))).toMatch(/agent_profile_own_is_words/);
+    await q(`update agent_profile set mcp = '[{"name":"github","url":"https://api.github.com/mcp"}]', models = '{"codex":"gpt"}' where owner = 'ann' and team_id = 'lab' and name = 'writer'`);
+    expect(await rejection(q(`insert into agent_profile(owner, team_id, name, version, updated_by) values ('ann', 'nowhere', 'x', 1, 'ann')`))).toMatch(/foreign key/);
+
+    // The profile each agent runs with: the one named as it is, in each team it holds a grant in; none for a -<n> name or a name no profile has.
+    expect((await q(`select team_id, agent_id, profile, set_by from agent_runs_with order by team_id, agent_id`)).rows).toStrictEqual([
+      { team_id: 'hub', agent_id: 'ann-researcher', profile: 'researcher', set_by: 'ann' },
+      { team_id: 'lab', agent_id: 'ann-researcher', profile: 'researcher', set_by: 'ann' },
+    ]);
+    expect(await rejection(q(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-claude', 'writer', 'bo')`))).toMatch(/no agent of bo's/);
+    expect(await rejection(q(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-claude', 'writer', 'ann-researcher')`))).toMatch(/no agent of/);
+    await q(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-claude', 'writer', 'ann')`);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0081_agent_config_one_copy\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('0070 refuses a database where an actor or account is already called system, and changes nothing', async () => {
+  await withDb(async (db) => {
+    await migrate(db, TO_0069);
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('System', 'user', 'x', 'ann')`);
+    expect(await rejection(migrate(db))).toMatch(/0070_team_rename\.sql failed: .*an actor or account is called system/);
+    expect((await db.query<{ t: string | null }>(`select to_regclass('kolab') as t`)).rows[0].t).toBe('kolab');
+  });
+});
+
+test('a database at 0068 with Kolab\'s rows reaches 0069: Konnect\'s tables, its outbox jobs and its rate events go, and konnect\'s rows stay as they were', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'drop_kolab');
+  expect(MIGRATIONS[at].version).toBe(69);
+  expect(at).toBe(AT_0068);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('bo', 'user', 'bo', 'bo')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann'), ('bo', 'bo', 'person', 'bo')`);
+    await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by, work_lease_s) values ('anns', 'ann', 'anns', 'private', 'ann', 3600)`);
+    await db.exec(`insert into message(id, kolab_id, sent_by, sent_to, body) values ('m1', 'anns', 'ann', 'bo', 'hi'), ('m2', 'anns', 'bo', 'ann', 'hello')`);
+    // Kolab's: a spec, a committed version of it, its element, an invite link, a doc and a policy.
+    await db.exec(`insert into node(id, name, kind, layer, title, kolab_id, created_by) values ('orders', 'orders', 'spec', 'functional', 'Orders', 'anns', 'ann')`);
+    await db.exec(`insert into version(id, node_id, seq, layer, state, actor_id, active_role, kolab_id, submitted_by) values ('v1', 'orders', 1, 'functional', 'committed', 'ann', 'product', 'anns', 'ann')`);
+    await db.exec(`insert into element(version_id, element_id, ord, text, fingerprint, kolab_id) values ('v1', 'R1', 0, 'Orders can be cancelled.', 'x', 'anns')`);
+    await db.exec(`insert into kolab_invite(id, key, kolab_id, level, functional, technical, created_by, expires_at) values ('inv_${'a'.repeat(16)}', '${'k'.repeat(43)}', 'anns', 'read', false, false, 'ann', now() + interval '1 day')`);
+    await db.exec(`insert into doc(id, kolab_id, name, owner, made_by) values ('d1', 'anns', 'notes', 'ann', 'ann')`);
+    await db.exec(`insert into kolab_policy(kolab_id, updated_by) values ('anns', 'ann')`);
+    // The outbox: a settle job of Kolab's and a push job of konnect's; rate events of both.
+    await db.exec(`insert into outbox(id, kind, kolab_id, version_id) values ('o1', 'settle', 'anns', 'v1')`);
+    await db.exec(`insert into outbox(id, kind, kolab_id, payload) values ('o2', 'push', 'anns', '{"message":"m1"}')`);
+    await db.exec(`insert into rate_event(id, owner_id, kind) values ('r1', 'ann', 'ask'), ('r2', 'ann', 'draft'), ('r3', 'ann', 'message')`);
+    const kept = async () => ({
+      account: (await db.query(`select * from account order by id`)).rows,
+      actor: (await db.query(`select * from actor order by id`)).rows,
+      message: (await db.query(`select * from message order by id`)).rows,
+      channel: (await db.query(`select * from channel order by id`)).rows,
+      kolab: (await db.query(`select id, owner_id, title, visibility, created_by from kolab order by id`)).rows,
+    });
+    const before = await kept();
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
+    expect(await kept()).toStrictEqual(before);
+    for (const t of ['node', 'version', 'element', 'edge', 'query', 'review_request', 'case_file', 'ruling', 'work_package', 'repository', 'job', 'doc', 'kolab_invite', 'kolab_policy', 'node_name']) {
+      expect(`${t}: ${(await db.query<{ t: string | null }>(`select to_regclass($1) as t`, [t])).rows[0].t}`).toBe(`${t}: null`);
     }
-    // An archived kolab's docs change no more.
-    await db.exec(`update kolab set archived_at = now() where id = 'anns'`);
-    expect(await rejection(db.exec(`update doc set title = 'x'`))).toMatch(/archived/);
-    expect(await rejection(db.exec(`delete from doc_link`))).toMatch(/archived/);
+    for (const [table, column] of [['outbox', 'version_id'], ['kolab', 'work_lease_s']]) {
+      expect((await db.query(`select 1 from information_schema.columns where table_name = $1 and column_name = $2`, [table, column])).rows).toStrictEqual([]);
+    }
+    expect((await db.query(`select id, kind, payload from outbox`)).rows).toStrictEqual([{ id: 'o2', kind: 'push', payload: { message: 'm1' } }]);
+    expect((await db.query(`select id from rate_event order by id`)).rows).toStrictEqual([{ id: 'r3' }]);
+    expect(await rejection(db.exec(`insert into outbox(id, kind, kolab_id) values ('o3', 'settle', 'anns')`))).toMatch(/outbox_kind_check/);
+    expect(await rejection(db.exec(`insert into rate_event(id, owner_id, kind) values ('r4', 'ann', 'ask')`))).toMatch(/rate_event_kind_check/);
+    // No function the database keeps names a table 0069 dropped.
+    expect((await db.query(`select proname from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ '\m(node|version|element|edge|work_package|review_request|case_file|ruling|doc|job|repository)\M'`)).rows).toStrictEqual([]);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0069_drop_kolab\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0067 reaches 0068: a web session\'s team sessions, one per kolab, part of it and ended with it; nothing that exists changes', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'team_sessions');
+  expect(MIGRATIONS[at].version).toBe(68);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
+    await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann'), ('ops', 'ann', 'ops', 'private', 'ann')`);
+    const insert = (id: string, kolab: string, machine: string, extra = '', values = '') => db.exec(
+      `insert into session(id, actor_id, active_role, kolab_id, expires_at, opened_by, machine_key${extra}) values ('${id.padEnd(43, 'x')}', 'ann', 'product', '${kolab}', now() + interval '1 day', 'ann', '${machine}'${values})`);
+    await insert('web', 'hub', 'web:one');
+    const before = (await db.query(`select * from session order by id`)).rows;
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
+    expect((await db.query(`select * from session order by id`)).rows).toStrictEqual(before.map((r) => ({ ...r, team_of: null })));
+    const web = 'web'.padEnd(43, 'x');
+    // A team session is on its web session's machine, beside it; one open in each kolab.
+    await insert('team1', 'ops', 'web:one', ', team_of', `, '${web}'`);
+    expect(await rejection(insert('team2', 'ops', 'web:one', ', team_of', `, '${web}'`))).toMatch(/one_open_team_session/);
+    expect(await rejection(insert('other', 'hub', 'web:one'))).toMatch(/one_open_session_per_machine/);
+    expect(await rejection(insert('self', 'hub', 'web:two', ', team_of', `, '${'self'.padEnd(43, 'x')}'`))).toMatch(/session_team_of_not_own|session_team_of_fkey/);
+    // Ending the web session ends its team sessions, by whoever ended it; ending a team session alone leaves the web session.
+    await insert('team3', 'hub', 'web:one', ', team_of', `, '${web}'`);
+    await db.exec(`update session set ended_at = now(), ended_by = 'ann' where id = '${'team3'.padEnd(43, 'x')}'`);
+    expect((await db.query(`select left(id, 5) as id, ended_at is not null as ended from session order by id`)).rows)
+      .toStrictEqual([{ id: 'team1', ended: false }, { id: 'team3', ended: true }, { id: 'webxx', ended: false }]);
+    await db.exec(`update session set ended_at = now(), ended_by = 'admin' where id = '${web}'`);
+    expect((await db.query(`select left(id, 5) as id, ended_by from session where ended_at is not null order by id`)).rows)
+      .toStrictEqual([{ id: 'team1', ended_by: 'admin' }, { id: 'team3', ended_by: 'ann' }, { id: 'webxx', ended_by: 'admin' }]);
+  });
+});
+
+test('a database at 0066 reaches 0067: web push\'s subscriptions and VAPID key, two new tables, and the audit log takes web_push.unregistered; nothing that exists changes', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'web_push');
+  expect(MIGRATIONS[at].version).toBe(67);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
+    expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann'), ('acme', 'organization', 'Acme', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('ann-claude', 'claude', 'agent', 'ann', 'ann')`);
+    const before = (await db.query(`select id, kind, owner_id from actor order by id`)).rows;
+    expect(await rejection(db.exec(`insert into audit_event(action, subject, done_by) values ('web_push.unregistered', 'ann', 'ann')`))).toMatch(/audit_event_action_check/);
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
+    expect((await db.query(`select id, kind, owner_id from actor order by id`)).rows).toStrictEqual(before);
+    const sub = (endpoint: string, actor = 'ann', p256dh = 'B'.repeat(87), auth = 'a'.repeat(22)) => db.exec(
+      `insert into web_push_subscription(endpoint, actor_id, p256dh, auth) values ('${endpoint}', '${actor}', '${p256dh}', '${auth}')`);
+    await sub('https://push.example/1');
+    // One row per endpoint, a person's only, with keys of their sizes, at an http(s) endpoint.
+    expect(await rejection(sub('https://push.example/1'))).toMatch(/web_push_subscription_pkey/);
+    expect(await rejection(sub('https://push.example/2', 'ann-claude'))).toMatch(/person/);
+    expect(await rejection(sub('https://push.example/2', 'ann', 'B'.repeat(86)))).toMatch(/web_push_subscription_p256dh_check/);
+    expect(await rejection(sub('https://push.example/2', 'ann', 'B'.repeat(87), 'a'.repeat(21)))).toMatch(/web_push_subscription_auth_check/);
+    expect(await rejection(sub('ftp://push.example/2'))).toMatch(/web_push_subscription_endpoint_check/);
+    // One VAPID key pair, whose private key may be the server's alone.
+    await db.exec(`insert into web_push_vapid(public_key, private_key) values ('${'B'.repeat(87)}', null)`);
+    expect(await rejection(db.exec(`insert into web_push_vapid(id, public_key) values (2, '${'B'.repeat(87)}')`))).toMatch(/web_push_vapid_one/);
+    // The audit log takes web_push.unregistered, whose subject is the person.
+    await db.exec(`insert into audit_event(action, subject, done_by) values ('web_push.unregistered', 'ann', 'ann')`);
+    expect((await db.query(`select kj_audit_subject_is_actor('web_push.unregistered') as a`)).rows).toStrictEqual([{ a: true }]);
   });
 });
 
@@ -3584,7 +2261,9 @@ test('a database at 0064 reaches 0065: a layer for each team over instructions, 
   const at = MIGRATIONS.findIndex((x) => x.name === 'agent_config_layers');
   expect(MIGRATIONS[at].version).toBe(65);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
@@ -3600,8 +2279,8 @@ test('a database at 0064 reaches 0065: a layer for each team over instructions, 
     const rows = async () => { const all: unknown[] = []; for (const t of tables) all.push((await db.query(`select * from ${t} order by 1, 2, 3`)).rows); return all; };
     const before = await rows();
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     // Nothing that was there changes: each row is the base's, and the base sets every field.
     const strip = (all: unknown[]) => all.map((t) => (t as Record<string, unknown>[]).map(({ layer, kolab_id, sets, ...r }) => {
       expect([layer, kolab_id, sets ?? null]).toStrictEqual(['', null, null]);
@@ -3641,7 +2320,9 @@ test('a database at 0063 with messages reaches 0064: two indexes for searching m
   const at = MIGRATIONS.findIndex((x) => x.name === 'message_search');
   expect(MIGRATIONS[at].version).toBe(64);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3652,8 +2333,8 @@ test('a database at 0063 with messages reaches 0064: two indexes for searching m
     await db.exec(`insert into message(id, kolab_id, sent_by, sent_to, body) values ('m1', 'anns', 'ann', 'bo', 'The deploy failed'), ('m2', 'anns', 'bo', 'ann', 'hello')`);
     await db.exec(`insert into channel_message(id, kolab_id, channel_id, sent_by, body, agent_run) values ('c1', 'anns', 'general:anns', 'ann', 'Deployed it again', 0)`);
     const before = [(await db.query(`select * from message order by id`)).rows, (await db.query(`select * from channel_message order by id`)).rows];
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     expect([(await db.query(`select * from message order by id`)).rows, (await db.query(`select * from channel_message order by id`)).rows]).toStrictEqual(before);
     const idx = (await db.query<{ indexname: string; indexdef: string }>(`select indexname, indexdef from pg_indexes where indexname in ('message_body_search', 'channel_message_body_search') order by indexname`)).rows;
     expect(idx.map((i) => [i.indexname, /USING gin \(to_tsvector\('simple'::regconfig, body\)\)/.test(i.indexdef)])).toStrictEqual([['channel_message_body_search', true], ['message_body_search', true]]);
@@ -3675,7 +2356,9 @@ test('a database at 0062 reaches 0063: a question an agent asks its owner, seale
   const at = MIGRATIONS.findIndex((x) => x.name === 'agent_question');
   expect(MIGRATIONS[at].version).toBe(63);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3686,8 +2369,8 @@ test('a database at 0062 reaches 0063: a question an agent asks its owner, seale
     await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann')`);
     const before = (await db.query(`select id, kind, owner_id from actor order by id`)).rows;
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     expect((await db.query(`select id, kind, owner_id from actor order by id`)).rows).toStrictEqual(before);
     expect((await db.query(`select 1 from agent_question`)).rows).toStrictEqual([]);
 
@@ -3714,7 +2397,7 @@ test('a database at 0062 reaches 0063: a question an agent asks its owner, seale
     expect(await rejection(db.exec(`update agent_question set sealed = null where owner = 'ann'`))).toMatch(/agent_question_closed_is_empty/);
     await db.exec(`update agent_question set sealed = null, closed_at = now(), closed_by = 'ann-claude' where owner = 'ann'`);
     expect(await rejection(db.exec(`update agent_question set owner = 'bo' where owner = 'ann'`))).toMatch(/ann-claude is no agent of bo/);
-    // No session's role reads it: Kolab does, as kj_system.
+    // No session's role reads it: Konnect does, as kj_system.
     expect((await db.query<{ agent: boolean; system: boolean }>(`select has_table_privilege('kj_agent', 'agent_question', 'select') as agent, has_table_privilege('kj_system', 'agent_question', 'select, insert, update, delete') as system`)).rows[0]).toStrictEqual({ agent: false, system: true });
   });
 });
@@ -3723,7 +2406,9 @@ test('a database at 0061 reaches 0062: instructions, profiles and memory, four n
   const at = MIGRATIONS.findIndex((x) => x.name === 'agent_config');
   expect(MIGRATIONS[at].version).toBe(62);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3734,8 +2419,8 @@ test('a database at 0061 reaches 0062: instructions, profiles and memory, four n
     await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('ann-claude', 'claude', 'agent', 'ann', 'ann'), ('acme-bot', 'bot', 'agent', 'acme', 'ann')`);
     const before = (await db.query(`select id, kind, owner_id from actor order by id`)).rows;
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     expect((await db.query(`select id, kind, owner_id from actor order by id`)).rows).toStrictEqual(before);
     for (const t of ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version']) expect((await db.query(`select 1 from ${t}`)).rows).toStrictEqual([]);
 
@@ -3758,7 +2443,7 @@ test('a database at 0061 reaches 0062: instructions, profiles and memory, four n
     expect(await rejection(db.exec(`update agent_note set name = 'Bad Name'`))).toMatch(/agent_note_name_check/);
     await db.exec(`delete from agent_note; delete from agent_profile`);
     for (const t of ['agent_profile_version', 'agent_note_version']) expect((await db.query(`select 1 from ${t}`)).rows).toStrictEqual([]);
-    // No session's role reads them: Kolab does, as kj_system.
+    // No session's role reads them: Konnect does, as kj_system.
     for (const t of ['agent_profile', 'agent_profile_version', 'agent_note', 'agent_note_version']) {
       expect((await db.query<{ agent: boolean; system: boolean }>(`select has_table_privilege('kj_agent', '${t}', 'select') as agent, has_table_privilege('kj_system', '${t}', 'select, insert, update, delete') as system`)).rows[0]).toStrictEqual({ agent: false, system: true });
     }
@@ -3769,7 +2454,9 @@ test('a database at 0060 reaches 0061: a sign-in may wait for its person to choo
   const at = MIGRATIONS.findIndex((x) => x.name === 'oauth_request_username');
   expect(MIGRATIONS[at].version).toBe(61);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3780,8 +2467,8 @@ test('a database at 0060 reaches 0061: a sign-in may wait for its person to choo
     await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at)
       values ('${'a'.repeat(43)}', '${'b'.repeat(43)}', 'github', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes')`);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     expect((await db.query(`select pending_subject, actor_id from oauth_request`)).rows).toStrictEqual([{ pending_subject: null, actor_id: null }]);
     // Apple's id for someone, as the identity table keeps one.
     await db.exec(`update oauth_request set pending_subject = '001234.0123456789abcdef0123456789abcdef.1234'`);
@@ -3832,7 +2519,9 @@ test('a database at 0058 reaches 0059: a used refresh token keeps its sealed suc
   const at = MIGRATIONS.findIndex((x) => x.name === 'retries');
   expect(MIGRATIONS[at].version).toBe(59);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3847,8 +2536,8 @@ test('a database at 0058 reaches 0059: a used refresh token keeps its sealed suc
     await db.exec(`insert into kolab(id, owner_id, title, visibility, created_by) values ('anns', 'ann', 'anns', 'private', 'ann')`);
     await db.exec(`insert into notification_pref(kolab_id, actor_id, level) values ('anns', 'ann', 'all')`);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     const cols = (await db.query<{ table_name: string; column_name: string; is_nullable: string }>(
       `select table_name, column_name, is_nullable from information_schema.columns
         where (table_name, column_name) in (('oauth_refresh_token', 'successor'), ('message', 'nonce'), ('channel_message', 'nonce')) order by table_name`)).rows;
@@ -3866,11 +2555,13 @@ test('a database at 0058 reaches 0059: a used refresh token keeps its sealed suc
   });
 });
 
-test('a database at 0057 reaches 0058: push devices and notification prefs, a person\'s alone, and push jobs that name no version beside the jobs that do', async () => {
+test('a database at 0057 reaches 0058: push devices and notification prefs, a person\'s alone, and push jobs that name no version', async () => {
   const at = MIGRATIONS.findIndex((x) => x.name === 'push_device');
   expect(MIGRATIONS[at].version).toBe(58);
   await withDb(async (db) => {
-    await migrate(db);
+    await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
+    await db.exec(UNDO_0068);
+    await db.exec(UNDO_0067);
     await db.exec(UNDO_0066);
     await db.exec(UNDO_0065);
     await db.exec(UNDO_0064);
@@ -3881,8 +2572,8 @@ test('a database at 0057 reaches 0058: push devices and notification prefs, a pe
     await db.exec(UNDO_0059);
     await db.exec(UNDO_0058);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [58, 59, 60, 61, 62, 63, 64, 65, 66] });
-    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    expect(await migrate(db, TO_0069)).toStrictEqual({ baselined: false, applied: [58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69] });
+    expect(await schemaOf(db)).toStrictEqual(await schemaAt0069());
     await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
     await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('ann-bot', 'ann-bot', 'agent', 'ann', 'ann')`);
@@ -3897,10 +2588,10 @@ test('a database at 0057 reaches 0058: push devices and notification prefs, a pe
     expect(await rejection(device('ann', 'not-a-token'))).toMatch(/push_device_token_check/);
     await db.exec(`insert into notification_pref(kolab_id, actor_id, level) values ('anns', 'ann', 'all')`);
     expect(await rejection(db.exec(`update notification_pref set level = 'loud'`))).toMatch(/notification_pref_level_check/);
-    // A push job names its kolab and no version; every other kind still needs one.
-    await db.exec(`insert into outbox(id, kind, version_id, kolab_id, payload) values ('o1', 'push', null, 'anns', '{"message": "m1"}')`);
+    // A push job names its kolab and no version (0069 then drops the column, and every other kind).
+    await db.exec(`insert into outbox(id, kind, kolab_id, payload) values ('o1', 'push', 'anns', '{"message": "m1"}')`);
     expect((await db.query(`select kolab_id from outbox where id = 'o1'`)).rows).toStrictEqual([{ kolab_id: 'anns' }]);
-    expect(await rejection(db.exec(`insert into outbox(id, kind, version_id, kolab_id) values ('o2', 'rebase', null, 'anns')`))).toMatch(/outbox_version/);
+    expect(await rejection(db.exec(`insert into outbox(id, kind, kolab_id) values ('o2', 'rebase', 'anns')`))).toMatch(/outbox_kind_check/);
     // An archived kolab's prefs don't change; a device names no kolab, and goes on.
     await db.exec(`update kolab set archived_at = now() where id = 'anns'`);
     expect(await rejection(db.exec(`update notification_pref set level = 'none'`))).toMatch(/archived/);

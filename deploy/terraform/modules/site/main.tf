@@ -1,10 +1,10 @@
 # The marketing site (D81), served at www.konjir.com: the pages built in site/ from their source in
-# site/src/ (D92), one section per product (docs/plans/rebrand-and-site.md).
+# site/src/ (D92), one section per product.
 #  - a private, versioned, encrypted bucket that only this CloudFront distribution reads (OAC)
 #  - CloudFront for www.konjir.com and konjir.com. www is the site's host; a CloudFront Function
 #    (www-redirect.js.tftpl) answers every request to the apex with a 301 to the same path on www
-#    (Lee, 2026-11-20), redirects the pages that moved when the site was split (/hands-on/,
-#    /messages/) to where they are now on www, in one hop from either host, and serves a folder's
+#    (Lee, 2026-11-20), redirects the page that moved when the site was split (/messages/) to
+#    where it is now on www, in one hop from either host, and serves a folder's
 #    page from its index.html. A browser that still holds the old function's uncached www-to-apex
 #    301 loops on that URL until it drops it (the function's comment says more)
 #  - an ACM certificate in us-east-1, validated through the konjir.com zone

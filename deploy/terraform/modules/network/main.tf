@@ -1,5 +1,5 @@
 # A small VPC with one public subnet. Only 443 (and 80 for certificate issuance) is open; no SSH.
-# Two private subnets, in two zones as RDS requires, hold the database; only Kolab reaches it.
+# Two private subnets, in two zones as RDS requires, hold the database; only the server reaches it.
 
 variable "name" { type = string }
 variable "az" { type = string }
@@ -44,8 +44,10 @@ resource "aws_default_security_group" "this" {
   vpc_id = aws_vpc.this.id
 }
 
+# Its description, and the database group's, still say Kolab: a security group's description can't
+# change without replacing the group, which would detach it from the instance and the database.
 resource "aws_security_group" "web" {
-  #checkov:skip=CKV2_AWS_5:Attached to the Kolab instance in the kolab module
+  #checkov:skip=CKV2_AWS_5:Attached to the server's instance in the konnect module
   name        = "${var.name}-web"
   description = "HTTPS for Kolab and HTTP for certificate issuance only - no SSH"
   vpc_id      = aws_vpc.this.id
@@ -79,7 +81,7 @@ resource "aws_vpc_security_group_egress_rule" "all" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# ---- Database: private subnets in two zones, reachable on 5432 from Kolab only.
+# ---- Database: private subnets in two zones, reachable on 5432 from the server only.
 data "aws_availability_zones" "this" { state = "available" }
 
 locals {
@@ -101,9 +103,9 @@ resource "aws_security_group" "db" {
   tags        = { Name = "${var.name}-db" }
 }
 
-resource "aws_vpc_security_group_ingress_rule" "db_from_kolab" {
+resource "aws_vpc_security_group_ingress_rule" "db_from_server" {
   security_group_id            = aws_security_group.db.id
-  description                  = "Postgres from the Kolab instance"
+  description                  = "Postgres from konnect's server instance"
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
@@ -115,3 +117,9 @@ output "db_subnet_ids" { value = aws_subnet.db[*].id }
 output "db_security_group_id" { value = aws_security_group.db.id }
 output "security_group_id" { value = aws_security_group.web.id }
 output "vpc_id" { value = aws_vpc.this.id }
+
+# Renamed from db_from_kolab (2026-12-13), in Terraform only.
+moved {
+  from = aws_vpc_security_group_ingress_rule.db_from_kolab
+  to   = aws_vpc_security_group_ingress_rule.db_from_server
+}

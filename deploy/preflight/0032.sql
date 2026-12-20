@@ -15,7 +15,7 @@
 --      record no commit or pull request until it has one (or names one with repo=).
 -- 3 counts the evidence 0032 marks as from before repositories: it reads as unconfirmed, and never
 -- confirms a repository. No rows means nothing needs registering first.
--- apps/cli/test/preflight.test.ts runs it on a database at 0031.
+-- deploy/tests/test/preflight.test.ts runs it on a database at 0031.
 with
 latest as (
   select distinct on (v.node_id) v.id, v.node_id, v.seq, p.name, p.kolab_id, p.parent_node_id

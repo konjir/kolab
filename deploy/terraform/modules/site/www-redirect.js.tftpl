@@ -9,14 +9,14 @@
 // clearing konjir.com's and www.konjir.com's cached data fixes it. URLs that never existed on www
 // before, the moved pages' new ones among them, aren't affected.
 //
-// On www the pages that moved when the site was split by product answer with a 301 to where they
-// are now, path below them and query kept: /hands-on and /hands-on/… to /kolab/hands-on/…, and
-// /messages and /messages/… to /konnect/guide/… A browser keeps a link's #fragment through a
-// redirect, so old links to a heading still land on it. Every 301 here may be cached a day, no
+// On www the page that moved when the site was split by product answers with a 301 to where it is
+// now, path below it and query kept: /messages and /messages/… to /konnect/guide/… A browser keeps
+// a link's #fragment through a redirect, so old links to a heading still land on it. (/hands-on,
+// the tutorial of a product that is gone, isn't redirected any more: it is a 404.) Every 301 here may be cached a day, no
 // longer, so a later change of direction reaches browsers.
 // A folder's page is its index.html (S3 behind OAC has no index documents, and
 // default_root_object covers only "/"): a path ending in "/" is served from <path>index.html, and
-// a path whose last segment has no "." (/kolab) answers with a 301 to the same path with "/" added.
+// a path whose last segment has no "." (/konnect) answers with a 301 to the same path with "/" added.
 // A path that holds "\" is none of these on either host, and on www neither is one that starts
 // "//". Every other request passes.
 // Two paths are served as they are, never redirected, as Apple and Google require: konnect's app
@@ -25,7 +25,7 @@
 // the production build and /konnect/app/preview/oauth for the preview build, each served from its
 // own index.html in place, so the code in its query is never sent anywhere again by a redirect;
 // the page never reads it.
-// Tested in apps/cli/test/site-www-redirect.test.ts.
+// Tested in deploy/tests/test/site-www-redirect.test.ts.
 function handler(event) {
   var request = event.request;
   var host = request.headers.host ? request.headers.host.value.toLowerCase() : '';
@@ -71,7 +71,7 @@ function handler(event) {
 // Where a page that moved is now, or null. Each old folder's own path gains its "/" here, so it
 // takes one redirect, not two. The new path always starts with its folder, so it stays on this host.
 function movedTo(uri) {
-  var moves = [['/hands-on', '/kolab/hands-on'], ['/messages', '/konnect/guide']];
+  var moves = [['/messages', '/konnect/guide']];
   for (var i = 0; i < moves.length; i++) {
     var from = moves[i][0];
     if (uri === from) return moves[i][1] + '/';

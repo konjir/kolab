@@ -17,7 +17,7 @@ They ship as three pull requests, in this order, and go out together in one rele
 | Address | Screen |
 | --- | --- |
 | `/<team>` | Home, the first tab |
-| `/<team>/dms`, `/<team>/activity`, `/<team>/you` | the other tabs |
+| `/<team>/dms`, `/<team>/activity`, `/<team>/agents`, `/<team>/you` | the other tabs (Agents since 2026-12-17: your agents, and what they are told, which You held before) |
 | `/<team>/c/<kind>/<name>` | a conversation: `?message=<id>` opens it at that message, highlighted, and keeps `as` and `only` |
 | `/<team>/search?q=…` | search (part 2) |
 | `/<team>/agent/<actor>`, `/<team>/profile/<actor>`, `/<team>/details/<name>`, `/<team>/browse`, `/<team>/new`, `/<team>/forward`, `/<team>/team` | as today, in that team |
@@ -37,7 +37,7 @@ The team menu navigates to `/<team>` rather than switching first, so the address
 
 **Every tab follows.** The sign-in is shared by every browser tab, so opening a link for another team switches the other tabs too. Each `[team]` layout sees its address no longer matches the sign-in and shows "This tab is in <team>; you switched to <other>", with a button to switch back. Two tabs can't show two teams at once. That is a limit of one sign-in, and the cost of making it otherwise (a sign-in per tab) isn't worth paying now.
 
-**Names that clash.** A team named like a root address (`about`, `oauth`, `server`, `sign-in`, `delete-account`, `dev`, and the site's `assets` and `index`) couldn't be reached by its address. Those names become reserved for new kolabs (`isReservedKolabName`, `KONNECT_ROOT_ADDRESSES`). Before merging, we check that no existing kolab has one. A team named like one of a team's own screens (`team`, `note`, `new`) is not reserved: the app reads a first part that is one of the person's teams as that team, and only one that is none of theirs as an old address.
+**Names that clash.** A team named like a root address (`about`, `oauth`, `server`, `sign-in`, `delete-account`, `dev`, and the site's `assets` and `index`) couldn't be reached by its address. Those names become reserved for new teams (`KONNECT_ROOT_ADDRESSES`). Before merging, we check that no existing team has one. A team named like one of a team's own screens (`team`, `note`, `new`) is not reserved: the app reads a first part that is one of the person's teams as that team, and only one that is none of theirs as an old address.
 
 **Tests.**
 - Unit tests for the route helpers (`src/routes.ts`), the redirect of old paths and `routeOf`.
@@ -56,8 +56,8 @@ The team menu navigates to `/<team>` rather than switching first, so the address
 
 **Known costs.**
 - A search reads at most `SEARCH_SCAN_CAP` (5,000) matches on each side from the words' index. Past that, the words are common, and the side walks its messages newest first instead (`searchSql`).
-- That walk is short while the matches are among the newest messages. Words with 5,000 matches or more, all of them old, are reached only through every newer message, which takes time that grows with the kolab (about 130 ms at 60,000 messages). This is accepted for now.
-- For a prefix, the words' index lists every kolab's matches before the cap applies. Listing them is cheaper than reading the rows, but it still grows with the number of matches.
+- That walk is short while the matches are among the newest messages. Words with 5,000 matches or more, all of them old, are reached only through every newer message, which takes time that grows with the team (about 130 ms at 60,000 messages). This is accepted for now.
+- For a prefix, the words' index lists every team's matches before the cap applies. Listing them is cheaper than reading the rows, but it still grows with the number of matches.
 - A person with more than `SEARCH_SPLIT_ACTORS` (16) agents has their agents' direct messages read as one array, which plans fast but can't walk each agent's messages in order.
 - Text inside `<…>` tags may not be found, because Postgres's parser reads it as markup.
 
@@ -65,7 +65,7 @@ The team menu navigates to `/<team>` rather than switching first, so the address
 
 **CLI.** `konnect search <words> [--in #channel|@member] [--limit n]`.
 
-**App.** Search sits in the Home header, in "Jump to…": a field that shows conversation names as you type, as now, and, once you press Enter (or its "Search messages for …" row, or the magnifier beside it), messages too. That is `/<team>/search?q=…`: results grouped by conversation (`#channel`, `@member`, or `@agent and @member` for one of your agents' DMs), in the order they come, each with its sender, its time and its excerpt, the matches in bold from the server's offsets, paged as the list is scrolled; `in` narrows it, shown as a chip. The query is in the address, kept there as it is typed, so a search can be reloaded and shared. On the search screen typing searches once a word of two letters has rested 300 ms, and waits while the app has searched 15 times in the last minute, half the server's limit; Enter searches at once, and a refusal shows the server's words. Live updates don't re-run searches. On a phone it is a screen of its own, reached from the same field. A tap opens `/<team>/c/…?message=<id>`, where the conversation reads one page around the message and pages both ways from it; against a Kolab without `around`, it reads back as part 1 did.
+**App.** Search sits in the Home header, in "Jump to…": a field that shows conversation names as you type, as now, and, once you press Enter (or its "Search messages for …" row, or the magnifier beside it), messages too. That is `/<team>/search?q=…`: results grouped by conversation (`#channel`, `@member`, or `@agent and @member` for one of your agents' DMs), in the order they come, each with its sender, its time and its excerpt, the matches in bold from the server's offsets, paged as the list is scrolled; `in` narrows it, shown as a chip. The query is in the address, kept there as it is typed, so a search can be reloaded and shared. On the search screen typing searches once a word of two letters has rested 300 ms, and waits while the app has searched 15 times in the last minute, half the server's limit; Enter searches at once, and a refusal shows the server's words. Live updates don't re-run searches. On a phone it is a screen of its own, reached from the same field. A tap opens `/<team>/c/…?message=<id>`, where the conversation reads one page around the message and pages both ways from it; against a server without `around`, it reads back as part 1 did.
 
 **Tests.**
 - Engine: who can see what. Never another pair's DM, an agent's DM only for its owner, a refused non-member, and the `in` filter. Also paging, prefix matching and the per-session limit.
@@ -94,8 +94,8 @@ The team menu navigates to `/<team>` rather than switching first, so the address
   - Instructions and profiles stay the person's to change, as today, in either layer.
 
 **Schema.** Migration 0065:
-- Adds `kolab_id` to `agent_profile`, `agent_note` and their version tables. It is null for the base, and otherwise references the kolab, on delete cascade, so erasing a kolab removes its layers.
-- The keys become unique indexes on `(owner, coalesce(kolab_id, ''), name)` and `(owner, coalesce(kolab_id, ''), profile, name)`.
+- Adds the team's id to `agent_profile`, `agent_note` and their version tables. It is null for the base, and otherwise references the team, on delete cascade, so erasing a team removes its layers.
+- The keys become unique indexes on `(owner, coalesce(<team id>, ''), name)` and `(owner, coalesce(<team id>, ''), profile, name)`.
 - No row changes: today's rows are the base.
 - The `agent_profile_own_is_words` check holds for every layer.
 - The lock, the hourly budget, the version history and the purge stay per person, across all of their layers.
@@ -127,7 +127,7 @@ The team menu navigates to `/<team>` rather than switching first, so the address
   - Merging: instructions extended, profile fields overridden, notes shadowed.
   - Where writes go.
   - Isolation between two teams: a team note is never seen in another team.
-  - Erasing a kolab removes its layer.
+  - Erasing a team removes its layer.
   - The budget and the lock span all layers.
   - The undo of 0065.
 - The test that pins "the same in every team" (`agent-config.test.ts:375`) becomes one that pins the base being the same in every team and the layer not.

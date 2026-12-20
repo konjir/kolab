@@ -22,6 +22,9 @@ mock_provider "aws" {
   mock_resource "aws_iam_policy" {
     defaults = { arn = "arn:aws:iam::747533038441:policy/konjir/mock" }
   }
+  mock_resource "aws_ecrpublic_repository" {
+    defaults = { arn = "arn:aws:ecr-public::747533038441:repository/konnect", repository_uri = "public.ecr.aws/m9v6l3f8/konnect" }
+  }
   mock_resource "aws_ssm_document" {
     defaults = { arn = "arn:aws:ssm:us-east-1:747533038441:document/konjir-test-install-release" }
   }
@@ -130,7 +133,7 @@ run "role" {
       { "ForAllValues:StringLike" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["_????????????????????????????????.konjir.com", "_????????????????????????????????.www.konjir.com", "_????????????????????????????????.konnect.konjir.com"] }, "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsRecordTypes" = ["CNAME"] } },
       { "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["konjir.com", "_dmarc.konjir.com"], "route53:ChangeResourceRecordSetsRecordTypes" = ["TXT"] } },
     ]
-    error_message = "DNS changes: A/AAAA for kolab, the apex, www and konnect; CNAME for ACM's validation names; TXT for the apex and _dmarc; in the konjir.com zone only"
+    error_message = "DNS changes: A/AAAA for kolab (the legacy alias), the apex, www and konnect (the server); CNAME for ACM's validation names; TXT for the apex and _dmarc; in the konjir.com zone only"
   }
   # Only Amazon and Let's Encrypt may issue for konjir.com, and no one a wildcard.
   assert {
@@ -173,5 +176,27 @@ run "role" {
       ] if s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "iam:") || a == "*"])
     ]]))
     error_message = "an IAM allow reaches beyond role/konjir-test-{kolab,dlm}-* and instance-profile/konjir-test-*: the deploy role could detach, delete or re-version its own deny"
+  }
+}
+
+run "image_role" {
+  # Only release.yml on main, of this repository by id, may push konnect's image.
+  assert {
+    condition = jsondecode(aws_iam_role.image.assume_role_policy).Statement[0].Condition.StringEquals == {
+      "${var.trust}:aud"                 = "sts.amazonaws.com"
+      "${var.trust}:sub"                 = "repo:konjir@340888484/kolab@1414997919:ref:refs/heads/main"
+      "${var.trust}:repository_id"       = "1414997919"
+      "${var.trust}:repository_owner_id" = "340888484"
+      "${var.trust}:job_workflow_ref"    = "konjir/kolab/.github/workflows/release.yml@refs/heads/main"
+      "${var.trust}:ref"                 = "refs/heads/main"
+    }
+    error_message = "only release.yml on main, of this repository by id, may assume the image role"
+  }
+  # It pushes to konnect's repository alone; only sign-in takes no resource.
+  assert {
+    condition = alltrue([for s in jsondecode(aws_iam_role_policy.image.policy).Statement :
+      s.Resource == "arn:aws:ecr-public::747533038441:repository/konnect" || (s.Resource == "*" && toset(s.Action) == toset(["ecr-public:GetAuthorizationToken", "sts:GetServiceBearerToken"]))
+    ])
+    error_message = "the image role may push only to public.ecr.aws/m9v6l3f8/konnect"
   }
 }

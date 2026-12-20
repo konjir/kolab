@@ -1,0 +1,19 @@
+<!-- Said when what is being edited changed under the draft, or a save was refused for it: with Reload. -->
+<script lang="ts">
+  import { Icon } from '@konjir/browser-ui';
+
+  interface Props { what: string; onreload: () => void }
+  let { what, onreload }: Props = $props();
+</script>
+
+<div class="k-notice" role="status" data-testid="moved">
+  <Icon name="info" />
+  <div>
+    <p>{what} changed since you read it here: an agent of yours wrote to it, or you did somewhere else. Reload to see what is there now; what you wrote here is replaced, so copy anything you want to keep first.</p>
+    <button type="button" class="kb line small" data-testid="reload" onclick={onreload}>Reload</button>
+  </div>
+</div>
+
+<style>
+  p { margin: 0 0 8px; }
+</style>

@@ -2,15 +2,15 @@
 // konjir_search_messages finds what the caller can read, by its words, with where each was said and
 // its excerpt; and the conversation lists open at a result's message (around), paging both ways.
 import { expect, test } from '@jest/globals';
-import type { Kolab } from '@konjir/engine';
-import { closeAtEnd, openKolab } from '@konjir/engine/testing';
+import type { Konnect } from '@konjir/engine';
+import { closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { StubIdentity, startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 
-async function serve(kolab: Kolab) {
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null, identity: new StubIdentity() });
+async function serve(konnect: Konnect) {
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null, identity: new StubIdentity() });
   closeAtEnd(server);
   return server.url;
 }
@@ -29,20 +29,20 @@ async function tool(mcp: string, token: string, name: string, args: Record<strin
 }
 
 test('konjir_search_messages finds what the caller reads, with where it was said and its excerpt; in narrows it; a blank query is refused; and a list opens at a result', async () => {
-  const kolab = await openKolab();
-  for (const id of ['ann', 'bo', 'cy']) await kolab.addActor(id);
-  await kolab.addActor('ann-claude', { owner: 'ann' });
-  await kolab.createKolab('hub', { owner: 'ann' });
-  for (const id of ['bo', 'cy', 'ann-claude']) await kolab.grant('hub', id, 'write');
-  const ann = await kolab.openSession('ann', 'product', { kolab: 'hub' });
-  const bo = await kolab.openSession('bo', 'engineer', { kolab: 'hub' });
-  const agent = await kolab.openSession('ann-claude', 'engineer', { kolab: 'hub' });
-  const mcp = await serve(kolab);
+  const konnect = await openKonnect();
+  for (const id of ['ann', 'bo', 'cy']) await konnect.addActor(id);
+  await konnect.addActor('ann-claude', { owner: 'ann' });
+  await konnect.createTeam('hub', { owner: 'ann' });
+  for (const id of ['bo', 'cy', 'ann-claude']) await konnect.grant('hub', id, 'write');
+  const ann = await konnect.openSession('ann', { team: 'hub' });
+  const bo = await konnect.openSession('bo', { team: 'hub' });
+  const agent = await konnect.openSession('ann-claude', { team: 'hub' });
+  const mcp = await serve(konnect);
 
-  const said = await kolab.sendChannelMessage(bo, 'general', 'The deploy failed');
-  await kolab.sendChannelMessage(bo, 'general', 'Lunch?');
-  const dm = await kolab.sendMessage(agent, 'bo', 'I will deploy after lunch');
-  await kolab.sendMessage(bo, 'cy', 'deploy between us');
+  const said = await konnect.sendChannelMessage(bo, 'general', 'The deploy failed');
+  await konnect.sendChannelMessage(bo, 'general', 'Lunch?');
+  const dm = await konnect.sendMessage(agent, 'bo', 'I will deploy after lunch');
+  await konnect.sendMessage(bo, 'cy', 'deploy between us');
 
   const r = await tool(mcp, ann, 'konjir_search_messages', { query: 'depl' });
   expect(r.ok).toStrictEqual({
@@ -65,4 +65,22 @@ test('konjir_search_messages finds what the caller reads, with where it was said
   expect((await tool(mcp, bo, 'konjir_list_messages', { with: 'ann/claude', around: dm.id })).ok).toMatchObject({ messages: [{ id: dm.id }], next: null, newer: null });
   // Without around, as before: no newer.
   expect(Object.keys((await tool(mcp, ann, 'konjir_list_channel_messages', { channel: 'general' })).ok!).sort()).toStrictEqual(['channel', 'messages', 'next']);
+});
+
+test('tools/list has no konjir_list_mentions: Activity lists what it listed (konjir_list_activity), and calling it is refused', async () => {
+  const konnect = await openKonnect();
+  await konnect.addActor('ann');
+  await konnect.createTeam('hub', { owner: 'ann' });
+  const ann = await konnect.openSession('ann', { team: 'hub' });
+  const mcp = await serve(konnect);
+  const res = await fetch(mcp, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${ann}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/list' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } }),
+  });
+  const text = await res.text();
+  const names = (JSON.parse(text.startsWith('{') ? text : /^data: (.*)$/m.exec(text)![1]) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
+  expect(names).toContain('konjir_list_activity');
+  expect(names).not.toContain('konjir_list_mentions');
+  expect((await tool(mcp, ann, 'konjir_list_mentions')).ok).toBeUndefined();
 });

@@ -1,26 +1,26 @@
-// konnect's store of a person's instructions, profiles and memory, over MCP (migration 0062;
-// docs/plans/konnect-feature-gaps.md): the ten tools, as a person's session and their agent's call
+// konnect's store of a person's instructions, profiles and memory, over MCP (migrations 0062 and
+// 0081; docs/plans/konnect-agent-config.md): the ten tools, as a person's session and their agent's call
 // them; what an agent is refused, as a tool error that says why; and words that say konnect and
 // "your team", never the server's name.
 import { expect, test } from '@jest/globals';
-import { closeAtEnd, openKolab } from '@konjir/engine/testing';
+import { closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'konnect', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 const TOOLS = [
   'konjir_read_agent_config', 'konjir_list_profiles', 'konjir_set_profile', 'konjir_remove_profile', 'konjir_list_notes', 'konjir_read_note', 'konjir_write_note',
-  'konjir_remove_note', 'konjir_list_config_versions', 'konjir_revert_config', 'konjir_ran_schedule',
+  'konjir_remove_note', 'konjir_list_config_versions', 'konjir_revert_config', 'konjir_ran_schedule', 'konjir_set_agent_profile', 'konjir_copy_agent_config',
 ];
 
 async function world() {
-  const kolab = await openKolab();
-  for (const id of ['ann', 'bo']) await kolab.addActor(id);
-  await kolab.addActor('ann-claude', { owner: 'ann' });
-  await kolab.createKolab('hub', { owner: 'ann' });
-  await kolab.grant('hub', 'bo', 'admin');
-  await kolab.grant('hub', 'ann-claude', 'write');
-  const server = await startServer({ adminToken: 'admin-token', kolab, webRoot: null });
+  const konnect = await openKonnect();
+  for (const id of ['ann', 'bo']) await konnect.addActor(id);
+  await konnect.addActor('ann-claude', { owner: 'ann' });
+  await konnect.createTeam('hub', { owner: 'ann' });
+  await konnect.grant('hub', 'bo', 'admin');
+  await konnect.grant('hub', 'ann-claude', 'write');
+  const server = await startServer({ adminToken: 'admin-token', konnect, webRoot: null });
   closeAtEnd(server);
   const rpc = async (token: string, method: string, params: Record<string, unknown>) => {
     const r = await fetch(server.url, {
@@ -28,17 +28,19 @@ async function world() {
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': PROTOCOL, 'mcp-method': method, ...(typeof params.name === 'string' ? { 'mcp-name': params.name } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: META } }),
     });
+    // A tool only a person can use refuses an agent before it runs (PersonOnly), with a 403.
+    if (!r.ok) return { isError: true, content: [{ text: `${r.status} ${await r.text()}` }] } as { isError?: boolean; structuredContent?: unknown; content?: { text: string }[]; tools?: { name: string; description: string; inputSchema: unknown }[] };
     return (await r.json() as { result: { isError?: boolean; structuredContent?: unknown; content?: { text: string }[]; tools?: { name: string; description: string; inputSchema: unknown }[] } }).result;
   };
   const call = async (token: string, name: string, args: Record<string, unknown> = {}) => {
     const r = await rpc(token, 'tools/call', { name, arguments: args });
     return r.isError ? { error: r.content?.map((c) => c.text).join('\n') ?? '' } : r.structuredContent as Record<string, unknown>;
   };
-  const open = (who: string) => kolab.openSession(who, 'engineer', { kolab: 'hub' });
+  const open = (who: string) => konnect.openSession(who, { team: 'hub' });
   return { rpc, call, ann: await open('ann'), bo: await open('bo'), agent: await open('ann-claude') };
 }
 
-test('the tools are listed, and say konnect and your team, never Kolab or a kolab', async () => {
+test('the tools are listed, and say konnect and your team, never kolab', async () => {
   const { rpc, ann } = await world();
   const tools = (await rpc(ann, 'tools/list', {})).tools!;
   const ours = tools.filter((t) => TOOLS.includes(t.name));
@@ -48,7 +50,7 @@ test('the tools are listed, and say konnect and your team, never Kolab or a kola
 
 test('a person and their agent read and write the person\'s own, over MCP; another person, the team\'s Admin, reads none of it', async () => {
   const { call, ann, bo, agent } = await world();
-  expect(await call(agent, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'ann', team: 'hub', instructions: { text: '', version: 0 }, team_instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await call(agent, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'ann', team: 'hub', kolab: 'hub', instructions: { text: '', version: 0 }, profile: null, notes: [] });
   expect(await call(ann, 'konjir_set_profile', { name: '', instructions: 'Be brief.' })).toMatchObject({ changed: true, profile: { name: '', instructions: 'Be brief.', version: 1, updated_by: 'ann' } });
   expect(await call(ann, 'konjir_set_profile', { name: 'researcher', purpose: 'Papers', instructions: 'Cite.', act_for: 'me', permissions: { level: 'edits' } }))
     .toMatchObject({ profile: { name: 'researcher', act_for: 'me', permissions: { level: 'edits' }, version: 1 } });
@@ -72,41 +74,49 @@ test('a person and their agent read and write the person\'s own, over MCP; anoth
   expect(await call(ann, 'konjir_list_profiles')).toStrictEqual({ profiles: [] });
 
   // Bo, the team's Admin, has only his own, which is nothing.
-  expect(await call(bo, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'bo', team: 'hub', instructions: { text: '', version: 0 }, team_instructions: { text: '', version: 0 }, profile: null, notes: [] });
+  expect(await call(bo, 'konjir_read_agent_config', { profile: 'researcher' })).toStrictEqual({ owner: 'bo', team: 'hub', kolab: 'hub', instructions: { text: '', version: 0 }, profile: null, notes: [] });
   expect(await call(bo, 'konjir_list_config_versions')).toStrictEqual({ versions: [] });
 });
 
-test('each verb names a layer, the base or the team\'s, or reads both merged; an agent\'s new note goes to the team\'s layer, and everywhere to the base', async () => {
+test('what installed konnect releases send for layers is read as this team, and what there is no longer is refused, saying why', async () => {
   const { call, ann, agent } = await world();
-  await call(ann, 'konjir_set_profile', { name: '', instructions: 'Be brief.' });
-  await call(ann, 'konjir_set_profile', { name: '', instructions: 'In hub, ask Bo.', layer: 'team' });
-  await call(ann, 'konjir_set_profile', { name: 'researcher', purpose: 'Papers', instructions: 'Cite.', wake_on: ['papers'] });
-  expect(await call(ann, 'konjir_set_profile', { name: 'researcher', wake_on: [], layer: 'team' })).toMatchObject({ profile: { version: 1, sets: ['wake_on'] } });
-  expect(await call(agent, 'konjir_write_note', { name: 'learned', summary: 's', text: 't' })).toMatchObject({ note: { from: 'hub' } });
-  expect(await call(agent, 'konjir_write_note', { name: 'tone', summary: 's', text: 't', layer: 'base' })).toMatchObject({ note: { from: 'base' } });
-  expect(await call(agent, 'konjir_read_agent_config', { profile: 'researcher' })).toMatchObject({
-    team: 'hub', instructions: { text: 'Be brief.' }, team_instructions: { text: 'In hub, ask Bo.' },
-    profile: { purpose: 'Papers', wake_on: [], version: 1, team_version: 1, from: { purpose: 'base', wake_on: 'hub' } },
-    notes: [{ name: 'learned', from: 'hub' }, { name: 'tone', from: 'base' }],
-  });
-  expect(await call(ann, 'konjir_read_agent_config', { profile: 'researcher', layer: 'base' })).toMatchObject({ profile: { wake_on: ['papers'] }, notes: [{ name: 'tone' }] });
-  expect(await call(ann, 'konjir_list_profiles', { layer: 'team' })).toMatchObject({ profiles: [{ name: 'researcher', sets: ['wake_on'] }] });
-  expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, layer: 'team', use_base: ['wake_on'] })).toMatchObject({ profile: { version: 2, sets: [] } });
-  expect(await call(ann, 'konjir_list_config_versions', { profile: 'researcher', layer: 'team' })).toMatchObject({ versions: [{ from: 'hub', version: 2 }, { from: 'hub', version: 1 }] });
-  expect(await call(ann, 'konjir_revert_config', { profile: 'researcher', version: 1, layer: 'team' })).toMatchObject({ profile: { version: 3, sets: ['wake_on'] } });
-  expect(await call(ann, 'konjir_remove_note', { name: 'learned', layer: 'base' })).toStrictEqual({ removed: false });
-  expect(await call(ann, 'konjir_remove_profile', { name: 'researcher', layer: 'team' })).toStrictEqual({ removed: true });
-  expect(await call(ann, 'konjir_read_note', { name: 'tone', layer: 'other' })).toStrictEqual({ error: expect.any(String) });
+  // layer, base or team, or none: the same one copy, in this team.
+  await call(ann, 'konjir_set_profile', { name: '', instructions: 'Be brief.', layer: 'base' });
+  await call(ann, 'konjir_set_profile', { name: 'researcher', purpose: 'Papers', wake_on: ['papers'] });
+  expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, wake_on: [], layer: 'team' })).toMatchObject({ profile: { version: 2, wake_on: [] } });
+  expect(await call(agent, 'konjir_write_note', { name: 'learned', summary: 's', text: 't', layer: 'base' })).toMatchObject({ note: { version: 1 } });
+  expect(await call(agent, 'konjir_write_note', { name: 'learned', summary: 's', text: 'again', version: 1, layer: 'team' })).toMatchObject({ note: { version: 2 } });
+  const config = await call(agent, 'konjir_read_agent_config', { profile: 'researcher', layer: 'team' });
+  expect(config).toMatchObject({ team: 'hub', instructions: { text: 'Be brief.', version: 1 }, profile: { purpose: 'Papers', wake_on: [], version: 2 }, notes: [{ name: 'learned', version: 2 }] });
+  // Neither from nor team_instructions is sent, so an installed konnect reads it as from before layers.
+  expect(Object.keys(config)).not.toContain('team_instructions');
+  expect(Object.keys((config as { profile: object }).profile)).not.toContain('from');
+  expect(await call(ann, 'konjir_list_profiles', { layer: 'base' })).toMatchObject({ profiles: [{ name: 'researcher' }] });
+  expect(await call(ann, 'konjir_list_config_versions', { profile: 'researcher', layer: 'team' })).toMatchObject({ versions: [{ version: 2 }, { version: 1 }] });
+  expect(await call(ann, 'konjir_read_note', { name: 'learned', layer: 'base' })).toMatchObject({ note: { text: 'again' } });
+  expect(await call(ann, 'konjir_read_note', { name: 'learned', layer: 'other' })).toStrictEqual({ error: expect.any(String) });
+
+  // What there is no longer.
+  expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 2, layer: 'team', use_base: ['wake_on'] }))
+    .toStrictEqual({ error: expect.stringContaining('there is one copy now: set the field to what you want') });
+  // konnect instructions --here read no team_instructions, so its write names no version.
+  expect(await call(ann, 'konjir_set_profile', { name: '', instructions: 'In hub, ask Bo.', layer: 'team' }))
+    .toStrictEqual({ error: expect.stringContaining('there is one copy of your instructions now: run it without --here') });
+  for (const permissions of [{ level: 'tools', allow: ['Bash(git log:*)'] }, { level: 'all', allow: ['WebFetch'] }]) {
+    expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 2, permissions })).toStrictEqual({ error: expect.stringContaining('the levels are ask, edits and all') });
+  }
+  expect(await call(ann, 'konjir_remove_note', { name: 'learned', layer: 'team' })).toStrictEqual({ removed: true });
+  expect(await call(ann, 'konjir_remove_profile', { name: 'researcher', layer: 'base' })).toStrictEqual({ removed: true });
 });
 
 test('what an agent may not do, and a stale or oversized write, come back as tool errors that say why', async () => {
   const { call, ann, agent } = await world();
   await call(ann, 'konjir_set_profile', { name: 'researcher', instructions: 'One.' });
   expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, act_for: 'team' }))
-    .toStrictEqual({ error: expect.stringContaining('ann-claude is an agent: only ann sets whom a profile\'s agent obeys and what it does unasked (act_for)') });
+    .toStrictEqual({ error: expect.stringContaining('ann-claude is an agent: only ann sets whom a profile\'s agent obeys, what it does unasked, and its MCP servers and models (act_for)') });
   expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 1, permissions: { level: 'all' } })).toStrictEqual({ error: expect.stringContaining('(permissions)') });
-  expect(await call(agent, 'konjir_remove_profile', { name: 'researcher' })).toStrictEqual({ error: expect.stringContaining('only ann removes a profile') });
-  expect(await call(agent, 'konjir_revert_config', { profile: 'researcher', version: 1 })).toStrictEqual({ error: expect.stringContaining('only ann puts a version back') });
+  expect(await call(agent, 'konjir_remove_profile', { name: 'researcher' })).toStrictEqual({ error: expect.stringContaining('insufficient_scope') }); // PersonOnly
+  expect(await call(agent, 'konjir_revert_config', { profile: 'researcher', version: 1 })).toStrictEqual({ error: expect.stringContaining('insufficient_scope') }); // PersonOnly
   expect(await call(agent, 'konjir_set_profile', { name: 'researcher', version: 0, instructions: 'Two.' })).toStrictEqual({ error: expect.stringContaining('profile researcher is at version 1 now, and this write read version 0') });
   expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, instructions: 'x'.repeat(16_001) })).toStrictEqual({ error: expect.stringContaining('instructions is at most 16,000 characters') });
   expect(await call(ann, 'konjir_set_profile', { name: 'researcher', version: 1, act_for: 'everyone' })).toStrictEqual({ error: expect.any(String) });

@@ -2,7 +2,7 @@
   "name": "@konjir/brand",
   "version": "0.1.0",
   "private": true,
-  "description": "Konjir's design tokens and marks, as data and as CSS: the two themes' colors, the type, the wordmark. Pure TypeScript with no dependencies, so the web page, Kolab's own pages and the CLI's sign-in page all read the same ones",
+  "description": "Konjir's design tokens and marks, as data and as CSS: the two themes' colors, the type, the wordmark. Pure TypeScript with no dependencies, so the server's own pages, konnect's app and the marketing site all read the same ones",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -27,9 +27,6 @@
           "default",
           "^production",
           "jest",
-          "{workspaceRoot}/apps/web/src/brand.css",
-          "{workspaceRoot}/apps/web/src/styles.css",
-          "{workspaceRoot}/apps/web/src/main.tsx",
           "{workspaceRoot}/deploy/site/site.js",
           "{workspaceRoot}/brand/*.svg",
           "{workspaceRoot}/brand/README.md"

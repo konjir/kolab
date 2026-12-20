@@ -1,8 +1,8 @@
-// A host that stays (docs/plans/konnect-feature-gaps.md, phase 7), against a Kolab started here:
+// A host that stays (docs/plans/konnect-feature-gaps.md, phase 7), against a server started here:
 // konnect host install and uninstall, which write a launchd agent or a systemd user unit and load
 // it (launchctl and systemctl are stood in for; nothing is installed on the machine the tests run
 // on); a machine that remembers the agents it was asked to run and starts them again when it comes
-// back, each under its allowance as it is then; and the pairing code as a QR code.
+// back, each at ask; and the pairing code as a QR code.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, test } from '@jest/globals';
@@ -154,7 +154,7 @@ test('konnect host install makes a machine host from login on, and uninstall tak
     'Wrote ~/Library/LaunchAgents/com.konjir.konnect.host.hub.desk.plist, which runs: /usr/bin/node /opt/konnect/konnect.mjs --team hub host run desk',
     `Loaded it with: launchctl bootstrap gui/${uid} ${plistFile}`,
     'What it says is kept in ~/config/hosts/hub/desk.log.',
-    'It starts the agents it was asked to run again when it comes back, each under this machine\'s allowance as it is then.',
+    'It starts the agents it was asked to run again when it comes back, each at ask.',
     'To ask it from another machine of yours, pair that machine once, there:',
     `  konnect host pair desk ${code}`,
     'To remove it: konnect host uninstall desk',
@@ -240,7 +240,7 @@ test('konnect host install makes a machine host from login on, and uninstall tak
   expect(linux.ran).toStrictEqual([]);
 }, 120_000);
 
-test('a machine that hosts remembers the agents it was asked to run and starts them again when it comes back: as each request said, its profile read then, under the allowance as it is then; one that is stopped is forgotten, one whose login is gone is said, and a file that isn\'t konnect\'s own remembers nothing', async () => {
+test('a machine that hosts remembers the agents it was asked to run and starts them again when it comes back: as each request said, its profile read then, at ask; one that is stopped is forgotten, one whose login is gone is said, and a file that isn\'t konnect\'s own remembers nothing', async () => {
   const { server, idp, signIn, ann: annId } = await teams();
   const laptop = machine(server.url, 'ann-laptop');
   const desk = machine(server.url, 'ann-desk');
@@ -251,7 +251,6 @@ test('a machine that hosts remembers the agents it was asked to run and starts t
   (desk.env as Record<string, string>).HOME = desk.root;
   writeFileSync(join(desk.root, '.claude.json'), JSON.stringify({ projects: { [desk.cwd]: { hasTrustDialogAccepted: true } } }));
   await laptop.run(['profile', 'set', 'researcher', '--instructions', 'Cite sources.', '--permissions', 'all']);
-  await desk.run(['host', 'allow', 'edits']);
 
   /** The desk hosts until `end` is called, as it would until the machine restarts. */
   const host = () => {
@@ -274,34 +273,34 @@ test('a machine that hosts remembers the agents it was asked to run and starts t
   // Two agents asked for: one with a profile (a request of version 2), one with konnect's own options alone (version 1).
   await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'researcher', 'helper', 'claude'], { open: allow, pause: soon });
   await laptop.run(['agent', 'run', '--on', 'desk', '--act-for', 'me', '--wake-on', 'general', '--system-prompt', 'be brief;', 'scout', 'claude'], { open: allow, pause: soon });
-  expect(modeOf(there.kept.get('konnect_hub_helper')!)).toBe('acceptEdits');
+  // Started on a request: at ask, whatever the profile says.
+  expect(modeOf(there.kept.get('konnect_hub_helper')!)).toBe('default');
   // Remembered as each request said it, and the level it ran at beside it, to show: the person's alone.
   expect(remembered('hub', 'desk', desk.env)).toStrictEqual([
-    { name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', profile: 'researcher', act_for: 'me', ran: { profile: 'researcher', level: 'edits' } },
-    { name: 'scout', folder: desk.cwd, v: 1, harness: 'claude', act_for: 'me', wake_on: ['general'], system_prompt: 'be brief;', ran: {} },
+    { name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', profile: 'researcher', act_for: 'me', ran: { profile: 'researcher', level: 'ask' } },
+    { name: 'scout', folder: desk.cwd, v: 1, harness: 'claude', act_for: 'me', wake_on: ['general'], system_prompt: 'be brief;', ran: { level: 'ask' } },
   ]);
   expect(statSync(file).mode & 0o777).toBe(0o600);
   expect(readFileSync(file, 'utf8')).not.toMatch(/token|login|kj[a-z]_/);
   // konnect host list says so, on the machine itself and nowhere else.
-  expect(await desk.run(['host', 'list'])).toMatch(/\ndesk hosts while konnect host run runs: konnect host install desk starts it at login\.\ndesk starts these again when it comes back: helper \(claude, profile researcher, last at edits\), scout \(claude\)\nWhile desk hosts, it also starts one of them that isn't running when a schedule of its profile comes due\.$/);
-  expect(JSON.parse(await desk.run(['host', 'list', '--json']))).toMatchObject([{ name: 'desk', installed: false, remembers: [{ name: 'helper', harness: 'claude', profile: 'researcher', level: 'edits' }, { name: 'scout', harness: 'claude' }] }]);
+  expect(await desk.run(['host', 'list'])).toMatch(/\ndesk hosts while konnect host run runs: konnect host install desk starts it at login\.\ndesk starts these again when it comes back: helper \(claude, profile researcher, last at ask\), scout \(claude, last at ask\)\nWhile desk hosts, it also starts one of them that isn't running when a schedule of its profile comes due\.$/);
+  expect(JSON.parse(await desk.run(['host', 'list', '--json']))).toMatchObject([{ name: 'desk', installed: false, remembers: [{ name: 'helper', harness: 'claude', profile: 'researcher', level: 'ask' }, { name: 'scout', harness: 'claude' }] }]);
   expect(await laptop.run(['host', 'list'])).not.toContain('again');
   expect(await laptop.run(['host', 'list', '--json'])).not.toContain('remembers');
 
-  // The machine restarts. Meanwhile its person lowers its allowance, and the profile changes.
+  // The machine restarts. Meanwhile the profile changes.
   await hosting.end();
   restart();
-  await desk.run(['host', 'allow', 'ask']);
   await laptop.run(['profile', 'set', 'researcher', '--instructions', 'Cite sources, with page numbers.']);
   hosting = host();
   await until(async () => hosting.err.some((l) => l.includes('started scout again')), 'both are started again, and said to be');
-  // helper: its profile as it is now, and its level under the allowance as it is now, never the level it ran at before.
+  // helper: its profile as it is now, at ask.
   expect(modeOf(there.kept.get('konnect_hub_helper')!)).toBe('default');
   expect(promptOf(there.kept.get('konnect_hub_helper')!)).toContain('Cite sources, with page numbers.');
   expect(there.kept.get('konnect_hub_helper')!.env).toMatchObject({ KONNECT_AGENT: 'helper', KONNECT_PROFILE: 'researcher' });
   // scout: konnect's own options, as its request gave them.
   expect(there.kept.get('konnect_hub_scout')!.env).toMatchObject({ KONNECT_AGENT: 'scout', KONNECT_ACT_FOR: 'me', KONNECT_WAKE_ON: 'general', KONNECT_SYSTEM_PROMPT: 'be brief;' });
-  expect(hosting.err.join('\n')).toMatch(/started helper again in claude \(tmux session konnect_hub_helper\), with profile researcher, at ask \(all was asked; this machine allows ask\)/);
+  expect(hosting.err.join('\n')).toMatch(/started helper again in claude \(tmux session konnect_hub_helper\), with profile researcher, at ask/);
   expect(hosting.err.join('\n')).toMatch(/started scout again in claude \(tmux session konnect_hub_scout\)/);
   expect(remembered('hub', 'desk', desk.env)[0]).toStrictEqual({ name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', profile: 'researcher', act_for: 'me', ran: { profile: 'researcher', level: 'ask' } });
 
@@ -319,8 +318,8 @@ test('a machine that hosts remembers the agents it was asked to run and starts t
   expect(existsSync(file)).toBe(false);
 
   // One whose login is gone from the machine is said, and stays remembered; one stopped here while it isn't running is forgotten.
-  await laptop.run(['agent', 'run', '--on', 'desk', '--permissions', 'all', 'helper', 'claude'], { pause: soon });
-  expect(remembered('hub', 'desk', desk.env)).toStrictEqual([{ name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', permissions: 'all', act_for: 'me', ran: { level: 'ask' } }]);
+  await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'researcher', 'helper', 'claude'], { pause: soon });
+  expect(remembered('hub', 'desk', desk.env)).toStrictEqual([{ name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', profile: 'researcher', act_for: 'me', ran: { profile: 'researcher', level: 'ask' } }]);
   await hosting.end();
   restart();
   const login = agentFile('hub', 'helper', desk.env);
@@ -389,7 +388,7 @@ test('a machine that hosts remembers the agents it was asked to run and starts t
   const newCode = /konnect host pair desk (\S+)/.exec(renewed[0])![1];
   await laptop.run(['host', 'pair', 'desk', newCode]).catch(() => undefined);
 
-  // What is remembered asks for all, and the machine allows ask: it starts at ask. The allowance is the machine's, read as it starts.
+  // What is remembered asks for all, as an earlier konnect's request could: it starts at ask.
   write({ v: 1, agents: [good] });
   restart();
   hosting = host();

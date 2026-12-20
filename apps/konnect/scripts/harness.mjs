@@ -1,12 +1,12 @@
-// What scripts/e2e.mjs and scripts/compat.mjs share: a local Kolab started from this checkout
-// (scripts/e2e-kolab.ts: the checkout's server, on PGlite in a temp folder, on a free 127.0.0.1
+// What scripts/e2e.mjs and scripts/compat.mjs share: a local konnect started from this checkout
+// (scripts/e2e-konnect.ts: the checkout's server, on PGlite in a temp folder, on a free 127.0.0.1
 // port) with the stub identity provider in GitHub's place, told on its stdin who signs in next and
 // which GitHub accounts exist; a machine per person, each with its own HOME and config in a temp
-// folder; konnect run there against that Kolab; and the person's browser, played with fetch.
+// folder; konnect run there against that server; and the person's browser, played with fetch.
 //
 // The browser is a stand-in `open` (and `xdg-open`) on PATH that records the URL; browser() follows
 // it with fetch, keeping cookies, and presses the page's button. Nothing here reaches any other
-// Kolab, nor GitHub.
+// konnect, nor GitHub.
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +29,7 @@ export function konnectArg(usage) {
 
 /**
  * One run: its temp folder (`prefix` names it), the konnect it runs (a .mjs through node, anything
- * else as it is), the Kolab once started, and everything it started, stopped by cleanup().
+ * else as it is), the server once started, and everything it started, stopped by cleanup().
  */
 export function harness(konnectPath, prefix) {
   const konnectCmd = konnectPath.endsWith('.mjs') ? [process.execPath, konnectPath] : [konnectPath];
@@ -42,7 +42,7 @@ export function harness(konnectPath, prefix) {
 
   const h = {
     tmp, konnectCmd, live,
-    /** The Kolab's MCP URL, once started: until then, one nothing listens on. */
+    /** The konnect's MCP URL, once started: until then, one nothing listens on. */
     url: 'http://127.0.0.1:9/mcp',
 
     step: (s) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)}s] ${s}`),
@@ -90,19 +90,19 @@ export function harness(konnectPath, prefix) {
     /** konnect, run on a person's machine. */
     konnect: (m, args, opts = {}) => h.run(konnectCmd[0], [...konnectCmd.slice(1), ...args], { cwd: m.work, ...opts, env: h.env(m, opts.env) }),
 
-    /** Puts the stand-in browser on PATH and starts the Kolab; resolves with its MCP URL, also kept as h.url. */
-    async startKolab() {
+    /** Puts the stand-in browser on PATH and starts the server; resolves with its MCP URL, also kept as h.url. */
+    async startKonnect() {
       mkdirSync(bin, { recursive: true });
       for (const name of ['open', 'xdg-open']) {
         writeFileSync(join(bin, name), '#!/bin/sh\nprintf \'%s\\n\' "$1" >> "$OPENED"\n');
         chmodSync(join(bin, name), 0o755);
       }
-      server = spawn('npx', ['tsx', '--conditions=@konjir/source', join(ROOT, 'apps/konnect/scripts/e2e-kolab.ts'), join(tmp, 'data')], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+      server = spawn('npx', ['tsx', '--conditions=@konjir/source', join(ROOT, 'apps/konnect/scripts/e2e-konnect.ts'), join(tmp, 'data')], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
       let log = '', buffer = '';
       const waiting = [];
       server.stderr.on('data', (d) => { log += d; });
       const url = new Promise((ok, no) => {
-        const t = setTimeout(() => no(new Failed(`Kolab didn't start in 90s:\n${log}`)), 90_000);
+        const t = setTimeout(() => no(new Failed(`konnect didn't start in 90s:\n${log}`)), 90_000);
         server.stdout.on('data', (d) => {
           buffer += d;
           for (let i = buffer.indexOf('\n'); i >= 0; i = buffer.indexOf('\n')) {
@@ -112,7 +112,7 @@ export function harness(konnectPath, prefix) {
             else { log += `${line}\n`; h.onLog?.(line); }
           }
         });
-        server.on('exit', (code) => { clearTimeout(t); no(new Failed(`Kolab exited (${code}) before listening:\n${log}`)); });
+        server.on('exit', (code) => { clearTimeout(t); no(new Failed(`konnect exited (${code}) before listening:\n${log}`)); });
       });
       say = (line) => new Promise((ok) => { waiting.push(ok); server.stdin.write(`${line}\n`); });
       h.url = await url;
@@ -129,9 +129,9 @@ export function harness(konnectPath, prefix) {
       fail(`${m.name}'s konnect opened no browser within 60s`);
     },
 
-    /** The person's browser: from the URL konnect opened, follows Kolab's redirects with its cookies to its page, presses the button `prefix` names, and follows Kolab's answer to konnect's loopback listener. */
+    /** The person's browser: from the URL konnect opened, follows konnect's redirects with its cookies to its page, presses the button `prefix` names, and follows konnect's answer to konnect's loopback listener. */
     async browser(start, prefix) {
-      check(start.origin === new URL(h.url).origin && start.pathname === '/oauth/authorize', `konnect opened ${start}, not this Kolab's /oauth/authorize`);
+      check(start.origin === new URL(h.url).origin && start.pathname === '/oauth/authorize', `konnect opened ${start}, not this server's /oauth/authorize`);
       const jar = new Map();
       const go = async (url, init = {}) => {
         const res = await fetch(url, { ...init, redirect: 'manual', headers: { ...init.headers, cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') } });
@@ -141,19 +141,19 @@ export function harness(konnectPath, prefix) {
       let url = start;
       let res = await go(url);
       for (let hops = 0; res.status >= 300 && res.status < 400; hops++) {
-        check(hops < 10, 'more than 10 redirects before Kolab\'s page');
+        check(hops < 10, 'more than 10 redirects before konnect\'s page');
         url = new URL(res.headers.get('location'), url);
         res = await go(url);
       }
       const html = await res.text();
       const field = (name) => new RegExp(`name="${name}" value="([^"]*)"`).exec(html)?.[1];
       const button = [...html.matchAll(/<button[^>]*name="([^"]+)" value="([^"]+)"/g)].map((m) => [m[1], m[2]]).find(([n, v]) => `${n}=${v}`.startsWith(prefix));
-      check(res.status === 200 && field('csrf') && button, `no ${prefix} button on Kolab's page at ${url.pathname}: ${res.status} ${html.slice(0, 400)}`);
+      check(res.status === 200 && field('csrf') && button, `no ${prefix} button on konnect's page at ${url.pathname}: ${res.status} ${html.slice(0, 400)}`);
       const done = await go(new URL('/oauth/consent', url), {
         method: 'POST', headers: { origin: url.origin, 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ sign_in: field('sign_in') ?? '', csrf: field('csrf'), ...(field('shown') ? { shown: field('shown') } : {}), [button[0]]: button[1] }).toString(),
       });
-      check(done.status === 303, `Kolab refused the page's ${prefix}: ${done.status} ${(await done.text()).slice(0, 400)}`);
+      check(done.status === 303, `konnect refused the page's ${prefix}: ${done.status} ${(await done.text()).slice(0, 400)}`);
       await (await fetch(new URL(done.headers.get('location')))).text();
       return html;
     },
