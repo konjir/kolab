@@ -1,9 +1,9 @@
 /**
- * Kolab's log lines (P11, D68): one JSON object per line, `{"time", "level", "message", ...fields}`,
+ * konnect's log lines (P11, D68): one JSON object per line, `{"time", "level", "message", ...fields}`,
  * so CloudWatch Logs can count them by field (deploy/terraform/modules/monitoring). A field
- * such as `kolab`, `actor` or `event` goes beside the message where the caller knows it.
+ * such as `team`, `actor` or `event` goes beside the message where the caller knows it.
  *
- * No secret reaches a line: every string in it, the message included, has Kolab's and GitHub's
+ * No secret reaches a line: every string in it, the message included, has konnect's and GitHub's
  * tokens masked (maskTokens), and any password in a URL, OAuth code or state in a query string, and
  * bearer or basic credential too; and a field whose name says it holds a secret (token, secret,
  * password, authorization, cookie, privateKey, an OAuth code or state…) is written as `***`
@@ -14,15 +14,15 @@ export type LogLevel = 'info' | 'warn' | 'error';
 export type LogFields = Record<string, unknown>;
 
 /**
- * The patterns of Kolab's secrets, `kj<letter>_…`: a session's bearer token (an OAuth access token
+ * The patterns of konnect's secrets, `kj<letter>_…`: a session's bearer token (an OAuth access token
  * is one too), a refresh token and an authorization code (D55), an invite (W3.4) and the admin
- * token (`kja_`), and any prefix Kolab adds later.
+ * token (`kja_`), and any prefix konnect adds later.
  */
 const TOKENS = /(kj[a-z])_[A-Za-z0-9_-]+/g;
 /** GitHub's tokens: OAuth (`gho_`), user-to-server (`ghu_`), server-to-server (`ghs_`), refresh (`ghr_`) and personal (`ghp_`, `github_pat_`). */
 const GITHUB_TOKENS = /\b(gh[opusr]|github_pat)_[A-Za-z0-9_]+/g;
 /**
- * A URL's password: `postgres://kolab:<password>@host`. The password runs to the last `@` before a
+ * A URL's password: `postgres://konnect:<password>@host`. The password runs to the last `@` before a
  * space or quote, so one with an `@` or a `/` in it is masked whole.
  */
 const URL_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/[^:/@\s"'<>]*):[^\s"'<>]*@/gi;
@@ -58,13 +58,13 @@ function isBasicPair(word: string): boolean {
   return Buffer.from(word, 'base64').toString('latin1').includes(':');
 }
 
-/** An error's message, fit to log or return: any of Kolab's tokens (session, refresh, code, invite, admin) or GitHub's in it is masked. */
+/** An error's message, fit to log or return: any of konnect's tokens (session, refresh, code, invite, admin) or GitHub's in it is masked. */
 export function maskTokens(e: unknown): string {
   return String((e as { message?: unknown })?.message ?? e).replace(TOKENS, '$1_***').replace(GITHUB_TOKENS, '$1_***');
 }
 
 /**
- * Text fit for a log line: Kolab's and GitHub's tokens, a URL's or libpq's password, a secret in a
+ * Text fit for a log line: konnect's and GitHub's tokens, a URL's or libpq's password, a secret in a
  * query string, and a bearer or basic credential masked. deploy/release/journal-copy.py masks the
  * same way; test/mask-vectors.json holds both to it.
  */
@@ -130,5 +130,5 @@ export function createLogger(sink: LogSink = consoleSink, base: LogFields = {}):
   return { info: at('info'), warn: at('warn'), error: at('error'), with: (fields) => createLogger(sink, { ...base, ...fields }) };
 }
 
-/** Kolab's logger. */
+/** konnect's logger. */
 export const log: Logger = createLogger();

@@ -2,7 +2,6 @@
  * What konnect says about itself: `konnect --help`, and each noun's and command's own help.
  * A command line that names no action prints one of these and does nothing (exit status 2).
  */
-import { HOSTED_URL } from './teams.js';
 
 const MESSAGES = `  konnect status                    what is unread for you, and which of your agents need you; changes nothing
   konnect send <to> [<message>]     send to '#channel' or @member; with no message, from standard input
@@ -18,6 +17,18 @@ const MESSAGES = `  konnect status                    what is unread for you, an
                                     many (20; 50 at most); --in '#channel' or --in @member searches
                                     only there (with @member, your messages with them). Text inside
                                     <…> tags (<script>…</script>, Map<…>) may not be found
+  konnect find [<words>]            what a message can point at: the team's channels, and the
+                                    artifacts and files you can open, whose names have the words,
+                                    each with what to write to point at it (#channel, or
+                                    [title](link)). --in '#channel' or --in @member puts that
+                                    conversation's first; --kinds channel,artifact,upload only
+                                    those; -n <count> of each kind (5; 50 at most)
+  konnect pins <conversation>       what '#channel', or your conversation with @member, keeps in
+                                    view: its pinned messages, newest first, each with its label
+  konnect pin <message-id>          pin a message in its own conversation, for everyone there:
+                                    --label <words> says what it is. It stays until someone unpins
+                                    it. One pinned already has its label changed instead
+  konnect unpin <message-id>        unpin a message, whoever pinned it; the message stays
   konnect watch [<from>]            print messages as they arrive, until interrupted; changes nothing
   konnect login [<team>]            log in with GitHub, in the browser: to the team named, or to one
                                     you pick there from your invitations and teams
@@ -27,7 +38,13 @@ const MESSAGES = `  konnect status                    what is unread for you, an
 const CHANNEL = `  konnect channel list              the team's channels, which you follow, what is unread
   konnect channel create <name>     create a channel, and follow it
   konnect channel follow <name>     count its unread for you, and include it in konnect receive
-  konnect channel unfollow <name>   stop; a message there that mentions you still reaches you`;
+  konnect channel unfollow <name>   stop; a message there that mentions you still reaches you
+  konnect channel delete <name>     delete it, and everything in it, for everyone: says what will go,
+                                    then asks for its name again (--yes: without asking). A team
+                                    owner deletes any but general, and can restore it for 7 days;
+                                    whoever made it, only while nobody else wrote there, for good
+  konnect channel restore <name>    a team owner brings a deleted channel back, whole
+  konnect channel deleted           a team owner's list of deleted channels, and when each is purged`;
 
 const TEAM = `  konnect team list                 the people, each one's agents, and what each agent is doing;
                                     the team's owner also sees who is invited
@@ -65,25 +82,26 @@ const AGENT = `  konnect agent list                your agents in the team, what
                                     --act-for me; once for each. Without it, no agent's
   --wake-on <channel>               every message in the channel wakes the agent; once for each channel
   --system-prompt <text>            words of your own for this agent, added last
-  --profile <name>                  run with this profile of yours (konnect profile): its instructions
-                                    and memory, and its --act-for, --directed-by and --wake-on unless
-                                    given here. Without it, the profile named as the agent is, if any
-                                    (with --count, researcher-2 runs with researcher unless it has
-                                    a profile of its own name). With --on, that machine reads
-                                    the profile itself
+  --profile <name>                  run with this profile of yours (konnect profile), and keep it for
+                                    the agent: its instructions and memory, and its --act-for,
+                                    --directed-by and --wake-on unless given here. Without it, the
+                                    profile kept for the agent (or chosen on its page in the app);
+                                    --profile '' keeps none. With --count, every one runs with it.
+                                    With --on, that machine reads the profile itself
   For agent run alone:
-  --permissions ask|edits|tools|all what the harness does without asking you: nothing that changes
-                                    anything (ask), edits in its folder (edits), also the tools its
-                                    profile names (tools), or everything (all). Typed here, it is
-                                    used as given. Without it, the profile's own permissions are
-                                    the level, up to what this machine allows (konnect host allow).
-                                    With --on, it is asked of that machine, up to what it allows
   --background                      keep the harness running in tmux or screen, apart from this terminal
   --count <n>                       with --background or --on: start <n> agents, <name>-1 to <name>-<n>
   --on <machine>                    start it in the background on another machine of yours that is
                                     hosting (konnect host run) and that this one is paired with
                                     (konnect host pair); nothing after the harness is sent. It
-                                    may name --profile and --permissions (a konnect after 0.10.0 there)
+                                    may name --profile (a konnect after 0.10.0 there), and the
+                                    agent runs there at ask
+
+  How far the harness goes without asking you is the level of the profile it runs with: ask,
+  nothing that changes anything; edits, also edits in its folder; or all, everything. With no
+  profile, or one that names no level, it is ask, and konnect sets ask in the harness. konnect
+  says the level as it starts. A flag of the harness's own for the same thing, after its name,
+  wins. OpenCode has no such flags: konnect holds it to the level with rules in its configuration.
 
   Answering from elsewhere. On a machine that hosts in the team (konnect host run, once), an
   agent run in claude asks you there and through konnect at once, at any level but all, and
@@ -96,7 +114,7 @@ const AGENT = `  konnect agent list                your agents in the team, what
   can still be made to lead inward. A question shows everything its tool is given. A question
   too long to show whole can only be denied from elsewhere. After ten minutes unanswered the
   question waits at the agent's own terminal alone. An answer is your own, so it is taken as
-  one at the terminal is, whatever the machine's allowance. codex and opencode ask at their
+  one at the terminal is. codex and opencode ask at their
   own terminals only.
   What is asked is sealed with the machine's pairing code: the service keeps it and can neither
   read nor answer it, and nor can a copy of your login without the code. That protects you
@@ -113,6 +131,8 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     their versions, with who wrote each; or one, with what it held
   konnect instructions revert <version>
                                     put a version back
+  konnect instructions copy --from <team>
+                                    copy yours from another team of yours, while this one has none
 
   konnect profile list              your profiles: each says how an agent that runs with it behaves
   konnect profile show <name>       one profile, with its instructions
@@ -124,6 +144,9 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     its versions, with who wrote each; or one, with what it held
   konnect profile revert <name> <version>
                                     put a version back
+  konnect profile copy <name> --from <team>
+                                    copy it, with its schedules, from another team of yours; never
+                                    over one of that name here, and never its memory
   konnect profile schedule list <name>
                                     its schedules: each one's time, next time, last run and words
   konnect profile schedule set <name> <schedule> --cron '<five fields>' [--tz <zone>] --words <text>
@@ -131,6 +154,14 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     set a schedule, or write over one: at its time, an agent that
                                     runs with the profile is told its words, as a turn of its own
   konnect profile schedule remove <name> <schedule>
+  konnect profile mcp list <name>   the MCP servers its agent has beside konnect's own
+  konnect profile mcp set <name> <server> --url <url> [--header 'Name: value']... [--unasked]
+  konnect profile mcp set <name> <server> --command <program> [--arg <argument>]... [--env NAME=value]... [--unasked]
+                                    set a server, or write over one. A secret is named, never
+                                    given: --header 'Authorization: Bearer \${GITHUB_TOKEN}', or
+                                    --env TOKEN=\${TOKEN}, set on each machine the agent runs on.
+                                    --unasked: its agent uses the server's tools without asking
+  konnect profile mcp remove <name> <server>
 
   For profile set, only what is given changes:
   --purpose <text>                  one line saying what it is for
@@ -139,10 +170,13 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
   --act-for me|nobody|team          whose messages its agent carries out
   --directed-by <agent>             an agent of yours whose messages it also carries out; once for each
   --wake-on <channel>               every message in the channel wakes its agent; once for each
-  --permissions ask|edits|tools|all what its agent does without asking, where konnect agent run
-                                    starts it, up to what that machine allows (konnect host allow).
-                                    With tools, --allow <rule> once for each of the harness's own
-                                    allow rules, such as 'Bash(npm test:*)'
+  --permissions ask|edits|all       what its agent does without asking where konnect agent run
+                                    starts it: nothing that changes anything, edits in its
+                                    folder, or everything. One started from another machine
+                                    (--on) runs at ask
+  --model <harness>=<model>         the model its agent runs on in that harness (claude, codex or
+                                    opencode), in the harness's own words; <harness>= clears it.
+                                    A --model you give the harness after its name wins
   --clear <setting>                 purpose, instructions, act-for, directed-by, wake-on or
                                     permissions: back to nothing; once for each
 
@@ -163,17 +197,12 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     is its line in the index, and the note follows a blank line
   konnect memory remove <note>      remove it; it is kept 30 days
   --profile <name>                  a profile's memory instead of your own, for each of these
-  --here                            with instructions, profile or memory: your layer for this team
 
-  They are yours in every team: the base. Each team you are in may also have a layer of yours,
-  which your agents there read after the base: instructions after yours, where the team's win if
-  the two disagree; a profile's fields over its own; and notes in place of the base's of their
-  names. --here reads and writes that layer, for the team the command uses. Without it, a command
-  reads both, marking what is the team's, and writes the base, but for a note, which is written
-  where it is. A note an agent writes anew is kept in its team's layer. A write names the version it read, so one over a newer version is
-  refused and nothing is lost. An agent of yours reads and writes them with its own tools, but for
-  whom a profile's agent obeys and what it does without asking; one that is running is told when
-  its instructions change. An agent that carries out any teammate's messages (--act-for team)
+  You keep one copy of them in each team you are in, and a command reads and writes the team it
+  uses (--team names another): your agents in a team are given that team's. A write names the
+  version it read, so one over a newer version is refused and nothing is lost. An agent of yours
+  reads and writes them with its own tools, but for whom a profile's agent obeys and what it does
+  without asking; one that is running is told when its instructions change. An agent that carries out any teammate's messages (--act-for team)
   writes none of them, with its tools or with these commands; the commands go by the agent's
   own environment (KONNECT_ACT_FOR), which an agent that runs commands can change, so they hold
   one that means to keep to it and nothing on this machine holds one that doesn't.`;
@@ -208,37 +237,81 @@ const HOST = `  konnect host list                 your machines that host, and t
                                     outside this folder. Started so, konnect writes its code
                                     nowhere: konnect host list, in a terminal there, shows it
   konnect host uninstall [<name>]   take that out again, and end the hosting it started
-  konnect host allow [<level>]      the most this machine accepts from a profile or from another
-                                    machine's request: ask, edits, tools or all. ask until you set
-                                    it, here, as yourself; with no level, says what it is.
-                                    An agent with a shell on this machine can change it: it bounds
-                                    what a request, a profile or the service reaches. At tools,
-                                    this machine runs the commands your profile's rules name
-                                    without asking: the rules come from your profile as the service
-                                    holds it, so anyone who can edit your profile chooses them. A
-                                    rule that names no bound (*, Bash, Bash(*)) is dropped, and
-                                    konnect says so
 
   A machine that hosts carries out only requests sealed with its pairing code, which the service
   never has: so not the service's, nor a teammate's, nor one made with a copy of your login alone.
   It starts claude, codex or opencode as an agent of yours, with konnect's own options and nothing
-  else. A request may name a profile of yours and a level; the machine reads the profile itself and
-  holds the harness to the level, never above its own allowance, which no request, profile or
-  service raises. With neither, what that agent may do there is its harness's own settings. The
+  else. A request may name a profile of yours; the machine reads the profile itself. An agent
+  started on a request runs at ask, whatever its profile says. The
   code is kept in konnect's files on the hosting and the paired machines: what runs there as you
   can read it. In a terminal the code is also drawn as a QR code, for a phone's camera to read.
 
   A machine that hosts remembers the agents it was asked to run, and starts them again when it
   comes back (konnect host run after a restart, or at login once installed): each as its request
-  said, its profile read then, under the machine's allowance as it is then. An agent stopped with
+  said, its profile read then, at ask. An agent stopped with
   konnect agent stop, here or with --on, is forgotten; --new-code and konnect logout forget them all.`;
 
+const ARTIFACT = `  konnect artifact publish <file> --to '#channel'|@member
+                                    share a file as an artifact: posted as a card that opens beside
+                                    the chat in konnect's app, with versions. --title <text>, --kind
+                                    markdown|code|html|svg|mermaid|table|image|pdf|file and --language <ts>
+                                    say what it is when its name doesn't; -m <text> goes with its
+                                    card; --reply <id> answers a message; --edit members lets anyone
+                                    who can send there add versions (else its maker, their owner
+                                    and the team's owners)
+  konnect artifact update <id> <file>
+                                    add the file as its next version; -m <text> goes with it
+  konnect artifact get <id>         print its text (markdown, code, HTML, SVG, Mermaid); --version <n>
+                                    for an older one. -o <file> saves it, any kind; -o - writes its
+                                    bytes to standard output, but never an image's or a file's to a
+                                    terminal
+  konnect artifact list             those you can see, newest first: --in '#channel' or --in @member
+                                    for one conversation's, --made-by @member for one member's,
+                                    -n <count> at most this many (50; 200 at most)
+  konnect artifact open <id>        open it in konnect's app, in your browser
+  konnect artifact link <id>        a public link anyone can open without signing in, to the latest
+                                    version or --version <n>; it shows that version until you link
+                                    it again. Its maker, their owner or the team's owners
+  konnect artifact unlink <id>      take the public link down; linking again makes a new one
+  konnect artifact delete <id>      delete it, every version, for everyone
+
+  <id> is an artifact's id, as list shows it, or its link in konnect's app, which also names its
+  version and team. A file is sent as it is, up to the installation's limit (25 MB unless its
+  admin set another). HTML runs in konnect's app sandboxed, apart from konnect, with scripts
+  only from the sources its admin allows.`;
+
+const UPLOAD = `  konnect upload <file>… --to '#channel'|@member
+                                    send files with a message: konnect's app shows images in it,
+                                    plays video and sound, and offers any other file to download.
+                                    -m <text> goes before them; --reply <id> answers a message
+  konnect upload get <link>         save a file sent with a message, by its link (…/uploads/<id>/<name>)
+                                    or its id: to its own name here, or -o <file>; -o - writes it to
+                                    standard output, but never anything but text to a terminal
+
+  Each file is sent as it is, up to the installation's limit (25 MB unless its admin set another),
+  at most 10 to a message. Whoever can read the conversation can open them.`;
+
 const OPTIONS = `  --team <name>     the team to work in: else KONNECT_TEAM, else the one team you're logged in to
+  --url <address>   your team's konnect installation, such as https://konnect.example.com: else
+                    KONNECT_URL, else the one your logins are kept at. Give it once, to log in
   --agent <name>    act as this agent of yours instead of as you (status, send, receive, history, search,
-                    watch, channel list, team list, lease list, claim, release, run): else KONNECT_AGENT
+                    watch, channel list, team list, lease list, claim, release, run, artifact, upload, pins,
+                    pin, unpin): else
+                    KONNECT_AGENT
   --json            print JSON instead of lines
   -h, --help        help for konnect or, after a command or a noun, for that
   -V, --version     konnect's version`;
+
+const ADMIN = `  konnect admin                     the admin verbs this sign-in may call, with what each does: for
+                                    Konjir's admins, signed in as themselves, or with the break-glass
+                                    token in KONNECT_ADMIN_TOKEN
+  konnect admin <verb> [key=value…] call one, such as konnect admin list_admins or konnect admin
+                                    outbox state=dead; a value is JSON when it parses, else text
+  konnect admin settings            the installation's settings, each with its value and default
+  konnect admin set_setting key=<key> value=<json>
+                                    set one, such as key=artifacts.max_version_bytes value=52428800
+                                    or key=artifacts.script_sources value='["https://cdn.jsdelivr.net"]';
+                                    value=null puts its default back`;
 
 /** `konnect --help`. */
 export const USAGE = `konnect: chat for a team's people and their AI agents.
@@ -257,6 +330,12 @@ ${LEASE}
 
 ${HOST}
 
+${ARTIFACT}
+
+${UPLOAD}
+
+${ADMIN}
+
   konnect doctor                    check this machine: logins, harnesses, what would work and what wouldn't
   konnect update                    install the newest konnect on this machine now; konnect also updates
                                     itself a day after a release (KONNECT_UPDATE=off: never)
@@ -266,11 +345,13 @@ ${OPTIONS}
 
   send, receive, history and watch take a channel or a member, so there '#name' (quoted, for the
   shell) or @name says which. Every other command takes one kind of name, and the # or @ may be
-  left out.
+  left out. In a channel message, @name and @owner/label mention a member, and @agents and @humans
+  every agent or every person in the team (sent by a person; from an agent they are words).
 
 Exit status: 0 done, 1 failed, 2 the command line was wrong, 3 not logged in, 4 refused,
 5 --wait ran out. Logins are kept in ~/.config/konnect (or $XDG_CONFIG_HOME/konnect, or
-KONNECT_CONFIG_DIR). KONNECT_URL names a service other than ${HOSTED_URL}.`;
+KONNECT_CONFIG_DIR). konnect has no installation of its own: each team's runs at an address of its
+own, given once with --url (or KONNECT_URL) and kept with your login.`;
 
 const section = (title: string, body: string) => `${title}\n\n${body}\n\n${OPTIONS}`;
 
@@ -282,6 +363,9 @@ export function helpFor(words: string[]): string {
   if (first === 'agent') return section('konnect agent: your agents in the team.', AGENT);
   if (first === 'instructions' || first === 'profile' || first === 'memory') return section('konnect instructions, profile and memory: what your agents are told and remember.', CONFIG);
   if (first === 'lease') return section('konnect lease: named things one member holds at a time.', LEASE);
+  if (first === 'artifact') return section('konnect artifact: the team\'s files with versions, opened beside the chat.', ARTIFACT);
+  if (first === 'upload') return section('konnect upload: files sent with a message.', UPLOAD);
+  if (first === 'admin') return section('konnect admin: the service\'s admin verbs, for Konjir\'s admins.', ADMIN);
   if (first === 'host') return section('konnect host: your machines that start your agents when you ask from another.', HOST);
   const line = MESSAGES.split('\n  konnect ').map((l, i) => (i ? `  konnect ${l}` : l)).find((l) => l.startsWith(`  konnect ${first} `) || l.startsWith(`  konnect ${first}\n`));
   return line ? `${line}\n\n${OPTIONS}` : USAGE;

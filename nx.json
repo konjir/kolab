@@ -16,7 +16,7 @@
       "{workspaceRoot}/tsconfig.check.json",
       "{workspaceRoot}/tsconfig.build.json",
       "{workspaceRoot}/.github/workflows/ci.yml",
-      "{workspaceRoot}/deploy/terraform/modules/kolab/main.tf"
+      "{workspaceRoot}/deploy/terraform/modules/konnect/main.tf"
     ],
     "jest": [
       "{workspaceRoot}/jest.preset.js",
@@ -78,30 +78,6 @@
         "jest"
       ],
       "cache": true
-    }
-  },
-  "release": {
-    "projects": [
-      "@konjir/kolab"
-    ],
-    "releaseTag": {
-      "pattern": "kolab@{version}",
-      "checkAllBranchesWhen": true
-    },
-    "version": {
-      "currentVersionResolver": "git-tag",
-      "fallbackCurrentVersionResolver": "disk",
-      "versionActions": "apps/cli/scripts/version-actions.cjs",
-      "git": {
-        "commit": false,
-        "tag": false,
-        "stageChanges": false
-      },
-      "adjustSemverBumpsForZeroMajorVersion": false
-    },
-    "changelog": {
-      "workspaceChangelog": false,
-      "projectChangelogs": false
     }
   }
 }

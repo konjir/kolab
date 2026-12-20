@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ships Kolab's logs to CloudWatch Logs (P11, D68): install.sh runs it as root on the instance, with
+# Ships the server's logs to CloudWatch Logs (P11, D68): install.sh runs it as root on the instance, with
 # every release, so setting it up or changing it is a plain terraform apply, never a new boot
 # script or a new instance. Idempotent: a release that changes nothing here changes nothing.
 #
@@ -27,7 +27,7 @@ set -euo pipefail
 
 ENV=/etc/konjir/env
 if [ ! -f "$ENV" ] || [ "$(id -u)" -ne 0 ]; then
-  echo "observe.sh: not on a Kolab instance as root; nothing to set up"; exit 0
+  echo "observe.sh: not on the server's instance as root; nothing to set up"; exit 0
 fi
 TOKEN_PARAM=$(sed -n 's/^KONJIR_TOKEN_PARAM=//p' "$ENV")
 case "$TOKEN_PARAM" in

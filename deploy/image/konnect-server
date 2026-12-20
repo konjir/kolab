@@ -1,0 +1,3 @@
+#!/bin/sh
+# konnect's server inside its image, with any flags: `docker exec <container> konnect-server --version`.
+exec node /app/deploy/image/entrypoint.mjs "$@"

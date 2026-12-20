@@ -7,11 +7,11 @@
 - It starts from now (journalctl --lines=0) and never replays older lines, so a restart of this
   copy can't count an old crash or dead job again; the price is the few lines a restart misses.
   It reads with --all, or journalctl would write any line over 4 KB as null, and it would be lost.
-- The service's own lines go out masked: Kolab's tokens (kj<letter>_), GitHub's, a URL's or libpq's
+- The service's own lines go out masked: the server's tokens (kj<letter>_), GitHub's, a URL's or libpq's
   password, a secret in a query string, a bearer or basic credential, and any JSON field whose name
   says it holds a secret. Caddy's lines carry request URIs, which can hold an OAuth code and state,
   so they are masked here, before they leave the instance. A JSON line also gets `_SYSTEMD_UNIT`,
-  from the journal's own trusted field, so CloudWatch's filters can tell Kolab's lines from
+  from the journal's own trusted field, so CloudWatch's filters can tell the server's lines from
   Caddy's; a line that isn't JSON has any such field name in it struck out.
 - systemd's own lines about the unit (`_PID` 1: "Main process exited", "Stopped") go out as JSON
   with `_PID`, `UNIT` and `MESSAGE_ID` from the journal, so the service-exited filter matches only
@@ -135,7 +135,7 @@ def cap_json(out):
     if size(line) <= MAX_LINE:
         return line
     # Still too long (many fields): what the alarms need, and the message.
-    kept = {k: out[k] for k in ('time', 'level', 'event', 'id', 'kolab', 'job', 'status', '_SYSTEMD_UNIT', '_PID', 'UNIT') if k in out and not isinstance(out[k], (dict, list))}
+    kept = {k: out[k] for k in ('time', 'level', 'event', 'id', 'team', 'job', 'status', '_SYSTEMD_UNIT', '_PID', 'UNIT') if k in out and not isinstance(out[k], (dict, list))}
     kept['message'] = cap_text(str(out.get('message', '')))[:4096]
     kept['truncated'] = True
     return dumps(kept)

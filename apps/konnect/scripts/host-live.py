@@ -3,7 +3,7 @@
 "machine" (a second config folder holding the same person's login), and a message wakes it there.
 
 Not run in CI: it starts a real OpenCode session (yours, on your account) in a real screen or tmux
-session, against a Kolab started here by scripts/e2e.mjs. Run from the repository's root:
+session, against a server started here by scripts/e2e.mjs. Run from the repository's root:
 
     python3 -I apps/konnect/scripts/host-live.py <konnect: a bundle or a wrapper that runs the source>
 

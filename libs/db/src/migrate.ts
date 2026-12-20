@@ -11,7 +11,7 @@ export interface Migration {
 
 /**
  * The migration files beside this module. They sit in `src/migrations` and the build copies
- * them to `dist/migrations`, so they're found whether Kolab runs its source or its build.
+ * them to `dist/migrations`, so they're found whether konnect runs its source or its build.
  */
 const DIR = new URL('./migrations/', import.meta.url);
 const FILE = /^(\d{4})_([a-z0-9_]+)\.sql$/;
@@ -31,7 +31,7 @@ const PINS_FILE = 'checksums.json';
  *
  * Every `.sql` file, `baseline.sql` included, must match its sha256 in `checksums.json`. The
  * release zips the working tree, so this is what keeps a draft migration, or an edit to a
- * shipped one, from reaching a database: an unpinned or changed file stops Kolab loading.
+ * shipped one, from reaching a database: an unpinned or changed file stops konnect loading.
  */
 export function loadMigrations(dir: URL = DIR): Migration[] {
   let pins: Record<string, string>;
@@ -136,7 +136,7 @@ export const MIGRATIONS: readonly Migration[] = loadMigrations();
 export const BASELINE: string = readFileSync(new URL(BASELINE_FILE, DIR), 'utf8');
 
 /**
- * Advisory locks are scoped to one database, so this key serializes Kolab processes migrating
+ * Advisory locks are scoped to one database, so this key serializes konnect processes migrating
  * the same database and no others on the cluster.
  */
 const LOCK = 0x4b4a_0002; // "KJ", 2
@@ -157,7 +157,7 @@ export interface MigrateResult {
  * - **`node` but no `kj_migration`:** a database made before migrations began. The baseline
  *   brings it to 0001, which is recorded as baselined, and the later migrations run.
  * - **A recorded migration whose file has changed since, or that this release doesn't have:**
- *   Kolab refuses to open the database.
+ *   konnect refuses to open the database.
  */
 export async function migrate(
   db: Db,
@@ -169,7 +169,7 @@ export async function migrate(
 
   return db.transaction(async (tx) => {
     await tx.query(`select pg_advisory_xact_lock($1)`, [LOCK]);
-    // This transaction is the migration runner's: a migration may backfill an archived kolab's rows,
+    // This transaction is the migration runner's: a migration may backfill an archived team's rows,
     // which no other path may write (kj_migrating, 0014). Transaction-local, so it ends with it.
     await tx.query(`select set_config('kj.migrating', 'on', true)`);
     const tables = await tx.query<{ migrations: string | null; node: string | null }>(
@@ -183,7 +183,7 @@ export async function migrate(
       for (const r of rows) {
         const m = migrations.find((x) => x.version === r.version);
         if (!m) {
-          throw new Error(`the database has migration ${fileOf(r)}, which this release of Kolab doesn't know; run a newer release`);
+          throw new Error(`the database has migration ${fileOf(r)}, which this release of konnect doesn't know; run a newer release`);
         }
         if (checksum(m.sql) !== r.checksum) {
           throw new Error(`migration ${fileOf(m)} has changed since it was applied to this database; ` +
@@ -225,7 +225,7 @@ export async function migrate(
     for (const m of applied) await record(m, false);
 
     // A migration that grants on all tables would reach the record on a database that already had
-    // it, but not on a fresh one. The record is Kolab's login's alone, on every database.
+    // it, but not on a fresh one. The record is konnect's login's alone, on every database.
     await tx.exec(`
       revoke all on kj_migration from public;
       do $$ declare r text; begin
@@ -241,8 +241,8 @@ export async function migrate(
 
 /**
  * Checks, writing nothing, that the database is at exactly this release's migrations: each one
- * recorded with its file's checksum, and none this release doesn't have. It is for a Kolab
- * started without migrating (`kolab serve --no-migrate`: a restore's smoke check, W2.24), which
+ * recorded with its file's checksum, and none this release doesn't have. It is for a server
+ * started without migrating (`konnect-server --no-migrate`: a restore's smoke check, W2.24), which
  * must never change the database it opens, so it refuses any database that `migrate` would change.
  */
 export async function checkMigrations(
@@ -251,13 +251,13 @@ export async function checkMigrations(
   const migrations = [...given].sort((a, b) => a.version - b.version);
   const table = await db.query<{ migrations: string | null }>(`select to_regclass('public.kj_migration')::text as migrations`);
   if (!table.rows[0].migrations) {
-    throw new Error('the database has no migration record (kj_migration), so migrating would change it; Kolab started without migrating refuses it');
+    throw new Error('the database has no migration record (kj_migration), so migrating would change it; konnect started without migrating refuses it');
   }
   const rows = (await db.query<{ version: number; name: string; checksum: string }>(
     `select version, name, checksum from kj_migration order by version`)).rows;
   for (const r of rows) {
     const m = migrations.find((x) => x.version === r.version);
-    if (!m) throw new Error(`the database has migration ${fileOf(r)}, which this release of Kolab doesn't know; run a newer release`);
+    if (!m) throw new Error(`the database has migration ${fileOf(r)}, which this release of konnect doesn't know; run a newer release`);
     if (checksum(m.sql) !== r.checksum) {
       throw new Error(`migration ${fileOf(m)} has changed since it was applied to this database; ` +
         'restore the file as it shipped, and make the change in a new migration');
@@ -266,7 +266,7 @@ export async function checkMigrations(
   const pending = migrations.filter((m) => !rows.some((r) => r.version === m.version));
   if (pending.length) {
     throw new Error(`the database lacks ${pending.map(fileOf).join(', ')}, which this release would apply; ` +
-      'Kolab started without migrating refuses it');
+      'konnect started without migrating refuses it');
   }
 }
 

@@ -17,7 +17,7 @@ test('an agent shows as owner/label: from the server\'s label when it gives one,
   expect(shownName({ actor: 'ann', kind: 'person', owner: null })).toBe('ann');
   expect(shownName({ actor: 'ann-reviewer', kind: 'agent', owner: 'ann' })).toBe('ann/reviewer');
   expect(shownName({ actor: 'ann-reviewer', kind: 'agent', owner: 'ann', label: 'reviewer' })).toBe('ann/reviewer');
-  // An owner who isn't a member (Kolab gives no owner then), or a name that isn't <owner>-<label>: the stored name.
+  // An owner who isn't a member (konnect gives no owner then), or a name that isn't <owner>-<label>: the stored name.
   expect(shownName({ actor: 'ann-reviewer', kind: 'agent', owner: null })).toBe('ann-reviewer');
   expect(shownName({ actor: 'reviewer', kind: 'agent', owner: 'ann' })).toBe('reviewer');
 });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The contract a published konnect holds this checkout's server to: an older @konjir/konnect from
-// npm, run against a Kolab started from this checkout, still works, and still recognises the
-// server's words it depends on (docs/plans/rebrand-and-site.md, "Older konnect keeps working"):
+// npm, run against a server started from this checkout, still works, and still recognises the
+// server's words it depends on (README.md, "Older konnect keeps working"):
 //
 //   node apps/konnect/scripts/compat.mjs --konnect <an installed @konjir/konnect's bin/konnect>
 //   node apps/konnect/scripts/compat.mjs --versions    the versions to test, from npm, as JSON
@@ -10,25 +10,25 @@
 // published on npm from MIN_VERSION on, read when it runs, so each new release is covered with no
 // change here. Prereleases and the 0.0.x placeholders (0.0.0-stage, 0.0.1: a name held on npm, with
 // no konnect in it) are left out. 0.1.0, the first release, is covered, though its commands differ.
-// The Kolab, the people's machines and their browser are scripts/harness.mjs's, as scripts/e2e.mjs
+// The konnect, the people's machines and their browser are scripts/harness.mjs's, as scripts/e2e.mjs
 // has them: the checkout's server on PGlite, the stub identity in GitHub's place, nothing else reached.
 //
 // Each version is driven only with commands it has. Which set it has is read from its own help:
 //   - 0.2.0 on: konnect team create / team invite / login / send / receive / status / team list
 //   - 0.1.0: konnect team <name> / recruit / join / send / read / who, and bare konnect for what is unread
 //
-//   1. lead creates a team; lead invites peer; peer logs in and joins, accepting on Kolab's page
+//   1. lead creates a team; lead invites peer; peer logs in and joins, accepting on konnect's page
 //   2. both send and receive in #general; konnect status (0.1.0: bare konnect) shows the unread;
 //      the members are listed
 //   3. a direct message to someone who isn't in the team: konnect says they aren't in the team
-//      (it recognises Kolab's `is not a member of kolab`)
+//      (it recognises konnect's `is not a member of kolab`)
 //   4. an owner's action (inviting) by peer, who isn't the owner: konnect says only the team's
-//      owner can (it recognises Kolab's `only the owner of kolab`)
-//   5. a revoked login: peer's kept login, revoked on Kolab by konnect logout and then put back,
+//      owner can (it recognises konnect's `only the owner of kolab`)
+//   5. a revoked login: peer's kept login, revoked on konnect by konnect logout and then put back,
 //      is refused, and konnect says the login has ended or was revoked and to log in again (its
 //      sign-in recognition: `401|Unauthorized|has ended or was revoked|run konjir login|invalid
 //      Konjir token`), never a bare error
-//   6. Kolab logged each konnect that connected, by its name and the version it gives (event
+//   6. konnect logged each konnect that connected, by its name and the version it gives (event
 //      mcp_client): 0.1.0 for every release up to 0.8.0, which all said so; its own from then on
 //
 // Exits nonzero, saying which check failed. KEEP=1 keeps the temp folder, and prints where.
@@ -37,9 +37,9 @@ import { cpSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { check, harness, konnectArg } from './harness.mjs';
 
-/** The oldest release tested: the first, 0.1.0. Raise it only once no one runs the older ones (Kolab's mcp_client lines say). */
+/** The oldest release tested: the first, 0.1.0. Raise it only once no one runs the older ones (konnect's mcp_client lines say). */
 const MIN_VERSION = '0.1.0';
-/** Every release up to this one told Kolab it was 0.1.0. */
+/** Every release up to this one told konnect it was 0.1.0. */
 const SAID_0_1_0_UNTIL = '0.8.0';
 
 const parts = (v) => v.split('.').map(Number);
@@ -59,9 +59,9 @@ const TEAM = `compat-${randomBytes(3).toString('hex')}`;
 const PEOPLE = { lead: { subject: '601', login: 'lead' }, peer: { subject: '602', login: 'peer' }, third: { subject: '603', login: 'third' } };
 const said = (r) => `exit ${r.code}\n${r.out}${r.err}`;
 
-/** Kolab's own log lines, as it printed them (JSON, one each). */
+/** konnect's own log lines, as it printed them (JSON, one each). */
 const logged = [];
-h.onLog = (line) => { try { logged.push(JSON.parse(line)); } catch { /* not one of Kolab's lines */ } };
+h.onLog = (line) => { try { logged.push(JSON.parse(line)); } catch { /* not one of konnect's lines */ } };
 
 /**
  * The commands of the version under test, by what its help lists. Each returns konnect's result;
@@ -89,7 +89,7 @@ function surfaceOf(help) {
       // What a person runs that needs the login: konnect status.
       afterRevoked: (m) => konnect(m, ['status']),
       relogin: `run konnect login ${TEAM}`,
-      // Said only once Kolab has revoked the login; else "…here; the service couldn't be told…".
+      // Said only once konnect has revoked the login; else "…here; the service couldn't be told…".
       loggedOut: `Logged out of team ${TEAM}.`,
     };
   }
@@ -115,7 +115,7 @@ function surfaceOf(help) {
       // Bare konnect says a login has ended and still exits 0: konnect who needs it, and fails.
       afterRevoked: (m) => konnect(m, ['who']),
       relogin: `run konnect team ${TEAM}`,
-      // Said only once Kolab has revoked the sign-in; else "…here; Kolab couldn't be told…".
+      // Said only once konnect has revoked the sign-in; else "…here; konnect couldn't be told…".
       loggedOut: `Signed out of team ${TEAM}.`,
     };
   }
@@ -133,10 +133,10 @@ async function main() {
   check(k, `konnect ${version.out.trim()}'s help lists none of the command sets this test knows: add it to surfaceOf\n${said(help)}`);
   step(`konnect ${version.out.trim()}: ${k.name}`);
 
-  step(`starting a local Kolab (stub identity) in ${h.tmp}`);
-  await h.startKolab();
+  step(`starting a local konnect (stub identity) in ${h.tmp}`);
+  await h.startKonnect();
   for (const who of Object.values(PEOPLE)) await say(`account ${who.subject} ${who.login}`);
-  step(`Kolab at ${h.url}`);
+  step(`konnect at ${h.url}`);
 
   step(`1. lead creates team ${TEAM}, invites peer, and peer joins`);
   const made = await k.create(lead, PEOPLE.lead);
@@ -160,34 +160,34 @@ async function main() {
   const members = await k.members(lead);
   check(k.listed(members), `lead's list of members: ${said(members)}`);
 
-  step('3. a direct message to someone who isn\'t in the team: konnect says so (Kolab\'s "is not a member of kolab")');
+  step('3. a direct message to someone who isn\'t in the team: konnect says so (konnect\'s "is not a member of kolab")');
   const stranger = await k.send(lead, '@third', 'are you there?');
   check(stranger.code !== 0 && (k.refused === null || stranger.code === k.refused) && stranger.err.includes(`@third isn't in team ${TEAM}`),
     `a message to @third, who isn't in the team: konnect didn't say "@third isn't in team ${TEAM}": ${said(stranger)}`);
 
-  step('4. an owner\'s action by someone who isn\'t the owner: konnect says only the owner can (Kolab\'s "only the owner of kolab")');
+  step('4. an owner\'s action by someone who isn\'t the owner: konnect says only the owner can (konnect\'s "only the owner of kolab")');
   const notOwner = await k.invite(peer, 'third');
   check(notOwner.code !== 0 && (k.refused === null || notOwner.code === k.refused) && notOwner.err.includes(`only team ${TEAM}'s owner can do that`),
     `peer inviting third: konnect didn't say "only team ${TEAM}'s owner can do that": ${said(notOwner)}`);
 
   step('5. a revoked login: konnect says it has ended or was revoked, and to log in again');
-  // peer's machine as it is now, then konnect logout (which revokes the login on Kolab), then the
+  // peer's machine as it is now, then konnect logout (which revokes the login on konnect), then the
   // machine put back as it was: konnect has the revoked login, as if it were revoked elsewhere.
   const kept = `${h.tmp}/peer-before-logout`;
   cpSync(peer.home, kept, { recursive: true });
   const out = await konnect(peer, ['logout']);
-  check(out.code === 0 && out.out.trim() === k.loggedOut, `peer's logout didn't say "${k.loggedOut}", so Kolab didn't revoke the login: ${said(out)}`);
+  check(out.code === 0 && out.out.trim() === k.loggedOut, `peer's logout didn't say "${k.loggedOut}", so konnect didn't revoke the login: ${said(out)}`);
   rmSync(peer.home, { recursive: true, force: true });
   cpSync(kept, peer.home, { recursive: true });
   const revoked = await k.afterRevoked(peer);
   check(revoked.code !== 0 && (k.signIn === null || revoked.code === k.signIn) && /has ended or was revoked/.test(revoked.err) && revoked.err.includes(k.relogin),
     `peer, with a revoked login: konnect didn't say it has ended or was revoked and to ${k.relogin}: ${said(revoked)}`);
 
-  step('6. Kolab logged each konnect that connected, by name');
+  step('6. konnect logged each konnect that connected, by name');
   const clients = logged.filter((l) => l.event === 'mcp_client');
   const v = version.out.trim();
   const says = atLeast(SAID_0_1_0_UNTIL, v) ? '0.1.0' : v;
-  check(clients.some((l) => l.client_name === 'konnect' && l.client_version === says), `Kolab logged no mcp_client line for konnect ${says}: ${JSON.stringify(clients)}`);
+  check(clients.some((l) => l.client_name === 'konnect' && l.client_version === says), `konnect logged no mcp_client line for konnect ${says}: ${JSON.stringify(clients)}`);
   step(`  ${[...new Set(clients.map((l) => `${l.client_name} ${l.client_version}`))].join(', ')}`);
   step('passed');
 }

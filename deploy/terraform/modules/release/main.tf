@@ -1,9 +1,9 @@
 # Ships the Konjir code: pack the tracked files of the checkout's commit, upload them, and run the
-# installer on Kolab through Systems Manager. deploy/release/pack.sh packs it with `git archive`,
+# installer on the server's instance through Systems Manager. deploy/release/pack.sh packs it with `git archive`,
 # so nothing untracked or ignored can ship (.env, .claude/, .konjir/, *.tfvars), it refuses a
 # checkout with uncommitted tracked changes, so a deploy is exactly a commit, and the release id
 # is the commit's tree id without site/ (konjir.com, D81, which the zip leaves out too), which
-# changes only when Kolab's tracked content does: a site-only change is no new release. A new id
+# changes only when the release's tracked content does: a site-only change is no new release. A new id
 # updates the association and re-runs the install. `terraform apply` is the deploy.
 #
 # In CI (W2.23, D76) the release is built before Terraform runs: .github/workflows/deploy.yml runs
@@ -65,9 +65,9 @@ resource "aws_ssm_association" "install" {
   depends_on = [aws_s3_object.release]
 }
 
-# After apply: is Kolab answering over HTTPS? A warning, not a failure, because DNS and the
-# first certificate can take a few minutes after a fresh deploy.
-check "kolab_is_live" {
+# After apply: is konnect's server answering over HTTPS on its public host? A warning, not a
+# failure, because DNS and the first certificate can take a few minutes after a fresh deploy.
+check "konnect_is_live" {
   data "http" "health" {
     url = "https://${var.domain_name}/healthz"
     retry {

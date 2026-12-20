@@ -1,0 +1,39 @@
+{
+  "name": "@konjir/uploads",
+  "version": "0.1.0",
+  "private": true,
+  "description": "konnect's uploads (docs/plans/konnect-uploads.md): files attached to a message, kept as they were sent in the installation's store, seen by whoever reads its conversation. A module of its own: it never imports the engine, and talks to it through UploadHost",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@konjir/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./links": {
+      "@konjir/source": "./src/links.ts",
+      "types": "./dist/links.d.ts",
+      "default": "./dist/links.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
+  },
+  "dependencies": {
+    "@konjir/blob-store": "*",
+    "@konjir/db": "*",
+    "@konjir/types": "*",
+    "ulid": "^3.0.2"
+  },
+  "devDependencies": {
+    "@konjir/engine": "*"
+  },
+  "nx": {
+    "tags": [
+      "scope:shared"
+    ]
+  }
+}

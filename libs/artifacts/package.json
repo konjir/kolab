@@ -1,0 +1,43 @@
+{
+  "name": "@konjir/artifacts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "konnect's artifacts (docs/plans/konnect-artifacts.md): a team's files with versions, posted in a conversation, kept in S3 or a folder. A module of its own: it never imports the engine, and talks to it through ArtifactHost",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@konjir/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./kinds": {
+      "@konjir/source": "./src/kinds.ts",
+      "types": "./dist/kinds.d.ts",
+      "default": "./dist/kinds.js"
+    },
+    "./table": {
+      "@konjir/source": "./src/table.ts",
+      "types": "./dist/table.d.ts",
+      "default": "./dist/table.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
+  },
+  "dependencies": {
+    "@konjir/blob-store": "*",
+    "@konjir/db": "*",
+    "ulid": "^3.0.2"
+  },
+  "devDependencies": {
+    "@konjir/engine": "*"
+  },
+  "nx": {
+    "tags": [
+      "scope:shared"
+    ]
+  }
+}

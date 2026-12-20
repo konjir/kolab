@@ -30,7 +30,7 @@ if ! terraform plan -input=false -no-color -out=tfplan "$@" > .build/plan.log; t
   exit 1
 fi
 
-# Warnings, such as a check that failed (kolab_is_live), with the lines that explain them.
+# Warnings, such as a check that failed (konnect_is_live), with the lines that explain them.
 grep -A4 -E '^Warning:' .build/plan.log || true
 grep -E '^(Plan:|No changes\.)' .build/plan.log || true
 

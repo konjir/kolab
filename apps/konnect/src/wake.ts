@@ -2,19 +2,19 @@
  * Waking an agent, in `konnect mcp`: what Claude Code is told, as a channel event
  * (notifications/claude/channel), when a message for the agent arrives: that messages wait, and
  * where, never their words. The Konjir channel bridge
- * (apps/channel-bridge, KolabBridge) holds the subscription to the agent's answers, reconnecting as
- * it does for `kolab bridge`; these are konnect's own words for what it reads there.
+ * (apps/channel-bridge, KonnectBridge) holds the subscription to the agent's answers, reconnecting as
+ * it does for `konjir bridge`; these are konnect's own words for what it reads there.
  *
- * What wakes the agent, as Kolab marks it in the answers:
+ * What wakes the agent, as konnect marks it in the answers:
  *   - a direct message that may wake it: the answers' `messages.waking` count rises;
- *   - a channel message Kolab says `wakes` (it mentions the agent, and isn't past the loop cap);
+ *   - a channel message konnect says `wakes` (it mentions the agent, and isn't past the loop cap);
  *   - any message not past the loop cap in a channel named with `--wake-on`.
  * Anything else unread is only counted, in the next event something else starts. A message past
  * the loop cap (capped) starts no turn.
  */
 import { escapeTags, isAnswers, type AnswersBody, type ChannelItemView, type ChannelMessage, type MessageView } from '@konjir/channel-bridge/messages';
 
-/** The answers resource's URI is `konjir://answers/<kolab>/<actor>`. */
+/** The answers resource's URI is `konjir://answers/<team>/<actor>`. */
 const isAnswersUri = (uri: string) => uri.startsWith('konjir://answers/');
 
 /** Meta values without quotes or brackets, as a channel event's attributes take them. */
@@ -67,13 +67,13 @@ export function noticeFor({ direct, woken }: Waking, after: AnswersBody, owner?:
   const counted = [...(directLeft > 0 ? [`${directLeft} more direct message${directLeft === 1 ? '' : 's'}`] : []), ...others.map(([c, n]) => `${n} in #${c}`)];
   const calls = [...(direct.length ? ['konnect_receive'] : []), ...[...wokenIn.keys()].map((c) => `konnect_receive from="#${c}"`)];
   const lines = [
-    `New for you in team ${after.kolab ?? 'yours'}: ${said.join('; ')}.`,
+    `New for you in team ${after.team ?? 'yours'}: ${said.join('; ')}.`,
     ...(counted.length ? [`Also unread: ${counted.join(', ')}.`] : []),
     `Receive ${direct.length + woken.length === 1 ? 'it' : 'them'} now with ${[...new Set(calls)].join(', or ')}, and answer with konnect_send (reply_to the message's id). Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.`,
   ];
   return {
     content: escapeTags(lines.join('\n')),
-    meta: clean({ kind: 'konnect', ...(after.kolab ? { team: after.kolab } : {}), ...(direct.length ? { direct: String(direct.length) } : {}), ...(woken.length ? { channel: String(woken.length) } : {}) }),
+    meta: clean({ kind: 'konnect', ...(after.team ? { team: after.team } : {}), ...(direct.length ? { direct: String(direct.length) } : {}), ...(woken.length ? { channel: String(woken.length) } : {}) }),
   };
 }
 

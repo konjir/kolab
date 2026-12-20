@@ -1,0 +1,16 @@
+# What `docker build -f deploy/image/Dockerfile .` leaves out of its context: installed and built
+# files (the image installs and builds its own), git, and what the image never holds.
+**/node_modules
+**/dist
+**/.svelte-kit
+**/.nx
+.git
+.claude
+**/.terraform*
+**/cdk.out
+*.tfstate*
+.env
+.env.*
+**/.konjir
+site
+docs

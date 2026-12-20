@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { McpHttpService, type McpListenStream } from '@onivoro/server-mcp';
-import { Kolab, maskTokens } from '@konjir/engine';
+import { Konnect, maskTokens } from '@konjir/engine';
 import { isSessionEnded } from '@konjir/types';
-import { KOLAB } from './tokens.js';
+import { KONNECT } from './tokens.js';
 
 /**
  * An agent's stream, with the token KonjirAuth verified for it, and its session's id as the
@@ -44,12 +44,12 @@ export class ListenStreams implements OnModuleInit, OnModuleDestroy {
   private sweep?: ReturnType<typeof setInterval>;
 
   constructor(
-    @Inject(KOLAB) private readonly kolab: Kolab,
+    @Inject(KONNECT) private readonly konnect: Konnect,
     @Inject(McpHttpService) private readonly mcp: McpHttpService,
   ) {}
 
   onModuleInit() {
-    this.unsubscribe = this.kolab.onEvent((e) => { if (isSessionEnded(e)) this.closeSession(e.id); });
+    this.unsubscribe = this.konnect.onEvent((e) => { if (isSessionEnded(e)) this.closeSession(e.id); });
     this.sweep = setInterval(() => void this.closeEnded(), SWEEP_MS);
     this.sweep.unref();
   }
@@ -83,7 +83,7 @@ export class ListenStreams implements OnModuleInit, OnModuleDestroy {
     if (!checked.size) return true;
     let open: Set<string>;
     try {
-      open = await this.kolab.openSessions([...checked]);
+      open = await this.konnect.openSessions([...checked]);
     } catch (e) {
       this.logger.warn(`could not check ${checked.size} listening session(s) before signalling a change, so it wasn't signalled: ${maskTokens(e)}`);
       return false;

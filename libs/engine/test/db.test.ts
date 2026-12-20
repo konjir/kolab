@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { openDb } from '@konjir/db';
-import { testStore } from '@konjir/engine/testing';
+import { openKonnect, statements, testStore } from '@konjir/engine/testing';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -43,7 +43,7 @@ test('a database closed twice at once, and again, closes its PGlite once', async
 
 // Kysely before 0.29.7 lost a client the pool was still connecting when it was destroyed: the
 // query failed, the client was never given back, and the pool's end waited for it for ever. A
-// test's Kolab closed while its server was still answering a request hung its teardown so.
+// test's konnect closed while its server was still answering a request hung its teardown so.
 (process.env.KONJIR_TEST_DATABASE_URL ? test : test.skip)('a database closed while a query waits for a new connection closes, and the query is refused', async () => {
   const db = openDb(await testStore());
   await db.query('select 1');
@@ -55,3 +55,22 @@ test('a database closed twice at once, and again, closes its PGlite once', async
   expect(await busy.then(() => 'ran')).toBe('ran');
   expect(await late).toBe('refused');
 }, 15_000);
+
+test('onStatement is told of each statement, in a transaction too, with its text and never its parameters', async () => {
+  const seen: string[] = [];
+  const db = openDb({ ...(await testStore()), onStatement: (sql) => seen.push(sql) });
+  try {
+    await db.query('select $1::int as n', [1]);
+    await db.exec('select 1; select 2');
+    await db.transaction(async (tx) => { await tx.query('select $1::text', ['secret']); });
+    expect(seen).toStrictEqual(['select $1::int as n', 'select 1; select 2', 'select $1::text']);
+  } finally {
+    await db.close();
+  }
+});
+
+test('statements counts what the konnects a test opened ran while a function did', async () => {
+  const konnect = await openKonnect();
+  expect(await statements(async () => { await konnect.db.query('select 1'); await konnect.db.query('select 2'); })).toBe(2);
+  expect(await statements(async () => undefined)).toBe(0);
+});

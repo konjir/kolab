@@ -1,7 +1,7 @@
-.kj{--surface:#16140f;--raised:#211e18;--sunken:#0e0d09;--line:#3a352c;--line-strong:#776f5f;--ink:#f2ebd3;--ink-muted:#aeadb3;--secondary:#9ea4ba;--accent:#e9ba7b;--on-accent:#16140f;--accent-soft:#2e2618;--focus:#fef6bf;--clean:#8fb7c9;--question:#b9b3d6;--ins:#24321f;--del:#3a2219;--sun:#e9ba7b;--moon:#fef6bf;--sky-zenith:#656c82;--sky-veil:#aeadb3;--sky-glow:#fef6bf;--sky-horizon:#e9ba7b;--sky-field:#77695d;--wire:#16140f;color-scheme:dark}
-.kj[data-theme="light"]{--surface:#f8f2d6;--raised:#fdf9e8;--sunken:#efe8cc;--line:#d9d1b4;--line-strong:#8c8470;--ink:#1e1b15;--ink-muted:#57586a;--secondary:#4a5166;--accent:#8a5410;--on-accent:#fff8e6;--accent-soft:#f3e3bf;--focus:#8a5410;--clean:#2c6378;--question:#5a4f8c;--ins:#dfe9cf;--del:#f3d6c8;--sun:#b5741f;--moon:#3a3f52;--sky-glow:#f0d79b;--sky-horizon:#d9a15c;--sky-field:#16140f;--wire:#1e1b15;color-scheme:light}
-body{margin:0;background:#16140f}
-body:has(.kj[data-theme="light"]){background:#f8f2d6}
+.kj{--surface:#1b1f2c;--raised:#262a3b;--sunken:#131620;--line:#3b4054;--line-strong:#777e9c;--ink:#f2ebd3;--ink-muted:#b4bacf;--secondary:#b5bee3;--accent:#e9ba7b;--on-accent:#131620;--accent-soft:#303755;--focus:#fef6bf;--clean:#8fb7c9;--question:#b9b3d6;--ins:#24321f;--del:#3a2219;--sun:#e9ba7b;--moon:#fef6bf;--sky-zenith:#656c82;--sky-veil:#aeadb3;--sky-glow:#fef6bf;--sky-horizon:#e9ba7b;--sky-field:#77695d;--wire:#131620;color-scheme:dark}
+.kj[data-theme="light"]{--surface:#e4e7f1;--raised:#f4f6fa;--sunken:#d1d5e5;--line:#b9bfd4;--line-strong:#69708c;--ink:#171b2b;--ink-muted:#495069;--secondary:#3c4b86;--accent:#294799;--on-accent:#fff8e6;--accent-soft:#c9cfe9;--focus:#294799;--clean:#2c6378;--question:#5a4f8c;--ins:#dfe9cf;--del:#f3d6c8;--sun:#b5741f;--moon:#3c4b86;--sky-glow:#f0d79b;--sky-horizon:#d9a15c;--sky-field:#16140f;--wire:#171b2b;color-scheme:light}
+body{margin:0;background:#1b1f2c}
+body:has(.kj[data-theme="light"]){background:#e4e7f1}
 .tt{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;background:transparent;border-radius:999px;cursor:pointer}
 .tt svg{display:block;transition:opacity .4s ease-out}
 .tt[aria-checked="false"] svg{opacity:.38}

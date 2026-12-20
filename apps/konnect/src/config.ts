@@ -6,24 +6,22 @@
  *   a profile      a name, what it is for, instructions, and how an agent that runs with it behaves
  *   memory         named notes, the person's own or one profile's; the index is each note's name and one line
  *
- * Each has two layers (docs/plans/konnect-links-search-layers.md): the base, the person's own in
- * every team, and their layer for the team an agent runs in, read over it as nested CLAUDE.md files
- * are. The service gives them merged: the base's instructions and then the team's, each field of a
- * profile from the layer that sets it, and one note of each name, the team's over the base's, each
- * saying which layer it came from (`from`).
+ * A person keeps one copy of each in every team they are in (docs/plans/konnect-agent-config.md),
+ * and an agent is given its team's. A service that still has layers (a fork not yet upgraded) also
+ * sends `team_instructions`, the person's for the team, which an agent is given after their own:
+ * that one read is all konnect keeps of layers.
  *
- * An agent runs with the profile named where it starts (`--profile`, KONNECT_PROFILE), else with
- * the profile of its own name when its person has one. `researcher-1` to `researcher-<n>`, which
- * `--count` starts, run with `researcher` when they have none of their own name. Started here,
- * an agent that only happens to end in a number is not taken for one. Started in the background
- * or on a host (`--on`), konnect can't tell a counted name from another, so any name ending in
- * `-<n>` with no profile of its own runs with the profile of the name before it: its instructions
- * and memory alone, since whom it acts for and what wakes it come from the one who started it.
+ * An agent runs with the profile its person keeps for it in the team (agent_runs_with,
+ * docs/plans/konnect-agent-config.md, 9.1): chosen in the app, or by --profile on `konnect agent
+ * run` and `add`, which keeps it. A profile named where it starts (KONNECT_PROFILE, in an entry an
+ * earlier konnect printed) is read only when none is kept, as is any against a service that keeps
+ * none. What an agent is called no longer chooses its profile.
  *
  * What an agent's konnect last read is kept beside the agent's login (`<name>.config.json`): it is
  * what the agent starts from when the service can't be reached, and what a later read is compared
  * with, so the agent is told once when its instructions changed while it ran.
  */
+import type { ProfileMcp, ProfileModels } from './mcp-check.js';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -38,69 +36,52 @@ export const NOTE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** The most characters of instructions, of a note, and of each one's one line. */
 export const MAX_INSTRUCTIONS = 16_000, MAX_NOTE = 8_000, MAX_LINE = 200;
 
-/** How far a profile's agent goes unasked: the level `konnect agent run` holds its harness to, capped by the machine's allowance (allowance.ts). */
-export interface Permissions { level: Level; allow?: string[] }
+/** How far a profile's agent goes unasked: the level `konnect agent run` holds its harness to (levels.ts). */
+export interface Permissions { level: Level }
 export interface Profile {
   name: string; purpose: string; instructions: string;
   act_for: ActFor | null; directed_by: string[]; wake_on: string[]; permissions: Permissions | null;
   /** Its schedules (schedule.ts); none from a service that keeps none yet. */
   schedules?: ProfileSchedule[];
-  /** The base's version, or the one layer's read; merged, team_version is the team's layer's (0 when it has none). */
-  version: number; updated_by: string; updated_at: string; team_version?: number;
-  /** Merged: the layer each field came from, `base` or the team. */
-  from?: Record<string, string>;
-  /** A team's layer's own: the fields it sets over the base's. */
-  sets?: string[];
+  /** Its MCP servers and models (docs/plans/konnect-agent-config.md, 10); none from a service older than them. */
+  mcp?: ProfileMcp[];
+  models?: ProfileModels;
+  version: number; updated_by: string; updated_at: string;
 }
 export type ProfileLine = Omit<Profile, 'instructions'> & { instructions_chars: number; notes: number };
-/** A note's line in the memory index: `profile` is '' for the person's own; `from` is its layer, `base` or the team (none from a service older than layers). */
-export interface NoteLine { profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: string; from?: string }
+/** A note's line in the memory index: `profile` is '' for the person's own. */
+export interface NoteLine { profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: string }
 export interface Note extends NoteLine { text: string }
 /**
- * What an agent's konnect reads as it starts (konjir_read_agent_config): the base's instructions, and
- * the team's layer's (`team_instructions`, none from a service older than layers), read after them.
+ * What an agent's konnect reads as it starts (konjir_read_agent_config). `team_instructions` comes
+ * only from a service that still has layers, and is given to the agent after `instructions`.
  */
-export interface AgentConfig { owner: string; team?: string; instructions: { text: string; version: number }; team_instructions?: { text: string; version: number }; profile: Profile | null; notes: NoteLine[] }
-/** Which layer a command or a tool names: the base, the person's own in every team, or the team's. */
-export type Layer = 'base' | 'team';
-/** Whether a note or a profile's field is the team's layer's, not the base's. */
-export const inTeamLayer = (from: string | undefined) => from !== undefined && from !== 'base';
-/**
- * Where a write of `fields` of profile `p`, as it is read merged, goes when it names no layer: to
- * the layer each field comes from, so what is written is what an agent in this team then reads.
- * The team's layer, with its version, when they all come from it (as every field of a profile
- * only the team has does); else the base, with its version (none for a new profile). Fields from
- * both are no one write: `split` says which are which, for the caller to say so.
- */
-export function layerFor(p: Profile | null | undefined, fields: string[]): { layer?: Layer; version?: number; split?: undefined } | { split: { team: string[]; base: string[] } } {
-  const team = fields.filter((f) => inTeamLayer(p?.from?.[f]));
-  if (!team.length) return { version: p?.version || undefined };
-  const base = fields.filter((f) => !team.includes(f));
-  if (base.length) return { split: { team, base } };
-  return { layer: 'team', version: p?.team_version || undefined };
-}
+export interface AgentConfig { owner: string; team?: string; instructions: { text: string; version: number }; team_instructions?: { text: string; version: number }; profile: Profile | null; notes: NoteLine[]; agent?: { name: string; profile: string | null } }
 /** One write to a profile or a note (konjir_list_config_versions). */
 export interface ConfigVersion {
-  /** Its layer: `base`, or the team; none from a service older than layers. */
-  from?: string;
   kind: 'profile' | 'note'; profile: string; note?: string; version: number; written_by: string; by_agent: boolean; written_at: string;
   reverted_from?: number; removed?: true; content?: Record<string, unknown>;
 }
 /** What a write of a profile names: only what changes. */
-export interface ProfileChanges { purpose?: string; instructions?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null; schedules?: ProfileSchedule[] }
+export interface ProfileChanges { purpose?: string; instructions?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null; schedules?: ProfileSchedule[]; mcp?: ProfileMcp[]; models?: ProfileModels }
 
 /**
- * What the agent `label` runs under: the person's instructions, the profile `named` or, with none
- * named, the one of the agent's own name, and the memory index. `counted` says the agent is one
- * `--count` named (`researcher-2`): with no profile of its own name it then runs with `researcher`'s.
+ * What the agent `label` runs under: the person's instructions, the profile kept for it (else
+ * `named`, else none), and the memory index. A kept profile that was removed is refused, saying how
+ * to choose another: the agent isn't started with none in its place.
  */
-export async function configFor(c: TeamClient, label: string, named?: string, counted = false): Promise<AgentConfig> {
-  if (named) return c.agentConfig(named);
-  const own = await c.agentConfig(label);
-  const base = label.replace(/-\d+$/, '');
-  if (own.profile || !counted || base === label || !PROFILE.test(base)) return own;
-  return c.agentConfig(base);
+export async function configFor(c: TeamClient, label: string, named?: string): Promise<AgentConfig> {
+  const kept = await c.agentConfigOf(label);
+  if (kept === undefined) return c.agentConfig(named);
+  const keeps = kept.agent?.profile;
+  if (keeps) {
+    if (!kept.profile) throw new ProfileGone(`your agent ${label} runs with profile ${keeps}, which is gone: choose another on its page in konnect's app, or with konnect agent run --profile <name> ${label} <harness>, or none with --profile ''`);
+    return kept;
+  }
+  return named ? c.agentConfig(named) : kept;
 }
+/** The profile kept for an agent was removed: it isn't started until another is chosen. */
+export class ProfileGone extends Error {}
 
 /** A configuration with nothing in it: what an agent that started without one is compared with, so it is told of the one it didn't read. */
 export const NO_CONFIG: AgentConfig = { owner: '', instructions: { text: '', version: 0 }, profile: null, notes: [] };
@@ -176,11 +157,10 @@ export function keepConfig(file: string, config: AgentConfig) {
 }
 
 /**
- * The versions of what an agent is told: its person's instructions and its profile's, in both
- * layers. Memory is not instructions. A layer of the team's that has none adds nothing, so a copy
- * kept before layers compares as it did.
+ * The versions of what an agent is told: its person's instructions and its profile's (and the
+ * person's for the team, from a service that still has layers). Memory is not instructions.
  */
-const versions = (c: AgentConfig) => `${c.instructions.version}${c.team_instructions?.version ? `+${c.team_instructions.version}` : ''}/${c.profile ? `${c.profile.name}@${c.profile.version}${c.profile.team_version ? `+${c.profile.team_version}` : ''}` : ''}`;
+const versions = (c: AgentConfig) => `${c.instructions.version}${c.team_instructions?.version ? `+${c.team_instructions.version}` : ''}/${c.profile ? `${c.profile.name}@${c.profile.version}` : ''}`;
 
 /**
  * What to tell an agent whose instructions are `now`, when they aren't what it last read (`kept`)
@@ -192,7 +172,7 @@ export function changeNotice(kept: Kept | undefined, now: AgentConfig): string |
   const what = [
     ...(was.instructions.version !== now.instructions.version ? ['your owner\'s instructions'] : []),
     ...((was.team_instructions?.version ?? 0) !== (now.team_instructions?.version ?? 0) ? [`your owner's instructions for ${now.team ?? 'this team'}`] : []),
-    ...(was.profile?.name !== now.profile?.name || was.profile?.version !== now.profile?.version || (was.profile?.team_version ?? 0) !== (now.profile?.team_version ?? 0) ? [now.profile ? `your profile ${now.profile.name}` : `your profile ${was.profile?.name ?? ''}, which is gone`] : []),
+    ...(was.profile?.name !== now.profile?.name || was.profile?.version !== now.profile?.version ? [now.profile ? `your profile ${now.profile.name}` : `your profile ${was.profile?.name ?? ''}, which is gone`] : []),
   ];
   return `Your instructions in konnect changed since you last read them: ${what.join(', and ')}. Read them as they are now with konnect_instructions, and work from them from here on.`;
 }
@@ -232,24 +212,14 @@ export const sameBody = (before: unknown, after: unknown) => { try { return JSON
 
 // ---- what an agent is shown -------------------------------------------------------------------
 
-/**
- * The memory index as lines: the person's own notes, then the profile's, each in the base and then
- * in the team's layer. Without a note in the team's layer, it reads as it did before layers. Empty
- * when there are none.
- */
+/** The memory index as lines: the person's own notes, then the profile's. Empty when there are none. */
 export function memoryIndex(config: AgentConfig): string[] {
-  const team = config.team ?? 'this team';
-  const layered = config.notes.some((n) => inTeamLayer(n.from));
   const line = (n: NoteLine) => `- ${n.name}: ${n.summary}`;
   const scopes = ['', ...new Set(config.notes.filter((n) => n.profile !== '').map((n) => n.profile))];
   return scopes.flatMap((p) => {
     const read = p ? `(konnect_memory_read name=<note> profile=${p})` : '(konnect_memory_read name=<note>)';
-    const base = config.notes.filter((n) => n.profile === p && !inTeamLayer(n.from));
-    const here = config.notes.filter((n) => n.profile === p && inTeamLayer(n.from));
+    const notes = config.notes.filter((n) => n.profile === p);
     const whose = p ? `your profile ${p}'s` : 'your owner\'s own';
-    return [
-      ...(base.length ? [`Memory, ${whose}${p ? '' : ', which every agent of theirs reads'}${layered ? ' in every team' : ''} ${read}:\n${base.map(line).join('\n')}`] : []),
-      ...(here.length ? [`Memory, ${whose} in ${team}${p ? '' : ', which every agent of theirs reads there'} ${read}:\n${here.map(line).join('\n')}`] : []),
-    ];
+    return notes.length ? [`Memory, ${whose}${p ? '' : ', which every agent of theirs reads'} ${read}:\n${notes.map(line).join('\n')}`] : [];
   });
 }

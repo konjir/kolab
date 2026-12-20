@@ -6,18 +6,17 @@
  *
  * For each agent it keeps what the sealed request said, and nothing a request couldn't say: the
  * harness, konnect's own options (whom it acts for, what wakes it, the asker's own words), and, for
- * a request that named them, the profile's name and the level asked. It also keeps the level the
- * agent ran at, to show; that level is never what it starts at again. Starting again is the request
- * carried out again: the profile is read from the service as it is then, and the level is capped at
- * the machine's allowance as it is then (allowance.ts), so an allowance lowered since holds, and a
- * profile changed since is what runs.
+ * a request that named it, the profile's name (and the level an earlier konnect's request asked,
+ * which is not followed). It also keeps the level the agent ran at, to show. Starting again is the
+ * request carried out again: the profile is read from the service as it is then, and the agent runs
+ * at ask (levels.ts).
  *
  * What is kept is read as strictly as a request is (host-ask.ts reads each entry as one), and a file
  * that isn't exactly what konnect wrote, that someone else owns or may write, or that is a link,
- * remembers nothing. As with the allowance, that bounds what arrives from elsewhere, not what runs
+ * remembers nothing. That bounds what arrives from elsewhere, not what runs
  * on this machine as the person: such a program can write this file, as it can start a harness
  * itself. An entry it wrote would still start only an agent this machine holds a login for, in a
- * harness konnect starts, at no more than the machine's allowance.
+ * harness konnect starts, at ask.
  *
  * An agent is forgotten when it is stopped: by a request, by `konnect agent stop` here, or when it
  * is removed. One whose harness ended by itself is still remembered, and starts with the machine.
@@ -25,8 +24,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
-import { LEVELS, type Level } from './args.js';
-import { readStart, type Start } from './host-ask.js';
+import { EARLIER_LEVELS, readStart, type Start } from './host-ask.js';
 import { hostFile, hostFileReady } from './teams.js';
 
 /** One agent a machine was asked to run, as the request said it. */
@@ -38,12 +36,12 @@ export interface Remembered {
   v: 1 | 2;
   harness: Start['harness'];
   profile?: string;
-  permissions?: Level;
+  permissions?: string;
   act_for?: Start['act_for'];
   wake_on?: string[];
   system_prompt?: string;
   /** What it last ran with and at, to show: never what it starts with again. */
-  ran?: { profile?: string; level?: Level };
+  ran?: { profile?: string; level?: string };
 }
 
 /** The most agents one machine remembers under one name. */
@@ -72,8 +70,8 @@ function entry(e: unknown): Remembered | undefined {
       const x = r.ran as Record<string, unknown> | null;
       if (!x || typeof x !== 'object' || Array.isArray(x) || Object.keys(x).some((k) => k !== 'profile' && k !== 'level')) return undefined;
       if (x.profile !== undefined && (typeof x.profile !== 'string' || !/^[a-z0-9][a-z0-9-]{0,23}$/.test(x.profile))) return undefined;
-      if (x.level !== undefined && (typeof x.level !== 'string' || !(LEVELS as readonly string[]).includes(x.level))) return undefined;
-      ran = { ...(typeof x.profile === 'string' ? { profile: x.profile } : {}), ...(typeof x.level === 'string' ? { level: x.level as Level } : {}) };
+      if (x.level !== undefined && (typeof x.level !== 'string' || !(EARLIER_LEVELS as readonly string[]).includes(x.level))) return undefined;
+      ran = { ...(typeof x.profile === 'string' ? { profile: x.profile } : {}), ...(typeof x.level === 'string' ? { level: x.level } : {}) };
     }
     return {
       name: s.agents[0].name, ...(typeof r.folder === 'string' ? { folder: r.folder } : {}), v: s.v, harness: s.harness,

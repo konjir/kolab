@@ -4,7 +4,7 @@
  * tests use PGlite. KONJIR_TEST_DATABASE_URL points them at a server you run instead.
  *
  * The container's own user is a superuser, which skips every ownership and grant check. The
- * tests connect as `kolab` instead, a login with CREATEDB and CREATEROLE but not SUPERUSER:
+ * tests connect as `konnect` instead, a login with CREATEDB and CREATEROLE but not SUPERUSER:
  * the shape of the RDS master user that the test server runs as.
  */
 export default async function globalSetup() {
@@ -31,12 +31,12 @@ export default async function globalSetup() {
   const admin = new pg.Client({ connectionString: container.getConnectionUri() });
   await admin.connect();
   try {
-    await admin.query(`create role kolab login password 'kolab' createdb createrole nosuperuser`);
+    await admin.query(`create role konnect login password 'konnect' createdb createrole nosuperuser`);
   } finally {
     await admin.end();
   }
   const url = new URL(container.getConnectionUri());
-  url.username = 'kolab';
-  url.password = 'kolab';
+  url.username = 'konnect';
+  url.password = 'konnect';
   process.env.KONJIR_TEST_DATABASE_URL = url.toString();
 }
