@@ -437,8 +437,47 @@ test('nothing names an old id again, even where no foreign key would refuse it; 
   }
 }, 60_000);
 
+/** Foreign keys to an actor or an account that don't carry a change of its id: each holds a generated kind beside the id, which its other key carries. */
+const KEYS_THAT_STAY = [
+  'actor.actor_person_is_user',
+  'org_member.org_member_org_id_org_kind_fkey', 'org_member.org_member_user_id_user_kind_fkey',
+  'org_team.org_team_org_id_org_kind_fkey', 'org_team_member.org_team_member_user_id_user_kind_fkey',
+  'team_grant.team_grant_agent_id_agent_kind_fkey', 'team_grant.team_grant_user_id_user_kind_fkey',
+];
+
+test('who last wrote a team\'s guidance deletes their account: in a team since archived and in an organization\'s, the row follows their new id (docs/plans/konnect-control-board.md, step 5)', async () => {
+  const k = await openKonnect();
+  for (const [subject, login] of [['11', 'ann'], ['22', 'bo']] as const) await k.signInWith({ provider: 'github', subject, login });
+  await k.addOrganization('acme');
+  await k.addMember('acme', 'ann', 'owner');
+  await k.addMember('acme', 'bo', 'owner');
+  await k.createTeam('web', { owner: 'acme' });
+  await k.createTeam('old', { owner: 'ann' });
+  await k.grant('old', 'bo', 'read');
+  await k.createTeam('quiet', { owner: 'ann' });
+  const ann = await appSignIn(k, 'ann', 'quiet');
+  await k.setTeamGuidance(await k.openSession('ann', { team: 'old' }), 'Old.');
+  await k.archive({ team: 'old' });
+  await k.setTeamGuidance(await k.openSession('ann', { team: 'web' }), 'Web.');
+  await k.deleteOwnAccount(ann.access, 'ann');
+  const rows = (await k.db.query<{ team_id: string; guidance: string; guidance_set_by: string }>(`select team_id, guidance, guidance_set_by from team_chat where guidance_version > 0 order by 1`)).rows;
+  expect(rows.map((r) => [r.team_id, r.guidance])).toStrictEqual([['old', 'Old.'], ['web', 'Web.']]);
+  for (const r of rows) expect(r.guidance_set_by).toMatch(/^deleted-/);
+  // The other owner still reads it, and writes over it.
+  const bo = await k.openSession('bo', { team: 'web' });
+  expect((await k.readAgentConfig(bo)).guidance).toMatchObject({ text: 'Web.', version: 1 });
+  await k.setTeamGuidance(bo, 'Web, by Bo.', 1);
+  expect((await k.readAgentConfig(bo)).guidance).toMatchObject({ text: 'Web, by Bo.', version: 2, set_by: 'bo' });
+});
+
 test('every column that names an actor is carried by a foreign key or re-keyed by konnect, and every reference to a team is erased with it', async () => {
   const k = await openKonnect();
+  // Each foreign key to an actor or an account carries a change of its id (deleting an account
+  // re-keys its actor), but those that hold a generated kind beside it.
+  const stuck = (await k.db.query<{ fk: string }>(
+    `select replace(conrelid::regclass::text, '"', '') || '.' || conname as fk from pg_constraint
+      where contype = 'f' and confrelid in ('actor'::regclass, 'account'::regclass) and confupdtype <> 'c' order by 1`)).rows.map((r) => r.fk);
+  expect(stuck).toStrictEqual(KEYS_THAT_STAY);
   const fk = new Set((await k.db.query<{ col: string }>(
     `select replace(f.conrelid::regclass::text, '"', '') || '.' || a.attname as col from pg_constraint f
        join pg_attribute a on a.attrelid = f.conrelid and a.attnum = any(f.conkey)
