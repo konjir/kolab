@@ -29,9 +29,9 @@ import { levelFor, levelLines, type Runs } from './levels.js';
 import type { Level } from './args.js';
 import { forgetEverywhere } from './remembered.js';
 import { checkMcpServer, type ProfileMcp } from './mcp-check.js';
-import { HARNESSES, INSTALL, checkLabel, dropOldEntry, entryEnv, keepKonnect, konnectCommand, levelArgs, listenList, serverName, serversFor, setUpAgents, shellLine, startTool, toolCommand, writeInstructions, type ProfileStart, type Tool } from './agents.js';
+import { HARNESSES, INSTALL, checkLabel, codexStartsBare, dropOldEntry, entryEnv, keepKonnect, konnectCommand, levelArgs, listenList, serverName, serversFor, setUpAgents, shellLine, startTool, toolCommand, writeInstructions, type ProfileStart, type Tool } from './agents.js';
 import { NotYet, Refused, TeamClient } from './client.js';
-import { PROFILE, ProfileGone, configFile, configFor, isConfig, keepConfig, readKept, type AgentConfig, type Profile } from './config.js';
+import { PROFILE, ProfileGone, configFile, configFor, isConfig, keepConfig, readKept, versionsRead, type AgentConfig, type Profile } from './config.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { ASK_HOOK_SECONDS, answer, askingHost, questions } from './cmd-ask.js';
@@ -441,7 +441,7 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   const start = tool === 'opencode' ? { more: {}, said: [] } : profileStart(ctx, team, name, tool, config?.profile, prompt);
   for (const line of start.said) ctx.err(`${name}: ${line}`);
   let run;
-  try { run = toolCommand(tool, server, entry, a.extra, prompt, harnessFile(team, name, ctx.env), runs.level, askHook(team, name, ctx.env), undefined, start.more); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
+  try { run = toolCommand(tool, server, entry, a.extra, prompt, harnessFile(team, name, ctx.env), runs.level, askHook(team, name, ctx.env), undefined, { ...start.more, read: versionsRead(config) }); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
   const session = sessionName(team, name);
   // Looked at now: allowing agents in the browser can take minutes, and another run may have started this one meanwhile.
   if (await sessionOf(ctx, kind, team, name)) throw new Refused(`your agent ${name} is running in the background here already, so it wasn't started again.`);
@@ -645,7 +645,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       const start = profileStart(ctx, team, name, tool, config?.profile, prompt);
       said.push(...start.said);
       let run;
-      try { run = toolCommand(tool, server, entry, extra, prompt, harnessFile(team, name, ctx.env), runs.level, askHook(team, name, ctx.env), openCode, start.more); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
+      try { run = toolCommand(tool, server, entry, extra, prompt, harnessFile(team, name, ctx.env), runs.level, askHook(team, name, ctx.env), openCode, { ...start.more, read: versionsRead(config) }); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
       const dropped = tool === 'claude' ? dropOldEntry(ctx.cwd, server, name) : undefined;
       if (dropped) said.push(`Took ${server} out of ${printable(dropped)}, where an earlier konnect wrote it: Claude Code is given it on its command line now.`);
       ctx.err([
@@ -653,7 +653,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
         ...levelWords(runs, tool, extra, { profile }),
         ...guidanceLines(team, config),
         ...said,
-        ...(tool === 'codex' ? [extra.length
+        ...(tool === 'codex' ? [!codexStartsBare(extra)
           ? 'Codex 0.149 or later is woken by messages once the agent has used one of its konnect tools; an earlier Codex receives at the start of each turn.'
           : 'Codex starts with a first turn that receives what waits. From then on messages wake it (Codex 0.149 or later; an earlier one receives at the start of each turn).'] : []),
       ].join('\n'));
