@@ -103,9 +103,11 @@ resource "aws_security_group" "db" {
   tags        = { Name = "${var.name}-db" }
 }
 
+# A rule's description takes only a-z, A-Z, 0-9, spaces and ._-:/()#,@[]+=&;{}!$* (no apostrophe):
+# EC2 refuses anything else at apply, which no plan or mocked test catches.
 resource "aws_vpc_security_group_ingress_rule" "db_from_server" {
   security_group_id            = aws_security_group.db.id
-  description                  = "Postgres from konnect's server instance"
+  description                  = "Postgres from the konnect server instance"
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
