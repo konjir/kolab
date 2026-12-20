@@ -180,10 +180,10 @@ test('the task: the image on Fargate, its settings KONJIR_* variables, its secre
   template.hasResourceProperties('AWS::SecretsManager::Secret', { SecretString: { Ref: 'GitHubClientSecret' } });
 });
 
-test('one task, and a deployment stops the old before it starts the new; a release that never turns healthy is rolled back', () => {
+test('one task, and a deployment starts the new before it drains the old, so an update has no gap; a release that never turns healthy is rolled back', () => {
   template.hasResourceProperties('AWS::ECS::Service', {
     DesiredCount: 1, LaunchType: 'FARGATE',
-    DeploymentConfiguration: { MinimumHealthyPercent: 0, MaximumPercent: 100, DeploymentCircuitBreaker: { Enable: true, Rollback: true } },
+    DeploymentConfiguration: { MinimumHealthyPercent: 100, MaximumPercent: 200, DeploymentCircuitBreaker: { Enable: true, Rollback: true } },
     LoadBalancers: [{ ContainerName: 'konnect', ContainerPort: 7420, TargetGroupArn: { Ref: 'Targets' } }],
     EnableExecuteCommand: true,
   });

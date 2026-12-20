@@ -10,9 +10,12 @@
  * parameters whose values are known only at deploy time; CDK's higher-level constructs need them
  * at synthesis.
  *
- * - Compute: konnect's image (deploy/image) on ECS Fargate, one task. A deployment stops the old task
- *   before it starts the new (minimum 0%, maximum 100%), so two releases never share the database;
- *   the circuit breaker rolls back a release whose task never turns healthy.
+ * - Compute: konnect's image (deploy/image) on ECS Fargate, one task. A deployment starts the new
+ *   task and moves traffic to it once healthy before it drains the old (minimum 100%, maximum 200%),
+ *   so an update has no gap in service; for that minute or two two releases share the database, as
+ *   the server allows (migrations under a lock, live events through Postgres's notifications, jobs
+ *   claimed with skip locked; README, "Changing the schema", keeps a migration from breaking the
+ *   release before it). The circuit breaker rolls back a release whose task never turns healthy.
  * - Database: RDS for PostgreSQL 18, encrypted, deletion protection on, automated backups, the
  *   master password managed by RDS in Secrets Manager, a snapshot kept when the stack is deleted
  *   or the instance replaced, reachable only from the task, TLS verified (rds.force_ssl is on by
@@ -343,11 +346,11 @@ export class KonnectStack extends Stack {
       aliasTarget: { dnsName: lb.attrDnsName, hostedZoneId: lb.attrCanonicalHostedZoneId, evaluateTargetHealth: false },
     }), hasZone);
 
-    // ---- The service: one task, the old stopped before the new starts.
+    // ---- The service: one task; a deployment starts the new and drains the old once the new is healthy.
     const cluster = new ecs.CfnCluster(this, 'Cluster', {});
     const service = new ecs.CfnService(this, 'Service', {
       cluster: cluster.ref, taskDefinition: task.ref, launchType: 'FARGATE', desiredCount: 1, platformVersion: 'LATEST',
-      deploymentConfiguration: { minimumHealthyPercent: 0, maximumPercent: 100, deploymentCircuitBreaker: { enable: true, rollback: true } },
+      deploymentConfiguration: { minimumHealthyPercent: 100, maximumPercent: 200, deploymentCircuitBreaker: { enable: true, rollback: true } },
       // Room for a release's migrations before the load balancer's checks count.
       healthCheckGracePeriodSeconds: 300,
       loadBalancers: [{ containerName: 'konnect', containerPort: PORT, targetGroupArn: targets.ref }],
@@ -382,7 +385,7 @@ export class KonnectStack extends Stack {
     fromLogs('AdminsGranted', '{ $.event = "admin_granted" }', { threshold: 1, periods: 1, description: 'Someone was made a konnect admin (the first, by InitialAdmin, included). Check it was meant.' });
     const lbDims = [{ name: 'LoadBalancer', value: lb.attrLoadBalancerFullName }];
     alarm('Unhealthy', {
-      alarmDescription: 'konnect has had no healthy task behind its load balancer for 5 minutes (a deployment stops the old task first, for a minute or two). Its logs say why; the ECS service\'s events say whether tasks are failing to start.',
+      alarmDescription: 'konnect has had no healthy task behind its load balancer for 5 minutes. Its logs say why; the ECS service\'s events say whether tasks are failing to start.',
       namespace: 'AWS/ApplicationELB', metricName: 'HealthyHostCount', dimensions: [...lbDims, { name: 'TargetGroup', value: targets.attrTargetGroupFullName }],
       statistic: 'Minimum', period: 60, evaluationPeriods: 5, threshold: 1, comparisonOperator: 'LessThanThreshold', treatMissingData: 'breaching',
     });
