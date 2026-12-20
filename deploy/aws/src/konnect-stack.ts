@@ -12,7 +12,8 @@
  *
  * - Compute: konnect's image (deploy/image) on ECS Fargate, one task. A deployment starts the new
  *   task and moves traffic to it once healthy before it drains the old (minimum 100%, maximum 200%),
- *   so an update has no gap in service; for that minute or two two releases share the database, as
+ *   so an update has no gap in service (unless a migration locks a busy table or backfills a large
+ *   one); for that minute or two two releases share the database, as
  *   the server allows (migrations under a lock, live events through Postgres's notifications, jobs
  *   claimed with skip locked; README, "Changing the schema", keeps a migration from breaking the
  *   release before it). The circuit breaker rolls back a release whose task never turns healthy.
