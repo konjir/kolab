@@ -80,9 +80,13 @@
  *
  * The server's instructions are the agent's system prompt, whole, unless the harness was given the
  * prompt itself as it started (KONNECT_PROMPT=given, which konnect agent run says where it hands
- * the prompt over: agents.ts). Then they are short, so the model holds the prompt once: who the
- * agent is and to receive, and where the rest is. For a harness someone opens by hand they are the
- * only way the agent is told anything, and stay whole. The session to the service is opened as
+ * the prompt over to a conversation that starts there: agents.ts). Then they are konnect's own
+ * part, whole (who the agent is, how messages are framed, whom it obeys, what wakes it), and where
+ * the rest is: what people wrote (the team's guidance, the owner's and the profile's instructions,
+ * the memory index, --system-prompt) is in the harness already, and the model holds it once. The
+ * rules are never left to the harness alone: a conversation carried on from an earlier start, or
+ * a subagent, may hold no prompt of konnect's but this. For a harness someone opens by hand the
+ * instructions are the only way the agent is told anything, and stay whole. The session to the service is opened as
  * the server starts and held for as long as it runs, opened again once when the service says it is
  * gone; it holds the subscription that tells the harness when messages wait for the agent (wake.ts).
  */
@@ -106,7 +110,7 @@ import { tmpdir } from 'node:os';
 import { join as joinPath } from 'node:path';
 import { readAll, readOne, send, targetOf, type Block } from './chat.js';
 import { formatLeases, until } from './cmd-lease.js';
-import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, keepConfig, lookNow, readKept, sameBody, saidChange, worded, writer, type AgentConfig, type Profile } from './config.js';
+import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, keepConfig, lookNow, readKept, sameBody, saidChange, versions, versionsRead, worded, writer, type AgentConfig, type Profile } from './config.js';
 import { MAX_SCHEDULES, MAX_SCHEDULE_WORDS, ScheduleTimer, cronLine, localZone, schedFile, scheduleFault, schedulesOf, startCounting, timeSays, unrunnableSays, writable, type ProfileSchedule } from './schedule.js';
 import { channelName, formatChannels, formatTeam, memberJson, printable, shownActor, storedName, type AgentState, type Member } from './names.js';
 import { systemPrompt, systemPromptParts, type PromptParts } from './system-prompt.js';
@@ -114,20 +118,24 @@ import { KeptMembers } from './kept-members.js';
 
 export { framed } from './frame.js';
 
-/** What follows who the agent is, for a harness that was given the prompt as it started. */
+/** What follows konnect's own part, for a harness that was given the prompt as it started. */
 export const PROMPT_WAS_GIVEN = 'The rest of what you run under was given to you as this session started.';
 /** And where it is read as it stands now: said when the service keeps it, so the tool is there. */
 export const PROMPT_IS_NOW = 'konnect_instructions gives it as it is now.';
 
 /**
  * The server's instructions for a harness that was given the agent's system prompt itself as it
- * started (KONNECT_PROMPT=given), so the model isn't told it twice: the first paragraph of
- * konnect's own part (who the agent is, and to receive with konnect_receive), then where the rest
- * is. `kept` is whether konnect_instructions is offered (a service that keeps no configuration
- * offers none).
+ * started (KONNECT_PROMPT=given): konnect's own part, whole, as it stands at this read (who the
+ * agent is and to receive, how a message is framed, artifacts and pins, whose messages it carries
+ * out, what wakes it, that its instructions are kept in konnect), then where the rest is. Only
+ * what people wrote is left to the harness: the team's guidance, the owner's and the profile's
+ * instructions, the memory index and --system-prompt's words. So the rules are in front of the
+ * model whatever its harness kept of the prompt: a conversation carried on, or a subagent, which
+ * is given a tool server's instructions and not the session's system prompt. `kept` is whether
+ * konnect_instructions is offered (a service that keeps no configuration offers none).
  */
 export function givenInstructions(p: PromptParts, kept = true): string {
-  return `${systemPromptParts(p).konnect.split('\n\n')[0]}\n\n${PROMPT_WAS_GIVEN}${kept ? ` ${PROMPT_IS_NOW}` : ''}`;
+  return `${systemPromptParts(p).konnect}\n\n${PROMPT_WAS_GIVEN}${kept ? ` ${PROMPT_IS_NOW}` : ''}`;
 }
 
 /** What `konnect mcp` runs with. */
@@ -145,9 +153,17 @@ export interface McpOptions {
   profile?: string;
   /**
    * The harness was given the agent's system prompt itself as it started (KONNECT_PROMPT=given:
-   * agents.ts): the server's instructions are the short ones (givenInstructions), not the prompt again.
+   * agents.ts): the server's instructions are konnect's own part and where the rest is
+   * (givenInstructions), not what people wrote again.
    */
   promptGiven?: boolean;
+  /**
+   * With `promptGiven`: the versions of what that prompt was made from (KONNECT_PROMPT_READ,
+   * config.ts's versionsRead), which is what the agent has read. What the service holds as the
+   * server starts is compared with them: when it is something else, that isn't kept as read, and
+   * the agent is told as of any later change. Left out, the prompt was made from nothing read.
+   */
+  promptRead?: string;
   /**
    * What konnect agent run started the agent in (KONNECT_RUNS) and on which machine: said with its
    * state (konjir_say_state's runs), with the profile and version it read as it started.
@@ -382,7 +398,12 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     if (name === 'konnect_receive') queued = false;
     const id = (meta as { threadId?: unknown } | undefined)?.threadId;
     // It becomes a word on a command line: only what a session's name looks like is kept.
-    if (opts.codex && typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/.test(id)) thread = id;
+    if (opts.codex && typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/.test(id)) {
+      const named = thread === undefined;
+      thread = id;
+      // Codex can be told only once its session has a name: what it was given as it started and wasn't what the service held is told now.
+      if (named && differs) lookForChanged(true);
+    }
   };
   const wakeCodex = async (notice: string): Promise<boolean> => {
     if (!thread || queued) return false;
@@ -431,6 +452,10 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   /** True once the server stopped waiting for the service and started from what was kept: a read that comes after is never kept as what the agent read. */
   let gaveUp = false;
   let lateRead = () => undefined as void;
+  /** With the prompt given by konnect agent run: the versions of what it was made from, those of nothing when it read nothing. */
+  const givenRead = opts.promptGiven ? opts.promptRead ?? versionsRead(null) : undefined;
+  /** True when what the service held as the server started isn't what the harness was given: the agent is told once there is a harness to tell. */
+  let differs = false;
   /** True when the login itself was refused: nothing is kept beside a login that isn't the agent's. */
   let notItsLogin = false;
   first.catch((e: unknown) => { if (e instanceof SignInError) notItsLogin = true; });
@@ -444,7 +469,18 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
         }
         // In time, it is what the system prompt is made from. Too late, the prompt was made from the kept
         // copy, which stays what the agent has read: it is told of the difference instead (below).
-        if (!gaveUp) keepConfig(keptFile, config);
+        // And when the harness was given the prompt as it started, the agent has read what konnect agent
+        // run read then, which may be older than this (it waited on a browser, or the service couldn't be
+        // asked): this read is kept as read only when it is the same, and a difference is told (below).
+        if (!gaveUp) {
+          if (givenRead === undefined || versions(config) === givenRead) keepConfig(keptFile, config);
+          else {
+            differs = true;
+            // What the agent holds is what konnect agent run kept, which stays; were that gone or another's, it is taken to hold nothing, so everything is told.
+            const k = readKept(keptFile);
+            if (!k || versions(k.config) !== givenRead) keepConfig(keptFile, [k?.latest].find((c) => c && versions(c) === givenRead) ?? NO_CONFIG);
+          }
+        }
         return { owner: c.me.owner ?? undefined, config };
       } catch (e) {
         if (e instanceof NotYet) keepsNone = true;
@@ -468,7 +504,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   // A schedule this konnect can't run doesn't fire, and isn't passed over without a word: said as the agent starts.
   for (const line of unrunnableSays(config?.profile)) log(`konnect: ${line}`);
   const parts: PromptParts = { team: opts.team, name: opts.label, owner, actFor: opts.actFor, directedBy: opts.directedBy, wakeOn: opts.wakeOn, own: opts.own, ...(config ? { config } : {}) };
-  // The whole prompt, unless the harness was given it as it started: then only who the agent is, and where the rest is.
+  // The whole prompt, unless the harness was given it as it started: then konnect's own part, and where the rest is.
   const instructions = opts.promptGiven ? givenInstructions(parts, !keepsNone) : systemPrompt(parts);
 
   const server = new McpServer({ name: 'konnect', version: '0.2.0' }, {
@@ -1095,7 +1131,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   // service has answered, whichever comes last, it is told if the service holds something else.
   let harnessReady = false;
   lateRead = () => { if (harnessReady) lookForChanged(true); };
-  server.server.oninitialized = () => { harnessReady = true; if (gaveUp) lookForChanged(true); };
+  server.server.oninitialized = () => { harnessReady = true; if (gaveUp || differs) lookForChanged(true); };
   await server.connect(transport);
 
   // Its schedules, looked at every few seconds for as long as this server is what wakes the harness.

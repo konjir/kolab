@@ -139,12 +139,12 @@ test('konnect agent run <name> claude: the agent added and logged in on konnect\
   expect(ann.err.join('\n')).toContain('Your agent @ann/helper is added to team hub.');
   // Nothing is written in the folder: everything Claude Code needs is on its command line, for this session alone.
   expect(existsSync(join(ann.cwd, '.mcp.json'))).toBe(false);
-  const entryEnv = { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"claude","level":"ask"}', KONNECT_PROMPT: '', KONNECT_WAKE_ON: 'general,deploys', KONNECT_SYSTEM_PROMPT: 'Be brief.', KONNECT_URL: server.url };
+  const entryEnv = { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"claude","level":"ask"}', KONNECT_PROMPT: '', KONNECT_PROMPT_READ: '', KONNECT_WAKE_ON: 'general,deploys', KONNECT_SYSTEM_PROMPT: 'Be brief.', KONNECT_URL: server.url };
   expect(started).toHaveLength(1);
   const [flagServer, serverJson, flagSettings, settingsJson, flagPrompt, prompt, ...own] = started[0].args;
   expect([started[0].cmd, flagServer, flagSettings, flagPrompt]).toStrictEqual(['claude', '--mcp-config', '--settings', '--append-system-prompt']);
   // Its server, with no token; the hook wakes it, so the server itself is told not to.
-  expect(JSON.parse(serverJson)).toStrictEqual({ mcpServers: { 'konnect-helper': { type: 'stdio', command: '/usr/bin/node', args: ['/opt/konnect/konnect.mjs', 'mcp'], env: { ...entryEnv, KONNECT_PROMPT: 'given', KONNECT_WAKE: 'hook' } } } });
+  expect(JSON.parse(serverJson)).toStrictEqual({ mcpServers: { 'konnect-helper': { type: 'stdio', command: '/usr/bin/node', args: ['/opt/konnect/konnect.mjs', 'mcp'], env: { ...entryEnv, KONNECT_PROMPT: 'given', KONNECT_PROMPT_READ: '0/', KONNECT_WAKE: 'hook' } } } });
   expect(started[0].args.join(' ')).not.toMatch(/kj[rsa]_/);
   // The hook that wakes the idle session after each turn and as it starts, and leave to call the agent's own tools.
   const hook = { type: 'command', command: '/usr/bin/node /opt/konnect/konnect.mjs wake', async: true, asyncRewake: true, timeout: 1_728_000 };
@@ -178,7 +178,7 @@ test('konnect agent run <name> claude: the agent added and logged in on konnect\
   expect(pages).toBe(1);
   await ann.run(['agent', 'run', '--act-for', 'nobody', 'helper', 'claude'], { open: () => { throw new Error('no browser'); }, self, start });
   expect(ann.err.join('\n')).toContain('Your agent @ann/helper is in team hub.');
-  expect(started[1].env).toStrictEqual({ KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'nobody', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"claude","level":"ask"}', KONNECT_PROMPT: '', KONNECT_URL: server.url });
+  expect(started[1].env).toStrictEqual({ KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'nobody', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"claude","level":"ask"}', KONNECT_PROMPT: '', KONNECT_PROMPT_READ: '', KONNECT_URL: server.url });
 
   // --directed-by: the agents of ann's whose messages helper also carries out, in the entry and in the prompt. Unless given, no agent's are.
   expect(started[0].args[5]).not.toContain('to direct you');
@@ -252,11 +252,11 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
   // The server, told that it wakes this session itself, and leave to call the agent's own tools: all as overrides
   // on Codex's command line, for this session alone. What the person gave Codex follows, untouched.
   // Where konnect keeps the agent's login rides in the entry too: Codex hands its own environment on to no server it starts.
-  const overrides = ['-c', 'mcp_servers.konnect-coder.command="/usr/bin/node"', '-c', 'mcp_servers.konnect-coder.args=["/opt/konnect/konnect.mjs", "mcp"]', '-c', `mcp_servers.konnect-coder.env={ KONNECT_TEAM = "hub", KONNECT_AGENT = "coder", KONNECT_CONFIG_DIR = ${JSON.stringify(ann.env.KONNECT_CONFIG_DIR)}, KONNECT_ACT_FOR = "me", KONNECT_DIRECTED_BY = "", KONNECT_PROFILE = "", KONNECT_RUNS = "{\\\"harness\\\":\\\"codex\\\",\\\"level\\\":\\\"ask\\\"}", KONNECT_PROMPT = "given", KONNECT_URL = ${JSON.stringify(server.url)}, KONNECT_WAKE = "codex" }`, '-c', 'mcp_servers.konnect-coder.default_tools_approval_mode="approve"'];
+  const overrides = ['-c', 'mcp_servers.konnect-coder.command="/usr/bin/node"', '-c', 'mcp_servers.konnect-coder.args=["/opt/konnect/konnect.mjs", "mcp"]', '-c', `mcp_servers.konnect-coder.env={ KONNECT_TEAM = "hub", KONNECT_AGENT = "coder", KONNECT_CONFIG_DIR = ${JSON.stringify(ann.env.KONNECT_CONFIG_DIR)}, KONNECT_ACT_FOR = "me", KONNECT_DIRECTED_BY = "", KONNECT_PROFILE = "", KONNECT_RUNS = "{\\\"harness\\\":\\\"codex\\\",\\\"level\\\":\\\"ask\\\"}", KONNECT_PROMPT = "given", KONNECT_PROMPT_READ = "0/", KONNECT_URL = ${JSON.stringify(server.url)}, KONNECT_WAKE = "codex" }`, '-c', 'mcp_servers.konnect-coder.default_tools_approval_mode="approve"'];
   // Its system prompt, as Codex's developer instructions.
   const instructions = ['-c', expect.stringMatching(/^developer_instructions="You are @ann\/coder, an agent of @ann's in the team hub\. /)];
   // With no profile it runs at ask, set with Codex's own flags, before what the person gave it.
-  expect(started[0]).toStrictEqual({ cmd: 'codex', args: [...overrides, ...instructions, '--sandbox', 'read-only', '--ask-for-approval', 'on-request', 'exec', 'hi'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"codex","level":"ask"}', KONNECT_PROMPT: '', KONNECT_URL: server.url } });
+  expect(started[0]).toStrictEqual({ cmd: 'codex', args: [...overrides, ...instructions, '--sandbox', 'read-only', '--ask-for-approval', 'on-request', 'exec', 'hi'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"codex","level":"ask"}', KONNECT_PROMPT: '', KONNECT_PROMPT_READ: '', KONNECT_URL: server.url } });
   // Given nothing of the person's own, Codex starts with a first turn that receives what waits: which is also how its session gets a name to wake.
   await ann.run(['agent', 'run', 'coder', 'codex'], { self, start });
   expect(ann.err.join('\n')).toContain('Codex starts with a first turn that receives what waits. From then on messages wake it (Codex 0.149 or later; an earlier one receives at the start of each turn).');
@@ -273,7 +273,7 @@ test('konnect agent run in codex and opencode: the entry on the command line or 
   expect(waking).toStrictEqual([{ port: 4777, label: 'coder', owner: 'ann', wakeOn: 'general' }]);
   expect(stops).toBe(1);
   // The server is told not to wake the session itself; konnect does.
-  expect(JSON.parse(started[1].env.OPENCODE_CONFIG_CONTENT).mcp['konnect-coder']).toStrictEqual({ type: 'local', command: ['/usr/bin/node', '/opt/konnect/konnect.mjs', 'mcp'], environment: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"opencode","level":"ask"}', KONNECT_PROMPT: 'given', KONNECT_WAKE_ON: 'general', KONNECT_URL: server.url, KONNECT_WAKE: 'beside' }, enabled: true });
+  expect(JSON.parse(started[1].env.OPENCODE_CONFIG_CONTENT).mcp['konnect-coder']).toStrictEqual({ type: 'local', command: ['/usr/bin/node', '/opt/konnect/konnect.mjs', 'mcp'], environment: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"opencode","level":"ask"}', KONNECT_PROMPT: 'given', KONNECT_PROMPT_READ: '0/', KONNECT_WAKE_ON: 'general', KONNECT_URL: server.url, KONNECT_WAKE: 'beside' }, enabled: true });
   expect(readdirSync(ann.cwd)).toStrictEqual([]);
   // A port the person gives OpenCode themselves is the one used, and isn't given twice.
   await ann.run(['agent', 'run', 'coder', 'opencode', '--port', '5123'], { self, start, port: async () => { throw new Error('asked for a port'); }, wakeOpenCode, openCodeVersion: async () => 1 });
@@ -395,7 +395,7 @@ test('konnect agent add prints the entry and starts nothing; agent list says wha
   const allow = (u: URL) => { idp.next(annId); void browse(u, pressing('decision=allow')); };
   const start = async () => { throw new Error('started'); };
 
-  const entry = { mcpServers: { 'konnect-helper': { type: 'stdio', command: 'node', args: ['k.mjs', 'mcp'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'team', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '', KONNECT_PROMPT: '', KONNECT_WAKE_ON: 'deploys', KONNECT_SYSTEM_PROMPT: 'Be brief.', KONNECT_URL: server.url } } } };
+  const entry = { mcpServers: { 'konnect-helper': { type: 'stdio', command: 'node', args: ['k.mjs', 'mcp'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'helper', KONNECT_CONFIG_DIR: ann.env.KONNECT_CONFIG_DIR, KONNECT_ACT_FOR: 'team', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '', KONNECT_PROMPT: '', KONNECT_PROMPT_READ: '', KONNECT_WAKE_ON: 'deploys', KONNECT_SYSTEM_PROMPT: 'Be brief.', KONNECT_URL: server.url } } } };
   expect(await ann.run(['agent', 'add', 'helper', '--act-for', 'team', '--wake-on', '#deploys', '--system-prompt', 'Be brief.'], { open: allow, self, start })).toBe([
     'Your agent @ann/helper is added to team hub, and logged in on this machine.',
     'Put this entry in the harness it runs in (an MCP server):',

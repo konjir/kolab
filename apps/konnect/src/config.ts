@@ -172,7 +172,10 @@ export function keepConfig(file: string, config: AgentConfig) {
  * has been written, so a team with none reads as it did before there was any. Memory is not
  * instructions.
  */
-const versions = (c: AgentConfig) => `${c.instructions.version}${c.team_instructions?.version ? `+${c.team_instructions.version}` : ''}/${c.profile ? `${c.profile.name}@${c.profile.version}` : ''}${c.guidance?.version ? `/guidance@${c.guidance.version}` : ''}`;
+export const versions = (c: AgentConfig) => `${c.instructions.version}${c.team_instructions?.version ? `+${c.team_instructions.version}` : ''}/${c.profile ? `${c.profile.name}@${c.profile.version}` : ''}${c.guidance?.version ? `/guidance@${c.guidance.version}` : ''}`;
+
+/** The versions of what `konnect agent run` made a prompt from, as it tells them to the agent's own server: those of nothing, when it read nothing. */
+export const versionsRead = (c: AgentConfig | null | undefined) => versions(c ?? NO_CONFIG);
 
 /**
  * What to tell an agent whose instructions are `now`, when they aren't what it last read (`kept`)

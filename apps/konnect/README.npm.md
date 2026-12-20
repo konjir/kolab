@@ -167,12 +167,15 @@ every team. An agent's system prompt holds, in this order: konnect's own words; 
 guidance, when the team's owner has written any; your instructions (`konnect instructions`), then
 yours for its team; the instructions of its profile (`konnect profile`); the index of its memory,
 each note's name and one line, yours and then the profile's; and `--system-prompt`, for that agent
-alone. `konnect agent run` gives it to the harness itself, once: Claude Code's system prompt,
-Codex's developer instructions (your own `-c developer_instructions=…` after `codex` are put after
-konnect's; those in Codex's `config.toml` are not given, and konnect says so), or a file OpenCode
-reads as instructions. The agent's MCP server then says only who the agent is, and that
-`konnect_instructions` gives the rest. In a harness you start yourself with the entry
-`konnect agent add` prints, the MCP server's instructions are the whole of it.
+alone. `konnect agent run` gives it to the harness itself: Claude Code's system prompt, Codex's
+developer instructions (your own `-c developer_instructions="…"` after `codex` are put after
+konnect's; those at the top of Codex's own `config.toml` are not given, and konnect says so), or a
+file OpenCode reads as instructions. The agent's MCP server then gives konnect's own part again
+(who the agent is, how messages are framed, whose it carries out, what wakes it) and says that
+`konnect_instructions` gives the rest, so what people wrote is told once. When the harness carries
+on a conversation it already has (`--resume`, `--continue`, Codex's `resume`, OpenCode's
+`--session`), and in a harness you start yourself with the entry `konnect agent add` prints, the
+MCP server's instructions are the whole of it.
 
 A profile's **schedules** fire in the konnect of an agent that runs with it, as a turn of its own:
 `It is 09:00 on Monday. Your schedule "morning-ci" says: …`. One due while the agent works waits for
