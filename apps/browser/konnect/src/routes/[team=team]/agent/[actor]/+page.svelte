@@ -1,8 +1,9 @@
 <!--
   An agent, anyone's: its owner's initials with an agent's mark and its state's dot, and whose it
-  is. One of yours (docs/plans/konnect-control-board.md, step 2): what it is doing and what a
-  running one started with, as a short list, its profile marked when that has moved on since; the
-  profile it runs with from its next start, chosen here; and what you do with it, in one card:
+  is. One of yours (docs/plans/konnect-control-board.md, step 2): what it is doing, what it needs
+  of you (in the board's words), whether it is signed in here, and what a running one started
+  with, as a short list, its profile marked when that has moved on since; the profile it runs with
+  from its next start, chosen here, a refused choice said under the select; and what you do with it, in one card:
   message it, start it (RunCommand's dialog, the agent fixed), clear your conversation with it, and
   remove it from the team, which asks first. Someone else's: its state and whether it is signed in
   here, a button for your own DM with it, and its owner. Back goes to Agents for one of yours, to
@@ -16,7 +17,7 @@
   import { Avatar, Icon, presenceOf } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
   import { DELETED_ACCOUNT } from '@konjir/types';
-  import { behind, harnessName, saidOf } from '#lib/agent-config.ts';
+  import { behind, harnessName, needsOf, saidOf, stateWord } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import ClearConversation from '#lib/ClearConversation.svelte';
   import { handleOf, isGone } from '#lib/names.ts';
@@ -46,6 +47,8 @@
   const label = $derived(status?.label ?? (m?.owner && actor.startsWith(`${m.owner}-`) ? actor.slice(m.owner.length + 1) : actor));
   const doing = $derived(status?.state ?? m?.state);
   const runs = $derived(status?.runs);
+  /** What it needs of its owner, in the board's words: its state is its best session's, and a note is a blocked or failed one's, so the note is said here and not after the state. */
+  const needs = $derived(status ? needsOf(status) : []);
   const chosen = $derived(status?.profile ?? null);
   const now = $derived(runs?.profile ? profiles.data?.find((p) => p.name === runs.profile) : undefined);
   /** The button Start was opened from, while it is open. */
@@ -53,16 +56,18 @@
   let clearing = $state(false);
   let busy = $state(false);
   let problem = $state<string>();
+  /** Why a choice of profile was refused, said under the select. */
+  let profileProblem = $state<string>();
   let changedTo = $state<string | null | undefined>();
   async function choose(select: HTMLSelectElement) {
     const profile = select.value || null;
     if (busy || profile === chosen) return;
-    busy = true; problem = undefined;
+    busy = true; profileProblem = undefined;
     try {
       await (await session.api(data.team)).setAgentProfile(label, profile ?? '');
       changedTo = profile;
       await qc.invalidateQueries({ queryKey: keys.myAgents(data.team) });
-    } catch (e) { problem = saidOf(e); select.value = chosen ?? ''; } finally { busy = false; }
+    } catch (e) { profileProblem = saidOf(e); select.value = chosen ?? ''; } finally { busy = false; }
   }
   /** Removes it from the team, asked first in the words People asks in, and goes to Agents. */
   async function remove() {
@@ -94,7 +99,9 @@
   {#if yours}
     <section class="k-section">
       <dl class="k-card facts" data-testid="agent-facts">
-        <div><dt>State</dt><dd data-testid="agent-state">{doing === 'blocked' ? 'Waiting on you' : STATES[doing ?? ''] ?? 'Not running'}{status?.note ? `: ${status.note}` : ''}</dd></div>
+        <div><dt>State</dt><dd data-testid="agent-state">{stateWord(doing)}</dd></div>
+        {#if needs.length}<div><dt>Needs you</dt><dd data-testid="agent-needs">{needs.join(' · ')}</dd></div>{/if}
+        <div><dt>Sign-in</dt><dd data-testid="agent-here">{m?.here ? 'Signed in here' : 'Not signed in'}</dd></div>
         {#if runs}
           <div><dt>Harness</dt><dd data-testid="agent-harness">{runs.harness ? `${harnessName(runs.harness)}${runs.harness_version ? ` ${runs.harness_version}` : ''}` : 'One konnect didn\'t start'}</dd></div>
           {#if runs.machine}<div><dt>Machine</dt><dd data-testid="agent-machine">{runs.machine}</dd></div>{/if}
@@ -103,7 +110,7 @@
           {#if runs.konnect}<div><dt>konnect</dt><dd data-testid="agent-konnect">{runs.konnect}</dd></div>{/if}
         {/if}
       </dl>
-      {#if doing && !runs}<p class="k-body small" data-testid="agent-runs-unsaid">Running, with a konnect too old to say what it started with.</p>{/if}
+      {#if status?.state && !runs}<p class="k-body small" data-testid="agent-runs-unsaid">Running, with a konnect too old to say what it started with.</p>{/if}
       {#if behind(runs, now)}<p class="k-body small" data-testid="agent-behind">Profile {now!.name} is at version {now!.version} now: its instructions reach it as it runs; its level, model and MCP servers at its next start.</p>{/if}
     </section>
     <section class="k-section">
@@ -121,6 +128,7 @@
           <p class="k-body small gone" data-testid="agent-profile-gone">Profile {chosen} is gone: it won't start until you choose another, or none.</p>
         {/if}
       </div>
+      {#if profileProblem}<p class="k-problem" role="alert" data-testid="agent-profile-problem">{profileProblem}</p>{/if}
       {#if changedTo !== undefined}<p class="k-body small" data-testid="agent-profile-changed">It runs with {changedTo ?? 'no profile'} from its next start.</p>{/if}
     </section>
     <section class="k-section">

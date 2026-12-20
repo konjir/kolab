@@ -2,7 +2,7 @@
 <script lang="ts">
   import { Icon } from '@konjir/browser-ui';
 
-  /** `who`: how it can have changed, when no agent writes it (a team's guidance, which only its owner does). */
+  /** `who`: how it can have changed, when no agent writes it (a team's guidance, which only its owners do). */
   interface Props { what: string; who?: string; onreload: () => void }
   let { what, who = 'an agent of yours wrote to it, or you did somewhere else', onreload }: Props = $props();
 </script>

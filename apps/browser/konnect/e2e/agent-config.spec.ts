@@ -89,6 +89,15 @@ test('her instructions in hub are edited, saved and read again; their history is
   await page.getByTestId('memory').click();
   await expect(page.getByTestId('new-note')).toBeVisible();
   await expect(page.getByTestId(`note-${note}`)).toHaveCount(0);
+
+  // In ops, Ed's team, she has written no instructions of her own: their history says so, and is no error.
+  await page.goto(`${KONNECT}/ops/instructions`);
+  await expect(page.getByTestId('instructions-own-text')).toHaveValue('');
+  await page.getByTestId('history').click();
+  await expect(page).toHaveURL(`${KONNECT}/ops/changes?instructions=1`);
+  await expect(page.getByTestId('no-changes')).toHaveText('Nothing written yet.');
+  await expect(page.getByTestId('changes').getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="change-"]')).toHaveCount(0);
 });
 
 test('a profile is made, edited in its five sections with names chosen from hub, saved with one Save, refused when it was written elsewhere meanwhile, removed, and put back from Changes', async ({ page }) => {

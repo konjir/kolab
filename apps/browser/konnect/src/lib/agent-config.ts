@@ -31,6 +31,13 @@ export const countOf = (text: string, max: number) => `${textLength(text).toLoca
 export const isStale = (e: unknown) => e instanceof KonnectRefused && /\b(is|are) at version \d+|\bthere is no .+ to have read at version \d+/.test(e.message);
 
 /**
+ * True when the versions of the person's own instructions were asked for and refused because they
+ * have written none yet ("ann has written no instructions of their own yet: there is no version of
+ * them"): their history has nothing to list, which is no error.
+ */
+export const isUnwritten = (e: unknown) => e instanceof KonnectRefused && /\bhas written no instructions of their own yet: there is no version of them\b/.test(e.message);
+
+/**
  * What went wrong, for a person to read: the server words its refusals for whoever calls its tools,
  * so the kind of error it leads with and the tools it names are left out.
  */
@@ -311,10 +318,17 @@ export function needsOf(a: Pick<AgentStatus, 'needs_you' | 'note'>): string[] {
   ];
 }
 
-/** What a running agent started with, in a row: harness · machine · level · profile; one that isn't running, the profile kept for it alone. */
-export function boardRuns(a: Pick<AgentStatus, 'runs' | 'profile'>): string {
+/** Said of an agent that runs and hasn't said what it started with: konnect on its machine is from before it could. */
+export const RUNS_UNSAID = 'started by an older konnect';
+
+/**
+ * What a running agent started with, in a row: harness · machine · level · profile; one that runs
+ * and hasn't said, that its konnect is too old to (the profile kept for it is what its next start
+ * takes, not what it runs with); one that isn't running, the profile kept for it alone.
+ */
+export function boardRuns(a: Pick<AgentStatus, 'state' | 'runs' | 'profile'>): string {
   const r = a.runs;
-  if (!r) return a.profile ?? '';
+  if (!r) return a.state ? RUNS_UNSAID : a.profile ?? '';
   return [r.harness ? harnessName(r.harness) : null, r.machine, r.level, r.profile].filter(Boolean).join(' · ');
 }
 

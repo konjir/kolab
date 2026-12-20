@@ -50,6 +50,14 @@
   const made = $derived(panelLine({ agent, harness, profile, kept, team, teams: teams.data?.teams.length ?? 1 }));
   const cannot = $derived(harnessCannot(harness, profile ? profiles.data?.find((p) => p.name === profile) : undefined));
 
+  /**
+   * A click on the backdrop closes it, when the press began there too: a selection of the command
+   * dragged out past the dialog's edge ends in a click on the dialog as well, and closes nothing.
+   */
+  let pressed: EventTarget | null = null;
+  const press = (e: PointerEvent) => { pressed = e.target; };
+  const outside = (e: MouseEvent) => { if (e.target === dialog && pressed === dialog) dialog?.close(); };
+
   let copied = $state(false);
   async function copy() {
     if (!('line' in made)) return;
@@ -58,7 +66,7 @@
 </script>
 
 <dialog bind:this={dialog} class="sheet" class:pop={desk.current && !!at} style:--top="{at?.top ?? 0}px" style:--left="{at?.left ?? 0}px" aria-labelledby="run-title" data-testid="run-command"
-  {onclose} onclick={(e) => { if (e.target === dialog) dialog?.close(); }}>
+  {onclose} onpointerdown={press} onclick={outside}>
   <div class="run">
     <div class="head">
       <h2 id="run-title">{fixedAgent !== undefined ? `Start ${fixedAgent}` : startProfile ? `Start an agent with ${startProfile}` : 'Start an agent'}</h2>

@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { KonnectRefused } from '@konjir/konnect-client';
 import type { ActFor, AgentProfile } from '@konjir/types';
 import {
-  ACT_FOR_CHOICES, accountsOf, actForShown, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LIMITS,
+  ACT_FOR_CHOICES, accountsOf, actForShown, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, isUnwritten, LIMITS,
   namesOf, noteNameProblem, permissionsOf, profileNameProblem, saidOf, toggled, wakeOnProblem, whatOf,
   behind, boardOrder, boardRuns, needsOf, stateWord, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
   emptyMcpForm, formOf, looksSecret, mcpFormProblem, mcpWhat, modelsDraftOf, modelsOf, serverOf, urlLooksSecret,
@@ -118,6 +118,15 @@ describe('what the screens check and say', () => {
     expect(isStale(new Error('profile reviewer is at version 4 now'))).toBe(false);
   });
 
+  test('the history of instructions never written is known by the server\'s words, and no other refusal is', () => {
+    expect(isUnwritten(new KonnectRefused('TenancyError: ann has written no instructions of their own yet: there is no version of them'))).toBe(true);
+    expect(isUnwritten(new KonnectRefused('TenancyError: ann has no profile reviewer: konjir_list_profiles lists them'))).toBe(false);
+    expect(isUnwritten(new KonnectRefused('TenancyError: there is no note deploy in ann\'s own memory: konjir_list_notes lists them'))).toBe(false);
+    expect(isUnwritten(new KonnectRefused('TenancyError: your own instructions have no version 3 kept: konjir_list_config_versions lists them'))).toBe(false);
+    expect(isUnwritten(new Error('ann has written no instructions of their own yet: there is no version of them'))).toBe(false);
+    expect(isUnwritten(null)).toBe(false);
+  });
+
   test('a refusal leaves out the kind of error and the tools the server names', () => {
     const said = (text: string) => saidOf(new KonnectRefused(text));
     expect(said('TenancyError: ann has no profile reviewer: konjir_list_profiles lists them')).toBe('Ann has no profile reviewer');
@@ -205,11 +214,15 @@ describe('the board of a person\'s agents', () => {
     expect(needsOf({ needs_you: { mentioned_unread: 2, capped: 1, not_running_with_unread: 3, blocked: 1, failed: 2 }, note: 'May I?' }))
       .toStrictEqual(['Waiting on you: May I?', 'Its last turn failed', '3 unread, not running', '2 for you', '1 past the reply cap']);
   });
-  test('what it runs with: harness · machine · level · profile while it runs, the kept profile alone when it doesn\'t', () => {
-    expect(boardRuns({ runs, profile: 'writer' })).toBe('OpenCode · build-box · edits · researcher');
-    expect(boardRuns({ runs: { ...runs, harness: 'pi', level: null, profile: null }, profile: null })).toBe('pi · build-box');
-    expect(boardRuns({ runs: null, profile: 'writer' })).toBe('writer');
-    expect(boardRuns({ profile: null })).toBe('');
+  test('what it runs with: harness · machine · level · profile while it runs, that its konnect is too old to say when it hasn\'t said, the kept profile alone when it doesn\'t run', () => {
+    expect(boardRuns({ state: 'working', runs, profile: 'writer' })).toBe('OpenCode · build-box · edits · researcher');
+    expect(boardRuns({ state: 'idle', runs: { ...runs, harness: 'pi', level: null, profile: null }, profile: null })).toBe('pi · build-box');
+    // Stopped: the profile kept for it alone, or nothing.
+    expect(boardRuns({ state: null, runs: null, profile: 'writer' })).toBe('writer');
+    expect(boardRuns({ state: null, profile: null })).toBe('');
+    // Running with a konnect too old to say what it started with: that, not the profile kept for its next start.
+    expect(boardRuns({ state: 'running', runs: null, profile: 'writer' })).toBe('started by an older konnect');
+    expect(boardRuns({ state: 'idle', profile: null })).toBe('started by an older konnect');
   });
   test('a state is a word, and none is Not running', () => {
     expect(['working', 'running', 'idle', 'blocked', 'failed', null, undefined].map(stateWord)).toStrictEqual(['Working', 'Running', 'Idle', 'Blocked', 'Failed', 'Not running', 'Not running']);

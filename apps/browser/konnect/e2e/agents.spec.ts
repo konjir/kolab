@@ -6,7 +6,7 @@
  * what it runs with, its profile chosen and the agent removed there; Bo's as it was. Against the
  * local konnect of playwright.config.ts.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { call, konnectApi } from '@konjir/konnect-client';
 import { teamClient } from '@konjir/konnect-client/mcp';
 import { fixedToken } from '@konjir/konnect-client/testing';
@@ -146,6 +146,13 @@ test('the board: a stopped agent and a running one, each with its state, its nam
     // One line at a desk.
     const heights = await page.getByTestId('my-agents').locator('.agent').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
     expect(Math.max(...heights)).toBeLessThan(70);
+
+    // Its page says it the board's way: its state alone, what it needs of her as a row of its own, and whether it is signed in here.
+    await page.getByTestId('my-agent-open-ann-kj').click();
+    await expect(page.getByTestId('agent-state')).toHaveText('Working');
+    await expect(page.getByTestId('agent-needs')).toHaveText('Waiting on you: May I run the tests? · 2 for you · 1 past the reply cap');
+    await expect(page.getByTestId('agent-here')).toHaveText('Not signed in');
+    await expect(page.getByTestId('agent-runs-unsaid')).toHaveCount(0);
   } finally {
     await ann.setAgentProfile('kj', '');
     await ann.removeProfile(profile);
@@ -173,8 +180,10 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     await page.getByTestId(`my-agent-open-${actor}`).click();
     await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}`);
     await expect(page.getByTestId('agent-owner')).toHaveText('Your agent');
-    await expect(page.getByTestId('agent-facts').locator('dt')).toHaveText(['State', 'Harness', 'Machine', 'Level', 'Profile', 'konnect']);
-    await expect(page.getByTestId('agent-facts').locator('dd')).toHaveText(['Idle', 'Codex 0.179.0', 'build-box', 'edits', `${profile}, version 1 (version 2 now)`, '0.13.0']);
+    // It needs nothing of her, so the list has no row for that; it is signed in here, as its own token says.
+    await expect(page.getByTestId('agent-facts').locator('dt')).toHaveText(['State', 'Sign-in', 'Harness', 'Machine', 'Level', 'Profile', 'konnect']);
+    await expect(page.getByTestId('agent-facts').locator('dd')).toHaveText(['Idle', 'Signed in here', 'Codex 0.179.0', 'build-box', 'edits', `${profile}, version 1 (version 2 now)`, '0.13.0']);
+    await expect(page.getByTestId('agent-needs')).toHaveCount(0);
     await expect(page.getByTestId('agent-behind')).toContainText(`Profile ${profile} is at version 2 now`);
     await expect(page.getByTestId('agent-runs-unsaid')).toHaveCount(0);
     // Nothing here repeats the board's links, and its owner isn't told who owns it.
@@ -188,6 +197,19 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     expect((await ann.myAgents()).agents.find((a) => a.agent === actor)?.profile).toBe(profile);
     await page.reload();
     await expect(page.getByTestId('agent-profile')).toHaveValue(profile);
+    // A choice konnect refuses (here, of a profile she hasn't: the call is made to name one) is said under the select, which goes back to what is kept.
+    const refused = async (route: Route) => {
+      if (route.request().headers()['mcp-name'] !== 'konjir_set_agent_profile') return route.fallback();
+      const asked = route.request().postDataJSON() as { params: { arguments: { profile: string } } };
+      asked.params.arguments.profile = `gone-${RUN}`;
+      await route.continue({ postData: JSON.stringify(asked) });
+    };
+    await page.route(`${KONNECT}/mcp`, refused);
+    await select.selectOption('');
+    await expect(page.locator('section', { has: select }).getByTestId('agent-profile-problem')).toContainText(`Ann has no profile gone-${RUN}`);
+    await expect(select).toHaveValue(profile);
+    await expect(page.getByTestId('agent-problem')).toHaveCount(0);
+    await page.unroute(`${KONNECT}/mcp`, refused);
 
     // The actions, one card: Message, Start with the agent fixed, and Remove; no conversation with it to clear.
     await expect(page.getByTestId('agent-actions').locator('[data-testid]')).toHaveCount(3);
@@ -196,6 +218,17 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     await expect(page.getByTestId('run-command')).toContainText(`Start ${label}`);
     await expect(page.getByTestId('run-agent')).toHaveCount(0);
     await expect(page.getByTestId('run-command-line')).toHaveText(new RegExp(`^konnect agent run --profile ${profile} (--team hub )?${label} claude$`));
+    // A selection of the command dragged out past the dialog and let go outside it closes nothing; a click outside does.
+    const line = (await page.getByTestId('run-command-line').boundingBox())!;
+    await page.mouse.move(line.x + 4, line.y + line.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(4, 4, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.getByTestId('run-command')).toBeVisible();
+    await page.mouse.click(4, 4);
+    await expect(page.getByTestId('run-command')).toHaveCount(0);
+    await page.getByTestId('start-agent').click();
+    await expect(page.getByTestId('run-command')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('run-command')).toHaveCount(0);
 

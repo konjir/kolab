@@ -2,7 +2,8 @@
   The person's instructions in a team (the Expo app's instructions.tsx InstructionsEditor), read and edited: a
   save names the version it read, and one refused because an agent (or the person, elsewhere) wrote
   meanwhile says so and offers to reload. Given `save`, it edits another text kept the same way (a
-  team's guidance), written by that in place of the person's own instructions.
+  team's guidance), written by that in place of the person's own instructions, and `who` says who
+  can have written that one meanwhile.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -19,13 +20,15 @@
     team: string; title: string;
     /** What changed under a draft, as Moved says it. */
     what: string; hint: string; testid: string; placeholder: string;
+    /** How it can have changed meanwhile, as Moved says it. Left out: an agent of the person's wrote to it, or they did somewhere else. */
+    who?: string;
     read: { text: string; version: number } | undefined;
     /** Reads them again: what is there now. */
     refetch: () => Promise<{ instructions: { text: string; version: number } } | undefined>;
     /** Writes `text` over the version read, and gives what is kept then. Left out: the person's own instructions in `team`. */
     save?: (text: string, version: number) => Promise<{ text: string; version: number }>;
   }
-  let { team, title, what, hint, testid, placeholder, read, refetch, save: write }: Props = $props();
+  let { team, title, what, who, hint, testid, placeholder, read, refetch, save: write }: Props = $props();
   const qc = useQueryClient();
   const d = new Draft<string>((a, b) => a === b);
   $effect(() => { const r = read ? { version: read.version, value: read.text } : undefined; untrack(() => d.read(r)); });
@@ -68,7 +71,7 @@
     <div class="k-card">
       <Field testid="{testid}-text" label={title} bind:value={() => d.draft ?? "", (v) => { d.draft = v; }} oninput={() => { saved = false; }} {placeholder} max={LIMITS.instructions} lines={10} />
     </div>
-    {#if stale || d.moved}<Moved {what} who={write ? 'you wrote to it somewhere else' : undefined} onreload={reload} />{/if}
+    {#if stale || d.moved}<Moved {what} {who} onreload={reload} />{/if}
     <div class="actions">
       <button type="button" class="kb fill" data-testid="{testid}-save" disabled={busy || !d.dirty} onclick={save}>{busy ? 'Saving…' : saved && !d.dirty ? 'Saved' : 'Save'}</button>
       {#if d.base?.version}<span class="k-body small">Version {d.base.version}</span>{/if}
