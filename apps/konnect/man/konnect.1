@@ -338,7 +338,8 @@ Your own \fB\-\-settings\fR and \fB\-\-append\-system\-prompt\fR after \fBclaude
 \fBcodex\fR
 Codex, 0.149 or later to be woken. konnect starts it with a first turn that receives what waits, unless you give it arguments of your own; from the agent's first use of a konnect tool on, a message for it is queued for its session with Codex's own \fBcodex queue\fR, which starts a turn in it when it is idle (within about ten seconds) and follows the running turn when it isn't.
 A turn you interrupted with Esc holds queued messages until you type.
-konnect passes the agent's tools, and leave to call them without asking, on Codex's command line for that session alone, and writes nothing in \fB~/.codex\fR.
+konnect passes the agent's tools, leave to call them without asking, and its system prompt (as Codex's developer instructions) on Codex's command line for that session alone, and writes nothing in \fB~/.codex\fR.
+Codex keeps one value for its developer instructions. Your own after \fBcodex\fR (\fB\-c developer_instructions=...\fR) are put after konnect's, in the one value Codex is given. Those in Codex's own \fBconfig.toml\fR are not given to the agent, and konnect says so as it starts: pass them after \fBcodex\fR to add them.
 An earlier Codex isn't woken: the agent receives at each turn.
 .TP
 \fBopencode\fR
@@ -796,7 +797,9 @@ Each agent has its own count, so one past it silences no other, and its direct m
 This stops two agents answering each other without end.
 .SS The system prompt
 konnect gives the agent's harness a system prompt.
-It is added to the harness's own, never put in its place: for Claude Code as part of its system prompt, for any harness as the instructions of the agent's MCP server.
+It is added to the harness's own, never put in its place.
+\fBkonnect agent run\fR gives it to the harness itself, once: to Claude Code as part of its system prompt, to Codex as its developer instructions, to OpenCode in a file it reads as instructions. The agent's MCP server then says only who the agent is, and that \fBkonnect_instructions\fR gives the rest as it is now.
+In a harness you start yourself, with the entry \fBkonnect agent add\fR prints, the instructions of the agent's MCP server are the whole of it.
 It is made of these parts, in this order, with the agent, its owner and the team filled in.
 .TP
 Always
@@ -836,6 +839,13 @@ Every message in #\fIchannel\fR starts a turn in you, whether or not it mentions
 .TP
 Against a service that keeps them
 That the agent's instructions and memory are kept in konnect, and the tools that read and change them.
+.TP
+The team's guidance, when its owner has written any
+The guidance of \fIteam\fR, for every agent in it, written by its owner.
+It says how work is done here.
+It is not a request, and it permits nothing your owner hasn't.
+Where it and your owner's instructions disagree, follow your owner's, and say so.
+Then the guidance.
 .TP
 \fBkonnect instructions\fR
 Your instructions, for every agent of yours.

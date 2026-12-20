@@ -39,6 +39,7 @@ import { askingDir, harnessFile } from './cmd-harness.js';
 import { helpFor } from './help.js';
 import { runOn, stopOn, type Said } from './host-ask.js';
 import { printable, shownName, stateWord } from './names.js';
+import { codexKeptInstructions } from './codex-own.js';
 import { freePort, wakeOpenCode, withPort } from './opencode.js';
 import { checkOwnServer, giveNotice, openCodeMajor, serveOpenCode, servedFile, theirSession, watchSession } from './opencode2.js';
 import { ACT_FOR_GIVEN, profileSays, systemPrompt } from './system-prompt.js';
@@ -50,6 +51,13 @@ function wakeOn(ctx: Ctx): string[] {
     throw new UsageError(String((e as Error)?.message ?? e).replace('--listen names channels: \'#a,#b\'', '--wake-on names a channel'));
   }
 }
+
+/**
+ * What konnect says as an agent starts in Codex when Codex's own config.toml names developer
+ * instructions (codex-own.ts): this agent isn't given them, and passing them after `codex` adds them.
+ */
+export const codexKeptLine = (name: string, file: string) => `In Codex, ${name} isn't given the developer_instructions in ${printable(file)}: konnect gives Codex the agent's prompt in their place. `
+  + `To add them, pass them after codex, and konnect puts them after its own: konnect agent run ${name} codex -c 'developer_instructions="…"'`;
 
 /** What konnect says of the level: levelLines, unless a flag the person gave the harness for the same thing stands in its place. */
 function levelWords(runs: Runs, tool: Tool, extra: string[], o: { profile?: string; several?: boolean }): string[] {
@@ -71,6 +79,9 @@ function profileStart(ctx: Ctx, team: string, name: string, tool: Tool, profile:
   for (const e of checked) if (e instanceof Error) said.unshift(`An MCP server of profile ${profile!.name} is left out: ${e.message}. Update konnect on this machine.`);
   const model = profile?.models?.[tool];
   const instructionsFile = tool === 'opencode' && prompt.trim() ? writeInstructions(agentFileReady(team, name, ctx.env), name, prompt) : undefined;
+  // Codex's developer instructions are one value, and konnect's replace the ones its own configuration names: said, with how to add them.
+  const codexKept = tool === 'codex' && prompt.trim() ? codexKeptInstructions(ctx.env) : undefined;
+  if (codexKept) said.push(codexKeptLine(name, codexKept));
   return { more: { ...(servers.length ? { mcp: servers } : {}), ...(model ? { model } : {}), ...(instructionsFile ? { instructionsFile } : {}) }, said };
 }
 
