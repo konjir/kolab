@@ -122,7 +122,7 @@ Done when: every field still saves, with the stale-version reload as before; a r
 
 - **Move, don't copy.** `systemPrompt`, `PromptParts`, `ARTIFACTS_PART`, `PINS_PART` and `memoryIndex` go to `libs/types/src/system-prompt.ts`, beside `run-line.ts`, which the app and the CLI already share. An app never imports from another app.
 - **It gains `systemPromptParts`,** which gives the parts by name, and `systemPrompt` joins them in this order:
-  1. `konnect`: who the agent is and how to receive, the frame, artifacts and pins, whom it obeys, what wakes it, and that its instructions are kept in konnect. All of it is worded in code.
+  1. `konnect`: who the agent is and how to receive, the frame, artifacts and pins, that konnect out of reach (a release restarting it) is waited out and tried again, whom it obeys, what wakes it, and that its instructions are kept in konnect. All of it is worded in code.
   2. `team`: the team's guidance (step 5). Nothing yet.
   3. `yours`: the owner's instructions, and `team_instructions` from a service that still has layers.
   4. Then `profile`, `memory` and `own` (`--system-prompt`), as now.

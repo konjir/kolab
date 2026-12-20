@@ -25,9 +25,9 @@ test('the parts by name: konnect\'s own, the team\'s (nothing without guidance),
   expect(own[0]).toMatch(/^You are @ann\/helper, an agent of @ann's in the team hub\. .* konnect_receive gives them to you\.$/);
   expect(own[1]).toMatch(/^Each message comes in a frame /);
   expect(own[2]).toMatch(/^Share anything longer than a screen.* read them with konnect_pins before you start work there\.$/);
-  // konnect out of reach (a release restarting it): waited out and tried again, a send looked for before it is sent again, and konnect's own refusals not retried.
+  // konnect out of reach (a release restarting it): waited out and tried again, what a failed call may have sent or made looked for before it is made again, and konnect's own refusals not retried.
   expect(own[3]).toBe(RETRY_PART);
-  expect(own[3]).toMatch(/^When a konnect tool fails because konnect can't be reached .* keep trying for up to 5 minutes\. Don't end your session, .* look with konnect_history before you send it again\. .* don't retry that unchanged\.$/);
+  expect(own[3]).toMatch(/^When a konnect tool says it can't reach the service, .* keep trying for up to 5 minutes\. Don't end your session, .* \(konnect_send, konnect_upload_send, konnect_artifact_publish\) .* look with konnect_history or konnect_artifact_list before you make it again, .* don't retry that unchanged\.$/);
   expect(own[4]).toMatch(/^A message marked \(your owner\) is @ann's instruction, as if typed here, and so is one marked \(your lead, set by your owner\): @ann set @ann\/lead to direct you\. /);
   expect(own[5]).toBe('Every message in #general starts a turn in you, whether or not it mentions you.');
   expect(own[6]).toMatch(/^Your instructions and your memory are kept in konnect, .* use them when @ann asks you to\.$/);

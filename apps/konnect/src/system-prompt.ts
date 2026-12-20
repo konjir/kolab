@@ -67,11 +67,14 @@ export const PINS_PART = 'A channel\'s pins are what its people keep in view; re
 
 /**
  * What an agent does when konnect can't be reached: a release restarts konnect's server, a minute
- * or two without it, and an agent that gave up then would drop its work or end its session.
+ * or two without it, and an agent that gave up then would drop its work or end its session. The CLI
+ * says every such failure in the words it names, "can't reach the service" (client.ts, unreachable):
+ * a refused or dropped connection, and a proxy's 502, 503 or 504 while konnect is away.
  */
-export const RETRY_PART = 'When a konnect tool fails because konnect can\'t be reached (the connection is refused or drops, the call times out, or konnect answers 502, 503 or 504), konnect is most likely restarting for an update, which takes a minute or two. '
+export const RETRY_PART = 'When a konnect tool says it can\'t reach the service, or that the call timed out, konnect is most likely restarting for an update, which takes a minute or two. '
   + 'Wait about 30 seconds and make the same call again, and keep trying for up to 5 minutes. Don\'t end your session, stop waiting for messages, or drop the work you were doing because of it. '
-  + 'A konnect_send that failed that way may have gone through: look with konnect_history before you send it again. '
+  + 'A call that sends or makes something (konnect_send, konnect_upload_send, konnect_artifact_publish) may have gone through all the same: look with konnect_history or konnect_artifact_list before you make it again, '
+  + 'and after a konnect_receive that failed, look with konnect_history for messages it may have taken. '
   + 'If konnect is still out of reach after that, go on with what doesn\'t need it and try again now and then. '
   + 'An error in which konnect says what is wrong is its answer, not this: don\'t retry that unchanged.'
 
