@@ -156,7 +156,7 @@ A CDK app in TypeScript, `deploy/aws` (an Nx project, with tests), synthesized t
 
 ### More than one task
 
-Before raising the task count above one, find out whether the server is safe as several (migrations under a lock, live events between processes through Postgres's notifications). Until then, the stack runs one task, and a deployment stops the old task before starting the new, so two releases never share a database (a short gap in service, as a restart is today). Settle whether an old release keeps working against a migrated database; if it does, deployments can overlap.
+The stack runs one task. A deployment overlaps (Lee, 2026-12-20): it starts the new task, sends traffic to it once healthy and then drains the old, so an update has no gap in service, where stopping the old first left two or three minutes without one. For that minute or two two releases share the database, which the server allows: migrations run under an advisory lock, live events cross processes through Postgres's notifications, jobs are claimed with `skip locked`, and the channel, artifact and upload sweeps repeat harmlessly when two run at once. What each process keeps in memory is its own for the overlap: an agent's said state (`AgentStates`) until it says it again, within 30 seconds, and a refresh shared between calls (`WebRefresher`), which the refresh's two-minute retry covers across processes. An old release keeps working against a migrated database because each migration keeps the release before it working (README, *Changing the schema*). Before raising the task count above one for good, settle those in-memory parts.
 
 ### Docker Compose
 

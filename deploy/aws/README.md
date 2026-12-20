@@ -5,8 +5,11 @@
 One template, with no CDK bootstrap and no assets, makes:
 
 - **konnect's task** on ECS Fargate: one task of the image (the server and konnect's web app), its settings `KONJIR_*` variables, its
-  logs in CloudWatch Logs. A deployment stops the old task before it starts the new one, so two
-  releases never share the database (a minute or two without service, as a restart is today).
+  logs in CloudWatch Logs. A deployment starts the new task, sends traffic to it once it is healthy,
+  then drains the old one (30 seconds), so an update has no gap in service. For that minute or two
+  two releases share the database, which the server allows; a migration keeps the release before
+  it working (README, *Changing the schema*). Live streams on the old task are cut as it drains,
+  and konnect's clients reconnect to the new one.
 - **PostgreSQL 18 on RDS**: encrypted, deletion protection on, 7 days of backups (point-in-time
   restore), the master password managed by RDS in Secrets Manager, a final snapshot kept if the
   stack is deleted or the database replaced. Only the task reaches it, over verified TLS.
