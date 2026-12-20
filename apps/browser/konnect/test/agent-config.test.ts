@@ -6,7 +6,7 @@ import type { AgentProfile, ConfigVersion } from '@konjir/types';
 import {
   accountsOf, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, LIMITS,
   namesOf, noteNameProblem, permissionsOf, profileNameProblem, removedProfiles, saidOf, toggled, wakeOnProblem, whatOf,
-  behind, boardOrder, boardRuns, needsOf, runsLine, stateWord, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
+  behind, boardOrder, boardRuns, needsOf, stateWord, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
   emptyMcpForm, formOf, looksSecret, mcpFormProblem, mcpWhat, modelsDraftOf, modelsOf, serverOf, urlLooksSecret,
 } from '#lib/agent-config.ts';
 import { noteHref, profileHref, teamHref, versionHref } from '#lib/routes.ts';
@@ -165,11 +165,6 @@ describe('the screens\' addresses', () => {
 
 describe('what a running agent started with', () => {
   const runs = { profile: 'researcher', profile_version: 4, harness: 'opencode', harness_version: '2.6.3', level: 'edits' as const, machine: 'build-box', konnect: '0.12.0' };
-  test('is said in one line, and nothing from a konnect that says none', () => {
-    expect(runsLine(runs)).toBe('OpenCode 2.6.3 on build-box, at edits, with researcher version 4');
-    expect(runsLine({ ...runs, harness: null, harness_version: null, level: null, profile: null, profile_version: null })).toBe('A harness konnect didn\'t start on build-box, with no profile');
-    expect(runsLine(null)).toBeNull();
-  });
   test('is behind when its profile has moved on since it started', () => {
     expect(behind(runs, { name: 'researcher', version: 5 })).toBe(true);
     expect(behind(runs, { name: 'researcher', version: 4 })).toBe(false);

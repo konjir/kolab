@@ -2,14 +2,16 @@
  * The Agents tab (src/routes/[team=team]/agents): the board of Ann's own agents in hub, not Bo's,
  * each row with its state, what it needs and what it runs with, kept live; what they're told, whose
  * screens go back to Agents and keep it the tab marked; none in ops; and Start an agent, a dialog
- * that reads her profiles only when it opens. Against the local konnect of playwright.config.ts.
+ * that reads her profiles only when it opens. And an agent's page (agent/[actor]): one of hers with
+ * what it runs with, its profile chosen and the agent removed there; Bo's as it was. Against the
+ * local konnect of playwright.config.ts.
  */
 import { expect, test } from '@playwright/test';
-import { konnectApi } from '@konjir/konnect-client';
+import { call, konnectApi } from '@konjir/konnect-client';
 import { teamClient } from '@konjir/konnect-client/mcp';
 import { fixedToken } from '@konjir/konnect-client/testing';
 import type { AgentStatus } from '@konjir/types';
-import { KONNECT, MCP_FROM_NODE, seeded, signIn } from './hosts.ts';
+import { KONNECT, MCP_FROM_NODE, newAgent, seeded, signIn } from './hosts.ts';
 
 const as = async (who: string) => konnectApi(await teamClient(MCP_FROM_NODE, fixedToken(seeded().tokens[who]!)));
 const reviewer = async () => konnectApi(await teamClient(MCP_FROM_NODE, fixedToken((seeded() as ReturnType<typeof seeded> & { agents: Record<string, string> }).agents['bo-reviewer']!)));
@@ -152,6 +154,72 @@ test('the board: a stopped agent and a running one, each with its state, its nam
     expect(Math.max(...heights)).toBeLessThan(70);
   } finally {
     await ann.setAgentProfile('kj', '');
+    await ann.removeProfile(profile);
+  }
+});
+
+test('an agent of hers, on its page: what it started with as a short list, its profile chosen from the select, Start with the agent fixed, and Remove, asked first, which leads to Agents without it', async ({ page, browser }) => {
+  const ann = await as('ann');
+  const profile = `page-${RUN}`;
+  const label = `scout-${RUN}`;
+  const actor = `ann-${label}`;
+  await ann.setProfile(profile, { purpose: 'For the agent\'s page' });
+  await ann.setProfile(profile, { instructions: 'Moved on since it started.' }, 1);
+  try {
+    // A new agent of hers, signed in, says what it started with: the profile's first version.
+    const agent = await teamClient(MCP_FROM_NODE, fixedToken(await newAgent(browser, label)));
+    await call(agent, 'konjir_say_state', { state: 'idle', runs: { profile, profile_version: 1, harness: 'codex', harness_version: '0.179.0', level: 'edits', machine: 'build-box', konnect: '0.13.0' } });
+
+    // The board has it, running, with what it said.
+    await signIn(page, '/hub/agents');
+    await expect(page.getByTestId(`my-agent-state-${actor}`)).toHaveText('Idle');
+    await expect(page.getByTestId(`my-agent-runs-${actor}`)).toHaveText(`Codex · build-box · edits · ${profile}`);
+
+    // Its page: the facts, its profile marked as having moved on.
+    await page.getByTestId(`my-agent-open-${actor}`).click();
+    await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}`);
+    await expect(page.getByTestId('agent-owner')).toHaveText('Your agent');
+    await expect(page.getByTestId('agent-facts').locator('dt')).toHaveText(['State', 'Harness', 'Machine', 'Level', 'Profile', 'konnect']);
+    await expect(page.getByTestId('agent-facts').locator('dd')).toHaveText(['Idle', 'Codex 0.179.0', 'build-box', 'edits', `${profile}, version 1 (version 2 now)`, '0.13.0']);
+    await expect(page.getByTestId('agent-behind')).toContainText(`Profile ${profile} is at version 2 now`);
+    await expect(page.getByTestId('agent-runs-unsaid')).toHaveCount(0);
+    // Nothing here repeats the board's links, and its owner isn't told who owns it.
+    for (const gone of ['owner-tools', 'agent-instructions', 'agent-profiles', 'instructions', 'agent-owner-row', 'run-command']) await expect(page.getByTestId('agent').getByTestId(gone)).toHaveCount(0);
+
+    // Its profile: none kept yet; one chosen from the select is kept, and read again.
+    const select = page.getByTestId('agent-profile');
+    await expect(select).toHaveValue('');
+    await select.selectOption(profile);
+    await expect(page.getByTestId('agent-profile-changed')).toHaveText(`It runs with ${profile} from its next start.`);
+    expect((await ann.myAgents()).agents.find((a) => a.agent === actor)?.profile).toBe(profile);
+    await page.reload();
+    await expect(page.getByTestId('agent-profile')).toHaveValue(profile);
+
+    // The actions, one card: Message, Start with the agent fixed, and Remove; no conversation with it to clear.
+    await expect(page.getByTestId('agent-actions').locator('[data-testid]')).toHaveCount(3);
+    await expect(page.getByTestId('message-agent')).toHaveAttribute('href', `/hub/c/dm/${actor}`);
+    await page.getByTestId('start-agent').click();
+    await expect(page.getByTestId('run-command')).toContainText(`Start ${label}`);
+    await expect(page.getByTestId('run-agent')).toHaveCount(0);
+    await expect(page.getByTestId('run-command-line')).toHaveText(new RegExp(`^konnect agent run --profile ${profile} (--team hub )?${label} claude$`));
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('run-command')).toHaveCount(0);
+
+    // Remove asks first, in People's words; Cancel leaves it.
+    await page.getByTestId('remove-agent').click();
+    await expect(page.getByTestId('ask')).toContainText(`Remove @ann/${label} from hub?`);
+    await expect(page.getByTestId('ask')).toContainText('The agent is removed from the team, and its sign-ins here end.');
+    await page.getByTestId('ask-cancel').click();
+    await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}`);
+    await page.getByTestId('remove-agent').click();
+    await page.getByTestId('ask-yes').click();
+    await expect(page).toHaveURL(`${KONNECT}/hub/agents`);
+    await expect(page.getByTestId('my-agent-ann-kj')).toBeVisible();
+    await expect(page.getByTestId(`my-agent-${actor}`)).toHaveCount(0);
+    expect((await ann.members()).members.map((m) => m.actor)).not.toContain(actor);
+  } finally {
+    // Whatever happened above, the suite's other files find Ann with the one agent the seed gave her.
+    await ann.removeAgent(actor).catch(() => undefined);
     await ann.removeProfile(profile);
   }
 });

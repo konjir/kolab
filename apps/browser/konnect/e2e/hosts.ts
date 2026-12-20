@@ -1,5 +1,8 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import type { Seeded } from '@konjir/konnect-client/testing';
 
 /**
@@ -58,6 +61,59 @@ export async function signInAtStub(page: Page, login: string, next = '/') {
   writeFileSync(`${process.env.KONJIR_E2E_SEED_FILE!}.next`, JSON.stringify({ subject: `stub-${login}`, login }), { mode: 0o600 });
   await page.goto(`${KONNECT}/sign-in?next=${encodeURIComponent(next)}`);
   await page.getByTestId('sign-in-button').click();
+}
+
+/**
+ * A new agent of Ann's in hub, `ann-<label>`, signed in the way a client on her machine signs one
+ * in: it registers, with a listener on this machine for its answer; Ann allows it on konnect's
+ * consent page as a new agent of hers, in a browser of its own; and its code is exchanged for the
+ * agent's own token (it lasts 15 minutes), with which a test says its state and what it runs with.
+ * The seed signs none of her agents in, and a test that removes one removes its own.
+ */
+export async function newAgent(browser: Browser, label: string): Promise<string> {
+  let answered!: (code: string) => void;
+  const answer = new Promise<string>((resolve) => { answered = resolve; });
+  const listener = createServer((req, res) => { res.end('Signed in.'); answered(new URL(req.url!, KONNECT).searchParams.get('code') ?? ''); });
+  await new Promise<void>((resolve) => { listener.listen(0, '127.0.0.1', resolve); });
+  const redirect = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`;
+  const context = await browser.newContext();
+  try {
+    const { client_id: client } = await (await fetch(`${KONNECT}/oauth/register`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'konnect e2e', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], token_endpoint_auth_method: 'none' }),
+    })).json() as { client_id: string };
+    const verifier = randomBytes(32).toString('base64url');
+    const page = await context.newPage();
+    // `kolab:hub` chooses the team on the page; the agent is new, so the page asks its name.
+    const asking = `${KONNECT}/oauth/authorize?${new URLSearchParams({
+      response_type: 'code', client_id: client, redirect_uri: redirect, state: 'e2e', code_challenge_method: 'S256',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'), resource: `${KONNECT}/mcp`, scope: 'konjir kolab:hub',
+    })}`;
+    const name = page.locator('input[name=agent_label]');
+    const limited = page.getByText('Too many sign-ins just now');
+    for (let tries = 0; ; tries++) {
+      await page.goto(asking);
+      await expect(name.or(limited)).toBeVisible({ timeout: 15_000 });
+      if (await name.isVisible()) break;
+      if (tries >= 6) throw new Error('the server still refuses sign-ins after waiting more than a minute');
+      test.info().setTimeout(test.info().timeout + 15_000);
+      await page.waitForTimeout(12_000);
+    }
+    await name.fill(label);
+    await page.locator('input[name=as][value=new-agent]').check();
+    await page.getByRole('button', { name: 'Allow' }).click();
+    const code = await answer;
+    const tokens = await (await fetch(`${KONNECT}/oauth/token`, {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: client, redirect_uri: redirect, code_verifier: verifier, resource: `${KONNECT}/mcp` }).toString(),
+    })).json() as { access_token?: string; error_description?: string };
+    if (!tokens.access_token) throw new Error(`the agent ${label} wasn't signed in: ${tokens.error_description ?? 'no token'}`);
+    return tokens.access_token;
+  } finally {
+    await context.close();
+    listener.closeAllConnections();
+    listener.close();
+  }
 }
 
 /** The session cookie's token, as a test's own Node process calls /mcp with it (the browser's script never sees it). */

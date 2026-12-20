@@ -43,10 +43,10 @@ export const myAgentsQuery = (team: () => string) => createQuery(() => ({
   retry,
 }));
 
-export const conversationsQuery = (team: () => string) => createQuery(() => ({
+export const conversationsQuery = (team: () => string, enabled: () => boolean = () => true) => createQuery(() => ({
   queryKey: keys.conversations(team()),
   queryFn: async () => (await session.api(team())).conversations(),
-  enabled: on(),
+  enabled: on() && enabled(),
   retry,
 }));
 
