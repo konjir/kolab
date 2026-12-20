@@ -96,6 +96,9 @@
         <a class="k-row" href={teamHref(team, 'notifications')} data-testid="notification-settings" onclick={() => { open = false; }}>
           <Icon name="notifications" /><span class="k-row-label">Notifications</span><span class="chev"><Icon name="chevron" size={16} /></span>
         </a>
+        <a class="k-row" href={teamHref(team, 'guidance')} data-testid="team-guidance" onclick={() => { open = false; }}>
+          <Icon name="instructions" /><span class="k-row-label">Guidance for agents</span><span class="chev"><Icon name="chevron" size={16} /></span>
+        </a>
         {#if mine.data?.teams.find((t) => t.team === team)?.owner}
           <a class="k-row" href={teamHref(team, 'deleted-channels')} data-testid="deleted-channels-link" onclick={() => { open = false; }}>
             <Icon name="delete" /><span class="k-row-label">Deleted channels</span><span class="chev"><Icon name="chevron" size={16} /></span>

@@ -1,7 +1,8 @@
 <!--
   The person's instructions in a team (the Expo app's instructions.tsx InstructionsEditor), read and edited: a
   save names the version it read, and one refused because an agent (or the person, elsewhere) wrote
-  meanwhile says so and offers to reload.
+  meanwhile says so and offers to reload. Given `save`, it edits another text kept the same way (a
+  team's guidance), written by that in place of the person's own instructions.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -20,9 +21,11 @@
     what: string; hint: string; testid: string; placeholder: string;
     read: { text: string; version: number } | undefined;
     /** Reads them again: what is there now. */
-    refetch: () => Promise<AgentConfig | undefined>;
+    refetch: () => Promise<{ instructions: { text: string; version: number } } | undefined>;
+    /** Writes `text` over the version read, and gives what is kept then. Left out: the person's own instructions in `team`. */
+    save?: (text: string, version: number) => Promise<{ text: string; version: number }>;
   }
-  let { team, title, what, hint, testid, placeholder, read, refetch }: Props = $props();
+  let { team, title, what, hint, testid, placeholder, read, refetch, save: write }: Props = $props();
   const qc = useQueryClient();
   const d = new Draft<string>((a, b) => a === b);
   $effect(() => { const r = read ? { version: read.version, value: read.text } : undefined; untrack(() => d.read(r)); });
@@ -31,17 +34,22 @@
   let stale = $state(false);
   let saved = $state(false);
 
+  /** The person's own instructions in the team, written and kept in what the app has read. */
+  async function own(text: string, version: number) {
+    const { profile } = await (await session.api(team)).setProfile('', { instructions: text }, version);
+    qc.setQueryData<AgentConfig>(keys.config(team, 'read', ''), (was) => was && { ...was, instructions: { text: profile.instructions, version: profile.version } });
+    void qc.invalidateQueries({ queryKey: keys.config(team) });
+    return { text: profile.instructions, version: profile.version };
+  }
   async function save() {
     if (!d.base || !d.dirty) return;
     const text = d.draft ?? '';
-    if (isOver(text, LIMITS.instructions)) { problem = `Instructions are at most ${LIMITS.instructions.toLocaleString('en-US')} characters.`; return; }
+    if (isOver(text, LIMITS.instructions)) { problem = `${write ? 'This is' : 'Instructions are'} at most ${LIMITS.instructions.toLocaleString('en-US')} characters.`; return; }
     busy = true; problem = undefined; saved = false;
     try {
-      const { profile } = await (await session.api(team)).setProfile('', { instructions: text }, d.base.version);
-      d.adopt({ version: profile.version, value: profile.instructions });
-      qc.setQueryData<AgentConfig>(keys.config(team, 'read', ''), (was) => was && { ...was, instructions: { text: profile.instructions, version: profile.version } });
+      const kept = await (write ?? own)(text, d.base.version);
+      d.adopt({ version: kept.version, value: kept.text });
       saved = true;
-      void qc.invalidateQueries({ queryKey: keys.config(team) });
     } catch (e) {
       if (isStale(e)) stale = true; else problem = saidOf(e);
     } finally { busy = false; }
