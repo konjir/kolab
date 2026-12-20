@@ -84,7 +84,7 @@ export async function newAgent(browser: Browser, label: string): Promise<string>
     })).json() as { client_id: string };
     const verifier = randomBytes(32).toString('base64url');
     const page = await context.newPage();
-    // `kolab:hub` chooses the team on the page; the agent is new, so the page asks its name.
+    // `kolab:hub` only preselects the team on the page, where `team:hub` alone asks for Ann's own sign-in, never an agent's; the agent is new, so the page asks its name.
     const asking = `${KONNECT}/oauth/authorize?${new URLSearchParams({
       response_type: 'code', client_id: client, redirect_uri: redirect, state: 'e2e', code_challenge_method: 'S256',
       code_challenge: createHash('sha256').update(verifier).digest('base64url'), resource: `${KONNECT}/mcp`, scope: 'konjir kolab:hub',

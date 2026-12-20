@@ -2,7 +2,8 @@
   A team's guidance (docs/plans/konnect-control-board.md, step 5): one text a team, told to every
   agent in it, whoever owns the agent, after konnect's own words and before its owner's
   instructions. The team's owner writes it here, in the editor the person's instructions have
-  (a save names the version read; a stale one says so and reloads); everyone else reads it, with
+  (a save names the version read; a stale one says so and reloads: an organization's team has
+  several owners, so another of them may have written it); everyone else reads it, with
   who wrote it last and when. Empty text clears it. It is read with the person's own instructions
   (konjir_read_agent_config), so the screen asks for nothing Instructions hasn't.
 -->
@@ -27,8 +28,12 @@
   // Whether the person owns the team, as People finds it: konnect says so of its owner's entry, and of the person's own teams.
   const owns = $derived(!!all.find((m) => m.you)?.owns_team || !!mine.data?.teams.find((t) => t.team === data.team)?.owner);
   const owner = $derived(all.find((m) => m.owns_team)?.actor);
-  /** Not until the team's people are read is someone known not to own it. */
-  const known = $derived(owns || !!members.data);
+  /**
+   * Not until both are read is someone known not to own it: an organization's team has no owner's
+   * entry among its people, and its owners are told so by their own teams alone. Teams that
+   * can't be read leave the people's answer to say it.
+   */
+  const known = $derived(owns || (!!members.data && (!!mine.data || mine.isError)));
   // An answer the app kept from before the guidance has none: nothing, at version 0.
   const guidance = $derived(config.data && (config.data.guidance ?? NO_TEAM_GUIDANCE));
   const by = (actor: string) => (all.find((m) => m.you)?.actor === actor ? 'you' : displayName(actor, all));
@@ -61,6 +66,7 @@
       <InstructionsEditor team={data.team} title="{data.team}'s guidance" what="{data.team}'s guidance" testid="guidance-edit"
         hint="You own {data.team}, so you write it, and everyone in {data.team} reads it. Save it empty to clear it. A running agent reads a change soon after its next message, and any agent at its next start."
         placeholder="How work is done in {data.team}: where things are kept, what to check before saying something is done, how to write."
+        who={owner ? 'you wrote to it somewhere else' : 'you or another owner wrote to it'}
         read={guidance} {refetch} {save} />
       {#if set}<p class="k-body set" data-testid="guidance-set">{set}</p>{/if}
     {:else}
