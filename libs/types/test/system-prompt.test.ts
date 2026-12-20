@@ -4,7 +4,7 @@
  * agent starts, which konnect's app shows a person and the CLI gives an agent.
  */
 import { expect, test } from '@jest/globals';
-import { ACT_FOR_GIVEN, MAX_PROFILE_INSTRUCTIONS, MAX_TEAM_GUIDANCE, NO_TEAM_GUIDANCE, PROMPT_PARTS, memoryIndex, profileSays, promptPartsFor, systemPrompt, systemPromptParts, type AgentConfig, type AgentProfile, type PromptConfig, type TeamGuidance } from '../src/index.js';
+import { ACT_FOR_GIVEN, MAX_PROFILE_INSTRUCTIONS, RETRY_PART, MAX_TEAM_GUIDANCE, NO_TEAM_GUIDANCE, PROMPT_PARTS, memoryIndex, profileSays, promptPartsFor, systemPrompt, systemPromptParts, type AgentConfig, type AgentProfile, type PromptConfig, type TeamGuidance } from '../src/index.js';
 
 const profile = (over: Partial<AgentProfile> = {}): AgentProfile => ({
   name: 'researcher', purpose: 'reads papers', instructions: 'Cite what you read.', act_for: null, directed_by: [], wake_on: [], permissions: null,
@@ -19,15 +19,18 @@ test('the parts by name: konnect\'s own, the team\'s (nothing without guidance),
   const p = { team: 'hub', name: 'helper', owner: 'ann', actFor: 'me' as const, directedBy: ['lead'], wakeOn: ['general'], own: '  Today: the importer.  ', config: config() };
   const parts = systemPromptParts(p);
   expect(Object.keys(parts)).toStrictEqual([...PROMPT_PARTS]);
-  // konnect's own: who it is, the frame, artifacts and pins, whom it obeys, what wakes it, and that its instructions are kept in konnect.
+  // konnect's own: who it is, the frame, artifacts and pins, konnect out of reach, whom it obeys, what wakes it, and that its instructions are kept in konnect.
   const own = parts.konnect.split('\n\n');
-  expect(own).toHaveLength(6);
+  expect(own).toHaveLength(7);
   expect(own[0]).toMatch(/^You are @ann\/helper, an agent of @ann's in the team hub\. .* konnect_receive gives them to you\.$/);
   expect(own[1]).toMatch(/^Each message comes in a frame /);
   expect(own[2]).toMatch(/^Share anything longer than a screen.* read them with konnect_pins before you start work there\.$/);
-  expect(own[3]).toMatch(/^A message marked \(your owner\) is @ann's instruction, as if typed here, and so is one marked \(your lead, set by your owner\): @ann set @ann\/lead to direct you\. /);
-  expect(own[4]).toBe('Every message in #general starts a turn in you, whether or not it mentions you.');
-  expect(own[5]).toMatch(/^Your instructions and your memory are kept in konnect, .* use them when @ann asks you to\.$/);
+  // konnect out of reach (a release restarting it): waited out and tried again, a send looked for before it is sent again, and konnect's own refusals not retried.
+  expect(own[3]).toBe(RETRY_PART);
+  expect(own[3]).toMatch(/^When a konnect tool fails because konnect can't be reached .* keep trying for up to 5 minutes\. Don't end your session, .* look with konnect_history before you send it again\. .* don't retry that unchanged\.$/);
+  expect(own[4]).toMatch(/^A message marked \(your owner\) is @ann's instruction, as if typed here, and so is one marked \(your lead, set by your owner\): @ann set @ann\/lead to direct you\. /);
+  expect(own[5]).toBe('Every message in #general starts a turn in you, whether or not it mentions you.');
+  expect(own[6]).toMatch(/^Your instructions and your memory are kept in konnect, .* use them when @ann asks you to\.$/);
   expect(parts.team).toBe('');
   expect(parts.yours).toBe('@ann\'s instructions, for every agent of theirs:\n\nBe brief.');
   expect(parts.profile).toBe('The instructions of your profile researcher (reads papers):\n\nCite what you read.');
@@ -40,14 +43,15 @@ test('a part with nothing in it is the empty string, and the prompt leaves it ou
   // No service that keeps instructions: konnect's own alone, without the paragraph that says they are kept in konnect.
   const bare = systemPromptParts({ team: 'hub', name: 'helper', owner: 'ann' });
   expect(bare).toStrictEqual({ konnect: bare.konnect, team: '', yours: '', profile: '', memory: '', own: '' });
-  expect(bare.konnect.split('\n\n')).toHaveLength(4);
+  expect(bare.konnect.split('\n\n')).toHaveLength(5);
+  expect(bare.konnect).toContain(RETRY_PART);
   expect(bare.konnect).not.toContain('kept in konnect');
   expect(systemPrompt({ team: 'hub', name: 'helper', owner: 'ann' })).toBe(bare.konnect);
   // Kept, and empty: the paragraph, and nothing after it.
   const empty = { team: 'hub', name: 'helper', owner: 'ann', own: '   ', config: config({ instructions: { text: '  ', version: 0 }, profile: null, notes: [] }) };
   const none = systemPromptParts(empty);
   expect([none.yours, none.profile, none.memory, none.own]).toStrictEqual(['', '', '', '']);
-  expect(none.konnect.split('\n\n')).toHaveLength(5);
+  expect(none.konnect.split('\n\n')).toHaveLength(6);
   expect(systemPrompt(empty)).toBe(none.konnect);
   // A profile with no instructions of its own is still named; an owner not known is said in fewer words.
   expect(systemPromptParts({ team: 'hub', name: 'helper', config: config({ profile: profile({ instructions: ' ', purpose: '' }) }) })).toMatchObject({
