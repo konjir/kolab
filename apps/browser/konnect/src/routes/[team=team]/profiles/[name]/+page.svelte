@@ -100,21 +100,22 @@
     } catch (e) { problem = saidOf(e); } finally { busy = false; }
   }
   const gone = $derived(!!config.data && !profile);
+  /** The button Start was opened from, while it is open. */
+  let starting = $state<HTMLElement>();
 </script>
 
 <svelte:head><title>{name} · Profiles · {team} · konnect</title></svelte:head>
 
 <Screen back={teamHref(team, 'profiles')} title={name} testid="profile-editor">
+  {#snippet bar()}
+    {#if profile}<button type="button" class="kb line small" data-testid="start-agent" onclick={(e) => { starting = e.currentTarget; }}>Start</button>{/if}
+  {/snippet}
   {#if config.error}<p class="k-problem" role="alert">{saidOf(config.error)}</p>{/if}
   {#if config.isPending}<p class="k-hint">Reading…</p>{/if}
   {#if gone}<p class="k-notice" data-testid="profile-gone"><Icon name="info" />You have no profile {name} now. If it was removed, its history below puts it back, with its notes, for {CONFIG_REMOVED_KEPT_DAYS} days after.</p>{/if}
   {#if profile && d.draft}
     {@const draft = d.draft}
     <p class="k-body">Your profile {name} in {team}.</p>
-    <section class="k-section">
-      <h2 class="k-section-title">Start an agent with it</h2>
-      <RunCommand {team} profile={name} />
-    </section>
     <section class="k-section">
       <h2 class="k-section-title">What it is for</h2>
       <div class="k-card"><Field testid="profile-purpose" label="What it is for" bind:value={draft.purpose} oninput={() => { saved = false; }} placeholder="One line: reviews pull requests, say." max={LIMITS.purpose} /></div>
@@ -194,6 +195,8 @@
     </section>
   {/if}
 </Screen>
+
+{#if starting}<RunCommand {team} profile={name} anchor={starting} onclose={() => { starting = undefined; }} />{/if}
 
 <style>
   .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }

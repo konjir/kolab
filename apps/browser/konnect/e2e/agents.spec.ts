@@ -1,10 +1,19 @@
 /**
- * The Agents tab (src/routes/[team=team]/agents): Ann's own agents in hub, not Bo's; what they're
- * told, whose screens go back to Agents and keep it the tab marked; none in ops, and the command
- * that adds one. Against the local konnect of playwright.config.ts.
+ * The Agents tab (src/routes/[team=team]/agents): the board of Ann's own agents in hub, not Bo's,
+ * each row with its state, what it needs and what it runs with, kept live; what they're told, whose
+ * screens go back to Agents and keep it the tab marked; none in ops; and Start an agent, a dialog
+ * that reads her profiles only when it opens. Against the local konnect of playwright.config.ts.
  */
 import { expect, test } from '@playwright/test';
-import { KONNECT, signIn } from './hosts.ts';
+import { konnectApi } from '@konjir/konnect-client';
+import { teamClient } from '@konjir/konnect-client/mcp';
+import { fixedToken } from '@konjir/konnect-client/testing';
+import type { AgentStatus } from '@konjir/types';
+import { KONNECT, MCP_FROM_NODE, seeded, signIn } from './hosts.ts';
+
+const as = async (who: string) => konnectApi(await teamClient(MCP_FROM_NODE, fixedToken(seeded().tokens[who]!)));
+const reviewer = async () => konnectApi(await teamClient(MCP_FROM_NODE, fixedToken((seeded() as ReturnType<typeof seeded> & { agents: Record<string, string> }).agents['bo-reviewer']!)));
+const RUN = Math.random().toString(36).slice(2, 7);
 
 test('Agents on a phone: her agents, not Bo\'s, each opening its page and a DM, and what they\'re told, Back coming back here', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -19,6 +28,12 @@ test('Agents on a phone: her agents, not Bo\'s, each opening its page and a DM, 
   await expect(page.locator('[data-testid^="my-agent-bo-"]')).toHaveCount(0);
   await expect(page.getByTestId('no-agents')).toHaveCount(0);
   await expect(page.getByTestId('my-agent-message-ann-kj')).toHaveAttribute('href', '/hub/c/dm/ann-kj');
+
+  // Start an agent is a sheet here, with Done.
+  await page.getByTestId('start-agent').click();
+  await expect(page.getByTestId('run-command')).toBeVisible();
+  await page.getByTestId('run-command-done').click();
+  await expect(page.getByTestId('run-command')).toHaveCount(0);
 
   // Its page, and Back.
   await page.getByTestId('my-agent-open-ann-kj').click();
@@ -77,10 +92,87 @@ test('at a desk, the sidebar marks Agents on its screens and her own agents\' pa
   await expect(marked).toHaveCount(0);
 });
 
-test('with no agent of hers in the team, Agents builds the command that starts one, and copies it', async ({ page, context }) => {
+test('the board: a stopped agent and a running one, each with its state, its name, what it needs, what it runs with, its last message\'s time and Message, those that need her first', async ({ page }) => {
+  const ann = await as('ann');
+  const profile = `board-${RUN}`;
+  await ann.setProfile(profile, { purpose: 'For the board' });
+  await ann.setAgentProfile('kj', profile);
+  // The seed signs none of Ann's agents in, and only an agent's own session says what it runs with:
+  // from `running` on, konnect's answer reaches her tab with kj at work in a harness, stopped at a
+  // question, and a second agent of hers that needs nothing.
+  let running = false;
+  await page.route(`${KONNECT}/mcp`, async (route) => {
+    if (!running || route.request().headers()['mcp-name'] !== 'konjir_list_my_agents_status') return route.fallback();
+    const response = await route.fetch();
+    const body = await response.text();
+    const sse = !body.startsWith('{');
+    const answer = JSON.parse(sse ? /^data: (.*)$/m.exec(body)![1]! : body) as { result: { structuredContent: { agents: AgentStatus[] } } };
+    const kj = answer.result.structuredContent.agents.find((a) => a.agent === 'ann-kj')!;
+    Object.assign(kj, {
+      state: 'working', note: 'May I run the tests?', needs_you: { mentioned_unread: 2, capped: 1, not_running_with_unread: 0, blocked: 1, failed: 0 },
+      runs: { profile, profile_version: 1, harness: 'opencode', harness_version: '2.6.3', level: 'edits', machine: 'build-box', konnect: '0.13.0' },
+    });
+    answer.result.structuredContent.agents.unshift({ ...kj, agent: 'ann-alpha', label: 'alpha', state: null, note: null, last: null, unread: 0, needs_you: { mentioned_unread: 0, capped: 0, not_running_with_unread: 0, blocked: 0, failed: 0 }, profile: null, runs: null });
+    const said = JSON.stringify(answer);
+    await route.fulfill({ response, body: sse ? body.replace(/^data: .*$/m, () => `data: ${said}`) : said });
+  });
+  try {
+    const k = await reviewer();
+    await k.sendMessage('ann-kj', `for the board ${RUN}`);
+    await signIn(page, '/hub/agents');
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
+
+    // Stopped: no dot's colour, unread it isn't running to read, and the profile kept for it alone.
+    const row = page.getByTestId('my-agent-ann-kj');
+    await expect(page.getByTestId('my-agent-state-ann-kj')).toHaveText('Not running');
+    await expect(page.getByTestId('my-agent-open-ann-kj')).toHaveText('@ann/kj');
+    await expect(page.getByTestId('my-agent-needs-ann-kj')).toHaveText(/^\d+ unread, not running$/);
+    await expect(page.getByTestId('my-agent-runs-ann-kj')).toHaveText(profile);
+    await expect(page.getByTestId('my-agent-last-ann-kj')).toHaveText(/\d/);
+    await expect(page.getByTestId('my-agent-message-ann-kj')).toHaveAttribute('href', '/hub/c/dm/ann-kj');
+    // In this order.
+    expect(await row.locator('[data-testid]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace(/-ann-kj$/, ''))))
+      .toStrictEqual(['my-agent-state', 'my-agent-open', 'my-agent-needs', 'my-agent-runs', 'my-agent-last', 'my-agent-message']);
+
+    // Running: the board is live, so the next message to it reads her agents again.
+    running = true;
+    await k.sendMessage('ann-kj', `for the board again ${RUN}`);
+    await expect(page.getByTestId('my-agent-state-ann-kj')).toHaveText('Working');
+    await expect(page.getByTestId('my-agent-needs-ann-kj')).toHaveText('Waiting on you: May I run the tests? · 2 for you · 1 past the reply cap');
+    await expect(page.getByTestId('my-agent-runs-ann-kj')).toHaveText(`OpenCode · build-box · edits · ${profile}`);
+    await expect(page.getByTestId('my-agent-last-ann-kj')).toHaveText(/\d/);
+    // One that needs nothing and isn't running comes after, and says so little: no need, no profile, no time.
+    await expect(page.getByTestId('my-agent-state-ann-alpha')).toHaveText('Not running');
+    await expect(page.getByTestId('my-agent-needs-ann-alpha')).toHaveCount(0);
+    await expect(page.getByTestId('my-agent-runs-ann-alpha')).toHaveCount(0);
+    await expect(page.getByTestId('my-agent-last-ann-alpha')).toHaveText('');
+    expect(await page.getByTestId('my-agents').locator('.agent').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toStrictEqual(['my-agent-ann-kj', 'my-agent-ann-alpha']);
+    // One line at a desk.
+    const heights = await page.getByTestId('my-agents').locator('.agent').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+    expect(Math.max(...heights)).toBeLessThan(70);
+  } finally {
+    await ann.setAgentProfile('kj', '');
+    await ann.removeProfile(profile);
+  }
+});
+
+test('with no agent of hers in the team, Agents says so, and Start an agent builds the command that starts one, and copies it; her profiles are read when it opens, not before', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: KONNECT });
+  const asked: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('/mcp') && r.method() === 'POST') asked.push(r.headers()['mcp-name'] ?? r.headers()['mcp-method'] ?? '?'); });
   await signIn(page, '/ops/agents');
   await expect(page.getByTestId('no-agents')).toBeVisible();
+  await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
+  await expect(page.getByTestId('run-command')).toHaveCount(0);
+  expect(asked).toContain('konjir_list_my_agents_status');
+  expect(asked).not.toContain('konjir_list_profiles');
+
+  // A popover at a desk, under its button; Escape closes it.
+  await page.getByTestId('start-agent').click();
+  const dialog = page.getByTestId('run-command');
+  await expect(dialog).toBeVisible();
+  await expect(page.getByTestId('run-command-done')).toBeHidden();
+  await expect.poll(() => asked.includes('konjir_list_profiles')).toBe(true);
   // Nothing to run until the agent is named.
   await expect(page.getByTestId('run-command-problem')).toBeVisible();
   await page.getByTestId('run-agent-new').fill('helper');
@@ -92,4 +184,6 @@ test('with no agent of hers in the team, Agents builds the command that starts o
   await page.getByTestId('run-command-copy').click();
   await expect(page.getByTestId('run-command-copy')).toHaveText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await line.textContent());
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
 });

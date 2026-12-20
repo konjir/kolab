@@ -10,7 +10,7 @@
 import {
   AGENT_LABEL, CHANNEL_NAME, HARNESSES, OPENCODE2_KONNECT, runLine, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_MCP, MAX_PROFILE_PURPOSE,
   McpProblem, NOTE_NAME, PROFILE_NAME, checkMcpServer, checkModels, namedIn, textLength,
-  type ActFor, type AgentProfile, type AgentRuns, type ConfigVersion, type Harness, type PermissionLevel, type ProfileMcp, type ProfileModels, type ProfilePermissions,
+  HARNESS_NAMES, type ActFor, type AgentProfile, type AgentRuns, type AgentStatus, type ConfigVersion, type Harness, type PermissionLevel, type ProfileMcp, type ProfileModels, type ProfilePermissions,
 } from '@konjir/types';
 import { KonnectRefused, type ProfileChanges } from '@konjir/konnect-client';
 
@@ -294,8 +294,7 @@ export const whenOf = (iso: string | undefined) => {
  */
 export function runsLine(r: AgentRuns | null | undefined): string | null {
   if (!r) return null;
-  const HARNESS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
-  const harness = r.harness ? `${HARNESS[r.harness] ?? r.harness}${r.harness_version ? ` ${r.harness_version}` : ''}` : 'A harness konnect didn\'t start';
+  const harness = r.harness ? `${harnessName(r.harness)}${r.harness_version ? ` ${r.harness_version}` : ''}` : 'A harness konnect didn\'t start';
   return [
     `${harness}${r.machine ? ` on ${r.machine}` : ''}`,
     ...(r.level ? [`at ${r.level}`] : []),
@@ -306,6 +305,44 @@ export function runsLine(r: AgentRuns | null | undefined): string | null {
 /** Whether a running agent's profile has moved on since it started: then its instructions reach it as it runs, and its level, model and MCP servers at its next start. */
 export const behind = (r: AgentRuns | null | undefined, now: { name: string; version: number } | undefined) =>
   !!r?.profile && !!now && r.profile === now.name && r.profile_version !== null && now.version > r.profile_version;
+
+// ---- the board of a person's agents (docs/plans/konnect-control-board.md, step 1) ----
+
+/** A harness by its name, or as the agent said it. */
+export const harnessName = (harness: string) => (HARNESS_NAMES as Record<string, string>)[harness] ?? harness;
+
+/** An agent's state in a word, beside its dot; what it waits for or how it failed is said by needsOf. */
+const STATE_WORDS: Record<string, string> = { working: 'Working', running: 'Running', idle: 'Idle', blocked: 'Blocked', failed: 'Failed' };
+export const stateWord = (state: string | null | undefined) => STATE_WORDS[state ?? ''] ?? 'Not running';
+
+/**
+ * What an agent needs of its owner, each in a few words, the most pressing first; none when it
+ * needs nothing. The note is its harness's own words, said with the first of blocked and failed.
+ */
+export function needsOf(a: Pick<AgentStatus, 'needs_you' | 'note'>): string[] {
+  const n = a.needs_you;
+  const note = a.note ? `: ${a.note}` : '';
+  return [
+    ...(n.blocked ? [`Waiting on you${note}`] : []),
+    ...(n.failed ? [`Its last turn failed${n.blocked ? '' : note}`] : []),
+    ...(n.not_running_with_unread ? [`${n.not_running_with_unread} unread, not running`] : []),
+    ...(n.mentioned_unread ? [`${n.mentioned_unread} for you`] : []),
+    ...(n.capped ? [`${n.capped} past the reply cap`] : []),
+  ];
+}
+
+/** What a running agent started with, in a row: harness · machine · level · profile; one that isn't running, the profile kept for it alone. */
+export function boardRuns(a: Pick<AgentStatus, 'runs' | 'profile'>): string {
+  const r = a.runs;
+  if (!r) return a.profile ?? '';
+  return [r.harness ? harnessName(r.harness) : null, r.machine, r.level, r.profile].filter(Boolean).join(' · ');
+}
+
+/** The board's order: the agents that need their owner, then those running, then the stopped, each by name. */
+export function boardOrder<A extends Pick<AgentStatus, 'agent' | 'state' | 'needs_you' | 'note'>>(agents: readonly A[], nameOf: (a: A) => string = (a) => a.agent): A[] {
+  const rank = (a: A) => (needsOf(a).length ? 0 : a.state ? 1 : 2);
+  return [...agents].sort((a, b) => rank(a) - rank(b) || nameOf(a).localeCompare(nameOf(b)));
+}
 
 // ---- the command to run (docs/plans/konnect-agent-config.md, 13) ----
 
