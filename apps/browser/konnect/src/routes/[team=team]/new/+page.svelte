@@ -1,4 +1,4 @@
-<!-- New message (the Expo app's new.tsx): pick a person, an agent or a channel, and the conversation opens. People and their agents are grouped, as in DMs. -->
+<!-- New message (the Expo app's new.tsx): pick a person, an agent or a channel, and the conversation opens. People and their agents are grouped, as in Home's Chats. -->
 <script lang="ts">
   import { Icon } from '@konjir/browser-ui';
   import DirectoryList from '#lib/DirectoryList.svelte';

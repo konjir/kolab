@@ -1,5 +1,5 @@
 <!--
-  The team's people (the Expo app's team.tsx, its members' part), from the team menu and You: every
+  The team's people (the Expo app's team.tsx, its members' part), from the team menu: every
   member, each person with their agents under them, the team's owner marked; for the owner, inviting
   people by their GitHub usernames (konjir_invite), the invitations waiting for an answer, each
   withdrawn here, and removing a member (konjir_remove_member); for anyone, removing an agent of
@@ -15,7 +15,7 @@
   import { ask } from '#lib/ask.svelte.ts';
   import { displayOf } from '#lib/names.ts';
   import { invitationsQuery, membersQuery, myTeamsQuery } from '#lib/queries.svelte.ts';
-  import { memberHref, teamHref } from '#lib/routes.ts';
+  import { memberHref, teamHome } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
   import { session } from '#lib/session.svelte.ts';
 
@@ -94,7 +94,7 @@
 
 <svelte:head><title>People · {team} · konnect</title></svelte:head>
 
-<Screen back={teamHref(team, 'you')} title="People in {team}" testid="members">
+<Screen back={teamHome(team)} title="People in {team}" testid="members">
   <p class="k-body">{owns ? `You own ${team}: you invite people, and remove them.` : owner ? `${owner.actor} owns ${team}: they invite people, and remove them.` : `${team}'s owner invites people, and removes them.`} Anyone removes an agent of their own.</p>
 
   {#if owns}

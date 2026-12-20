@@ -18,17 +18,16 @@ const seg = encodeURIComponent;
 export const teamHome = (team: string) => `/${seg(team)}`;
 
 /** One of a team's screens that has no name of its own in its address. */
-export type TeamScreen = 'dms' | 'activity' | 'agents' | 'you' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'deleted-channels';
+export type TeamScreen = 'activity' | 'agents' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'deleted-channels';
 export const teamHref = (team: string, screen: TeamScreen, query?: Record<string, string>) =>
   `/${seg(team)}/${screen}${query && Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`;
 
 /** The tabs, at a phone's foot and the sidebar's: each a screen of its own but Home. */
-export type Tab = 'home' | 'dms' | 'activity' | 'agents' | 'you';
+export type Tab = 'home' | 'activity' | 'agents';
 
-/** Each tab's screens under it, besides its own: what the person's agents are told under Agents; the team's people and notifications under You. */
+/** Each tab's screens under it, besides its own: what the person's agents are told under Agents. The team's people and notifications are under no tab. */
 const UNDER: Partial<Record<Tab, readonly string[]>> = {
   agents: ['instructions', 'profiles', 'note', 'version'],
-  you: ['members', 'notifications'],
 };
 
 /**
@@ -41,7 +40,7 @@ export function tabOf(team: string, pathname: string, ownAgent?: (actor: string)
   if (parts[0] !== team) return undefined;
   const [screen, rest] = [parts[1], parts[2]];
   if (screen === undefined) return 'home';
-  if ((screen === 'dms' || screen === 'activity' || screen === 'agents' || screen === 'you') && rest === undefined) return screen;
+  if ((screen === 'activity' || screen === 'agents') && rest === undefined) return screen;
   if (screen === 'activity' && rest === 'capped') return 'activity';
   if (screen === 'agent' && rest !== undefined) return ownAgent?.(rest) ? 'agents' : undefined;
   for (const [tab, screens] of Object.entries(UNDER) as [Tab, readonly string[]][]) if (screens.includes(screen)) return tab;

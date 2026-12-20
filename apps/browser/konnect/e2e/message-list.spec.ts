@@ -112,14 +112,15 @@ test('the cache is the signed-in person\'s, deleted when they sign out; the sign
   expect(cookies.konjir_session).toBe(-1);
   expect(cookies.konjir_refresh! - Date.now() / 1000).toBeGreaterThan(29.9 * 86_400);
 
-  await page.getByTestId('side-you').click();
+  // Sign out is in the team menu.
+  await page.getByTestId('team-switcher').click();
   await page.getByTestId('sign-out').click();
   await expect(page.getByTestId('sign-in-link')).toBeVisible();
   await expect.poll(() => cacheKeys(page)).toStrictEqual([]);
   expect(await page.evaluate(() => ({ ...localStorage }))).toStrictEqual({});
-  // Opened again, nothing of Ann's shows.
+  // Opened again, nothing of Ann's shows: the conversation says so, until the team's layout goes to sign in.
   await page.goto(`${KONNECT}/hub/c/channel/general`);
-  await expect(page.getByTestId('signed-out')).toBeVisible();
+  await expect(page.getByTestId('signed-out').or(page.getByTestId('sign-in-button'))).toBeVisible();
   await expect(list(page)).toHaveCount(0);
 });
 

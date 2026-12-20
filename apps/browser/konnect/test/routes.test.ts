@@ -17,11 +17,12 @@ describe('konnect\'s addresses', () => {
   test('the tab an address is under: a tab\'s own screen, Activity\'s capped messages under Activity, what the person\'s agents are told under Agents, their own agents\' pages too', () => {
     const own = (a: string) => a === 'ann-kj';
     for (const [path, tab] of [
-      ['/hub', 'home'], ['/hub/dms', 'dms'], ['/hub/activity', 'activity'], ['/hub/agents', 'agents'], ['/hub/you', 'you'],
+      ['/hub', 'home'], ['/hub/activity', 'activity'], ['/hub/agents', 'agents'],
       ['/hub/activity/capped', 'activity'],
       ['/hub/instructions', 'agents'], ['/hub/profiles', 'agents'], ['/hub/profiles/rev', 'agents'], ['/hub/note', 'agents'], ['/hub/version', 'agents'],
       ['/hub/agent/ann-kj', 'agents'], ['/hub/agent/bo-builder', undefined],
-      ['/hub/members', 'you'], ['/hub/notifications', 'you'],
+      // People, Notifications and a person's page are under no tab; nor are You and DMs, which were tabs and now open Home.
+      ['/hub/members', undefined], ['/hub/notifications', undefined], ['/hub/profile/bo', undefined], ['/hub/you', undefined], ['/hub/dms', undefined],
       ['/hub/c/channel/general', undefined], ['/hub/search', undefined], ['/ops/agents', undefined],
     ] as const) expect([path, tabOf('hub', path, own)]).toStrictEqual([path, tab]);
     expect(tabOf('hub', '/hub/agent/ann-kj')).toBeUndefined();

@@ -11,9 +11,10 @@
   Beside the tabs, while Channels is shown, + opens New channel (NewChannel.svelte).
 
   At a desk's width it is the sidebar (`sidebar`): the same list beside whatever is open, the
-  conversation shown marked in it, with the other tabs at its foot (DMs, Activity, Agents, You), the
-  one whose screen is open marked: Agents also for what your agents are told (instructions, memory,
-  profiles, their versions) and for your own agents' pages; You also for the team's people and notifications.
+  conversation shown marked in it, with the other tabs at its foot (Activity, Agents), the one
+  whose screen is open marked: Agents also for what your agents are told (instructions, memory,
+  profiles, their versions) and for your own agents' pages. Chats is compact there; as a phone's
+  Home it shows each conversation's last message and time.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -91,10 +92,8 @@
   ]);
 
   const tabs = [
-    { tab: 'dms', title: 'DMs', icon: 'dms' },
     { tab: 'activity', title: 'Activity', icon: 'activity' },
     { tab: 'agents', title: 'Agents', icon: 'agent' },
-    { tab: 'you', title: 'You', icon: 'you' },
   ] as const;
   const ownAgent = (a: string) => !!actor && members.data?.members.some((m) => m.actor === a && m.kind === 'agent' && m.owner === actor) === true;
   const currentTab = $derived(tabOf(team, page.url.pathname, ownAgent));
@@ -114,7 +113,7 @@
 
 {#snippet chatList()}
   {#if members.data}
-    <DirectoryList {team} me={actor} {directory} members={members.data.members} compact shown={shownDm} />
+    <DirectoryList {team} me={actor} {directory} members={members.data.members} compact={sidebar} shown={shownDm} />
     {#if !directory.groups.length && !directory.former.length}<p class="k-hint">Nobody else is in {team} yet.</p>{/if}
   {:else if members.isPending}
     <p class="k-hint">Reading…</p>

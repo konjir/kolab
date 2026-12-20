@@ -32,13 +32,17 @@ test('konnect\'s /<team>/… addresses, links and goto, and a conversation opene
 
   // On a phone, the tabs along the bottom; at a desk, the sidebar's foot.
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const [tab, path] of [['dms', '/hub/dms'], ['activity', '/hub/activity'], ['agents', '/hub/agents'], ['you', '/hub/you'], ['home', '/hub']] as const) {
+  // Three tabs: Home, Activity, Agents (docs/plans/konnect-control-board.md, step 8).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('[data-testid^="tab-"]')).toHaveCount(3);
+  for (const [tab, path] of [['activity', '/hub/activity'], ['agents', '/hub/agents'], ['home', '/hub']] as const) {
     await page.getByTestId(`tab-${tab}`).click();
     await expect(page).toHaveURL(`${KONNECT}${path}`);
     await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-current', 'page');
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  for (const [tab, path] of [['dms', '/hub/dms'], ['activity', '/hub/activity'], ['agents', '/hub/agents'], ['you', '/hub/you']] as const) {
+  await expect(page.locator('[data-testid^="side-"]')).toHaveCount(2);
+  for (const [tab, path] of [['activity', '/hub/activity'], ['agents', '/hub/agents']] as const) {
     await page.getByTestId(`side-${tab}`).click();
     await expect(page).toHaveURL(`${KONNECT}${path}`);
     await expect(page.getByTestId(`side-${tab}`)).toHaveAttribute('aria-current', 'page');
@@ -102,6 +106,24 @@ test('every address opens directly: the server answers each with konnect\'s fall
   // No route: Kit's own 404, in the app.
   await page.goto(`${KONNECT}/hub/c/thread/general`);
   await expect(page.getByText('404')).toBeVisible();
+});
+
+test('You and DMs were tabs: their addresses open Home, and nothing in the app links to them', async ({ page }) => {
+  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(size);
+    for (const old of ['you', 'dms']) {
+      await page.goto(`${KONNECT}/hub/${old}`);
+      await expect(page).toHaveURL(`${KONNECT}/hub`);
+      await expect(page.getByTestId('team')).toHaveText('hub');
+    }
+    // Home, its team menu, and each tab's screen: no link to either.
+    await page.getByTestId('team-switcher').click();
+    await expect(page.getByTestId('team-switcher-sheet')).toBeVisible();
+    for (const path of ['/hub', '/hub/activity', '/hub/agents', '/hub/members', '/hub/notifications', '/hub/profile/bo', '/hub/agent/bo-builder']) {
+      if (path !== '/hub') { await page.goto(`${KONNECT}${path}`); await expect(page.getByTestId('shell')).toBeVisible(); }
+      await expect(page.locator('a[href$="/you"], a[href$="/dms"]')).toHaveCount(0);
+    }
+  }
 });
 
 test('Kit 3 detects a new deployment when the tab is focused', async ({ page }) => {

@@ -48,6 +48,22 @@ test('the owner sees every member, owner or member, and their agents, invites so
   await expect(page.getByTestId('invitations')).toContainText('None waiting.');
 });
 
+test('People, Notifications and a person\'s page are under no tab: Back leads to the team\'s home on a phone, and at a desk the sidebar is it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signIn(page, '/hub');
+  for (const [address, screen] of [['/hub/members', 'members'], ['/hub/notifications', 'notifications'], ['/hub/profile/bo', 'profile']] as const) {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`${KONNECT}${address}`);
+    await expect(page.getByTestId(screen)).toBeVisible();
+    await expect(page.getByTestId('sidebar').locator('.foot [aria-current="page"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(`${KONNECT}/hub`);
+    await expect(page.getByTestId('tab-home')).toHaveAttribute('aria-current', 'page');
+  }
+});
+
 test('an invitation to Ann waits in her team menu; she joins, sees the team\'s people as a member, and the owner removes her', async ({ page }) => {
   const owner = await fay();
   const { invited } = await owner.invite(['ann']);

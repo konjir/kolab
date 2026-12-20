@@ -117,13 +117,41 @@ test('a team Ann isn\'t in is refused, and she stays signed in to hers', async (
   await expect(row(page, ops().ids.at(-1)!)).toBeVisible();
 });
 
+test('the team menu holds this browser\'s theme, at a desk and on a phone', async ({ page }) => {
+  const html = page.locator('html');
+  for (const size of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await page.goto(`${KONNECT}/hub`);
+    await page.getByTestId('team-switcher').click();
+    const menu = page.getByTestId('team-switcher-sheet');
+    await expect(menu).toContainText('You\'re ann');
+    for (const [choice, name] of [['light', 'Daybreak'], ['dark', 'Predawn'], ['light', 'Daybreak']] as const) {
+      await menu.locator(`[data-theme-choice="${choice}"]`).click();
+      await expect(html).toHaveAttribute('data-theme', choice);
+      await expect(menu.getByTestId('theme-name')).toHaveText(name);
+      await expect(menu.locator(`[data-theme-choice="${choice}"]`)).toHaveAttribute('aria-checked', 'true');
+    }
+    // Kept for this browser: Daybreak still, opened again; then Predawn for the next width.
+    await page.reload();
+    await expect(html).toHaveAttribute('data-theme', 'light');
+    await page.getByTestId('team-switcher').click();
+    await expect(menu.getByTestId('theme-name')).toHaveText('Daybreak');
+    await menu.locator('[data-theme-choice="dark"]').click();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+  }
+});
+
 test('signing out ends the sign-in in both teams, and deletes the one cache', async ({ page, context }) => {
   await page.goto(`${KONNECT}/ops/c/channel/general`);
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
   await page.goto(`${KONNECT}/hub/c/channel/general`);
   await expect(list(page)).toHaveAttribute('data-placed', 'true');
   const token = await sessionToken(page);
-  await page.goto(`${KONNECT}/hub/you`);
+  // From the team menu, on a phone (message-list.spec.ts signs out at a desk).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${KONNECT}/hub`);
+  await page.getByTestId('team-switcher').click();
+  await expect(page.getByTestId('team-switcher-sheet')).toContainText('Signs you out of konnect in this browser');
   await page.getByTestId('sign-out').click();
   await expect(page.getByTestId('sign-in-link')).toBeVisible();
   await expect.poll(() => cachedTeams(page)).toStrictEqual({});
@@ -135,6 +163,7 @@ test('signing out ends the sign-in in both teams, and deletes the one cache', as
     });
     expect([team, r.status()]).toStrictEqual([team, 401]);
   }
+  // The conversation says so, until the team's layout goes to sign in.
   await page.goto(`${KONNECT}/ops/c/channel/general`);
-  await expect(page.getByTestId('signed-out')).toBeVisible();
+  await expect(page.getByTestId('signed-out').or(page.getByTestId('sign-in-button'))).toBeVisible();
 });

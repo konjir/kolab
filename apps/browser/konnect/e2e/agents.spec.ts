@@ -23,7 +23,7 @@ test('Agents on a phone: her agents, not Bo\'s, each opening its page and a DM, 
   await page.getByTestId('tab-agents').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/agents`);
   await expect(page.getByTestId('tab-agents')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByTestId('tab-you')).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('tab-home')).not.toHaveAttribute('aria-current', 'page');
 
   await expect(page.getByTestId('my-agent-ann-kj')).toContainText('@ann/kj');
   await expect(page.getByTestId('my-agent-state-ann-kj')).toContainText('Not running');
@@ -51,20 +51,15 @@ test('Agents on a phone: her agents, not Bo\'s, each opening its page and a DM, 
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(`${KONNECT}/hub/agents`);
   }
-
-  // You keeps the person's and the team's things, and no longer the agents'.
-  await page.getByTestId('tab-you').click();
-  await expect(page.getByTestId('members')).toBeVisible();
-  await expect(page.getByTestId('notifications')).toBeVisible();
-  await expect(page.getByTestId('you').getByTestId('instructions')).toHaveCount(0);
-  await expect(page.getByTestId('you').getByTestId('agent-profiles')).toHaveCount(0);
 });
 
-test('opened by their address, what her agents are told goes back to Agents; Bo\'s agent back to DMs', async ({ page }) => {
+test('opened by their address, what her agents are told goes back to Agents; Bo\'s agent back to the team\'s home', async ({ page }) => {
+  // On a phone: at a desk a screen whose Back leads home shows none, the sidebar being it.
+  await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/hub/profiles');
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(`${KONNECT}/hub/agents`);
-  for (const [address, back] of [['/hub/instructions', '/hub/agents'], ['/hub/agent/ann-kj', '/hub/agents'], ['/hub/agent/bo-builder', '/hub/dms']] as const) {
+  for (const [address, back] of [['/hub/instructions', '/hub/agents'], ['/hub/agent/ann-kj', '/hub/agents'], ['/hub/agent/bo-builder', '/hub']] as const) {
     await page.goto(`${KONNECT}${address}`);
     await expect(page.getByTestId('shell')).toBeVisible();
     if (address.includes('/agent/')) await expect(page.getByTestId('agent-owner')).toBeVisible();
@@ -73,7 +68,7 @@ test('opened by their address, what her agents are told goes back to Agents; Bo\
   }
 });
 
-test('at a desk, the sidebar marks Agents on its screens and her own agents\' pages, You on the team\'s people and notifications', async ({ page }) => {
+test('at a desk, the sidebar marks Agents on its screens and her own agents\' pages', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page, '/hub');
   await page.getByTestId('side-agents').click();
@@ -82,7 +77,6 @@ test('at a desk, the sidebar marks Agents on its screens and her own agents\' pa
   const marked = page.getByTestId('sidebar').locator('.foot [aria-current="page"]');
   for (const [address, tab] of [
     ['/hub/agents', 'side-agents'], ['/hub/instructions', 'side-agents'], ['/hub/profiles', 'side-agents'], ['/hub/agent/ann-kj', 'side-agents'],
-    ['/hub/you', 'side-you'], ['/hub/members', 'side-you'], ['/hub/notifications', 'side-you'],
   ] as const) {
     await page.goto(`${KONNECT}${address}`);
     await expect(page.getByTestId(tab)).toHaveAttribute('aria-current', 'page');
