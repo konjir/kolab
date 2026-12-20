@@ -78,7 +78,11 @@
  *
  *   { "command": "konnect", "args": ["mcp"], "env": { "KONNECT_TEAM": "acme", "KONNECT_AGENT": "reviewer" } }
  *
- * The server's instructions are the agent's system prompt. The session to the service is opened as
+ * The server's instructions are the agent's system prompt, whole, unless the harness was given the
+ * prompt itself as it started (KONNECT_PROMPT=given, which konnect agent run says where it hands
+ * the prompt over: agents.ts). Then they are short, so the model holds the prompt once: who the
+ * agent is and to receive, and where the rest is. For a harness someone opens by hand they are the
+ * only way the agent is told anything, and stay whole. The session to the service is opened as
  * the server starts and held for as long as it runs, opened again once when the service says it is
  * gone; it holds the subscription that tells the harness when messages wait for the agent (wake.ts).
  */
@@ -105,10 +109,26 @@ import { formatLeases, until } from './cmd-lease.js';
 import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, keepConfig, lookNow, readKept, sameBody, saidChange, worded, writer, type AgentConfig, type Profile } from './config.js';
 import { MAX_SCHEDULES, MAX_SCHEDULE_WORDS, ScheduleTimer, cronLine, localZone, schedFile, scheduleFault, schedulesOf, startCounting, timeSays, unrunnableSays, writable, type ProfileSchedule } from './schedule.js';
 import { channelName, formatChannels, formatTeam, memberJson, printable, shownActor, storedName, type AgentState, type Member } from './names.js';
-import { systemPrompt } from './system-prompt.js';
+import { systemPrompt, systemPromptParts, type PromptParts } from './system-prompt.js';
 import { KeptMembers } from './kept-members.js';
 
 export { framed } from './frame.js';
+
+/** What follows who the agent is, for a harness that was given the prompt as it started. */
+export const PROMPT_WAS_GIVEN = 'The rest of what you run under was given to you as this session started.';
+/** And where it is read as it stands now: said when the service keeps it, so the tool is there. */
+export const PROMPT_IS_NOW = 'konnect_instructions gives it as it is now.';
+
+/**
+ * The server's instructions for a harness that was given the agent's system prompt itself as it
+ * started (KONNECT_PROMPT=given), so the model isn't told it twice: the first paragraph of
+ * konnect's own part (who the agent is, and to receive with konnect_receive), then where the rest
+ * is. `kept` is whether konnect_instructions is offered (a service that keeps no configuration
+ * offers none).
+ */
+export function givenInstructions(p: PromptParts, kept = true): string {
+  return `${systemPromptParts(p).konnect.split('\n\n')[0]}\n\n${PROMPT_WAS_GIVEN}${kept ? ` ${PROMPT_IS_NOW}` : ''}`;
+}
 
 /** What `konnect mcp` runs with. */
 export interface McpOptions {
@@ -123,6 +143,11 @@ export interface McpOptions {
   own?: string;
   /** The profile an entry names (KONNECT_PROFILE): read only when the service keeps none for the agent (config.ts). */
   profile?: string;
+  /**
+   * The harness was given the agent's system prompt itself as it started (KONNECT_PROMPT=given:
+   * agents.ts): the server's instructions are the short ones (givenInstructions), not the prompt again.
+   */
+  promptGiven?: boolean;
   /**
    * What konnect agent run started the agent in (KONNECT_RUNS) and on which machine: said with its
    * state (konjir_say_state's runs), with the profile and version it read as it started.
@@ -442,7 +467,9 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   schedules.set(config?.profile, owner);
   // A schedule this konnect can't run doesn't fire, and isn't passed over without a word: said as the agent starts.
   for (const line of unrunnableSays(config?.profile)) log(`konnect: ${line}`);
-  const instructions = systemPrompt({ team: opts.team, name: opts.label, owner, actFor: opts.actFor, directedBy: opts.directedBy, wakeOn: opts.wakeOn, own: opts.own, ...(config ? { config } : {}) });
+  const parts: PromptParts = { team: opts.team, name: opts.label, owner, actFor: opts.actFor, directedBy: opts.directedBy, wakeOn: opts.wakeOn, own: opts.own, ...(config ? { config } : {}) };
+  // The whole prompt, unless the harness was given it as it started: then only who the agent is, and where the rest is.
+  const instructions = opts.promptGiven ? givenInstructions(parts, !keepsNone) : systemPrompt(parts);
 
   const server = new McpServer({ name: 'konnect', version: '0.2.0' }, {
     // Claude Code's channel: a notice that messages wait arrives as a <channel> event and starts the agent's turn.

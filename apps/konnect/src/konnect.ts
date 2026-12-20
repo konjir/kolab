@@ -16,7 +16,7 @@
  * The names 0.1.0 used are still read (fromOld).
  */
 import { parseArgs, type ActFor, type Args, ACT_FOR } from './args.js';
-import { listenList } from './agents.js';
+import { PROMPT_GIVEN, listenList } from './agents.js';
 import { agent, startKept } from './cmd-agent.js';
 import { complete, completion } from './cmd-completion.js';
 import { instructions, memory, profile } from './cmd-config.js';
@@ -196,7 +196,9 @@ export async function main(argv: string[], io: IO = {}) {
     const runs = runsWord(env.KONNECT_RUNS);
     // Agents of the owner's that direct this one: names alone, and only for an agent that carries out its owner's messages.
     const directedBy = actFor === 'me' ? (parsed.directedBy ?? (env.KONNECT_DIRECTED_BY ?? '').split(',')).map((l) => l.trim()).filter((l) => /^[a-z0-9][a-z0-9-]{0,23}$/.test(l)) : [];
-    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(directedBy.length ? { directedBy } : {}), ...(own ? { own } : {}), ...(withProfile ? { profile: withProfile } : {}), ...(runs ? { runs: { ...runs, ...(thisMachine() ? { machine: thisMachine() } : {}) } } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' || env.KONNECT_WAKE === 'served' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
+    // Whether the harness was given the system prompt itself as it started (agents.ts): then the server's instructions don't hold it again.
+    const promptGiven = env.KONNECT_PROMPT === PROMPT_GIVEN;
+    await (io.serve ?? serveStdio)({ team: mcpTeam, url: ctx.url, file, label: as.label, ...(as.owner ? { owner: as.owner } : {}), ...(wakeOn.length ? { wakeOn } : {}), ...(actFor ? { actFor } : {}), ...(directedBy.length ? { directedBy } : {}), ...(own ? { own } : {}), ...(withProfile ? { profile: withProfile } : {}), ...(promptGiven ? { promptGiven } : {}), ...(runs ? { runs: { ...runs, ...(thisMachine() ? { machine: thisMachine() } : {}) } } : {}), ...(env.KONNECT_WAKE === 'hook' || env.KONNECT_WAKE === 'beside' || env.KONNECT_WAKE === 'served' ? { wake: false } : {}), ...(env.KONNECT_WAKE === 'codex' ? { codex: true } : {}),
       // Claude Code's hooks say when the harness waits for a message, and when it waits for its
       // person or has failed (cmd-harness.ts); any other harness is only known to be running.
       ...(env.KONNECT_WAKE === 'hook' ? { state: () => harnessSaid(mcpTeam, as.label, env) ?? (waitingNow(mcpTeam, as.label, env) ? 'idle' as const : 'working' as const) } : {}),

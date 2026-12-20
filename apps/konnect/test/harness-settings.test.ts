@@ -31,9 +31,9 @@ const codexOf = (args: string[]) => args.flatMap((w, i) => (args[i - 1] === '-c'
 test('instructions reach all three as instructions: Claude Code\'s system prompt, Codex\'s developer instructions, and a file OpenCode reads', () => {
   expect(toolCommand('claude', 'konnect-a', entry, [], 'Be brief.').args).toEqual(expect.arrayContaining(['--append-system-prompt', 'Be brief.']));
   expect(codexOf(toolCommand('codex', 'konnect-a', entry, [], 'Be "brief".\nNow.').args)).toContain('developer_instructions="Be \\"brief\\".\\nNow."');
-  // A -c of the person's for the same key comes after konnect's, so theirs stands.
+  // A -c of the person's for the same key would replace konnect's, as Codex keeps one value: theirs is joined after konnect's in the one given (prompt-once.test.ts).
   const own = toolCommand('codex', 'konnect-a', entry, ['-c', 'developer_instructions="Mine."'], 'Be brief.').args;
-  expect(own.lastIndexOf('developer_instructions="Mine."')).toBeGreaterThan(own.indexOf('developer_instructions="Be brief."'));
+  expect(codexOf(own).filter((kv) => kv.startsWith('developer_instructions='))).toStrictEqual(['developer_instructions="Be brief.\\n\\nMine."']);
   // OpenCode: the prompt in a file of the person's own beside the agent's login, by its full path.
   const login = join(machine('http://127.0.0.1:1', 'ann').root, 'helper.json');
   const file = writeInstructions(login, 'helper', 'Be brief.');

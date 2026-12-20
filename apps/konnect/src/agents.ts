@@ -12,7 +12,10 @@
  * 4. The harness is started in this folder. Claude Code is also passed, in --settings, the hook that
  *    wakes its idle session when a message comes for the agent (cmd-wake.ts), the hooks that say
  *    when its turn waits for its person or has failed (cmd-harness.ts), leave to call the
- *    agent's own tools, and the agent's system prompt (--append-system-prompt). Codex 0.149 or
+ *    agent's own tools, and the agent's system prompt (--append-system-prompt). Codex is given
+ *    the prompt as its developer instructions, with the person's own after it (codex-own.ts), and
+ *    OpenCode in a file it reads as instructions. A harness given the prompt so is given it once:
+ *    its `konnect mcp` is told (KONNECT_PROMPT=given), and serves only where the rest is. Codex 0.149 or
  *    later is woken by `konnect mcp` itself, which queues a notice for its session with `codex queue`
  *    (mcp.ts), and an earlier Codex receives at the start of each turn. OpenCode is woken by the
  *    konnect that started it, from beside it: OpenCode 1 through its terminal app (opencode.ts),
@@ -22,6 +25,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { ownDeveloperInstructions } from './codex-own.js';
 import { keepSignIn, revokeIssued, setup } from '@konjir/login';
 import { HARNESSES as KNOWN, namedIn, namesOf, type Harness, type ProfileMcp } from './mcp-check.js';
 import type { Level } from './args.js';
@@ -153,6 +157,9 @@ export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; ac
     KONNECT_PROFILE: o.profile ?? '',
     // What konnect agent run started it in, said with its state (konjir_say_state's runs): named for the same reason, and empty in an entry agent add prints.
     KONNECT_RUNS: o.runs ? JSON.stringify(o.runs) : '',
+    // Whether the harness was given the agent's system prompt itself, so `konnect mcp` needn't give it again: named for the same
+    // reason, and empty here. toolCommand says `given` where it hands the prompt over; an entry agent add prints never does.
+    KONNECT_PROMPT: '',
     ...(o.wakeOn?.length ? { KONNECT_WAKE_ON: o.wakeOn.join(',') } : {}),
     ...(o.systemPrompt?.trim() ? { KONNECT_SYSTEM_PROMPT: o.systemPrompt } : {}),
     ...(o.url ? { KONNECT_URL: o.url } : {}),
@@ -186,10 +193,15 @@ export function dropOldEntry(dir: string, name: string, label: string): string |
   return path;
 }
 
+/** A TOML basic string: JSON's, but for DEL, which TOML wants escaped and JSON leaves as it is. */
+const tomlString = (s: string) => JSON.stringify(s).replace(/\x7f/g, '\\u007f');
 /** The TOML value of a string, an array of strings, or a table of strings, for Codex's `-c key=value`. */
-const toml = (v: string | string[] | Record<string, string>): string => (typeof v === 'string' ? JSON.stringify(v)
-  : Array.isArray(v) ? `[${v.map((s) => JSON.stringify(s)).join(', ')}]`
-  : `{ ${Object.entries(v).map(([k, s]) => `${k} = ${JSON.stringify(s)}`).join(', ')} }`);
+const toml = (v: string | string[] | Record<string, string>): string => (typeof v === 'string' ? tomlString(v)
+  : Array.isArray(v) ? `[${v.map((s) => tomlString(s)).join(', ')}]`
+  : `{ ${Object.entries(v).map(([k, s]) => `${k} = ${tomlString(s)}`).join(', ')} }`);
+
+/** The word `konnect mcp` reads in KONNECT_PROMPT when its harness was given the agent's system prompt as it started. */
+export const PROMPT_GIVEN = 'given';
 
 /** What a profile adds to a harness's start (docs/plans/konnect-agent-config.md, 10 and 11). */
 export interface ProfileStart {
@@ -260,6 +272,11 @@ function openCodePermission(level: Level | undefined, label: string, servers: Pr
  * program, its arguments, and environment to add. Codex takes the server as `-c` overrides of
  * `mcp_servers.<name>`, OpenCode as OPENCODE_CONFIG_CONTENT; neither writes a file. A profile's
  * MCP servers, model and instructions go to each in its own way (`more`, section 11).
+ *
+ * The agent's system prompt (`prompt`) is handed to the harness itself: Claude Code's
+ * --append-system-prompt, Codex's developer instructions, OpenCode's instructions file
+ * (`more.instructionsFile`). Where it is, the agent's `konnect mcp` is told so (KONNECT_PROMPT=given)
+ * and serves short instructions in place of the prompt again (mcp.ts), so the model holds it once.
  */
 export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** Claude Code, on a machine that hosts: the machine's name, the hook's time limit and where its questions are marked (cmd-ask.ts). */ ask?: { host: string; seconds: number; marks: string }, /** OpenCode's major version, as `opencode --version` says it: 2 and on are started on a server of the agent's own (opencode2.ts). */ openCode?: number, more: ProfileStart = {}): { cmd: string; args: string[]; env: Record<string, string> } {
   const allowed = levelArgs(tool, level, extra);
@@ -308,11 +325,13 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
       else rest.push(w);
     }
     const said = [prompt, theirs].filter((x): x is string => !!x?.trim()).join('\n\n');
+    // konnect's own prompt is in it: the agent's server is told, and doesn't give it a second time.
+    const given: Record<string, string> = prompt?.trim() ? { KONNECT_PROMPT: PROMPT_GIVEN } : {};
     // The profile's servers beside konnect's own, their values as written: Claude Code reads ${NAME} itself.
     const theirs_ = Object.fromEntries(servers.map((s) => [s.name, s.url !== undefined
       ? { type: 'http', url: s.url, ...(s.headers ? { headers: s.headers } : {}) }
       : { type: 'stdio', command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) }]));
-    const server = { mcpServers: { ...theirs_, [name]: { type: 'stdio', command: entry.command, args: entry.args, env: { ...entry.env, KONNECT_WAKE: 'hook' } } } };
+    const server = { mcpServers: { ...theirs_, [name]: { type: 'stdio', command: entry.command, args: entry.args, env: { ...entry.env, ...given, KONNECT_WAKE: 'hook' } } } };
     // --mcp-config takes several values, so an option always follows it: the person's own first word is never read as one.
     return { cmd: 'claude', args: ['--mcp-config', JSON.stringify(server), '--settings', JSON.stringify(settings), ...(said ? ['--append-system-prompt', said] : []), ...(model ? ['--model', model] : []), ...allowed, ...rest], env: {} };
   }
@@ -322,7 +341,9 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     // nobody there isn't stopped at a question; and, to the server, that it wakes this session
     // itself (KONNECT_WAKE=codex: mcp.ts queues a message for it with `codex queue`).
     const key = `mcp_servers.${name}`;
-    const args = ['-c', `${key}.command=${toml(entry.command)}`, '-c', `${key}.args=${toml(entry.args)}`, '-c', `${key}.env=${toml({ ...entry.env, KONNECT_WAKE: 'codex' })}`, '-c', `${key}.default_tools_approval_mode="approve"`];
+    // Its system prompt goes to Codex as its developer instructions (below): the agent's server is told, and doesn't give it a second time.
+    const given: Record<string, string> = prompt?.trim() ? { KONNECT_PROMPT: PROMPT_GIVEN } : {};
+    const args = ['-c', `${key}.command=${toml(entry.command)}`, '-c', `${key}.args=${toml(entry.args)}`, '-c', `${key}.env=${toml({ ...entry.env, ...given, KONNECT_WAKE: 'codex' })}`, '-c', `${key}.default_tools_approval_mode="approve"`];
     // The profile's servers: a secret by the variable's name, in Codex's own words for one, so konnect never reads it.
     for (const s of servers) {
       const k = `mcp_servers.${s.name}`;
@@ -349,13 +370,16 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
       }
       args.push('-c', `${k}.default_tools_approval_mode=${toml(s.unasked ? 'approve' : 'prompt')}`);
     }
-    // Its system prompt, as Codex's developer instructions; a -c of the person's for the same key comes after, and stands.
-    if (prompt?.trim()) args.push('-c', `developer_instructions=${toml(prompt)}`);
+    // Its system prompt, as Codex's developer instructions. That is one value, and the last one given replaces the
+    // rest, so a -c of the person's for the same key is taken out of what they typed and joined after konnect's
+    // here, a blank line between, as Claude Code's --append-system-prompt is (codex-own.ts).
+    const own = prompt?.trim() ? ownDeveloperInstructions(extra) : { rest: extra };
+    if (prompt?.trim()) args.push('-c', `developer_instructions=${toml([prompt, own.theirs].filter((x): x is string => !!x?.trim()).join('\n\n'))}`);
     if (model) args.push('--model', model);
     // Codex names a session only once it has a turn, and tells its tools the name with each call:
     // started with nothing of the person's own, it is given a first turn that receives what waits,
     // which is also how konnect learns which session to wake.
-    return { cmd: 'codex', args: [...args, ...allowed, ...(extra.length ? extra : [CODEX_FIRST_PROMPT])], env: {} };
+    return { cmd: 'codex', args: [...args, ...allowed, ...(extra.length ? own.rest : [CODEX_FIRST_PROMPT])], env: {} };
   }
   // konnect wakes OpenCode itself, from beside it (opencode.ts), so the server is told not to (KONNECT_WAKE; `hook` is Claude Code's alone, whose hook also says when it waits).
   // OpenCode 2's server says what the session is doing, which konnect keeps for the agent's server to say (`served`); and
@@ -374,7 +398,7 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
         ...(model ? { model } : {}),
         ...(more.instructionsFile ? { instructions: [more.instructionsFile] } : {}),
         ...(permission ? { permission } : {}),
-        mcp: { ...theirs, [name]: { type: 'local', command: [entry.command, ...entry.args], environment: { ...entry.env, KONNECT_WAKE: two ? 'served' : 'beside' }, enabled: true, ...(two ? { codemode: false } : {}) } },
+        mcp: { ...theirs, [name]: { type: 'local', command: [entry.command, ...entry.args], environment: { ...entry.env, ...(more.instructionsFile ? { KONNECT_PROMPT: PROMPT_GIVEN } : {}), KONNECT_WAKE: two ? 'served' : 'beside' }, enabled: true, ...(two ? { codemode: false } : {}) } },
       }),
     },
   };
