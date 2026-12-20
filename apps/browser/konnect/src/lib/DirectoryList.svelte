@@ -1,20 +1,20 @@
 <!--
   Everyone the person can message in a team, each person with their agents under them
-  (people.ts's directoryOf): compact in Home's list (`compact`), and with each conversation's last
-  message, time and unread in the DMs screen. A row opens its DM, whether or not one exists yet.
+  (people.ts's directoryOf): compact in the sidebar (`compact`), and with each conversation's last
+  message, time and unread in a phone's Home. A row opens its DM, whether or not one exists yet.
   An agent under its person hangs from them on a branch; the person's own agents, under a caption
-  ("Your agents") and no person's row, stand at the list's edge with no branch, and everyone after
-  them under "Directory".
+  ("Your agents", a link to Agents) and no person's row, stand at the list's edge with no branch,
+  and everyone after them under "Directory".
 
   An agent's row with a conversation offers Clear conversation… (ClearConversation.svelte) on a
   right-click, or a long press on a phone.
 -->
 <script lang="ts">
-  import { Avatar, Badge, presenceOf } from '@konjir/browser-ui';
+  import { Avatar, Badge, Icon, presenceOf } from '@konjir/browser-ui';
   import { DELETED_ACCOUNT, type Member } from '@konjir/types';
   import { displayOf, isGone } from './names.ts';
   import type { Directory, DirectoryEntry, DirectoryGroup } from './people.ts';
-  import { conversationHref } from './routes.ts';
+  import { conversationHref, teamHref } from './routes.ts';
   import { quoteOf, shortWhen } from './thread.ts';
   import ClearConversation from './ClearConversation.svelte';
   import { at as handleOf } from './names.ts';
@@ -32,7 +32,6 @@
 
   const nameOf = (e: DirectoryEntry) => (isGone(e.actor) ? DELETED_ACCOUNT : e.member ? displayOf(e.member) : e.actor);
   const ownerName = (owner: string) => members.find((m) => m.actor === owner)?.actor ?? owner;
-  const caption = (g: DirectoryGroup) => (g.you ? 'Your agents' : `${ownerName(g.owner)}'s agents`);
   const avatarName = (e: DirectoryEntry) => (e.member?.kind === 'agent' ? (e.member.owner ?? e.actor) : e.actor);
   // An agent's state as a dot; in a compact list, only one that is running (a ring on each one that isn't is clutter there).
   const presence = (e: DirectoryEntry) => {
@@ -100,7 +99,7 @@
   {#each directory.groups as g, i (g.owner)}
     {#if i > 0 && directory.groups[i - 1]!.you}<p class="caption" data-testid="directory-caption">Directory</p>{/if}
     <div class="group" class:you={g.you} data-testid="dm-group-{g.owner}" data-owner={g.owner}>
-      {#if g.person}{@render row(g.person, false)}{:else}<p class="caption">{caption(g)}</p>{/if}
+      {#if g.person}{@render row(g.person, false)}{:else if g.you}<a class="caption" href={teamHref(team, 'agents')} data-testid="your-agents">Your agents<Icon name="chevron" size={12} /></a>{:else}<p class="caption">{ownerName(g.owner)}'s agents</p>{/if}
       {#each g.agents as a (a.actor)}{@render row(a, true, !!g.person)}{/each}
     </div>
   {/each}
@@ -119,6 +118,8 @@
 <style>
   .group + .group { border-top: 1px solid var(--line); }
   .caption { margin: 0; padding: 10px 14px 2px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+  a.caption { display: flex; align-items: center; gap: 4px; text-decoration: none; }
+  a.caption:hover { color: var(--accent); }
   .row { position: relative; display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-height: 56px; padding: 8px 14px; color: var(--ink); text-decoration: none; }
   .row.compact { gap: 10px; min-height: 36px; padding: 6px 14px; }
   .row[data-kind='agent'] { -webkit-touch-callout: none; }

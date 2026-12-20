@@ -1,6 +1,6 @@
 <!--
   A screen of konnect's: its own scroller, with the title in the display weight at its top (a
-  tab's: Home, DMs, Activity, You), or, for a screen opened over another (a stack's, as the Expo
+  tab's: Home, Activity, Agents), or, for a screen opened over another (a stack's, as the Expo
   app's), a bar with Back and the title. `bar` adds to the bar's end. On a desk, a screen whose
   Back leads to the team's home (which the sidebar already is) shows no Back.
 -->

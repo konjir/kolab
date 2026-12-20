@@ -5,7 +5,7 @@
   import { Avatar, Icon, presenceOf } from '@konjir/browser-ui';
   import { handleOf } from '#lib/names.ts';
   import { membersQuery } from '#lib/queries.svelte.ts';
-  import { conversationHref, memberHref, teamHref } from '#lib/routes.ts';
+  import { conversationHref, memberHref, teamHome } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
 
   let { data } = $props();
@@ -18,7 +18,7 @@
 
 <svelte:head><title>{actor} · {data.team} · konnect</title></svelte:head>
 
-<Screen back={teamHref(data.team, 'dms')} title={actor} testid="profile">
+<Screen back={teamHome(data.team)} title={actor} testid="profile">
   {#if members.data && !m}<p class="k-hint">Not a member of {data.team} now.</p>{/if}
   {#if m}
     <div class="who">

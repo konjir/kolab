@@ -21,7 +21,7 @@
   import { handleOf, isGone } from '#lib/names.ts';
   import { conversationsQuery, meQuery, membersQuery, myAgentsQuery, profilesQuery } from '#lib/queries.svelte.ts';
   import { session } from '#lib/session.svelte.ts';
-  import { conversationHref, memberHref, teamHref } from '#lib/routes.ts';
+  import { conversationHref, memberHref, teamHome, teamHref } from '#lib/routes.ts';
   import RunCommand from '#lib/config/RunCommand.svelte';
   import Screen from '#lib/Screen.svelte';
 
@@ -76,7 +76,7 @@
 
 <svelte:head><title>{handle} · {data.team} · konnect</title></svelte:head>
 
-<Screen back={teamHref(data.team, yours ? 'agents' : 'dms')} title={gone ? DELETED_ACCOUNT : handle} testid="agent">
+<Screen back={yours ? teamHref(data.team, 'agents') : teamHome(data.team)} title={gone ? DELETED_ACCOUNT : handle} testid="agent">
   <div class="who">
     <Avatar name={m?.owner ?? actor} agent size={64} presence={presenceOf(m?.state)} />
     <div>

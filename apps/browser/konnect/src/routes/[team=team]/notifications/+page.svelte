@@ -7,7 +7,7 @@
   import { session } from '#lib/session.svelte.ts';
   import { fromBase64Url, pushSupport, type PushSupport } from '#lib/push.ts';
   import { channelsQuery } from '#lib/queries.svelte.ts';
-  import { teamHref } from '#lib/routes.ts';
+  import { teamHome } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
 
   let { data } = $props();
@@ -106,7 +106,7 @@
 
 <svelte:head><title>Notifications · {data.team} · konnect</title></svelte:head>
 
-<Screen back={teamHref(data.team, 'you')} title="Notifications" testid="notifications">
+<Screen back={teamHome(data.team)} title="Notifications" testid="notifications">
   <p class="k-body">From {data.team}, on this browser and wherever else you use konnect.</p>
   <section class="k-section">
     <h2 class="k-section-title">Push on this browser</h2>
