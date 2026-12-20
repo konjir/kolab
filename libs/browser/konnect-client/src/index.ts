@@ -11,4 +11,4 @@ export {
   ACTIVITY_CONTEXT, ACTIVITY_PAGE, CONVERSATION_PAGE, KonnectRefused, call, conversationPage, konnectApi, toMsg,
   type AnswerChannelItem, type AnswerMessage, type ConfigTarget, type Invited, type ProfileChanges, type Answers, type ConversationKind, type ConversationPage, type ConversationPageOf, type KonnectApi, type Me, type Msg, type Page, type PageAt, type SearchPage, type ToolCaller,
 } from './api.ts';
-export { SignedOut, present, sessionFetch, signInHref, signOut, type Fetch } from './session.ts';
+export { SignedOut, askedTwice, present, sessionFetch, signInHref, signOut, type Fetch } from './session.ts';
