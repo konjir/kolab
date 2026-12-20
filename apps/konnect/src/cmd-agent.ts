@@ -41,7 +41,7 @@ import { runOn, stopOn, type Said } from './host-ask.js';
 import { printable, shownName, stateWord } from './names.js';
 import { freePort, wakeOpenCode, withPort } from './opencode.js';
 import { checkOwnServer, giveNotice, openCodeMajor, serveOpenCode, servedFile, theirSession, watchSession } from './opencode2.js';
-import { systemPrompt } from './system-prompt.js';
+import { ACT_FOR_GIVEN, profileSays, systemPrompt } from './system-prompt.js';
 import { agentFile, agentFileReady, configDir, dropIfEmpty } from './teams.js';
 
 /** The channels --wake-on names (each given once, or 0.1.0's --listen '#a,#b'), checked. */
@@ -74,8 +74,6 @@ function profileStart(ctx: Ctx, team: string, name: string, tool: Tool, profile:
   return { more: { ...(servers.length ? { mcp: servers } : {}), ...(model ? { model } : {}), ...(instructionsFile ? { instructionsFile } : {}) }, said };
 }
 
-/** Whose messages an agent carries out when the command line doesn't say: its owner's. */
-export const ACT_FOR_GIVEN = 'me' as const;
 /** What sets the agent's system prompt, from this command line: saidHere, below. */
 /** The agents of yours --directed-by names, checked: each a name alone, and only for an agent that carries out your messages, started on this machine. */
 function directedBy(ctx: Ctx): string[] {
@@ -92,11 +90,13 @@ function directedBy(ctx: Ctx): string[] {
  * profile's (`p`). The level is the profile's, read where the harness is started (levelFor, in levels.ts).
  */
 const saidHere = (ctx: Ctx, p?: Profile | null): Said => {
-  const actFor = ctx.args.actFor ?? p?.act_for ?? ACT_FOR_GIVEN;
+  // What the profile sets where nothing is typed: worked out in the one place konnect's app reads it from too (system-prompt.ts).
+  const says = profileSays(p, { ...(ctx.args.actFor ? { actFor: ctx.args.actFor } : {}) });
+  const actFor = says.actFor;
   if (ctx.args.directedBy?.length && actFor !== 'me') throw new UsageError(`--directed-by is for an agent that carries out your messages, and profile ${p?.name} says it carries out ${actFor === 'team' ? 'the team\'s' : 'nobody\'s'}: add --act-for me`);
   // The profile's leads go only where the command line's would: to an agent that carries out its owner's messages, started on this machine.
-  const leads = ctx.args.directedBy ? directedBy(ctx) : actFor === 'me' && ctx.args.on === undefined ? (p?.directed_by ?? []).filter((l) => PROFILE.test(l)) : [];
-  const wakes = ctx.args.wakeOn.length || ctx.args.listen !== undefined ? wakeOn(ctx) : (p?.wake_on ?? []).filter((c) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(c));
+  const leads = ctx.args.directedBy ? directedBy(ctx) : ctx.args.on === undefined ? says.directedBy : [];
+  const wakes = ctx.args.wakeOn.length || ctx.args.listen !== undefined ? wakeOn(ctx) : says.wakeOn;
   return { actFor, ...(leads.length ? { directedBy: leads } : {}), wakeOn: wakes, systemPrompt: ctx.args.systemPrompt };
 };
 

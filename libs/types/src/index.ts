@@ -759,3 +759,4 @@ export type * from './web.js';
 export * from './limits.js';
 export * from './mcp.js';
 export * from './run-line.js';
+export * from './system-prompt.js';

@@ -209,17 +209,3 @@ export async function lookNow(c: TeamClient, label: string, named: string | unde
 
 /** Whether a signal changed nothing in what it signalled: a write to the person's instructions, profiles or memory is signalled so. */
 export const sameBody = (before: unknown, after: unknown) => { try { return JSON.stringify(before) === JSON.stringify(after); } catch { return false; } };
-
-// ---- what an agent is shown -------------------------------------------------------------------
-
-/** The memory index as lines: the person's own notes, then the profile's. Empty when there are none. */
-export function memoryIndex(config: AgentConfig): string[] {
-  const line = (n: NoteLine) => `- ${n.name}: ${n.summary}`;
-  const scopes = ['', ...new Set(config.notes.filter((n) => n.profile !== '').map((n) => n.profile))];
-  return scopes.flatMap((p) => {
-    const read = p ? `(konnect_memory_read name=<note> profile=${p})` : '(konnect_memory_read name=<note>)';
-    const notes = config.notes.filter((n) => n.profile === p);
-    const whose = p ? `your profile ${p}'s` : 'your owner\'s own';
-    return notes.length ? [`Memory, ${whose}${p ? '' : ', which every agent of theirs reads'} ${read}:\n${notes.map(line).join('\n')}`] : [];
-  });
-}
