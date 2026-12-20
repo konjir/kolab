@@ -437,6 +437,23 @@ export interface AgentNoteLine {
 /** A note of an agent's memory, whole (konjir_read_note). */
 export interface AgentNote extends AgentNoteLine { text: string }
 /**
+ * A team's guidance (konjir_set_team_guidance, migration 0082): one text a team, told to every
+ * agent in it, whoever owns the agent, after konnect's own words and before its owner's
+ * instructions. The team's owner writes it; every member, and each of their agents, reads it.
+ * It keeps no history: its version, who wrote it last and when.
+ */
+export interface TeamGuidance {
+  /** Empty until it is first written, and again once it is cleared. */
+  text: string;
+  /** Counts its writes, from 0 for one never written: a write names the one it read. */
+  version: number;
+  /** Who wrote it last; null until it is first written. */
+  set_by: string | null;
+  set_at: string | null;
+}
+/** A team's guidance before it is first written. */
+export const NO_TEAM_GUIDANCE: TeamGuidance = { text: '', version: 0, set_by: null, set_at: null };
+/**
  * What an agent's konnect reads as it starts (konjir_read_agent_config): what the person keeps in
  * the session's team (migration 0081), and nothing of another team's.
  */
@@ -453,6 +470,12 @@ export interface AgentConfig {
   notes: AgentNoteLine[];
   /** When an agent was named: it, and the profile its person keeps for it here (null for none), which `profile` is unless another was named. */
   agent?: { name: string; profile: string | null };
+  /**
+   * The team's guidance, which is the team's and not the person's: the same for every member who
+   * reads it. This release's service always sends it; an answer kept from before it (the app's
+   * cache) has none, which reads as NO_TEAM_GUIDANCE.
+   */
+  guidance?: TeamGuidance;
 }
 /** One write to a profile or a note (konjir_list_config_versions). */
 export interface ConfigVersion {

@@ -11,7 +11,7 @@ import {
   SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX, ACTIVITY_MARKED_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, GROUP_MENTIONS, groupMentionOf, groupMentionsIn, type GroupMention, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS,
   MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER,
   HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS,
-  HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR,
+  HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_TEAM_GUIDANCE, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR,
   type ActFor, PERMISSION_LEVELS, type PermissionLevel, PROFILE_FIELDS, McpProblem, checkMcp, checkMcpServer, checkModels, type ProfileMcp, type ProfileModels, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY,
   MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_HOUR, MAX_QUESTIONS_PER_AGENT_HOUR,
   MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
@@ -25,7 +25,7 @@ import {
   DEFAULT_NOTIFICATION_LEVEL, EXPO_PUSH_TOKEN, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel,
 } from '@konjir/types';
 import type { AccountDeleted, AccountDeletionBlocker, ActivityRow, ChannelDeletion, ChannelNameCheck, ClearMark, DeletedChannel, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
-import { CHANNEL_RESTORE_DAYS } from '@konjir/types';
+import { CHANNEL_RESTORE_DAYS, type TeamGuidance } from '@konjir/types';
 import { KONNECT_ROOT_ADDRESSES, isTeamName } from '@konjir/types';
 
 // ---------------------------------------------------------------------------
@@ -7113,9 +7113,10 @@ export class Konnect {
    * name there (null when none is named or none is found, so the caller says which); and the
    * memory index: the person's own notes, then the profile's, each by name with its one line,
    * never its text. For the session's person, or an agent of theirs; always the session's own
-   * person's, whoever asks.
+   * person's, whoever asks. With them, the team's guidance (migration 0082), which is the team's
+   * and the same for whoever reads it: always given, empty at version 0 before it is first written.
    */
-  async readAgentConfig(sessionId: string, profile?: string | null, agent?: string | null): Promise<AgentConfig> {
+  async readAgentConfig(sessionId: string, profile?: string | null, agent?: string | null): Promise<AgentConfig & { guidance: TeamGuidance }> {
     const { s, owner, agent: isAgent } = await this.configSession(sessionId);
     const named = profile === undefined || profile === null ? null : profile;
     if (named !== null) checkProfileName(named);
@@ -7133,8 +7134,51 @@ export class Konnect {
       return {
         owner, team: s.team, instructions: { text: own?.instructions ?? '', version: own?.version ?? 0 }, profile: p ? profileOf(p) : null, notes,
         ...(agentId === null ? {} : { agent: { name: agent!, profile: runsWith } }),
+        guidance: await this.teamGuidance(tx, s.team),
       };
     });
+  }
+
+  /** In `q`, as kj_system: the guidance of `team` (migration 0082); nothing, at version 0, for one never written. `lock` holds its row until the transaction ends. */
+  private async teamGuidance(q: Q, team: string, lock = false): Promise<TeamGuidance> {
+    const g = (await q.query<{ text: string; version: number; set_by: string | null; set_at: Date | string | null }>(
+      `select guidance as text, guidance_version as version, guidance_set_by as set_by, guidance_set_at as set_at from team_chat where team_id = $1${lock ? ' for no key update' : ''}`, [team])).rows[0];
+    return g ? { text: g.text, version: g.version, set_by: g.set_by, set_at: g.set_at === null ? null : new Date(g.set_at).toISOString() } : { text: '', version: 0, set_by: null, set_at: null };
+  }
+
+  /**
+   * The owner of the session's team writes its guidance (konjir_set_team_guidance, migration 0082):
+   * one text a team, told to every agent in it, whoever owns the agent, in its prompt after
+   * konnect's own words and before its owner's instructions. Every member reads it, with their
+   * instructions (readAgentConfig). Empty text clears it. At most MAX_TEAM_GUIDANCE characters.
+   *
+   * By a person's own session, and the team's owner alone, as agent_reply_cap is set: never an
+   * agent, and never in an archived team. The write names the version it read (`version`; none, or
+   * 0, before the first), so one over a newer text is refused, in the words a stale profile's write
+   * is. A write that changes nothing writes nothing. No history is kept: the version, who and when.
+   * Only the writer's own listeners in the team are told: an agent reads it at its next look, and
+   * at its next start.
+   */
+  async setTeamGuidance(sessionId: string, text: string, version?: number | null): Promise<{ team: string; guidance: TeamGuidance; changed: boolean }> {
+    checkConfigText('guidance', text, MAX_TEAM_GUIDANCE);
+    const read = checkConfigVersion(version);
+    const s = await this.session(sessionId);
+    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only the owner of team ${s.team} writes its guidance, from their own sign-in`);
+    return this.inTransaction(async (tx, signal) => {
+      if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
+      if (!(await ownsTeam(tx, s.actor_id, s.team))) throw new AccessError(`${s.actor_id} does not own team ${s.team}: only its owner writes its guidance`);
+      await tx.exec('set local role kj_system');
+      await tx.query(`insert into team_chat(team_id) values ($1) on conflict (team_id) do nothing`, [s.team]);
+      const was = await this.teamGuidance(tx, s.team, true);
+      if (was.version === 0) {
+        if (read !== null && read !== 0) throw new TenancyError(`there is no guidance of ${s.team} to have read at version ${read}: leave version out to write the first`);
+      } else staleCheck(`the guidance of ${s.team}`, was.version, read);
+      if (text === was.text) return { team: s.team, guidance: was, changed: false };
+      await tx.query(
+        `update team_chat set guidance = $2, guidance_version = guidance_version + 1, guidance_set_by = $3, guidance_set_at = clock_timestamp() where team_id = $1`, [s.team, text, s.actor_id]);
+      await signal({ inbox: 'actor', team: s.team, actor: s.actor_id });
+      return { team: s.team, guidance: await this.teamGuidance(tx, s.team), changed: true };
+    }, { access: true });
   }
 
   /**

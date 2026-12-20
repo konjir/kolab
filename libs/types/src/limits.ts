@@ -310,6 +310,8 @@ export const NOTE_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const MAX_PROFILES = 50;
 /** A profile's instructions, and a person's own, in characters: the limit of a host request's system prompt. */
 export const MAX_PROFILE_INSTRUCTIONS = 16_000;
+/** A team's guidance, in characters: as a person's instructions (migration 0082). */
+export const MAX_TEAM_GUIDANCE = 16_000;
 /** The line saying what a profile is for, in characters. */
 export const MAX_PROFILE_PURPOSE = 200;
 /** How many agents a profile names to direct it, and how many channels to wake it. */

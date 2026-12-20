@@ -17,7 +17,7 @@ const PERSONS = [
   'invite', 'list_invitations', 'withdraw_invitation', 'remove_member', 'leave_team', 'leave_kolab', 'list_agent_conversations', 'list_agent_messages',
   'list_my_agents_status', 'list_deleted_channels', 'purge_channel', 'restore_channel', 'list_my_teams', 'make_team', 'register_push_device',
   'unregister_push_device', 'register_web_push', 'unregister_web_push', 'set_agent_reply_cap', 'switch_team', 'list_questions', 'answer_question',
-  'remove_profile', 'revert_config',
+  'remove_profile', 'revert_config', 'set_team_guidance',
 ].map((t) => `konjir_${t}`);
 
 interface Tool { name: string; description: string }

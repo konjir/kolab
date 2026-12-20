@@ -80,5 +80,6 @@
   "0079_pin_no_end_date.sql": "7f9ef6d1aea2fee3b6fa0f89ced0d2c2fa3faf2c194bb15fb6a0bbe54b55d870",
   "0080_artifact_tables.sql": "dfe06a35aa7306cdc8cb55d74d478ef742392a69ba7422641b21e815c01e7c9e",
   "0081_agent_config_one_copy.sql": "bf30c8daafa73eae090649fc8d8cf6675d5adce9d9e87da4e0552d9e804def90",
+  "0082_team_guidance.sql": "b5cb0c98cd3000dd89b1fe028705f8f9113f8a0a727d40a92c29f6772aaf6452",
   "baseline.sql": "3ab66da74bf73854aa176a50468f14e7c40504ed70f93d31437a1749209ea750"
 }

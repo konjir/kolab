@@ -53,10 +53,18 @@ export type ProfileLine = Omit<Profile, 'instructions'> & { instructions_chars: 
 export interface NoteLine { profile: string; name: string; summary: string; version: number; updated_by: string; updated_at: string }
 export interface Note extends NoteLine { text: string }
 /**
+ * A team's guidance (docs/plans/konnect-control-board.md, step 5): one text a team, which its owner
+ * writes in konnect's app, told to every agent in it after konnect's own words and before its
+ * owner's instructions. Its version counts its writes, from 0 for one never written. konnect only
+ * reads it: no command and no tool of an agent's writes it.
+ */
+export interface Guidance { text: string; version: number; set_by: string | null; set_at: string | null }
+/**
  * What an agent's konnect reads as it starts (konjir_read_agent_config). `team_instructions` comes
  * only from a service that still has layers, and is given to the agent after `instructions`.
+ * `guidance` is the team's, not the person's, and comes from a service that keeps one.
  */
-export interface AgentConfig { owner: string; team?: string; instructions: { text: string; version: number }; team_instructions?: { text: string; version: number }; profile: Profile | null; notes: NoteLine[]; agent?: { name: string; profile: string | null } }
+export interface AgentConfig { owner: string; team?: string; instructions: { text: string; version: number }; team_instructions?: { text: string; version: number }; profile: Profile | null; notes: NoteLine[]; agent?: { name: string; profile: string | null }; guidance?: Guidance }
 /** One write to a profile or a note (konjir_list_config_versions). */
 export interface ConfigVersion {
   kind: 'profile' | 'note'; profile: string; note?: string; version: number; written_by: string; by_agent: boolean; written_at: string;
@@ -131,7 +139,9 @@ export const isConfig = (c: unknown): c is AgentConfig => {
   const x = c as AgentConfig | null;
   return !!x && typeof x === 'object' && typeof x.owner === 'string' && !!x.instructions && typeof x.instructions.text === 'string' && typeof x.instructions.version === 'number'
     && (x.profile === null || (typeof x.profile === 'object' && typeof x.profile.name === 'string' && typeof x.profile.instructions === 'string' && typeof x.profile.version === 'number'))
-    && Array.isArray(x.notes) && x.notes.every((n) => !!n && typeof n.name === 'string' && typeof n.summary === 'string' && typeof n.profile === 'string');
+    && Array.isArray(x.notes) && x.notes.every((n) => !!n && typeof n.name === 'string' && typeof n.summary === 'string' && typeof n.profile === 'string')
+    && (x.guidance === undefined || (!!x.guidance && typeof x.guidance === 'object' && typeof x.guidance.text === 'string' && typeof x.guidance.version === 'number'
+      && (x.guidance.set_by === null || typeof x.guidance.set_by === 'string') && (x.guidance.set_at === null || typeof x.guidance.set_at === 'string')));
 };
 
 /** What is kept in `file`, or undefined when nothing is, or it isn't what konnect wrote. */
@@ -158,9 +168,11 @@ export function keepConfig(file: string, config: AgentConfig) {
 
 /**
  * The versions of what an agent is told: its person's instructions and its profile's (and the
- * person's for the team, from a service that still has layers). Memory is not instructions.
+ * person's for the team, from a service that still has layers), and the team's guidance once it
+ * has been written, so a team with none reads as it did before there was any. Memory is not
+ * instructions.
  */
-const versions = (c: AgentConfig) => `${c.instructions.version}${c.team_instructions?.version ? `+${c.team_instructions.version}` : ''}/${c.profile ? `${c.profile.name}@${c.profile.version}` : ''}`;
+const versions = (c: AgentConfig) => `${c.instructions.version}${c.team_instructions?.version ? `+${c.team_instructions.version}` : ''}/${c.profile ? `${c.profile.name}@${c.profile.version}` : ''}${c.guidance?.version ? `/guidance@${c.guidance.version}` : ''}`;
 
 /**
  * What to tell an agent whose instructions are `now`, when they aren't what it last read (`kept`)
@@ -170,6 +182,8 @@ export function changeNotice(kept: Kept | undefined, now: AgentConfig): string |
   if (!kept || versions(kept.config) === versions(now) || kept.noticed === versions(now)) return undefined;
   const was = kept.config;
   const what = [
+    // The team's guidance is its owner's to write, and nobody is told of a write: the agent finds it here, at its next look.
+    ...((was.guidance?.version ?? 0) !== (now.guidance?.version ?? 0) ? [`the guidance of ${now.team ?? 'this team'}`] : []),
     ...(was.instructions.version !== now.instructions.version ? ['your owner\'s instructions'] : []),
     ...((was.team_instructions?.version ?? 0) !== (now.team_instructions?.version ?? 0) ? [`your owner's instructions for ${now.team ?? 'this team'}`] : []),
     ...(was.profile?.name !== now.profile?.name || was.profile?.version !== now.profile?.version ? [now.profile ? `your profile ${now.profile.name}` : `your profile ${was.profile?.name ?? ''}, which is gone`] : []),

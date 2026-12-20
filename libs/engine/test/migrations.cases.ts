@@ -975,7 +975,7 @@ test('a database at 0039 with open and ended sessions reaches 0040: each open on
     await db.exec(UNDO_0041);
     await db.exec(UNDO_0040);
     expect(await schemaOf(db)).toStrictEqual(await withDb(async (fresh) => { await migrate(fresh, { migrations: MIGRATIONS.slice(0, at) }); return schemaOf(fresh); }));
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82] });
     expect((await db.query(`select actor_id, machine_key, place, last_used_at from session order by actor_id`)).rows).toStrictEqual([
       { actor_id: 'alice', machine_key: `client:${s.client}`, place: null, last_used_at: null },
       { actor_id: 'alice-pm', machine_key: 'agent', place: null, last_used_at: null },
@@ -1098,7 +1098,7 @@ test('a database at 0042 with raised sessions, raise requests and past raises in
     await db.query(`insert into admin_raise(id, session_id, actor_id, expires_at) values ($1, $2, 'lee', now() + interval '10 minutes')`, ['r'.repeat(43), session]);
     await db.query(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at, raise_id)
       values ($1, $2, 'github', 'konjir-raise', 'http://127.0.0.1:9/oauth/raise', $3, now() + interval '10 minutes', $4)`, ['b'.repeat(43), 's'.repeat(43), 'c'.repeat(43), 'r'.repeat(43)]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82] });
     expect((await db.query(`select client_id from oauth_request`)).rows).toStrictEqual([{ client_id: 'konjir-web' }]);
     expect((await db.query(`select to_regclass('admin_raise') as t`)).rows).toStrictEqual([{ t: null }]);
     for (const [table, column] of [['session', 'admin_until'], ['oauth_request', 'raise_id']]) {
@@ -1900,7 +1900,7 @@ test('a database at 0071 reaches 0072: Apple\'s identities go, their people stay
     await db.exec(`insert into oauth_request(id, state_key, provider, client_id, redirect_uri, code_challenge, expires_at)
       values ('${'d'.repeat(43)}', '${'e'.repeat(43)}', 'github', 'kjcl_x', 'http://127.0.0.1:9/cb', '${'c'.repeat(43)}', now() + interval '10 minutes')`);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72, 73, 74, 75, 76, 77, 78, 79, 80, 81] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select provider, subject, actor_id from identity order by 1, 2`)).rows).toStrictEqual([{ provider: 'github', subject: '101', actor_id: 'ann' }]);
     // The people stay, Bo with no identity left.
@@ -1926,7 +1926,7 @@ test('a database at 0077 with replies reaches 0078: each channel message says wh
       ('c1', 'hub', $1, 'ann', 'Deployed', 0, null), ('c2', 'hub', $1, 'bo', 'thanks', 0, 'c1'), ('c3', 'hub', $1, 'ann', 'np', 0, 'c2')`, [general]);
     // An archived team's messages are given theirs too: the update is the migration's alone.
     await db.exec(`update team set archived_at = now() where id = 'hub'`);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [78, 79, 80, 81] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [78, 79, 80, 81, 82] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select id, reply_to_by from channel_message order by id`)).rows)
       .toStrictEqual([{ id: 'c1', reply_to_by: null }, { id: 'c2', reply_to_by: 'ann' }, { id: 'c3', reply_to_by: 'bo' }]);
@@ -1961,7 +1961,7 @@ test('a database at 0078 with pins reaches 0079: a pin has no end date, and a pi
     await db.query(`insert into pin(id, team_id, channel_id, channel_message_id, label, pinned_by, until) values
       ('p1', 'hub', $1, 'c1', 'Runbook', 'ann', null), ('p2', 'hub', $1, 'c2', null, 'ann', now() - interval '1 hour'),
       ('p3', 'hub', $1, 'c3', 'Freeze', 'ann', now() + interval '7 days')`, [general]);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [79, 80, 81] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [79, 80, 81, 82] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     expect((await db.query(`select column_name from information_schema.columns where table_schema = 'public' and table_name = 'pin' and column_name = 'until'`)).rows).toStrictEqual([]);
     expect((await db.query(`select indexname from pg_indexes where indexname = 'pin_until'`)).rows).toStrictEqual([]);
@@ -1985,7 +1985,7 @@ test('a database at 0079 with artifacts reaches 0080: an artifact may be a table
     await insert('A2', 'code');
     // Before 0080, no table.
     expect(await rejection(insert('A3', 'table'))).toMatch(/artifact_kind_check/);
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [80, 81] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [80, 81, 82] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
     await insert('A3', 'table');
     expect(await rejection(insert('A4', 'spreadsheet'))).toMatch(/artifact_kind_check/);
@@ -2069,7 +2069,7 @@ test('a database at 0080 with layers reaches 0081: each team a person is tied to
     await profile({ owner: 'dan', layer: 'dteam', name: '', instructions: 'b'.repeat(16_000), sets: ['instructions'], version: 1 });
     await db.exec(`update account set archived_at = now() where id = 'bo'; update team set archived_at = now() where id = 'old'`);
 
-    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [81] });
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [81, 82] });
     expect(await schemaOf(db)).toStrictEqual(await currentSchema());
 
     const profiles = async (owner = 'ann') => (await q(`select team_id, name, purpose, instructions, wake_on, permissions, schedules, removed, version, updated_by from agent_profile where owner = $1 order by team_id, name`, [owner])).rows;
@@ -2129,6 +2129,46 @@ test('a database at 0080 with layers reaches 0081: each team a person is tied to
     expect(await rejection(q(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-claude', 'writer', 'ann-researcher')`))).toMatch(/no agent of/);
     await q(`insert into agent_runs_with(team_id, agent_id, profile, set_by) values ('hub', 'ann-claude', 'writer', 'ann')`);
     expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0081_agent_config_one_copy\.sql, which this release of konnect doesn't know/);
+  });
+});
+
+test('a database at 0081 with teams reaches 0082: each team has guidance, empty at version 0 with nobody named, its agent_reply_cap as it was; the columns hold what a write gives them and refuse what one never would', async () => {
+  const at = MIGRATIONS.findIndex((x) => x.name === 'team_guidance');
+  expect(MIGRATIONS[at].version).toBe(82);
+  await withDb(async (db) => {
+    await migrate(db, { migrations: MIGRATIONS.slice(0, at) });
+    await db.exec(`insert into account(id, kind, name, created_by) values ('ann', 'user', 'ann', 'ann')`);
+    await db.exec(`insert into actor(id, name, kind, created_by) values ('ann', 'ann', 'person', 'ann')`);
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('hub', 'ann', 'hub', 'private', 'ann'), ('side', 'ann', 'side', 'private', 'ann')`);
+    await db.exec(`update team_chat set agent_reply_cap = 7, cap_set_by = 'ann', cap_set_at = now() where team_id = 'hub'`);
+    // Before 0082, no guidance.
+    expect((await db.query(`select column_name from information_schema.columns where table_schema = 'public' and table_name = 'team_chat' and column_name like 'guidance%'`)).rows).toStrictEqual([]);
+    expect(await migrate(db)).toStrictEqual({ baselined: false, applied: [82] });
+    expect(await schemaOf(db)).toStrictEqual(await currentSchema());
+    const rows = () => db.query(`select team_id, agent_reply_cap, cap_set_by, guidance, guidance_version, guidance_set_by, guidance_set_at from team_chat order by team_id`);
+    expect((await rows()).rows).toStrictEqual([
+      { team_id: 'hub', agent_reply_cap: 7, cap_set_by: 'ann', guidance: '', guidance_version: 0, guidance_set_by: null, guidance_set_at: null },
+      { team_id: 'side', agent_reply_cap: 100, cap_set_by: null, guidance: '', guidance_version: 0, guidance_set_by: null, guidance_set_at: null },
+    ]);
+    // A team made after it has the same.
+    await db.exec(`insert into team(id, owner_id, title, visibility, created_by) values ('late', 'ann', 'late', 'private', 'ann')`);
+    expect((await db.query(`select guidance, guidance_version, guidance_set_by from team_chat where team_id = 'late'`)).rows).toStrictEqual([{ guidance: '', guidance_version: 0, guidance_set_by: null }]);
+    // A write, as konnect makes one: the text, its version counted up, who and when.
+    await db.exec(`update team_chat set guidance = 'Open a pull request for every change.', guidance_version = guidance_version + 1, guidance_set_by = 'ann', guidance_set_at = now() where team_id = 'hub'`);
+    expect((await db.query(`select guidance, guidance_version, guidance_set_by, guidance_set_at is not null as at from team_chat where team_id = 'hub'`)).rows)
+      .toStrictEqual([{ guidance: 'Open a pull request for every change.', guidance_version: 1, guidance_set_by: 'ann', at: true }]);
+    // The longest it holds is a person's instructions' length; a version names who wrote it and when, and one never written names nobody.
+    await db.query(`update team_chat set guidance = $1 where team_id = 'hub'`, ['x'.repeat(16_000)]);
+    expect(await rejection(db.query(`update team_chat set guidance = $1 where team_id = 'hub'`, ['x'.repeat(16_001)]))).toMatch(/team_chat_guidance_check/);
+    expect(await rejection(db.exec(`update team_chat set guidance_version = -1 where team_id = 'hub'`))).toMatch(/team_chat_guidance_version_check/);
+    expect(await rejection(db.exec(`update team_chat set guidance_version = 1 where team_id = 'side'`))).toMatch(/team_chat_guidance_set/);
+    expect(await rejection(db.exec(`update team_chat set guidance_set_by = 'ann' where team_id = 'side'`))).toMatch(/team_chat_guidance_set/);
+    expect(await rejection(db.exec(`update team_chat set guidance_version = 1, guidance_set_by = 'ann' where team_id = 'side'`))).toMatch(/team_chat_guidance_set/);
+    expect(await rejection(db.exec(`update team_chat set guidance_version = 1, guidance_set_by = 'nobody', guidance_set_at = now() where team_id = 'side'`))).toMatch(/foreign key/);
+    // An archived team's guidance changes no more, as nothing of its row does (0052's triggers).
+    await db.exec(`update team set archived_at = now() where id = 'hub'`);
+    expect(await rejection(db.exec(`update team_chat set guidance = 'After.' where team_id = 'hub'`))).toMatch(/archived/);
+    expect(await rejection(checkMigrations(db, { migrations: MIGRATIONS.slice(0, at) }))).toMatch(/has migration 0082_team_guidance\.sql, which this release of konnect doesn't know/);
   });
 });
 

@@ -176,6 +176,8 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   markChannelRead: { recorded: ['channel_read.actor_id'] },
   unreadChannels: { recorded: ['channel_read.actor_id'] },
   setAgentReplyCap: { recorded: ['team_chat.cap_set_by'] },
+  // A team's guidance (migration 0082): who wrote it last is on its row; it keeps no history.
+  setTeamGuidance: { recorded: ['team_chat.guidance_set_by'] },
   setAgentProfile: { recorded: ['agent_runs_with.set_by'] },
   // Leases (migration 0054): a lease names its holder, and who ended it, by a release or a break.
   claimLease: { recorded: ['team_lease.holder'] },

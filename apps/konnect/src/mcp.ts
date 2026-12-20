@@ -906,18 +906,25 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     const whose = (profile: string | undefined) => (profile ? `profile ${profile}'s memory` : 'your owner\'s own memory');
 
     server.registerTool('konnect_instructions', {
-      description: 'What you run under now, as konnect keeps it: your owner\'s instructions for every agent of theirs, the instructions of your profile, and the index of your memory (each note\'s name and one line). Your system prompt holds them as they stood when your session started; call this when you are told they changed, and work from what it gives. Each comes with its version, which a write names.',
+      description: 'What you run under now, as konnect keeps it: your team\'s guidance, which its owner writes and you only read; your owner\'s instructions for every agent of theirs; the instructions of your profile; and the index of your memory (each note\'s name and one line). Your system prompt holds them as they stood when your session started; call this when you are told they changed, and work from what it gives. Each comes with its version, which a write names.',
       inputSchema: z.object({}),
     }, config(async (c) => {
       const now = await readConfig(c);
       keepConfig(keptFile, now);
       const profile = now.profile;
       const prompt = systemPrompt({ team: opts.team, name: opts.label, owner: now.owner, actFor: opts.actFor, directedBy: opts.directedBy, wakeOn: opts.wakeOn, own: opts.own, config: now });
+      // The team's guidance is shown with the rest, and is no one's to write from here: its version is said apart from those a write names.
+      const guidance = now.guidance?.version ? now.guidance : undefined;
       return {
-        text: [prompt, `(Versions, for a write: your owner's instructions ${now.instructions.version}${now.team_instructions?.version ? `, and for ${opts.team} ${now.team_instructions.version}` : ''}${profile ? `; profile ${profile.name} ${profile.version}` : '; you run with no profile'}.)`].join('\n\n'),
+        text: [
+          prompt,
+          `(Versions, for a write: your owner's instructions ${now.instructions.version}${now.team_instructions?.version ? `, and for ${opts.team} ${now.team_instructions.version}` : ''}${profile ? `; profile ${profile.name} ${profile.version}` : '; you run with no profile'}.)`,
+          ...(guidance ? [`(The guidance of ${opts.team} is at version ${guidance.version}${guidance.set_by ? `, set by @${guidance.set_by}` : ''}${guidance.text.trim() ? '' : ', and says nothing now'}: only the team's owner changes it, in konnect's app.)`] : []),
+        ].join('\n\n'),
         data: {
           owner: now.owner, instructions: now.instructions, ...(now.team_instructions ? { team: now.team, team_instructions: now.team_instructions } : {}),
           profile: profile ? { name: profile.name, purpose: profile.purpose, instructions: profile.instructions, wake_on: profile.wake_on, version: profile.version } : null, notes: now.notes,
+          ...(guidance ? { guidance } : {}),
         },
       };
     }));

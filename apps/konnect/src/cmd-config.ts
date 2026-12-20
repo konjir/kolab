@@ -174,8 +174,16 @@ export async function instructions(ctx: Ctx, rest: string[]) {
   if (verb === 'show') {
     const { config, team } = await withClient(ctx, async (c) => ({ config: await c.agentConfig(), team: c.team }));
     const shown = config.instructions;
-    ctx.print({ instructions: shown }, () => (shown.text.trim() ? printable(shown.text)
-      : `You have no instructions in ${team} yet. konnect instructions edit writes them: every agent of yours there reads them as it starts.`));
+    // The team's guidance, which every agent there is told before these: shown, never written from here.
+    const guidance = config.guidance?.text.trim() ? config.guidance : undefined;
+    const yours = shown.text.trim() ? printable(shown.text)
+      : `You have no instructions in ${team} yet. konnect instructions edit writes them: every agent of yours there reads them as it starts.`;
+    // As data, once it has been written: a team with none prints what it did before there was any.
+    ctx.print({ instructions: shown, ...(config.guidance?.version ? { guidance: config.guidance } : {}) }, () => (guidance ? [
+      `The guidance of ${team} (version ${guidance.version}${guidance.set_by ? `, set by @${printable(guidance.set_by)}` : ''}), which every agent in ${team} is told before your instructions. Its owner changes it in konnect's app:`,
+      '', printable(guidance.text.trim()), '',
+      ...(shown.text.trim() ? ['Your instructions:', ''] : []), yours,
+    ].join('\n') : yours));
     return;
   }
   if (verb === 'set') {
