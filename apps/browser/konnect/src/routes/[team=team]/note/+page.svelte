@@ -1,6 +1,6 @@
 <!--
   A note of a memory, the person's own or a profile's (`?profile=`), as the Expo app's note.tsx: its
-  one line and its text, read, edited and removed, with its history. `?fresh=1` is one being written
+  one line and its text, read, edited and removed, and a row to Changes for it. `?fresh=1` is one being written
   for the first time. A save names the version read, and one refused because the note was written
   meanwhile offers to reload. A note is kept in this team; each team has its own.
 -->
@@ -17,10 +17,9 @@
   import { goBack } from '#lib/back.ts';
   import { Draft, type Read } from '#lib/config/draft.svelte.ts';
   import Field from '#lib/config/Field.svelte';
-  import HistorySection from '#lib/config/HistorySection.svelte';
   import Moved from '#lib/config/Moved.svelte';
   import { noteQuery } from '#lib/queries.svelte.ts';
-  import { noteHref, profileHref, teamHref } from '#lib/routes.ts';
+  import { changesHref, noteHref, profileHref, teamHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
   import { session } from '#lib/session.svelte.ts';
 
@@ -79,7 +78,7 @@
     if (n) { d.adopt({ version: n.version, value: { summary: n.summary, text: n.text } }); stale = false; if (isNew) { made = true; await goto(noteHref(team, profile, name), { replace: true }); } }
   }
   async function remove() {
-    const yes = await ask({ title: `Remove note ${name}?`, message: `It leaves ${where} in ${team}, and no agent is shown it. It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: its history puts it back.`, yes: 'Remove', destructive: true });
+    const yes = await ask({ title: `Remove note ${name}?`, message: `It leaves ${where} in ${team}, and no agent is shown it. It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: Changes puts it back.`, yes: 'Remove', destructive: true });
     if (!yes) return;
     busy = true; problem = undefined;
     try {
@@ -112,15 +111,10 @@
   {/if}
   {#if problem}<p class="k-problem" role="alert" data-testid="note-problem">{problem}</p>{/if}
   {#if !isNew}
-    {#key `${profile}/${name}`}<HistorySection {team} target={{ profile, note: name }} />{/key}
-  {/if}
-  {#if !isNew && note.data}
-    <section class="k-section">
-      <h2 class="k-section-title">Remove</h2>
-      <div class="k-card">
-        <button type="button" class="k-row destructive" data-testid="note-remove" disabled={busy} onclick={remove}><Icon name="delete" /><span class="k-row-label">Remove note</span></button>
-      </div>
-    </section>
+    <div class="k-card">
+      <a class="k-row" href={changesHref(team, { profile, note: name })} data-testid="history"><Icon name="history" /><span class="k-row-label">History</span><span class="k-row-detail">every version</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+      {#if note.data}<button type="button" class="k-row destructive" data-testid="note-remove" disabled={busy} onclick={remove}><Icon name="delete" /><span class="k-row-label">Remove note</span></button>{/if}
+    </div>
   {/if}
 </Screen>
 

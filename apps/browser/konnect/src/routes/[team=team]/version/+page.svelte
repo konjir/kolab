@@ -1,7 +1,7 @@
 <!--
   One version of a profile, of the person's instructions or of a note (the Expo app's
   config-version.tsx): who wrote it, whether an agent did, when, and what it held. The person puts it
-  back (Revert), or undoes it by putting back the one before; either is written as a new version. Where the history's and the latest changes' rows lead.
+  back (Revert), or undoes it by putting back the one before; either is written as a new version. Where Changes' rows lead, and Back leads to Changes for what it is a version of.
 -->
 <script lang="ts">
   import { page } from '$app/state';
@@ -10,10 +10,10 @@
   import type { ConfigTarget } from '@konjir/konnect-client';
   import { keys } from '@konjir/konnect-client/query';
   import { HARNESS_NAMES, HARNESSES } from '@konjir/types';
-  import { ACT_FOR_CHOICES, doneOf, LEVEL_CHOICES, mcpWhat, saidOf, whatOf, whenOf } from '#lib/agent-config.ts';
+  import { ACT_FOR_CHOICES, actForShown, doneOf, LEVEL_CHOICES, mcpWhat, saidOf, whatOf, whenOf } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import { versionQuery } from '#lib/queries.svelte.ts';
-  import { noteHref, profileHref, teamHref } from '#lib/routes.ts';
+  import { changesHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
   import { session } from '#lib/session.svelte.ts';
 
@@ -28,7 +28,7 @@
   let problem = $state<string>();
   let done = $state<string>();
   const what = $derived(whatOf(target));
-  const back = $derived(target.note ? noteHref(team, target.profile, target.note) : target.profile ? profileHref(team, target.profile) : teamHref(team, 'instructions'));
+  const back = $derived(changesHref(team, target));
   const c = $derived(v.data?.content);
 
   async function putBack(n: number) {
@@ -63,7 +63,7 @@
         <section class="k-section">
           <h2 class="k-section-title">How its agent behaves</h2>
           <div class="k-card">
-            <div class="k-row"><Icon name="person" /><span class="k-row-label">Acts for</span><span class="k-row-detail">{ACT_FOR_CHOICES.find((a) => a.value === c.act_for)?.label}</span></div>
+            <div class="k-row"><Icon name="person" /><span class="k-row-label">Acts for</span><span class="k-row-detail">{ACT_FOR_CHOICES.find((a) => a.value === actForShown(c.act_for))?.label}</span></div>
             <div class="k-row"><Icon name="agent" /><span class="k-row-label">Directed by</span><span class="k-row-detail">{c.directed_by.join(', ') || 'Nobody'}</span></div>
             <div class="k-row"><Icon name="channel" /><span class="k-row-label">Wakes on</span><span class="k-row-detail">{c.wake_on.map((n) => `#${n}`).join(', ') || 'Nothing'}</span></div>
             <div class="k-row"><Icon name="settings" /><span class="k-row-label">Level</span><span class="k-row-detail">{LEVEL_CHOICES.find((l) => l.value === (c.permissions?.level ?? null))?.label}</span></div>
