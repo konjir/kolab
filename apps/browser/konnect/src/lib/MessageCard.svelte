@@ -25,6 +25,8 @@
     members: readonly Member[] | undefined;
     /** What this message answers, if loaded. */
     parent?: ShownMsg;
+    /** Its conversation opened at what it answers: where the quote goes. */
+    parentHref?: string;
     mark?: 'mention' | 'faint';
     /** A search's row: what is marked is results, not mentions. */
     match?: boolean;
@@ -36,7 +38,7 @@
     rowId: string;
     onfocus: () => void;
   }
-  let { m, members, parent, mark, match = false, toRow, open, onToggle, tabindex, rowId, onfocus }: Props = $props();
+  let { m, members, parent, parentHref, mark, match = false, toRow, open, onToggle, tabindex, rowId, onfocus }: Props = $props();
 
   const sender = $derived(members?.find((x) => x.actor === m.from));
   const agent = $derived(sender?.kind === 'agent');
@@ -73,7 +75,7 @@
       {:else}<span class="other" aria-hidden="true">@</span>{/if}
     {/if}
   </header>
-  {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message, 60)}` : 'Replying to an earlier message'}</p>{/if}
+  {#if m.reply_to}<a class="quote" href={parentHref} title={parentHref && 'Go to the original message'} data-testid="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message, 60)}` : 'Replying to an earlier message'}</a>{/if}
   <div class="content" {@attach watch}>
     <div class="grows"><MessageBody {m} agent={agent} /></div>
   </div>
@@ -102,7 +104,9 @@
   .other { flex: none; display: inline-flex; align-items: center; min-height: 22px; padding: 0 7px; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: var(--r-full); background: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
   button.other:hover { background: var(--accent-soft); }
   button.other:focus-visible, .more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .quote { flex: none; margin: 0; padding-left: 7px; border-left: 3px solid var(--line-strong); font-size: var(--fs-xs); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quote { flex: none; align-self: flex-start; box-sizing: border-box; max-width: 100%; margin: 0; padding-left: 7px; border-left: 3px solid var(--line-strong); font-size: var(--fs-xs); color: var(--ink-muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quote:any-link:hover { border-left-color: var(--accent); color: var(--ink); text-decoration: underline; }
+  .quote:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .content { flex: 1; min-height: 0; overflow: hidden; font-size: var(--fs-sm); }
   .grows { display: flow-root; }
   .content :global(.body), .content :global(.md) { font-size: var(--fs-sm); line-height: 1.4; }

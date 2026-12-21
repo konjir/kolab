@@ -252,7 +252,7 @@
         {@const faint = !marked.has(m.id) && (other !== undefined || (!!me && (m.mentions?.includes(me) ?? false)))}
         <li class:arrive={atNewest && store.arrived.has(m.id)} class:gapped={!!gap} data-id={m.id}>
           {#if gap}<span class="gap" aria-hidden="true"><span>{gap}</span></span>{/if}
-          <MessageCard {m} {members} parent={m.reply_to ? store.messages.get(m.reply_to) : undefined}
+          <MessageCard {m} {members} parent={m.reply_to ? store.messages.get(m.reply_to) : undefined} parentHref={m.reply_to ? href(m.reply_to) : undefined}
             mark={marked.has(m.id) ? 'mention' : faint ? 'faint' : undefined} {match}
             toRow={other ? () => onToRow(other) : undefined}
             open={open.has(m.id)} onToggle={() => store.toggleOpen(row.id, m.id)}

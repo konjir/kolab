@@ -200,3 +200,40 @@ test('a message another member sends arrives at the bottom, over the live stream
   // It is the last row, and the list stays pinned to it.
   await expect.poll(async () => { const b = await boxes(page, sent.id); return Math.abs(b.row.bottom - b.list.bottom); }).toBeLessThanOrEqual(2);
 });
+
+test('a reply\'s quote goes to the message it answers, not loaded yet or already opened at; Back returns', async ({ page }) => {
+  const { ids, tokens } = seeded();
+  const original = ids[120]!;
+  const bo = await teamClient(MCP_FROM_NODE, fixedToken(tokens.bo!));
+  const { sent } = await konnectApi(bo).sendChannelMessage('general', `An answer to something old, ${Date.now()}`, { replyTo: original });
+  await page.goto(`${KONNECT}/hub/c/channel/general`);
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  await expect(row(page, original)).toHaveCount(0);
+  await expect(row(page, sent.id).getByTestId('quote')).toHaveText('Replying to an earlier message');
+  await row(page, sent.id).getByTestId('quote').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general?message=${original}`);
+  await expect(row(page, original)).toHaveClass(/marked/);
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  const centred = async () => { const b = await boxes(page, original); return Math.abs(b.row.centre - b.list.centre); };
+  await expect.poll(centred).toBeLessThanOrEqual(3);
+  await page.goBack();
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general`);
+  await expect(row(page, sent.id)).toBeVisible();
+
+  // Opened at the original in a short channel: the quote there scrolls back to it, the address as it was.
+  const channel = `quotes-${Math.random().toString(36).slice(2, 7)}`;
+  await konnectApi(bo).makeChannel(channel);
+  const first = (await konnectApi(bo).sendChannelMessage(channel, 'The question')).sent.id;
+  for (let i = 0; i < 12; i++) await konnectApi(bo).sendChannelMessage(channel, Array.from({ length: 8 }, (_, n) => `Between ${i}, line ${n}`).join('\n'));
+  const reply = (await konnectApi(bo).sendChannelMessage(channel, 'The answer', { replyTo: first })).sent.id;
+  await bo.close();
+  await page.goto(`${KONNECT}/hub/c/channel/${channel}?message=${first}`);
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  await list(page).hover();
+  await expect(async () => { await page.mouse.wheel(0, 2000); await expect(row(page, reply)).toBeInViewport({ timeout: 200 }); }).toPass();
+  await expect(row(page, reply).getByTestId('quote')).toHaveText('bo: The question');
+  await row(page, reply).getByTestId('quote').click();
+  await expect(row(page, first)).toBeInViewport();
+  await expect(row(page, first).locator('.msg')).toBeFocused();
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/${channel}?message=${first}`);
+});
