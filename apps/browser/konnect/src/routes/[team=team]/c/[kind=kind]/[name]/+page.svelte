@@ -56,6 +56,8 @@
   let { data }: PageProps = $props();
   const team = $derived(page.params.team!);
   const here = $derived(conversationHref(team, data.kind, data.name));
+  // This conversation opened at a message, with what is open beside it (a panel) kept.
+  const messageHref = (id: string) => { const u = new URL(page.url.href); u.searchParams.set('message', id); return u.pathname + u.search; };
   // Someone's cache shows (whoever was last signed in, till konnect says who is), and asks konnect, with the session's cookie.
   const signedIn = $derived(!!session.cache.person);
   const qc = useQueryClient();
@@ -296,6 +298,7 @@
         onRetry={(m) => void send(m.message, m)}
         onSaveCode={canPost ? saveCode : undefined}
         {pins}
+        {messageHref}
         emptyState={data.kind === 'dm' && other && !convo.isError ? dmStart : undefined}
         dimThrough={earlier ? cleared?.before : undefined}
         bind:atNewest

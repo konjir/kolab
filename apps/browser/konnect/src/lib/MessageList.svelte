@@ -9,7 +9,8 @@
 
   Each row as konnect's Expo app drew it (app/[team]/c/[kind]/[name].tsx): grouped by sender and
   minute, a group's first row with the sender's picture, name, an "agent" tag and the time; a day's
-  first message under the day's name; a reply with the start of what it answers; an agent's
+  first message under the day's name; a reply with the start of what it answers, a link to that
+  message (`messageHref`), loaded or not; an agent's
   message as markdown. Pointing at a row, or focusing it, offers Reply and Copy; on a touch screen a
   long press (or the system's context menu) opens them as a sheet. The rows are one stop for Tab:
   the arrow keys go between them (Home and End to either end), and Tab goes on into the one focused.
@@ -76,10 +77,12 @@
     onSaveCode?: (code: string, language: string) => void;
     /** The conversation's pins: each message's marker, Pin and Unpin. */
     pins?: ConversationPins;
+    /** The address of this conversation opened at a message: where a reply's quote goes. */
+    messageHref: (id: string) => string;
     /** Messages up to this id are greyed: those the person cleared from a DM, shown again (Show earlier messages). */
     dimThrough?: string;
   }
-  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, dimThrough }: Props = $props();
+  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, messageHref, dimThrough }: Props = $props();
 
   const items = itemsContext();
   const qc = useQueryClient();
@@ -155,15 +158,24 @@
   // The row that takes Tab (a roving tabindex): the one last focused, else the newest.
   let focused = $state<string>();
   const tabStop = $derived(focused && byId.has(focused) ? focused : messages.at(-1)?.id);
-  async function moveFocus(from: number, to: number) {
+  async function moveFocus(from: number, to: number, align: 'auto' | 'center' = 'auto') {
     const i = Math.max(0, Math.min(messages.length - 1, to));
     if (i === from) return;
     focused = messages[i]!.id;
-    list.instance.scrollToIndex(i, { align: 'auto' });
+    list.instance.scrollToIndex(i, { align });
     await tick();
     // The row may only now be rendered: wait a frame for it.
     const find = () => scroller?.querySelector<HTMLElement>(`[data-index="${i}"] .msg`);
     (find() ?? (await new Promise<HTMLElement | null | undefined>((r) => requestAnimationFrame(() => r(find())))))?.focus();
+  }
+  // A reply's quote is a link to what it answers. When the list is opened at that message already,
+  // the address wouldn't change, so nothing would move: the list scrolls back to it instead.
+  function toQuoted(e: MouseEvent, id: string) {
+    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const i = id === at ? messages.findIndex((m) => m.id === id) : -1;
+    if (i < 0) return;
+    e.preventDefault();
+    void moveFocus(-1, i, 'center');
   }
   function rowKey(e: KeyboardEvent, index: number) {
     if (e.target !== e.currentTarget) return;
@@ -268,7 +280,7 @@
                 </header>
               {:else if pin}<div class="pin-line">{@render marker(pin)}</div>
               {/if}
-              {#if m.reply_to}<p class="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</p>{/if}
+              {#if m.reply_to}{@const to = m.reply_to}<a class="quote" href={messageHref(to)} title="Go to the original message" onclick={(e) => toQuoted(e, to)} data-testid="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</a>{/if}
               <MessageBody {m} {agent} {onSaveCode} fold={long ? { folded, toggle: () => { if (folded) unfolded.add(m.id); else unfolded.delete(m.id); } } : undefined} />
               {#if m.capped}<p class="note stale">Past the agent reply cap: it woke no agent.</p>{/if}
               {#if m.pending === 'sending'}<p class="note">Sending…</p>{/if}
@@ -347,7 +359,8 @@
   a.from:hover { text-decoration: underline; color: var(--ink); }
   .tag { align-self: center; padding: 0 6px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--question) 16%, transparent); color: var(--question); font-size: var(--fs-xs); font-weight: 600; line-height: 18px; }
   time { font-size: var(--fs-xs); color: var(--ink-muted); }
-  .quote { max-width: 80ch; margin: 0 0 2px; padding-left: 8px; border-left: 3px solid var(--line-strong); font-size: var(--fs-sm); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quote { display: block; width: fit-content; box-sizing: border-box; max-width: min(80ch, 100%); margin: 0 0 2px; padding-left: 8px; border-left: 3px solid var(--line-strong); font-size: var(--fs-sm); color: var(--ink-muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quote:hover { border-left-color: var(--accent); color: var(--ink); text-decoration: underline; }
   .note { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--ink-muted); }
   .note.stale { color: var(--stale); }
   button.note.failed { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--boundary); cursor: pointer; }
