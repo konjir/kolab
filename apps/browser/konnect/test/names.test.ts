@@ -34,7 +34,7 @@ describe('what Enter takes from the # picker', () => {
   });
 });
 
-describe('group mentions: @agents and @humans', () => {
+describe('group mentions: @agents, @humans, @mine and @theirs', () => {
   const members = [
     { actor: 'ann', kind: 'person' as const, owner: null, label: null },
     { actor: 'bo', kind: 'person' as const, owner: null, label: null },
@@ -44,18 +44,22 @@ describe('group mentions: @agents and @humans', () => {
   ];
   const groups = groupOptions(members, 'ann');
 
-  it('each says what it means and how many it mentions: everyone of its kind but the sender, the sender\'s own agents among them', () => {
+  it('each says what it means and how many it mentions: its group but the sender, the sender\'s own agents among @agents and @mine', () => {
     expect(groups).toStrictEqual([
       { name: 'agents', note: 'every agent in the team', count: 2 },
       { name: 'humans', note: 'every person in the team', count: 2 },
+      { name: 'mine', note: 'your agents in the team', count: 1 },
+      { name: 'theirs', note: "other people's agents in the team", count: 1 },
     ]);
   });
 
   it('offered first for @ in a channel, while what is typed starts them; never in a direct conversation; a member so named is left out', () => {
     const people = ['bo', 'humans', 'ann/claude', 'bo/claude'];
-    expect(nameOptions('', people, groups)).toStrictEqual(['agents', 'humans', 'bo', 'ann/claude', 'bo/claude']);
+    expect(nameOptions('', people, groups)).toStrictEqual(['agents', 'humans', 'mine', 'theirs', 'bo', 'ann/claude']);
     expect(nameOptions('h', people, groups)).toStrictEqual(['humans']);
     expect(nameOptions('a', people, groups)).toStrictEqual(['agents', 'ann/claude', 'bo/claude']);
+    expect(nameOptions('m', people, groups)).toStrictEqual(['mine']);
+    expect(nameOptions('t', people, groups)).toStrictEqual(['theirs']);
     expect(nameOptions('b', people, groups)).toStrictEqual(['bo', 'bo/claude']);
     // A direct conversation offers none: the members as they are.
     expect(nameOptions('h', people)).toStrictEqual(['humans']);
@@ -63,7 +67,7 @@ describe('group mentions: @agents and @humans', () => {
   });
 
   it('the words are konnect\'s to read, never sent as a member\'s name', () => {
-    expect(mentionsIn('@humans and @Agents, @bo', members)).toStrictEqual(['bo']);
+    expect(mentionsIn('@humans and @Agents, @mine and @theirs, @bo', members)).toStrictEqual(['bo']);
   });
 });
 

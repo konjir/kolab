@@ -1,7 +1,8 @@
 // Group mentions (docs/plans/konnect-group-mentions.md): in a channel message a person sends,
-// `@agents` mentions every agent member of the team and `@humans` every person, but the sender,
-// however many; in an agent's message and in a direct message they are words. Stored as any mention
-// is (channel_mention), so answers, wakes, Activity and pushes see them as they see a name.
+// `@agents` mentions every agent, `@humans` every person, `@mine` their own agents and `@theirs`
+// everyone else's, but the sender, however many; in an agent's message and in a DM they are words.
+// Stored as any mention is (channel_mention), so answers, wakes, Activity and pushes see them as
+// they see a name.
 import { expect, test } from '@jest/globals';
 import { MAX_MENTIONS, groupMentionOf, groupMentionsIn } from '@konjir/types';
 import { openKonnect, rejection } from '@konjir/engine/testing';
@@ -26,13 +27,13 @@ async function hub() {
   return { konnect: k, ...s };
 }
 
-test('the words: @agents and @humans standing alone, any case; not inside another word or name', () => {
-  expect([...groupMentionsIn('@agents look, and @Humans too.')].sort()).toStrictEqual(['agents', 'humans']);
-  expect([...groupMentionsIn('(@agents), @humans: @agents!')].sort()).toStrictEqual(['agents', 'humans']);
-  for (const not of ['a@agents', '@agents-team', '@agents/x', '@agentsx', 'x.@humans', '@humans.io', '@@humans', 'agents humans']) {
+test('the words: all four groups standing alone, any case; not inside another word or name', () => {
+  expect([...groupMentionsIn('@agents look, @Humans too, @MINE and @theirs.')].sort()).toStrictEqual(['agents', 'humans', 'mine', 'theirs']);
+  expect([...groupMentionsIn('(@agents), @humans: @mine! @theirs?')].sort()).toStrictEqual(['agents', 'humans', 'mine', 'theirs']);
+  for (const not of ['a@agents', '@agents-team', '@agents/x', '@agentsx', 'x.@humans', '@humans.io', '@@humans', 'agents humans', 'a@mine', '@mine-team', '@theirs/x', '@minex']) {
     expect([...groupMentionsIn(not)]).toStrictEqual([]);
   }
-  expect([groupMentionOf('@agents'), groupMentionOf(' HUMANS '), groupMentionOf('agent'), groupMentionOf('bo')]).toStrictEqual(['agents', 'humans', undefined, undefined]);
+  expect([groupMentionOf('@agents'), groupMentionOf(' HUMANS '), groupMentionOf(' @Mine '), groupMentionOf('THEIRS'), groupMentionOf('agent'), groupMentionOf('bo')]).toStrictEqual(['agents', 'humans', 'mine', 'theirs', undefined, undefined]);
 });
 
 test('from a person, @agents mentions every agent of the team and @humans every person, but the sender; each wakes or counts as a mention', async () => {
@@ -52,6 +53,19 @@ test('from a person, @agents mentions every agent of the team and @humans every 
   expect((await konnect.channelsPage(cy)).items[0]).toMatchObject({ channel: 'general', mentions: 2 });
   expect((await konnect.activityPage(cy)).rows.filter((r) => r.kind === 'mention').map((r) => r.message.message)).toStrictEqual(['@humans and @agents', 'hello @humans']);
   expect((await konnect.channelsPage(annAgent)).items[0]).toMatchObject({ mentions: 4 });
+});
+
+test('from a person, @mine is their own agents and @theirs everyone else\'s, from words or mentions; from an agent they are words', async () => {
+  const { konnect, ann, bo, annAgent } = await hub();
+  expect((await konnect.sendChannelMessage(ann, 'general', '@mine check')).mentions).toStrictEqual(['ann-claude']);
+  expect((await konnect.sendChannelMessage(ann, 'general', '@theirs check')).mentions).toStrictEqual(['bo-claude']);
+  expect((await konnect.sendChannelMessage(bo, 'general', '@mine check')).mentions).toStrictEqual(['bo-claude']);
+  expect((await konnect.sendChannelMessage(bo, 'general', '@theirs check')).mentions).toStrictEqual(['ann-claude']);
+  // Given in mentions rather than words, with or without the @.
+  expect((await konnect.sendChannelMessage(ann, 'general', 'all of you', { mentions: ['@mine'] })).mentions).toStrictEqual(['ann-claude']);
+  expect((await konnect.sendChannelMessage(ann, 'general', 'all of you', { mentions: ['theirs'] })).mentions).toStrictEqual(['bo-claude']);
+  // From an agent, neither group nor a member named after one is mentioned.
+  expect((await konnect.sendChannelMessage(annAgent, 'general', '@mine @theirs wake up', { mentions: ['mine', '@theirs'] })).mentions).toStrictEqual([]);
 });
 
 test('in a channel nobody else follows, @humans reaches every person: each is signalled, and the channel shows its mention', async () => {
@@ -92,13 +106,15 @@ test(`a group covers every member of its kind, past MAX_MENTIONS (${MAX_MENTIONS
   expect(await rejection(konnect.sendChannelMessage(ann, 'general', '@humans', { mentions: extra }))).toMatch(`LimitError: a message mentions at most ${MAX_MENTIONS} members`);
 });
 
-test('a member named humans or agents: the alias wins; one named humans is among @humans, one named agents is never mentioned by name', async () => {
+test('a member named after an alias: the alias wins; one named humans is among @humans, the others are never mentioned by name', async () => {
   const { konnect, bo, annAgent } = await hub();
-  for (const id of ['humans', 'agents']) { await konnect.addActor(id); await konnect.grant('hub', id, 'write'); }
+  for (const id of ['humans', 'agents', 'mine', 'theirs']) { await konnect.addActor(id); await konnect.grant('hub', id, 'write'); }
   expect((await konnect.sendChannelMessage(bo, 'general', '@agents here?')).mentions).toStrictEqual(['ann-claude', 'bo-claude']);
-  expect((await konnect.sendChannelMessage(bo, 'general', '@humans here?', { mentions: ['humans'] })).mentions).toStrictEqual(['agents', 'ann', 'cy', 'humans']);
+  expect((await konnect.sendChannelMessage(bo, 'general', '@humans here?', { mentions: ['humans'] })).mentions).toStrictEqual(['agents', 'ann', 'cy', 'humans', 'mine', 'theirs']);
+  // A member named mine or theirs can't be named by the alias: from a person it is the agent group.
+  expect((await konnect.sendChannelMessage(bo, 'general', '@mine and @theirs', { mentions: ['mine', 'theirs'] })).mentions).toStrictEqual(['ann-claude', 'bo-claude']);
   // From an agent, neither name mentions anyone: not the group, not the member.
-  expect((await konnect.sendChannelMessage(annAgent, 'general', '@agents', { mentions: ['agents', 'humans'] })).mentions).toStrictEqual([]);
+  expect((await konnect.sendChannelMessage(annAgent, 'general', '@agents', { mentions: ['agents', 'humans', 'mine', 'theirs'] })).mentions).toStrictEqual([]);
 });
 
 test('a person\'s @agents comes after an agent loop and starts every run again; the reply cap still holds for agents', async () => {

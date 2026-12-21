@@ -58,11 +58,12 @@ export function channelName(given: string): string {
 export const MAX_MENTIONS = 20;
 
 /**
- * Group mentions: `@agents` and `@humans` (konnect's GROUP_MENTIONS). konnect itself reads them from
- * a channel message's words, when a person sends it, as every agent or every person in the team;
- * an agent's are words. Never a member's name, so they are never sent as one.
+ * Group mentions: `@agents`, `@humans`, `@mine` and `@theirs` (konnect's GROUP_MENTIONS). konnect
+ * itself reads them from a channel message's words, when a person sends it, as every agent, every
+ * person, their own agents or everyone else's agents in the team; an agent's are words. Never a
+ * member's name, so they are never sent as one.
  */
-export const GROUP_MENTIONS = ['agents', 'humans'];
+export const GROUP_MENTIONS = ['agents', 'humans', 'mine', 'theirs'];
 
 /**
  * The members a message's words mention, as stored names: each `@name` or `@owner/label` that names
@@ -70,7 +71,7 @@ export const GROUP_MENTIONS = ['agents', 'humans'];
  * members named past those, which stay plain words. Names match whatever their case (`@Ann` is
  * `ann`). `@owner/label` mentions that agent or no one: never the owner. Anything else that looks
  * like a mention (an email address, `@everyone`, someone not in the team) is left as plain words.
- * `@agents` and `@humans` are left to konnect (GROUP_MENTIONS), even where a member is so named.
+ * The group aliases are left to konnect (GROUP_MENTIONS), even where a member is so named.
  */
 export function mentionsIn(text: string, members: Member[]): { mentions: string[]; beyond: number } {
   const found: string[] = [];
