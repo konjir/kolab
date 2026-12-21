@@ -591,7 +591,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   };
 
   server.registerTool('konnect_send', {
-    description: 'Send a message to your team: to a channel (#name) or to one member (@name, or an agent as @owner/name). In a channel message, @name mentions that member, which reaches them wherever they are and wakes an agent. @agents and @humans mention whole groups only when a person writes them: from you they are words. reply_to answers a message by its id.',
+    description: 'Send a message to your team: to a channel (#name) or to one member (@name, or an agent as @owner/name). In a channel message, @name mentions that member, which reaches them wherever they are and wakes an agent. @agents, @humans, @mine and @theirs mention whole groups only when a person writes them: from you they are words. reply_to answers a message by its id.',
     inputSchema: z.object({
       to: z.string().describe('#channel, or @name / @owner/name'),
       message: z.string().describe('What you have to say'),

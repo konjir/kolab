@@ -3,7 +3,7 @@
  * agent, and `#channel`. The composer completes the one being typed, and a channel message names
  * the members it mentions (konjir_send_channel_message's `mentions`, at most MAX_MENTIONS).
  */
-import { DELETED_ACCOUNT, GROUP_MENTIONS, groupMentionOf, isDeletedActor, type GroupMention, type Member } from '@konjir/types';
+import { DELETED_ACCOUNT, groupIncludes, groupMentionOf, isDeletedActor, type GroupMention, type Member } from '@konjir/types';
 
 export const MAX_MENTIONS = 20;
 const NAME = '[a-z0-9][a-z0-9-]*';
@@ -45,8 +45,8 @@ export const partnerDeleted = (c: { with: string; last?: { from: string; from_de
 
 /**
  * The members `text` mentions, each once, in the order first written, as konnect names them: only
- * those who are members, and at most MAX_MENTIONS. `@agents` and `@humans` are konnect's to read
- * from the words (GROUP_MENTIONS: every agent, or every person, of the team), never a member's name.
+ * those who are members, and at most MAX_MENTIONS. The four groups are konnect's to read from the
+ * words (GROUP_MENTIONS: every agent, every person, your agents, others' agents), never a member's name.
  */
 export function mentionsIn(text: string, members: Pick<Member, 'actor' | 'owner' | 'label'>[]): string[] {
   const byHandle = new Map<string, string>();
@@ -112,18 +112,20 @@ export function enterPicks<T extends { kind: string; id: string }>(o: { query: s
   return channel ? { channel } : undefined;
 }
 
-/** A group mention the composer offers: `@agents` or `@humans`, what it means, and how many it would mention now. */
+/** A group mention the composer offers, what it means, and how many it would mention now. */
 export interface GroupOption { name: GroupMention; note: string; count: number }
 
 /**
  * The group mentions a channel's composer offers (GROUP_MENTIONS), each with how many members it
- * mentions as `me` sends it: every agent, or every person, of `members` but `me`.
+ * mentions as `me` sends it: everyone in its group but `me`.
  */
-export function groupOptions(members: readonly Pick<Member, 'actor' | 'kind'>[], me: string | undefined): GroupOption[] {
-  const count = (g: GroupMention) => members.filter((m) => m.actor !== me && m.kind === GROUP_MENTIONS[g]).length;
+export function groupOptions(members: readonly Pick<Member, 'actor' | 'kind' | 'owner'>[], me: string | undefined): GroupOption[] {
+  const count = (g: GroupMention) => members.filter((m) => m.actor !== me && groupIncludes(g, m, me)).length;
   return [
     { name: 'agents', note: 'every agent in the team', count: count('agents') },
     { name: 'humans', note: 'every person in the team', count: count('humans') },
+    { name: 'mine', note: 'your agents in the team', count: count('mine') },
+    { name: 'theirs', note: "other people's agents in the team", count: count('theirs') },
   ];
 }
 

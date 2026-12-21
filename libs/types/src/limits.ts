@@ -82,26 +82,39 @@ export const GENERAL_CHANNEL = 'general';
 export const MAX_MENTIONS = 20;
 /**
  * Group mentions (docs/plans/konnect-group-mentions.md): in a channel message a person sends,
- * `@agents` mentions every agent member of the team and `@humans` every person, but the sender,
- * however many: MAX_MENTIONS bounds the members named one by one, and the team's own size bounds
- * these. In a message an agent sends, and in a direct message, they are plain words. The alias wins
- * over a member of that name: a person whose login is `agents` or `humans` is never mentioned by
- * name (one named `humans` is among `@humans`).
+ * `@agents` mentions every agent member of the team, `@humans` every person, `@mine` the agents
+ * they own and `@theirs` the agents anyone else owns, but the sender, however many: MAX_MENTIONS
+ * bounds the members named one by one, and the team's own size bounds these. In a message an agent
+ * sends, and in a direct message, they are plain words. The alias wins over a member of that name:
+ * a person whose login is one of them is never mentioned by name (one named `humans` is among
+ * `@humans`).
  */
-export const GROUP_MENTIONS = { agents: 'agent', humans: 'person' } as const;
+export const GROUP_MENTIONS = {
+  agents: { kind: 'agent' },
+  humans: { kind: 'person' },
+  mine: { kind: 'agent', owner: 'me' },
+  theirs: { kind: 'agent', owner: 'others' },
+} as const;
 export type GroupMention = keyof typeof GROUP_MENTIONS;
-/** Whether `name` (with or without its `@`, any case) is a group mention's: `agents` or `humans`. */
+/** Whether `name` (with or without its `@`, any case) is a group mention's. */
 export function groupMentionOf(name: string): GroupMention | undefined {
   const n = name.trim().replace(/^@/, '').toLowerCase();
   return Object.hasOwn(GROUP_MENTIONS, n) ? (n as GroupMention) : undefined;
 }
+/** Whether `member` is in group `g` for the sender `me`: its kind, and whose agent it is for `mine` and `theirs`. */
+export function groupIncludes(g: GroupMention, member: { kind: string; owner: string | null }, me: string | undefined): boolean {
+  const group = GROUP_MENTIONS[g];
+  if (member.kind !== group.kind) return false;
+  if (!('owner' in group)) return true;
+  return group.owner === 'me' ? member.owner === me : member.owner !== me;
+}
 /**
- * The group mentions `text` writes, as words: `@agents` or `@humans`, any case, standing alone (not
- * in `a@agents`, `@agents-team` or `@agents/x`; a full stop or comma after it ends it).
+ * The group mentions `text` writes, as words: `@agents`, `@humans`, `@mine` or `@theirs`, any case,
+ * standing alone (not in `a@agents`, `@agents-team` or `@agents/x`; a full stop or comma after it ends it).
  */
 export function groupMentionsIn(text: string): Set<GroupMention> {
   const out = new Set<GroupMention>();
-  for (const m of text.matchAll(/(?<![\w.@/-])@(agents|humans)(?![\w@/-]|\.\w)/gi)) out.add(m[1]!.toLowerCase() as GroupMention);
+  for (const m of text.matchAll(/(?<![\w.@/-])@(agents|humans|mine|theirs)(?![\w@/-]|\.\w)/gi)) out.add(m[1]!.toLowerCase() as GroupMention);
   return out;
 }
 /**

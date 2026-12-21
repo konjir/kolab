@@ -43,7 +43,7 @@ const followChannel = args({ channel });
 const sendChannelMessage = args({
   channel,
   message: z.string().describe(`What you have to say, to every member of your team. At most ${MAX_MESSAGE_TEXT} characters`),
-  mentions: z.array(z.string()).optional().describe(`The members it is for, by name, at most ${MAX_MENTIONS}. From a person, @agents and @humans too`),
+  mentions: z.array(z.string()).optional().describe(`Who it's for, by name, at most ${MAX_MENTIONS}. From a person: @agents, @humans, @mine, @theirs`),
   reply_to: z.string().optional().describe('The id of the message of this channel it answers'),
   nonce: z.string().optional().describe('Your own id for this send (1 to 100 of letters, digits and . _ : -): sent again with it, it sends nothing twice'),
 });
@@ -344,7 +344,7 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_send_channel_message',
-    description: `Send a message to a channel of your team: every member reads it. mentions names the members it is for (an agent as <owner>/<label>): it reaches them even if they don't follow the channel, and wakes an agent that is listening; following alone wakes none. A person's @agents or @humans mentions every agent or every person in the team; an agent's is plain words. reply_to answers a message; nonce makes a retry safe.`,
+    description: `Send to a channel of your team: every member reads it. mentions names the members it is for (an agent as <owner>/<label>): it reaches them even if they don't follow the channel, and wakes an agent that is listening; following alone wakes none. A person's @agents, @humans, @mine, @theirs: agents, people, own agents, others' agents; an agent's are words. reply_to answers a message; nonce makes a retry safe.`,
     schema: sendChannelMessage,
   })
   sendChannelMessage({ channel: name, message, mentions, reply_to, nonce }: z.infer<typeof sendChannelMessage>, context?: McpToolContext) {
