@@ -88,6 +88,37 @@ test('an access token that expires is refreshed by konnect as konnect calls, uns
   expect(calls.filter((x) => x.status === 401)).toStrictEqual([]);
 });
 
+test('one call refused 401 while the sign-in is good (its token met as it expired, say) is asked once more, and konnect stays signed in', async ({ page }) => {
+  await signInFromKonnect(page);
+  // konnect refuses the next call once, as it does a call that reaches it as its access token expires.
+  const posted: string[] = [];
+  await page.route(`${KONNECT}/mcp`, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posted.push(route.request().postData() ?? '');
+    return posted.length === 1
+      ? route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'invalid_token', error_description: 'expired' }) })
+      : route.fallback();
+  });
+  await page.getByTestId('call').click();
+  await expect(page.getByTestId('channels')).toHaveText('1 channel');
+  // The refused call was asked again, the same call, and answered.
+  expect(posted.length).toBeGreaterThan(1);
+  expect(posted[1]).toBe(posted[0]);
+  await expect(page.getByTestId('ended')).toBeHidden();
+  await expect(page.getByTestId('who')).toHaveText(/^ada-e2e in /);
+});
+
+test('konnect that can\'t be asked as the app opens (a proxy\'s 502 while it restarts) is asked again, and the sign-in is kept, never taken for nobody', async ({ page }) => {
+  await signInFromKonnect(page);
+  let away = 2;
+  await page.route(`${KONNECT}/api/session/present`, (route) => (away-- > 0 ? route.fulfill({ status: 502, body: '' }) : route.fallback()));
+  await page.reload();
+  // Asked again (2 s, then 4 s): signed in as before, never sent to sign in.
+  await expect(page.getByTestId('who')).toHaveText(/^ada-e2e in /, { timeout: 15_000 });
+  expect(away).toBeLessThan(0);
+  await expect(page.getByTestId('ended')).toBeHidden();
+});
+
 test('a session whose grant expires signs konnect out at its next call', async ({ page }) => {
   await signInFromKonnect(page);
   await page.waitForTimeout(13_000); // past the 12 s grant, with no call to renew it

@@ -34,7 +34,7 @@
   import { provideUploads, uploadItemView, uploadsApi } from '@konjir/browser-uploads';
   import { provideItems } from '@konjir/browser-items';
   import { PinEditor, PinsPanel, pinsApi, pinsClosedHref, pinsOf, providePins, withPins } from '@konjir/browser-pins';
-  import { call } from '@konjir/konnect-client';
+  import { askedTwice, call } from '@konjir/konnect-client';
   import { ask } from '#lib/ask.svelte.ts';
   import Markdown from '#lib/Markdown.svelte';
   import { displayName } from '#lib/names.ts';
@@ -73,7 +73,8 @@
   });
   // Artifacts: what the module needs of the app, and the desk's panel.
   const members = membersQuery(() => data.team);
-  const artifacts = $derived(artifactsApi(data.team));
+  // A 401 asked once more before it is taken for signed out, as konnect's own calls are (askedTwice).
+  const artifacts = $derived(artifactsApi(data.team, { fetch: askedTwice() }));
   provideArtifacts({
     get team() { return data.team; },
     get api() { return artifacts; },
@@ -86,7 +87,7 @@
     markdown: Markdown,
   });
   // Uploads: what the module needs of the app.
-  const uploads = $derived(uploadsApi(data.team));
+  const uploads = $derived(uploadsApi(data.team, { fetch: askedTwice() }));
   provideUploads({
     get team() { return data.team; },
     get api() { return uploads; },
