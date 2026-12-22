@@ -7,8 +7,8 @@
 
   A screen reader hears the ARIA feed pattern: the grid is a feed, each row an article labelled with
   where, who and when, its cards a list. The keyboard: the grid is one Tab stop (a roving tabindex
-  over the cards); ↑ and ↓ (or K and J) go between rows, ← and → between cards, newer and older;
-  Home and End to a row's newest and oldest card shown; Escape back to its mention; Enter opens the
+  over the cards); ↑ and ↓ (or K and J) go between rows, ← and → between cards, older and newer;
+  Home and End to a row's oldest and newest card shown; Escape back to its mention; Enter opens the
   conversation at the card.
 
   New rows that come while the person is scrolled down wait above, behind a pill ("1 new mention
@@ -133,10 +133,10 @@
     switch (e.key) {
       case 'ArrowDown': case 'j': case 'J': if (i < shown.length - 1) void toRow(i + 1); break;
       case 'ArrowUp': case 'k': case 'K': if (i > 0) void toRow(i - 1); break;
-      case 'ArrowLeft': cardTo(at - 1); break;
-      case 'ArrowRight': cardTo(at + 1); break;
-      case 'Home': cardTo(0); break;
-      case 'End': cardTo(ids.length - 1); break;
+      case 'ArrowLeft': cardTo(at + 1); break;
+      case 'ArrowRight': cardTo(at - 1); break;
+      case 'Home': cardTo(ids.length - 1); break;
+      case 'End': cardTo(0); break;
       case 'Escape': stop = { row: rowId, card: shown[i]!.anchor }; void api.back(true); break;
       case 'Enter': {
         const r = shown[i]!;

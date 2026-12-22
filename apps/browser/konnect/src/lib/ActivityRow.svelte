@@ -1,16 +1,16 @@
 <!--
   One row of Activity's grid (docs/plans/konnect-activity-grid.md): a moment the person was
   addressed, as a header that stays put and its conversation's messages as cards that scroll
-  sideways, newest on the left. It opens with the mention's card about a third in (the newer card
-  peeking in on its left; on a phone, both neighbours), scroll-snapped to cards
+  sideways, newest on the right. It opens with the mention's card about a third in from the right
+  (the newer card peeking in there; on a phone, both neighbours), scroll-snapped to cards
   (`scroll-snap-type: x proximity`, the snap points a card at that same inset), with
   `overscroll-behavior-x: contain` so a swipe past an end never goes back a page.
 
   Its cards are its conversation's stretch around the mention, shared with every row of that
   conversation (activity-store.svelte.ts). Scrolled within two cards of either end, it shows more:
   what the stretch holds, else the conversation's next page that way, at most ROW_CAP cards at once.
-  Whatever comes in at the left (newer pages, or a live message) leaves what is on screen where it
-  is; at the newest end, a live message slides in. Where it is scrolled to is kept by the store, so
+  Whatever comes in at either end (a page, or a live message) leaves what is on screen where it is;
+  at the newest end, the row scrolls along to show a live message. Where it is scrolled to is kept by the store, so
   it is where it was when its DOM comes back, or the person comes back from a conversation.
 
   Back to mention shows once it is scrolled away from the mention; Open opens the conversation at
@@ -70,7 +70,8 @@
   const view = $derived(store.views.get(row.id));
   const span = $derived(stretch ? shownSpan(stretch.ids, view?.from, view?.to) : [0, 0]);
   const shownIds = $derived(stretch ? stretch.ids.slice(span[0], span[1] + 1) : [row.anchor]);
-  const cards = $derived(shownIds.map((id) => store.messages.get(id) ?? (id === row.anchor ? toMsg(row.message) : undefined)).filter((m) => m !== undefined));
+  // As drawn: oldest first, so newest at the right.
+  const cards = $derived(shownIds.toReversed().map((id) => store.messages.get(id) ?? (id === row.anchor ? toMsg(row.message) : undefined)).filter((m) => m !== undefined));
   const marked = $derived(new Set(row.marked));
   const open = $derived(new Set(view?.open ?? []));
   const hasNewer = $derived(!!stretch && (span[0] > 0 || stretch.newer !== null));
@@ -95,7 +96,7 @@
   const phone = $derived(width > 0 && width < 600);
   const cardW = $derived(phone ? Math.round(width * 0.82) : 300);
   const cardH = $derived(phone ? Math.max(150, Math.round(screenH * 0.45) - 70) : 176);
-  const inset = $derived(width ? insetFor(width, cardW) : 0);
+  const inset = $derived(width ? width - cardW - insetFor(width, cardW) : 0);
   const pitch = $derived(cardW + 10);
 
   /** A card's left edge in the strip's scrolled content (the strip is its cards' scroller, not their offset parent). */
@@ -106,8 +107,15 @@
   const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scrollTo = (left: number, smooth: boolean) => scroller?.scrollTo({ left: Math.max(0, left), behavior: smooth && !reduced() ? 'smooth' : 'instant' });
 
-  // What the strip held first, and the card to keep where it was as cards come in at the left (below).
-  let prevFirst: string | undefined;
+  /** Whether it is scrolled to its newest end, the right. */
+  const atEnd = (el: HTMLElement) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 2;
+
+  // The ends the strip held, the card to keep where it was as cards come and go at them, and whether
+  // to go along to a live message instead (`follow`), or it is on its way to one (`following`), below.
+  let prevNewest: string | undefined;
+  let prevOldest: string | undefined;
+  let follow = false;
+  let following = false;
   let keep: { id: string; left: number } | undefined;
   // Placed once its cards are there: where it was, else at its mention. Placed with its mention alone
   // (a match whose stretch is still being read), it is placed again at the mention once the stretch is there.
@@ -121,9 +129,10 @@
     const at = placedOn === undefined && pos && cardEl(pos.id);
     if (at) el.scrollLeft = xOf(at) + pos!.dx;
     else { const a = cardEl(row.anchor); if (a) el.scrollLeft = Math.max(0, xOf(a) - inset); }
-    // What came in at the left is placed here, not kept where the mention alone was.
+    // What came in is placed here, not kept where the mention alone was.
     keep = undefined;
-    prevFirst = shownIds[0];
+    prevNewest = shownIds[0];
+    prevOldest = shownIds.at(-1);
     placedOn = has;
     check();
   });
@@ -144,37 +153,42 @@
     const a = cardEl(row.anchor);
     const home = a ? Math.min(Math.max(0, xOf(a) - inset), el.scrollWidth - el.clientWidth) : 0;
     away = !a || Math.abs(el.scrollLeft - home) > pitch / 2;
-    atNewest = el.scrollLeft <= 2;
+    if (atEnd(el)) following = false;
+    atNewest = following || atEnd(el);
     // Within two cards of an end: more that way.
-    if (hasNewer && el.scrollLeft < pitch * 2) void store.more(row, 'newer');
-    if (hasOlder && el.scrollLeft + el.clientWidth > el.scrollWidth - pitch * 2) void store.more(row, 'older');
+    if (hasOlder && el.scrollLeft < pitch * 2) void store.more(row, 'older');
+    if (hasNewer && el.scrollLeft + el.clientWidth > el.scrollWidth - pitch * 2) void store.more(row, 'newer');
   }
   // What it shows changed (more loaded, a live message): look again once it is drawn.
   $effect(() => { void shownIds; void stretch?.newer; void stretch?.older; untrack(() => { if (placed) requestAnimationFrame(check); }); });
 
-  // Cards added at the left (a newer page, cards shown again) leave what is seen where it was. Only
-  // live messages arriving while the row is at its newest end come in at the left, sliding in.
+  // Cards added or let go at either end (a page, cards shown again) leave what is seen where it was.
+  // Only live messages arriving while the row is at its newest end bring it along to show them.
   $effect.pre(() => {
-    const first = shownIds[0];
     const ids = shownIds;
     untrack(() => {
-      if (!scroller || !placed || first === prevFirst) return;
-      const at = prevFirst === undefined ? -1 : ids.indexOf(prevFirst);
+      if (!scroller || !placed || (ids[0] === prevNewest && ids.at(-1) === prevOldest)) return;
+      const at = prevNewest === undefined ? -1 : ids.indexOf(prevNewest);
       const added = at > 0 ? ids.slice(0, at) : [];
-      const live = added.length > 0 && added.every((id) => store.arrived.has(id));
-      const left = live && scroller.scrollLeft <= 2 ? undefined : leftCard();
+      follow = added.length > 0 && added.every((id) => store.arrived.has(id)) && (following || atEnd(scroller));
+      const left = follow ? undefined : leftCard();
       keep = left ? { id: left.dataset.card!, left: xOf(left) - scroller.scrollLeft } : undefined;
     });
   });
   $effect(() => {
-    const first = shownIds[0];
+    const ids = shownIds;
     untrack(() => {
-      if (first === prevFirst) return;
-      prevFirst = first;
+      if (ids[0] === prevNewest && ids.at(-1) === prevOldest) return;
+      prevNewest = ids[0];
+      prevOldest = ids.at(-1);
       const k = keep;
+      const go = follow;
       keep = undefined;
+      follow = false;
+      if (!scroller) return;
       const el = k && cardEl(k.id);
-      if (el && scroller) scroller.scrollLeft = xOf(el) - k!.left;
+      if (el) scroller.scrollLeft = xOf(el) - k!.left;
+      else if (go && !atEnd(scroller)) { following = true; scrollTo(scroller.scrollWidth, true); }
     });
   });
 
@@ -244,10 +258,10 @@
       {/if}
     </span>
   </header>
-  <div class="strip" bind:this={scroller} {@attach resize} onscroll={onScroll} data-testid="row-scroller" data-placed={placed}>
-    <ul class="cards" aria-label="{where}, newest first">
+  <div class="strip" bind:this={scroller} {@attach resize} onscroll={onScroll} onscrollend={() => { following = false; }} data-testid="row-scroller" data-placed={placed}>
+    <ul class="cards" aria-label="{where}, oldest first">
       {#each cards as m, i (m.id)}
-        {@const gap = i > 0 ? gapLabel(cards[i - 1]!.sent_at, m.sent_at) : undefined}
+        {@const gap = i > 0 ? gapLabel(m.sent_at, cards[i - 1]!.sent_at) : undefined}
         {@const other = marked.has(m.id) ? undefined : rowOf(m.id)}
         {@const faint = !marked.has(m.id) && (other !== undefined || (!!me && (m.mentions?.includes(me) ?? false)))}
         <li class:arrive={atNewest && store.arrived.has(m.id)} class:gapped={!!gap} data-id={m.id}>
@@ -259,10 +273,10 @@
             tabindex={tabStop === m.id ? 0 : -1} rowId={row.id} onfocus={() => onCardFocus(row.id, m.id)} />
         </li>
       {/each}
-      {#if store.isLoading(row, 'older')}<li class="loading" role="status">Loading older…</li>{/if}
+      {#if store.isLoading(row, 'newer')}<li class="loading" role="status">Loading newer…</li>{/if}
     </ul>
   </div>
-  {#if store.isLoading(row, 'newer')}<p class="loading-newer" role="status">Loading newer…</p>{/if}
+  {#if store.isLoading(row, 'older')}<p class="loading-older" role="status">Loading older…</p>{/if}
 </article>
 
 <style>
@@ -289,11 +303,11 @@
   .gap { position: absolute; top: 6px; bottom: 6px; left: -28px; width: 28px; display: flex; justify-content: center; pointer-events: none; }
   .gap::before { content: ''; width: 1px; height: 100%; background: var(--line-strong); }
   .gap span { position: absolute; top: 50%; transform: translateY(-50%); padding: 2px 4px; border-radius: var(--r-sm); background: var(--surface); color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
-  .loading, .loading-newer { align-self: center; padding: 0 12px; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
-  .loading-newer { position: absolute; left: 16px; bottom: 16px; margin: 0; padding: 2px 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface-raised); }
+  .loading, .loading-older { align-self: center; padding: 0 12px; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
+  .loading-older { position: absolute; left: 16px; bottom: 16px; margin: 0; padding: 2px 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface-raised); }
   @media (max-width: 599px) { .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .tool { padding: 0; width: var(--tap); justify-content: center; } }
   @media (prefers-reduced-motion: no-preference) {
-    .arrive { animation: k-arrive 320ms var(--ease); overflow: hidden; }
+    .arrive { animation: k-arrive 320ms var(--ease); }
   }
-  @keyframes k-arrive { from { width: 0; opacity: 0; } to { width: var(--card-w); opacity: 1; } }
+  @keyframes k-arrive { from { opacity: 0; } }
 </style>

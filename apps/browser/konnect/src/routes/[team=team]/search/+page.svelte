@@ -127,10 +127,10 @@
     const at = ids.indexOf(card.dataset.card!);
     const cardTo = (j: number) => { const id = ids[Math.max(0, Math.min(ids.length - 1, j))]; if (id && id !== ids[at]) { stops.set(row.id, id); void api.focus(id); } };
     switch (e.key) {
-      case 'ArrowLeft': cardTo(at - 1); break;
-      case 'ArrowRight': cardTo(at + 1); break;
-      case 'Home': cardTo(0); break;
-      case 'End': cardTo(ids.length - 1); break;
+      case 'ArrowLeft': cardTo(at + 1); break;
+      case 'ArrowRight': cardTo(at - 1); break;
+      case 'Home': cardTo(ids.length - 1); break;
+      case 'End': cardTo(0); break;
       case 'Escape': stops.set(row.id, row.anchor); void api.back(true); break;
       case 'Enter': {
         const c = row.conversation;
