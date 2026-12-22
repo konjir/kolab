@@ -236,6 +236,13 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     await page.getByTestId('remove-agent').click();
     await expect(page.getByTestId('ask')).toContainText(`Remove @ann/${label} from hub?`);
     await expect(page.getByTestId('ask')).toContainText('The agent is removed from the team, and its sign-ins here end.');
+    // Cancel is at the right of the action, and has the focus, so Enter alone never confirms.
+    await expect(page.getByTestId('ask-cancel')).toBeFocused();
+    await expect(page.getByTestId('ask').getByRole('button').last()).toHaveText('Cancel');
+    // The secondary button's leaf is the primary's turned 180 degrees.
+    const corners = (id: string) => page.getByTestId(id).evaluate((e) => { const c = getComputedStyle(e); return [c.borderTopLeftRadius, c.borderTopRightRadius, c.borderBottomRightRadius, c.borderBottomLeftRadius]; });
+    const [tl, tr, br, bl] = await corners('ask-yes');
+    expect(await corners('ask-cancel')).toStrictEqual([br, bl, tl, tr]);
     await page.getByTestId('ask-cancel').click();
     await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}`);
     await page.getByTestId('remove-agent').click();

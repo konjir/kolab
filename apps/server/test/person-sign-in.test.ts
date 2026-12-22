@@ -103,8 +103,8 @@ test('choose:kolab: the page lists the invitations waiting for the account and t
   expect(p.html).toContain("Any team's owner on konnect can invite any Stub account. Accept only one you expected, from someone you know.");
   expect(buttons(p.html)).toStrictEqual(['pick=team:bobs', `pick=accept:${inv.id}`, `pick=decline:${inv.id}`, 'decision=deny']);
   expect(p.html.indexOf('Your teams')).toBeLessThan(p.html.indexOf('Invitations for'));
-  // Accept is no more prominent than Decline: no primary button on the page.
-  expect(p.html).not.toContain('class="primary"');
+  // The positive actions are primary (Sign in to bobs, Accept); Decline and Deny aren't.
+  expect([...p.html.matchAll(/<button class="primary"[^>]* value="([^"]*)"/g)].map((m) => m[1])).toStrictEqual(['team:bobs', `accept:${inv.id}`]);
 
   // A form from anywhere but konnect's own page is refused, as every consent is.
   expect((await p.post({ pick: `accept:${inv.id}` }, { origin: 'https://evil.example' })).res.status).toBe(403);

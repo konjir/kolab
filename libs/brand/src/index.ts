@@ -76,7 +76,7 @@ export const FONTS = {
 /**
  * The corner radii, `--r-<name>`: `sm` for chips and code, `md` for fields, cards and menus, `lg`
  * for the composer and dialogs, `xl` for sheets, `full` for pills and round buttons. The leaf (the
- * brand's button, .kb) is for a primary action alone.
+ * brand's button, .kb) is for actions; a secondary one's is turned 180 degrees (base.css's .kb.line).
  */
 export const RADII = { hair: '2px', sm: '4px', md: '8px', lg: '12px', xl: '16px', full: '999px' } as const;
 

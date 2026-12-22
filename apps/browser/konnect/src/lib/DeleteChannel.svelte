@@ -81,8 +81,8 @@
     {/if}
     {#if problem}<p class="k-problem" role="alert" data-testid="delete-channel-problem">{problem}</p>{/if}
     <div class="actions">
-      <button type="button" class="kb line small" onclick={() => { open = false; }}>Cancel</button>
       <button type="submit" class="kb small danger" disabled={!ready} data-testid="delete-channel-confirm">{busy ? 'Deleting…' : 'Delete channel'}</button>
+      <button type="button" class="kb line small" onclick={() => { open = false; }}>Cancel</button>
     </div>
   </form>
 </dialog>

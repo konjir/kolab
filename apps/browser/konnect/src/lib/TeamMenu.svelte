@@ -79,8 +79,8 @@
           {#each mine.data.invitations as i (i.team)}
             <div class="k-row" data-testid="invitation-{i.team}">
               <Icon name="invite" /><span class="k-row-label">{i.invited_by} invited you to {i.team}</span>
+              <button type="button" class="kb fill" data-testid="accept-{i.team}" disabled={!!answering} onclick={() => answer(i.team, true)}>{answering === i.team ? 'Joining…' : 'Accept'}</button>
               <button type="button" class="kb line" data-testid="decline-{i.team}" disabled={!!answering} onclick={() => answer(i.team, false)}>Decline</button>
-              <button type="button" class="kb line" data-testid="accept-{i.team}" disabled={!!answering} onclick={() => answer(i.team, true)}>{answering === i.team ? 'Joining…' : 'Accept'}</button>
             </div>
           {/each}
           {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}

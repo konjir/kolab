@@ -163,8 +163,8 @@
       </label>
       {#if problem}<p class="ka-problem" role="alert" data-testid="publish-problem">{problem}</p>{/if}
       <div class="buttons">
-        <button type="button" class="kb line" onclick={onClose}>Cancel</button>
         <button type="submit" class="kb fill" disabled={!ready} data-testid="publish-post">{busy ? 'Posting…' : 'Post'}</button>
+        <button type="button" class="kb line" onclick={onClose}>Cancel</button>
       </div>
     </form>
   {/if}

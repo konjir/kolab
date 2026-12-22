@@ -1,4 +1,4 @@
-<!-- konnect's question before something that can't simply be taken back (ask.svelte.ts): a title, what it does, Cancel and the action. -->
+<!-- konnect's question before something that can't simply be taken back (ask.svelte.ts): a title, what it does, the action and Cancel, which has the focus, so Enter alone never confirms. -->
 <script lang="ts">
   import { asking } from './ask.svelte.ts';
 
@@ -16,8 +16,9 @@
     <h2 id="ask-title">{q.title}</h2>
     <p>{q.message}</p>
     <div class="buttons">
-      <button type="button" class="kb line" data-testid="ask-cancel" onclick={() => q.answer(false)}>Cancel</button>
       <button type="button" class="kb fill" class:destructive={q.destructive} data-testid="ask-yes" onclick={() => q.answer(true)}>{q.yes}</button>
+      <!-- svelte-ignore a11y_autofocus (where a dialog's focus starts, rather than on the action) -->
+      <button type="button" class="kb line" autofocus data-testid="ask-cancel" onclick={() => q.answer(false)}>Cancel</button>
     </div>
   {/if}
 </dialog>

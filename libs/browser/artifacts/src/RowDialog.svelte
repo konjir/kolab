@@ -194,8 +194,8 @@
         <footer>
           {#if saved && !dirty}<span class="saved" role="status" data-testid="table-row-saved">Saved</span>
           {:else if carried}<span class="saved" role="status" data-testid="table-row-carried">{carried}</span>{/if}
-          <button type="button" class="kb line" disabled={!dirty || saving} onclick={revert} data-testid="table-row-revert">Revert</button>
           <button type="submit" class="kb fill" disabled={!dirty || saving} data-testid="table-row-save">{saving ? 'Saving…' : 'Save'}</button>
+          <button type="button" class="kb line" disabled={!dirty || saving} onclick={revert} data-testid="table-row-revert">Revert</button>
         </footer>
       </form>
     {:else}

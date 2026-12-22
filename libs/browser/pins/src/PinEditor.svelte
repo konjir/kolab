@@ -79,8 +79,8 @@
       </label>
       {#if problem}<p class="problem" role="alert" data-testid="pin-problem">{problem}</p>{/if}
       <div class="buttons">
-        <button type="button" class="kb line" onclick={close}>Cancel</button>
         <button type="submit" class="kb fill" disabled={busy} data-testid="pin-save">{pin ? 'Save' : 'Pin'}</button>
+        <button type="button" class="kb line" onclick={close}>Cancel</button>
       </div>
     </form>
   {/if}
