@@ -5,6 +5,7 @@
 // that conversation's own cursors. Nothing is marked read.
 import { expect, test } from '@jest/globals';
 import { ACTIVITY_CONTEXT_MAX, type ActivityRow } from '@konjir/types';
+import { ACTIVITY_SQL } from '@konjir/engine';
 import { openKonnect, rejection } from '@konjir/engine/testing';
 
 /** Ann owns hub; Bo and Cy write there; Ann has an agent, ann-claude. */
@@ -249,6 +250,22 @@ test('a row whose anchor went between the page\'s queries is left out, not refus
   expect((await inside.activityTurnRows(s, [turn.id])).size).toBe(0);
   // Activity, read whole, likewise has neither.
   expect((await konnect.activityPage(ann)).rows).toStrictEqual([]);
+});
+
+// On live data the planner once joined the mentions to every message of the team's channels, each
+// checked for starting a row, to find a page of 21 (150 ms, against 5). Nested loops off, it would
+// choose that way round here too, were it free to.
+test('the messages mentioning someone are looked up by id, one for each mention read, never found among the channels\' own', async () => {
+  const { konnect } = await hub();
+  const plan = await konnect.db.transaction(async (tx) => {
+    await tx.exec('set local enable_nestloop = off; set local enable_seqscan = off');
+    return (await tx.query<{ 'QUERY PLAN': { Plan: Node }[] }>(`explain (format json) ${ACTIVITY_SQL}`, ['hub', 'ann', null, 21])).rows[0]['QUERY PLAN'][0].Plan;
+  });
+  type Node = { 'Relation Name'?: string; 'Index Cond'?: string; Plans?: Node[] };
+  const nodes: Node[] = [];
+  const walk = (n: Node) => { nodes.push(n); n.Plans?.forEach(walk); };
+  walk(plan);
+  expect(nodes.filter((n) => n['Relation Name'] === 'channel_message').map((n) => n['Index Cond'])).toContain('(id = x.message_id)');
 });
 
 test('a page of rows with windows takes the same few queries whatever its size', async () => {
