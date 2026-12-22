@@ -133,3 +133,18 @@ test('a person\'s agents\' status and their teams each cost the same however man
   within('myAgents', threeAgents);
   within('myTeams', fourTeams);
 });
+
+test('each of a person\'s teams has its own counts, whatever waits in the others', async () => {
+  const { konnect, bo, cookie, tool } = await serve();
+  const ed = await konnect.openSession('ed', { team: 'ops', ...by });
+  await konnect.sendMessage(bo, 'ann', 'one in hub');
+  for (let i = 1; i <= 2; i++) await konnect.sendMessage(ed, 'ann', `${i} in ops`);
+  await konnect.sendChannelMessage(ed, 'general', 'ann, look', { mentions: ['ann'] });
+  await konnect.makeOwnTeam('ed', 'quiet', 'Quiet');
+  await konnect.grant('quiet', 'ann', 'write', by);
+  const listed = parsed(await tool('konjir_list_my_teams', {}, { cookie, 'konjir-team': 'hub' })).result!.structuredContent!.teams as Record<string, unknown>[];
+  // hub: a direct message and #general's three; ops: two and one, which mentions her.
+  expect(listed.map((t) => [t.team, t.owner, t.current, t.unread, t.mentions, t.badge])).toStrictEqual([
+    ['hub', true, true, 4, 0, 4], ['ops', false, false, 3, 1, 3], ['quiet', false, false, 0, 0, 0],
+  ]);
+});
