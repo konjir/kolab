@@ -185,7 +185,7 @@
   .row { display: flex; gap: 12px; flex-wrap: wrap; }
   textarea { box-sizing: border-box; width: 100%; min-height: 180px; max-height: 50vh; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); color: var(--ink); font-family: var(--font-mono, monospace); font-size: var(--fs-sm); line-height: 1.5; resize: vertical; }
   .buttons { display: flex; justify-content: flex-end; gap: 10px; }
-  /* A phone: a sheet over the whole screen, Cancel and Post in a bar at its top, the editor taking what's left. */
+  /* A phone: a sheet over the whole screen, Post and Cancel in a bar at its top, the editor taking what's left. */
   @media (max-width: 600px) {
     .ka-publish { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px)); border: 0; border-radius: 0; }
     form { min-height: 100%; gap: 12px; }

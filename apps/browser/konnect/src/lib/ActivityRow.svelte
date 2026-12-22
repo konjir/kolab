@@ -110,13 +110,16 @@
   /** Whether it is scrolled to its newest end, the right. */
   const atEnd = (el: HTMLElement) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 2;
 
-  // The ends the strip held, the card to keep where it was as cards come and go at them, and whether
-  // to go along to a live message instead (`follow`), or it is on its way to one (`following`), below.
+  // The ends the strip held, and the card to keep where it was as cards come and go at them (below).
   let prevNewest: string | undefined;
   let prevOldest: string | undefined;
-  let follow = false;
-  let following = false;
   let keep: { id: string; left: number } | undefined;
+  // At its conversation's newest end, or on its way there: it stays there as messages come in and as
+  // the row is resized, until it is scrolled back (`lastLeft`, where it was last seen, tells).
+  let pinned = $state(false);
+  let lastLeft = 0;
+  // The card a smooth scroll is bringing to the inset, until it is there or the person scrolls.
+  let heading: string | undefined;
   // Placed once its cards are there: where it was, else at its mention. Placed with its mention alone
   // (a match whose stretch is still being read), it is placed again at the mention once the stretch is there.
   let placedOn = $state<'alone' | 'stretch'>();
@@ -133,13 +136,13 @@
     keep = undefined;
     prevNewest = shownIds[0];
     prevOldest = shownIds.at(-1);
+    lastLeft = el.scrollLeft;
     placedOn = has;
     check();
   });
 
   // Away from the mention: Back to mention shows.
   let away = $state(false);
-  let atNewest = $state(true);
   let frame = 0;
   function onScroll() {
     if (frame) return;
@@ -153,25 +156,26 @@
     const a = cardEl(row.anchor);
     const home = a ? Math.min(Math.max(0, xOf(a) - inset), el.scrollWidth - el.clientWidth) : 0;
     away = !a || Math.abs(el.scrollLeft - home) > pitch / 2;
-    if (atEnd(el)) following = false;
-    atNewest = following || atEnd(el);
+    // An end with more past it is only a page's end: not pinned there. Once pinned, a live message still to be read doesn't undo it.
+    if (atEnd(el)) pinned ||= !hasNewer;
+    else if (el.scrollLeft < lastLeft - 1) pinned = false;
+    lastLeft = el.scrollLeft;
+    const to = heading && cardEl(heading);
+    if (to && Math.abs(el.scrollLeft - Math.min(Math.max(0, xOf(to) - inset), el.scrollWidth - el.clientWidth)) < 8) heading = undefined;
     // Within two cards of an end: more that way.
     if (hasOlder && el.scrollLeft < pitch * 2) void store.more(row, 'older');
-    if (hasNewer && el.scrollLeft + el.clientWidth > el.scrollWidth - pitch * 2) void store.more(row, 'newer');
+    if (hasNewer && (pinned || el.scrollLeft + el.clientWidth > el.scrollWidth - pitch * 2)) void store.more(row, 'newer');
   }
   // What it shows changed (more loaded, a live message): look again once it is drawn.
   $effect(() => { void shownIds; void stretch?.newer; void stretch?.older; untrack(() => { if (placed) requestAnimationFrame(check); }); });
 
-  // Cards added or let go at either end (a page, cards shown again) leave what is seen where it was.
-  // Only live messages arriving while the row is at its newest end bring it along to show them.
+  // Cards added or let go at either end (a page, live messages) leave what is seen where it was; then
+  // the row goes on to its newest end, if it is pinned there, or to the card it was scrolling to.
   $effect.pre(() => {
     const ids = shownIds;
     untrack(() => {
       if (!scroller || !placed || (ids[0] === prevNewest && ids.at(-1) === prevOldest)) return;
-      const at = prevNewest === undefined ? -1 : ids.indexOf(prevNewest);
-      const added = at > 0 ? ids.slice(0, at) : [];
-      follow = added.length > 0 && added.every((id) => store.arrived.has(id)) && (following || atEnd(scroller));
-      const left = follow ? undefined : leftCard();
+      const left = leftCard();
       keep = left ? { id: left.dataset.card!, left: xOf(left) - scroller.scrollLeft } : undefined;
     });
   });
@@ -182,15 +186,33 @@
       prevNewest = ids[0];
       prevOldest = ids.at(-1);
       const k = keep;
-      const go = follow;
       keep = undefined;
-      follow = false;
       if (!scroller) return;
       const el = k && cardEl(k.id);
-      if (el) scroller.scrollLeft = xOf(el) - k!.left;
-      else if (go && !atEnd(scroller)) { following = true; scrollTo(scroller.scrollWidth, true); }
+      const left = el ? xOf(el) - k!.left : scroller.scrollLeft;
+      if (Math.abs(scroller.scrollLeft - left) > 0.5) scroller.scrollLeft = left;
+      lastLeft = scroller.scrollLeft;
+      if (pinned) { if (!atEnd(scroller)) scrollTo(scroller.scrollWidth, true); }
+      else if (heading) goTo(heading);
     });
   });
+  // Resized: a row at its newest end is there still.
+  $effect(() => {
+    void width; void cardW;
+    untrack(() => {
+      if (!scroller || !placed || !pinned) return;
+      scrollTo(scroller.scrollWidth, false);
+      lastLeft = scroller.scrollLeft;
+    });
+  });
+  /** Scrolls a card to the inset, on to it again if cards come in on the way. */
+  function goTo(id: string) {
+    const el = cardEl(id);
+    if (!el) return;
+    heading = id;
+    pinned = false;
+    scrollTo(xOf(el) - inset, true);
+  }
 
   const api: RowApi = {
     current() {
@@ -210,15 +232,14 @@
       }
       const el = cardEl(id);
       if (!el) return;
-      scrollTo(xOf(el) - inset, true);
+      goTo(id);
       el.focus({ preventScroll: true });
     },
     async back(focus = false) {
       if (focus) await api.focus(row.anchor);
       else {
         if (!shownIds.includes(row.anchor)) await api.focus(row.anchor);
-        const a = cardEl(row.anchor);
-        if (a) scrollTo(xOf(a) - inset, true);
+        goTo(row.anchor);
       }
     },
   };
@@ -231,7 +252,11 @@
   const resize = (el: HTMLElement) => {
     const ro = new ResizeObserver(() => { width = el.clientWidth; screenH = window.innerHeight; });
     ro.observe(el);
-    return () => ro.disconnect();
+    // The person's own scroll ends the row's.
+    const own = () => { heading = undefined; };
+    const kinds = ['wheel', 'pointerdown', 'touchstart'] as const;
+    for (const k of kinds) el.addEventListener(k, own, { passive: true });
+    return () => { ro.disconnect(); for (const k of kinds) el.removeEventListener(k, own); };
   };
 </script>
 
@@ -258,13 +283,13 @@
       {/if}
     </span>
   </header>
-  <div class="strip" bind:this={scroller} {@attach resize} onscroll={onScroll} onscrollend={() => { following = false; }} data-testid="row-scroller" data-placed={placed}>
+  <div class="strip" bind:this={scroller} {@attach resize} onscroll={onScroll} data-testid="row-scroller" data-placed={placed}>
     <ul class="cards" aria-label="{where}, oldest first">
       {#each cards as m, i (m.id)}
         {@const gap = i > 0 ? gapLabel(m.sent_at, cards[i - 1]!.sent_at) : undefined}
         {@const other = marked.has(m.id) ? undefined : rowOf(m.id)}
         {@const faint = !marked.has(m.id) && (other !== undefined || (!!me && (m.mentions?.includes(me) ?? false)))}
-        <li class:arrive={atNewest && store.arrived.has(m.id)} class:gapped={!!gap} data-id={m.id}>
+        <li class:arrive={pinned && store.arrived.has(m.id)} class:gapped={!!gap} data-id={m.id}>
           {#if gap}<span class="gap" aria-hidden="true"><span>{gap}</span></span>{/if}
           <MessageCard {m} {members} parent={m.reply_to ? store.messages.get(m.reply_to) : undefined} parentHref={m.reply_to ? href(m.reply_to) : undefined}
             mark={marked.has(m.id) ? 'mention' : faint ? 'faint' : undefined} {match}
@@ -273,10 +298,10 @@
             tabindex={tabStop === m.id ? 0 : -1} rowId={row.id} onfocus={() => onCardFocus(row.id, m.id)} />
         </li>
       {/each}
-      {#if store.isLoading(row, 'newer')}<li class="loading" role="status">Loading newer…</li>{/if}
     </ul>
   </div>
-  {#if store.isLoading(row, 'older')}<p class="loading-older" role="status">Loading older…</p>{/if}
+  {#if store.isLoading(row, 'older')}<p class="loading older" role="status">Loading older…</p>{/if}
+  {#if store.isLoading(row, 'newer')}<p class="loading newer" role="status">Loading newer…</p>{/if}
 </article>
 
 <style>
@@ -303,8 +328,10 @@
   .gap { position: absolute; top: 6px; bottom: 6px; left: -28px; width: 28px; display: flex; justify-content: center; pointer-events: none; }
   .gap::before { content: ''; width: 1px; height: 100%; background: var(--line-strong); }
   .gap span { position: absolute; top: 50%; transform: translateY(-50%); padding: 2px 4px; border-radius: var(--r-sm); background: var(--surface); color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
-  .loading, .loading-older { align-self: center; padding: 0 12px; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
-  .loading-older { position: absolute; left: 16px; bottom: 16px; margin: 0; padding: 2px 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface-raised); }
+  /* Over the strip, not in it: what it holds stays where it is while more is read. */
+  .loading { position: absolute; bottom: 16px; margin: 0; padding: 2px 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface-raised); color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
+  .loading.older { left: 16px; }
+  .loading.newer { right: 16px; }
   @media (max-width: 599px) { .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .tool { padding: 0; width: var(--tap); justify-content: center; } }
   @media (prefers-reduced-motion: no-preference) {
     .arrive { animation: k-arrive 320ms var(--ease); }

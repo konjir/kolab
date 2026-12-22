@@ -65,8 +65,11 @@
     {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
     <div class="actions">
       <button type="submit" class="kb fill small" disabled={busy} data-testid="clear-conversation-confirm">{busy ? 'Clearing…' : 'Clear'}</button>
-      <!-- svelte-ignore a11y_autofocus (where a dialog's focus starts, rather than on the action) -->
-      <button type="button" class="kb line small" autofocus={!own} onclick={() => { open = false; }}>Cancel</button>
+      <!-- autofocus is read as the button is made: made again when `own` changes. -->
+      {#key own}
+        <!-- svelte-ignore a11y_autofocus (where a dialog's focus starts, rather than on the action) -->
+        <button type="button" class="kb line small" autofocus={!own} onclick={() => { open = false; }}>Cancel</button>
+      {/key}
     </div>
   </form>
 </dialog>
