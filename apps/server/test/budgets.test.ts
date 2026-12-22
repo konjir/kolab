@@ -26,6 +26,10 @@ const BUDGET = {
   channelMessages: 4,
   /** An agent's answers, nothing unread (17 before). */
   answers: 12,
+  /** konjir_list_my_agents_status, however many agents the person has (about 5, and 7 more for each agent, before). */
+  myAgents: 11,
+  /** konjir_list_my_teams from the app's cookie, however many teams they are in (8 or so for each team before). */
+  myTeams: 8,
 };
 
 /** That `n` is within the budget `name`: a failure names the budget, and what it cost. */
@@ -111,4 +115,21 @@ test('an agent\'s answers, with nothing unread, run at most the budget\'s statem
   const body = JSON.parse(parsed(await rpc('resources/read', { uri }, { authorization: `Bearer ${agent}` })).result!.contents![0]!.text) as { messages: { unread: number }; channels: unknown[] };
   expect([body.messages.unread, body.channels]).toStrictEqual([0, []]);
   within('answers', n);
+});
+
+test('a person\'s agents\' status and their teams each cost the same however many agents and teams they have', async () => {
+  const { konnect, bo, cookie, tool } = await serve();
+  const agents = () => cost(() => tool('konjir_list_my_agents_status', {}, { authorization: `Bearer ${bo}` }));
+  const teams = () => cost(() => tool('konjir_list_my_teams', {}, { cookie, 'konjir-team': 'hub' }));
+  const [oneAgent, twoTeams] = [await agents(), await teams()];
+  for (const n of [1, 2]) {   // a person makes at most 3 teams in 10 minutes, ops among Ed's
+    await konnect.addActor(`bo-more${n}`, { owner: 'bo', ...by });
+    await konnect.grant('hub', `bo-more${n}`, 'write', by);
+    await konnect.makeOwnTeam('ed', `team${n}`, `Team ${n}`);
+    await konnect.grant(`team${n}`, 'ann', 'write', by);
+  }
+  const [threeAgents, fourTeams] = [await agents(), await teams()];
+  expect([threeAgents, fourTeams]).toStrictEqual([oneAgent, twoTeams]);
+  within('myAgents', threeAgents);
+  within('myTeams', fourTeams);
 });
