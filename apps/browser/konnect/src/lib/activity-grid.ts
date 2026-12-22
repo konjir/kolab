@@ -101,7 +101,7 @@ export function agoLong(iso: string, now = Date.now()): string {
 /** What a row says its sender did. */
 export const SAYS: Record<GridRow['kind'], string> = { mention: 'mentioned you', reply: 'replied to you', turn: 'wrote to you', match: 'wrote this' };
 
-/** The gap a card divider shows between a newer card and the older one after it: none within an hour, hours within a day, else the older one's day. */
+/** The gap a card divider shows between a newer card and the older one before it: none within an hour, hours within a day, else the older one's day. */
 export function gapLabel(newerIso: string, olderIso: string, now = Date.now()): string | undefined {
   const gap = Date.parse(newerIso) - Date.parse(olderIso);
   if (gap <= 3_600_000) return undefined;
@@ -113,7 +113,7 @@ export function gapLabel(newerIso: string, olderIso: string, now = Date.now()): 
 }
 
 /**
- * Where a row's mention card starts, from the row's left: a third of the way in, or, where a card
+ * How far a row's mention card is from the row's right, its newest end: a third of the way in, or, where a card
  * takes most of the row (a phone's), so the cards either side of it peek in alike.
  */
 export const insetFor = (rowWidth: number, cardWidth: number) => Math.max(12, Math.round(Math.min(rowWidth / 3, (rowWidth - cardWidth) / 2)));

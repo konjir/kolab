@@ -2,7 +2,7 @@
  * Activity's grid (src/routes/[team=team]/activity, docs/plans/konnect-activity-grid.md), against the
  * local konnect of playwright.config.ts: Bo, Cy and Di address Ann in channels of the tests' own, so
  * no other test's channel changes. A row for each mention, newest first, a channel mentioned twice
- * twice; each row a strip of its conversation, newest on the left, opened at its mention with a newer
+ * twice; each row a strip of its conversation, newest on the right, opened at its mention with a newer
  * card peeking; more loads at either end; the keyboard on both axes; Back to mention and Open; live
  * messages and mentions; a phone's page scrolling both ways; and nothing read by looking.
  */
@@ -51,7 +51,7 @@ test('a row for each mention, newest first, a channel twice; each opens at its m
   await expect(row(page, late).getByRole('heading')).toHaveText('#grid-e2e');
   await expect(row(page, early).getByRole('heading')).toHaveText('#grid-e2e');
 
-  // The earlier row: its mention a third in, marked, the newer card peeking at its left, newer on the left.
+  // The earlier row: its mention a third in from the right, marked, the newer card peeking there.
   const r = row(page, early);
   await expect(strip(r)).toHaveAttribute('data-placed', 'true');
   await expect(card(r, early)).toHaveClass(/mention/);
@@ -60,12 +60,12 @@ test('a row for each mention, newest first, a channel twice; each opens at its m
   expect(at).toBeGreaterThan(width / 4);
   expect(at).toBeLessThan(width / 2);
   const newer = await leftIn(r, ids[9]!);
-  expect(newer).toBeLessThan(at);
-  expect(newer + 300).toBeGreaterThan(0);
+  expect(newer).toBeGreaterThan(at);
+  expect(newer).toBeLessThan(width);
   await expect(r.getByTestId('back-to-mention')).toHaveCount(0);
 
   // Scrolled away: Back to mention, which comes back to it.
-  await strip(r).evaluate((s) => { s.scrollLeft += 900; });
+  await strip(r).evaluate((s) => { s.scrollLeft -= 900; });
   await expect(r.getByTestId('back-to-mention')).toBeVisible();
   await r.getByTestId('back-to-mention').click();
   await expect.poll(() => leftIn(r, early)).toBeCloseTo(at, -1);
@@ -79,26 +79,26 @@ test('a row for each mention, newest first, a channel twice; each opens at its m
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/grid-e2e?message=${early}`);
 });
 
-test('scrolling a row right loads older cards and left newer ones, from its conversation, and coming back keeps where it was', async ({ page }) => {
+test('scrolling a row left loads older cards and right newer ones, from its conversation, and coming back keeps where it was', async ({ page }) => {
   const { mention, ids } = await channelWith('pages-e2e', 70, 35);
   await signIn(page, '/hub/activity');
   const r = row(page, mention);
   await expect(strip(r)).toHaveAttribute('data-placed', 'true');
   // Its window: six either side.
   await expect(r.locator('[data-card]')).toHaveCount(13);
-  // To the right, older: the oldest comes in a page later.
-  await expect(async () => {
-    await strip(r).evaluate((s) => { s.scrollLeft = s.scrollWidth; });
-    await expect(card(r, ids[0]!)).toBeAttached({ timeout: 500 });
-  }).toPass();
-  // To the left, newer: the newest, likewise.
+  // To the left, older: the oldest comes in a page later.
   await expect(async () => {
     await strip(r).evaluate((s) => { s.scrollLeft = 0; });
+    await expect(card(r, ids[0]!)).toBeAttached({ timeout: 500 });
+  }).toPass();
+  // To the right, newer: the newest, likewise.
+  await expect(async () => {
+    await strip(r).evaluate((s) => { s.scrollLeft = s.scrollWidth; });
     await expect(card(r, ids[69]!)).toBeAttached({ timeout: 500 });
   }).toPass();
-  // Newest on the left, in order.
+  // Newest on the right, in order.
   const shown = await r.locator('[data-card]').evaluateAll((cs) => cs.map((c) => (c as HTMLElement).dataset.card));
-  expect(shown).toStrictEqual(ids.toReversed());
+  expect(shown).toStrictEqual(ids);
 
   // Scrolled somewhere, away to a conversation and back: where it was.
   await strip(r).evaluate((s) => { s.scrollLeft = 2000; });
@@ -121,15 +121,15 @@ test('the keyboard: one Tab stop, ← and → between cards, ↑ ↓ J K between
   await card(top, second).focus();
   await expect(card(top, second)).toBeFocused();
   await expect(page.locator('[data-card][tabindex="0"]')).toHaveCount(1);
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
   await expect(card(top, ids[6]!)).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
   await expect(card(top, ids[4]!)).toBeFocused();
   await page.keyboard.press('Home');
-  await expect(card(top, ids[11]!)).toBeFocused();
-  await page.keyboard.press('End');
   await expect(card(top, ids[0]!)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(card(top, ids[11]!)).toBeFocused();
   await expect(top.getByTestId('back-to-mention')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(card(top, second)).toBeFocused();
@@ -145,7 +145,7 @@ test('the keyboard: one Tab stop, ← and → between cards, ↑ ↓ J K between
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/keys-a-e2e?message=${first}`);
 });
 
-test('live: a new message comes in at the left of its row without moving a scrolled one, and a new mention waits behind a pill while scrolled down', async ({ page }) => {
+test('live: a new message comes in at the right of its row without moving a scrolled one, and a new mention waits behind a pill while scrolled down', async ({ page }) => {
   const { mention, ids } = await channelWith('live-e2e', 8, 6);
   // Ann follows it: a message there tells her sessions, as a mention does.
   await (await as('ann')).follow('live-e2e');
@@ -156,7 +156,7 @@ test('live: a new message comes in at the left of its row without moving a scrol
   await expect(strip(r)).toHaveAttribute('data-placed', 'true');
   await expect(r.locator('[data-card]')).toHaveCount(8);
   // Scrolled to its oldest, away from its newest: a new message doesn't move what is seen.
-  await strip(r).evaluate((s) => { s.scrollLeft = s.scrollWidth; });
+  await strip(r).evaluate((s) => { s.scrollLeft = 0; });
   await page.waitForTimeout(200);
   const seen = await leftIn(r, ids[0]!);
   const cy = await as('cy');
@@ -164,12 +164,12 @@ test('live: a new message comes in at the left of its row without moving a scrol
   await expect(card(r, fresh)).toBeAttached();
   await page.waitForTimeout(300);
   expect(Math.abs(await leftIn(r, ids[0]!) - seen)).toBeLessThan(2);
-  // At its newest end, the next one comes in at the left.
-  await strip(r).evaluate((s) => { s.scrollLeft = 0; });
+  // At its newest end, the next one comes in at the right, and the row goes along to show it.
+  await strip(r).evaluate((s) => { s.scrollLeft = s.scrollWidth; });
+  await page.waitForTimeout(200);
   const next = (await cy.sendChannelMessage('live-e2e', 'and another')).sent.id;
-  await expect(card(r, next)).toBeVisible();
-  // Once it has slid in (its slot grows from nothing), it is left of the one before.
-  await expect.poll(async () => (await leftIn(r, fresh)) - (await leftIn(r, next))).toBeGreaterThan(0);
+  await expect(card(r, next)).toBeInViewport({ ratio: 0.99 });
+  expect(await leftIn(r, next)).toBeGreaterThan(await leftIn(r, fresh));
 
   // Scrolled down: a new mention waits behind the pill, and the view doesn't jump.
   const grid = page.getByTestId('activity-grid');

@@ -11,6 +11,13 @@ Lee asked on 2026-12-17 for an Activity feed in two dimensions:
 
 This is the plan, with Claude's decisions where the request leaves room. It is built: see *As built* at the end.
 
+**Changed on 2026-12-22 (Lee): a row's newest messages are on the right**, oldest on the left, so
+time runs left to right. Everything sideways below is the other way round from how it is written:
+the mention opens about a third in from the right, with the newer card peeking there; scrolling left
+loads older messages and right newer ones; ← goes to the older card and → to the newer; Home goes to
+the oldest card shown and End to the newest. A live message comes in at the right, and a row at its
+newest end scrolls along to show it. Search's Show context draws the same row, so it changed too.
+
 ## Where things stand
 
 - **Activity** (`/<team>/activity`, `#lib/activity.ts`) is a list built from what's waiting for the

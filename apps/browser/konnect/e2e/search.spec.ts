@@ -63,13 +63,13 @@ test('Show context opens the conversation around a result, read once, the result
   await expect(ctx).toHaveAttribute('id', `ctx-${first}`);
   await expect(ctx.getByTestId('row-scroller')).toHaveAttribute('data-placed', 'true');
   await expect(card(ctx, first)).toHaveClass(/mention/);
-  // Placed at the match once its stretch is read: a third in, the newer card peeking at its left.
+  // Placed at the match once its stretch is read: a third in from the right, the newer card peeking there.
   const strip = ctx.getByTestId('row-scroller');
   const leftIn = (id: string) => card(ctx, id).evaluate((c) => c.getBoundingClientRect().left - c.closest('[data-testid=row-scroller]')!.getBoundingClientRect().left);
   const width = await strip.evaluate((s) => s.clientWidth);
   await expect.poll(() => leftIn(first)).toBeGreaterThan(width / 5);
   expect(await leftIn(first)).toBeLessThan(width / 2);
-  expect(await leftIn(ids[9]!)).toBeLessThan(await leftIn(first));
+  expect(await leftIn(ids[9]!)).toBeGreaterThan(await leftIn(first));
   await expect(card(ctx, ids[7]!)).toBeVisible();
   await expect(card(ctx, ids[9]!)).toBeAttached();
   await expect(ctx.getByRole('heading')).toHaveText(`#${channel}`);
@@ -93,12 +93,12 @@ test('Show context opens the conversation around a result, read once, the result
   await expect(card(ctx2, first)).toHaveClass(/faint/);
   expect(reads()).toBe(1);
 
-  // The keyboard on the first row's cards: → older, ← newer, Escape back to the match, Enter opens it there.
+  // The keyboard on the first row's cards: ← older, → newer, Escape back to the match, Enter opens it there.
   await card(ctx, first).focus();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
   await expect(card(ctx, ids[7]!)).toBeFocused();
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
   await expect(card(ctx, ids[9]!)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(card(ctx, first)).toBeFocused();
