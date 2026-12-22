@@ -26,7 +26,7 @@ export class ActivityStore {
   readonly views = new SvelteMap<string, RowView>();
   /** Where each row was scrolled to, by row id: read as a row is drawn again, not drawn from. */
   readonly positions = new Map<string, RowPos>();
-  /** Messages that came in live, at a stretch's newest end, for a moment: they slide in. */
+  /** Messages that came in live, at a stretch's newest end, for a moment: they fade in. */
   readonly arrived = new SvelteSet<string>();
   /** Loads under way, `<conversation><` toward older and `<conversation>>` toward newer. */
   readonly loading = new SvelteSet<string>();
@@ -54,7 +54,7 @@ export class ActivityStore {
   private add(conv: ConvKey, piece: Piece, live = false) {
     const before = this.stretches.get(conv) ?? [];
     const after = addPiece(before, piece);
-    // At a stretch's newest end, what wasn't there before came in live: it slides in.
+    // At a stretch's newest end, what wasn't there before came in live: it fades in.
     if (live) {
       const had = before.find((p) => overlaps(p, piece));
       const joined = pieceWith(after, piece.ids[0]!);
@@ -152,7 +152,7 @@ export class ActivityStore {
   /**
    * A stretch for a row that came with none (a search's match): if its anchor's stretch isn't loaded,
    * one page of its conversation around it, added as a stretch, not as messages arriving live
-   * (nothing slides in). Moves no read position. Says whether the anchor's stretch is there: false
+   * (nothing fades in). Moves no read position. Says whether the anchor's stretch is there: false
    * when konnect says the message isn't in the conversation, or the conversation can't be read any
    * more (cleared, its channel deleted), which adds nothing. Another failure (offline) throws.
    */

@@ -186,6 +186,64 @@ test('live: a new message comes in at the right of its row without moving a scro
   await expect(page.getByTestId('new-mentions')).toHaveCount(0);
 });
 
+test('a row at its newest end stays there: through live messages past its window, a burst, and a narrower window; scrolled back, it is left alone', async ({ page }) => {
+  // Twelve after the mention: past its window's six, a live message is read as a page of its own.
+  const { mention, ids } = await channelWith('follow-e2e', 16, 3);
+  await (await as('ann')).follow('follow-e2e');
+  await page.setViewportSize({ width: 1400, height: 820 });
+  await signIn(page, '/hub/activity');
+  const r = row(page, mention);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  await expect(async () => {
+    await strip(r).evaluate((s) => { s.scrollLeft = s.scrollWidth; });
+    await expect(card(r, ids[15]!)).toBeInViewport({ ratio: 0.99, timeout: 500 });
+  }).toPass();
+  const toEnd = () => strip(r).evaluate((s) => Math.round(s.scrollWidth - s.clientWidth - s.scrollLeft));
+  await expect.poll(toEnd).toBeLessThan(3);
+  await page.waitForTimeout(200);
+
+  const cy = await as('cy');
+  for (const n of [1, 2, 3]) {
+    const id = (await cy.sendChannelMessage('follow-e2e', `live ${n}`)).sent.id;
+    await expect(card(r, id)).toBeInViewport({ ratio: 0.99 });
+    await expect.poll(toEnd).toBeLessThan(3);
+  }
+  let last = '';
+  for (let n = 0; n < 9; n++) last = (await cy.sendChannelMessage('follow-e2e', `burst ${n}`)).sent.id;
+  await expect(card(r, last)).toBeInViewport({ ratio: 0.99, timeout: 10_000 });
+  await expect.poll(toEnd).toBeLessThan(3);
+
+  for (const width of [1100, 390, 1400]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expect(card(r, last)).toBeInViewport({ ratio: 0.99 });
+    await expect.poll(toEnd).toBeLessThan(3);
+  }
+
+  // Scrolled back by the person: the next one doesn't pull the row to it.
+  const box = (await strip(r).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(-1500, 0);
+  await expect.poll(toEnd).toBeGreaterThan(1000);
+  await page.waitForTimeout(400);
+  const was = await scrollLeft(r);
+  await cy.sendChannelMessage('follow-e2e', 'one more');
+  await page.waitForTimeout(1000);
+  expect(Math.abs(await scrollLeft(r) - was)).toBeLessThan(3);
+});
+
+test('Home keeps the card it focuses in view while older pages come in before it', async ({ page }) => {
+  const { mention } = await channelWith('home-e2e', 60, 50);
+  await signIn(page, '/hub/activity');
+  const r = row(page, mention);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  await card(r, mention).focus();
+  const before = await r.locator('[data-card]').count();
+  await page.keyboard.press('Home');
+  await expect.poll(() => r.locator('[data-card]').count()).toBeGreaterThan(before);
+  await page.waitForTimeout(800);
+  await expect(r.locator('[data-card]:focus')).toBeInViewport({ ratio: 0.99 });
+});
+
 test('a phone-sized page scrolls on both axes: down through the rows, and sideways along each', async ({ page }) => {
   const { mention } = await channelWith('phone-e2e', 16, 8);
   await page.setViewportSize({ width: 390, height: 844 });
