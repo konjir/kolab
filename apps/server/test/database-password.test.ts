@@ -1,7 +1,9 @@
 // The database's password, read from its secret as connections open: RDS changes it while konnect runs.
 import { afterEach, expect, jest, test } from '@jest/globals';
+import { createServer, type AddressInfo } from 'node:net';
 import { log } from '@konjir/log';
 import { PASSWORD_KEPT_MS, databasePasswordFromEnv } from '../src/database-password.js';
+import { startServer } from '../src/server.js';
 
 afterEach(() => { jest.restoreAllMocks(); });
 
@@ -36,4 +38,23 @@ test('a read that fails is logged without the secret, and the last password know
   expect(got).toStrictEqual(['st@rt', 'new', 'new', 'new']);
   expect(warn).toHaveBeenCalledTimes(3);
   expect(JSON.stringify(warn.mock.calls)).not.toMatch(/hunter2|st@rt|"new"/);
+});
+
+test('the server opens its connections with it, never the URL\'s', async () => {
+  // As much of Postgres as asks for a password in the clear, keeps it, and refuses it.
+  const given: string[] = [];
+  const db = createServer((socket) => {
+    let started = false;
+    socket.on('error', () => undefined);
+    socket.on('data', (b) => {
+      if (!started) { started = true; socket.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 3])); return; }
+      if (b[0] === 0x70) { given.push(b.subarray(5, b.length - 1).toString()); socket.destroy(); }
+    });
+  });
+  await new Promise<void>((r) => { db.listen(0, '127.0.0.1', r); });
+  try {
+    const databaseUrl = `postgres://konnect:old@127.0.0.1:${(db.address() as AddressInfo).port}/konnect`;
+    await expect(startServer({ adminToken: null, databaseUrl, databasePassword: async () => 'now', webRoot: null } as Parameters<typeof startServer>[0])).rejects.toThrow();
+  } finally { db.close(); }
+  expect(new Set(given)).toStrictEqual(new Set(['now']));
 });

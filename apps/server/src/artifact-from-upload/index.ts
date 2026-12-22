@@ -1,3 +1,4 @@
+import { OAuthError } from '@onivoro/server-mcp';
 import { Inject, Injectable } from '@nestjs/common';
 import { McpTool, type McpToolContext } from '@onivoro/server-mcp';
 import { Router, json, type NextFunction, type Request, type Response } from 'express';
@@ -62,7 +63,7 @@ export function mountArtifactFromUpload(app: NestExpressApplication) {
     (async () => {
       const token = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '')?.[1];
       if (!token) throw new Unauthorized();
-      const info = await auth.verifyAccessToken(token).catch(() => { throw new Unauthorized(); });
+      const info = await auth.verifyAccessToken(token).catch((e: unknown) => { throw e instanceof OAuthError ? new Unauthorized() : e; });
       if (!info.scopes.includes('agent')) throw new RoleError('artifacts need a session of your own, not the admin token');
       const team = String(req.params.team ?? '');
       if ((await uploads.sessionTeam(token)) !== team) throw new AccessError(`this session works in another team, not ${team}`);

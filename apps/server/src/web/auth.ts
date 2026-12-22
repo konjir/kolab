@@ -127,8 +127,12 @@ export class WebPeople {
     const live = token ? await this.konnect.liveSession(token) : undefined;
     if (!live) throw new UnauthorizedException({ error: 'unauthorized', message: signIn });
     if (!live.granted && !this.options.handIssuedTokens) throw new UnauthorizedException({ error: 'unauthorized', message: `hand-issued session tokens are turned off here: ${signIn}` });
-    let i;
-    try { i = await this.konnect.sessionInfo(token!); } catch (e) {
+    let i, a;
+    try {
+      i = await this.konnect.sessionInfo(token!);
+      // Read with the session, in one request (Konnect.request).
+      a = await this.konnect.sessionPerson(token!);
+    } catch (e) {
       // Only konnect's own refusal says the session ended: a check that failed (the database away) says nothing of it.
       if (!(e instanceof RoleError || e instanceof AccessError)) throw e;
       throw new UnauthorizedException({ error: 'unauthorized', message: `your session has ended: ${signIn}` });
@@ -136,8 +140,6 @@ export class WebPeople {
     if (i.kind !== 'person') {
       throw new ForbiddenException({ error: 'forbidden', message: `that is ${i.actor}'s session, an agent's: the web interface is for people, and an agent works through MCP or the konnect CLI. Sign in as yourself` });
     }
-    // Read with the session, in one request (Konnect.request).
-    const a = await this.konnect.sessionPerson(token!);
     return {
       session: i.session,
       me: {

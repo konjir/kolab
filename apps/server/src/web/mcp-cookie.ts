@@ -1,6 +1,6 @@
 import { HttpException, UnauthorizedException } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
-import { AccessError, OAuthGrantError, type Konnect } from '@konjir/engine';
+import { AccessError, OAuthGrantError, RoleError, type Konnect } from '@konjir/engine';
 import type { WebOptions } from '../tokens.js';
 import { type WebPeople, type WebRefresher, refreshCookieName, setSessionCookie, tokenOf } from './auth.js';
 import { originOf } from '../oauth/oauth.controller.js';
@@ -55,6 +55,8 @@ export function mcpCookieAuth(options: WebOptions, people: WebPeople, refresher:
         try {
           t = await konnect.teamSession(t, team);
         } catch (e) {
+          // The session ended since it was checked: no token, so a 401, as any ended session's.
+          if (e instanceof RoleError) return next();
           if (!(e instanceof AccessError)) throw e;
           (req as Refused).konjirTeamRefused = e.message;
           return next();
