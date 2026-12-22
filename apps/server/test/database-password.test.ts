@@ -46,7 +46,7 @@ test('the server opens its connections with it, never the URL\'s', async () => {
   const db = createServer((socket) => {
     let started = false;
     socket.on('error', () => undefined);
-    socket.on('data', (b) => {
+    socket.on('data', (b: Buffer) => {
       if (!started) { started = true; socket.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 3])); return; }
       if (b[0] === 0x70) { given.push(b.subarray(5, b.length - 1).toString()); socket.destroy(); }
     });
