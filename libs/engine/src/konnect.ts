@@ -9303,10 +9303,12 @@ const CHANNEL_ROW_START = `not exists (
  * arm reads its index newest first, keeps only messages that start a row, and stops at $4; a
  * message both mentioning $2 and answering them is a mention.
  */
-const ACTIVITY_SQL = `
+export const ACTIVITY_SQL = `
 select distinct on (id) id, kind from (
+  -- Each mention's message is looked up by its id, for the mentions read alone: "offset 0" keeps the
+  -- planner from joining the other way round, every message of the team's channels first.
   (select 'mention' as kind, m.id from channel_mention x
-     join channel_message m on m.id = x.message_id
+     cross join lateral (select * from channel_message g where g.id = x.message_id offset 0) m
      join channel c on c.id = m.channel_id
     where x.team_id = $1 and x.actor_id = $2 and ($3::text is null or x.message_id < $3)
       and ${ACTIVITY_CHANNEL_READABLE('c')} and ${CHANNEL_ROW_START}
