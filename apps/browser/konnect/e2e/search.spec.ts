@@ -116,6 +116,29 @@ test('Show context opens the conversation around a result, read once, the result
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/${channel}?message=${first}`);
 });
 
+test('a result far from its conversation\'s newest end: its context stays at the match, read once, and through a narrower window', async ({ page }) => {
+  const word = `quoll${RUN}`;
+  const channel = `search-far-${RUN}`;
+  const [bo, cy] = await Promise.all([as('bo'), as('cy')]);
+  await bo.makeChannel(channel);
+  let hit = '';
+  for (let i = 0; i < 70; i++) {
+    const { id } = (await (i % 2 ? bo : cy).sendChannelMessage(channel, i === 8 ? `the ${word} here` : `${channel} ${i}`)).sent;
+    if (i === 8) hit = id;
+  }
+  await signIn(page, `/hub/search?q=${word}`);
+  const reads = calls(page, 'konjir_list_channel_messages');
+  await page.getByTestId(`context-${hit}`).click();
+  const ctx = page.getByTestId(`context-row-${hit}`);
+  await expect(ctx).toHaveAttribute('data-state', 'ready');
+  await page.waitForTimeout(1500);
+  await expect(card(ctx, hit)).toBeInViewport({ ratio: 0.99 });
+  expect(reads()).toBe(1);
+  await page.setViewportSize({ width: 620, height: 720 });
+  await page.waitForTimeout(500);
+  await expect(card(ctx, hit)).toBeInViewport({ ratio: 0.9 });
+});
+
 test('a result in one of Ann\'s agents\' conversations isn\'t a link: its context is that conversation, under "@agent and @member", with no Open', async ({ page }) => {
   const word = `wombat${RUN}`;
   const rev = await reviewer();

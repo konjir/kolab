@@ -219,6 +219,19 @@ test('a row at its newest end stays there: through live messages past its window
     await expect.poll(toEnd).toBeLessThan(3);
   }
 
+  // Scrolled back slowly, a pixel a frame, it is let go too.
+  // (Snapping off meanwhile: it takes each step set by a script back to the end, as it doesn't a finger's.)
+  await strip(r).evaluate(async (s) => {
+    s.style.scrollSnapType = 'none';
+    for (let i = 0; i < 120; i++) { s.scrollLeft -= 1; await new Promise((f) => requestAnimationFrame(f)); }
+  });
+  expect(await toEnd()).toBeGreaterThan(100);
+  const slow = await scrollLeft(r);
+  await cy.sendChannelMessage('follow-e2e', 'while scrolled back a little');
+  await page.waitForTimeout(1000);
+  expect(Math.abs(await scrollLeft(r) - slow)).toBeLessThan(3);
+  await strip(r).evaluate((s) => { s.style.scrollSnapType = ''; });
+
   // Scrolled back by the person: the next one doesn't pull the row to it.
   const box = (await strip(r).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
