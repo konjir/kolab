@@ -1,6 +1,7 @@
 import { Router, json, type NextFunction, type Request, type Response } from 'express';
 import { ArtifactError, EDITS, type Artifacts, type Edit, type TableOp } from '@konjir/artifacts';
 import { AccessError, LimitError, RoleError, TenancyError } from '@konjir/engine';
+import { OAuthError } from '@onivoro/server-mcp';
 import type { KonjirAuth } from '../auth.js';
 
 /**
@@ -239,7 +240,7 @@ function body(req: Request, max: number): Promise<Uint8Array> {
 async function sessionFor(req: Request, auth: KonjirAuth, artifacts: Artifacts): Promise<string> {
   const token = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '')?.[1];
   if (!token) throw new Unauthorized();
-  const info = await auth.verifyAccessToken(token).catch(() => { throw new Unauthorized(); });
+  const info = await auth.verifyAccessToken(token).catch((e: unknown) => { throw e instanceof OAuthError ? new Unauthorized() : e; });
   if (!info.scopes.includes('agent')) throw new RoleError('artifacts need a session of your own, not the admin token');
   const team = param(req, 'team');
   if ((await artifacts.sessionTeam(token)) !== team) throw new AccessError(`this session works in another team, not ${team}`);

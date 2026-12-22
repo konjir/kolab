@@ -186,6 +186,14 @@ test('the listening connection notices a silent drop: bounded checks, early keep
   });
 });
 
+test('with a password of its own, a listening connection asks for it as it opens, and the URL\'s is not used', () => {
+  const password = async () => 'now';
+  const c = listenerConnection('postgres://team:old@db:5433/konnect', 'team-listen-x', password) as Record<string, unknown>;
+  expect(c).toMatchObject({ host: 'db', port: '5433', user: 'team', database: 'konnect', application_name: 'team-listen-x', paranoidChecking: 10_000 });
+  expect(c.password).toBe(password);
+  expect(c).not.toHaveProperty('connectionString');
+});
+
 test('maskTokens masks every session token in an error', () => {
   expect(maskTokens(new Error('no session kjs_AbC-1_x or kjs_z'))).toBe('no session kjs_*** or kjs_***');
   expect(maskTokens('kjs_q')).toBe('kjs_***');

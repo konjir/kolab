@@ -18,6 +18,7 @@
     "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
   },
   "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.1195.0",
     "@konjir/artifacts": "*",
     "@konjir/blob-store": "*",
     "@konjir/brand": "*",

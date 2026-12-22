@@ -164,9 +164,12 @@ test('the task: the image on Fargate, its settings KONJIR_* variables, its secre
   });
   // One host: the server's, konnect's.
   expect(env.KONJIR_KONNECT_HOST).toBeUndefined();
-  // No secret is a plain variable.
-  expect(Object.keys(env).filter((k) => /SECRET|TOKEN|PASSWORD/.test(k))).toStrictEqual([]);
+  // No secret is a plain variable: the one named so is where the database's is kept, its ARN.
+  expect(Object.keys(env).filter((k) => /SECRET|TOKEN|PASSWORD/.test(k))).toStrictEqual(['KONJIR_DATABASE_SECRET']);
   const dbSecret = { 'Fn::GetAtt': ['Database', 'MasterUserSecret.SecretArn'] };
+  // The database's secret, by name, which the task reads again as RDS rotates it, and its role may read that one alone.
+  expect(env.KONJIR_DATABASE_SECRET).toStrictEqual(dbSecret);
+  template.hasResourceProperties('AWS::IAM::Role', { Policies: Match.arrayWith([{ PolicyName: 'database-password', PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'secretsmanager:GetSecretValue', Resource: dbSecret }] } }]) });
   expect(Object.fromEntries(c.Secrets.map((s) => [s.Name, s.ValueFrom]))).toStrictEqual({
     KONJIR_DATABASE_USER: { 'Fn::Join': ['', [dbSecret, ':username::']] }, KONJIR_DATABASE_PASSWORD: { 'Fn::Join': ['', [dbSecret, ':password::']] },
     KONJIR_GITHUB_CLIENT_SECRET: { Ref: 'GitHubClientSecretValue' }, KONJIR_ADMIN_TOKEN: { Ref: 'AdminToken' },

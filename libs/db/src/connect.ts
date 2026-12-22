@@ -4,6 +4,7 @@ import {
   type DatabaseConnection, type Dialect, type Driver, type QueryResult,
 } from 'kysely';
 import pg from 'pg';
+import { parse } from 'pg-connection-string';
 import { log } from '@konjir/log';
 
 /**
@@ -62,6 +63,21 @@ export interface ListenHooks {
 }
 
 /**
+ * The database's password, asked for as each connection opens, in place of the URL's: for one that
+ * changes while konnect runs, as RDS changes the password it manages. Connections already open
+ * keep working through a change; without this, every new one after it is refused.
+ */
+export type DatabasePassword = () => Promise<string>;
+
+/**
+ * Where a connection goes: the URL as pg reads it; with `password`, the URL's parts, read by pg's
+ * own parser, with `password` in place of its password, since a URL's wins over one given beside it.
+ */
+function connectionTo(databaseUrl: string, password?: DatabasePassword): pg.ClientConfig {
+  return password ? { ...parse(databaseUrl), password } as pg.ClientConfig : { connectionString: databaseUrl };
+}
+
+/**
  * The listening connection's settings. A connection can die without a word: after a failover or
  * a NAT drop, no FIN or RST may reach this side, and pg would wait on it for as long as TCP
  * retransmits (some 15 minutes on Linux) while the listener still thought it was listening. So
@@ -70,9 +86,9 @@ export interface ListenHooks {
  * starts after 10 s idle rather than the OS's 2 hours, and a connect that hangs gives up after
  * 10 s, so a retry can't wait forever on a server that doesn't answer.
  */
-export function listenerConnection(databaseUrl: string, applicationName: string) {
+export function listenerConnection(databaseUrl: string, applicationName: string, password?: DatabasePassword) {
   return {
-    connectionString: databaseUrl,
+    ...connectionTo(databaseUrl, password),
     application_name: applicationName,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
@@ -100,11 +116,12 @@ export type OnStatement = (sql: string) => void;
 
 /**
  * Postgres when `databaseUrl` is given; otherwise PGlite, persisted to `dataDir` or in memory.
- * With `onStatement`, each statement it runs is counted by it.
+ * With `onStatement`, each statement it runs is counted by it. With `databasePassword`, each
+ * connection to Postgres, the listener's too, opens with the password it gives then.
  */
-export function openDb(opts: { databaseUrl?: string; dataDir?: string; onStatement?: OnStatement } = {}): Db {
+export function openDb(opts: { databaseUrl?: string; databasePassword?: DatabasePassword; dataDir?: string; onStatement?: OnStatement } = {}): Db {
   if (opts.databaseUrl) {
-    return new KyselyDb(new Kysely<unknown>({ dialect: new PostgresDialect({ pool: pool(opts.databaseUrl) }) }), opts.onStatement, opts.databaseUrl);
+    return new KyselyDb(new Kysely<unknown>({ dialect: new PostgresDialect({ pool: pool(opts.databaseUrl, opts.databasePassword) }) }), opts.onStatement, opts.databaseUrl, undefined, opts.databasePassword);
   }
   const pglite = opts.dataDir ? new PGlite(opts.dataDir) : new PGlite();
   return new KyselyDb(new Kysely<unknown>({ dialect: new PGliteDialect(pglite) }), opts.onStatement, undefined, pglite);
@@ -140,8 +157,8 @@ const listenerLogger = {
   error: (m: string) => log.error(`postgres: ${m}`),
 };
 
-function pool(connectionString: string) {
-  const p = new pg.Pool({ connectionString });
+function pool(databaseUrl: string, password?: DatabasePassword) {
+  const p = new pg.Pool(connectionTo(databaseUrl, password));
   // An idle connection the server drops (a restart, a failover) is replaced on next use; unhandled,
   // its error would end the process.
   p.on('error', (e) => log.error('postgres: idle connection lost', { error: e }));
@@ -153,7 +170,7 @@ class KyselyDb implements Db {
    * `databaseUrl` is Postgres's; without it, this is PGlite. `pglite` is given only to the Db
    * that owns it, not to its transactions, so only that one closes it.
    */
-  constructor(private readonly k: Kysely<unknown>, private readonly onStatement?: OnStatement, private readonly databaseUrl?: string, private readonly pglite?: PGlite) {}
+  constructor(private readonly k: Kysely<unknown>, private readonly onStatement?: OnStatement, private readonly databaseUrl?: string, private readonly pglite?: PGlite, private readonly password?: DatabasePassword) {}
 
   async query<R>(text: string, params: unknown[] = []) {
     this.onStatement?.(text);
@@ -193,7 +210,7 @@ class KyselyDb implements Db {
       protected override onListening(e: { reconnected: boolean }) { onListening?.(e); }
       protected override onConnectionLost() { onConnectionLost?.(); }
       protected override onBadPayload() { onBadPayload?.(); }
-    })(channel, listenerConnection(this.databaseUrl, opts.applicationName) as PgClientConfig, { logger: listenerLogger });
+    })(channel, listenerConnection(this.databaseUrl, opts.applicationName, this.password) as PgClientConfig, { logger: listenerLogger });
     // A failed boot closes its connection and schedules no retry.
     await listener.onModuleInit();
     return { connected: () => listener.isListening, close: () => listener.onModuleDestroy() };
