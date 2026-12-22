@@ -220,6 +220,36 @@ test('a reply\'s quote goes to the message it answers, not loaded yet or already
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general`);
   await expect(row(page, sent.id)).toBeVisible();
 
+  // The same reply, scrolled up from the newest: Back returns to it, not to the newest.
+  for (let i = 0; i < 15; i++) await konnectApi(bo).sendChannelMessage('general', Array.from({ length: 8 }, (_, n) => `After ${i}, line ${n}`).join('\n'));
+  await page.goto(`${KONNECT}/hub/c/channel/general`);
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  await list(page).hover();
+  await expect(async () => { await page.mouse.wheel(0, -400); await expect(row(page, sent.id).getByTestId('quote')).toBeInViewport({ timeout: 200 }); }).toPass();
+  await row(page, sent.id).getByTestId('quote').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general?message=${original}`);
+  await expect(row(page, original)).toHaveClass(/marked/);
+  await expect.poll(centred).toBeLessThanOrEqual(3);
+  await page.goBack();
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general?message=${sent.id}`);
+  await expect(row(page, sent.id)).toBeInViewport();
+  await expect(row(page, sent.id)).toHaveClass(/marked/);
+  await expect.poll(async () => { const b = await boxes(page, sent.id); return Math.abs(b.row.centre - b.list.centre); }).toBeLessThanOrEqual(3);
+  // Forward, then there and back again before the list has come to rest: still at the message.
+  await page.goForward();
+  await expect(row(page, original)).toBeInViewport();
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  await page.evaluate(() => new Promise<void>((done) => {
+    const at = () => document.querySelector<HTMLElement>('.conversation')!.dataset.at;
+    const from = at();
+    const frame = () => { if (at() === from) requestAnimationFrame(frame); else { history.forward(); done(); } };
+    history.back();
+    frame();
+  }));
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/general?message=${original}`);
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  await expect.poll(centred).toBeLessThanOrEqual(3);
+
   // Opened at the original in a short channel: the quote there scrolls back to it, the address as it was.
   const channel = `quotes-${Math.random().toString(36).slice(2, 7)}`;
   await konnectApi(bo).makeChannel(channel);

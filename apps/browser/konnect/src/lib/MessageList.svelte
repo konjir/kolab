@@ -10,7 +10,7 @@
   Each row as konnect's Expo app drew it (app/[team]/c/[kind]/[name].tsx): grouped by sender and
   minute, a group's first row with the sender's picture, name, an "agent" tag and the time; a day's
   first message under the day's name; a reply with the start of what it answers, a link to that
-  message (`messageHref`), loaded or not; an agent's
+  message (`messageHref`), loaded or not, and Back from there returns to the reply; an agent's
   message as markdown. Pointing at a row, or focusing it, offers Reply and Copy; on a touch screen a
   long press (or the system's context menu) opens them as a sheet. The rows are one stop for Tab:
   the arrow keys go between them (Home and End to either end), and Tab goes on into the one focused.
@@ -79,10 +79,12 @@
     pins?: ConversationPins;
     /** The address of this conversation opened at a message: where a reply's quote goes. */
     messageHref: (id: string) => string;
+    /** Goes to the message `id` from the reply `from`, such that Back opens the conversation at that reply. */
+    goToMessage: (id: string, from: string) => void;
     /** Messages up to this id are greyed: those the person cleared from a DM, shown again (Show earlier messages). */
     dimThrough?: string;
   }
-  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, messageHref, dimThrough }: Props = $props();
+  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, messageHref, goToMessage, dimThrough }: Props = $props();
 
   const items = itemsContext();
   const qc = useQueryClient();
@@ -111,16 +113,26 @@
 
   $effect(() => {
     const v = view;
-    if (!scroller || !messages.length || untrack(() => placedFor) === v) return;
+    if (untrack(() => placedFor) === v) return;
+    // Forgotten at once: a view left before it was placed, for the one before it, is to place that one again.
+    placedFor = undefined;
+    if (!scroller || !messages.length) return;
     const i = at ? messages.findIndex((m) => m.id === at) : -1;
-    const done = () => { placedFor = v; };
-    if (i >= 0) list.instance.scrollToIndex(i, { align: 'center', onSettled: done });
-    else list.instance.scrollToEnd({ onSettled: done });
+    let over = false;
+    const done = () => { if (!over) placedFor = v; };
+    // The virtualizer can give a scroll up short of its target, as rows much taller than their
+    // estimate are measured on the way: their sizes known by then, it is asked again, a few times at most.
+    const place = (tries: number) => {
+      const onSettled = (reached: boolean) => { if (reached || tries <= 1) done(); else if (!over) place(tries - 1); };
+      if (i >= 0) list.instance.scrollToIndex(i, { align: 'center', onSettled });
+      else list.instance.scrollToEnd({ onSettled });
+    };
+    place(4);
     // A conversation shorter than its view has nowhere to scroll, and the virtualizer settles no scroll
     // there: once its rows are measured and they fit, it is placed as it stands.
     const el = scroller;
     const fits = setTimeout(() => { if (el.scrollHeight <= el.clientHeight + 1) done(); }, 250);
-    return () => clearTimeout(fits);
+    return () => { over = true; clearTimeout(fits); };
   });
 
   // Near either end of what is loaded, the next page that way.
@@ -170,12 +182,18 @@
   }
   // A reply's quote is a link to what it answers. When the list is opened at that message already,
   // the address wouldn't change, so nothing would move: the list scrolls back to it instead.
-  function toQuoted(e: MouseEvent, id: string) {
+  // Otherwise Back would open the conversation as its address says, at its newest or at `at`: right
+  // for a reply read there, and for one read anywhere else goToMessage has it return to the reply.
+  function toQuoted(e: MouseEvent, id: string, reply: ShownMsg) {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const i = id === at ? messages.findIndex((m) => m.id === id) : -1;
-    if (i < 0) return;
-    e.preventDefault();
-    void moveFocus(-1, i, 'center');
+    if (i >= 0) {
+      e.preventDefault();
+      void moveFocus(-1, i, 'center');
+    } else if (!reply.pending && reply.id !== at && (at || away)) {
+      e.preventDefault();
+      goToMessage(id, reply.id);
+    }
   }
   function rowKey(e: KeyboardEvent, index: number) {
     if (e.target !== e.currentTarget) return;
@@ -280,7 +298,7 @@
                 </header>
               {:else if pin}<div class="pin-line">{@render marker(pin)}</div>
               {/if}
-              {#if m.reply_to}{@const to = m.reply_to}<a class="quote" href={messageHref(to)} title="Go to the original message" onclick={(e) => toQuoted(e, to)} data-testid="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</a>{/if}
+              {#if m.reply_to}{@const to = m.reply_to}<a class="quote" href={messageHref(to)} title="Go to the original message" onclick={(e) => toQuoted(e, to, m)} data-testid="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</a>{/if}
               <MessageBody {m} {agent} {onSaveCode} fold={long ? { folded, toggle: () => { if (folded) unfolded.add(m.id); else unfolded.delete(m.id); } } : undefined} />
               {#if m.capped}<p class="note stale">Past the agent reply cap: it woke no agent.</p>{/if}
               {#if m.pending === 'sending'}<p class="note">Sending…</p>{/if}
