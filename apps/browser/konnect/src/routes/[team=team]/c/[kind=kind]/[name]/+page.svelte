@@ -61,10 +61,17 @@
   // To a message from a reply to it: this history entry is first made the conversation opened at the
   // reply, so Back returns there. A whole navigation, not a shallow one: Kit takes Back to a shallow
   // entry as the page it was made on, which is the conversation at its newest.
+  // One at a time, so a double click makes one entry; and Kit resolves a navigation another took the
+  // place of, so the second is made only from the reply's address: a link or Back used meanwhile wins.
+  let going = false;
   const goToMessage = async (id: string, from: string) => {
-    const original = messageHref(id);
-    await goto(messageHref(from), { replace: true });
-    await goto(original);
+    if (going) return;
+    going = true;
+    try {
+      const [original, reply] = [messageHref(id), messageHref(from)];
+      await goto(reply, { replace: true });
+      if (page.url.pathname + page.url.search === reply) await goto(original);
+    } finally { going = false; }
   };
   // Someone's cache shows (whoever was last signed in, till konnect says who is), and asks konnect, with the session's cookie.
   const signedIn = $derived(!!session.cache.person);

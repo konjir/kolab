@@ -267,3 +267,70 @@ test('a reply\'s quote goes to the message it answers, not loaded yet or already
   await expect(row(page, first).locator('.msg')).toBeFocused();
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/${channel}?message=${first}`);
 });
+
+test('a quote clicked twice at once makes one history entry; a link or Back used right after it wins', async ({ page }) => {
+  const cy = await teamClient(MCP_FROM_NODE, fixedToken(seeded().tokens.cy!));
+  const channel = `clicks-${Math.random().toString(36).slice(2, 7)}`;
+  const send = async (text: string, replyTo?: string) => (await konnectApi(cy).sendChannelMessage(channel, text, { replyTo })).sent.id;
+  await konnectApi(cy).makeChannel(channel);
+  const original = await send('The question');
+  const reply = await send('The answer', original);
+  for (let i = 0; i < 10; i++) await send(Array.from({ length: 8 }, (_, n) => `After ${i}, line ${n}`).join('\n'));
+  await cy.close();
+  const here = `${KONNECT}/hub/c/channel/${channel}`;
+  const quote = row(page, reply).getByTestId('quote');
+  // Opened at its newest, from Home, and scrolled up to the reply.
+  const scrolledUp = async () => {
+    await page.goto(`${KONNECT}/hub`);
+    await page.goto(here);
+    await expect(list(page)).toHaveAttribute('data-placed', 'true');
+    await list(page).hover();
+    await expect(async () => { await page.mouse.wheel(0, -2000); await expect(quote).toBeInViewport({ timeout: 200 }); }).toPass();
+    // The list knows it is scrolled up: its rows are drawn past both ends, so the quote shows a frame before.
+    await expect(page.getByTestId('jump-newest')).toBeVisible();
+  };
+
+  await scrolledUp();
+  const entries = await page.evaluate(() => history.length);
+  await quote.evaluate((a: HTMLElement) => { a.click(); a.click(); });
+  await expect(page).toHaveURL(`${here}?message=${original}`);
+  await expect(row(page, original)).toHaveClass(/marked/);
+  expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+  await page.goBack();
+  await expect(page).toHaveURL(`${here}?message=${reply}`);
+
+  await scrolledUp();
+  const library = page.getByTestId('conversation-artifacts');
+  const libraryUrl = new URL((await library.getAttribute('href'))!, KONNECT).href;
+  await quote.evaluate((a: HTMLElement) => { a.click(); document.querySelector<HTMLElement>('[data-testid="conversation-artifacts"]')!.click(); });
+  await expect(page).toHaveURL(libraryUrl);
+  // Long enough for the quote's own navigation to have come after it.
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(libraryUrl);
+
+  await scrolledUp();
+  await quote.evaluate((a: HTMLElement) => { a.click(); history.back(); });
+  await expect(page).toHaveURL(`${KONNECT}/hub`);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(`${KONNECT}/hub`);
+});
+
+test('opened at a message among far taller ones, each time it is centred', async ({ page }) => {
+  const di = await teamClient(MCP_FROM_NODE, fixedToken(seeded().tokens.di!));
+  const channel = `tall-${Math.random().toString(36).slice(2, 7)}`;
+  await konnectApi(di).makeChannel(channel);
+  const ids: string[] = [];
+  for (let i = 0; i < 45; i++) ids.push((await konnectApi(di).sendChannelMessage(channel, Array.from({ length: [1, 30, 8, 60, 2][i % 5]! }, (_, n) => `Message ${i}, line ${n}`).join('\n'))).sent.id);
+  await di.close();
+  const here = `/hub/c/channel/${channel}`;
+  await page.goto(KONNECT + here);
+  await expect(list(page)).toHaveAttribute('data-placed', 'true');
+  // From one to the next within the app, as a link does: a page load would measure every row afresh.
+  for (const i of [22, 5, 38, 10, 31, 16, 27, 8, 35, 20]) {
+    const id = ids[i]!;
+    await page.evaluate((href) => { const a = document.createElement('a'); a.href = href; document.querySelector('.conversation')!.append(a); a.click(); a.remove(); }, `${here}?message=${id}`);
+    await expect(row(page, id)).toHaveClass(/marked/);
+    await expect(list(page)).toHaveAttribute('data-placed', 'true');
+    await expect.poll(async () => { const b = await boxes(page, id); return Math.abs(b.row.centre - b.list.centre); }, `message ${i}`).toBeLessThanOrEqual(3);
+  }
+});
