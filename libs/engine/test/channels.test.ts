@@ -8,7 +8,7 @@
 import { expect, test } from '@jest/globals';
 import { DEFAULT_AGENT_REPLY_CAP, MAX_CHANNELS, MAX_MENTIONS, MAX_MESSAGE_TEXT, MESSAGES_AT_ONCE, UNREAD_COUNT_CEILING, isInboxEvent, type KonnectEvent } from '@konjir/types';
 import { openKonnect, rejection, TestKonnect } from '@konjir/engine/testing';
-import { CHANNEL_COUNTS_SQL } from '@konjir/engine';
+import { CHANNEL_COUNTS_SQL, MEMBER_COUNTS_SQL } from '@konjir/engine';
 
 /**
  * Ann owns `hub`. Bo writes there. Each has an agent of their own with access (ann-claude,
@@ -514,12 +514,14 @@ test('an agent\'s first position is not written when its team is archived; the a
 // Under KONJIR_TEST_POSTGRES, on a server's planner; on PGlite too. With sequential scans off, each
 // count must be able to read an index range from the position on: a plan that can't falls back to a
 // sequential scan and fails.
-test('each of a channel\'s counts is a range of one index from the member\'s position', async () => {
+test.each([
+  ['a channel\'s', CHANNEL_COUNTS_SQL, ['hub', 'bo', 'general', UNREAD_COUNT_CEILING + 1, null, MAX_CHANNELS, false, 2 * UNREAD_COUNT_CEILING]],
+  ['many members\'', MEMBER_COUNTS_SQL, [['hub', 'hub'], ['ann', 'bo'], 'general', UNREAD_COUNT_CEILING + 1, false, 2 * UNREAD_COUNT_CEILING]],
+])('each of %s counts is a range of one index from the member\'s position', async (_whose, sql, params) => {
   const { konnect, bo } = await hub();
   const plan = await konnect.db.transaction(async (tx) => {
     await tx.exec('set local enable_seqscan = off');
-    return JSON.stringify((await tx.query<{ 'QUERY PLAN': unknown }>(`explain (format json) ${CHANNEL_COUNTS_SQL}`,
-      ['hub', 'bo', 'general', UNREAD_COUNT_CEILING + 1, null, MAX_CHANNELS, false, 2 * UNREAD_COUNT_CEILING])).rows[0]['QUERY PLAN']);
+    return JSON.stringify((await tx.query<{ 'QUERY PLAN': unknown }>(`explain (format json) ${sql}`, params)).rows[0]['QUERY PLAN']);
   });
   const nodes: { 'Node Type': string; 'Relation Name'?: string; 'Index Name'?: string; 'Index Cond'?: string }[] = [];
   const walk = (n: Record<string, unknown>) => { nodes.push(n as never); for (const c of (n.Plans as Record<string, unknown>[] | undefined) ?? []) walk(c); };

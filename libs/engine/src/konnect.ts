@@ -4180,12 +4180,11 @@ export class Konnect {
 
   /** What a `choose:kolab` sign-in's page offers `person`: the invitations waiting for them, and the teams they are a member of. */
   async chooseOptions(person: string): Promise<{ invitations: PendingInvitation[]; teams: { id: string; title: string; access: Access }[] }> {
-    const teams = [];
-    for (const id of await this.reachable(person)) {
-      const k = await this.requireTeam(id);
-      if (k.archived || !(await ownerAccess(this.db, person, id)).level) continue;
-      teams.push({ id, title: k.title, access: await accessIn(this.db, person, id) });
-    }
+    const rows = (await this.db.query<{ id: string; title: string; rank: number }>(
+      `select k.id, k.title, a.rank from unnest($2::text[]) with ordinality w(id, n) join team k on k.id = w.id
+        cross join lateral kj_agent_cap($1, k.id) o cross join lateral kj_access($1, k.id) a
+        where not kj_team_archived(k.id) and o.rank >= 1 order by w.n`, [person, await this.reachable(person)])).rows;
+    const teams = rows.map((k) => ({ id: k.id, title: k.title, access: toAccess(k) }));
     return { invitations: await this.invitationsFor(person), teams };
   }
 
@@ -4357,43 +4356,19 @@ export class Konnect {
     // Every team's unread is the app's alone to see, as the switch is, and konnect's in a browser, whose one web sign-in covers every team (migration 0068).
     await this.appSession(this.db, sessionId, { does: 'lists their teams', doing: 'listing your teams', instead: 'sign in with konnect\'s app' }, false, { web: true });
     const { invitations, teams: options } = await this.chooseOptions(s.actor_id);
-    const teams: MyTeam[] = [];
-    for (const k of options) {
-      teams.push({
-        team: k.id, owner: await ownsTeam(this.db, s.actor_id, k.id), current: k.id === s.team,
-        ...(await this.inboxCounts({ ...s, team: k.id, access: k.access })),
-        badge: await this.unreadIn(k.id, s.actor_id),
-      });
-    }
+    // Asked once for all their teams, never once for each: the app's first screen reads this.
+    const ids = options.map((k) => k.id);
+    const direct = new Map((await this.db.query<{ team: string; owns: boolean; dms: number }>(
+      `select k.id as team, (k.owner_id = $2 or exists (select 1 from org_member o where o.org_id = k.owner_id and o.user_id = $2 and o.role = 'owner')) as owns,
+              (select count(*)::int from (select 1 from message m where m.team_id = k.id and m.sent_to = $2
+                 and not exists (select 1 from message_receipt r where r.message_id = m.id) and not ${CLEARED('$2')} limit $3) z) as dms
+         from team k where k.id = any($1::text[])`, [ids, s.actor_id, UNREAD_COUNT_CEILING + 1])).rows.map((r) => [r.team, r]));
+    const counts = await this.memberCounts(ids.map((team) => ({ team, actor: s.actor_id })), false);
+    const teams = ids.map((team): MyTeam => {
+      const d = direct.get(team);
+      return { team, owner: !!d?.owns, current: team === s.team, ...inboxCounts(d?.dms ?? 0, counts.filter((c) => c.team_id === team)) };
+    });
     return { teams, invitations: invitations.map((i) => ({ team: i.team, invited_by: i.invited_by, invited_at: i.created_at })) };
-  }
-
-  /**
-   * A person's own unread in the team `s` names, counted as their answers there count it: `unread`,
-   * their unread direct messages (unreadMessages' rows) and the unread in each channel they follow,
-   * and `mentions`, the unread that mention them in any channel (channelCounts, as `counted` gives
-   * each channel's to unreadChannels). Each at most UNREAD_COUNT_CEILING, with `_more` true past it
-   * or when any part of it says there may be more. It writes nothing: `s` is a person's.
-   */
-  private async inboxCounts(s: Session): Promise<Pick<MyTeam, 'unread' | 'unread_more' | 'mentions' | 'mentions_more'>> {
-    const dms = (await this.db.query<{ n: number }>(
-      `select count(*)::int as n from (select 1 from message m where m.team_id = $1 and m.sent_to = $2
-          and not exists (select 1 from message_receipt r where r.message_id = m.id) and not ${CLEARED('$2')} limit $3) z`,
-      [s.team, s.actor_id, UNREAD_COUNT_CEILING + 1])).rows[0].n;
-    let unread = dms;
-    let unreadMore = false;
-    let mentions = 0;
-    let mentionsMore = false;
-    for (const c of await this.channelCounts(this.db, s)) {
-      const n = counted(c);
-      if (c.following) { unread += n.unread; unreadMore ||= n.unread_more; }
-      mentions += n.mentions;
-      mentionsMore ||= n.mentions_more;
-    }
-    return {
-      unread: Math.min(unread, UNREAD_COUNT_CEILING), unread_more: unreadMore || unread > UNREAD_COUNT_CEILING,
-      mentions: Math.min(mentions, UNREAD_COUNT_CEILING), mentions_more: mentionsMore || mentions > UNREAD_COUNT_CEILING,
-    };
   }
 
   /**
@@ -5933,39 +5908,30 @@ export class Konnect {
     // The profile kept for each (agent_runs_with, 0081), read as kj_system: the table is no member's to read.
     const runsWith = new Map((await this.asSystem((tx) => tx.query<{ agent_id: string; profile: string }>(
       `select agent_id, profile from agent_runs_with where team_id = $1 and agent_id = any($2::text[])`, [s.team, mine]))).rows.map((r) => [r.agent_id, r.profile]));
-    const agents: AgentStatus[] = [];
-    for (const a of mine) {
-      const [last] = await this.agentActivityRows(s.team, [a], null, 1, cap, s.actor_id);
-      const toYou = (await this.db.query<{ dms: number; mentions: number }>(
-        `select (select count(*)::int from (select 1 from message m where m.team_id = $1 and m.sent_by = $2 and m.sent_to = $3 and ${AFTER_MARK('$1', '$3', '$2')}
-                   and not exists (select 1 from message_receipt r where r.message_id = m.id) limit $4) z) as dms,
-                (select count(*)::int from (select 1 from channel_message m join channel_mention x on x.message_id = m.id and x.actor_id = $3
-                   left join channel_read r on r.channel_id = m.channel_id and r.actor_id = $3
-                  where m.team_id = $1 and m.sent_by = $2 and m.id > coalesce(r.read_to, '') and ${LIVE_CHANNEL('$1', 'm.channel_id')} limit $4) z) as mentions`,
-        [s.team, a, s.actor_id, UNREAD_COUNT_CEILING])).rows[0];
-      const dms = (await this.db.query<{ n: number }>(
-        `select count(*)::int as n from (select 1 from message m where m.team_id = $1 and m.sent_to = $2
-            and not exists (select 1 from message_receipt r where r.message_id = m.id) and not ${CLEARED('$2')} limit $3) z`, [s.team, a, UNREAD_COUNT_CEILING])).rows[0].n;
-      const counts = await this.channelCounts(this.db, { team: s.team, actor_id: a, kind: 'agent' } as Session);
-      const mentions = counts.reduce((n, c) => n + counted(c).mentions, 0);
-      // Its channels: those it follows, and those it was ever mentioned in, each with its own unread there.
-      const mentionedIn = new Set((await this.db.query<{ channel_id: string }>(
-        `select distinct x.channel_id from channel_mention x where x.team_id = $1 and x.actor_id = $2`, [s.team, a])).rows.map((r) => r.channel_id));
-      const channels = counts.filter((c) => c.following || mentionedIn.has(c.id)).map((c) => ({ channel: c.name, unread: counted(c).unread }));
-      const h = members.find((x) => x.id === a)!;
-      agents.push({
-        agent: a, label: agentLabel(h), state: null, here: here.has(a), profile: runsWith.get(a) ?? null,
-        last: last ? { kind: last.kind, at: last.sent_at, summary: [...last.message].slice(0, AGENT_SUMMARY_CHARS).join('') } : null,
-        unread: Math.min(dms + mentions, UNREAD_COUNT_CEILING),
-        channels,
+    // Each question is asked once for all the agents, never once for each: a person has dozens, and
+    // the app reads this again on each of their agents' messages.
+    const newest = new Map((await this.db.query<AgentNewestRow>(AGENTS_NEWEST_SQL, [s.team, mine, s.actor_id])).rows.map((r) => [r.agent, r]));
+    const waiting = new Map((await this.db.query<AgentWaitingRow>(AGENTS_WAITING_SQL, [s.team, mine, s.actor_id, UNREAD_COUNT_CEILING])).rows.map((r) => [r.agent, r]));
+    const counts = await this.memberCounts(mine.map((actor) => ({ team: s.team, actor })), true);
+    const agents = mine.map((a): AgentStatus => {
+      const last = newest.get(a);
+      const w = waiting.get(a)!;
+      const inChannels = counts.filter((c) => c.actor_id === a);
+      const mentions = inChannels.reduce((n, c) => n + counted(c).mentions, 0);
+      return {
+        agent: a, label: agentLabel(members.find((x) => x.id === a)!), state: null, here: here.has(a), profile: runsWith.get(a) ?? null,
+        last: last ? { kind: last.kind, at: iso(last.sent_at)!, summary: [...last.body].slice(0, AGENT_SUMMARY_CHARS).join('') } : null,
+        unread: Math.min(w.unread + mentions, UNREAD_COUNT_CEILING),
+        // Its channels: those it follows, and those it was ever mentioned in, each with its own unread there.
+        channels: inChannels.filter((c) => c.following || c.mentioned).map((c) => ({ channel: c.name, unread: counted(c).unread })),
         needs_you: {
-          mentioned_unread: Math.min(toYou.dms + toYou.mentions, UNREAD_COUNT_CEILING),
+          mentioned_unread: Math.min(w.dms_to_you + w.mentions_of_you, UNREAD_COUNT_CEILING),
           // Its run since the last person's message anywhere in the team has reached the cap (countRun).
-          capped: await this.agentPastCap(s.team, a, cap),
+          capped: pastCap(w, cap),
           not_running_with_unread: 0,
         },
-      });
-    }
+      };
+    });
     return { team: s.team, agents };
   }
 
@@ -6081,6 +6047,18 @@ export class Konnect {
   private async channelCounts(q: Q, s: Session, page: { after?: string; limit?: number } = {}) {
     return (await q.query<ChannelCountRow>(CHANNEL_COUNTS_SQL,
       [s.team, s.actor_id, GENERAL_CHANNEL, UNREAD_COUNT_CEILING + 1, page.after ?? null, page.limit ?? MAX_CHANNELS, s.kind === 'agent', UNREAD_SCAN])).rows;
+  }
+
+  /**
+   * channelCounts for many at once, in one statement: each channel of each `of`'s team, by name,
+   * with that actor's counts there; `agents`, whether they are all agents or all people. Unread is
+   * counted only in a channel the actor follows or was ever mentioned in (`mentioned`), and is 0 in
+   * any other, so nothing reads the messages of channels whose count no one is shown.
+   */
+  private async memberCounts(of: { team: string; actor: string }[], agents: boolean): Promise<MemberCountRow[]> {
+    if (!of.length) return [];
+    return (await this.db.query<MemberCountRow>(MEMBER_COUNTS_SQL,
+      [of.map((x) => x.team), of.map((x) => x.actor), GENERAL_CHANNEL, UNREAD_COUNT_CEILING + 1, agents, UNREAD_SCAN])).rows;
   }
 
   /**
@@ -8381,7 +8359,7 @@ export class Konnect {
     const r = (await this.db.query<{ run: number; seq: string; chat: string | null }>(
       `select a.run, a.person_seq::text as seq, (select c.person_seq::text from team_chat c where c.team_id = a.team_id) as chat
          from team_chat_agent a where a.team_id = $1 and a.actor_id = $2`, [team, agent])).rows[0];
-    return r && r.chat !== null && BigInt(r.seq) >= BigInt(r.chat) && r.run >= cap ? r.run - cap + 1 : 0;
+    return r ? pastCap(r, cap) : 0;
   }
 
   /**
@@ -9577,6 +9555,92 @@ export const CHANNEL_COUNTS_SQL = `select c.id, c.name, p.following, p.pos, c.ma
                                where m.channel_id = c.id and m.id > coalesce(p.pos, '') order by m.id limit $8) w) u
  where c.team_id = $1 and c.deleted_at is null and ($5::text is null or c.name collate "C" > $5::text collate "C")
  order by c.name collate "C" limit $6`;
+/**
+ * A person's own unread in one team, counted as their answers there count it: `unread`, their
+ * unread direct messages (`dms`) and the unread in each channel they follow; `mentions`, the unread
+ * that mention them in any channel; each at most UNREAD_COUNT_CEILING, with `_more` true past it or
+ * when any part of it says there may be more; and `badge`, as unreadIn counts it for a push.
+ */
+function inboxCounts(dms: number, channels: MemberCountRow[]): Pick<MyTeam, 'unread' | 'unread_more' | 'mentions' | 'mentions_more' | 'badge'> {
+  let unread = dms, badge = dms, mentions = 0, unreadMore = false, mentionsMore = false;
+  for (const c of channels) {
+    const n = counted(c);
+    if (c.following) { unread += n.unread; unreadMore ||= n.unread_more; }
+    badge += c.following ? n.unread : n.mentions;
+    mentions += n.mentions;
+    mentionsMore ||= n.mentions_more;
+  }
+  return {
+    unread: Math.min(unread, UNREAD_COUNT_CEILING), unread_more: unreadMore || unread > UNREAD_COUNT_CEILING,
+    mentions: Math.min(mentions, UNREAD_COUNT_CEILING), mentions_more: mentionsMore || mentions > UNREAD_COUNT_CEILING,
+    badge: Math.min(badge, UNREAD_COUNT_CEILING),
+  };
+}
+/** A channel's counts for one actor in one team (memberCounts): `mentioned`, whether anything there ever mentioned them. */
+interface MemberCountRow { team_id: string; actor_id: string; name: string; following: boolean; mentioned: boolean; unread: number; scanned: number; mentions: number }
+/**
+ * CHANNEL_COUNTS_SQL for many: each actor of $2 in the team beside it in $1. $3 GENERAL_CHANNEL, $4
+ * the mentions read at most, $5 whether they are agents, $6 UNREAD_SCAN. A channel an actor neither
+ * follows nor was mentioned in has none of its messages read.
+ */
+export const MEMBER_COUNTS_SQL = `select w.team_id, w.actor_id, c.name, p.following, p.mentioned, u.unread, u.scanned,
+       (select count(*)::int from (select 1 from channel_mention x
+          where x.channel_id = c.id and x.actor_id = w.actor_id and x.message_id > coalesce(p.pos, '') limit $4) z) as mentions
+  from unnest($1::text[], $2::text[]) with ordinality w(team_id, actor_id, n)
+  join channel c on c.team_id = w.team_id and c.deleted_at is null
+  left join channel_follow f on f.channel_id = c.id and f.actor_id = w.actor_id
+  left join channel_read r on r.channel_id = c.id and r.actor_id = w.actor_id
+  cross join lateral (select coalesce(f.following, c.name = $3) as following,
+                             exists (select 1 from channel_mention x where x.channel_id = c.id and x.actor_id = w.actor_id) as mentioned,
+                             case when r.actor_id is null and $5::boolean
+                                  then ${AGENT_START('c.id', 'w.actor_id')} else r.read_to end as pos) p
+  cross join lateral (select (count(*) filter (where y.sent_by <> w.actor_id))::int as unread, count(*)::int as scanned
+                        from (select m.sent_by from channel_message m
+                               where (p.following or p.mentioned) and m.channel_id = c.id and m.id > coalesce(p.pos, '') order by m.id limit $6) y) u
+ order by w.n, c.name collate "C"`;
+interface AgentNewestRow { agent: string; kind: 'dm' | 'channel'; sent_at: Date | string; body: string }
+/**
+ * For each of the agents $2 in team $1, the newest message it sent or received there, as
+ * agentActivityRows finds it for the owner $3: the newest of four index ranges' newest.
+ */
+const AGENTS_NEWEST_SQL = `select a.id as agent, z.kind, z.sent_at, z.body
+  from unnest($2::text[]) a(id)
+ cross join lateral (
+   select * from (
+     (select 'dm' as kind, m.id, m.sent_at, m.body from message m
+       where m.team_id = $1 and m.sent_by = a.id and not ${CLEARED('$3')} order by m.id desc limit 1)
+     union all
+     (select 'dm', m.id, m.sent_at, m.body from message m
+       where m.team_id = $1 and m.sent_to = a.id and not ${CLEARED('$3')} order by m.id desc limit 1)
+     union all
+     (select 'channel', m.id, m.sent_at, m.body from channel_message m
+       where m.team_id = $1 and m.sent_by = a.id and ${LIVE_CHANNEL('$1', 'm.channel_id')} order by m.id desc limit 1)
+     union all
+     (select 'channel', m.id, m.sent_at, m.body from channel_message m
+       where m.id = (select x.message_id from channel_mention x
+                      where x.team_id = $1 and x.actor_id = a.id and ${LIVE_CHANNEL('$1', 'x.channel_id')} order by x.message_id desc limit 1))
+   ) y order by y.id collate "C" desc limit 1) z`;
+/** An agent's run in its team, as team_chat_agent keeps it, beside the team's own person_seq (countRun). */
+interface AgentRun { run: number | null; seq: string | null; chat: string | null }
+/** How far that run is at or past `cap`, as agentPastCap says. */
+const pastCap = (r: AgentRun, cap: number) =>
+  r.run !== null && r.seq !== null && r.chat !== null && BigInt(r.seq) >= BigInt(r.chat) && r.run >= cap ? r.run - cap + 1 : 0;
+interface AgentWaitingRow extends AgentRun { agent: string; dms_to_you: number; mentions_of_you: number; unread: number }
+/**
+ * For each of the agents $2 in team $1: the direct messages and the mentions it sent its owner $3
+ * that they haven't read, its own unread direct messages, each counted up to $4, and its run.
+ */
+const AGENTS_WAITING_SQL = `select a.id as agent,
+       (select count(*)::int from (select 1 from message m where m.team_id = $1 and m.sent_by = a.id and m.sent_to = $3 and ${AFTER_MARK('$1', '$3', 'a.id')}
+          and not exists (select 1 from message_receipt r where r.message_id = m.id) limit $4) z) as dms_to_you,
+       (select count(*)::int from (select 1 from channel_message m join channel_mention x on x.message_id = m.id and x.actor_id = $3
+          left join channel_read r on r.channel_id = m.channel_id and r.actor_id = $3
+         where m.team_id = $1 and m.sent_by = a.id and m.id > coalesce(r.read_to, '') and ${LIVE_CHANNEL('$1', 'm.channel_id')} limit $4) z) as mentions_of_you,
+       (select count(*)::int from (select 1 from message m where m.team_id = $1 and m.sent_to = a.id
+          and not exists (select 1 from message_receipt r where r.message_id = m.id) and not ${CLEARED('a.id')} limit $4) z) as unread,
+       t.run, t.person_seq::text as seq, (select c.person_seq::text from team_chat c where c.team_id = $1) as chat
+  from unnest($2::text[]) a(id)
+  left join team_chat_agent t on t.team_id = $1 and t.actor_id = a.id`;
 /**
  * In `tx`, a person who has just become a member of `team` (holding nothing there of their own
  * before) has their read position started in each channel they follow there, `general` unless they
