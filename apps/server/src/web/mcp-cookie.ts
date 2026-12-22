@@ -1,6 +1,6 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { HttpException, UnauthorizedException } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
-import { AccessError, type Konnect } from '@konjir/engine';
+import { AccessError, OAuthGrantError, type Konnect } from '@konjir/engine';
 import type { WebOptions } from '../tokens.js';
 import { type WebPeople, type WebRefresher, refreshCookieName, setSessionCookie, tokenOf } from './auth.js';
 import { originOf } from '../oauth/oauth.controller.js';
@@ -95,12 +95,17 @@ export function fromTheApps(req: Request, options: WebOptions): boolean {
   return req.method === 'GET' && req.headers['sec-fetch-site'] === 'same-origin';
 }
 
-/** The person's open session's token: the cookie's, or a refreshed one (set on the answer); undefined when there is none. */
+/**
+ * The person's open session's token: the cookie's, or a refreshed one (set on the answer); undefined
+ * when there is none, which the endpoint answers 401 and the page signs out on. So only konnect's own
+ * refusal is that: a check that failed (the database away) is thrown, a 5xx, and the sign-in stands.
+ */
 async function session(token: string | undefined, refresh: string | undefined, people: WebPeople, refresher: WebRefresher, res: Response, options: WebOptions) {
   try {
     await people.session(token);
     return token;
   } catch (e) {
+    if (!(e instanceof HttpException)) throw e;
     if (!(e instanceof UnauthorizedException) || !refresh) return undefined;
   }
   try {
@@ -108,7 +113,8 @@ async function session(token: string | undefined, refresh: string | undefined, p
     await people.session(t.accessToken);
     setSessionCookie(res, t.accessToken, options, t.refreshToken);
     return t.accessToken;
-  } catch {
+  } catch (e) {
+    if (!(e instanceof HttpException || e instanceof OAuthGrantError)) throw e;
     return undefined;
   }
 }

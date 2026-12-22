@@ -264,11 +264,13 @@ export class KonnectStack extends Stack {
       policies: [{ policyName: 'secrets', policyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'secretsmanager:GetSecretValue', Resource: [githubSecretValue.ref, adminToken.ref, dbSecret] }] } }],
     });
     // The task's own role: ECS Exec's channel, for `aws ecs execute-command … --container konnect …`,
+    // the database's own secret, whose password RDS rotates,
     // and the artifacts' bucket under teams/ alone (with the KMS key given, through S3 only).
     const taskRole = new iam.CfnRole(this, 'TaskRole', {
       assumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { Service: 'ecs-tasks.amazonaws.com' }, Action: 'sts:AssumeRole' }] },
       policies: [
         { policyName: 'ecs-exec', policyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: ['ssmmessages:CreateControlChannel', 'ssmmessages:CreateDataChannel', 'ssmmessages:OpenControlChannel', 'ssmmessages:OpenDataChannel'], Resource: '*' }] } },
+        { policyName: 'database-password', policyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'secretsmanager:GetSecretValue', Resource: dbSecret }] } },
         { policyName: 'artifacts', policyDocument: { Version: '2012-10-17', Statement: [
           { Effect: 'Allow', Action: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'], Resource: artifactArn('/teams/*') },
           { Effect: 'Allow', Action: 's3:ListBucket', Resource: artifactArn(''), Condition: { StringLike: { 's3:prefix': 'teams/*' } } },
@@ -295,6 +297,8 @@ export class KonnectStack extends Stack {
           env('KONJIR_GITHUB_CLIENT_ID', githubId.valueAsString),
           env('KONJIR_DATABASE_HOST', db.attrEndpointAddress), env('KONJIR_DATABASE_PORT', db.attrEndpointPort), env('KONJIR_DATABASE_NAME', DATABASE),
           env('KONJIR_DATABASE_SSLMODE', 'verify-full'), env('KONJIR_DATABASE_SSLROOTCERT', RDS_CA),
+          // Read again as connections open: RDS changes the password every 7 days, while the task runs.
+          env('KONJIR_DATABASE_SECRET', dbSecret),
           env('KONJIR_ARTIFACT_BUCKET', artifactBucketUsed),
         ],
         secrets: [

@@ -5,7 +5,7 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, expect, test } from '@jest/globals';
+import { afterAll, expect, jest, test } from '@jest/globals';
 import type { Konnect } from '@konjir/engine';
 import { closeAtEnd, people, setup } from '@konjir/engine/testing';
 import { startServer } from '../src/server.js';
@@ -73,6 +73,44 @@ test('a person signs in with a session token; the admin token, a stranger, anoth
   expect(await konnect.sessionOpen(aliceSession)).toBe(false);
 });
 
+
+test('a check that fails, the database away, is a server error and never signs the person out', async () => {
+  const { konnect, aliceSession } = await setup();
+  const base = await serve(konnect);
+  const { jar } = await signIn(base, aliceSession);
+  const whoami = () => fetch(`${base}/mcp`, {
+    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', origin: base, cookie: `${jar}; konjir_refresh=kjr_x` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'konjir_whoami', arguments: {} } }),
+  });
+  const calls = {
+    mcp: whoami,
+    artifacts: () => fetch(`${base}/api/teams/test/artifacts`, { headers: { origin: base, cookie: jar } }),
+    // A bearer token's own check, past the cookie's.
+    artifactsBearer: () => fetch(`${base}/api/teams/test/artifacts`, { headers: { authorization: `Bearer ${aliceSession}` } }),
+    uploadsBearer: () => fetch(`${base}/api/teams/test/uploads`, { headers: { authorization: `Bearer ${aliceSession}` } }),
+  };
+  const statuses = async () => Object.fromEntries(await Promise.all(Object.entries(calls).map(async ([k, f]) => {
+    const r = await f();
+    expect(r.headers.getSetCookie()).toStrictEqual([]);
+    return [k, r.status];
+  })));
+  const well = await statuses();
+  expect(Object.values(well)).not.toContain(401);
+  const down = () => Promise.reject(new Error('password authentication failed for user "konnect"'));
+  // The session's lookup fails; then its lookup finds it ended, and it is the refresh that fails.
+  const live = jest.spyOn(konnect, 'liveSession').mockImplementation(down);
+  expect(await statuses()).toStrictEqual({ mcp: 500, artifacts: 500, artifactsBearer: 500, uploadsBearer: 500 });
+  live.mockResolvedValue(undefined);
+  const refresh = jest.spyOn(konnect, 'refreshGrant').mockImplementation(down);
+  expect((await whoami()).status).toBe(500);
+  expect((await whoami()).status).toBe(500);
+  expect(refresh).toHaveBeenCalledTimes(2);   // a failed refresh isn't kept for the next call
+  // konnect's own refusal is still signed out.
+  refresh.mockRestore();
+  expect((await whoami()).status).toBe(401);
+  live.mockRestore();
+  expect(await statuses()).toStrictEqual(well);
+});
 
 test('behind the TLS proxy the cookie is __Host- prefixed: Secure, Path=/, no Domain', async () => {
   const { konnect, aliceSession } = await setup();

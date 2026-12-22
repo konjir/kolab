@@ -86,6 +86,8 @@ export async function startServer(opts: {
   adminToken: string | null;
   /** Postgres to store in. Without it, PGlite in `dataDir`, or in memory. */
   databaseUrl?: string;
+  /** The database's password as each connection opens, in place of the URL's (database-password.ts). */
+  databasePassword?: () => Promise<string>;
   /** The one public hostname a TLS proxy serves it on (e.g. konnect.konjir.com). Accepted alongside localhost. */
   publicHost?: string;
   /**
@@ -157,7 +159,7 @@ export async function startServer(opts: {
   const trustProxy = opts.trustProxy ?? trustProxyFromEnv();
   if (trustProxy && !opts.publicHost) throw new Error('KONJIR_TRUST_PROXY=on is for a server behind a load balancer, on a public host (KONJIR_PUBLIC_HOST)');
   const initialAdmin = opts.initialAdmin === undefined ? initialAdminFromEnv() : opts.initialAdmin ?? undefined;
-  const konnect = opts.konnect ?? await Konnect.open({ dataDir: opts.dataDir, databaseUrl: opts.databaseUrl, migrate: opts.migrate });
+  const konnect = opts.konnect ?? await Konnect.open({ dataDir: opts.dataDir, databaseUrl: opts.databaseUrl, databasePassword: opts.databasePassword, migrate: opts.migrate });
   if (initialAdmin) konnect.initialAdmin.login = initialAdmin;
   if (opts.teamsPerPerson !== undefined) konnect.ownTeams.max = opts.teamsPerPerson;
   if (opts.agentsPerPerson !== undefined) konnect.oauth.agentsPerPerson = opts.agentsPerPerson;

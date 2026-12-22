@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { resolve as resolvePath } from 'node:path';
 import { decodeTime, monotonicFactory, ulid } from 'ulid';
-import { checkMigrations, migrate, openDb, type Db, type Listening, type OnStatement } from '@konjir/db';
+import { checkMigrations, migrate, openDb, type DatabasePassword, type Db, type Listening, type OnStatement } from '@konjir/db';
 import { Settings } from './settings.js';
 import { LIVE_SESSION, Requests, findSession, type FoundSession } from './request.js';
 import { log, maskTokens } from '@konjir/log';
@@ -1036,6 +1036,8 @@ export class Konnect {
    */
   static async open(opts: {
     dataDir?: string; databaseUrl?: string;
+    /** The database's password as each connection opens, in place of the URL's (openDb). */
+    databasePassword?: DatabasePassword;
     /** How long this process's claim on an outbox job lasts unless renewed (30 s by default). */
     outboxLeaseMs?: number;
     /** How long close() waits for outbox work this process is running (10 s by default). */

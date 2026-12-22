@@ -3,7 +3,7 @@ import {
   type CanActivate, type ExecutionContext, ForbiddenException, Inject, Injectable, UnauthorizedException, createParamDecorator,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { Konnect, type OAuthTokens } from '@konjir/engine';
+import { AccessError, Konnect, OAuthGrantError, RoleError, type OAuthTokens } from '@konjir/engine';
 import type { WebMe } from '@konjir/types';
 import { adminTokenMatcher } from '../auth.js';
 import { KONNECT, WEB_OPTIONS, type WebOptions } from '../tokens.js';
@@ -128,7 +128,11 @@ export class WebPeople {
     if (!live) throw new UnauthorizedException({ error: 'unauthorized', message: signIn });
     if (!live.granted && !this.options.handIssuedTokens) throw new UnauthorizedException({ error: 'unauthorized', message: `hand-issued session tokens are turned off here: ${signIn}` });
     let i;
-    try { i = await this.konnect.sessionInfo(token!); } catch { throw new UnauthorizedException({ error: 'unauthorized', message: `your session has ended: ${signIn}` }); }
+    try { i = await this.konnect.sessionInfo(token!); } catch (e) {
+      // Only konnect's own refusal says the session ended: a check that failed (the database away) says nothing of it.
+      if (!(e instanceof RoleError || e instanceof AccessError)) throw e;
+      throw new UnauthorizedException({ error: 'unauthorized', message: `your session has ended: ${signIn}` });
+    }
     if (i.kind !== 'person') {
       throw new ForbiddenException({ error: 'forbidden', message: `that is ${i.actor}'s session, an agent's: the web interface is for people, and an agent works through MCP or the konnect CLI. Sign in as yourself` });
     }
@@ -165,7 +169,8 @@ export class WebRefresher {
     if (hit) return hit.result;
     const result = this.konnect.refreshGrant({ refreshToken, clientId: 'konjir-web' });
     this.recent.set(key, { at: now, result });
-    result.catch(() => undefined);
+    // A refresh that failed (the database away) isn't kept: only konnect's own refusal is the answer for them all.
+    result.catch((e: unknown) => { if (!(e instanceof OAuthGrantError) && this.recent.get(key)?.result === result) this.recent.delete(key); });
     return result;
   }
 }
@@ -194,7 +199,7 @@ export class WebSessionGuard implements CanActivate {
       const refresh = tokenOf(req, this.options, refreshCookieName(this.options));
       if (!(e instanceof UnauthorizedException) || !refresh) throw e;
       let t: OAuthTokens;
-      try { t = await this.refresher.refresh(refresh); } catch { throw e; }
+      try { t = await this.refresher.refresh(refresh); } catch (r) { throw r instanceof OAuthGrantError ? e : r; }
       token = t.accessToken;
       found = await this.people.session(token);
       setSessionCookie(context.switchToHttp().getResponse<Response>(), t.accessToken, this.options, t.refreshToken);

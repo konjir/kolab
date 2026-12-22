@@ -14,6 +14,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { log } from '@konjir/log';
+import { databasePasswordFromEnv } from './database-password.js';
 import { breakGlassToken, signInSettings, wholeNumber, withoutPassword } from './settings.js';
 
 export const USAGE = `konnect-server: konnect's server. It applies the database's migrations, then listens.
@@ -25,6 +26,8 @@ Usage: konnect-server [--port 7420] [--listen-host 127.0.0.1] [--data .konjir | 
   KONJIR_PORT and KONJIR_LISTEN_HOST stand for --port and --listen-host (0.0.0.0 in a container),
   KONJIR_DATABASE_URL for --database-url, KONJIR_ADMIN_TOKEN for --admin-token, and KONJIR_PUBLIC_HOST for
   --public-host: the one host a TLS proxy serves it on, where konnect's app, sign-in, /mcp and /api all are.
+  KONJIR_DATABASE_SECRET names an AWS Secrets Manager secret whose password (as RDS keeps the one it manages,
+  and changes) is read as each connection to the database opens, in place of the URL's.
   KONJIR_LEGACY_HOSTS (comma-separated) names hosts it answered on before, which keep answering /mcp, /oauth,
   /.well-known and /healthz for clients set up there, and send anything else to the public host.
   Behind a load balancer in the same network, KONJIR_TRUST_PROXY=on counts clients by its X-Forwarded-For.
@@ -101,7 +104,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
   const { describe, webTokenSignIn, ...identity } = await sign.identity(async () => server);
   // The stub signs anyone in: its server binds 127.0.0.1, named here, before it listens.
   const s = await server.startServer({
-    ...(listenHost ? { host: listenHost } : {}), ...(sign.stub ? { host: '127.0.0.1' } : {}), port, dataDir, databaseUrl, adminToken, publicHost,
+    ...(listenHost ? { host: listenHost } : {}), ...(sign.stub ? { host: '127.0.0.1' } : {}), port, dataDir, databaseUrl, databasePassword: databaseUrl ? databasePasswordFromEnv(env) : undefined, adminToken, publicHost,
     teamsPerPerson: teamsPerPerson, agentsPerPerson, handIssuedTokenDays, ...identity, webTokenSignIn, handIssuedTokens: sign.handIssuedTokens, migrate, worker, clientLog: log,
   });
   // Browser tests of a session that expires: with the stub alone, short lifetimes, KONJIR_STUB_TOKEN_TTL_S=<access seconds>:<grant seconds>.

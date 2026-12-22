@@ -2,6 +2,7 @@ import { pipeline } from 'node:stream/promises';
 import { Router, json, type NextFunction, type Request, type Response } from 'express';
 import { UploadError, isInline, type Uploads } from '@konjir/uploads';
 import { AccessError, LimitError, RoleError, TenancyError } from '@konjir/engine';
+import { OAuthError } from '@onivoro/server-mcp';
 import type { KonjirAuth } from '../auth.js';
 
 /**
@@ -160,7 +161,7 @@ function body(req: Request, max: number): Promise<Uint8Array> {
 async function sessionFor(req: Request, auth: KonjirAuth, uploads: Uploads): Promise<string> {
   const token = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '')?.[1];
   if (!token) throw new Unauthorized();
-  const info = await auth.verifyAccessToken(token).catch(() => { throw new Unauthorized(); });
+  const info = await auth.verifyAccessToken(token).catch((e: unknown) => { throw e instanceof OAuthError ? new Unauthorized() : e; });
   if (!info.scopes.includes('agent')) throw new RoleError('uploads need a session of your own, not the admin token');
   const team = param(req, 'team');
   if ((await uploads.sessionTeam(token)) !== team) throw new AccessError(`this session works in another team, not ${team}`);

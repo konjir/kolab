@@ -126,11 +126,10 @@ To run a commit that isn't released, run `deploy-branch.sh` again from it, with 
 `--region` and `--domain` (and `--stack-name` if the stack isn't named `konnect`): it builds the
 image into the account's own ECR, and every other parameter keeps its value.
 
-The database's master password is rotated by RDS every 7 days. The task reads it as it starts, and
-connections already open keep working; a new one after a rotation fails until the task restarts,
-which the health checks do by themselves (a few minutes without service). Until konnect reads the
-password again on its own, restart the service soon after a rotation, or set the rotation's
-schedule to a quiet time in Secrets Manager.
+The database's master password is rotated by RDS every 7 days. The task reads it again from its
+secret as connections open (`KONJIR_DATABASE_SECRET`), so a rotation needs no restart. For the
+minute or so RDS takes to rotate it, a new connection may be refused; those already open keep
+working, and a call refused then answers 500 and signs nobody out.
 
 ## The parameters
 
@@ -158,7 +157,8 @@ The task's settings, all `KONJIR_*` variables (the server, `apps/server`, reads 
 `KONJIR_PUBLIC_HOST` (the one host), `KONJIR_TRUST_PROXY=on` (clients counted by the load balancer's
 `X-Forwarded-For`), `KONJIR_INITIAL_ADMIN`, `KONJIR_GITHUB_CLIENT_ID` and `_SECRET`,
 `KONJIR_ADMIN_TOKEN`, `KONJIR_ARTIFACT_BUCKET` (the artifacts' bucket; without one, a server on a public host has artifacts off), and the database as `KONJIR_DATABASE_HOST`, `_PORT`, `_NAME`, `_USER`,
-`_PASSWORD`, `_SSLMODE` and `_SSLROOTCERT` (the image's entry makes the URL from them). The image
+`_PASSWORD`, `_SSLMODE` and `_SSLROOTCERT` (the image's entry makes the URL from them), with
+`KONJIR_DATABASE_SECRET`, the secret the password is read from again as connections open. The image
 sets `KONJIR_LISTEN_HOST=0.0.0.0` and `KONJIR_PORT=7420`.
 
 The database's name and master user are fixed when RDS makes it, and changing either would replace
