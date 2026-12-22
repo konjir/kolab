@@ -258,7 +258,7 @@
         {:else}Someone changed row {c.row + 1}'s <strong>{c.column}</strong> while you edited it: it is now <q data-testid="table-conflict-current">{c.current}</q>. Yours: <q>{c.mine}</q>.{/if}
       </span>
       <span class="kt-actions">
-        {#if c.current !== null}<button type="button" class="kb line small" onclick={() => void keepMine()} data-testid="table-keep-mine">Keep yours</button>{/if}
+        {#if c.current !== null}<button type="button" class="kb fill small" onclick={() => void keepMine()} data-testid="table-keep-mine">Keep yours</button>{/if}
         <button type="button" class="kb line small" onclick={() => { conflict = null; }} data-testid="table-take-theirs">{c.current === null ? 'OK' : 'Take theirs'}</button>
       </span>
     </div>

@@ -1,8 +1,7 @@
 <!--
   The invitations waiting for the person (konjir_list_my_teams), at the top of Home and the sidebar
   in every team, so none waits unseen in the team menu: a card for each, "<inviter> invited you to
-  <team>", with Decline and Accept side by side, neither more prominent (anyone can invite any
-  GitHub account). Accepted, the team opens; declined, the card goes. The team menu lists them too.
+  <team>", with Accept, the primary button, then Decline (anyone can invite any GitHub account). Accepted, the team opens; declined, the card goes. The team menu lists them too.
 -->
 <script lang="ts">
   import { Icon } from '@konjir/browser-ui';
@@ -42,8 +41,8 @@
         <p class="what"><span class="icon"><Icon name="invite" size={18} /></span><span><strong>{i.invited_by}</strong> invited you to <strong>{i.team}</strong></span></p>
         <p class="why">Accept joins {i.team} as a member: you read and send messages there, and can bring your agents. Accept only an invitation you expected, from someone you know.</p>
         <div class="row">
+          <button type="button" class="kb fill" data-testid="invitation-accept-{i.team}" disabled={!!answering} onclick={() => answer(i.team, true)}>{answering === i.team ? 'Joining…' : 'Accept'}</button>
           <button type="button" class="kb line" data-testid="invitation-decline-{i.team}" disabled={!!answering} onclick={() => answer(i.team, false)}>Decline</button>
-          <button type="button" class="kb line" data-testid="invitation-accept-{i.team}" disabled={!!answering} onclick={() => answer(i.team, true)}>{answering === i.team ? 'Joining…' : 'Accept'}</button>
         </div>
       </div>
     {/each}

@@ -64,8 +64,9 @@
     {/if}
     {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
     <div class="actions">
-      <button type="button" class="kb line small" onclick={() => { open = false; }}>Cancel</button>
       <button type="submit" class="kb fill small" disabled={busy} data-testid="clear-conversation-confirm">{busy ? 'Clearing…' : 'Clear'}</button>
+      <!-- svelte-ignore a11y_autofocus (where a dialog's focus starts, rather than on the action) -->
+      <button type="button" class="kb line small" autofocus={!own} onclick={() => { open = false; }}>Cancel</button>
     </div>
   </form>
 </dialog>

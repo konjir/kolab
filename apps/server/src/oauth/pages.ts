@@ -12,7 +12,7 @@ export const esc = escapeHtml;
  * It is Konjir's standalone page (@konjir/brand: the tokens of both themes, the wordmark, the
  * horizon), which the CLI's sign-in page is built on too, and the forms these pages add to it. Its
  * buttons are konnect's app's (.kb in @konjir/browser-ui's base.css): 44px tall, the brand's leaf
- * shape, the primary filled in the accent, so signing in and the app look the same.
+ * shape, the primary filled in the accent, any other with the leaf turned 180 degrees, so signing in and the app look the same.
  */
 const STYLE = [
   standalonePageCss(),
@@ -21,9 +21,9 @@ const STYLE = [
   'input[type=radio],input[type=checkbox]{accent-color:var(--accent);margin-top:5px}',
   'input[type=text]{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--surface-raised);color:var(--ink);font:inherit;margin-top:4px}',
   '.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}',
-  'button{font:inherit;font-weight:600;min-height:44px;padding:8px 22px;border-radius:22px 6px 18px 22px;border:1px solid var(--line-strong);background:transparent;color:var(--ink);cursor:pointer}',
+  'button{font:inherit;font-weight:600;min-height:44px;padding:8px 22px;border-radius:18px 22px 22px 6px;border:1px solid var(--line-strong);background:transparent;color:var(--ink);cursor:pointer}',
   'button:hover{border-color:var(--ink-muted)}',
-  'button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}button.primary:hover{filter:brightness(1.07)}',
+  'button.primary{border-radius:22px 6px 18px 22px;background:var(--accent);border-color:var(--accent);color:var(--on-accent)}button.primary:hover{filter:brightness(1.07)}',
   '.err{color:var(--boundary);font-weight:600}',
   'dl.locked{margin:16px 0}dl.locked dt{font-weight:600;margin-top:10px}dl.locked dd{margin:2px 0 0}dl.locked small{display:block;color:var(--ink-muted)}',
   'ul.choices{list-style:none;padding:0;margin:8px 0}ul.choices li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line-strong)}',
@@ -176,7 +176,7 @@ ${intro}
 ${step}${asks}
 <p class="err" role="alert">This sign-in can't be allowed: ${why} Deny it, then check the app's configuration, or run konjir connect again.</p>
 ${hidden}
-<div class="row"><button class="primary" type="submit" name="decision" value="deny">Deny</button></div>
+<div class="row"><button type="submit" name="decision" value="deny">Deny</button></div>
 </form>`;
   }
   return `<h1>Sign in as <code>${esc(lock.agent)}</code>${lock.step && lock.step.of > 1 ? ` <span class="muted">(agent ${lock.step.n} of ${lock.step.of})</span>` : ''}</h1>
@@ -264,14 +264,14 @@ ${newcomer ? '' : invitations}`;
  * The invitations waiting for an account, as a sign-in page lists them, each with its own Accept
  * (`pick=accept:<id>`) and Decline (`pick=decline:<id>`). Any team's owner can invite any
  * account, so an invitation is shown as what it is: by the team's name and the inviter's own login
- * (a title is the inviter's say-so), and with Accept no more prominent than Decline.
+ * (a title is the inviter's say-so), with Accept the primary button and Decline the secondary, as everywhere: primary is the positive action.
  */
 function invitationList(invitations: PendingInvitation[], login: string, provider: string): string {
   return `<fieldset><legend>Invitations for <code>${esc(login)}</code></legend>
 <p class="muted">Any team's owner on konnect can invite any ${esc(provider)} account. Accept only one you expected, from someone you know. Accepting joins that team as a member, at Read: you read and send messages there, and sign in to it.</p>
 <ul class="choices">
 ${invitations.map((i) => `<li><span>konnect <code>${esc(i.team)}</code><small>From ${i.invited_by_login ? `${esc(provider)} user <code>${esc(i.invited_by_login)}</code>` : `<code>${esc(i.invited_by)}</code>`}${i.owner !== i.invited_by ? `, for <code>${esc(i.owner)}</code>` : ''}, with ${esc(describe({ level: i.level }))}.${i.title && i.title !== i.team ? ` Its title, as its owner gives it: ${esc(i.title)}` : ''}</small></span>
-<span class="row"><button type="submit" name="pick" value="accept:${esc(i.id)}">Accept and sign in</button><button type="submit" name="pick" value="decline:${esc(i.id)}">Decline</button></span></li>`).join('\n')}
+<span class="row"><button class="primary" type="submit" name="pick" value="accept:${esc(i.id)}">Accept and sign in</button><button type="submit" name="pick" value="decline:${esc(i.id)}">Decline</button></span></li>`).join('\n')}
 </ul></fieldset>`;
 }
 
@@ -317,7 +317,7 @@ ${asks}
 <p class="err" role="alert">${esc(v.refused)}</p>
 <p class="muted">Nothing was made. Deny it; <code>konjir connect</code> says the same in your terminal.</p>
 ${hidden}
-<div class="row"><button class="primary" type="submit" name="decision" value="deny">Deny</button></div>
+<div class="row"><button type="submit" name="decision" value="deny">Deny</button></div>
 </form>`;
   }
   const n = plan!.agents.length;
@@ -383,7 +383,7 @@ ${personAsks(v)}
 <p class="err" role="alert">${esc(why)}</p>
 <p class="muted">Nothing was made or joined. Deny it; the app says the same.</p>
 ${personHidden(v)}
-<div class="row"><button class="primary" type="submit" name="decision" value="deny">Deny</button></div>
+<div class="row"><button type="submit" name="decision" value="deny">Deny</button></div>
 </form>`;
 
 /**
@@ -399,7 +399,7 @@ export function choosePage(v: ChooseView): string {
   const teams = v.teams.length ? `<fieldset><legend>Your teams</legend>
 <ul class="choices">
 ${v.teams.map((k) => `<li><span><code>${esc(k.id)}</code>${k.title && k.title !== k.id ? ` ${esc(k.title)}` : ''}<small>You hold ${esc(describe(k.access))}</small></span>
-<span class="row"><button type="submit" name="pick" value="team:${esc(k.id)}">Sign in to ${esc(k.id)}</button></span></li>`).join('\n')}
+<span class="row"><button class="primary" type="submit" name="pick" value="team:${esc(k.id)}">Sign in to ${esc(k.id)}</button></span></li>`).join('\n')}
 </ul></fieldset>` : '';
   const none = !v.invitations.length && !v.teams.length
     ? `<p><strong>No invitation waits for <code>${esc(v.login)}</code>, and you are a member of no team yet.</strong> ${v.makesTeams ? ' To make a team of your own, run <code>konnect team create &lt;name&gt;</code>.' : ''} To join a team, ask its owner to invite your ${esc(v.provider)} account, <code>${esc(v.login)}</code>, then sign in again.${v.makesTeams ? '' : ' Only a Konjir admin makes teams here.'}</p>` : '';

@@ -90,7 +90,7 @@ test('someone uninvited is refused at sign-in; invited to den, he joins it, and 
     await gus.reload();
     const card = gus.getByTestId('invitation-card-hub');
     await expect(card).toContainText('ann invited you to hub');
-    await expect(card.getByRole('button')).toHaveText(['Decline', 'Accept']);
+    await expect(card.getByRole('button')).toHaveText(['Accept', 'Decline']);
     await expect(card).toContainText('Accept joins hub as a member');
     // A dot on the team's tile while it waits; in the team menu, the invitation comes first.
     await expect(gus.getByTestId('invitation-dot')).toBeVisible();

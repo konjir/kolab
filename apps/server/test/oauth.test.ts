@@ -713,12 +713,13 @@ test('konnect\'s web sign-in offers the invitations waiting for the account: som
   idp.next(tom);
   const html = await (await browser.go('/api/session/oauth/start')).res.text();
   expect(html).toContain('Welcome: you are <code>tom</code> here, new to konnect.');
-  // Each invitation, as choose:kolab's page shows it: by its team and the inviter's own login, Accept no more prominent than Decline.
+  // Each invitation, as choose:kolab's page shows it: by its team and the inviter's own login, Accept primary, Decline secondary.
   expect(html).toContain('Invitations for <code>tom</code>');
   expect(html).toContain("Any team's owner on konnect can invite any Stub account. Accept only one you expected, from someone you know.");
   expect(html).toContain('konnect <code>anns</code><small>From Stub user <code>ann</code>, with Read.');
   expect(buttonsOf(html)).toStrictEqual([`pick=accept:${invites.anns}`, `pick=decline:${invites.anns}`, `pick=accept:${invites.bens}`, `pick=decline:${invites.bens}`, 'decision=allow', 'decision=deny']);
-  expect(html.match(/class="primary"/g)).toHaveLength(1);   // Allow, in the main form: never Accept
+  expect(html.match(/class="primary"/g)).toHaveLength(3);   // Each Accept, and Allow, in the main form
+  expect(html).toContain(`<button class="primary" type="submit" name="pick" value="accept:${invites.anns}">`);
   // Above the main form, in a form of its own, so Enter in the new team's name never accepts one;
   // and no team chosen, nor a team of their own made, unless they choose it.
   expect(html.indexOf('Invitations for')).toBeLessThan(html.indexOf('name="team"'));

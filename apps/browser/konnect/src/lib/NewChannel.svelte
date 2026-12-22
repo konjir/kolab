@@ -96,8 +96,8 @@
     </p>
     {#if problem}<p class="k-problem" role="alert">{problem}</p>{/if}
     <div class="actions">
-      <button type="button" class="kb line small" onclick={() => { open = false; }}>Cancel</button>
       <button type="submit" class="kb fill small" disabled={!valid || busy || known?.free === false} data-testid="new-channel-create">{busy ? 'Creating…' : 'Create'}</button>
+      <button type="button" class="kb line small" onclick={() => { open = false; }}>Cancel</button>
     </div>
   </form>
 </dialog>

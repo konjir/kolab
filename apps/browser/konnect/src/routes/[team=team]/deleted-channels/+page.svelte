@@ -62,8 +62,8 @@
             <span class="sub">{c.messages.toLocaleString()} message{c.messages === 1 ? '' : 's'} · deleted by {by(c.deleted_by)} · purged {shortDay(c.purge_after)}</span>
           </span>
           <span class="acts">
+            <button type="button" class="kb fill small" disabled={!!busy} onclick={() => restore(c.channel)} data-testid="restore-{c.channel}">{busy === c.channel ? 'Restoring…' : 'Restore'}</button>
             <button type="button" class="k-text-button" disabled={!!busy} onclick={() => purge(c.channel)} data-testid="purge-{c.channel}">Delete now</button>
-            <button type="button" class="kb line small" disabled={!!busy} onclick={() => restore(c.channel)} data-testid="restore-{c.channel}">{busy === c.channel ? 'Restoring…' : 'Restore'}</button>
           </span>
         </div>
       {/each}
