@@ -115,9 +115,13 @@
   let prevOldest: string | undefined;
   let keep: { id: string; left: number } | undefined;
   // At its conversation's newest end, or on its way there: it stays there as messages come in and as
-  // the row is resized, until it is scrolled back (`lastLeft`, where it was last seen, tells).
+  // the row is resized, until it is scrolled back from the furthest it had come (`furthest`). A move
+  // back that comes with a change of size (`size`) is the browser's own, not the person's.
   let pinned = $state(false);
-  let lastLeft = 0;
+  let furthest = 0;
+  let size = '';
+  const sizeOf = (el: HTMLElement) => `${el.clientWidth}/${el.scrollWidth}`;
+  const mark = (el: HTMLElement) => { furthest = el.scrollLeft; size = sizeOf(el); };
   // The card a smooth scroll is bringing to the inset, until it is there or the person scrolls.
   let heading: string | undefined;
   // Placed once its cards are there: where it was, else at its mention. Placed with its mention alone
@@ -136,7 +140,9 @@
     keep = undefined;
     prevNewest = shownIds[0];
     prevOldest = shownIds.at(-1);
-    lastLeft = el.scrollLeft;
+    // Placed at its mention, not at its end, until check says it is there too.
+    pinned = false;
+    mark(el);
     placedOn = has;
     check();
   });
@@ -157,9 +163,11 @@
     const home = a ? Math.min(Math.max(0, xOf(a) - inset), el.scrollWidth - el.clientWidth) : 0;
     away = !a || Math.abs(el.scrollLeft - home) > pitch / 2;
     // An end with more past it is only a page's end: not pinned there. Once pinned, a live message still to be read doesn't undo it.
-    if (atEnd(el)) pinned ||= !hasNewer;
-    else if (el.scrollLeft < lastLeft - 1) pinned = false;
-    lastLeft = el.scrollLeft;
+    if (atEnd(el)) { pinned ||= !!stretch && !hasNewer; mark(el); }
+    else if (pinned && el.scrollLeft < furthest - 1) {
+      if (size === sizeOf(el)) pinned = false;
+      else { scrollTo(el.scrollWidth, false); mark(el); }
+    } else { furthest = Math.max(furthest, el.scrollLeft); size = sizeOf(el); }
     const to = heading && cardEl(heading);
     if (to && Math.abs(el.scrollLeft - Math.min(Math.max(0, xOf(to) - inset), el.scrollWidth - el.clientWidth)) < 8) heading = undefined;
     // Within two cards of an end: more that way.
@@ -191,7 +199,7 @@
       const el = k && cardEl(k.id);
       const left = el ? xOf(el) - k!.left : scroller.scrollLeft;
       if (Math.abs(scroller.scrollLeft - left) > 0.5) scroller.scrollLeft = left;
-      lastLeft = scroller.scrollLeft;
+      mark(scroller);
       if (pinned) { if (!atEnd(scroller)) scrollTo(scroller.scrollWidth, true); }
       else if (heading) goTo(heading);
     });
@@ -202,16 +210,19 @@
     untrack(() => {
       if (!scroller || !placed || !pinned) return;
       scrollTo(scroller.scrollWidth, false);
-      lastLeft = scroller.scrollLeft;
+      mark(scroller);
     });
   });
   /** Scrolls a card to the inset, on to it again if cards come in on the way. */
   function goTo(id: string) {
     const el = cardEl(id);
-    if (!el) return;
+    if (!el || !scroller) return;
     heading = id;
     pinned = false;
-    scrollTo(xOf(el) - inset, true);
+    const left = Math.min(Math.max(0, xOf(el) - inset), scroller.scrollWidth - scroller.clientWidth);
+    // There already: nothing will scroll, so look now.
+    if (Math.abs(scroller.scrollLeft - left) < 2) check();
+    else scrollTo(left, true);
   }
 
   const api: RowApi = {
