@@ -6,6 +6,7 @@ import { log, type Logger } from '@konjir/log';
 import { JsonNestLogger, serverErrors } from './json-logger.js';
 import { MAX_REQUEST_BYTES, MAX_SMALL_REQUEST_BYTES } from '@konjir/types';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
+import { OAuthError } from '@onivoro/server-mcp';
 import compression from 'compression';
 import { KonjirAuth } from './auth.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -299,7 +300,9 @@ async function signedIn(auth: KonjirAuth, req: Request): Promise<boolean> {
   try {
     await auth.verifyAccessToken(token);
     return true;
-  } catch {
+  } catch (e) {
+    // Only a refusal is a caller not signed in: a check that failed (the database away) is a 5xx.
+    if (!(e instanceof OAuthError)) throw e;
     return false;
   }
 }

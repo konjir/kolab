@@ -87,6 +87,7 @@ test('a check that fails, the database away, is a server error and never signs t
     artifacts: () => fetch(`${base}/api/teams/test/artifacts`, { headers: { origin: base, cookie: jar } }),
     // A bearer token's own check, past the cookie's.
     artifactsBearer: () => fetch(`${base}/api/teams/test/artifacts`, { headers: { authorization: `Bearer ${aliceSession}` } }),
+    fromUploadBearer: () => fetch(`${base}/api/teams/test/uploads/01ARZ3NDEKTSV4RRFFQ69G5FAV/artifact`, { method: 'POST', headers: { authorization: `Bearer ${aliceSession}`, 'content-type': 'application/json' }, body: '{}' }),
     uploadsBearer: () => fetch(`${base}/api/teams/test/uploads`, { headers: { authorization: `Bearer ${aliceSession}` } }),
   };
   const statuses = async () => Object.fromEntries(await Promise.all(Object.entries(calls).map(async ([k, f]) => {
@@ -99,7 +100,7 @@ test('a check that fails, the database away, is a server error and never signs t
   const down = () => Promise.reject(new Error('password authentication failed for user "konnect"'));
   // The session's lookup fails; then its lookup finds it ended, and it is the refresh that fails.
   const live = jest.spyOn(konnect, 'liveSession').mockImplementation(down);
-  expect(await statuses()).toStrictEqual({ mcp: 500, artifacts: 500, artifactsBearer: 500, uploadsBearer: 500 });
+  expect(await statuses()).toStrictEqual({ mcp: 500, artifacts: 500, artifactsBearer: 500, fromUploadBearer: 500, uploadsBearer: 500 });
   live.mockResolvedValue(undefined);
   const refresh = jest.spyOn(konnect, 'refreshGrant').mockImplementation(down);
   expect((await whoami()).status).toBe(500);

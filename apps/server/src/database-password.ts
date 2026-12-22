@@ -10,8 +10,8 @@ const fromSecretsManager = (): ReadSecret => {
   let client: Promise<{ read: ReadSecret }> | undefined;
   const make = async () => {
     const sdk = await import('@aws-sdk/client-secrets-manager');
-    // Bounded, so an unanswered read falls back to the password held rather than hold the connection up.
-    const c = new sdk.SecretsManagerClient({ maxAttempts: 2, requestHandler: { connectionTimeout: 2_000, requestTimeout: 3_000, throwOnRequestTimeout: true } });
+    // Bounded, so an unanswered read falls back to the password held well within the 10 s the listener gives a connection.
+    const c = new sdk.SecretsManagerClient({ maxAttempts: 2, requestHandler: { connectionTimeout: 1_000, requestTimeout: 2_000, throwOnRequestTimeout: true } });
     return { read: async (id: string) => (await c.send(new sdk.GetSecretValueCommand({ SecretId: id }))).SecretString };
   };
   return async (id) => (await (client ??= make())).read(id);
