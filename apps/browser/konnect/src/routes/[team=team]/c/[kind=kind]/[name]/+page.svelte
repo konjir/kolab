@@ -58,6 +58,14 @@
   const here = $derived(conversationHref(team, data.kind, data.name));
   // This conversation opened at a message, with what is open beside it (a panel) kept.
   const messageHref = (id: string) => { const u = new URL(page.url.href); u.searchParams.set('message', id); return u.pathname + u.search; };
+  // To a message from a reply to it: this history entry is first made the conversation opened at the
+  // reply, so Back returns there. A whole navigation, not a shallow one: Kit takes Back to a shallow
+  // entry as the page it was made on, which is the conversation at its newest.
+  const goToMessage = async (id: string, from: string) => {
+    const original = messageHref(id);
+    await goto(messageHref(from), { replace: true });
+    await goto(original);
+  };
   // Someone's cache shows (whoever was last signed in, till konnect says who is), and asks konnect, with the session's cookie.
   const signedIn = $derived(!!session.cache.person);
   const qc = useQueryClient();
@@ -299,6 +307,7 @@
         onSaveCode={canPost ? saveCode : undefined}
         {pins}
         {messageHref}
+        goToMessage={(id, from) => void goToMessage(id, from)}
         emptyState={data.kind === 'dm' && other && !convo.isError ? dmStart : undefined}
         dimThrough={earlier ? cleared?.before : undefined}
         bind:atNewest
