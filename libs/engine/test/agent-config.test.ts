@@ -731,8 +731,14 @@ test('the person keeps which profile each agent of theirs runs with in a team, a
   await konnect.writeNote(ann, { profile: 'researcher', name: 'sources', summary: 's', text: 't' });
   // None kept: the agent's read names it, and gives no profile.
   expect(await konnect.readAgentConfig(annAgent, null, 'claude')).toStrictEqual({ ...NOTHING('ann'), agent: { name: 'claude', profile: null } });
+  // A choice is told to her listeners and to that agent's, which reads what it runs under again; the same choice again, to nobody.
+  const events: InboxEvent[] = [];
+  konnect.onEvent((e) => { if (isInboxEvent(e)) events.push(e); });
+  const told = () => events.splice(0).map((e) => ('actor' in e ? e.actor : '?')).sort();
   expect(await konnect.setAgentProfile(ann, 'claude', 'researcher')).toStrictEqual({ agent: 'claude', profile: 'researcher', changed: true });
+  expect(told()).toStrictEqual(['ann', 'ann-claude']);
   expect(await konnect.setAgentProfile(ann, 'claude', 'researcher')).toStrictEqual({ agent: 'claude', profile: 'researcher', changed: false });
+  expect(told()).toStrictEqual([]);
   const read = await konnect.readAgentConfig(annAgent, null, 'claude');
   expect(read).toMatchObject({ agent: { name: 'claude', profile: 'researcher' }, profile: { name: 'researcher', instructions: 'Cite.' }, notes: [{ name: 'sources' }] });
   // The person reads any agent's; a profile named is read in its place.

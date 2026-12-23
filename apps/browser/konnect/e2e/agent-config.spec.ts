@@ -199,6 +199,10 @@ test('a profile is made, edited with names chosen from hub, saved with one Save,
   await ann.setProfile(name, { instructions: 'Written elsewhere.' }, (await ann.readConfig(name)).profile!.version);
   await page.getByTestId('profile-save').click();
   await expect(page.getByTestId('moved')).toContainText(`Profile ${name} changed since you read it here`);
+  // Said in the bar that stays in sight, however far up the page she is.
+  await page.getByTestId('profile-purpose').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('profile-purpose')).toBeInViewport();
+  await expect(page.getByTestId('reload')).toBeInViewport();
   await expect(page.getByTestId('profile-save')).not.toHaveText('Saved');
   expect((await ann.readConfig(name)).profile).toMatchObject({ purpose: 'Reviews pull requests', instructions: 'Written elsewhere.' });
   await page.getByTestId('reload').click();

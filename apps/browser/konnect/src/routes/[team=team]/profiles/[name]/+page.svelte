@@ -5,7 +5,7 @@
   its agent is told, and its schedules, which konnect's CLI and its agents set, shown as they are),
   and after one (who can give it work, what it does without asking, the channels that wake it, its
   model and MCP servers). Each is a Setting: its name, a sentence, and the rarer cases behind "More
-  about this". One Save for both groups, which stays in sight, writes what changed, naming the
+  about this". One Save for both groups, which stays in sight with why a save was refused, writes what changed, naming the
   version read, and says which agents have it and which need a restart; a save refused because the
   profile was written meanwhile says so and offers to reload. Below Save, what is kept apart from
   it: its memory, a disclosure read when it opens; its history, a row that opens Changes for it; and
@@ -24,7 +24,7 @@
   import { keys } from '@konjir/konnect-client/query';
   import { CONFIG_REMOVED_KEPT_DAYS, HARNESS_NAMES, HARNESSES, type AgentConfig, type AgentProfile } from '@konjir/types';
   import {
-    ACT_FOR_CHOICES, actForShown, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LIMITS, savedSaid, saidOf, SETTINGS, REACHES, type ProfileDraft,
+    ACT_FOR_CHOICES, actForShown, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LIMITS, savedSaid, saidOf, SETTINGS, startedElsewhere, REACHES, type ProfileDraft,
   } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import Choice from '#lib/config/Choice.svelte';
@@ -64,11 +64,13 @@
     const owner = me.data?.actor;
     return owner && agent.startsWith(`${owner}-`) ? agent.slice(owner.length + 1) : undefined;
   }
-  /** The person's agents that run with this profile, and by label those running now. */
+  /** The person's agents that run with this profile, and those running now. */
   const users = $derived(agents.data?.agents.filter((a) => a.profile === name));
-  const running = $derived(users?.filter((a) => a.state).map((a) => a.label ?? labelOf(a.agent) ?? a.agent));
+  const running = $derived(users?.filter((a) => a.state).map((a) => ({ name: a.label ?? labelOf(a.agent) ?? a.agent, ours: !startedElsewhere(a.runs) })));
   let busy = $state(false);
   let problem = $state<string>();
+  /** Why it couldn't be removed, said by Remove. */
+  let removeProblem = $state<string>();
   let stale = $state(false);
   /** What was said of the last save, until something is typed. */
   let saved = $state<string>();
@@ -105,12 +107,12 @@
   async function remove() {
     const yes = await ask({ title: `Remove profile ${name}?`, message: `An agent of yours that runs with it won't start again in ${team} until you choose another profile for it, or none. One running now carries on until it stops. Its notes go with it. It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: Changes puts it back.`, yes: 'Remove', destructive: true });
     if (!yes) return;
-    busy = true; problem = undefined;
+    busy = true; removeProblem = undefined;
     try {
       await (await session.api(team)).removeProfile(name);
       await config.refetch();
       refresh();
-    } catch (e) { problem = saidOf(e); } finally { busy = false; }
+    } catch (e) { removeProblem = saidOf(e); } finally { busy = false; }
   }
   const gone = $derived(!!config.data && !profile);
   /** The button the start command was opened from, while it is open. */
@@ -145,7 +147,7 @@
         <div class="k-card"><Field testid="profile-instructions" label="Instructions" bind:value={draft.instructions} oninput={() => { saved = undefined; }} placeholder="Read the whole diff before commenting. Say what you checked." max={LIMITS.instructions} lines={8} /></div>
         {#snippet more()}
           <p>The agent reads konnect's own words first, then the team's guidance, your instructions, and these.</p>
-          <p>Your agents can write the purpose and instructions too, when you ask them to. Every version is in History.</p>
+          <p>Your agents can change the purpose, instructions, schedules and the channels that wake them when you ask, unless they take work from anyone in the team. Only you can change the other settings. Earlier versions are in History.</p>
         {/snippet}
       </Setting>
       {#if config.data}<PromptPreview {team} agent={agentForProfile(agents.data?.agents, name, me.data?.actor)} config={config.data} {draft} channels={channelNames} />{/if}
@@ -155,7 +157,7 @@
             <div class="k-row" data-testid="profile-schedule-{s.name}"><Icon name="history" /><span class="k-row-label">{s.name}<span class="sub">{s.cron ? `${s.cron} (${s.tz})` : `every ${s.every}${s.while_idle ? ', while idle' : ''}`}: {s.words}</span></span></div>
           {:else}<p class="k-hint">No schedules.</p>{/each}
         </div>
-        <p class="k-body small">You can't edit these here. Use <code>konnect profile schedule set {name}</code>, or ask an agent that runs with this profile.</p>
+        <p class="k-body small">You can't edit these here. Use <code>konnect profile schedule set {name}</code>{actForShown(draft.act_for) === 'team' ? '' : ', or ask an agent that runs with this profile'}.</p>
         {#snippet more()}
           <p>Each schedule goes to every running agent with this profile. If the agent is working, it waits for that turn to end.</p>
           <p>One missed while the agent isn't running is skipped, unless a machine that hosts agents starts it for the schedule.</p>
@@ -169,6 +171,7 @@
           {#each ACT_FOR_CHOICES as c (c.value)}<Choice testid="act-for-{c.value}" label={c.label} detail={c.says} chosen={actForShown(draft.act_for) === c.value} onchoose={() => set({ act_for: c.value })} />{/each}
         </div>
         {#snippet more()}
+          <p>Only you can change this, never an agent.</p>
           <p>The agent is told this rule; nothing blocks it from breaking it. What limits its actions is the next setting.</p>
         {/snippet}
       </Setting>
@@ -183,16 +186,17 @@
           {#each LEVEL_CHOICES as c (c.value)}<Choice testid="level-{c.value}" label={c.label} detail={c.says} chosen={draft.level === c.value} onchoose={() => set({ level: c.value })} />{/each}
         </div>
         {#snippet more()}
+          <p>Only you can change this, never an agent.</p>
           <p>Claude Code, Codex or OpenCode, whichever runs the agent, enforces this. Its own settings can already allow some things at Ask.</p>
           <p>A permission option typed in the start command wins over this. An agent started from another machine with <code>--on</code> always runs at Ask.</p>
         {/snippet}
       </Setting>
-      <Setting testid="wake-on" name={SETTINGS.wake_on.name} says="Every message in a channel you tick wakes the agent. A mention or a direct message always does.">
+      <Setting testid="wake-on" name={SETTINGS.wake_on.name} says="Every message in a channel you tick wakes the agent. A mention or a direct message does too.">
         <div class="k-card"><NameChoices testid="profile-wake-on" label="Channels that wake it" prefix="#" value={draft.wake_on} have={channelNames} none="{team} has no channels." goneSaid="no channel in {team} now" onchange={(v) => set({ wake_on: v })} /></div>
         {#snippet more()}
           <p>Each time the agent wakes, it uses your model.</p>
           <p>While the agent isn't running, messages wait for it unread.</p>
-          <p>konnect limits how long agents can go on answering each other.</p>
+          <p>When agents have answered each other many times with no person writing, konnect stops waking them. Their messages wait unread until a person writes.</p>
         {/snippet}
       </Setting>
       <Setting testid="models" name={SETTINGS.models.name} says="The model to use in each program you might start the agent in. Leave one empty for that program's default.">
@@ -211,21 +215,24 @@
         {#snippet more()}<p>If a server needs a variable that isn't set on the machine, the agent starts without that server, and konnect says so.</p>{/snippet}
       </Setting>
     </section>
-    {#if stale || d.moved}<Moved what="Profile {name}" onreload={reload} />{/if}
     <div class="save">
-      {#if saved && !d.dirty}<p role="status" data-testid="profile-saved">{saved}</p>{:else if d.dirty}<p>You have unsaved changes.</p>{/if}
-      <button type="button" class="kb fill" data-testid="profile-save" disabled={busy || !d.dirty} onclick={save}>{busy ? 'Saving…' : saved && !d.dirty ? 'Saved' : `Save in ${team}`}</button>
+      {#if stale || d.moved}<Moved what="Profile {name}" onreload={reload} />{/if}
+      {#if problem}<p class="k-problem" role="alert" data-testid="profile-problem">{problem}</p>{/if}
+      <div class="save-row">
+        <p role="status" data-testid="profile-saved">{d.dirty ? 'You have unsaved changes.' : (saved ?? '')}</p>
+        <button type="button" class="kb fill" data-testid="profile-save" disabled={busy || !d.dirty} onclick={save}>{busy ? 'Saving…' : saved && !d.dirty ? 'Saved' : `Save in ${team}`}</button>
+      </div>
     </div>
   {/if}
-  {#if problem}<p class="k-problem" role="alert" data-testid="profile-problem">{problem}</p>{/if}
   {#if profile}
     <section class="k-section">
       <h2 class="k-section-title">Memory and history</h2>
       {#key name}<NotesSection {team} profile={name} title="Memory" />{/key}
       <div class="k-card">
-        <a class="k-row" href={changesHref(team, { profile: name })} data-testid="history"><Icon name="history" /><span class="k-row-label">History</span><span class="k-row-detail">every version</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+        <a class="k-row" href={changesHref(team, { profile: name })} data-testid="history"><Icon name="history" /><span class="k-row-label">History</span><span class="k-row-detail">earlier versions</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
         <button type="button" class="k-row destructive" data-testid="profile-remove" disabled={busy} onclick={remove}><Icon name="delete" /><span class="k-row-label">Remove profile</span></button>
       </div>
+      {#if removeProblem}<p class="k-problem" role="alert" data-testid="profile-remove-problem">{removeProblem}</p>{/if}
     </section>
   {/if}
 </Screen>
@@ -245,8 +252,9 @@
   .intro a { color: var(--accent); font-weight: 600; }
   .k-notice a { color: var(--accent); font-weight: 700; }
   /* Save stays at the foot of the screen while its settings scroll by, and comes to rest under them. */
-  .save { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); background: var(--surface); }
-  .save p { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); }
+  .save { position: sticky; bottom: 0; z-index: 4; display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); background: var(--surface); }
+  .save-row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+  .save-row p { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); }
   .save .kb { flex: none; }
   .model { display: flex; align-items: center; }
   .model-name { flex: 0 0 120px; padding-left: 14px; font-size: var(--fs-sm); }

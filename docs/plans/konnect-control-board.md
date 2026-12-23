@@ -72,7 +72,7 @@ A path below with no folder before `lib/` or `routes/` is under `apps/browser/ko
 - **Keep** `panelLine`, `runProfiles` and `harnessCannot` in `lib/agent-config.ts`, and their tests.
 - **With no agents:** the hint that is there, and the Get start command button.
 
-Done when: the board shows every field above for a seeded running agent and a stopped one; a message between two agents updates it with one request; the page reads no profiles until Start opens. e2e: `agents.spec.ts`, `agent-config.spec.ts`.
+Done when: the board shows every field above for a seeded running agent and a stopped one; a message between two agents updates it with one request; the page reads no profiles until Get start command opens. e2e: `agents.spec.ts`, `agent-config.spec.ts`.
 
 ## Step 2. An agent's page
 
