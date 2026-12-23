@@ -7168,8 +7168,9 @@ export class Konnect {
   /**
    * The person sets which of their profiles in the session's team their agent `agent` runs with
    * (konjir_set_agent_profile, agent_runs_with, 0081), by the agent's name; the empty profile means
-   * none. Never an agent, its own or another's. It holds from the agent's next start, and the
-   * person's listeners in the team are told. `changed` is false when it said that already.
+   * none. Never an agent, its own or another's. The person's listeners in the team are told, and the
+   * agent's, whose konnect reads what it runs under again: its instructions, memory and schedules
+   * change as it runs, and the rest at its next start. `changed` is false when it said that already.
    */
   async setAgentProfile(sessionId: string, agent: string, profile: string): Promise<{ agent: string; profile: string | null; changed: boolean }> {
     const c = await this.configSession(sessionId);
@@ -7193,6 +7194,7 @@ export class Konnect {
            on conflict (team_id, agent_id) do update set profile = excluded.profile, set_by = excluded.set_by, set_at = now()`, [s.team, agentId, now, owner]);
       }
       await signal({ inbox: 'actor', team: s.team, actor: owner });
+      await signal({ inbox: 'actor', team: s.team, actor: agentId });
       return { agent, profile: now, changed: true };
     });
   }

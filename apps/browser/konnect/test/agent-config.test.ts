@@ -267,10 +267,15 @@ describe('the command to run, and the teams to copy from', () => {
 });
 
 describe('what is said once a profile is saved', () => {
+  const kj = { name: 'kj', ours: true };
   test('names the running agents, and which changes reach them now and which need a restart', () => {
-    expect(savedSaid({ instructions: 'x', permissions: { level: 'edits' }, models: {} }, ['kj', 'rev'])).toBe(
-      'Saved. kj and rev will get the change to Instructions shortly. Restart kj and rev to apply the change to What it can do without asking and Model.');
-    expect(savedSaid({ purpose: 'x' }, ['kj'])).toBe('Saved. kj will get the change to Purpose shortly.');
+    expect(savedSaid({ instructions: 'x', permissions: { level: 'edits' }, models: {} }, [kj, { name: 'rev', ours: true }])).toBe(
+      'Saved. kj and rev will get the change to Instructions shortly, or when the current turn ends. Restart kj and rev to apply the change to What it can do without asking and Model.');
+    expect(savedSaid({ purpose: 'x' }, [kj])).toBe('Saved. kj will get the change to Purpose shortly, or when the current turn ends.');
+  });
+  test('asks for no restart of an agent konnect didn\'t start, which one alone wouldn\'t change', () => {
+    expect(savedSaid({ models: {} }, [kj, { name: 'desk', ours: false }])).toBe(
+      'Saved. Restart kj to apply the change to Model. konnect didn\'t start desk, so a restart alone won\'t apply Model: the agent\'s page says what will.');
   });
   test('says a change waits when none is running, and no more than it knows', () => {
     expect(savedSaid({ purpose: 'x' }, [])).toContain('applies when you next start one');

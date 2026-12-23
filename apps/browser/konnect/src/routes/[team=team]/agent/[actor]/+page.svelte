@@ -19,7 +19,7 @@
   import { Avatar, Icon, presenceOf } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
   import { DELETED_ACCOUNT, HARNESS_NAMES, HARNESSES } from '@konjir/types';
-  import { ACT_FOR_CHOICES, actForShown, behind, harnessName, LEVEL_CHOICES, REACHES, needsOf, saidOf, stateWord } from '#lib/agent-config.ts';
+  import { ACT_FOR_CHOICES, actForShown, behind, harnessName, LEVEL_CHOICES, REACHES, startedElsewhere, needsOf, saidOf, stateWord } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import ClearConversation from '#lib/ClearConversation.svelte';
   import { handleOf, isGone } from '#lib/names.ts';
@@ -49,6 +49,7 @@
   const label = $derived(status?.label ?? (m?.owner && actor.startsWith(`${m.owner}-`) ? actor.slice(m.owner.length + 1) : actor));
   const doing = $derived(status?.state ?? m?.state);
   const runs = $derived(status?.runs);
+  const elsewhere = $derived(startedElsewhere(runs));
   /** What it needs of its owner, in the board's words: its state is its best session's, and a note is a blocked or failed one's, so the note is said here and not after the state. */
   const needs = $derived(status ? needsOf(status) : []);
   const chosen = $derived(status?.profile ?? null);
@@ -63,6 +64,15 @@
   /** Why a choice of profile was refused, said under the select. */
   let profileProblem = $state<string>();
   let changedTo = $state<string | null | undefined>();
+  /** What became of the choice. None says restart alone: a konnect whose start named the profile goes on reading it until then. */
+  const changedSaid = $derived.by(() => {
+    if (changedTo === undefined) return '';
+    const saved = `Saved: ${changedTo ?? 'no profile'}.`;
+    if (!doing) return `${saved} ${label} isn't running, so all of it applies when you next start it.`;
+    if (changedTo === null) return `${saved} ${label} is running: restart it to apply this.`;
+    const live = `${saved} ${label} is running: it gets the instructions, memory and schedules shortly, or when its current turn ends.`;
+    return elsewhere ? live : `${live} Restart it to apply the rest.`;
+  });
   async function choose(select: HTMLSelectElement) {
     const profile = select.value || null;
     if (busy || profile === chosen) return;
@@ -123,7 +133,7 @@
       <div class="k-card">
         <label class="k-row">
           <span class="k-row-label">Runs with</span>
-          <select class="k-input" data-testid="agent-profile" aria-describedby="profile-help" disabled={busy} value={chosen ?? ''} onchange={(e) => choose(e.currentTarget)}>
+          <select class="k-input" data-testid="agent-profile" aria-describedby="profile-help" disabled={busy || !mine.data} value={chosen ?? ''} onchange={(e) => choose(e.currentTarget)}>
             <option value="">None</option>
             {#each profiles.data ?? [] as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
             {#if chosen !== null && !profiles.data?.some((p) => p.name === chosen)}<option value={chosen}>{chosen}</option>{/if}
@@ -132,16 +142,16 @@
         {#if chosen !== null && profiles.data && !profiles.data.some((p) => p.name === chosen)}
           <p class="k-body small gone" data-testid="agent-profile-gone">Profile {chosen} is gone: it won't start until you choose another, or none.</p>
         {/if}
-        {#if chosen === null || chosenNow}
+        {#if status && (chosen === null || chosenNow)}
           <div class="gives" data-testid="agent-profile-gives">
-            <h3>{REACHES.live.title}</h3>
+            <h3>{chosenNow ? REACHES.live.title : 'With no profile'}</h3>
             <dl class="facts">
               {#if chosenNow?.purpose}<div><dt>Purpose</dt><dd>{chosenNow.purpose}</dd></div>{/if}
               <div><dt>Instructions</dt><dd>{chosenNow?.instructions_chars ? "Your own, and the profile's" : 'Your own'}</dd></div>
               <div><dt>Memory</dt><dd>{chosenNow ? `Your own, and the profile's (${chosenNow.notes} ${chosenNow.notes === 1 ? 'note' : 'notes'})` : 'Your own'}</dd></div>
               <div><dt>Schedules</dt><dd>{chosenNow?.schedules || 'None'}</dd></div>
             </dl>
-            <h3>{REACHES.start.title}</h3>
+            {#if chosenNow}<h3>{REACHES.start.title}</h3>{/if}
             <dl class="facts">
               <div><dt>Takes work from</dt><dd>{ACT_FOR_CHOICES.find((c) => c.value === actForShown(chosenNow?.act_for))?.label}{actForShown(chosenNow?.act_for) === 'me' && chosenNow?.directed_by.length ? `, and my agents ${chosenNow.directed_by.join(', ')}` : ''}</dd></div>
               <div><dt>Without asking</dt><dd>{LEVEL_CHOICES.find((c) => c.value === (chosenNow?.permissions?.level ?? 'ask'))?.says}</dd></div>
@@ -149,12 +159,13 @@
               <div><dt>Model</dt><dd>{HARNESSES.flatMap((h) => (chosenNow?.models?.[h] ? [`${HARNESS_NAMES[h]}: ${chosenNow.models[h]}`] : [])).join(', ') || 'Default'}</dd></div>
               <div><dt>MCP servers</dt><dd>{chosenNow?.mcp?.map((m) => m.name).join(', ') || 'None'}</dd></div>
             </dl>
+            {#if elsewhere}<p class="else" data-testid="agent-elsewhere">konnect didn't start {label}, so a restart alone doesn't apply these. For who can give it work and what wakes it, run <code>konnect agent add {label}</code> again and replace its entry in that program. What it does without asking, its model and its MCP servers are that program's own settings.</p>{/if}
           </div>
         {/if}
         {#if chosenNow}<a class="k-row" href={profileHref(data.team, chosenNow.name)} data-testid="agent-profile-open"><Icon name="profiles" /><span class="k-row-label">See or change profile {chosenNow.name}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>{/if}
       </div>
       {#if profileProblem}<p class="k-problem" role="alert" data-testid="agent-profile-problem">{profileProblem}</p>{/if}
-      {#if changedTo !== undefined}<p class="k-body small" role="status" data-testid="agent-profile-changed">Saved: {changedTo ?? 'no profile'}. {doing ? `${label} is running: it gets the instructions, memory and schedules shortly. Restart it to apply the rest.` : `${label} isn't running, so all of it applies when you next start it.`}</p>{/if}
+      <p class="k-body small" role="status" data-testid="agent-profile-changed">{changedSaid}</p>
     </section>
     <section class="k-section">
       <PromptPreview team={data.team} agent={label} owner={m?.owner} profile={chosen} />
@@ -202,6 +213,8 @@
   .gives { padding: 4px 0 8px; font-size: var(--fs-sm); }
   .gives h3 { padding: 10px 14px 4px; font-size: var(--fs-sm); font-weight: 700; }
   .gives .facts > div { padding: 5px 14px; }
+  .gives .else { margin: 0; padding: 6px 14px; color: var(--ink-muted); }
+  .gives code { font-family: var(--font-mono); }
   .gives dt { flex-basis: 9em; }
   .behind { color: var(--stale); white-space: nowrap; }
   select { max-width: 60%; }

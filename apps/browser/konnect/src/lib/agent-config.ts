@@ -158,7 +158,7 @@ export function changesOf(read: ProfileDraft, d: ProfileDraft): ProfileChanges {
  */
 export type Reach = 'live' | 'start';
 export const REACHES: Record<Reach, { title: string; says: string }> = {
-  live: { title: 'Applies without a restart', says: 'A running agent picks these up shortly after you save.' },
+  live: { title: 'Applies without a restart', says: 'A running agent picks these up shortly after you save, or when its current turn ends.' },
   start: { title: 'Applies after a restart', says: 'A running agent keeps what it started with until you stop it and start it again.' },
 };
 
@@ -176,15 +176,24 @@ export const SETTINGS = {
 
 const listed = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
+/** An agent running with a profile: `ours` when konnect started it, and so sets at its next start what a restart applies. */
+export interface RunningAgent { name: string; ours: boolean }
+
+/** True for an agent running in a harness konnect didn't start: one that holds the entry `konnect agent add` printed. */
+export const startedElsewhere = (runs: AgentRuns | null | undefined) => !!runs && !runs.harness;
+
 /** Said once a profile is saved: what became of the change in the agents that run with it. `running` is undefined when that isn't known. */
-export function savedSaid(changes: ProfileChanges, running: readonly string[] | undefined): string {
+export function savedSaid(changes: ProfileChanges, running: readonly RunningAgent[] | undefined): string {
   if (!running) return 'Saved.';
   if (running.length === 0) return 'Saved. None of your agents is running with this profile, so the change applies when you next start one.';
   const of = (reach: Reach) => Object.entries(SETTINGS).filter(([k, s]) => k in changes && s.reach === reach).map(([, s]) => s.name);
   const live = of('live'), start = of('start');
+  const names = (ours: boolean) => running.filter((a) => a.ours === ours).map((a) => a.name);
+  const ours = names(true), others = names(false);
   return ['Saved.',
-    ...(live.length ? [`${listed(running)} will get the change to ${listed(live)} shortly.`] : []),
-    ...(start.length ? [`Restart ${listed(running)} to apply the change to ${listed(start)}.`] : []),
+    ...(live.length ? [`${listed(running.map((a) => a.name))} will get the change to ${listed(live)} shortly, or when the current turn ends.`] : []),
+    ...(start.length && ours.length ? [`Restart ${listed(ours)} to apply the change to ${listed(start)}.`] : []),
+    ...(start.length && others.length ? [`konnect didn't start ${listed(others)}, so a restart alone won't apply ${listed(start)}: the agent's page says what will.`] : []),
   ].join(' ');
 }
 

@@ -461,8 +461,9 @@ Which profile an agent runs with is the agent's own setting in a team, kept by t
   agent run` and `konnect agent add`, which now sets it and keeps it. An agent never sets its own.
 - **Read as an agent starts:** `konjir_read_agent_config` takes `agent`, the name of an agent of
   the person's, and answers with that agent's profile. An agent's own session may name only
-  itself. `konnect agent run` and `konnect mcp` both read it this way, so a change in the app
-  holds from the agent's next start, in a harness konnect starts and in one it doesn't.
+  itself. `konnect agent run` and `konnect mcp` both read it this way. A change in the app is
+  signalled to the agent too: its instructions, memory and schedules follow as it runs, and the
+  rest holds from its next start (9.3).
 - **`KONNECT_PROFILE`** in an entry already printed is still read when the service keeps no
   profile for the agent. New entries don't carry it.
 - **The name rule goes** (`configFor`). `--count` with `--profile` gives every agent it starts
