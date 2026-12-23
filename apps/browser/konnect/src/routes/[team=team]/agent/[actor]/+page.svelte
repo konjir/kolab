@@ -19,7 +19,7 @@
   import { Avatar, Icon, presenceOf } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
   import { DELETED_ACCOUNT, HARNESS_NAMES, HARNESSES } from '@konjir/types';
-  import { ACT_FOR_CHOICES, actForShown, behind, harnessName, LEVEL_CHOICES, REACHES, startedElsewhere, needsOf, saidOf, stateWord } from '#lib/agent-config.ts';
+  import { ACT_FOR_CHOICES, actForShown, behind, harnessName, LEVEL_CHOICES, REACHES, startUnknown, needsOf, saidOf, stateWord } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import ClearConversation from '#lib/ClearConversation.svelte';
   import { handleOf, isGone } from '#lib/names.ts';
@@ -49,7 +49,7 @@
   const label = $derived(status?.label ?? (m?.owner && actor.startsWith(`${m.owner}-`) ? actor.slice(m.owner.length + 1) : actor));
   const doing = $derived(status?.state ?? m?.state);
   const runs = $derived(status?.runs);
-  const elsewhere = $derived(startedElsewhere(runs));
+  const unknown = $derived(!!doing && startUnknown(runs));
   /** What it needs of its owner, in the board's words: its state is its best session's, and a note is a blocked or failed one's, so the note is said here and not after the state. */
   const needs = $derived(status ? needsOf(status) : []);
   const chosen = $derived(status?.profile ?? null);
@@ -71,7 +71,7 @@
     if (!doing) return `${saved} ${label} isn't running, so all of it applies when you next start it.`;
     if (changedTo === null) return `${saved} ${label} is running: restart it to apply this.`;
     const live = `${saved} ${label} is running: it gets the instructions, memory and schedules shortly, or when its current turn ends.`;
-    return elsewhere ? live : `${live} Restart it to apply the rest.`;
+    return unknown ? `${live} What applies the rest is said above.` : `${live} Restart it to apply the rest.`;
   });
   async function choose(select: HTMLSelectElement) {
     const profile = select.value || null;
@@ -124,7 +124,7 @@
           {#if runs.konnect}<div><dt>konnect</dt><dd data-testid="agent-konnect">{runs.konnect}</dd></div>{/if}
         {/if}
       </dl>
-      {#if status?.state && !runs}<p class="k-body small" data-testid="agent-runs-unsaid">Running, with a konnect too old to say what it started with.</p>{/if}
+      {#if status?.state && !runs}<p class="k-body small" data-testid="agent-runs-unsaid">Running, but it doesn't say what it started with: it uses an entry made by konnect agent add, or an older konnect.</p>{/if}
       {#if behind(runs, now)}<p class="k-body small" data-testid="agent-behind">Profile {now!.name} is at version {now!.version} now: its instructions reach it as it runs; its level, model and MCP servers at its next start.</p>{/if}
     </section>
     <section class="k-section">
@@ -159,11 +159,12 @@
               <div><dt>Model</dt><dd>{HARNESSES.flatMap((h) => (chosenNow?.models?.[h] ? [`${HARNESS_NAMES[h]}: ${chosenNow.models[h]}`] : [])).join(', ') || 'Default'}</dd></div>
               <div><dt>MCP servers</dt><dd>{chosenNow?.mcp?.map((m) => m.name).join(', ') || 'None'}</dd></div>
             </dl>
-            {#if elsewhere}<p class="else" data-testid="agent-elsewhere">konnect didn't start {label}, so a restart alone doesn't apply these. For who can give it work and what wakes it, run <code>konnect agent add {label}</code> again and replace its entry in that program. What it does without asking, its model and its MCP servers are that program's own settings.</p>{/if}
+            {#if unknown && chosenNow}<p class="else" data-testid="agent-elsewhere">How {label} was started isn't known. If you used <code>konnect agent run</code>, restart it to apply these. If a program runs it from an entry made by <code>konnect agent add</code>, run that again and replace the entry, for who can give it work and what wakes it; what it does without asking, its model and its MCP servers are that program's own settings.</p>{/if}
           </div>
         {/if}
         {#if chosenNow}<a class="k-row" href={profileHref(data.team, chosenNow.name)} data-testid="agent-profile-open"><Icon name="profiles" /><span class="k-row-label">See or change profile {chosenNow.name}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>{/if}
       </div>
+      {#if mine.error && !mine.data}<p class="k-problem" role="alert">{saidOf(mine.error)}</p>{/if}
       {#if profileProblem}<p class="k-problem" role="alert" data-testid="agent-profile-problem">{profileProblem}</p>{/if}
       <p class="k-body small" role="status" data-testid="agent-profile-changed">{changedSaid}</p>
     </section>

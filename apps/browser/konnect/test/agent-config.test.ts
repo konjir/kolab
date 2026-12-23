@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { KonnectRefused } from '@konjir/konnect-client';
 import type { ActFor, AgentProfile } from '@konjir/types';
 import {
-  ACT_FOR_CHOICES, accountsOf, savedSaid, actForShown, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, isUnwritten, LIMITS,
+  ACT_FOR_CHOICES, accountsOf, savedSaid, startUnknown, actForShown, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, isUnwritten, LIMITS,
   namesOf, noteNameProblem, permissionsOf, profileNameProblem, saidOf, toggled, wakeOnProblem, whatOf,
   behind, boardOrder, boardRuns, needsOf, stateWord, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
   emptyMcpForm, formOf, looksSecret, mcpFormProblem, mcpWhat, modelsDraftOf, modelsOf, serverOf, urlLooksSecret,
@@ -273,9 +273,12 @@ describe('what is said once a profile is saved', () => {
       'Saved. kj and rev will get the change to Instructions shortly, or when the current turn ends. Restart kj and rev to apply the change to What it can do without asking and Model.');
     expect(savedSaid({ purpose: 'x' }, [kj])).toBe('Saved. kj will get the change to Purpose shortly, or when the current turn ends.');
   });
-  test('asks for no restart of an agent konnect didn\'t start, which one alone wouldn\'t change', () => {
+  test('asks for no restart of an agent that doesn\'t say konnect started it, which one alone may not change', () => {
     expect(savedSaid({ models: {} }, [kj, { name: 'desk', ours: false }])).toBe(
-      'Saved. Restart kj to apply the change to Model. konnect didn\'t start desk, so a restart alone won\'t apply Model: the agent\'s page says what will.');
+      'Saved. Restart kj to apply the change to Model. desk may need more than a restart to apply the change to Model: the agent\'s page says what to do.');
+    // An entry of konnect agent add says nothing of its start, as an older konnect doesn\'t: null, or no harness named.
+    const runs = { profile: null, profile_version: null, harness: 'codex', harness_version: null, level: null, machine: null, konnect: null };
+    expect([null, undefined, { ...runs, harness: null }, runs].map(startUnknown)).toStrictEqual([true, true, true, false]);
   });
   test('says a change waits when none is running, and no more than it knows', () => {
     expect(savedSaid({ purpose: 'x' }, [])).toContain('applies when you next start one');

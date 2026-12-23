@@ -176,11 +176,14 @@ export const SETTINGS = {
 
 const listed = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
-/** An agent running with a profile: `ours` when konnect started it, and so sets at its next start what a restart applies. */
+/** An agent running with a profile: `ours` when it says konnect started it, and so sets at its next start what a restart applies. */
 export interface RunningAgent { name: string; ours: boolean }
 
-/** True for an agent running in a harness konnect didn't start: one that holds the entry `konnect agent add` printed. */
-export const startedElsewhere = (runs: AgentRuns | null | undefined) => !!runs && !runs.harness;
+/**
+ * True when a running agent doesn't say konnect started it: it holds an entry `konnect agent add`
+ * printed (which says nothing), or its konnect is too old to say. Which of the two can't be told.
+ */
+export const startUnknown = (runs: AgentRuns | null | undefined) => !runs?.harness;
 
 /** Said once a profile is saved: what became of the change in the agents that run with it. `running` is undefined when that isn't known. */
 export function savedSaid(changes: ProfileChanges, running: readonly RunningAgent[] | undefined): string {
@@ -193,7 +196,7 @@ export function savedSaid(changes: ProfileChanges, running: readonly RunningAgen
   return ['Saved.',
     ...(live.length ? [`${listed(running.map((a) => a.name))} will get the change to ${listed(live)} shortly, or when the current turn ends.`] : []),
     ...(start.length && ours.length ? [`Restart ${listed(ours)} to apply the change to ${listed(start)}.`] : []),
-    ...(start.length && others.length ? [`konnect didn't start ${listed(others)}, so a restart alone won't apply ${listed(start)}: the agent's page says what will.`] : []),
+    ...(start.length && others.length ? [`${listed(others)} may need more than a restart to apply the change to ${listed(start)}: the agent's page says what to do.`] : []),
   ].join(' ');
 }
 

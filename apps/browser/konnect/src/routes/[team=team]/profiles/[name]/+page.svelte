@@ -24,7 +24,7 @@
   import { keys } from '@konjir/konnect-client/query';
   import { CONFIG_REMOVED_KEPT_DAYS, HARNESS_NAMES, HARNESSES, type AgentConfig, type AgentProfile } from '@konjir/types';
   import {
-    ACT_FOR_CHOICES, actForShown, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LIMITS, savedSaid, saidOf, SETTINGS, startedElsewhere, REACHES, type ProfileDraft,
+    ACT_FOR_CHOICES, actForShown, changesOf, draftOf, draftProblem, isStale, LEVEL_CHOICES, LIMITS, savedSaid, saidOf, SETTINGS, startUnknown, REACHES, type ProfileDraft,
   } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import Choice from '#lib/config/Choice.svelte';
@@ -66,7 +66,7 @@
   }
   /** The person's agents that run with this profile, and those running now. */
   const users = $derived(agents.data?.agents.filter((a) => a.profile === name));
-  const running = $derived(users?.filter((a) => a.state).map((a) => ({ name: a.label ?? labelOf(a.agent) ?? a.agent, ours: !startedElsewhere(a.runs) })));
+  const running = $derived(users?.filter((a) => a.state).map((a) => ({ name: a.label ?? labelOf(a.agent) ?? a.agent, ours: !startUnknown(a.runs) })));
   let busy = $state(false);
   let problem = $state<string>();
   /** Why it couldn't be removed, said by Remove. */
@@ -74,10 +74,12 @@
   let stale = $state(false);
   /** What was said of the last save, until something is typed. */
   let saved = $state<string>();
+  /** Something was typed or chosen: what was said of the last save no longer holds. */
+  function touched() { saved = undefined; problem = undefined; }
   function set(change: Partial<ProfileDraft>) {
     if (!d.draft) return;
     Object.assign(d.draft, change);
-    saved = undefined;
+    touched();
   }
   const refresh = () => void qc.invalidateQueries({ queryKey: keys.config(team) });
 
@@ -141,10 +143,10 @@
     <section class="k-section group" data-testid="group-live">
       <div class="group-head"><h2>{REACHES.live.title}</h2><p class="k-body small">{REACHES.live.says}</p></div>
       <Setting testid="purpose" name={SETTINGS.purpose.name} says="One line on what this profile is for. You see it in your list of profiles, and the agent is told it.">
-        <div class="k-card"><Field testid="profile-purpose" label="Purpose" bind:value={draft.purpose} oninput={() => { saved = undefined; }} placeholder="Reviews pull requests" max={LIMITS.purpose} /></div>
+        <div class="k-card"><Field testid="profile-purpose" label="Purpose" bind:value={draft.purpose} oninput={touched} placeholder="Reviews pull requests" max={LIMITS.purpose} /></div>
       </Setting>
       <Setting testid="instructions" name={SETTINGS.instructions.name} says="How the agent should work. These add to your team's guidance and your own instructions.">
-        <div class="k-card"><Field testid="profile-instructions" label="Instructions" bind:value={draft.instructions} oninput={() => { saved = undefined; }} placeholder="Read the whole diff before commenting. Say what you checked." max={LIMITS.instructions} lines={8} /></div>
+        <div class="k-card"><Field testid="profile-instructions" label="Instructions" bind:value={draft.instructions} oninput={touched} placeholder="Read the whole diff before commenting. Say what you checked." max={LIMITS.instructions} lines={8} /></div>
         {#snippet more()}
           <p>The agent reads konnect's own words first, then the team's guidance, your instructions, and these.</p>
           <p>Your agents can change the purpose, instructions, schedules and the channels that wake them when you ask, unless they take work from anyone in the team. Only you can change the other settings. Earlier versions are in History.</p>
@@ -172,7 +174,7 @@
         </div>
         {#snippet more()}
           <p>Only you can change this, never an agent.</p>
-          <p>The agent is told this rule; nothing blocks it from breaking it. What limits its actions is the next setting.</p>
+          <p>The agent is told this rule; nothing blocks it from breaking it. What limits its actions is "{SETTINGS.permissions.name}", below.</p>
         {/snippet}
       </Setting>
       {#if actForShown(draft.act_for) === 'me'}
@@ -202,7 +204,7 @@
       <Setting testid="models" name={SETTINGS.models.name} says="The model to use in each program you might start the agent in. Leave one empty for that program's default.">
         <div class="k-card">
           {#each HARNESSES as h (h)}
-            <div class="model"><span class="model-name">{HARNESS_NAMES[h]}</span><Field testid="profile-model-{h}" label="Model for {HARNESS_NAMES[h]}" bind:value={draft.models[h]} oninput={() => { saved = undefined; }} placeholder="Default" mono plain /></div>
+            <div class="model"><span class="model-name">{HARNESS_NAMES[h]}</span><Field testid="profile-model-{h}" label="Model for {HARNESS_NAMES[h]}" bind:value={draft.models[h]} oninput={touched} placeholder="Default" mono plain /></div>
           {/each}
         </div>
         {#snippet more()}
