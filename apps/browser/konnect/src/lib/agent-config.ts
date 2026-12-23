@@ -364,8 +364,8 @@ export function needsOf(a: Pick<AgentStatus, 'needs_you' | 'note'>): string[] {
   ];
 }
 
-/** Said of an agent that runs and hasn't said what it started with: konnect on its machine is from before it could. */
-export const RUNS_UNSAID = 'started by an older konnect';
+/** Said of an agent that runs and hasn't said what it started with: it uses an entry of konnect agent add, or an older konnect. */
+export const RUNS_UNSAID = 'doesn\'t say how it was started';
 
 /**
  * What a running agent started with, in a row: harness · machine · level · profile; one that runs

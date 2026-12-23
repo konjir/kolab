@@ -221,8 +221,8 @@ describe('the board of a person\'s agents', () => {
     expect(boardRuns({ state: null, runs: null, profile: 'writer' })).toBe('writer');
     expect(boardRuns({ state: null, profile: null })).toBe('');
     // Running with a konnect too old to say what it started with: that, not the profile kept for its next start.
-    expect(boardRuns({ state: 'running', runs: null, profile: 'writer' })).toBe('started by an older konnect');
-    expect(boardRuns({ state: 'idle', profile: null })).toBe('started by an older konnect');
+    expect(boardRuns({ state: 'running', runs: null, profile: 'writer' })).toBe('doesn\'t say how it was started');
+    expect(boardRuns({ state: 'idle', profile: null })).toBe('doesn\'t say how it was started');
   });
   test('a state is a word, and none is Not running', () => {
     expect(['working', 'running', 'idle', 'blocked', 'failed', null, undefined].map(stateWord)).toStrictEqual(['Working', 'Running', 'Idle', 'Blocked', 'Failed', 'Not running', 'Not running']);
@@ -276,7 +276,7 @@ describe('what is said once a profile is saved', () => {
   test('asks for no restart of an agent that doesn\'t say konnect started it, which one alone may not change', () => {
     expect(savedSaid({ models: {} }, [kj, { name: 'desk', ours: false }])).toBe(
       'Saved. Restart kj to apply the change to Model. desk may need more than a restart to apply the change to Model: the agent\'s page says what to do.');
-    // An entry of konnect agent add says nothing of its start, as an older konnect doesn\'t: null, or no harness named.
+    // An entry of konnect agent add says nothing of its start, as an older konnect doesn't: null, or no harness named.
     const runs = { profile: null, profile_version: null, harness: 'codex', harness_version: null, level: null, machine: null, konnect: null };
     expect([null, undefined, { ...runs, harness: null }, runs].map(startUnknown)).toStrictEqual([true, true, true, false]);
   });

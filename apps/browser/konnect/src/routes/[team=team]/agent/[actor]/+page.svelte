@@ -69,7 +69,7 @@
     if (changedTo === undefined) return '';
     const saved = `Saved: ${changedTo ?? 'no profile'}.`;
     if (!doing) return `${saved} ${label} isn't running, so all of it applies when you next start it.`;
-    if (changedTo === null) return `${saved} ${label} is running: restart it to apply this.`;
+    if (changedTo === null) return `${saved} ${label} is running: ${unknown ? 'what applies this is said above.' : 'restart it to apply this.'}`;
     const live = `${saved} ${label} is running: it gets the instructions, memory and schedules shortly, or when its current turn ends.`;
     return unknown ? `${live} What applies the rest is said above.` : `${live} Restart it to apply the rest.`;
   });
@@ -159,7 +159,7 @@
               <div><dt>Model</dt><dd>{HARNESSES.flatMap((h) => (chosenNow?.models?.[h] ? [`${HARNESS_NAMES[h]}: ${chosenNow.models[h]}`] : [])).join(', ') || 'Default'}</dd></div>
               <div><dt>MCP servers</dt><dd>{chosenNow?.mcp?.map((m) => m.name).join(', ') || 'None'}</dd></div>
             </dl>
-            {#if unknown && chosenNow}<p class="else" data-testid="agent-elsewhere">How {label} was started isn't known. If you used <code>konnect agent run</code>, restart it to apply these. If a program runs it from an entry made by <code>konnect agent add</code>, run that again and replace the entry, for who can give it work and what wakes it; what it does without asking, its model and its MCP servers are that program's own settings.</p>{/if}
+            {#if unknown}<p class="else" data-testid="agent-elsewhere">How {label} was started isn't known. If you used <code>konnect agent run</code>, restart it to apply these. If a program runs it from an entry made by <code>konnect agent add</code>, run that again and replace the entry, for who can give it work and what wakes it; what it does without asking, its model and its MCP servers are that program's own settings.</p>{/if}
           </div>
         {/if}
         {#if chosenNow}<a class="k-row" href={profileHref(data.team, chosenNow.name)} data-testid="agent-profile-open"><Icon name="profiles" /><span class="k-row-label">See or change profile {chosenNow.name}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>{/if}
