@@ -80,7 +80,7 @@ Done when: the board shows every field above for a seeded running agent and a st
 
 For one of yours:
 
-- **Facts as a short list:** state and its `note`; harness and its version; machine; level; profile and version, marked when `behind` says so; konnect's version. The "konnect too old to say" line stays for a running agent with no `runs`.
+- **Facts as a short list:** state and its `note`; harness and its version; machine; level; profile and version, marked when `behind` says so; konnect's version. A line saying it doesn't say what it started with shows for a running agent with no `runs`.
 - **Profile is one `<select>`:** None, then each profile. The "gone" warning stays. Above it, what a profile is. Under it, what the chosen profile gives, in the same two groups as the profile's page, and a row to that page.
 - **Actions in one card:** Message, Get start command (the dialog, agent fixed), Clear conversation (`ClearConversation.svelte`, `own`, when a conversation with it exists), Remove from the team.
 - **Remove** asks first, in People's words (`members/+page.svelte`), calls `removeAgent`, invalidates the members and `keys.myAgents`, and goes to Agents.
