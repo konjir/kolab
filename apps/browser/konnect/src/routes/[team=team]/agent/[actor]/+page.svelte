@@ -3,7 +3,9 @@
   is. One of yours (docs/plans/konnect-control-board.md, step 2): what it is doing, what it needs
   of you (in the board's words), whether it is signed in here, and what a running one started
   with, as a short list, its profile marked when that has moved on since; the profile it runs with
-  from its next start, chosen here, a refused choice said under the select; and what you do with it, in one card:
+  chosen here, with what the choice does and when each part of it takes effect under the select (a
+  running agent is told of its instructions, memory and schedules; the rest is fixed as it starts,
+  saidHere and levelFor in the CLI), and a refused choice said there too; and what you do with it, in one card:
   message it, start it (RunCommand's dialog, the agent fixed), clear your conversation with it, and
   remove it from the team, which asks first. Someone else's: its state and whether it is signed in
   here, a button for your own DM with it, and its owner. Back goes to Agents for one of yours, to
@@ -118,7 +120,7 @@
       <div class="k-card">
         <label class="k-row">
           <span class="k-row-label">Runs with</span>
-          <select class="k-input" data-testid="agent-profile" disabled={busy} value={chosen ?? ''} onchange={(e) => choose(e.currentTarget)}>
+          <select class="k-input" data-testid="agent-profile" aria-describedby="profile-help" disabled={busy} value={chosen ?? ''} onchange={(e) => choose(e.currentTarget)}>
             <option value="">None</option>
             {#each profiles.data ?? [] as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
             {#if chosen !== null && !profiles.data?.some((p) => p.name === chosen)}<option value={chosen}>{chosen}</option>{/if}
@@ -127,9 +129,21 @@
         {#if chosen !== null && profiles.data && !profiles.data.some((p) => p.name === chosen)}
           <p class="k-body small gone" data-testid="agent-profile-gone">Profile {chosen} is gone: it won't start until you choose another, or none.</p>
         {/if}
+        <div class="help" id="profile-help" data-testid="agent-profile-help">
+          <p>A profile is a setup you write once and can give to any of your agents. It adds to your own instructions and memory. Your choice is saved for {handle} in {data.team} as soon as you make it; it doesn't start or restart the agent.</p>
+          <dl>
+            <dt>If it is running, soon after you choose</dt>
+            <dd>The profile's instructions, memory and schedules. The agent is told to read its instructions again, and its session carries on.</dd>
+            <dt>The next time you start it with <code>konnect agent run</code></dt>
+            <dd>Everything else: its permission level, model and MCP servers, whose messages it acts on, and which channels wake it. Until then it keeps the ones it started with. Started on another machine with <code>--on</code>, it runs at ask, whatever the profile's level.</dd>
+            <dt>With None</dt>
+            <dd>It has the team's guidance and your own instructions and memory, acts on your messages, and runs at ask: it asks before it changes anything, except what its harness's own settings already allow.</dd>
+          </dl>
+          <p>Starting it with <code>--profile</code> changes this choice too.</p>
+        </div>
       </div>
       {#if profileProblem}<p class="k-problem" role="alert" data-testid="agent-profile-problem">{profileProblem}</p>{/if}
-      {#if changedTo !== undefined}<p class="k-body small" data-testid="agent-profile-changed">It runs with {changedTo ?? 'no profile'} from its next start.</p>{/if}
+      {#if changedTo !== undefined}<p class="k-body small" role="status" data-testid="agent-profile-changed">Saved: {changedTo ?? 'no profile'}. {doing ? 'It is running, so its instructions, memory and schedules change soon, and the rest at its next start.' : "It isn't running, so all of it applies when you next start it."}</p>{/if}
     </section>
     <section class="k-section">
       <PromptPreview team={data.team} agent={label} owner={m?.owner} profile={chosen} />
@@ -172,8 +186,15 @@
   /* The facts: a name and what it is, a line each, a long note wrapping under itself. */
   .facts { margin: 0; }
   .facts > div { display: flex; gap: 12px; padding: 9px 14px; }
-  dt { flex: 0 0 5.5em; color: var(--ink-muted); }
-  dd { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+  .facts dt { flex: 0 0 5.5em; color: var(--ink-muted); }
+  .facts dd { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+  /* What the choice of profile does, and when: each moment named, with what changes then under it. */
+  .help { padding: 12px 14px 14px; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-muted); overflow-wrap: anywhere; }
+  .help p, .help dl, .help dd { margin: 0; }
+  .help dl { padding: 10px 0; }
+  .help dt { font-weight: 600; color: var(--ink); }
+  .help dd + dt { margin-top: 10px; }
+  .help code { font-family: var(--font-mono); }
   .behind { color: var(--stale); white-space: nowrap; }
   select { max-width: 60%; }
 </style>

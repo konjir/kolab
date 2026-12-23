@@ -34,6 +34,8 @@
   {#if open}
     <div class="k-section body">
       <p class="k-body">{profile ? `What agents that run with ${profile} keep between runs.` : 'What every agent of yours keeps between runs.'} Each note has one line your agents are shown as they start; they read the rest when they need it. These notes are kept in {team}.</p>
+      <p class="k-body">Your agents write notes here themselves, except one that carries out your whole team's messages. Never keep a password or a token in one.</p>
+      <p class="k-body" data-testid="notes-when"><strong>Takes effect</strong> as soon as a note is saved, for any agent that reads it. A running agent isn't told of a new note: it sees it when it next looks at its memory, or at its next start.</p>
       <div class="k-card">
         {#if notes.error}<p class="k-hint k-problem">{saidOf(notes.error)}</p>{/if}
         {#if notes.isPending}<p class="k-hint">Reading…</p>{/if}
@@ -65,4 +67,5 @@
   .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .k-row-label { min-width: 0; }
   .body { margin-top: 8px; }
+  .body strong { color: var(--ink); }
 </style>

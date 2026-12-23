@@ -97,8 +97,8 @@ export function wakeOnProblem(names: readonly string[]): string | undefined {
  * shown as Me, which is how konnect's command line reads it; only a choice writes one.
  */
 export const ACT_FOR_CHOICES: { value: ActFor; label: string; says: string }[] = [
-  { value: 'me', label: 'Me', says: 'It carries out what you ask of it.' },
-  { value: 'team', label: 'Your team', says: 'It carries out what anyone in your team asks of it.' },
+  { value: 'me', label: 'Me', says: 'It carries out what you ask of it, and answers everyone else.' },
+  { value: 'team', label: 'Your team', says: 'It carries out what anyone in your team asks of it. So that nobody can change them through it, it can\'t write your instructions, profiles, schedules or memory.' },
   { value: 'nobody', label: 'Nobody', says: 'It reads and answers, and carries out nobody\'s messages.' },
 ];
 /** The choice a profile's `act_for` shows as. */
@@ -106,13 +106,13 @@ export const actForShown = (act_for: ActFor | null | undefined): ActFor => act_f
 
 /** The three levels (docs/plans/konnect-agent-config.md, 8), each with what the agent does without asking. A profile that names none is ask. */
 export const LEVEL_CHOICES: { value: PermissionLevel; label: string; says: string }[] = [
-  { value: 'ask', label: 'Ask', says: 'Nothing that changes anything.' },
-  { value: 'edits', label: 'Edits', says: 'Edits files in its folder.' },
-  { value: 'all', label: 'All', says: 'Everything its harness can.' },
+  { value: 'ask', label: 'Ask', says: 'It asks before it changes anything, except what its harness\'s own settings already allow.' },
+  { value: 'edits', label: 'Edits', says: 'It edits files in its folder without asking. Codex also runs commands there without asking; Claude Code and OpenCode still ask before most commands.' },
+  { value: 'all', label: 'All', says: 'It asks nothing, and does whatever its harness can: any file, any command, the network.' },
 ];
 
-/** Said under the level. */
-export const LEVEL_EXPLAINED = 'An agent runs at this level wherever you start it with this profile, and konnect says so as it starts. One started from another machine runs at ask.';
+/** Said with the level: what stands in its place. */
+export const LEVEL_EXPLAINED = 'A flag for the same thing, typed after the harness\'s name, wins over it, and an agent started from another machine runs at ask whatever is chosen here.';
 
 /** A model for each harness, as the form holds them: '' for the harness's own default. */
 export type ModelsDraft = Record<Harness, string>;
