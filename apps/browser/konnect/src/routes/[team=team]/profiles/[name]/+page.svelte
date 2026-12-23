@@ -11,6 +11,12 @@
 
   The agents that direct it and the channels that wake it are chosen from what the team has (the
   person's agents here, its channels), and a name the team no longer has is shown, to be taken out.
+
+  Each setting says what it does and when a change to it takes effect. That is the CLI's to decide:
+  a running agent is told of a new version and reads its purpose and instructions again (changeNotice,
+  config.ts), and follows its schedules as they are now (ScheduleTimer); its level, model, MCP
+  servers, whom it obeys and the channels that wake it are fixed as it starts (saidHere, levelFor and
+  profileStart, cmd-agent.ts). Words here change when that does.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -93,7 +99,7 @@
     if (p) { d.adopt(readOf(p)); stale = false; }
   }
   async function remove() {
-    const yes = await ask({ title: `Remove profile ${name}?`, message: `No agent started in ${team} after this runs with it, and its notes go with it. It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: Changes puts it back.`, yes: 'Remove', destructive: true });
+    const yes = await ask({ title: `Remove profile ${name}?`, message: `An agent of yours that runs with it won't start again in ${team} until you choose another profile for it, or none. One running now carries on until it stops. Its notes go with it. It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: Changes puts it back.`, yes: 'Remove', destructive: true });
     if (!yes) return;
     busy = true; problem = undefined;
     try {
@@ -109,6 +115,8 @@
 
 <svelte:head><title>{name} · Profiles · {team} · konnect</title></svelte:head>
 
+{#snippet when(id: string, says: string)}<p class="k-body small explained" data-testid="when-{id}"><strong>Takes effect</strong> {says}</p>{/snippet}
+
 <Screen back={teamHref(team, 'profiles')} title={name} testid="profile-editor">
   {#snippet bar()}
     {#if profile}<button type="button" class="kb line small" data-testid="start-agent" onclick={(e) => { starting = e.currentTarget; }}>Start</button>{/if}
@@ -120,9 +128,15 @@
   {/if}
   {#if profile && d.draft}
     {@const draft = d.draft}
+    <div class="k-body small explained" data-testid="profile-when">
+      <p>What you set here applies to every agent of yours in {team} that runs with {name}, once you save it. Saving restarts no agent.</p>
+      <p><strong>A running agent</strong> gets a new purpose, instructions and schedules soon after you save. Its level, model, MCP servers, who it obeys and the channels that wake it stay as they were when it started: stop it and start it again with <code>konnect agent run</code> to change those.</p>
+      <p><strong>An agent that isn't running</strong> gets all of it when you next start it.</p>
+    </div>
     <section class="k-section">
       <h2 class="k-section-title">What it is</h2>
-      <p class="k-body small">Your profile {name} in {team}: what it is for, in a line, and what its agent is told as it starts, after your own instructions.</p>
+      <p class="k-body small">What it is for is one line, shown in your list of profiles and told to its agent. Instructions say how the agent should work: it reads them after konnect's own words, the team's guidance and your own instructions, and adds them to those. An agent of yours can write both when you ask it to.</p>
+      {@render when('what', "soon after you save, in a running agent: it is told they changed and to read them again, and its session carries on. In any other, at its next start.")}
       <div class="k-card">
         <Field testid="profile-purpose" label="What it is for" bind:value={draft.purpose} oninput={() => { saved = false; }} placeholder="What it is for, in one line: reviews pull requests, say." max={LIMITS.purpose} />
         <Field testid="profile-instructions" label="Instructions" bind:value={draft.instructions} oninput={() => { saved = false; }} placeholder="How an agent with this profile should work." max={LIMITS.instructions} lines={8} />
@@ -130,35 +144,42 @@
     </section>
     <section class="k-section">
       <h2 class="k-section-title">How it runs</h2>
-      <p class="k-body small">Only you set these, never an agent. {LEVEL_EXPLAINED}</p>
+      <p class="k-body small">Only you set these, never an agent.</p>
+      {@render when('runs', 'at the agent\'s next start, for all three. Until then it keeps those it started with.')}
       <h3 class="part">Level: how far it goes without asking</h3>
+      <p class="k-body small">Its harness holds it to this. {LEVEL_EXPLAINED}</p>
       <div class="k-card" role="radiogroup" aria-label="Level">
         {#each LEVEL_CHOICES as c (c.label)}<Choice testid="level-{c.value}" label={c.label} detail={c.says} chosen={draft.level === c.value} onchoose={() => set({ level: c.value })} />{/each}
       </div>
       <h3 class="part">Model: each harness's own name for one, or its default</h3>
+      <p class="k-body small">Only the harness you start the agent in uses its line. Left empty, the harness picks as it does without konnect. konnect passes the name on and doesn't check that the model exists. A model typed after the harness's name on the machine wins.</p>
       <div class="k-card">
         {#each HARNESSES as h (h)}
           <div class="model"><span class="model-name">{HARNESS_NAMES[h]}</span><Field testid="profile-model-{h}" label="Model for {HARNESS_NAMES[h]}" bind:value={draft.models[h]} oninput={() => { saved = false; }} placeholder="Its default" mono plain /></div>
         {/each}
       </div>
       <h3 class="part">MCP servers: what it has beside konnect's own tools</h3>
+      <p class="k-body small">Each gives the agent more tools: GitHub's or a database's, say. A server that names a variable the machine hasn't set is left out there, and konnect says so as the agent starts.</p>
       <McpServers testid="profile-mcp" value={draft.mcp} onchange={(v) => set({ mcp: v })} />
-      <p class="k-body small">A model typed after the harness's name on the machine wins. A server that names a variable the machine hasn't set is left out there, and konnect says so as the agent starts.</p>
     </section>
     <section class="k-section">
       <h2 class="k-section-title">Who it obeys</h2>
-      <p class="k-body small">Whose messages its agent carries out. Only you set this, never an agent.</p>
+      <p class="k-body small">Whose messages its agent takes as instructions. It answers anyone else too, but does only work that changes nothing for them. This is what the agent is told, not a lock: what it can do without asking is its level. Only you set this, never an agent.</p>
+      {@render when('obeys', "at the agent's next start. Until then it obeys whoever it did when it started.")}
       <div class="k-card">
         <div role="radiogroup" aria-label="Who it obeys">
           {#each ACT_FOR_CHOICES as c (c.value)}<Choice testid="act-for-{c.value}" label={c.label} detail={c.says} chosen={actForShown(draft.act_for) === c.value} onchoose={() => set({ act_for: c.value })} />{/each}
         </div>
-        <p class="k-hint among">And these agents of mine in {team}</p>
+        <p class="k-hint among" data-testid="directed-by-help">And these agents of mine in {team}, whose messages it takes as mine. They count only with Me chosen above, and not for an agent started from another machine.</p>
         <NameChoices testid="profile-directed-by" label="And these agents of mine" value={draft.directed_by} have={agentLabels} none="You have no agents in {team}." goneSaid="no agent of yours in {team} now" onchange={(v) => set({ directed_by: v })} />
       </div>
     </section>
     <section class="k-section">
       <h2 class="k-section-title">What wakes it</h2>
-      <p class="k-body small">A mention or a direct message wakes its agent anyway. So does every message in the channels chosen here, and each of its schedules, which konnect's CLI and its agents set.</p>
+      <p class="k-body small">Waking starts a turn in a running agent with nobody typing, and your model is paid for each one. A mention or a direct message wakes it anyway. While it isn't running, messages wait for it unread.</p>
+      <p class="k-body small"><strong>Channels:</strong> every message in one chosen here wakes it, whoever wrote it, until konnect's limit on agents answering each other is reached.</p>
+      <p class="k-body small"><strong>Schedules:</strong> at its time, each is told to every running agent with this profile. One due while the agent works waits for its turn to end. One missed while it isn't running is not made up, unless a machine that hosts starts the agent for it. Set them with <code>konnect profile schedule set {name}</code>, or ask an agent that runs with this profile.</p>
+      {@render when('wakes', "at the agent's next start for channels, and soon after a change for schedules, even in a running agent.")}
       <div class="k-card">
         <NameChoices testid="profile-wake-on" label="Channels that wake it" prefix="#" value={draft.wake_on} have={channelNames} none="{team} has no channels." goneSaid="no channel in {team} now" onchange={(v) => set({ wake_on: v })} />
         {#each profile.schedules as s (s.name)}
@@ -193,6 +214,10 @@
 <style>
   .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); }
   .small { font-size: var(--fs-sm); }
+  .small strong { color: var(--ink); }
+  .small code { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .explained p { margin: 0; }
+  .explained p + p { margin-top: 8px; }
   /* A part of a section: named in a line, not shouted as the section is. */
   .part { margin-top: 6px; font-size: var(--fs-sm); font-weight: 600; }
   .among { padding-bottom: 4px; font-size: var(--fs-sm); }

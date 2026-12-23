@@ -81,7 +81,7 @@ Done when: the board shows every field above for a seeded running agent and a st
 For one of yours:
 
 - **Facts as a short list:** state and its `note`; harness and its version; machine; level; profile and version, marked when `behind` says so; konnect's version. The "konnect too old to say" line stays for a running agent with no `runs`.
-- **Profile is one `<select>`:** None, then each profile. The "gone" warning and the "from its next start" line stay.
+- **Profile is one `<select>`:** None, then each profile. The "gone" warning stays. Under it, what the choice does and when: a running agent's instructions, memory and schedules change soon after, everything else at its next start.
 - **Actions in one card:** Message, Start (the dialog, agent fixed), Clear conversation (`ClearConversation.svelte`, `own`, when a conversation with it exists), Remove from the team.
 - **Remove** asks first, in People's words (`members/+page.svelte`), calls `removeAgent`, invalidates the members and `keys.myAgents`, and goes to Agents.
 - **Goes:** the inline `RunCommand`, the two links under "What it is told" (step 6 puts the prompt itself under that name), and About.
@@ -102,6 +102,7 @@ A profile's page, in this order, with one Save as today:
 4. **What wakes it:** channels (`wake_on`) and its schedules, read-only, in one card.
 5. **Memory, History, Remove:** Memory is a disclosure, closed at first, whose notes are read when it opens. History is a row that opens Changes for this profile. Remove is last.
 
+- **Each setting says what it does and when a change takes effect:** purpose, instructions and schedules reach a running agent soon after a save; level, model, MCP servers, who it obeys and the channels that wake it hold from its next start.
 - **"Not set" goes** from Who it obeys. A profile whose `act_for` is null shows Me chosen, which is how the CLI reads it (`ACT_FOR_GIVEN`). Showing it must not make the draft dirty; only a choice writes.
 - **Start** is a button in the screen's bar (`Screen`'s `bar`), opening the dialog with the profile fixed.
 

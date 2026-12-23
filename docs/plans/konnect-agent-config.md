@@ -488,8 +488,9 @@ state, in memory, for as long as the session lasts:
 
 ### 9.3 The agent's page
 
-- **Profile:** a list of the person's profiles in the team, and none. A change holds from the
-  agent's next start, and the page says so.
+- **Profile:** a list of the person's profiles in the team, and none. A running agent is told
+  of a change, and its instructions, memory and schedules follow it; everything else holds from
+  its next start. The page says which is which.
 - **Running:** "OpenCode 2.6.3 on build-box, at edits, with researcher version 4".
 - **Behind:** when the profile is now at a later version than the agent started with, one line:
   its instructions reach it as it runs; its level, model and MCP servers at its next start.

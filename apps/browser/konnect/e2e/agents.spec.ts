@@ -192,8 +192,10 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     // Its profile: none kept yet; one chosen from the select is kept, and read again.
     const select = page.getByTestId('agent-profile');
     await expect(select).toHaveValue('');
+    // Under it, what the choice does and when, which the select is described by.
+    await expect(select).toHaveAccessibleDescription(/saved for .* as soon as you make it.*If it is running, soon after you choose.*instructions, memory and schedules.*The next time you start it.*permission level, model and MCP servers.*With None/s);
     await select.selectOption(profile);
-    await expect(page.getByTestId('agent-profile-changed')).toHaveText(`It runs with ${profile} from its next start.`);
+    await expect(page.getByTestId('agent-profile-changed')).toHaveText(`Saved: ${profile}. It is running, so its instructions, memory and schedules change soon, and the rest at its next start.`);
     expect((await ann.myAgents()).agents.find((a) => a.agent === actor)?.profile).toBe(profile);
     await page.reload();
     await expect(page.getByTestId('agent-profile')).toHaveValue(profile);

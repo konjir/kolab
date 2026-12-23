@@ -120,6 +120,12 @@ test('a profile is made, edited in its five sections with names chosen from hub,
   await expect(page).toHaveURL(`${KONNECT}/hub/profiles/${name}`);
   // Five sections, in this order.
   await expect(page.getByTestId('profile-editor').locator('h2')).toHaveText(['What it is', 'How it runs', 'Who it obeys', 'What wakes it']);
+  // What a change does and when, over all of it and in each section.
+  await expect(page.getByTestId('profile-when')).toContainText(`every agent of yours in hub that runs with ${name}`);
+  await expect(page.getByTestId('profile-when')).toContainText('purpose, instructions and schedules soon after you save');
+  await expect(page.getByTestId('when-what')).toContainText('soon after you save');
+  for (const fixed of ['when-runs', 'when-obeys', 'when-wakes']) await expect(page.getByTestId(fixed)).toContainText("at the agent's next start");
+  await expect(page.getByTestId('directed-by-help')).toContainText('They count only with Me chosen above');
   // Start, in the bar: the command that starts an agent with it, this profile chosen, the agent named.
   await page.getByTestId('start-agent').click();
   await page.getByTestId('run-agent-new').fill('reviewer-9');
