@@ -1,7 +1,7 @@
 /**
  * The Agents tab (src/routes/[team=team]/agents): the board of Ann's own agents in hub, not Bo's,
  * each row with its state, what it needs and what it runs with, kept live; what they're told, whose
- * screens go back to Agents and keep it the tab marked; none in ops; and Start an agent, a dialog
+ * screens go back to Agents and keep it the tab marked; none in ops; and Get start command, a dialog
  * that reads her profiles only when it opens. And an agent's page (agent/[actor]): one of hers with
  * what it runs with, its profile chosen and the agent removed there; Bo's as it was. Against the
  * local konnect of playwright.config.ts.
@@ -31,7 +31,7 @@ test('Agents on a phone: her agents, not Bo\'s, each opening its page and a DM, 
   await expect(page.getByTestId('no-agents')).toHaveCount(0);
   await expect(page.getByTestId('my-agent-message-ann-kj')).toHaveAttribute('href', '/hub/c/dm/ann-kj');
 
-  // Start an agent is a sheet here, with Done.
+  // Get start command is a sheet here, with Done.
   await page.getByTestId('start-agent').click();
   await expect(page.getByTestId('run-command')).toBeVisible();
   await page.getByTestId('run-command-done').click();
@@ -159,7 +159,7 @@ test('the board: a stopped agent and a running one, each with its state, its nam
   }
 });
 
-test('an agent of hers, on its page: what it started with as a short list, its profile chosen from the select, Start with the agent fixed, and Remove, asked first, which leads to Agents without it', async ({ page, browser }) => {
+test('an agent of hers, on its page: what it started with as a short list, its profile chosen from the select, the start command with the agent fixed, and Remove, asked first, which leads to Agents without it', async ({ page, browser }) => {
   const ann = await as('ann');
   const profile = `page-${RUN}`;
   const label = `scout-${RUN}`;
@@ -192,11 +192,16 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     // Its profile: none kept yet; one chosen from the select is kept, and read again.
     const select = page.getByTestId('agent-profile');
     await expect(select).toHaveValue('');
-    // Under it, what the choice does and when, which the select is described by.
-    await expect(select).toHaveAccessibleDescription(/saved for .* as soon as you make it.*If it is running, soon after you choose.*instructions, memory and schedules.*The next time you start it.*permission level, model and MCP servers.*With None/s);
+    // What a profile is, which the select is described by; under it, what the choice gives, None's too, by when it reaches a running agent.
+    await expect(select).toHaveAccessibleDescription(/reusable setup.*doesn't restart the agent/s);
+    await expect(page.getByTestId('agent-profile-gives')).toContainText('It asks before it changes anything.');
+    await expect(page.getByTestId('agent-profile-gives').locator('h3')).toHaveText(['Applies without a restart', 'Applies after a restart']);
+    await expect(page.getByTestId('agent-profile-open')).toHaveCount(0);
     await select.selectOption(profile);
-    await expect(page.getByTestId('agent-profile-changed')).toHaveText(`Saved: ${profile}. It is running, so its instructions, memory and schedules change soon, and the rest at its next start.`);
+    await expect(page.getByTestId('agent-profile-changed')).toHaveText(`Saved: ${profile}. ${label} is running: it gets the instructions, memory and schedules shortly. Restart it to apply the rest.`);
     expect((await ann.myAgents()).agents.find((a) => a.agent === actor)?.profile).toBe(profile);
+    await expect(page.getByTestId('agent-profile-gives')).toContainText('For the agent\'s page');
+    await expect(page.getByTestId('agent-profile-open')).toHaveAttribute('href', `/hub/profiles/${profile}`);
     await page.reload();
     await expect(page.getByTestId('agent-profile')).toHaveValue(profile);
     // A choice konnect refuses (here, of a profile she hasn't: the call is made to name one) is said under the select, which goes back to what is kept.
@@ -213,11 +218,11 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     await expect(page.getByTestId('agent-problem')).toHaveCount(0);
     await page.unroute(`${KONNECT}/mcp`, refused);
 
-    // The actions, one card: Message, Start with the agent fixed, and Remove; no conversation with it to clear.
+    // The actions, one card: Message, the start command with the agent fixed, and Remove; no conversation with it to clear.
     await expect(page.getByTestId('agent-actions').locator('[data-testid]')).toHaveCount(3);
     await expect(page.getByTestId('message-agent')).toHaveAttribute('href', `/hub/c/dm/${actor}`);
     await page.getByTestId('start-agent').click();
-    await expect(page.getByTestId('run-command')).toContainText(`Start ${label}`);
+    await expect(page.getByTestId('run-command')).toContainText(`Command to start ${label}`);
     await expect(page.getByTestId('run-agent')).toHaveCount(0);
     await expect(page.getByTestId('run-command-line')).toHaveText(new RegExp(`^konnect agent run --profile ${profile} (--team hub )?${label} claude$`));
     // A selection of the command dragged out past the dialog and let go outside it closes nothing; a click outside does.
@@ -260,7 +265,7 @@ test('an agent of hers, on its page: what it started with as a short list, its p
   }
 });
 
-test('with no agent of hers in the team, Agents says so, and Start an agent builds the command that starts one, and copies it; her profiles are read when it opens, not before', async ({ page, context }) => {
+test('with no agent of hers in the team, Agents says so, and Get start command makes the command that starts one, and copies it; her profiles are read when it opens, not before', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: KONNECT });
   const asked: string[] = [];
   page.on('request', (r) => { if (r.url().endsWith('/mcp') && r.method() === 'POST') asked.push(r.headers()['mcp-name'] ?? r.headers()['mcp-method'] ?? '?'); });
@@ -274,6 +279,7 @@ test('with no agent of hers in the team, Agents says so, and Start an agent buil
   // A popover at a desk, under its button; Escape closes it.
   await page.getByTestId('start-agent').click();
   const dialog = page.getByTestId('run-command');
+  await expect(page.getByTestId('run-command-how')).toContainText("This doesn't start the agent.");
   await expect(dialog).toBeVisible();
   await expect(page.getByTestId('run-command-done')).toBeHidden();
   await expect.poll(() => asked.includes('konjir_list_profiles')).toBe(true);

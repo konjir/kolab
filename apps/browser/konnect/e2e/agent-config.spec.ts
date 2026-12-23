@@ -1,7 +1,7 @@
 /**
  * Ann's instructions, profiles and memory in hub (src/routes/[team=team]/instructions, profiles,
- * note, version, changes), against the local konnect of playwright.config.ts: a profile in its five
- * sections with one Save, the save refused when it was written elsewhere meanwhile; memory, a
+ * note, version, changes), against the local konnect of playwright.config.ts: a profile's settings
+ * under their headings with one Save, the save refused when it was written elsewhere meanwhile; memory, a
  * disclosure read when it opens; and Changes, the one history, where a version and a removed
  * profile are put back. Each test names what it writes afresh, so a test run again writes over
  * nothing of the last.
@@ -100,7 +100,7 @@ test('her instructions in hub are edited, saved and read again; their history is
   await expect(page.locator('[data-testid^="change-"]')).toHaveCount(0);
 });
 
-test('a profile is made, edited in its five sections with names chosen from hub, saved with one Save, refused when it was written elsewhere meanwhile, removed, and put back from Changes', async ({ page }) => {
+test('a profile is made, edited with names chosen from hub, saved with one Save, refused when it was written elsewhere meanwhile, removed, and put back from Changes', async ({ page }) => {
   const name = `rev-${stamp()}`;
   const made = asked(page);
   await signIn(page, '/hub/agents');
@@ -118,14 +118,11 @@ test('a profile is made, edited in its five sections with names chosen from hub,
   await page.getByTestId('new-profile').fill(name);
   await page.getByTestId('new-profile-create').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/profiles/${name}`);
-  // Five sections, in this order.
-  await expect(page.getByTestId('profile-editor').locator('h2')).toHaveText(['What it is', 'How it runs', 'Who it obeys', 'What wakes it']);
-  // What a change does and when, over all of it and in each section.
-  await expect(page.getByTestId('profile-when')).toContainText(`every agent of yours in hub that runs with ${name}`);
-  await expect(page.getByTestId('profile-when')).toContainText('purpose, instructions and schedules soon after you save');
-  await expect(page.getByTestId('when-what')).toContainText('soon after you save');
-  for (const fixed of ['when-runs', 'when-obeys', 'when-wakes']) await expect(page.getByTestId(fixed)).toContainText("at the agent's next start");
-  await expect(page.getByTestId('directed-by-help')).toContainText('They count only with Me chosen above');
+  // Its settings in two groups, by when a change reaches a running agent, then what Save doesn't write.
+  await expect(page.getByTestId('profile-editor').locator('h2')).toHaveText(['Applies without a restart', 'Applies after a restart', 'Memory and history']);
+  await expect(page.getByTestId('group-live').locator('h3')).toHaveText(['Purpose', 'Instructions', 'Schedules']);
+  await expect(page.getByTestId('group-start').locator('h3')).toHaveText(['Who can give it work', 'Agents that can give it work', 'What it can do without asking', 'Channels that wake it', 'Model', 'MCP servers']);
+  await expect(page.getByTestId('profile-used-by')).toContainText('none of your agents yet');
   // Start, in the bar: the command that starts an agent with it, this profile chosen, the agent named.
   await page.getByTestId('start-agent').click();
   await page.getByTestId('run-agent-new').fill('reviewer-9');
@@ -140,22 +137,26 @@ test('a profile is made, edited in its five sections with names chosen from hub,
 
   await page.getByTestId('profile-purpose').fill('Reviews pull requests');
   await page.getByTestId('profile-instructions').fill('Read the whole diff before saying anything.');
-  await page.getByTestId('act-for-team').click();
-  // Her own agents that direct it, in the same card, and the channels that wake it, are hub's, chosen.
+  // Her own agents that direct it, and the channels that wake it, are hub's, chosen.
   await page.getByTestId('profile-directed-by-kj').click();
+  // They count with "Only me" alone, so with the team chosen they aren't shown; what was chosen is kept.
+  await page.getByTestId('act-for-team').click();
+  await expect(page.getByTestId('profile-directed-by')).toHaveCount(0);
   await page.getByTestId('profile-wake-on-general').click();
   await page.getByTestId('level-edits').click();
   await expect(page.getByTestId('level-tools')).toHaveCount(0);
   await expect(page.getByTestId('profile-save')).toHaveText('Save in hub');
   await page.getByTestId('profile-save').click();
   await expect(page.getByTestId('profile-save')).toHaveText('Saved');
+  await expect(page.getByTestId('profile-saved')).toContainText('the change applies when you next start one');
 
   made.length = 0;
   await page.reload();
   await expect(page.getByTestId('profile-purpose')).toHaveValue('Reviews pull requests');
   await expect(page.getByTestId('profile-instructions')).toHaveValue('Read the whole diff before saying anything.');
   await expect(page.getByTestId('act-for-team')).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByTestId('profile-directed-by-kj')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('profile-directed-by')).toHaveCount(0);
+  expect((await (await as('ann')).readConfig(name)).profile?.directed_by).toStrictEqual(['kj']);
   await expect(page.getByTestId('profile-wake-on-general')).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('level-edits')).toHaveAttribute('aria-checked', 'true');
   // The page reads neither its notes nor its versions until she asks.

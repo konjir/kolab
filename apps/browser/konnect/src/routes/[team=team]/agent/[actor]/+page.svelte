@@ -3,10 +3,10 @@
   is. One of yours (docs/plans/konnect-control-board.md, step 2): what it is doing, what it needs
   of you (in the board's words), whether it is signed in here, and what a running one started
   with, as a short list, its profile marked when that has moved on since; the profile it runs with
-  chosen here, with what the choice does and when each part of it takes effect under the select (a
-  running agent is told of its instructions, memory and schedules; the rest is fixed as it starts,
-  saidHere and levelFor in the CLI), and a refused choice said there too; and what you do with it, in one card:
-  message it, start it (RunCommand's dialog, the agent fixed), clear your conversation with it, and
+  chosen here, with what a profile is and when a choice reaches the agent said above the select (as
+  REACHES, agent-config.ts, has it), what the chosen one gives it, grouped as its page is, and a row to that page under it,
+  and a refused choice said there too; and what you do with it, in one card:
+  message it, get the command that starts it (RunCommand's dialog, the agent fixed), clear your conversation with it, and
   remove it from the team, which asks first. Someone else's: its state and whether it is signed in
   here, a button for your own DM with it, and its owner. Back goes to Agents for one of yours, to
   the team's home for anyone else's. Under the profile, what it is told (step 6): the assembled
@@ -18,14 +18,14 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { Avatar, Icon, presenceOf } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
-  import { DELETED_ACCOUNT } from '@konjir/types';
-  import { behind, harnessName, needsOf, saidOf, stateWord } from '#lib/agent-config.ts';
+  import { DELETED_ACCOUNT, HARNESS_NAMES, HARNESSES } from '@konjir/types';
+  import { ACT_FOR_CHOICES, actForShown, behind, harnessName, LEVEL_CHOICES, REACHES, needsOf, saidOf, stateWord } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import ClearConversation from '#lib/ClearConversation.svelte';
   import { handleOf, isGone } from '#lib/names.ts';
   import { conversationsQuery, meQuery, membersQuery, myAgentsQuery, profilesQuery } from '#lib/queries.svelte.ts';
   import { session } from '#lib/session.svelte.ts';
-  import { conversationHref, memberHref, teamHome, teamHref } from '#lib/routes.ts';
+  import { conversationHref, memberHref, profileHref, teamHome, teamHref } from '#lib/routes.ts';
   import PromptPreview from '#lib/config/PromptPreview.svelte';
   import RunCommand from '#lib/config/RunCommand.svelte';
   import Screen from '#lib/Screen.svelte';
@@ -52,8 +52,10 @@
   /** What it needs of its owner, in the board's words: its state is its best session's, and a note is a blocked or failed one's, so the note is said here and not after the state. */
   const needs = $derived(status ? needsOf(status) : []);
   const chosen = $derived(status?.profile ?? null);
+  /** The chosen profile as it is now, for what it gives the agent. */
+  const chosenNow = $derived(chosen === null ? undefined : profiles.data?.find((p) => p.name === chosen));
   const now = $derived(runs?.profile ? profiles.data?.find((p) => p.name === runs.profile) : undefined);
-  /** The button Start was opened from, while it is open. */
+  /** The button the start command was opened from, while it is open. */
   let starting = $state<HTMLElement>();
   let clearing = $state(false);
   let busy = $state(false);
@@ -117,6 +119,7 @@
     </section>
     <section class="k-section">
       <h2 class="k-section-title">Profile</h2>
+      <p class="k-body small" id="profile-help" data-testid="agent-profile-help">A profile is a reusable setup: instructions, permissions, what wakes the agent, its model and tools. Choosing one here saves it at once and doesn't restart the agent.</p>
       <div class="k-card">
         <label class="k-row">
           <span class="k-row-label">Runs with</span>
@@ -129,21 +132,29 @@
         {#if chosen !== null && profiles.data && !profiles.data.some((p) => p.name === chosen)}
           <p class="k-body small gone" data-testid="agent-profile-gone">Profile {chosen} is gone: it won't start until you choose another, or none.</p>
         {/if}
-        <div class="help" id="profile-help" data-testid="agent-profile-help">
-          <p>A profile is a setup you write once and can give to any of your agents. It adds to your own instructions and memory. Your choice is saved for {handle} in {data.team} as soon as you make it; it doesn't start or restart the agent.</p>
-          <dl>
-            <dt>If it is running, soon after you choose</dt>
-            <dd>The profile's instructions, memory and schedules. The agent is told to read its instructions again, and its session carries on.</dd>
-            <dt>The next time you start it with <code>konnect agent run</code></dt>
-            <dd>Everything else: its permission level, model and MCP servers, whose messages it acts on, and which channels wake it. Until then it keeps the ones it started with. Started on another machine with <code>--on</code>, it runs at ask, whatever the profile's level.</dd>
-            <dt>With None</dt>
-            <dd>It has the team's guidance and your own instructions and memory, acts on your messages, and runs at ask: it asks before it changes anything, except what its harness's own settings already allow.</dd>
-          </dl>
-          <p>Starting it with <code>--profile</code> changes this choice too.</p>
-        </div>
+        {#if chosen === null || chosenNow}
+          <div class="gives" data-testid="agent-profile-gives">
+            <h3>{REACHES.live.title}</h3>
+            <dl class="facts">
+              {#if chosenNow?.purpose}<div><dt>Purpose</dt><dd>{chosenNow.purpose}</dd></div>{/if}
+              <div><dt>Instructions</dt><dd>{chosenNow?.instructions_chars ? "Your own, and the profile's" : 'Your own'}</dd></div>
+              <div><dt>Memory</dt><dd>{chosenNow ? `Your own, and the profile's (${chosenNow.notes} ${chosenNow.notes === 1 ? 'note' : 'notes'})` : 'Your own'}</dd></div>
+              <div><dt>Schedules</dt><dd>{chosenNow?.schedules || 'None'}</dd></div>
+            </dl>
+            <h3>{REACHES.start.title}</h3>
+            <dl class="facts">
+              <div><dt>Takes work from</dt><dd>{ACT_FOR_CHOICES.find((c) => c.value === actForShown(chosenNow?.act_for))?.label}{actForShown(chosenNow?.act_for) === 'me' && chosenNow?.directed_by.length ? `, and my agents ${chosenNow.directed_by.join(', ')}` : ''}</dd></div>
+              <div><dt>Without asking</dt><dd>{LEVEL_CHOICES.find((c) => c.value === (chosenNow?.permissions?.level ?? 'ask'))?.says}</dd></div>
+              <div><dt>Woken by</dt><dd>{['Mentions and direct messages', ...(chosenNow?.wake_on ?? []).map((c) => `#${c}`)].join(', ')}</dd></div>
+              <div><dt>Model</dt><dd>{HARNESSES.flatMap((h) => (chosenNow?.models?.[h] ? [`${HARNESS_NAMES[h]}: ${chosenNow.models[h]}`] : [])).join(', ') || 'Default'}</dd></div>
+              <div><dt>MCP servers</dt><dd>{chosenNow?.mcp?.map((m) => m.name).join(', ') || 'None'}</dd></div>
+            </dl>
+          </div>
+        {/if}
+        {#if chosenNow}<a class="k-row" href={profileHref(data.team, chosenNow.name)} data-testid="agent-profile-open"><Icon name="profiles" /><span class="k-row-label">See or change profile {chosenNow.name}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>{/if}
       </div>
       {#if profileProblem}<p class="k-problem" role="alert" data-testid="agent-profile-problem">{profileProblem}</p>{/if}
-      {#if changedTo !== undefined}<p class="k-body small" role="status" data-testid="agent-profile-changed">Saved: {changedTo ?? 'no profile'}. {doing ? 'It is running, so its instructions, memory and schedules change soon, and the rest at its next start.' : "It isn't running, so all of it applies when you next start it."}</p>{/if}
+      {#if changedTo !== undefined}<p class="k-body small" role="status" data-testid="agent-profile-changed">Saved: {changedTo ?? 'no profile'}. {doing ? `${label} is running: it gets the instructions, memory and schedules shortly. Restart it to apply the rest.` : `${label} isn't running, so all of it applies when you next start it.`}</p>{/if}
     </section>
     <section class="k-section">
       <PromptPreview team={data.team} agent={label} owner={m?.owner} profile={chosen} />
@@ -151,7 +162,7 @@
     <section class="k-section">
       <div class="k-card" data-testid="agent-actions">
         <a class="k-row" href={conversationHref(data.team, 'dm', actor)} data-testid="message-agent"><Icon name="message" /><span class="k-row-label">Message {handle}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
-        <button type="button" class="k-row" data-testid="start-agent" onclick={(e) => { starting = e.currentTarget; }}><Icon name="agent" /><span class="k-row-label">Start</span></button>
+        <button type="button" class="k-row" data-testid="start-agent" onclick={(e) => { starting = e.currentTarget; }}><Icon name="agent" /><span class="k-row-label">Get start command</span></button>
         {#if conversations.data?.conversations.some((c) => c.with === actor)}
           <button type="button" class="k-row" data-testid="clear-conversation" onclick={() => { clearing = true; }}><Icon name="history" /><span class="k-row-label">Clear conversation…</span></button>
         {/if}
@@ -188,13 +199,10 @@
   .facts > div { display: flex; gap: 12px; padding: 9px 14px; }
   .facts dt { flex: 0 0 5.5em; color: var(--ink-muted); }
   .facts dd { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
-  /* What the choice of profile does, and when: each moment named, with what changes then under it. */
-  .help { padding: 12px 14px 14px; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-muted); overflow-wrap: anywhere; }
-  .help p, .help dl, .help dd { margin: 0; }
-  .help dl { padding: 10px 0; }
-  .help dt { font-weight: 600; color: var(--ink); }
-  .help dd + dt { margin-top: 10px; }
-  .help code { font-family: var(--font-mono); }
+  .gives { padding: 4px 0 8px; font-size: var(--fs-sm); }
+  .gives h3 { padding: 10px 14px 4px; font-size: var(--fs-sm); font-weight: 700; }
+  .gives .facts > div { padding: 5px 14px; }
+  .gives dt { flex-basis: 9em; }
   .behind { color: var(--stale); white-space: nowrap; }
   select { max-width: 60%; }
 </style>

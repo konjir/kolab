@@ -1,5 +1,5 @@
 <!--
-  Start an agent (docs/plans/konnect-control-board.md, step 1): a dialog that opens as it is
+  Get start command (docs/plans/konnect-control-board.md, step 1): it starts nothing itself, and says so. A dialog that opens as it is
   mounted, so the person's profiles and teams are read when it opens, not with the page. In it, the
   command to run on a machine (docs/plans/konnect-agent-config.md, 13): an agent (one of the
   person's in the team, or a new name), a profile (the agent's own first, any other of theirs, or
@@ -69,9 +69,10 @@
   {onclose} onpointerdown={press} onclick={outside}>
   <div class="run">
     <div class="head">
-      <h2 id="run-title">{fixedAgent !== undefined ? `Start ${fixedAgent}` : startProfile ? `Start an agent with ${startProfile}` : 'Start an agent'}</h2>
+      <h2 id="run-title">{fixedAgent !== undefined ? `Command to start ${fixedAgent}` : startProfile ? `Command to start an agent with ${startProfile}` : 'Command to start an agent'}</h2>
       <button type="button" class="done" class:hidden={desk.current} data-testid="run-command-done" onclick={() => dialog?.close()}>Done</button>
     </div>
+    <p class="small" data-testid="run-command-how">This doesn't start the agent. Choose how it should run, copy the command, and run it in a terminal on the machine where the agent will work. That machine needs konnect's command line.</p>
     {#if fixedAgent === undefined}
       <h3 class="k-section-title">Agent</h3>
       <div class="k-card" role="radiogroup" aria-label="Agent" data-testid="run-agent">
@@ -86,21 +87,22 @@
       {#each offered as p (p.name)}
         <Choice testid="run-profile-{p.name}" label={p.name} detail={p.kept ? `${agent} runs with it now` : p.purpose} chosen={profile === p.name} onchoose={() => { chosenProfile = p.name; }} />
       {/each}
-      <Choice testid="run-profile-none" label="None" detail="Your instructions and memory alone, at ask." chosen={profile === null} onchoose={() => { chosenProfile = null; }} />
+      <Choice testid="run-profile-none" label="None" detail="Only your own instructions and memory. It asks before it changes anything." chosen={profile === null} onchoose={() => { chosenProfile = null; }} />
     </div>
-    <h3 class="k-section-title">Harness</h3>
-    <div class="k-card harness" role="radiogroup" aria-label="Harness" data-testid="run-harness">
+    <h3 class="k-section-title">Run it in</h3>
+    <div class="k-card harness" role="radiogroup" aria-label="Run it in" data-testid="run-harness">
       {#each HARNESSES as h (h)}
         <button type="button" role="radio" aria-checked={harness === h} data-testid="run-harness-{h}" onclick={() => { harness = h; }}>{HARNESS_NAMES[h]}</button>
       {/each}
     </div>
     {#each cannot as line, i (i)}<p class="k-notice" data-testid="run-cannot"><Icon name="info" />{line}</p>{/each}
     {#if 'line' in made}
+      <h3 class="k-section-title">Command</h3>
       <div class="cmd">
         <code data-testid="run-command-line">{made.line}</code>
         <button type="button" class="k-text-button" onclick={copy} aria-label="Copy the command" data-testid="run-command-copy"><Icon name={copied ? 'check' : 'copy'} size={16} />{copied ? 'Copied' : 'Copy'}</button>
       </div>
-      <p class="small">Run it on the machine the agent works on, with konnect's command line.{profile !== null || kept ? ` It runs with ${profile ?? 'no profile'} from then on, wherever it starts.` : ''}</p>
+      {#if profile !== null || kept}<p class="small">Running it also saves {profile === null ? 'no profile' : `profile ${profile}`} as {agent}'s choice for later starts.</p>{/if}
     {:else}
       <p class="k-hint" data-testid="run-command-problem">{made.problem}</p>
     {/if}
@@ -129,7 +131,7 @@
   .cmd { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); }
   /* Copying isn't destructive: the accent on hover, not the app's text buttons' boundary red. */
   .cmd .k-text-button:hover { color: var(--accent); }
-  .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-sm); }
+  .cmd code { flex: 1; min-width: 0; padding: 6px 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-sm); }
   .small { margin: 0; font-size: var(--fs-sm); color: var(--ink-muted); }
   @media (max-width: 520px) {
     .sheet { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; }
