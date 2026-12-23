@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { KonnectRefused } from '@konjir/konnect-client';
 import type { ActFor, AgentProfile } from '@konjir/types';
 import {
-  ACT_FOR_CHOICES, accountsOf, actForShown, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, isUnwritten, LIMITS,
+  ACT_FOR_CHOICES, accountsOf, savedSaid, actForShown, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, isUnwritten, LIMITS,
   namesOf, noteNameProblem, permissionsOf, profileNameProblem, saidOf, toggled, wakeOnProblem, whatOf,
   behind, boardOrder, boardRuns, needsOf, stateWord, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
   emptyMcpForm, formOf, looksSecret, mcpFormProblem, mcpWhat, modelsDraftOf, modelsOf, serverOf, urlLooksSecret,
@@ -263,5 +263,17 @@ describe('the command to run, and the teams to copy from', () => {
   test('the teams to copy from are the person\'s others, by name', () => {
     expect(otherTeams([{ team: 'hub' }, { team: 'zed' }, { team: 'acme' }], 'hub')).toStrictEqual(['acme', 'zed']);
     expect(otherTeams(undefined, 'hub')).toStrictEqual([]);
+  });
+});
+
+describe('what is said once a profile is saved', () => {
+  test('names the running agents, and which changes reach them now and which need a restart', () => {
+    expect(savedSaid({ instructions: 'x', permissions: { level: 'edits' }, models: {} }, ['kj', 'rev'])).toBe(
+      'Saved. kj and rev will get the change to Instructions shortly. Restart kj and rev to apply the change to What it can do without asking and Model.');
+    expect(savedSaid({ purpose: 'x' }, ['kj'])).toBe('Saved. kj will get the change to Purpose shortly.');
+  });
+  test('says a change waits when none is running, and no more than it knows', () => {
+    expect(savedSaid({ purpose: 'x' }, [])).toContain('applies when you next start one');
+    expect(savedSaid({ purpose: 'x' }, undefined)).toBe('Saved.');
   });
 });

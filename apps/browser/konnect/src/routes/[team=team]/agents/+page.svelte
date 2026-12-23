@@ -3,7 +3,7 @@
   step 1), a row each from konjir_list_my_agents_status, which the agents' resource keeps live:
   its state, its name (opening its page), what it needs of them, what it runs with, its newest
   message's time, and a way to message it. Those that need the person are first, then the running,
-  then the stopped. Above it, Start an agent, a dialog (RunCommand) that reads nothing until it is
+  then the stopped. Above it, Get start command, a dialog (RunCommand) that reads nothing until it is
   opened; under it, what an agent of theirs is told, in the order it is told it: the team's
   guidance, their instructions, and their profiles.
   Teammates' agents aren't here: they are in Chats, under their owners.
@@ -23,7 +23,7 @@
   const status = myAgentsQuery(() => data.team);
   const nameOf = (agent: string) => displayName(agent, members.data?.members);
   const board = $derived(boardOrder(status.data?.agents ?? [], (a) => nameOf(a.agent)));
-  /** The button Start was opened from, while it is open. */
+  /** The button the start command was opened from, while it is open. */
   let starting = $state<HTMLElement>();
 </script>
 
@@ -33,7 +33,7 @@
   <section class="k-section">
     <div class="top">
       <h2 class="k-section-title">Your agents in {data.team}</h2>
-      <button type="button" class="kb fill small" data-testid="start-agent" onclick={(e) => { starting = e.currentTarget; }}><Icon name="add" size={16} />Start an agent</button>
+      <button type="button" class="kb fill small" data-testid="start-agent" onclick={(e) => { starting = e.currentTarget; }}>Get start command</button>
     </div>
     {#if board.length}
       <div class="k-card" data-testid="my-agents">
@@ -54,7 +54,7 @@
         {/each}
       </div>
     {:else if status.data}
-      <p class="k-hint" data-testid="no-agents">You have no agents in {data.team} yet. Start one, from the machine it works on.</p>
+      <p class="k-hint" data-testid="no-agents">You have no agents in {data.team} yet. Get start command, above, gives you the command to run on the machine where one will work.</p>
     {:else if status.error}
       <p class="k-problem" role="alert">{status.error.message}</p>
     {:else}

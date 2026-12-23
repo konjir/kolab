@@ -66,11 +66,11 @@ A path below with no folder before `lib/` or `routes/` is under `apps/browser/ko
 - **Needs you** is any of `needs_you.blocked`, `failed`, `mentioned_unread`, `capped` or `not_running_with_unread` above zero.
 - **A row says,** in this order: the state's dot and word; the name; what it needs ("Waiting on you: <note>", "Its last turn failed: <note>", "3 unread, not running", "2 for you", "1 past the reply cap"); then `harness · machine · level · profile` from `runs`, or the kept `profile` alone when it isn't running; the last message's time; Message.
 - **The name opens the agent's page,** as today. One line at a desk, wrapping to two on a phone.
-- **Above the board:** Start an agent, a button. **Under it:** one card, Instructions and Profiles, in place of "What they're told" and its paragraph.
-- **Start is a dialog.** `RunCommand` becomes its body: name (one of yours or a new one), profile, harness, the line, Copy. Use `<dialog>` as `TeamMenu.svelte` does: a popover at a desk, a sheet on a phone.
+- **Above the board:** Get start command, a button. **Under it:** one card, Instructions and Profiles, in place of "What they're told" and its paragraph.
+- **The start command is a dialog.** The app starts nothing: the button and the dialog say so (Lee, 2026-12-23). `RunCommand` becomes its body: name (one of yours or a new one), profile, harness, the line, Copy. Use `<dialog>` as `TeamMenu.svelte` does: a popover at a desk, a sheet on a phone.
 - **Its body is mounted only while it is open,** so the profiles and teams are read then, not with the page.
 - **Keep** `panelLine`, `runProfiles` and `harnessCannot` in `lib/agent-config.ts`, and their tests.
-- **With no agents:** the hint that is there, and the Start button.
+- **With no agents:** the hint that is there, and the Get start command button.
 
 Done when: the board shows every field above for a seeded running agent and a stopped one; a message between two agents updates it with one request; the page reads no profiles until Start opens. e2e: `agents.spec.ts`, `agent-config.spec.ts`.
 
@@ -81,8 +81,8 @@ Done when: the board shows every field above for a seeded running agent and a st
 For one of yours:
 
 - **Facts as a short list:** state and its `note`; harness and its version; machine; level; profile and version, marked when `behind` says so; konnect's version. The "konnect too old to say" line stays for a running agent with no `runs`.
-- **Profile is one `<select>`:** None, then each profile. The "gone" warning stays. Under it, what the choice does and when: a running agent's instructions, memory and schedules change soon after, everything else at its next start.
-- **Actions in one card:** Message, Start (the dialog, agent fixed), Clear conversation (`ClearConversation.svelte`, `own`, when a conversation with it exists), Remove from the team.
+- **Profile is one `<select>`:** None, then each profile. The "gone" warning stays. Above it, what a profile is. Under it, what the chosen profile gives, in the same two groups as the profile's page, and a row to that page.
+- **Actions in one card:** Message, Get start command (the dialog, agent fixed), Clear conversation (`ClearConversation.svelte`, `own`, when a conversation with it exists), Remove from the team.
 - **Remove** asks first, in People's words (`members/+page.svelte`), calls `removeAgent`, invalidates the members and `keys.myAgents`, and goes to Agents.
 - **Goes:** the inline `RunCommand`, the two links under "What it is told" (step 6 puts the prompt itself under that name), and About.
 
@@ -102,9 +102,9 @@ A profile's page, in this order, with one Save as today:
 4. **What wakes it:** channels (`wake_on`) and its schedules, read-only, in one card.
 5. **Memory, History, Remove:** Memory is a disclosure, closed at first, whose notes are read when it opens. History is a row that opens Changes for this profile. Remove is last.
 
-- **Each setting says what it does and when a change takes effect:** purpose, instructions and schedules reach a running agent soon after a save; level, model, MCP servers, who it obeys and the channels that wake it hold from its next start.
+- **Regrouped (2026-12-23), in place of the order above:** by when a saved change reaches a running agent. "Applies without a restart": purpose, instructions, what it is told, schedules. "Applies after a restart": who can give it work, the agents that can, what it can do without asking, the channels that wake it, model, MCP servers. Then, below Save, Memory and history. Each setting is a `Setting`: its name, one sentence, and rarer cases behind "More about this". The page says at its top which agents use the profile. One Save for both groups stays in sight, and says which running agents get the change and which need a restart. The agents that can give it work show only with "Only me" chosen, where alone they count.
 - **"Not set" goes** from Who it obeys. A profile whose `act_for` is null shows Me chosen, which is how the CLI reads it (`ACT_FOR_GIVEN`). Showing it must not make the draft dirty; only a choice writes.
-- **Start** is a button in the screen's bar (`Screen`'s `bar`), opening the dialog with the profile fixed.
+- **Get start command** is a button in the screen's bar (`Screen`'s `bar`), opening the dialog with the profile fixed.
 
 Changes:
 

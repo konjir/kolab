@@ -97,22 +97,19 @@ export function wakeOnProblem(names: readonly string[]): string | undefined {
  * shown as Me, which is how konnect's command line reads it; only a choice writes one.
  */
 export const ACT_FOR_CHOICES: { value: ActFor; label: string; says: string }[] = [
-  { value: 'me', label: 'Me', says: 'It carries out what you ask of it, and answers everyone else.' },
-  { value: 'team', label: 'Your team', says: 'It carries out what anyone in your team asks of it. So that nobody can change them through it, it can\'t write your instructions, profiles, schedules or memory.' },
-  { value: 'nobody', label: 'Nobody', says: 'It reads and answers, and carries out nobody\'s messages.' },
+  { value: 'me', label: 'Only me', says: 'It answers anyone, but carries out only what you ask.' },
+  { value: 'team', label: 'Anyone in the team', says: 'It carries out what any member asks. It can\'t change your instructions, profiles, schedules or memory.' },
+  { value: 'nobody', label: 'Nobody', says: 'It reads and answers, and carries out nothing it is asked in konnect.' },
 ];
 /** The choice a profile's `act_for` shows as. */
 export const actForShown = (act_for: ActFor | null | undefined): ActFor => act_for ?? 'me';
 
 /** The three levels (docs/plans/konnect-agent-config.md, 8), each with what the agent does without asking. A profile that names none is ask. */
 export const LEVEL_CHOICES: { value: PermissionLevel; label: string; says: string }[] = [
-  { value: 'ask', label: 'Ask', says: 'It asks before it changes anything, except what its harness\'s own settings already allow.' },
-  { value: 'edits', label: 'Edits', says: 'It edits files in its folder without asking. Codex also runs commands there without asking; Claude Code and OpenCode still ask before most commands.' },
-  { value: 'all', label: 'All', says: 'It asks nothing, and does whatever its harness can: any file, any command, the network.' },
+  { value: 'ask', label: 'Ask', says: 'It asks before it changes anything.' },
+  { value: 'edits', label: 'Edits', says: 'It edits files in its folder without asking. Claude Code and OpenCode still ask before most commands; Codex runs them in that folder without asking.' },
+  { value: 'all', label: 'All', says: 'It never asks: any file, any command, the network.' },
 ];
-
-/** Said with the level: what stands in its place. */
-export const LEVEL_EXPLAINED = 'A flag for the same thing, typed after the harness\'s name, wins over it, and an agent started from another machine runs at ask whatever is chosen here.';
 
 /** A model for each harness, as the form holds them: '' for the harness's own default. */
 export type ModelsDraft = Record<Harness, string>;
@@ -154,9 +151,46 @@ export function changesOf(read: ProfileDraft, d: ProfileDraft): ProfileChanges {
   return out;
 }
 
+/**
+ * When a saved change reaches an agent already running: `live`, soon after, as konnect's CLI tells it
+ * (changeNotice, config.ts; ScheduleTimer); `start`, once it is restarted, being fixed as it starts
+ * (saidHere, levelFor and profileStart, cmd-agent.ts). This changes when the CLI does.
+ */
+export type Reach = 'live' | 'start';
+export const REACHES: Record<Reach, { title: string; says: string }> = {
+  live: { title: 'Applies without a restart', says: 'A running agent picks these up shortly after you save.' },
+  start: { title: 'Applies after a restart', says: 'A running agent keeps what it started with until you stop it and start it again.' },
+};
+
+/** Each of a profile's settings by the name its page gives it, and when a change to it reaches a running agent. */
+export const SETTINGS = {
+  purpose: { name: 'Purpose', reach: 'live' },
+  instructions: { name: 'Instructions', reach: 'live' },
+  act_for: { name: 'Who can give it work', reach: 'start' },
+  directed_by: { name: 'Agents that can give it work', reach: 'start' },
+  permissions: { name: 'What it can do without asking', reach: 'start' },
+  wake_on: { name: 'Channels that wake it', reach: 'start' },
+  models: { name: 'Model', reach: 'start' },
+  mcp: { name: 'MCP servers', reach: 'start' },
+} as const satisfies Partial<Record<keyof ProfileChanges, { name: string; reach: Reach }>>;
+
+const listed = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+/** Said once a profile is saved: what became of the change in the agents that run with it. `running` is undefined when that isn't known. */
+export function savedSaid(changes: ProfileChanges, running: readonly string[] | undefined): string {
+  if (!running) return 'Saved.';
+  if (running.length === 0) return 'Saved. None of your agents is running with this profile, so the change applies when you next start one.';
+  const of = (reach: Reach) => Object.entries(SETTINGS).filter(([k, s]) => k in changes && s.reach === reach).map(([, s]) => s.name);
+  const live = of('live'), start = of('start');
+  return ['Saved.',
+    ...(live.length ? [`${listed(running)} will get the change to ${listed(live)} shortly.`] : []),
+    ...(start.length ? [`Restart ${listed(running)} to apply the change to ${listed(start)}.`] : []),
+  ].join(' ');
+}
+
 /** What is wrong with a profile's draft, the first thing, or nothing. */
 export function draftProblem(d: ProfileDraft): string | undefined {
-  if (isOver(d.purpose.trim(), LIMITS.purpose)) return `What it is for is at most ${LIMITS.purpose} characters.`;
+  if (isOver(d.purpose.trim(), LIMITS.purpose)) return `A purpose is at most ${LIMITS.purpose} characters.`;
   if (isOver(d.instructions, LIMITS.instructions)) return `Instructions are at most ${LIMITS.instructions.toLocaleString('en-US')} characters.`;
   if (d.mcp.length > MAX_PROFILE_MCP) return `A profile has at most ${MAX_PROFILE_MCP} MCP servers.`;
   return directedByProblem(d.directed_by) ?? wakeOnProblem(d.wake_on) ?? problemOf(() => checkModels(modelsOf(d.models)));

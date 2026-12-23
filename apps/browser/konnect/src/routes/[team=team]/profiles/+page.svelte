@@ -43,7 +43,7 @@
 <svelte:head><title>Profiles · {data.team} · konnect</title></svelte:head>
 
 <Screen back={teamHref(data.team, 'agents')} title="Profiles" testid="profiles">
-  <p class="k-body">A profile says how an agent that runs with it behaves: what it is told, whose messages it carries out, which channels wake it. Your profiles here are kept in {data.team}. A profile's page builds the command that starts an agent with it.</p>
+  <p class="k-body">A profile says how an agent that runs with it behaves: what it is told, whose messages it carries out, which channels wake it. Your profiles here are kept in {data.team}. Get start command, on a profile's page, gives you the command that starts an agent with it.</p>
   {#if profiles.error}<p class="k-problem" role="alert">{saidOf(profiles.error)}</p>{/if}
   <section class="k-section">
     <h2 class="k-section-title">Your profiles</h2>
