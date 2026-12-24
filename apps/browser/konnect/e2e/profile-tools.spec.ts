@@ -244,6 +244,8 @@ test('what stays on the page isn\'t asked about: a new note saved while more is 
   go();
   await expect(page).toHaveURL(`${KONNECT}/hub/note?name=${name}`);
   await expect(page.getByTestId('ask')).not.toBeVisible();
+  // Whoever is typing goes on where they were.
+  await expect(page.getByTestId('note-text')).toBeFocused();
   await expect(page.getByTestId('note-text')).toHaveValue('Sent, and more');
   await page.evaluate((to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }, `/hub/note?name=${name}&artifact=none-of-this-name`);
   await expect(page).toHaveURL(/artifact=/);
@@ -284,6 +286,27 @@ test('a reload that can\'t be read leaves what was typed', async ({ page }) => {
   await page.getByTestId('reload').click();
   await expect(page.getByTestId('profile-problem')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('profile-purpose')).toHaveValue('Typed');
+  await page.unroute('**/mcp');
+  // Offline, it says so, and nothing comes later to replace what is typed after.
+  await page.context().setOffline(true);
+  await page.getByTestId('reload').click();
+  await expect(page.getByTestId('profile-problem')).toContainText('You are offline');
+  await page.getByTestId('profile-purpose').fill('Typed on');
+  await page.context().setOffline(false);
+  await expect(page.getByTestId('moved')).toBeVisible();
+  // An answer that is slow in coming leaves what was typed while it was.
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  let asked = false;
+  await page.route('**/mcp', async (route) => { if (route.request().headers()['mcp-name'] === 'konjir_read_agent_config') { asked = true; await held; } await route.continue(); });
+  await page.getByTestId('reload').click();
+  await expect.poll(() => asked).toBe(true);
+  await page.getByTestId('profile-purpose').fill('Typed since');
+  const read = page.waitForResponse((r) => r.request().headers()['mcp-name'] === 'konjir_read_agent_config');
+  go();
+  await (await read).finished();
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('profile-purpose')).toHaveValue('Typed since');
   await page.unroute('**/mcp');
   await page.getByTestId('reload').click();
   await expect(page.getByTestId('profile-purpose')).toHaveValue('Elsewhere');

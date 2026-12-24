@@ -71,7 +71,8 @@
       refresh(of.team);
       if (isNew && !left) {
         made = true;
-        await goto(noteHref(team, profile, name), { replace: true });
+        // The same page: whoever is still typing keeps their place in it.
+        await goto(noteHref(team, profile, name), { replace: true, reset: false });
       }
     } catch (e) {
       if (isStale(e)) stale = true; else problem = saidOf(e);
@@ -80,10 +81,15 @@
   async function reload() {
     problem = undefined;
     // A note first written here that someone wrote meanwhile: there is one to read now.
-    // One that can't be read leaves what was typed as it is.
-    let n: AgentNote | undefined;
-    try { n = isNew ? await (await session.api(team)).note(profile, name) : (await note.refetch({ throwOnError: true })).data; } catch (e) { problem = saidOf(e); }
-    if (n && !left) { d.adopt({ version: n.version, value: { summary: n.summary, text: n.text } }); stale = false; if (isNew) { made = true; await goto(noteHref(team, profile, name), { replace: true }); } }
+    try {
+      const took = await d.reload(async () => {
+        const n = isNew ? await (await session.api(team)).note(profile, name) : (await note.refetch({ throwOnError: true })).data;
+        return n && !left ? { version: n.version, value: { summary: n.summary, text: n.text } } : undefined;
+      });
+      if (!took || left) return;
+      stale = false;
+      if (isNew) { made = true; await goto(noteHref(team, profile, name), { replace: true, reset: false }); }
+    } catch (e) { problem = saidOf(e); }
   }
   async function remove() {
     const of = { team, profile, name };

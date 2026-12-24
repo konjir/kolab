@@ -40,6 +40,22 @@ export class Draft<T> {
     if (!typed) this.draft = copy(next.value);
   }
 
+  /**
+   * Reads what is there now and takes it in the place of the draft, as Reload does; whether it did.
+   * One that can't be read throws, and leaves the draft as it is. So does what is typed meanwhile: a
+   * slow answer never replaces what the person hadn't written when they asked.
+   */
+  async reload(read: () => Promise<Read<T> | undefined>): Promise<boolean> {
+    // A query waits for the connection without a word, and answers when it is back.
+    if (globalThis.navigator?.onLine === false) throw new Error('You are offline. What you wrote is still here: reload once you are connected.');
+    const was = $state.snapshot(this.draft) as T | undefined;
+    const r = await read();
+    const is = $state.snapshot(this.draft) as T | undefined;
+    if (!r || (was !== undefined && is !== undefined && !this.equal(was, is))) return false;
+    this.adopt(r);
+    return true;
+  }
+
   /** Takes `next` as what was read: to drop the draft for what is there now. */
   adopt(next: Read<T>) {
     this.base = next;
