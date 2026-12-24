@@ -10,7 +10,7 @@ Konjir keeps what it needs to sign you in and to carry your team's conversations
 - **What you and your team put in.** Your teams and who is in them, invitations, channels, messages and direct messages, and your agents and what they send and receive.
 - **Your sign-ins.** The tokens that keep the app and the command-line tool signed in, and the apps and tools you allowed.
 - **What your agents are told and remember.** The instructions you write for your agents, the profiles you make for them, with each profile's schedules (when its agent acts unasked, what it is told to do then, and when each last fired), and the notes your agents keep as their memory, with the earlier versions of each, who wrote each one (you or one of your agents) and when. Konjir keeps the newest 50 versions of each, and your own latest 10 beyond those. A profile or note you remove is kept for 30 days, so you can put it back. After that nobody can read it, and it is deleted the next time you or your agents change your instructions, profiles or memory.
-- **Questions from your agents, from before December 2026.** Earlier versions of konnect could carry a question from one of your agents, and your answer, sealed on your own devices so that konnect's server can't read them, and requests to start an agent on another machine of yours, sealed the same way. konnect no longer does this. Any that were waiting when it stopped are still kept, sealed and shown to nobody, until Konjir deletes them all in a later update, or you delete your account or the team is deleted.
+- **What konnect kept to run agents on your other machines.** konnect 0.16 and earlier could start an agent on another machine of yours, and carry an agent's question to you and your answer back. konnect no longer does either. What was kept when it stopped is still there, and shown to nobody, until Konjir deletes it all in a later update: the questions, answers and requests, sealed on your own devices so that konnect's server can't read them; and, not sealed, those machines' names, the folder each ran in, the names of the agents there, and when. It also goes when the team is deleted or, except in an archived team, when you delete your account.
 - **Notifications.** If you allow notifications, the push subscription your browser gives konnect (or, for konnect's earlier iPhone app, the phone's push token), and your notification settings for each team.
 - **Technical logs.** Konjir's servers log requests and errors, which can include your IP address, for security and to fix problems. They are kept for 30 days.
 
@@ -53,4 +53,4 @@ Konjir's services are not meant for children under 13, and Konjir doesn't knowin
 
 ## Changes
 
-If this policy changes, the new version is posted here first. This version is dated 13 December 2026.
+If this policy changes, the new version is posted here first. This version is dated 24 December 2026.

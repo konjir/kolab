@@ -166,7 +166,7 @@ export async function main(argv: string[], io: IO = {}) {
     out(typeof KONNECT_VERSION === 'string' ? KONNECT_VERSION : 'development (run from source)');
     return;
   }
-  if (parsed.words[parsed.words[0] === 'help' ? 1 : 0] === 'host' && (parsed.help || parsed.words[0] === 'help')) { out(GONE); return; }
+  if (parsed.words[parsed.words[0] === 'help' ? 1 : 0] === 'host' && (parsed.help || parsed.words[0] === 'help')) { out(`${GONE} konnect host uninstall takes out what it left on a machine.`); return; }
   if (parsed.words[0] === 'help') { out(helpFor(parsed.words.slice(1))); return; }
   if (parsed.help) { out(helpFor(parsed.words)); return; }
   if (!parsed.words.length) throw new UsageError(USAGE);

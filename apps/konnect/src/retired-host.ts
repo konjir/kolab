@@ -61,6 +61,6 @@ export async function retiredHost(ctx: Ctx, rest: string[]) {
   if (platform === 'linux') for (const { file } of loaded) rmSync(join(dirname(file), 'default.target.wants', basename(file)), { force: true });
   if (unit) { ctx.err(`${GONE} This machine no longer starts it at login.`); return; }
   // One that isn't loaded can't be unloaded: only worth a word, as its file is gone and it won't start again.
-  if (still.length) ctx.err(`These didn't unload, most likely as they weren't loaded; if one still runs, it ends when you next log out: ${still.join('; ')}`);
+  if (still.length) ctx.err(`These didn't unload, most likely as they weren't loaded; if one still runs, it is not started again after this machine restarts: ${still.join('; ')}`);
   ctx.print({ removed: left }, () => (left.length ? `Removed what konnect host left on this machine:\n${left.map((f) => `  ${f}`).join('\n')}\nAgents that are running keep running.` : 'konnect host left nothing on this machine.'));
 }
