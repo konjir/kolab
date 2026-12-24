@@ -106,6 +106,14 @@ function directedBy(ctx: Ctx): string[] {
   }))];
 }
 /**
+ * Set in the background session of an OpenCode agent that was asked for from elsewhere: konnect
+ * agent run runs there, in front of OpenCode (startInBackground), and is to hold it as the machine
+ * that hosts said, at ask and with no leads of the profile's, not as a start typed on this machine.
+ */
+const ASKED = 'KONNECT_ASKED';
+const askedElsewhere = (ctx: Ctx) => !!ctx.env[ASKED];
+
+/**
  * What sets the agent's system prompt: the command line's own options, and where it gives none, the
  * profile's (`p`). The level is the profile's, read where the harness is started (levelFor, in levels.ts).
  */
@@ -115,7 +123,7 @@ const saidHere = (ctx: Ctx, p?: Profile | null): Said => {
   const actFor = says.actFor;
   if (ctx.args.directedBy?.length && actFor !== 'me') throw new UsageError(`--directed-by is for an agent that carries out your messages, and profile ${p?.name} says it carries out ${actFor === 'team' ? 'the team\'s' : 'nobody\'s'}: add --act-for me`);
   // The profile's leads go only where the command line's would: to an agent that carries out its owner's messages, started on this machine.
-  const leads = ctx.args.directedBy ? directedBy(ctx) : ctx.args.on === undefined ? says.directedBy : [];
+  const leads = ctx.args.directedBy ? directedBy(ctx) : ctx.args.on === undefined && !askedElsewhere(ctx) ? says.directedBy : [];
   const wakes = ctx.args.wakeOn.length || ctx.args.listen !== undefined ? wakeOn(ctx) : says.wakeOn;
   return { actFor, ...(leads.length ? { directedBy: leads } : {}), wakeOn: wakes, systemPrompt: ctx.args.systemPrompt };
 };
@@ -431,10 +439,11 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   const { team, name, tool, said } = a;
   const config = a.config !== undefined ? a.config : await configAsAgent(ctx, team, name, a.owner, a.asked?.profile, a.asked?.again);
   const profile = config?.profile?.name;
-  // Whether the service keeps this profile for the agent. Only one it doesn't keep is named to what is started: a name
-  // there is what the agent falls back to when none is kept, so it would bring the profile back after its person chose none.
+  // Whether the service keeps this profile for the agent. Only one it doesn't keep, and that the start itself named, is
+  // named to what is started: a name there is what the agent falls back to when none is kept, so any other would bring a
+  // profile back after its person chose none.
   const profileKept = profile !== undefined && (a.config !== undefined ? a.entryProfile === undefined : config?.agent?.profile === profile);
-  const unkept = profileKept ? undefined : profile;
+  const unkept = profileKept ? undefined : a.config !== undefined ? a.entryProfile : a.asked?.profile;
   // The level its harness is held to: the profile's; ask when the start was asked from elsewhere.
   const runs = levelFor({ tool, profile: config?.profile, elsewhere: a.asked !== undefined });
   const entry = entryFor(ctx, team, name, said, unkept, { harness: tool, ...(runs.level ? { level: runs.level } : {}) });
@@ -457,7 +466,7 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
     // OpenCode is woken by the konnect that started it, so in the background it is konnect that
     // runs there, with OpenCode in front of it; the others run by themselves.
     const self = (ctx.io.self ?? (() => konnectCommand(undefined, ctx.env)))();
-    kept = { cmd: self.command, args: [...self.args, '--team', team, 'agent', 'run', '--act-for', said.actFor ?? 'nobody', ...(said.directedBy ?? []).flatMap((l) => ['--directed-by', l]), ...(unkept ? ['--profile', unkept] : []), ...said.wakeOn.flatMap((c) => ['--wake-on', c]), ...(said.systemPrompt !== undefined ? ['--system-prompt', said.systemPrompt] : []), name, tool, ...a.extra], env: carried };
+    kept = { cmd: self.command, args: [...self.args, '--team', team, 'agent', 'run', '--act-for', said.actFor ?? 'nobody', ...(said.directedBy ?? []).flatMap((l) => ['--directed-by', l]), ...(unkept ? ['--profile', unkept] : []), ...said.wakeOn.flatMap((c) => ['--wake-on', c]), ...(said.systemPrompt !== undefined ? ['--system-prompt', said.systemPrompt] : []), name, tool, ...a.extra], env: { ...carried, ...(a.asked !== undefined ? { [ASKED]: '1' } : {}) } };
   } else {
     // konnect commands run inside the harness act as the agent, never as the person; the hook that wakes it reads the same.
     kept = { cmd: run.cmd, args: run.args, env: { ...carried, ...run.env, ...entry.env } };
@@ -607,8 +616,8 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       return runOn(ctx, team, givens, tool, saidHere(ctx, configOf(given.name)?.profile), mine, `agent run --on ${ctx.args.on}${count !== undefined ? ` --count ${count}` : ''} ${given.name} ${tool}`,
         { ...(ctx.args.profile ? { profile: ctx.args.profile } : {}) });
     }
-    // The level each is held to here: its profile's, else ask.
-    const runsOf = (name: string): Runs => levelFor({ tool, profile: configOf(name)?.profile });
+    // The level each is held to here: its profile's, else ask; ask when a machine that hosts started this (ASKED).
+    const runsOf = (name: string): Runs => levelFor({ tool, profile: configOf(name)?.profile, elsewhere: askedElsewhere(ctx) });
     const kind = ctx.args.background ? await multiplexer(ctx) : undefined;
     if (ctx.args.background) {
       if (!kind) throw new Error('konnect agent run --background keeps the harness in tmux or screen, and neither is installed here: install tmux, or run it without --background');

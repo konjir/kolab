@@ -574,7 +574,7 @@ An agent's command line is refused it.
 \fBkonnect host uninstall\fR [\fIname\fR]
 Take that out again, and end the hosting it started. The agents it started keep running, and it still remembers them.
 .PP
-A machine that hosts remembers the agents it was asked to run, in konnect's own files, and starts them again when it comes back. It keeps what the request said (the harness, konnect's own options, and the profile it named), never more, and starts each at \fBask\fR. An agent is started again only where the machine hosts in the folder it was asked in. \fBkonnect agent stop\fR, here or with \fB\-\-on\fR, and \fBkonnect agent remove\fR forget one, and \fBkonnect host run \-\-new\-code\fR and \fBkonnect logout\fR forget them all; \fBkonnect host list\fR, on the machine, shows them.
+A machine that hosts remembers the agents it was asked to run, in konnect's own files, and starts them again when it comes back. It keeps what the request said (the harness and konnect's own options), never more, and starts each at \fBask\fR, with the profile chosen for it by then, or none. The profile the request named is kept there only when the service keeps none for the agent. An agent is started again only where the machine hosts in the folder it was asked in. \fBkonnect agent stop\fR, here or with \fB\-\-on\fR, and \fBkonnect agent remove\fR forget one, and \fBkonnect host run \-\-new\-code\fR and \fBkonnect logout\fR forget them all; \fBkonnect host list\fR, on the machine, shows them.
 What runs on the machine as you can change what it remembers: it bounds what arrives from elsewhere.
 .SS This machine
 .TP

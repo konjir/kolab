@@ -5,9 +5,9 @@
 // back, each at ask; and the pairing code as a QR code.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, expect, test } from '@jest/globals';
+import { afterEach, expect, jest, test } from '@jest/globals';
 import { agentFile } from '../src/konnect.js';
-import { TeamClient } from '../src/client.js';
+import { NotYet, Refused, TeamClient } from '../src/client.js';
 import { launchdPlist, stayLabel, systemdUnit, unitPath, type Stay } from '../src/host-stay.js';
 import { qrLines, qrModules } from '../src/qr.js';
 import { remember, remembered, rememberedFile } from '../src/remembered.js';
@@ -475,5 +475,72 @@ test('a machine that hosts starts a remembered agent again with the profile chos
     await laptop.run(['agent', 'stop', '--on', 'desk', 'helper'], { pause: soon });
     await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'editor', 'helper', 'opencode'], { pause: soon });
     expect(there.kept.get('konnect_hub_helper')!.args).not.toContain('--profile');
+
+    // An earlier konnect that asks keeps no profile for an agent it adds: this machine keeps it.
+    await laptop.run(['agent', 'stop', '--on', 'desk', 'helper'], { pause: soon });
+    const set = TeamClient.prototype.setAgentProfile;
+    let calls = 0;
+    const spy = jest.spyOn(TeamClient.prototype, 'setAgentProfile').mockImplementation(async function (this: TeamClient, agent: string, profile: string) {
+      // The asker's two tries (before it is added, and after) find no such tool; the next is the desk's.
+      if (++calls <= 2) throw new NotYet('an older service');
+      return set.call(this, agent, profile);
+    });
+    try { await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'editor', 'scout', 'claude'], { open: allow, pause: soon }); } finally { spy.mockRestore(); }
+    expect(calls).toBe(3);
+    expect(there.kept.get('konnect_hub_scout')!.env).toMatchObject({ KONNECT_PROFILE: '' });
+    expect(remembered('hub', 'desk', desk.env).find((x) => x.name === 'scout')!.profile).toBeUndefined();
+
+    // Against a service that keeps none, the profile is named to the agent, and to OpenCode's konnect, as it was.
+    await laptop.run(['agent', 'stop', '--on', 'desk', 'scout'], { pause: soon });
+    await choose('scout', '');
+    const none = jest.spyOn(TeamClient.prototype, 'setAgentProfile').mockImplementation(async () => { throw new NotYet('an older service'); });
+    try {
+      await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'editor', 'scout', 'claude'], { pause: soon });
+      expect(there.kept.get('konnect_hub_scout')!.env).toMatchObject({ KONNECT_PROFILE: 'editor' });
+      await laptop.run(['agent', 'stop', '--on', 'desk', 'scout'], { pause: soon });
+      await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'editor', 'scout', 'opencode'], { pause: soon });
+      expect(there.kept.get('konnect_hub_scout')!.args.join(' ')).toContain('--profile editor');
+    } finally { none.mockRestore(); }
+    // Any other failure to keep it starts nothing, and is said.
+    await laptop.run(['agent', 'stop', '--on', 'desk', 'scout'], { pause: soon });
+    const broken = jest.spyOn(TeamClient.prototype, 'setAgentProfile').mockImplementation(async (agent: string) => { throw calls++ === 3 ? new Refused(`ann has no agent ${agent}`) : new Error('it broke'); });
+    const before = new Set(there.kept.keys());
+    try { expect(await fails(laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'editor', 'third', 'claude'], { open: allow, pause: soon }))).toBe('it broke'); } finally { broken.mockRestore(); }
+    expect(new Set(there.kept.keys())).toStrictEqual(before);
   } finally { await hosting.end(); }
 }, 120_000);
+
+test('an OpenCode agent asked for from another machine is held at ask, with none of its profile\'s leads, by the konnect that runs in front of it; the same profile started here goes by its own', async () => {
+  const { server, idp, signIn, ann: annId } = await teams();
+  const laptop = machine(server.url, 'ann-laptop');
+  const desk = machine(server.url, 'ann-desk');
+  await signIn(laptop, annId, 'hub');
+  await signIn(desk, annId, 'hub');
+  const allow = (u: URL) => { idp.next(annId); void browse(u, pressing('decision=allow')); };
+  const there = programs();
+  await laptop.run(['profile', 'set', 'researcher', '--instructions', 'Cite sources.', '--permissions', 'all', '--directed-by', 'lead']);
+  const err: string[] = [];
+  let end: () => void = () => undefined;
+  const done = desk.run(['host', 'run', 'desk'], { exec: there.exec, self, pause: soon, waking: (e) => { end = e; }, err: (l) => err.push(l) });
+  try {
+    await until(async () => /^desk\s+hosting/.test(await laptop.run(['host', 'list'])) && err.length > 0, 'the desk hosts');
+    await laptop.run(['host', 'pair', 'desk', /konnect host pair desk (\S+)/.exec(err[0])![1]]);
+    await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'researcher', 'helper', 'opencode'], { open: allow, pause: soon });
+  } finally { end(); await done; }
+
+  // What waits in the session, run as the session would run it.
+  const kept = there.kept.get('konnect_hub_helper')!;
+  const started: { env: Record<string, string> }[] = [];
+  const io = { self, start: async (c: { env: Record<string, string> }) => { started.push(c); return 0; }, port: async () => 4999, wakeOpenCode: async () => async () => undefined, openCodeVersion: async () => 1 };
+  const env = desk.env as Record<string, string | undefined>;
+  const own = { ...env };
+  Object.assign(env, kept.env);
+  try { await desk.run(kept.args.slice(1), io); } finally { for (const k of Object.keys(env)) if (!(k in own)) delete env[k]; Object.assign(env, own); }
+  const given = (i: number) => JSON.parse(started[i].env.OPENCODE_CONFIG_CONTENT) as { permission: Record<string, unknown> };
+  expect(given(0).permission).toMatchObject({ edit: 'ask', bash: 'ask', webfetch: 'ask' });
+  expect(started[0].env).toMatchObject({ KONNECT_DIRECTED_BY: '' });
+  // Typed on the desk itself, the profile's own level and leads.
+  await desk.run(['agent', 'run', 'helper', 'opencode'], io);
+  expect(given(1).permission).toMatchObject({ edit: 'allow', bash: 'allow' });
+  expect(started[1].env).toMatchObject({ KONNECT_DIRECTED_BY: 'lead' });
+}, 60_000);
