@@ -457,6 +457,11 @@ async function hostRun(ctx: Ctx, team: string, name: string, session: string, un
       if (r.failed.length || r.needs_login.length) return r;
       for (const a of asked.agents) {
         try {
+          // An earlier konnect that asks keeps no profile for an agent it just added: kept here, so that none chosen later is told from none ever kept.
+          // One that can't be kept is left to the start, which says why or names it to the agent.
+          if (asked.v === 2 && asked.profile !== undefined) {
+            try { if ((await client.agentConfigOf(a.name))?.agent?.profile === null) await client.setAgentProfile(a.name, asked.profile); } catch { /* the start says */ }
+          }
           // The profile a request names is read here, and the agent runs at ask: asked is {} for a request that names none, and the profile kept for the agent is then read, as it is for any agent started here.
           const s = await startInBackground(ctx, kind, { team, owner: me, name: a.name, tool: asked.harness, extra: [], said: { actFor: asked.act_for, wakeOn: asked.wake_on ?? [], systemPrompt: asked.system_prompt }, asked: asked.v === 2 && asked.profile !== undefined ? { profile: asked.profile } : {} });
           const lines = levelLines(s.runs, { tool: asked.harness, profile: s.profile, where: name });
