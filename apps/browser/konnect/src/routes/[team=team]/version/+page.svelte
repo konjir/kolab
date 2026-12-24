@@ -12,6 +12,9 @@
   import { HARNESS_NAMES, HARNESSES } from '@konjir/types';
   import { ACT_FOR_CHOICES, actForShown, doneOf, LEVEL_CHOICES, mcpWhat, saidOf, whatOf, whenOf } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
+  import Changed from '#lib/config/Changed.svelte';
+  import { changesBetween } from '#lib/config/diff.ts';
+  import { whenSaid } from '#lib/config/schedules.ts';
   import { versionQuery } from '#lib/queries.svelte.ts';
   import { changesHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
@@ -24,6 +27,9 @@
   const version = $derived(Number(q.get('version')) || 0);
   const qc = useQueryClient();
   const v = versionQuery(() => team, () => target, () => version);
+  // The version before, for what this one changed: none before the first, or once it is no longer kept.
+  const was = versionQuery(() => team, () => target, () => version - 1);
+  const changed = $derived(v.data?.content && !v.data.removed && was.data?.content && !was.data.removed ? changesBetween(was.data.content, v.data.content) : undefined);
   let busy = $state(false);
   let problem = $state<string>();
   let done = $state<string>();
@@ -53,6 +59,14 @@
     <p class="k-body" data-testid="version-said">{what.replace(/^./, (ch) => ch.toUpperCase())}: {doneOf(x)} by {x.written_by}{x.by_agent ? ' (an agent)' : ''}, {whenOf(x.written_at)}.</p>
     {#if x.removed}
       <p class="k-notice"><Icon name="info" />This version is the removal: there is nothing in it to put back. Put back the one before it.</p>
+    {/if}
+    {#if changed}
+      <section class="k-section" data-testid="version-changed">
+        <h2 class="k-section-title">What changed from version {version - 1}</h2>
+        {#if changed.length}<Changed changes={changed} />{:else}<p class="k-body">Nothing: it holds what version {version - 1} held.</p>{/if}
+      </section>
+    {/if}
+    {#if x.removed}<!-- the removal holds nothing to show -->
     {:else if c && 'text' in c}
       <section class="k-section"><h2 class="k-section-title">In one line</h2><div class="k-card"><p class="k-hint held">{c.summary || 'Nothing.'}</p></div></section>
       <section class="k-section"><h2 class="k-section-title">The note</h2><div class="k-card"><p class="k-hint held" data-testid="held-text">{c.text || 'Nothing.'}</p></div></section>
@@ -67,6 +81,14 @@
             <div class="k-row"><Icon name="agent" /><span class="k-row-label">Directed by</span><span class="k-row-detail">{c.directed_by.join(', ') || 'Nobody'}</span></div>
             <div class="k-row"><Icon name="channel" /><span class="k-row-label">Wakes on</span><span class="k-row-detail">{c.wake_on.map((n) => `#${n}`).join(', ') || 'Nothing'}</span></div>
             <div class="k-row"><Icon name="settings" /><span class="k-row-label">Level</span><span class="k-row-detail">{LEVEL_CHOICES.find((l) => l.value === (c.permissions?.level ?? null))?.label}</span></div>
+          </div>
+        </section>
+        <section class="k-section">
+          <h2 class="k-section-title">Schedules</h2>
+          <div class="k-card" data-testid="held-schedules">
+            {#each c.schedules ?? [] as s (s.name)}
+              <div class="k-row"><span class="k-row-label">{s.name}<span class="sub plain">{whenSaid(s)}: {s.words}</span></span></div>
+            {:else}<p class="k-hint">None.</p>{/each}
           </div>
         </section>
         <section class="k-section">
@@ -99,5 +121,6 @@
 <style>
   .held { white-space: pre-wrap; color: var(--ink); }
   .sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); overflow-wrap: anywhere; font-family: var(--font-mono); }
+  .sub.plain { font-family: inherit; }
   .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 </style>

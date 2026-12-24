@@ -17,6 +17,7 @@
   import { myAgentsQuery, myTeamsQuery, profilesQuery } from '../queries.svelte.ts';
   import Choice from './Choice.svelte';
   import Field from './Field.svelte';
+  import { needsOnMachine } from './harness-fit.ts';
 
   interface Props { team: string; agent?: string; profile?: string; anchor?: HTMLElement; onclose: () => void }
   let { team, agent: fixedAgent, profile: startProfile, anchor, onclose }: Props = $props();
@@ -44,11 +45,17 @@
   /** The profile chosen: undefined follows what the agent keeps; null is none. */
   let chosenProfile = $state<string | null | undefined>(untrack(() => startProfile));
   const profile = $derived(chosenProfile !== undefined ? chosenProfile : (kept ?? null));
-  let harness = $state<Harness>('claude');
+  /** The harness last chosen in this browser, else Claude Code. */
+  const KEPT = 'konnect.harness';
+  const keptHarness = (): Harness => { try { return HARNESSES.find((h) => h === localStorage.getItem(KEPT)) ?? 'claude'; } catch { return 'claude'; } };
+  let harness = $state<Harness>(keptHarness());
+  function choose(h: Harness) { harness = h; try { localStorage.setItem(KEPT, h); } catch { /* kept for this dialog alone */ } }
 
   const offered = $derived(runProfiles(profiles.data ?? [], kept));
   const made = $derived(panelLine({ agent, harness, profile, kept, team, teams: teams.data?.teams.length ?? 1 }));
-  const cannot = $derived(harnessCannot(harness, profile ? profiles.data?.find((p) => p.name === profile) : undefined));
+  const chosenNow = $derived(profile ? profiles.data?.find((p) => p.name === profile) : undefined);
+  const cannot = $derived(harnessCannot(harness, chosenNow));
+  const needs = $derived(needsOnMachine(chosenNow?.mcp ?? []).map((n) => n.name));
 
   /**
    * A click on the backdrop closes it, when the press began there too: a selection of the command
@@ -92,10 +99,13 @@
     <h3 class="k-section-title">Run it in</h3>
     <div class="k-card harness" role="radiogroup" aria-label="Run it in" data-testid="run-harness">
       {#each HARNESSES as h (h)}
-        <button type="button" role="radio" aria-checked={harness === h} data-testid="run-harness-{h}" onclick={() => { harness = h; }}>{HARNESS_NAMES[h]}</button>
+        <button type="button" role="radio" aria-checked={harness === h} data-testid="run-harness-{h}" onclick={() => choose(h)}>{HARNESS_NAMES[h]}</button>
       {/each}
     </div>
     {#each cannot as line, i (i)}<p class="k-notice" data-testid="run-cannot"><Icon name="info" />{line}</p>{/each}
+    {#if needs.length}<p class="small" data-testid="run-needs">Its MCP servers need {#each needs as n, i (n)}{i ? ', ' : ''}<code>{n}</code>{/each} set on that machine.</p>{/if}
+    {#if harness === 'opencode'}<p class="small" data-testid="run-opencode2">{OPENCODE2_SAID}</p>{/if}
+    <div class="foot">
     {#if 'line' in made}
       <h3 class="k-section-title">Command</h3>
       <div class="cmd">
@@ -106,7 +116,7 @@
     {:else}
       <p class="k-hint" data-testid="run-command-problem">{made.problem}</p>
     {/if}
-    {#if harness === 'opencode'}<p class="small" data-testid="run-opencode2">{OPENCODE2_SAID}</p>{/if}
+    </div>
   </div>
 </dialog>
 
@@ -132,6 +142,11 @@
   /* Copying isn't destructive: the accent on hover, not the app's text buttons' boundary red. */
   .cmd .k-text-button:hover { color: var(--accent); }
   .cmd code { flex: 1; min-width: 0; padding: 6px 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-sm); }
+  /* The command stays in sight, at the dialog's foot, while the choices that make it scroll by. */
+  .foot { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 8px; margin: 0 -16px -16px; padding: 10px 16px 14px; border-top: 1px solid var(--line); background: var(--surface); }
+  .pop .foot { margin: 0 -14px -14px; padding: 10px 14px 12px; }
+  .foot .k-section-title { margin-top: 0; }
+  .small code { font-family: var(--font-mono); }
   .small { margin: 0; font-size: var(--fs-sm); color: var(--ink-muted); }
   @media (max-width: 520px) {
     .sheet { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; }

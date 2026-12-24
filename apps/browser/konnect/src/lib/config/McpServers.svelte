@@ -5,8 +5,13 @@
   and the switch. A secret is named, never kept: each value field says to name a variable, and says
   it louder when what is typed looks like a token. The form is checked as the service checks it;
   what it makes goes in the draft, which the page saves with the rest.
+
+  Most servers aren't typed: Paste a configuration reads what a server's README gives, for whichever
+  program (mcp-paste.ts), shows what it found and adds it; and under the list are the servers the
+  person's other profiles have, then a few common ones, each added by a click.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import { Icon } from '@konjir/browser-ui';
   import { MAX_MCP_ENTRIES, MAX_PROFILE_MCP, type ProfileMcp } from '@konjir/types';
   import {
@@ -14,9 +19,16 @@
   } from '../agent-config.ts';
   import Choice from './Choice.svelte';
   import Field from './Field.svelte';
+  import { COMMON_SERVERS, readMcp, reusable } from './mcp-paste.ts';
 
-  interface Props { value: ProfileMcp[]; testid: string; onchange: (next: ProfileMcp[]) => void }
-  let { value, testid, onchange }: Props = $props();
+  interface Props {
+    value: ProfileMcp[]; testid: string; onchange: (next: ProfileMcp[]) => void;
+    /** Whether a form is open with something typed or pasted that isn't in the list yet. */
+    writing?: boolean;
+    /** The person's profiles and this one's name, for the servers the others have. */
+    profiles?: readonly { name: string; mcp?: ProfileMcp[] }[]; here?: string;
+  }
+  let { value, testid, onchange, profiles = [], here = '', writing = $bindable(false) }: Props = $props();
 
   /** The server being written: `editing`, its name before, or undefined for a new one. */
   let open = $state<{ form: McpForm; editing?: string }>();
@@ -27,8 +39,31 @@
     ? urlLooksSecret(open.form.url) || open.form.headers.some((p) => looksSecret(p.key, p.value))
     : open.form.env.some((p) => looksSecret(p.key, p.value))));
 
-  function add() { open = { form: emptyMcpForm() }; problem = undefined; }
-  function edit(s: ProfileMcp) { open = { form: formOf(s), editing: s.name }; problem = undefined; }
+  /** The form as it opened, to tell whether anything was typed. */
+  let opened = '';
+  $effect(() => { writing = !!pasted?.trim() || (!!open && JSON.stringify(open.form) !== opened); });
+  function begin(form: McpForm, editing?: string) { pasted = undefined; opened = JSON.stringify(form); open = { form, editing }; problem = undefined; }
+
+  /** What was pasted, while the box for it is open. */
+  let pasted = $state<string>();
+  const found = $derived(readMcp(pasted ?? ''));
+  const room = $derived(MAX_PROFILE_MCP - value.length);
+  const fresh = $derived(found.servers.filter((s) => !value.some((v) => v.name === s.name)).length);
+  const offered = $derived([
+    ...reusable(profiles, here, value).map((x) => ({ server: x.server, says: `As ${x.from} has it: ${mcpWhat(x.server)}`, from: x.from })),
+    ...COMMON_SERVERS.map((c) => ({ ...c, from: undefined })),
+  ].filter((o, i, all) => !value.some((v) => v.name === o.server.name) && all.findIndex((x) => x.server.name === o.server.name) === i));
+
+  /** Adds servers, each in the place of one of its name. */
+  function put(servers: readonly ProfileMcp[]) {
+    onchange([...value.map((v) => servers.find((s) => s.name === v.name) ?? v), ...servers.filter((s) => !value.some((v) => v.name === s.name))]);
+  }
+  /** Opens the box for it, with the focus in it. */
+  async function paste() { pasted = ''; await tick(); (document.querySelector('[data-testid=mcp-pasted]') as HTMLElement | null)?.focus(); }
+  function putPasted() { put($state.snapshot(found.servers) as ProfileMcp[]); pasted = undefined; }
+
+  const add = () => begin(emptyMcpForm());
+  const edit = (s: ProfileMcp) => open?.editing === s.name ? undefined : begin(formOf(s), s.name);
   function cancel() { open = undefined; problem = undefined; }
   function done() {
     if (!open) return;
@@ -51,16 +86,44 @@
   {#if value.length === 0}<p class="k-hint">None: its agent has konnect's own tools alone.</p>{/if}
   {#each value as s (s.name)}
     <div class="k-row" data-testid="{testid}-{s.name}">
-      <button type="button" class="label-button" data-testid="{testid}-{s.name}-edit" onclick={() => edit(s)}>
+      <button type="button" class="label-button" data-testid="{testid}-{s.name}-edit" disabled={writing && open?.editing !== s.name} onclick={() => edit(s)}>
         <span class="k-row-label">{s.name}<span class="sub mono">{mcpWhat(s)}</span>{#each mcpSettings(s) as line (line)}<span class="sub mono" data-testid="mcp-setting">{line}</span>{/each}<span class="sub">{s.unasked ? 'Its tools are used unasked' : 'The harness asks before its tools'}</span></span>
       </button>
       <button type="button" class="icon-button" aria-label="Remove {s.name}" data-testid="{testid}-{s.name}-remove" onclick={() => remove(s.name)}><Icon name="delete" /></button>
     </div>
   {/each}
-  {#if !open && value.length < MAX_PROFILE_MCP}
-    <button type="button" class="k-row" data-testid="{testid}-add" onclick={add}><Icon name="add" /><span class="k-row-label">Add an MCP server</span></button>
+  {#if !open && pasted === undefined && room > 0}
+    <button type="button" class="k-row" data-testid="{testid}-paste" onclick={paste}><Icon name="copy" /><span class="k-row-label">Paste a configuration<span class="sub">From the server's README: JSON, Codex's TOML, or a claude mcp add line</span></span></button>
+    <button type="button" class="k-row" data-testid="{testid}-add" onclick={add}><Icon name="add" /><span class="k-row-label">Fill it in by hand</span></button>
   {/if}
 </div>
+
+{#if !open && pasted === undefined && room > 0 && offered.length}
+  <div class="offers" data-testid="{testid}-offers">
+    <span class="sub">Quick add</span>
+    {#each offered as o (o.server.name)}<button type="button" class="offer" title={o.says} data-testid="{testid}-offer-{o.server.name}" onclick={() => put([$state.snapshot(o.server) as ProfileMcp])}><Icon name="add" size={14} />{o.server.name}{#if o.from}<span class="from">from {o.from}</span>{/if}</button>{/each}
+  </div>
+{/if}
+
+{#if pasted !== undefined}
+  <div class="k-card form" data-testid="{testid}-paste-form">
+    <p class="k-section-title inner">Paste a configuration</p>
+    <Field testid="mcp-pasted" label="The configuration" bind:value={pasted} placeholder={'{ "mcpServers": { "github": { "url": "https://…" } } }'} lines={6} mono plain />
+    {#if found.servers.length || found.problems.length || found.notes.length}
+      <div class="found" role="status" data-testid="mcp-found">
+        {#each found.servers as s (s.name)}<p><Icon name="check" size={16} /><span><strong>{s.name}</strong>{value.some((v) => v.name === s.name) ? ', in place of the one here' : ''}<span class="sub mono">{mcpWhat(s)}</span>{#each mcpSettings(s) as line (line)}<span class="sub mono">{line}</span>{/each}</span></p>{/each}
+        {#each found.notes as n (n)}<p class="note"><Icon name="info" size={16} /><span>{n}</span></p>{/each}
+        {#each found.problems as x (x)}<p class="k-problem"><Icon name="close" size={16} /><span>{x}</span></p>{/each}
+        {#if fresh > room}<p class="k-problem"><Icon name="close" size={16} /><span>A profile has at most {MAX_PROFILE_MCP} MCP servers: there is room for {room}.</span></p>{/if}
+      </div>
+      {#if found.servers.length}<p class="look">Look over what is kept before you add it. The service keeps a profile, so nothing in it should be a secret.</p>{/if}
+    {/if}
+    <div class="actions">
+      <button type="button" class="kb fill" data-testid="mcp-pasted-add" disabled={!found.servers.length || fresh > room} onclick={putPasted}>{found.servers.length > 1 ? `Add ${found.servers.length} servers` : 'Add it'}</button>
+      <button type="button" class="kb line" data-testid="mcp-pasted-cancel" onclick={() => { pasted = undefined; }}>Cancel</button>
+    </div>
+  </div>
+{/if}
 
 {#if open}
   {@const f = open.form}
@@ -133,4 +196,14 @@
   .form { margin-top: 12px; }
   .inner { padding: 12px 14px 0; }
   .actions { display: flex; gap: 12px; padding: 12px 14px; }
+  .offers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .offer { display: inline-flex; align-items: center; gap: 5px; min-height: var(--tap); padding: 0 12px 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: var(--surface-raised); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+  .offer:hover { background: var(--accent-soft); }
+  .from { font-weight: 400; color: var(--ink-muted); }
+  .found { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; }
+  .found p { display: flex; gap: 8px; margin: 0; font-size: var(--fs-sm); }
+  .found p > span { min-width: 0; overflow-wrap: anywhere; }
+  .found :global(.kj-icon) { flex: none; margin-top: 2px; }
+  .note { color: var(--ink); }
+  .look { margin: 0; padding: 0 14px 10px; font-size: var(--fs-sm); color: var(--ink-muted); }
 </style>

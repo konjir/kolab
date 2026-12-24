@@ -44,7 +44,7 @@ describe('what the screens check and say', () => {
 
   test('a draft sends only what changed', () => {
     const read = draftOf(PROFILE);
-    expect(read).toEqual({ purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], level: 'ask', mcp: [], models: { claude: '', codex: '', opencode: '' } });
+    expect(read).toEqual({ purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], level: 'ask', mcp: [], models: { claude: '', codex: '', opencode: '' }, schedules: [] });
     expect(changesOf(read, read)).toEqual({});
     expect(changesOf(read, { ...read, purpose: 'Reviews PRs', wake_on: ['reviews', 'builds'] })).toEqual({ purpose: 'Reviews PRs', wake_on: ['reviews', 'builds'] });
     expect(changesOf(read, { ...read, act_for: null })).toEqual({ act_for: null });

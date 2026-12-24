@@ -8,7 +8,7 @@ import {
   SEARCH_PAGE_DEFAULT,
   type ActivityRow, type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigVersion, type Conversation,
   type InvitationView, type Member, type Message, type MyTeams, type NotificationPrefs, type SearchResult, type TeamGuidance,
-  type ChannelDeletion, type ChannelNameCheck, type ClearMark, type DeletedChannel,
+  type ProfileSchedule, type ChannelDeletion, type ChannelNameCheck, type ClearMark, type DeletedChannel,
 } from '@konjir/types';
 import type { Item, ItemRead } from '@konjir/items';
 
@@ -63,7 +63,9 @@ export interface AnswerChannelItem { id: string; channel: string; from: string; 
 export interface Invited { team: string; invited: InvitationView[]; already_invited: InvitationView[]; already_members: string[]; declined_recently: string[] }
 
 /** What a profile's write may change: only what is named changes (konjir_set_profile). */
-export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions' | 'mcp' | 'models'>>;
+export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions' | 'mcp' | 'models'>
+  /** The whole list; when each last ran is the service's to say. */
+  & { schedules: Omit<ProfileSchedule, 'last_run'>[] }>;
 
 /**
  * A profile or a note, as the history tools name one: `profile` '' is the person's own

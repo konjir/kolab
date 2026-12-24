@@ -4,10 +4,12 @@
   a desk, the whole screen on a phone with Cancel beside the field. It lists, for what is typed now:
 
   1. Go to, at once, from what the app holds (rank.ts): channels, followed or not, people and agents.
-  2. Artifacts, then Files, from the items registry (konjir_find_items, `limit` 3), once two
+  2. Set up (places.ts): the person's profiles, read once the finder opens, and the screens that
+     aren't conversations.
+  3. Artifacts, then Files, from the items registry (konjir_find_items, `limit` 3), once two
      characters are typed and the typing has rested 150 ms. A fork without a module has no section
      for it; an app without the registry has neither.
-  3. Search messages for "…", always last, which opens the Search page.
+  4. Search messages for "…", always last, which opens the Search page.
 
   Nothing typed: the conversations opened lately, but the one open now. The active row is the first
   unless the arrow keys moved it, and the first again whenever what is typed changes; Enter and Tab
@@ -21,9 +23,10 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { desk } from '../desk.svelte.ts';
   import { directoryOf, entriesOf } from '../people.ts';
-  import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '../queries.svelte.ts';
+  import { channelsQuery, conversationsQuery, meQuery, membersQuery, profilesQuery } from '../queries.svelte.ts';
   import { conversationHref, searchHref } from '../routes.ts';
   import { closeFinder, conversationKeyOf, finderOpen, giveFocusBack, recentTargets, recents, takeRow } from './finder.svelte.ts';
+  import { placesOf, rankPlaces, type Place } from './places.ts';
   import { rank, readQuery, targetsOf, type Target } from './rank.ts';
 
   interface Props { team: string }
@@ -66,6 +69,9 @@
   const goTo = $derived(words ? rank(targets, words, { recent: recentKeys, me: actor }) : []);
   const recent = $derived(words ? [] : recentTargets(recentKeys, targets, conversationKeyOf(team, page.url)));
 
+  const profiles = profilesQuery(() => team, () => open);
+  const places = $derived(words ? rankPlaces(placesOf(team, profiles.data ?? []), words) : []);
+
   // Artifacts and Files: asked once two characters are typed and the typing has rested.
   const read = $derived(readQuery(words));
   const want = $derived(items && read.only !== 'members' && read.q.length >= 2 ? read.q : '');
@@ -96,14 +102,15 @@
   });
 
   // Every row, in order, as the arrow keys go through them.
-  type Row = { id: string; href: string } & ({ kind: 'target'; target: Target } | { kind: 'item'; item: Item } | { kind: 'search' });
+  type Row = { id: string; href: string } & ({ kind: 'target'; target: Target } | { kind: 'item'; item: Item } | { kind: 'place'; place: Place } | { kind: 'search' });
   const targetRows = $derived((words ? goTo : recent).map((t): Row => ({
     kind: 'target', target: t, id: `${id}-t-${t.key}`,
     href: t.kind === 'channel' ? conversationHref(team, 'channel', t.name) : conversationHref(team, 'dm', t.actor),
   })));
+  const placeRows = $derived(places.map((place): Row & { kind: 'place' } => ({ kind: 'place', place, id: `${id}-p-${place.key}`, href: place.href })));
   const itemRowsOrdered = $derived(itemGroups.flatMap((g) => g.rows.map((item): Row => ({ kind: 'item', item, id: `${id}-i-${item.kind}-${item.id}`, href: items!.hrefOf(item) }))));
   const searchRow = $derived<Row | undefined>(words ? { kind: 'search', id: `${id}-search`, href: searchHref(team, words) } : undefined);
-  const rows = $derived([...targetRows, ...itemRowsOrdered, ...(searchRow ? [searchRow] : [])]);
+  const rows = $derived([...targetRows, ...placeRows, ...itemRowsOrdered, ...(searchRow ? [searchRow] : [])]);
   const active = $derived(Math.max(0, rows.findIndex((r) => r.id === moved)));
   const activeRow = $derived(rows[active]);
 
@@ -113,7 +120,7 @@
   });
 
   // Said aloud once the typing has rested half a second.
-  const results = $derived(targetRows.length + itemRows.length);
+  const results = $derived(targetRows.length + placeRows.length + itemRows.length);
   let said = $state('');
   $effect(() => {
     const text = !words ? '' : results ? `${results} result${results === 1 ? '' : 's'}` : 'No matches. Enter searches messages.';
@@ -188,7 +195,7 @@
       <div class="top">
         <span class="glass" aria-hidden="true"><Icon name="search" size={18} /></span>
         <input bind:this={field} bind:value={typed} class="field" data-testid="finder-field" type="text" role="combobox"
-          placeholder="Find a channel, a person, an artifact or a file" aria-label="Find or search"
+          placeholder="Find a channel, a person, a profile or a file" aria-label="Find or search"
           aria-expanded="true" aria-autocomplete="list" aria-controls="{id}-list" aria-activedescendant={activeRow?.id}
           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
           oninput={() => { moved = undefined; }} {onkeydown} />
@@ -203,9 +210,21 @@
             {#each targetRows as row, i (row.id)}{@render targetRow(row as Row & { kind: 'target' }, i)}{/each}
           </div>
         {:else if !words}
-          <p class="empty" data-testid="finder-empty">Type to find a channel, a person, an artifact or a file.</p>
-        {:else if !itemRows.length && !slow}
+          <p class="empty" data-testid="finder-empty">Type to find a channel, a person, a profile, an artifact or a file.</p>
+        {:else if !itemRows.length && !placeRows.length && !slow}
           <p class="empty" data-testid="finder-nothing">Nothing called “{words}”.</p>
+        {/if}
+        {#if placeRows.length}
+          <div role="group" aria-labelledby="{id}-places" data-testid="finder-section-places">
+            <p class="heading" id="{id}-places">Set up</p>
+            {#each placeRows as row, i (row.id)}
+              <a class="opt" role="option" id={row.id} href={row.href} aria-selected={targetRows.length + i === active} tabindex="-1" data-testid="finder-place" data-key={row.place.key}
+                onpointerdown={(e) => e.preventDefault()} onpointermove={() => { moved = row.id; }} onclick={(e) => onclick(e, row)}>
+                <span class="mark"><Icon name={row.place.icon} size={18} /></span>
+                <span class="text"><span class="title">{row.place.name}</span>{#if row.place.meta}<span class="meta">{row.place.meta}</span>{/if}</span>
+              </a>
+            {/each}
+          </div>
         {/if}
         {#each itemGroups as g (g.kind)}
           <div role="group" aria-labelledby="{id}-{g.kind}" data-testid="finder-section-{g.kind}">

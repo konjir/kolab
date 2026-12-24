@@ -32,7 +32,15 @@ export class Draft<T> {
     if (r && (!this.base || (this.moved && !this.dirty))) this.adopt(r);
   }
 
-  /** Takes `next` as what was read: after a save, or to drop the draft for what is there now. */
+  /** Takes `next` as what a save of `sent` made. What was typed while it was being saved stays, to be saved next. */
+  wrote(next: Read<T>, sent: T) {
+    const typed = this.draft !== undefined && !this.equal(sent, $state.snapshot(this.draft) as T);
+    this.base = next;
+    this.latest = next;
+    if (!typed) this.draft = copy(next.value);
+  }
+
+  /** Takes `next` as what was read: to drop the draft for what is there now. */
   adopt(next: Read<T>) {
     this.base = next;
     this.latest = next;

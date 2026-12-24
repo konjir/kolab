@@ -76,6 +76,9 @@ const query = (q: Record<string, string | undefined>) => {
 /** One of the person's agent profiles. */
 export const profileHref = (team: string, name: string) => `/${seg(team)}/profiles/${seg(name)}`;
 
+/** Profiles, with a new one to be made from this one. */
+export const copyProfileHref = (team: string, name: string) => teamHref(team, 'profiles', { from: name });
+
 /** A note of a memory: the person's own (`profile` '') or a profile's. `fresh` for one being written for the first time. */
 export const noteHref = (team: string, profile: string, name: string, opts: { fresh?: boolean } = {}) =>
   `/${seg(team)}/note${query({ name, profile: profile || undefined, fresh: opts.fresh ? '1' : undefined })}`;
