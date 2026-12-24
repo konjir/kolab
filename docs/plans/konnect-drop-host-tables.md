@@ -1,0 +1,38 @@
+# konnect: drop the tables `konnect host` left
+
+**To do.** Lee asked on 2026-12-24 for this to be a release of its own, after the one that removes `konnect host` (pull request 277), and after a database snapshot.
+
+`konnect host` and agents' questions are gone from the CLI, the server and the app, but their tables are still in the database. Nothing writes them, and nothing clears old rows out as the removed code did: a row stays until its team, person or agent goes. The privacy page says so, and promises that a later update deletes them all. This is that update.
+
+## What is left
+
+| What | Where it came from | What it holds |
+|---|---|---|
+| `team_host` | migration 0055, as `kolab_host` | In plain form: a machine's name, its folder, its agents' names, when it was last seen |
+| `team_host_request` | migration 0055, as `kolab_host_request` | Requests to start or stop an agent, and their results, sealed |
+| `agent_question` | migration 0063 | Questions and answers, sealed; the agent, the machine and the times in plain form |
+
+With them go the functions only they use: `kj_host_labels_valid` (0055) and `kj_agent_question_asker` (0063). Check their names, and the triggers', in the database as it is now, since the tables have been renamed.
+
+## Before it
+
+1. The release with pull request 277 is deployed and works, so that no running server writes these tables.
+2. Look at how many rows production has, reading counts only, and tell Lee. Not checked as of 2026-12-24. If there are recent rows, someone used the feature: ask Lee before going on.
+3. Take a database snapshot, as `README.md` (*Releasing*) asks, and pass it to `ship --snapshot <id>`. Lee asked for one here: the earlier permission to release without a snapshot doesn't cover this. A dropped table comes back only from it.
+
+## The change
+
+- A new migration that drops the three tables, then the two functions, with its test in `libs/engine/test/migrations.cases.ts`.
+- `libs/engine/src/konnect.ts`: the deletes from these tables (a member or an agent removed, an account deleted, a team archived), their names in the lists of a team's tables, and the case in `pushJob` that drops a queued question push. Have the migration delete any such push still in `outbox` first.
+- The tests that insert leftover rows (`erase.test.ts`) or list these columns (`delete-account.test.ts`).
+- Keep the audit action `host.ended`: the audit log is never edited, and may hold it.
+- `site/src/www/privacy.md`: take out "What konnect kept to run agents on your other machines", change the policy's date, and rebuild with `node deploy/site/build.mjs`. Publish it once the migration has run, not before.
+- `docs/konnect.md`, *Starting agents*: take out the paragraph on the tables. Then delete this plan.
+
+A server still on the earlier release fails to delete a team, an account or an agent once the tables are gone, so those can fail for the moments between the migration and the new server taking over.
+
+## After it
+
+The snapshot still holds the rows. Once the release has proved itself, ask Lee whether to delete it.
+
+`konnect host uninstall`, the silent `_ask` and `konnect doctor`'s note clean up people's machines, not the database. They stay until Lee decides nobody needs them.
