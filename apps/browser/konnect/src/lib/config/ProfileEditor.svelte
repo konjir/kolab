@@ -95,7 +95,7 @@
     Object.assign(d.draft, change);
     touched();
   }
-  const refresh = () => void qc.invalidateQueries({ queryKey: keys.config(team) });
+  const refresh = (of: string) => void qc.invalidateQueries({ queryKey: keys.config(of) });
 
   /** The settings changed since they were read, by their keys: each is marked until it is saved. */
   const edited = $derived(new Set(d.base && d.draft ? Object.keys(changesOf(d.base.value, $state.snapshot(d.draft) as ProfileDraft)) : []));
@@ -115,6 +115,8 @@
   const modelsFor = (h: (typeof HARNESSES)[number]) => [...new Set([...(h === 'claude' ? ['opus', 'sonnet', 'haiku'] : []), ...(profiles.data ?? []).flatMap((p) => p.models?.[h] ?? [])])];
 
   async function save() {
+    // Held as it was when Save was pressed: by the time it is written, the page may be another profile's.
+    const of = { team, name };
     const draft = d.draft && ($state.snapshot(d.draft) as ProfileDraft);
     if (!d.base || !draft || !d.dirty) return;
     const wrong = draftProblem(draft);
@@ -122,11 +124,11 @@
     busy = true; problem = undefined; saved = undefined;
     const changes = changesOf(d.base.value, draft);
     try {
-      const r = await (await session.api(team)).setProfile(name, changes, d.base.version);
+      const r = await (await session.api(of.team)).setProfile(of.name, changes, d.base.version);
       d.wrote(readOf(r.profile), draft);
-      qc.setQueryData<AgentConfig>(keys.config(team, 'read', name), (c) => c && { ...c, profile: r.profile });
+      qc.setQueryData<AgentConfig>(keys.config(of.team, 'read', of.name), (c) => c && { ...c, profile: r.profile });
       saved = savedSaid(changes, running);
-      refresh();
+      refresh(of.team);
     } catch (e) {
       if (isStale(e)) stale = true; else problem = saidOf(e);
     } finally { busy = false; }
@@ -138,13 +140,14 @@
     if (p) { d.adopt(readOf(p)); stale = false; }
   }
   async function remove() {
+    const of = { team, name };
     const yes = await ask({ title: `Remove profile ${name}?`, message: `An agent of yours that runs with it won't start again in ${team} until you choose another profile for it, or none. One running now carries on until it stops. Its notes go with it. It is kept ${CONFIG_REMOVED_KEPT_DAYS} days: Changes puts it back.`, yes: 'Remove', destructive: true });
     if (!yes) return;
     busy = true; removeProblem = undefined;
     try {
-      await (await session.api(team)).removeProfile(name);
+      await (await session.api(of.team)).removeProfile(of.name);
       await config.refetch();
-      refresh();
+      refresh(of.team);
     } catch (e) { removeProblem = saidOf(e); } finally { busy = false; }
   }
   const gone = $derived(!!config.data && !profile);
