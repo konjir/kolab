@@ -45,7 +45,11 @@ describe('a form and the schedule it makes', () => {
     expect(scheduleProblem(form({ repeat: 'every', every: 'soon' }), [])).toMatch(/30m, 2h or 1d/);
     expect(scheduleProblem(form({ repeat: 'cron', cron: '* * * * *' }), [])).toMatch(/five minutes/);
     expect(scheduleProblem(form({ repeat: 'cron', cron: '0 9 * *' }), [])).toMatch(/five fields/);
-    expect(scheduleProblem(form({ repeat: 'cron', cron: '0 0 30 2 *' }), [])).toMatch(/no time that ever comes/);
+    expect(scheduleProblem(form({ repeat: 'cron', cron: '0 0 30 2 *' }), [])).toMatch(/no month it names/);
+    // As the service refuses them (checkCron): a step past its field's end, and a day no month has, whatever weekday is named.
+    for (const cron of ['0 */24 * * *', '*/60 * * * *', '0 0 1-31/40 * *', '0 0 * */13 *', '0 0 * * */8']) expect(scheduleProblem(form({ repeat: 'cron', cron }), []), cron).toMatch(/A step/);
+    for (const cron of ['0 0 30 2 1', '0 0 31 4,6 *']) expect(scheduleProblem(form({ repeat: 'cron', cron }), []), cron).toMatch(/no month it names/);
+    for (const cron of ['0 */23 * * *', '*/30 * * * *', '0 0 29 2 *', '0 0 31 1,2 *', '0 0 */31 * 0-7/7']) expect(scheduleProblem(form({ repeat: 'cron', cron }), []), cron).toBeUndefined();
     expect(scheduleProblem(form({ tz: 'Mars/Olympus' }), [])).toMatch(/isn't a time zone/);
   });
 });

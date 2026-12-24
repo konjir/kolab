@@ -136,7 +136,9 @@
   /** Reads it again and takes what is there. */
   async function reload() {
     problem = undefined;
-    const p = (await config.refetch()).data?.profile;
+    // One that can't be read leaves what was typed as it is.
+    let p: AgentProfile | null | undefined;
+    try { p = (await config.refetch({ throwOnError: true })).data?.profile; } catch (e) { problem = saidOf(e); }
     if (p) { d.adopt(readOf(p)); stale = false; }
   }
   async function remove() {

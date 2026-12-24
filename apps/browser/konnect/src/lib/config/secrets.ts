@@ -8,22 +8,32 @@
 
 /** A name's words: `clientSecret`, `X-API-Key` and `DB_PASS` alike. */
 const wordsOf = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-const SECRET_WORD = /^(?:.*(?:auth|token|secret|passw|passphrase|credential|cookie|apikey|bearer|signature|webhook).*|pass|pwd|pw|pat|pin|key|keys|session|sig|jwt|dsn|connection|conn|private|k)$/;
+const SECRET_WORD = /^(?:.*(?:auth|token|secret|passw|passphrase|credential|cookie|apikey|bearer|signature|webhook).*|.*(?:pass|pwd|key)|pw|pat|pin|keys|session|sig|jwt|dsn|connection|conn|private|k)$/;
 /** Whether a header, a variable or an option is named as a secret is. */
 export const namesSecret = (name: string): boolean => wordsOf(name).some((w) => SECRET_WORD.test(w));
+/** Whole words, so that MAX_TOKENS is a number of them and ACCOUNT_PIN is no count. */
+const namesAmount = (name: string) => wordsOf(name).some((w) => /^(?:max|min|limit|count|size|num)$/.test(w));
+const namesPlace = (name: string) => /^(?:file|path|dir|folder)$/.test(wordsOf(name).at(-1) ?? '');
 
 /** How the tokens of services many people use begin. */
-const PREFIX = /(?:^|[^A-Za-z0-9])(?:gh[a-z]_|github_pat_|glpat-|sk[-_]|pk[-_]|rk[-_]|xox[a-z]-|xapp-|AKIA|ASIA|AIza|ya29\.|eyJ|tvly-|fc-|ntn_|secret_|npm_|pypi-|hf_|lin_api_|figd_|dop_v1_|shp[a-z]{2}_|sbp_|pat-|whsec_|r8_|gsk_|xai-)[A-Za-z0-9]/;
+const PREFIX = /(?:^|[^A-Za-z0-9])(?:(?:gh[a-z]_|github_pat_|glpat-|sk[-_]|pk[-_]|rk[-_]|xox[a-z]-|xapp-|AKIA|ASIA|AIza|ya29\.|eyJ|tvly-|fc-|ntn_|pypi-|hf_|lin_api_|figd_|dop_v1_|shp[a-z]{2}_|sbp_|whsec_|r8_|gsk_|xai-)[A-Za-z0-9]|(?:npm_|secret_)[A-Za-z0-9]{20})/;
+/** How often a run turns between small and capital letters and digits: seldom in what people name, often in what is made at random. */
+const turnsIn = (run: string) => (run.match(/(?<=[a-z])[A-Z]|(?<=\d)[A-Za-z]|(?<=[A-Za-z])\d/g) ?? []).length;
 /** Whether text holds a run of characters nobody would write by hand: a token, wherever it is. */
-export function holdsToken(text: string): boolean {
+export function holdsToken(given: string): boolean {
+  // An image named by its digest, which is no secret.
+  const text = given.replace(/@sha256:[0-9a-f]{64}(?![0-9a-f])/gi, '');
   if (PREFIX.test(text) || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(text)) return true;
+  // Base64, whose own / and + would cut it into runs too short to tell.
+  if ((text.match(/[A-Za-z0-9+/]{24,}=*/g) ?? []).some((run) => turnsIn(run) >= run.length / 4)) return true;
   return (text.match(/[A-Za-z0-9_-]+/g) ?? []).some((run) => {
     const digits = run.replace(/\D/g, '').length;
     if (run.length >= 24 && digits >= 6 && /[A-Za-z]/.test(run) && !/^\w+(?:-[a-z]+)*-\d{4}-\d{2}-\d{2}$/.test(run)) return true;
     return run.split(/[_-]/).some((part) => {
       const mixed = /\d/.test(part) && /[A-Za-z]/.test(part);
       const turns = (part.match(/\d[A-Za-z]|[A-Za-z]\d/g) ?? []).length;
-      return (part.length >= 16 && (mixed || /^\d+$/.test(part))) || (part.length >= 10 && turns >= 3) || (part.length >= 20 && (part.match(/[a-z][A-Z]/g) ?? []).length >= 5);
+      return (part.length >= 16 && (mixed || /^\d+$/.test(part))) || (part.length >= 10 && turns >= 3) || (part.length >= 12 && turnsIn(part) >= part.length / 3)
+        || (part.length >= 20 && (part.match(/[a-z][A-Z]/g) ?? []).length >= 5) || /[a-z]{28}/.test(part);
     });
   });
 }
@@ -33,10 +43,20 @@ const decoded = (s: string) => { try { return decodeURIComponent(s); } catch { r
 export function addressHoldsSecret(url: string): boolean {
   // Read from the text and not by URL, which would refuse some of what is being looked for. A
   // password may hold a / of its own, so an @ anywhere before the query is a user's.
-  const [, rest = ''] = /^[a-z][\w+.-]*:\/\/(.*)$/is.exec(url.trim()) ?? [];
+  const [, rest = ''] = /^[a-z][\w+.:-]*:\/\/(.*)$/is.exec(url.trim()) ?? [];
   const [path = '', ...query] = rest.split(/[?#]/);
   if (/:[^/]*.*@|^[^/]*@/s.test(path) || holdsToken(decoded(path)) || /hooks\./i.test(path)) return true;
-  return query.join('&').split('&').filter(Boolean).some((pair) => {
+  // SQL Server's parameters follow a ;, with no ? before them.
+  const [place = '', ...after] = path.split(';');
+  // …/key/abc and …/token=abc: what is named as a secret has it beside it. /auth/ is a place more often than not.
+  const parts = place.split('/').slice(1).map(decoded);
+  if (parts.some((p, i) => {
+    const at = p.search(/[=:]/);
+    if (at > 0) return namesSecret(p.slice(0, at)) && !harmless(p.slice(0, at), p.slice(at + 1));
+    const next = parts[i + 1];
+    return !!next && !/auth/i.test(p) && !/^(?:mcp|sse|api|v\d+)$/i.test(next) && namesSecret(p);
+  })) return true;
+  return [...after, ...query].join('&').split(/[&;]/).filter(Boolean).some((pair) => {
     const at = pair.indexOf('=');
     const name = decoded(at < 0 ? '' : pair.slice(0, at)), value = decoded(pair.slice(at + 1));
     return !harmless(name, value);
@@ -44,33 +64,73 @@ export function addressHoldsSecret(url: string): boolean {
 }
 
 const WORD = /^[A-Za-z]+(?:[ _.-][A-Za-z]+)*(?:-\d{1,2})?$/;
+const PATH = /^(?:\.{1,2}|~|[A-Za-z]:)?(?:[\\/][\w .@+-]*)+$/;
 /** Whether a value can be kept as it is, under this name: only what is plainly no secret. */
 export function harmless(name: string, value: string): boolean {
   const v = value.trim();
   if (v === '' || /^(?:true|false|yes|no|on|off)$/i.test(v)) return true;
-  if (/^-?\d{1,7}(?:\.\d{1,4})?$/.test(v)) return !namesSecret(name) || /tokens|max|limit|count|size/i.test(name);
-  if (namesSecret(name)) return false;
+  if (/^-?\d{1,7}(?:\.\d{1,4})?$/.test(v)) return !namesSecret(name) || namesAmount(name);
+  // Where a secret is kept isn't one: --token-file /run/token.
+  if (namesSecret(name)) return namesPlace(name) && PATH.test(v) && !holdsToken(v);
   if (v.length > 200 || holdsToken(v)) return false;
   if (/^[a-z][\w+.-]*:\/\//i.test(v)) return !addressHoldsSecret(v);
   // Words, and lists of them: eu-west-1, my-database, repos,issues, application/json.
   if (v.split(/\s*,\s*/).every((p) => (WORD.test(p) && p.length <= 40) || /^[a-z]+\/[a-z.+*-]+$/i.test(p))) return true;
   // A version or a day, and a path.
-  return /^v?\d{1,4}(?:[.-]\d{1,3}){1,3}$/.test(v) || /^(?:\.{1,2}|~|[A-Za-z]:)?(?:[\\/][\w .@+-]*)+$/.test(v) || /^\.{1,2}$/.test(v);
+  return /^v?\d{1,4}(?:[.-]\d{1,3}){1,3}$/.test(v) || PATH.test(v) || /^\.{1,2}$/.test(v);
 }
 
-const NAME_VALUE = /([A-Za-z][\w-]*)["']?\s*[=:]\s*("[^"]*"|'[^']*'|[^\s;&|,]+)/g;
+const ADDRESS = /[a-z][\w+.-]*:\/\/[^\s"']+/gi;
+/** A user and a password before an @, with no scheme to say so: root:x@tcp(host), admin:x@host. An npm name for another package isn't one, nor a port or a folder after the colon. */
+const USER = /(?:^|[\s"'=(,])(?!(?:npm|jsr):)[^\s:/@"'=(,]*:(?!\d+\/|\/)[^\s@]+@/;
+/** An option on its own, whose value comes after it. */
+const OPTION = /^--?([A-Za-z][\w.-]*)$/;
+
+/** Whether what follows a name and its = or : may be a secret under that name: `text` from there on. */
+function valueHoldsSecret(name: string, text: string): boolean {
+  // Through a list's bracket, and quotes that are themselves in quotes. Within { are names of their own.
+  const [lead, quote = ''] = /^[\s[]*(\\*["'])?/.exec(text)!;
+  const rest = text.slice(lead.length);
+  if (!quote && rest.startsWith('{')) return false;
+  const end = quote ? rest.indexOf(quote) : rest.search(/[\s;&|,"'\]}]/);
+  return !harmless(name, end < 0 ? rest : rest.slice(0, end));
+}
+
+/** Whether a word after an option is that option's secret. */
+function optionHoldsSecret(before: string, word: string): boolean {
+  const name = OPTION.exec(before)?.[1];
+  if (!name || /^(?:no|disable|skip|without)-/i.test(name)) return false;
+  // curl's --user name:password; Docker's is a number, or two.
+  if (/^(?:u|user|userpwd|proxy-user)$/i.test(name) && /^[^:/]+:./.test(word) && !/^\d+:\d+$/.test(word)) return true;
+  // Another option follows one that takes no value; a password may start with - too.
+  if (/^--?[A-Za-z][A-Za-z-]*(?:=.*)?$|^-[A-Za-z]\d{1,5}$/s.test(word)) return false;
+  return namesSecret(name) && !harmless(name, word);
+}
+
 /**
  * Whether a program or one of its arguments may hold a secret: `before` is the argument before it,
  * for an option whose value it is. A plain word can't be told from a password typed as one, so the
  * preview shows every argument that is kept.
  */
 export function argumentHoldsSecret(arg: string, before = ''): boolean {
-  if (holdsToken(arg) || /\b(?:bearer|basic)\s+\S/i.test(arg)) return true;
-  const option = /^--?([A-Za-z][\w-]*)$/.exec(before);
-  if (option && !arg.startsWith('-') && namesSecret(option[1]!) && !harmless(option[1]!, arg)) return true;
-  if ((arg.match(/[a-z][\w+.-]*:\/\/[^\s"']+/gi) ?? []).some(addressHoldsSecret)) return true;
-  // `--api_key=x`, `DB_PASS=x`, `Password=x;` and `"Authorization": "x"`, wherever they are.
-  return [...arg.replace(/[a-z][\w+.-]*:\/\/[^\s"']+/gi, ' ').matchAll(NAME_VALUE)].some(([, name, value]) => namesSecret(name!) && !harmless(name!, value!.replace(/^["']|["']$/g, '')));
+  if (holdsToken(arg) || /\b(?:bearer|basic)\s+\S/i.test(arg) || optionHoldsSecret(before, arg)) return true;
+  if ((arg.match(ADDRESS) ?? []).some(addressHoldsSecret)) return true;
+  const text = arg.replace(ADDRESS, ' ');
+  if (USER.test(text.replace(/@sha256:[0-9a-f]{64}/gi, ''))) return true;
+  // One that is a line of its own, as `sh -c` is given: each of its words, after the one before.
+  if (/\s/.test(arg)) {
+    const words = arg.split(/\s+/).map((w) => w.replace(/^[\\"'(]+|[\\"');]+$/g, ''));
+    if (words.some((w, i) => i > 0 && optionHoldsSecret(words[i - 1]!, w))) return true;
+  }
+  // `--api_key=x`, `--env=DB_PASS=x`, `Password=x;` and `"Authorization": "x"`: every name there is, against what follows it.
+  for (const m of text.matchAll(/(?<![\w.-])([\w.-]+)[\\"'\]]*\s*([=:])/g)) {
+    const from = m.index + m[0].length;
+    // An image and its tag: ghcr.io/x/token-server:latest.
+    if (m[2] === ':' && text[m.index - 1] === '/' && /^[\w.-]+(?:[\s@]|$)/.test(text.slice(from))) continue;
+    if (namesSecret(m[1]!) && valueHoldsSecret(m[1]!, text.slice(from))) return true;
+    if (/^-*(?:u|user|userpwd|proxy-user)$/i.test(m[1]!) && m[2] === '=' && optionHoldsSecret('--user', /^\S*/.exec(text.slice(from))![0])) return true;
+  }
+  return false;
 }
 
 /** Whether something given as a variable's name is one, and not a token put in its place. */

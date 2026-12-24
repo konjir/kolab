@@ -103,6 +103,70 @@ describe('what may be a secret is never kept, however it is written', () => {
   });
 });
 
+describe('a secret with its name beside it is found wherever the two are', () => {
+  const args: string[][] = [
+    ['run', '--env=DB_PASSWORD=hunter2', 'img'], ['-e=API_KEY=hunter2'], ['--set=db.password=hunter2'], ['--header=X-Api-Key: hunter2'], ['--config={"apiKey":"hunter2"}'], ['--config', '{"db":{"password":"hunter2"}}'], ['--config', '{ "db": { "tokens": [ "hunter2" ] } }'],
+    ['-c', 'npx -y db-mcp --password hunter2'], ['-lc', 'x --api-key "hunter2" y'], ['--db.password', 'hunter2'], ['--password', '-hunter2'], ['-c', 'x --config "{\\"apiKey\\":\\"hunter2\\"}"'], ['--password="no hunter2"'],
+    ['root:hunter2@tcp(localhost:3306)/app'], ['root:p/hunter2@tcp(localhost:3306)/app'], ['admin:hunter2@db.example.com:5432/app'], ['--proxy', 'user:hunter2@proxy:80'], ['--user', 'admin:hunter2'], ['--user=admin:hunter2'],
+    ['--dbpass', 'hunter2'], ['--dbpass=hunter2'], ['--accesskey', 'hunter2'], ['jdbc:sqlserver://h:1433;user=sa;password=hunter2'], ['https://x.example/token=hunter2/mcp'],
+  ];
+  test.each(args)('%s %s %s', (...a) => {
+    const r = readMcp(JSON.stringify({ x: { command: 'x', args: a.filter((v) => typeof v === 'string') } }));
+    expect(r).toMatchObject({ servers: [], problems: [expect.stringContaining('may hold a token')] });
+    expect(JSON.stringify(r)).not.toContain('hunter2');
+  });
+  test('in a program written with its arguments, a path or not', () => {
+    for (const command of ['/usr/local/bin/db-mcp --password hunter2', 'db-mcp --password hunter2']) expect(readMcp(JSON.stringify({ x: { command } }))).toMatchObject({ servers: [], problems: [expect.any(String)] });
+  });
+  test('in an address', () => {
+    for (const url of ['https://x.example/token=hunter2/mcp', 'https://x.example/key/hunter2/mcp', 'https://x.example/mcp;key=hunter2', 'https://x.example/mcp?account_key=482913']) expect(readMcp(JSON.stringify({ x: { url } })), url).toMatchObject({ servers: [], problems: [expect.stringContaining('may hold a token')] });
+    expect(readMcp('{"x":{"command":"x","env":{"DB_URL":"sqlserver://h:1433;user=sa;password=hunter2","J":"jdbc:sqlserver://h;password=hunter2"}}}').servers).toMatchObject([{ env: { DB_URL: '${DB_URL}', J: '${J}' } }]);
+  });
+  test('a number is a secret under a secret\'s name, unless it is a count of them', () => {
+    const env = { ACCOUNT_PASSWORD: '4829136', ACCOUNT_PIN: '482913', PGPASS: 'letmein', ACCESSKEY: 'letmein', DB_PASSWORD: '$UMMER24' };
+    expect(readMcp(JSON.stringify({ x: { command: 'x', env } })).servers[0]!.env).toEqual({ ACCOUNT_PASSWORD: '${ACCOUNT_PASSWORD}', ACCOUNT_PIN: '${ACCOUNT_PIN}', PGPASS: '${PGPASS}', ACCESSKEY: '${ACCESSKEY}', DB_PASSWORD: '${DB_PASSWORD}' });
+    expect(readMcp('{"x":{"command":"x","args":["--account-password","482913"]}}').servers).toEqual([]);
+    expect(readMcp('{"x":{"command":"x","args":["--max-tokens","4000","--token-limit=4000"]}}').servers).toHaveLength(1);
+  });
+  test('and one made at random with no name beside it, base64 too', () => {
+    for (const t of ['wJalrXUtnFEMI/K7MDENG/bPxRfiCYzR8mQ2vLpT', 'aGVsbG8+d29ybGQ/Zm9vYmFy1x9Kq2Vw', 'qwmzkxjvhtplbncrydgfsaowuieq']) expect(readMcp(JSON.stringify({ x: { command: 'x', args: [t] } })).servers, t).toEqual([]);
+  });
+});
+
+describe('nothing is dropped or altered in silence', () => {
+  const said = (text: string) => { const r = readMcp(text); return [...r.notes, ...r.problems].join('\n'); };
+  test.each([
+    ['{"x":{"url":"https://x.example/mcp","env":{"API_KEY":"hunter2"}}}', 'API_KEY isn\'t kept'], ['[mcp_servers.x]\nurl = "https://x.example/mcp"\n[mcp_servers.x.env]\nAPI_KEY = "a"', 'API_KEY isn\'t kept'], ['claude mcp add --transport http x https://x.example/mcp -e API_KEY=hunter2', 'API_KEY isn\'t kept'],
+    ['{"x":{"command":"npx","args":["foo"],"headers":{"X-A":"b"}}}', 'headers isn\'t kept'], ['claude mcp add x --header "X-A: b" -- npx foo', 'headers isn\'t kept'], ['{"x":{"command":"npx","args":["mcp-remote","https://x.example/mcp"],"env":{"A_B":"c"}}}', 'A_B isn\'t kept'],
+    ['{"x":{"url":"https://x.example/mcp","command":"npx","args":["foo"]}}', 'command, args aren\'t kept'], ['{"x":{"command":"npx","args":"-y foo"}}', 'aren\'t a list'], ['{"x":{"command":"npx","args":["a",null]}}', 'aren\'t all text'], ['{"x":{"command":"x","env":{"A":null,"B":{}}}}', 'A is left out'],
+    ['{"mcpServers":{"a":{"command":"a"},"b":{"type":"http","endpoint":"https://b.example"}}}', 'b: it has neither'], ['claude mcp add a https://a.example/mcp\nclaude mcp add-json b \'{"url\'', 'b: its JSON'], ['claude mcp add a https://a.example/mcp more', 'more after its address'],
+    ['claude mcp add a https://a.example/mcp\nThen run claude mcp add b https://b.example/mcp', 'Another line'], ['{"x":{"command":"cd /srv && npx foo"}}', 'a line for a shell'], ['claude mcp add a -- npx "foo', 'isn\'t closed'],
+    ['claude mcp add --transport http --client-secret hunter2 x https://x.example/mcp', '--client-secret takes no value'],
+  ])('%s', (text, says) => { expect(said(text)).toContain(says); expect(said(text)).not.toContain('hunter2'); });
+  test('every server is read, wherever it is listed', () => {
+    expect(readMcp('{"mcpServers":{"a":{"command":"a"}},"servers":{"b":{"command":"b"}}}').servers.map((s) => s.name)).toEqual(['a', 'b']);
+    expect(one('claude mcp add x https://x.example/mcp --header "X-Region: eu" "X-Project: abc"')).toMatchObject({ headers: { 'X-Region': 'eu', 'X-Project': 'abc' } });
+    expect(one('sudo claude mcp add x https://x.example/mcp')).toMatchObject({ name: 'x' });
+    expect(readMcp('If you\'re using Claude Code:\nclaude mcp add a https://a.example/mcp\nIf you\'re on b:\nclaude mcp add b https://b.example/mcp')).toMatchObject({ servers: [{ name: 'a' }, { name: 'b' }], problems: [] });
+  });
+  test('what a shell would have filled in is refused in a command, and named in a header', () => {
+    for (const a of ['uvx serena --project "$(pwd)"', 'npx fs ~/Documents', 'docker run --volume=$PWD:/w img', 'npx fs `pwd`', 'npx fs "$HOME/x"', 'npx fs ${HOME}']) expect(readMcp(`claude mcp add x -- ${a}`), a).toMatchObject({ servers: [], problems: [expect.stringContaining('variable in it')] });
+    expect(readMcp('claude mcp add x -e API_KEY=$(op read op://v/i/f) -- npx foo').servers).toMatchObject([{ command: 'npx', args: ['foo'], env: { API_KEY: '${API_KEY}' } }]);
+    expect(one(`claude mcp add x -- sh -c 'npx foo $HOME'`)).toMatchObject({ args: ['-c', 'npx foo $HOME'] });
+    expect(JSON.stringify(readMcp('claude mcp add x https://x.example/mcp -H "X-Dir: $HOME/x"'))).not.toMatch(/\ue000/);
+  });
+  test('a program on Windows keeps its folders, and an empty key is asked for', () => {
+    expect(one('{"x":{"command":"node_modules\\\\.bin\\\\foo.cmd --stdio"}}')).toMatchObject({ command: 'node_modules\\.bin\\foo.cmd', args: ['--stdio'] });
+    expect(readMcp('{"x":{"command":"%APPDATA%\\\\npm\\\\foo.cmd"}}').problems).toHaveLength(1);
+    expect(readMcp('{"x":{"command":"x","env":{"API_KEY":"","LOG_LEVEL":""}}}')).toMatchObject({ servers: [{ env: { API_KEY: '${API_KEY}' } }], notes: [expect.stringContaining('Set API_KEY'), expect.stringContaining('LOG_LEVEL is left out')] });
+  });
+  test('a big paste is read without holding the page up', () => {
+    const at = performance.now();
+    readMcp(JSON.stringify({ x: { command: 'x', args: ['a'.repeat(60_000), 'a:='.repeat(5_000)] } }));
+    expect(performance.now() - at).toBeLessThan(1000);
+  });
+});
+
 describe('an ordinary configuration comes through as it is', () => {
   test('plain values are kept', () => {
     const env = { DB_NAME: 'my-database', MAX_TOKENS: '4000', AUTH_ENABLED: 'false', LOG_LEVEL: 'info', AWS_REGION: 'us-east-1', ROOT: '/Users/me/code', HOST: 'http://localhost:3000/v1', TOOLSETS: 'repos,issues', API_VERSION: '2025-06-18' };
@@ -112,6 +176,8 @@ describe('an ordinary configuration comes through as it is', () => {
   test.each([
     ['docker', 'run', '-i', '--rm', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'ghcr.io/github/github-mcp-server:latest'], ['uvx', 'mcp-server-sqlite', '--db-path', '/tmp/test.db'], ['npx', '-y', '@modelcontextprotocol/server-sequential-thinking@2025.7.1'],
     ['uv', '--directory', '/Users/me/src/server', 'run', 'main.py'], ['npx', '@playwright/mcp@latest', '--port', '8931', '--caps=vision,pdf'], ['npx', '-y', 'firebase-tools@latest', 'experimental:mcp'],
+    ['docker', 'run', '-u', '1000:1000', '-p', '8080:80', '-v', '/srv/a:/b', `ghcr.io/x/token-server:1.2@sha256:${'0a'.repeat(32)}`], ['npx', '-y', 'npm:foo@1.2.3', '--no-auth', 'server.js'], ['uvx', '--from', 'git+https://github.com/oraios/serena', 'serena', 'start-mcp-server', '--context', 'ide-assistant'],
+    ['npx', 'x', '--token-file', '/run/token', '--no-auth', '--verbose', '--key-path=/etc/key.pem'], ['npx', '-y', '@supabase/mcp-server-supabase@latest', '--read-only', '--project-ref=abc'], ['python', '-m', 'server', '--registry', 'https://registry.npmjs.org/'],
   ])('%s %s %s %s', (command, ...args) => {
     expect(readMcp(JSON.stringify({ mcpServers: { x: { command, args } } }))).toEqual({ servers: [{ name: 'x', command, args, unasked: false }], notes: [], problems: [] });
   });

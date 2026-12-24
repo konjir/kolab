@@ -72,6 +72,17 @@ export function everySeconds(every: string): number | undefined {
   return m && m[1]!.length <= 5 ? Number(m[1]) * { m: 60, h: 3600, d: 86_400 }[m[2] as 'm' | 'h' | 'd'] : undefined;
 }
 
+/**
+ * What the service refuses in a cron line that is one (checkCron, libs/engine/src/konnect.ts): a step
+ * past its field's end, and a day of the month that no month named has, whatever weekday is named too.
+ */
+function cronRefused(line: string, cron: NonNullable<ReturnType<typeof parseCron>>): string | undefined {
+  const most = [59, 23, 31, 12, 7];
+  if (line.split(' ').some((field, i) => field.split(',').some((item) => Number(item.split('/')[1] ?? 1) > most[i]!))) return 'A step in that cron line is more than its field goes to: hours take up to */23.';
+  const longest = Math.max(...[...cron.month].map((m) => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]!));
+  return Math.min(...cron.dom) > longest ? 'That cron line names a day that no month it names has.' : undefined;
+}
+
 /** What is wrong with a schedule's form, the first thing, or nothing. `others`: the names of the profile's other schedules. */
 export function scheduleProblem(f: ScheduleForm, others: readonly string[], now = Date.now()): string | undefined {
   const s = scheduleOf(f);
@@ -87,6 +98,8 @@ export function scheduleProblem(f: ScheduleForm, others: readonly string[], now 
     if (f.repeat !== 'cron' && !/^\d{2}:\d{2}$/.test(f.time)) return 'Choose a time.';
     const cron = parseCron(s.cron);
     if (!cron) return 'A cron line is five fields, minute hour day month weekday, in numbers: 0 9 * * 1-5.';
+    const refused = cronRefused(s.cron!, cron);
+    if (refused) return refused;
     if (cronTooOften(cron)) return 'A schedule leaves at least five minutes between runs: */5 is the most often.';
     if (!validZone(s.tz)) return `${s.tz ? `${s.tz} isn't a time zone` : 'Name a time zone'}: use one such as Europe/Paris or America/Chicago.`;
     if (nextCron(cron, s.tz, now) === undefined) return 'That cron line names no time that ever comes.';

@@ -50,10 +50,18 @@ test('each harness has its model, its level in its own terms, and the servers it
   expect(needsOnMachine(PROFILE.mcp)).toEqual([{ name: 'GITHUB_TOKEN', servers: ['github'] }, { name: 'HOME', servers: ['files'] }]);
 });
 
+test('a variable in a command is filled in by Claude Code alone, and a copy is made of a profile an older service kept', () => {
+  const d = draftOf({ ...PROFILE, mcp: [{ name: 'home', command: '${HOME}/bin/x', unasked: false }, { name: 'arg', command: 'x', args: ['--root=${HOME}'], unasked: false }] });
+  expect(fitsOf(d).map((f) => f.unfilled)).toEqual([[], ['home', 'arg'], ['home', 'arg']]);
+  expect(copyOf({ ...PROFILE, schedules: undefined } as unknown as AgentProfile).schedules).toEqual([]);
+});
+
 test('a text\'s changes are its lines, with a few unchanged around them', () => {
   expect(lineDiff('a\nb\nc', 'a\nB\nc').map((l) => l.kind + l.text)).toEqual(['samea', 'outb', 'inB', 'samec']);
   expect(lineDiff('', 'a')).toEqual([{ kind: 'in', text: 'a' }]);
   expect(lineDiff('a', 'a')).toEqual([{ kind: 'same', text: 'a' }]);
+  const many = Array.from({ length: 5000 }, (_, i) => `${i % 7}`);
+  expect(lineDiff(many.join('\n'), many.with(2500, 'new').join('\n')).filter((l) => l.kind !== 'same')).toEqual([{ kind: 'out', text: many[2500] }, { kind: 'in', text: 'new' }]);
   const long = Array.from({ length: 10 }, (_, i) => `l${i}`);
   expect(folded(lineDiff(long.join('\n'), [...long, 'end'].join('\n'))).map((l) => l.text)).toEqual(['8 unchanged lines', 'l8', 'l9', 'end']);
 });
