@@ -231,6 +231,8 @@
       // What is newer than the conversation holds, its own message among it: one request.
       await readNewer(qc, (t) => session.api(t), key);
       if (kind === 'dm') void qc.invalidateQueries({ queryKey: keys.conversations(key[0]!) });
+      // Held another way too (a cleared DM with its earlier messages, or without), it is read again when it is shown so.
+      void qc.invalidateQueries({ queryKey: keys.conversation(key[0]!, kind, name), predicate: (q) => q.queryKey.join('/') !== key.join('/'), refetchType: 'none' });
       if (oldestFirst(qc.getQueryData<ConversationData>(key)).some((x) => x.id === id)) pending = pending.filter((x) => x.id !== id);
     } catch {
       pending = pending.map((x) => (x.id === local.id ? { ...x, pending: 'failed' } : x));
