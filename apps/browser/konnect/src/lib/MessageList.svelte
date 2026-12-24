@@ -63,8 +63,12 @@
     loadingNewer: boolean;
     loadOlder: () => void;
     loadNewer: () => void;
-    /** "Jump to the newest": the parent leaves the message, if the list is opened at one; else the list scrolls there. */
+    /** "Jump to the newest": the parent goes there, if the list is opened at a message or newer ones remain; else the list scrolls there. */
     jumpToNewest: () => void;
+    /** The parent is on its way there: the button says so. */
+    jumping?: boolean;
+    /** The parent couldn't get there: the button says so, and tries again. */
+    jumpFailed?: boolean;
     onReply?: (m: ShownMsg) => void;
     onRetry?: (m: ShownMsg) => void;
     /** Whether the list is placed and at its newest end, for the parent (to mark what is read). */
@@ -84,7 +88,7 @@
     /** Messages up to this id are greyed: those the person cleared from a DM, shown again (Show earlier messages). */
     dimThrough?: string;
   }
-  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, messageHref, goToMessage, dimThrough }: Props = $props();
+  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, jumping = false, jumpFailed = false, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, messageHref, goToMessage, dimThrough }: Props = $props();
 
   const items = itemsContext();
   const qc = useQueryClient();
@@ -325,8 +329,8 @@
   {#if loadingNewer}<p class="loading bottom" role="status">Loading newer messages…</p>{/if}
   {#if copied}<p class="copied" role="status" data-testid="copied">Copied</p>{/if}
   {#if away}
-    <button type="button" class="jump" onclick={toNewest} data-testid="jump-newest">
-      {#if hasNewer}You're reading older messages. <strong>Jump to the newest</strong>{:else}<strong>Jump to the newest</strong>{/if}
+    <button type="button" class="jump" onclick={toNewest} aria-busy={jumping} aria-live="polite" data-testid="jump-newest">
+      {#if jumping}Going to the newest…{:else if hasNewer && jumpFailed}Couldn't read the newest. <strong>Try again</strong>{:else if hasNewer}You're reading older messages. <strong>Jump to the newest</strong>{:else}<strong>Jump to the newest</strong>{/if}
     </button>
   {/if}
 </div>
