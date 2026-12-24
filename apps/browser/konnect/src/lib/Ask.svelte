@@ -9,9 +9,12 @@
     if (q && !dialog.open) dialog.showModal();
     if (!q && dialog.open) dialog.close();
   });
+  // Closed by the browser (Escape) is no. The event comes a moment after the close: by then another
+  // question may be showing, which it doesn't answer.
+  const closed = () => { if (!dialog?.open) q?.answer(false); };
 </script>
 
-<dialog bind:this={dialog} class="ask" data-testid="ask" aria-labelledby="ask-title" onclose={() => q?.answer(false)}>
+<dialog bind:this={dialog} class="ask" data-testid="ask" aria-labelledby="ask-title" onclose={closed}>
   {#if q}
     <h2 id="ask-title">{q.title}</h2>
     <p>{q.message}</p>

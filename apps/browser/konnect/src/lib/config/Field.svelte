@@ -13,8 +13,10 @@
     /** Names and the like: no capitals, no correction. */
     plain?: boolean; disabled?: boolean;
     oninput?: (value: string) => void;
+    /** Values offered as it is typed in; anything may still be typed. */
+    suggest?: readonly string[];
   }
-  let { testid, label, value = $bindable(), placeholder, max, lines = 1, mono = false, plain = false, disabled = false, oninput }: Props = $props();
+  let { testid, label, value = $bindable(), placeholder, max, lines = 1, mono = false, plain = false, disabled = false, oninput, suggest }: Props = $props();
   const id = $props.id();
 </script>
 
@@ -25,7 +27,8 @@
       oninput={() => oninput?.(value)} autocapitalize={plain ? 'off' : undefined} spellcheck={plain ? 'false' : undefined}></textarea>
   {:else}
     <input {id} class="k-input" class:mono data-testid={testid} bind:value {placeholder} {disabled}
-      oninput={() => oninput?.(value)} autocapitalize={plain ? 'off' : undefined} autocomplete="off" spellcheck={plain ? 'false' : undefined} />
+      oninput={() => oninput?.(value)} autocapitalize={plain ? 'off' : undefined} autocomplete="off" spellcheck={plain ? 'false' : undefined} list={suggest?.length ? `${id}-suggest` : undefined} />
+    {#if suggest?.length}<datalist id="{id}-suggest">{#each suggest as s (s)}<option value={s}></option>{/each}</datalist>{/if}
   {/if}
   {#if max !== undefined && countShows(value, max)}
     <span class="count" class:over={isOver(value, max)} data-testid="{testid}-count">{countOf(value, max)}</span>

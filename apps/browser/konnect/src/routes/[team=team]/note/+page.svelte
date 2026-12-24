@@ -18,6 +18,7 @@
   import { Draft, type Read } from '#lib/config/draft.svelte.ts';
   import Field from '#lib/config/Field.svelte';
   import Moved from '#lib/config/Moved.svelte';
+  import { guardUnsaved, isSave } from '#lib/config/unsaved.svelte.ts';
   import { noteQuery } from '#lib/queries.svelte.ts';
   import { changesHref, noteHref, profileHref, teamHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
@@ -40,6 +41,8 @@
     const r: Read<NoteDraft> | undefined = isNew ? { version: 0, value: EMPTY } : note.data ? { version: note.data.version, value: { summary: note.data.summary, text: note.data.text } } : undefined;
     untrack(() => d.read(r));
   });
+  let removed = $state(false);
+  guardUnsaved(() => d.dirty && !removed, () => `Note ${name}`);
   let busy = $state(false);
   let problem = $state<string>();
   let stale = $state(false);
@@ -58,7 +61,7 @@
     busy = true; problem = undefined; saved = false;
     try {
       const r = await (await session.api(team)).writeNote(profile, name, summary, draft.text, d.base.version);
-      d.adopt({ version: r.note.version, value: { summary: r.note.summary, text: draft.text } });
+      d.wrote({ version: r.note.version, value: { summary: r.note.summary, text: draft.text } }, draft);
       const kept: AgentNote = { ...r.note, text: draft.text };
       qc.setQueryData(keys.config(team, 'note', profile, name), kept);
       saved = true;
@@ -83,11 +86,14 @@
     busy = true; problem = undefined;
     try {
       await (await session.api(team)).removeNote(profile, name);
+      removed = true;
       refresh();
       goBack(back);
     } catch (e) { problem = saidOf(e); busy = false; }
   }
 </script>
+
+<svelte:window onkeydown={(e) => { if (isSave(e)) { e.preventDefault(); if (!busy) void save(); } }} />
 
 <svelte:head><title>{name} · {where} · {team} · konnect</title></svelte:head>
 

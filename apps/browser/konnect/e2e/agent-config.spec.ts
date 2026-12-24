@@ -118,8 +118,8 @@ test('a profile is made, edited with names chosen from hub, saved with one Save,
   await page.getByTestId('new-profile').fill(name);
   await page.getByTestId('new-profile-create').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/profiles/${name}`);
-  // Its settings in two groups, by when a change reaches a running agent, then what Save doesn't write.
-  await expect(page.getByTestId('profile-editor').locator('h2')).toHaveText(['Applies without a restart', 'Applies after a restart', 'Memory and history']);
+  // Its settings in two groups, by when a change reaches a running agent, what each harness makes of them, then what Save doesn't write.
+  await expect(page.getByTestId('profile-editor').locator('h2')).toHaveText(['Applies without a restart', 'Applies after a restart', 'In each harness', 'Memory and history']);
   await expect(page.getByTestId('group-live').locator('h3')).toHaveText(['Purpose', 'Instructions', 'Schedules']);
   await expect(page.getByTestId('group-start').locator('h3')).toHaveText(['Who can give it work', 'Agents that can give it work', 'What it can do without asking', 'Channels that wake it', 'Model', 'MCP servers']);
   await expect(page.getByTestId('profile-used-by')).toContainText('none of your agents yet');

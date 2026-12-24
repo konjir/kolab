@@ -13,6 +13,7 @@ import {
   HARNESS_NAMES, type ActFor, type AgentProfile, type AgentRuns, type AgentStatus, type ConfigVersion, type Harness, type PermissionLevel, type ProfileMcp, type ProfileModels, type ProfilePermissions,
 } from '@konjir/types';
 import { KonnectRefused, type ProfileChanges } from '@konjir/konnect-client';
+import { written, type Schedule } from './config/schedules.ts';
 
 // ---- what the screens say and check ----
 
@@ -114,10 +115,10 @@ export const LEVEL_CHOICES: { value: PermissionLevel; label: string; says: strin
 /** A model for each harness, as the form holds them: '' for the harness's own default. */
 export type ModelsDraft = Record<Harness, string>;
 
-/** A profile's fields as its form holds them. Its schedules are kept as they are, and never sent from here. */
+/** A profile's fields as its form holds them; its schedules without when each last ran, which is never written. */
 export interface ProfileDraft {
   purpose: string; instructions: string; act_for: ActFor | null; directed_by: string[]; wake_on: string[]; level: PermissionLevel;
-  mcp: ProfileMcp[]; models: ModelsDraft;
+  mcp: ProfileMcp[]; models: ModelsDraft; schedules: Schedule[];
 }
 
 /** The models a profile names, one field for each harness. */
@@ -125,10 +126,10 @@ export const modelsDraftOf = (m: ProfileModels | undefined): ModelsDraft => Obje
 /** The models a form names: none for an empty field. */
 export const modelsOf = (d: ModelsDraft): ProfileModels => Object.fromEntries(HARNESSES.flatMap((h) => (d[h].trim() ? [[h, d[h].trim()]] : []))) as ProfileModels;
 
-/** An older service's profile has neither mcp nor models: read as none. */
-export const draftOf = (p: Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'> & Partial<Pick<AgentProfile, 'mcp' | 'models'>>): ProfileDraft => ({
+/** An older service's profile has no mcp, models or schedules: read as none. */
+export const draftOf = (p: Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'> & Partial<Pick<AgentProfile, 'mcp' | 'models' | 'schedules'>>): ProfileDraft => ({
   purpose: p.purpose, instructions: p.instructions, act_for: p.act_for, directed_by: [...p.directed_by], wake_on: [...p.wake_on], level: p.permissions?.level ?? 'ask',
-  mcp: structuredClone(p.mcp ?? []), models: modelsDraftOf(p.models),
+  mcp: structuredClone(p.mcp ?? []), models: modelsDraftOf(p.models), schedules: (p.schedules ?? []).map(written),
 });
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -146,6 +147,7 @@ export function changesOf(read: ProfileDraft, d: ProfileDraft): ProfileChanges {
   if (!same(d.wake_on, read.wake_on)) out.wake_on = [...d.wake_on];
   if (d.level !== read.level) out.permissions = permissionsOf(d);
   if (JSON.stringify(d.mcp) !== JSON.stringify(read.mcp)) out.mcp = structuredClone(d.mcp);
+  if (JSON.stringify(d.schedules) !== JSON.stringify(read.schedules)) out.schedules = structuredClone(d.schedules);
   const models = modelsOf(d.models);
   if (JSON.stringify(models) !== JSON.stringify(modelsOf(read.models))) out.models = models;
   return out;
@@ -166,6 +168,7 @@ export const REACHES: Record<Reach, { title: string; says: string }> = {
 export const SETTINGS = {
   purpose: { name: 'Purpose', reach: 'live' },
   instructions: { name: 'Instructions', reach: 'live' },
+  schedules: { name: 'Schedules', reach: 'live' },
   act_for: { name: 'Who can give it work', reach: 'start' },
   directed_by: { name: 'Agents that can give it work', reach: 'start' },
   permissions: { name: 'What it can do without asking', reach: 'start' },
@@ -281,6 +284,9 @@ export const mcpSettings = (s: ProfileMcp): string[] => [
   ...Object.entries(s.headers ?? {}).map(([k, v]) => `${k}: ${v}`),
   ...Object.entries(s.env ?? {}).map(([k, v]) => `${k} = ${v}`),
 ];
+/** A program's variables set from others of other names, as [the name it reads, the variable]: Codex can't pass one on. */
+export const renamedIn = (s: Pick<ProfileMcp, 'env'>): (readonly [string, string])[] =>
+  Object.entries(s.env ?? {}).flatMap(([k, v]) => { const n = namedIn(v); return n && n.name !== k ? [[k, n.name] as const] : []; });
 /** Said when Codex is to start without a server whose variables are set from others of other names (`ROOT = ${HOME}`). */
 export function codexLeavesOut(server: string, renamed: readonly (readonly [string, string])[]): string {
   const from = renamed.map(([k, n]) => `${k} is set from ${n}`).join(', ');
@@ -415,7 +421,7 @@ export function panelLine(c: { agent: string; harness: Harness; profile: string 
 export function harnessCannot(harness: Harness, profile: Pick<AgentProfile, 'mcp'> | undefined): string[] {
   if (harness !== 'codex' || !profile?.mcp) return [];
   return profile.mcp.flatMap((s) => {
-    const renamed = Object.entries(s.env ?? {}).flatMap(([k, v]) => { const n = namedIn(v); return n && n.name !== k ? [[k, n.name] as const] : []; });
+    const renamed = renamedIn(s);
     return renamed.length ? [codexLeavesOut(s.name, renamed)] : [];
   });
 }

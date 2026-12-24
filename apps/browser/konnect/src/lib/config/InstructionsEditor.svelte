@@ -15,6 +15,7 @@
   import { Draft } from './draft.svelte.ts';
   import Field from './Field.svelte';
   import Moved from './Moved.svelte';
+  import { guardUnsaved, isSave } from './unsaved.svelte.ts';
 
   interface Props {
     team: string; title: string;
@@ -32,6 +33,7 @@
   const qc = useQueryClient();
   const d = new Draft<string>((a, b) => a === b);
   $effect(() => { const r = read ? { version: read.version, value: read.text } : undefined; untrack(() => d.read(r)); });
+  guardUnsaved(() => d.dirty, () => what);
   let busy = $state(false);
   let problem = $state<string>();
   let stale = $state(false);
@@ -51,7 +53,7 @@
     busy = true; problem = undefined; saved = false;
     try {
       const kept = await (write ?? own)(text, d.base.version);
-      d.adopt({ version: kept.version, value: kept.text });
+      d.wrote({ version: kept.version, value: kept.text }, text);
       saved = true;
     } catch (e) {
       if (isStale(e)) stale = true; else problem = saidOf(e);
@@ -63,6 +65,8 @@
     if (r) { d.adopt({ version: r.version, value: r.text }); stale = false; }
   }
 </script>
+
+<svelte:window onkeydown={(e) => { if (isSave(e)) { e.preventDefault(); if (!busy) void save(); } }} />
 
 <section class="k-section" data-testid={testid}>
   <h2 class="k-section-title">{title}</h2>

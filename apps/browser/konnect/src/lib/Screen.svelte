@@ -23,8 +23,10 @@
     bare?: boolean;
     /** The bar without Back (a conversation beside the sidebar, which leads everywhere). */
     hideBack?: boolean;
+    /** Room for a rail beside what the screen holds, where the window has it. */
+    wide?: boolean;
   }
-  let { title, back, heading, bar, children, testid, bare = false, hideBack = false }: Props = $props();
+  let { title, back, heading, bar, children, testid, bare = false, hideBack = false, wide = false }: Props = $props();
   // A team's home is `/<team>`: on a desk the sidebar beside this screen is it.
   const noBack = $derived(hideBack || (desk.current && /^\/[^/]+\/?$/.test(back ?? '')));
 </script>
@@ -40,7 +42,7 @@
   {#if bare}
     {@render children()}
   {:else}
-    <div class="k-screen-body">
+    <div class="k-screen-body" class:wide>
       {#if back === undefined && title !== undefined}<h1 class="k-title">{title}</h1>{/if}
       {@render children()}
     </div>
@@ -48,6 +50,7 @@
 </section>
 
 <style>
+  .k-screen-body.wide { max-width: 1060px; }
   .k-screen.bare { display: flex; flex-direction: column; overflow: hidden; }
   .back { display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); margin-left: -6px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
   .back:hover { background: var(--accent-soft); }
