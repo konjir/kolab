@@ -20,9 +20,10 @@ function hosted(platform: 'darwin' | 'linux') {
   for (const f of [unit, other, join(kept, 'hub.json')]) writeFileSync(f, 'x');
   if (platform === 'linux') symlinkSync(unit, link);
   const ran: string[][] = [];
-  const exec = async (command: string, args: string[]) => { ran.push([command, ...args]); return { code: 0, out: '' }; };
+  const unloads = { code: 0 };
+  const exec = async (command: string, args: string[]) => { ran.push([command, ...args]); return { code: unloads.code, out: '' }; };
   const run = (argv: string[], more: Record<string, string> = {}) => m.run(argv, { env: { ...env, ...more }, platform, exec });
-  return { ...m, run, unit, other, kept, link, ran };
+  return { ...m, run, unit, other, kept, link, ran, unloads };
 }
 const linked = (f: string) => { try { lstatSync(f); return true; } catch { return false; } };
 
@@ -53,4 +54,21 @@ test('a unit that still runs konnect host run at login takes itself out and ends
   // It doesn't unload itself, which would end it before its files are gone.
   expect(m.ran).toStrictEqual([]);
   expect([existsSync(m.unit), existsSync(m.kept), linked(m.link), existsSync(m.other)]).toStrictEqual([false, false, false, true]);
+});
+
+test('the hook konnect 0.16 gave a running agent still ends well and says nothing, so its harness asks its own question', async () => {
+  const m = hosted('darwin');
+  for (const argv of [['_ask', 'desk'], ['_ask', '--no-such-option']]) expect(await m.run(argv, { KONNECT_AGENT: 'helper' })).toBe('');
+  expect(m.err).toStrictEqual([]);
+});
+
+test('konnect host help says it is gone; the unit\'s variable counts for host run alone; a failed unload is said', async () => {
+  const m = hosted('darwin');
+  for (const argv of [['help', 'host'], ['host', '--help']]) expect(await m.run(argv)).toMatch(/^konnect host is gone/);
+  expect(await exitOf(m.run(['host', 'list'], { KONNECT_HOST_UNIT: '1' }))).toBe(2);
+  expect(existsSync(m.unit)).toBe(true);
+  m.unloads.code = 3;
+  await m.run(['host', 'uninstall']);
+  expect(m.err.join('\n')).toMatch(/didn't unload.*launchctl bootout/);
+  expect(existsSync(m.unit)).toBe(false);
 });

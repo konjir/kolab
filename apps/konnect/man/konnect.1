@@ -784,7 +784,8 @@ First run it once by hand in its folder, with the profile it is to keep, and ans
 .fi
 .PP
 Then write this as \fB~/Library/LaunchAgents/com.konjir.konnect.agent.\fR\fITEAM\fR\fB.\fR\fIAGENT\fR\fB.plist\fR, with your own values for the words in capitals.
-\fBcommand \-v konnect\fR gives konnect's path, and \fBecho $PATH\fR yours, which must hold the folders of Node.js and of the harness, and \fB/usr/bin\fR:
+\fBcommand \-v konnect\fR gives konnect's path, and \fBecho $PATH\fR yours, which must hold the folders of Node.js and of the harness, and \fB/usr/bin\fR.
+If your shell sets \fBKONNECT_CONFIG_DIR\fR, \fBXDG_CONFIG_HOME\fR or \fBKONNECT_URL\fR, add each beside \fBPATH\fR, or the agent finds no login:
 .PP
 .nf
 <?xml version="1.0" encoding="UTF\-8"?>

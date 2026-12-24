@@ -42,11 +42,11 @@ export function hostLeft(platform: string, env: Env): string[] {
   return [...units(platform, env).map((u) => u.file), ...(existsSync(kept(env)) ? [kept(env)] : [])];
 }
 
-const GONE = 'konnect host is gone, with --on: an agent is started on the machine it runs on, with konnect agent run --background. To start one at login: man konnect, "STARTING AN AGENT AT LOGIN".';
+export const GONE = 'konnect host is gone, with --on: an agent is started on the machine it runs on, with konnect agent run --background. To start one at login: man konnect, "STARTING AN AGENT AT LOGIN".';
 
 export async function retiredHost(ctx: Ctx, rest: string[]) {
   const platform = ctx.io.platform ?? process.platform;
-  const unit = ctx.env.KONNECT_HOST_UNIT === '1';
+  const unit = ctx.env.KONNECT_HOST_UNIT === '1' && rest[0] === 'run';
   if (!unit && rest[0] !== 'uninstall') {
     throw new UsageError(`${GONE}${hostLeft(platform, ctx.env).length ? ' konnect host uninstall takes out what it left on this machine.' : ''}`);
   }
@@ -54,10 +54,13 @@ export async function retiredHost(ctx: Ctx, rest: string[]) {
   const left = hostLeft(platform, ctx.env);
   const loaded = units(platform, ctx.env);
   // Run by the unit itself, it isn't unloaded: that would end this process before its files are gone.
-  if (!unit) for (const u of loaded) await exec(ctx)(u.unload[0], u.unload[1], ctx.cwd);
+  const still: string[] = [];
+  if (!unit) for (const u of loaded) if ((await exec(ctx)(u.unload[0], u.unload[1], ctx.cwd)).code !== 0) still.push([u.unload[0], ...u.unload[1]].join(' '));
   for (const file of left) rmSync(file, { recursive: true, force: true });
-  // Unloading one takes out systemd's link to it as well; run by the unit itself, that is left to do.
-  if (unit && platform === 'linux') for (const { file } of loaded) rmSync(join(dirname(file), 'default.target.wants', basename(file)), { force: true });
+  // systemd's link to one, which unloading takes out too when it works.
+  if (platform === 'linux') for (const { file } of loaded) rmSync(join(dirname(file), 'default.target.wants', basename(file)), { force: true });
   if (unit) { ctx.err(`${GONE} This machine no longer starts it at login.`); return; }
+  // One that isn't loaded can't be unloaded: only worth a word, as its file is gone and it won't start again.
+  if (still.length) ctx.err(`These didn't unload, most likely as they weren't loaded; if one still runs, it ends when you next log out: ${still.join('; ')}`);
   ctx.print({ removed: left }, () => (left.length ? `Removed what konnect host left on this machine:\n${left.map((f) => `  ${f}`).join('\n')}\nAgents that are running keep running.` : 'konnect host left nothing on this machine.'));
 }

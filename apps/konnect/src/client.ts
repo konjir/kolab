@@ -34,9 +34,6 @@ export interface Drained<T> { messages: T[]; more: number; error?: Error }
 export const UNREAD_WAIT_MS = 2_000;
 
 /** Who a session is, as konjir_whoami says. */
-/** A question one of the person's agents has waiting, as the service keeps it: sealed between the machine it asks on and a device paired with it. */
-export interface AgentQuestion { agent: string; host: string; ref: string; sealed: string; asked_at: string; expires_at: string }
-
 export interface Me { actor: string; kind: string; owner: string | null; team: string; subscribe?: string[] }
 
 /** What is unread for the session, from its answers: direct messages, and each channel with any. */

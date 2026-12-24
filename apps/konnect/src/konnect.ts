@@ -40,7 +40,7 @@ import { UsageError } from './errors.js';
 import { USAGE, helpFor } from './help.js';
 import { serveStdio } from './mcp.js';
 import { printable, thisMachine } from './names.js';
-import { retiredHost } from './retired-host.js';
+import { GONE, retiredHost } from './retired-host.js';
 import { agentFileReady } from './teams.js';
 
 export { TeamClient, NotYet, Refused, SignInError, UNREAD_WAIT_MS } from './client.js';
@@ -157,12 +157,16 @@ export async function main(argv: string[], io: IO = {}) {
   const env = io.env ?? process.env;
   const out = io.out ?? ((l: string) => console.log(l));
   const err = io.err ?? ((l: string) => console.error(l));
+  // The hook konnect 0.16 gave Claude Code on a machine that hosted, which an agent running since then still calls: gone,
+  // it says nothing and ends well, so the harness asks its own question.
+  if (argv[0] === '_ask') return;
   const parsed = parseArgs(argv);
 
   if (parsed.version || parsed.words[0] === 'version') {
     out(typeof KONNECT_VERSION === 'string' ? KONNECT_VERSION : 'development (run from source)');
     return;
   }
+  if (parsed.words[parsed.words[0] === 'help' ? 1 : 0] === 'host' && (parsed.help || parsed.words[0] === 'help')) { out(GONE); return; }
   if (parsed.words[0] === 'help') { out(helpFor(parsed.words.slice(1))); return; }
   if (parsed.help) { out(helpFor(parsed.words)); return; }
   if (!parsed.words.length) throw new UsageError(USAGE);

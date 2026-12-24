@@ -35,7 +35,7 @@ export interface Args {
   wait?: number;
   /** --for, in milliseconds: lease claim, lease run. */
   for?: number;
-  /** --wake-on, --act-for, --system-prompt: agent add, agent run. */
+  /** --wake-on, --act-for: profile set. --system-prompt: mcp, in an entry an earlier konnect wrote. */
   wakeOn: string[]; actFor?: ActFor; systemPrompt?: string;
   /** --directed-by, once for each: agents of yours whose messages the agent also carries out. */
   directedBy?: string[];
