@@ -7,8 +7,8 @@
 import type { Msg } from '@konjir/konnect-client';
 
 /** A message on screen: konnect's, or one being sent (`pending`), shown at once and reconciled with konnect's answer. */
-/** A message as shown; one this page is sending carries the uploads it is sent with (`uploads`) and its own words (`words`), for Retry. */
-export interface ShownMsg extends Msg { capped?: boolean; pending?: 'sending' | 'failed'; uploads?: string[]; words?: string; sentAs?: string }
+/** A message as shown; one this page is sending carries the uploads it is sent with (`uploads`), its own words (`words`) and what it answers (`answers`), for Retry. */
+export interface ShownMsg extends Msg { capped?: boolean; pending?: 'sending' | 'failed'; uploads?: string[]; words?: string; answers?: Msg }
 
 const dayOf = (iso: string) => {
   const d = new Date(iso);

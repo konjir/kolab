@@ -29,6 +29,7 @@
   an agent's state changes without a message.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { Avatar, Icon } from '@konjir/browser-ui';
@@ -45,7 +46,7 @@
   import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { nonce, type ShownMsg } from '#lib/thread.ts';
   import { agentNotes, noteWords } from '#lib/waiting.ts';
-  import { conversationQuery, keys, markedRead, oldestFirst, readNewer, readNewest, shortOfNewest } from '@konjir/konnect-client/query';
+  import { conversationQuery, keys, markedRead, oldestFirst, readNewer, readNewest, shortOfNewest, type ConversationData } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, notifyManager, useQueryClient } from '@tanstack/svelte-query';
   import { Glyph, NewArtifactButton, PublishDialog, artifactsHref, closedHref, panelHref, type Draft } from '@konjir/browser-artifacts';
   import { PinnedStrip, conversationPins, pinsHref } from '@konjir/browser-pins';
@@ -112,6 +113,9 @@
   // The conversation whose last jump couldn't be read: the button says so, and is the way to try again.
   let failed = $state<string>();
   const jumpFailed = $derived(failed === newestKey.join('/'));
+  // What it said is over once the conversation is seen another way, or isn't short any more.
+  const short = $derived(convo.hasPreviousPage);
+  $effect(() => { void view; void short; failed = undefined; });
   const toNewest = (): Promise<void> => {
     const queryKey = newestKey;
     const key = queryKey.join('/');
@@ -123,10 +127,11 @@
         if (at) await goto(here, { replace: true });
         if (!still() || !shortOfNewest(qc, queryKey)) return;
         await readNewest(qc, (t) => session.api(t), queryKey);
-        // Once the list has the new messages: the cache tells its queries in this same queue.
-        notifyManager.schedule(() => { if (still()) jumps++; });
-        // What came while it was read.
-        await readNewer(qc, (t) => session.api(t), queryKey);
+        // Once the list has the new messages: the cache tells its queries in this same queue. Till
+        // then this is under way, and the list, still where it was, loads no page beside it.
+        await new Promise<void>((done) => { notifyManager.schedule(() => { if (still()) jumps++; done(); }); });
+        // What came while it was read; not waited for, so the button is never held by it.
+        void readNewer(qc, (t) => session.api(t), queryKey);
       } catch {
         failed = key;
       }
@@ -140,7 +145,13 @@
   let pending = $state<ShownMsg[]>([]);
   let pendingFor = '';
   $effect(() => { const v = `${team}/${data.kind}/${data.name}`; if (v !== pendingFor) { pendingFor = v; pending = []; replyTo = undefined; files.clear(); trayNote = undefined; } });
-  const messages = $derived<ShownMsg[]>([...loaded, ...pending.filter((p) => !p.sentAs || !loaded.some((l) => l.id === p.sentAs))]);
+  const messages = $derived<ShownMsg[]>([...loaded, ...pending.filter((p) => !loaded.some((l) => l.id === p.id))]);
+  // One listed is konnect's from then on: if it goes from the list later (cleared, say), it isn't shown from here.
+  $effect(() => {
+    const listed = new Set(loaded.map((l) => l.id));
+    const was = untrack(() => pending);
+    if (was.some((p) => listed.has(p.id))) pending = was.filter((p) => !listed.has(p.id));
+  });
   let replyTo = $state<ShownMsg>();
   let atNewest = $state(false);
 
@@ -189,34 +200,38 @@
     // Those that couldn't go up stay in the tray, with their error.
     const attached: Upload[] = retryOf ? [] : files.take();
     if (attached.length) trayNote = undefined;
+    // Where it goes, as it is now: another conversation may be opened before it is sent.
+    const [{ kind, name }, where, key] = [data, to, newestKey];
+    // What it answers, found before the messages held are others.
+    const answers = replyTo && $state.snapshot(replyTo);
     // Its id is its nonce: a Retry sends the same one (and the same files), so konnect keeps the message once.
     const local: ShownMsg = retryOf ?? {
       id: nonce(), from: actor, message: attached.length ? messageBody(text, attached) : text, sent_at: new Date().toISOString(), reply_to: replyTo?.id ?? null, pending: 'sending',
       ...(attached.length ? { uploads: attached.map((u) => u.id), words: text } : {}),
+      ...(answers ? { answers } : {}),
     };
     pending = [...pending.filter((x) => x.id !== local.id), { ...local, pending: 'sending' }];
     replyTo = undefined;
-    // What it answers, found before the messages held are others.
-    const answers = local.reply_to ? messages.find((x) => x.id === local.reply_to) : undefined;
     // Sent from a conversation opened at a message, or short of its newest: to the newest, where it shows.
     const there = at || convo.hasPreviousPage ? toNewest() : undefined;
     try {
       const k = await session.api(team);
       const words = local.uploads ? (local.words ?? '') : local.message;
       // A reply to an agent's message mentions it, so the answer starts a turn in it as its words alone wouldn't.
-      const mentions = data.kind === 'channel' ? mentionsFor(words, memberList ?? [], answers, actor) : undefined;
-      const sentAs = local.uploads ? (await uploads.api.send({ to, uploads: local.uploads, message: words || undefined, replyTo: local.reply_to ?? undefined, mentions, nonce: local.id })).message
-        : (data.kind === 'channel' ? await k.sendChannelMessage(data.name, local.message, { mentions, replyTo: local.reply_to ?? undefined, nonce: local.id })
-        : await k.sendMessage(data.name, local.message, { replyTo: local.reply_to ?? undefined, nonce: local.id })).sent.id;
-      // Listed before it is taken off below, it shows once.
-      pending = pending.map((x) => (x.id === local.id ? { ...x, sentAs } : x));
+      const mentions = kind === 'channel' ? mentionsFor(words, memberList ?? [], local.answers, actor) : undefined;
+      const id = local.uploads ? (await uploads.api.send({ to: where, uploads: local.uploads, message: words || undefined, replyTo: local.reply_to ?? undefined, mentions, nonce: local.id })).message
+        : (kind === 'channel' ? await k.sendChannelMessage(name, local.message, { mentions, replyTo: local.reply_to ?? undefined, nonce: local.id })
+        : await k.sendMessage(name, local.message, { replyTo: local.reply_to ?? undefined, nonce: local.id })).sent.id;
       // Its files, read while it was being sent, are now the message's (MessageUploads shows them by that).
       if (local.uploads) await qc.invalidateQueries({ queryKey: uploadKeys.all(team) });
+      // Sent: konnect's message from here on, shown till the conversation lists it, so it is neither
+      // twice on screen nor gone from it where the conversation can't be read just now.
+      pending = pending.map((x) => (x.id === local.id ? { ...x, id, pending: undefined } : x));
       await there;
       // What is newer than the conversation holds, its own message among it: one request.
-      await readNewer(qc, (t) => session.api(t), keys.conversation(team, data.kind, data.name));
-      if (data.kind === 'dm') void qc.invalidateQueries({ queryKey: keys.conversations(team) });
-      pending = pending.filter((x) => x.id !== local.id);
+      await readNewer(qc, (t) => session.api(t), key);
+      if (kind === 'dm') void qc.invalidateQueries({ queryKey: keys.conversations(key[0]!) });
+      if (oldestFirst(qc.getQueryData<ConversationData>(key)).some((x) => x.id === id)) pending = pending.filter((x) => x.id !== id);
     } catch {
       pending = pending.map((x) => (x.id === local.id ? { ...x, pending: 'failed' } : x));
     }
@@ -253,7 +268,7 @@
     replyTo = undefined;
     void qc.invalidateQueries({ queryKey: keys.conversation(team, data.kind, data.name) });
     if (desk.current) void goto(panelHref(new URL(here, page.url.href), id), { reset: false });
-    else if (at) void goto(here, { replace: true });
+    else if (at || convo.hasPreviousPage) void toNewest();
   };
 
   // Link to… is a phone's way to the picker, for anyone who won't think to type #.
@@ -347,7 +362,7 @@
         hasNewer={convo.hasPreviousPage}
         loadingOlder={convo.isFetchingNextPage}
         loadingNewer={convo.isFetchingPreviousPage}
-        loadOlder={() => void convo.fetchNextPage()}
+        loadOlder={() => { if (!jumping) void convo.fetchNextPage(); }}
         loadNewer={() => { if (!jumping) void convo.fetchPreviousPage(); }}
         jumpToNewest={() => void toNewest()}
         {jumping}

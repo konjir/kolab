@@ -152,14 +152,16 @@ const rereadOnAnswers = (q: { queryKey: QueryKey }) => {
 /**
  * A conversation's pages with `page`, the messages newer than those it held (`after` its newest),
  * put into its first page, newest first, each once: the older pages as they were. The first page
- * takes `page`'s `newer`, so a burst larger than a page is paged on from there.
+ * takes `page`'s `newer`, so a burst larger than a page is paged on from there. Of a page read
+ * after a message no longer the newest held (another read answered first), only what is newer than
+ * the newest is put in, and of one that ends short of it, nothing: ids sort as they were sent.
  */
 export function newerInto(data: ConversationData, page: ConversationPageOf): ConversationData {
   const [first, ...rest] = data.pages;
   if (!first) return data;
-  const held = new Set(first.messages.map((m) => m.id));
-  const added = page.messages.filter((m) => !held.has(m.id));
-  if (!added.length && !page.newer) return data;
+  const newest = first.messages[0]?.id ?? '';
+  const added = page.messages.filter((m) => m.id > newest);
+  if (!added.length) return data;
   return { ...data, pages: [{ ...first, messages: [...added, ...first.messages], newer: page.newer ?? undefined }, ...rest] };
 }
 
@@ -185,27 +187,43 @@ export async function readNewer(qc: QueryClient, api: (team: string) => Promise<
     await qc.invalidateQueries({ queryKey: key, exact: true });
     return [];
   }
-  // Read from its newest meanwhile (readNewest): a page with more after it is of what is older than that.
-  qc.setQueryData<ConversationData>(key, (was) => (was && !(page.newer && was.pages[0]?.messages[0]?.id !== newest) ? newerInto(was, page) : was));
+  qc.setQueryData<ConversationData>(key, (was) => (was ? newerInto(was, page) : was));
   return page.messages;
 }
 
-/** Whether a conversation's query stops short of its newest: more came at once than a page holds (newerInto), and it hasn't been paged through. */
-export const shortOfNewest = (qc: QueryClient, key: QueryKey) => !!qc.getQueryData<ConversationData>(key)?.pages[0]?.newer;
+/**
+ * Whether a conversation's query stops short of its newest: more came at once than a page holds
+ * (newerInto), and it hasn't been paged through; or was paged through, so its own refetch starts
+ * from a page that was short, and stops short again once more than a page has come since.
+ */
+export const shortOfNewest = (qc: QueryClient, key: QueryKey) => {
+  const data = qc.getQueryData<ConversationData>(key);
+  return !!data?.pages[0]?.newer || !!data?.pageParams[0]?.cursor;
+};
+
+/** How long readNewest waits for konnect: a connection that died while a phone slept answers nothing at all. */
+const NEWEST_MS = 12_000;
 
 /**
  * Reads a conversation again from its newest, in place of the pages held, whose first may stop
  * short of it (shortOfNewest): what "Jump to the newest" does where the address is its newest's
- * already. The query's own refetch wouldn't: it starts at the first page held. Throws if konnect
- * can't be read, the pages held as they were.
+ * already. Throws if konnect can't be read, or doesn't answer in `ms` (an answer after that is
+ * dropped), the pages held as they were.
  */
-export async function readNewest(qc: QueryClient, api: (team: string) => Promise<KonnectApi>, key: QueryKey): Promise<void> {
+export async function readNewest(qc: QueryClient, api: (team: string) => Promise<KonnectApi>, key: QueryKey, ms = NEWEST_MS): Promise<void> {
   const c = conversationOfKey(key);
   if (!c || c.around) return;
   const at: PageAt = c.cleared ? { cleared: true } : {};
-  const page = await conversationPage(await api(c.team), c.kind, c.name, at);
-  // A read under way (a newer page, a live update's) would put back what this replaces.
-  await qc.cancelQueries({ queryKey: key, exact: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('konnect didn\'t answer in time')), ms); });
+  let page: ConversationPageOf;
+  try {
+    page = await Promise.race([api(c.team).then((k) => conversationPage(k, c.kind, c.name, at)), late]);
+  } finally { clearTimeout(timer); }
+  // A read under way (an older or newer page, a live update's) would put back what this replaces.
+  // Not waited for: the cancel is done at once, and a list told of it before the new pages are in
+  // would ask for its next page again.
+  void qc.cancelQueries({ queryKey: key, exact: true });
   qc.setQueryData<ConversationData>(key, { pages: [page], pageParams: [at] });
 }
 
