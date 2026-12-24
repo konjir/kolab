@@ -41,9 +41,11 @@
 
   /** The person's own instructions in the team, written and kept in what the app has read. */
   async function own(text: string, version: number) {
-    const { profile } = await (await session.api(team)).setProfile('', { instructions: text }, version);
-    qc.setQueryData<AgentConfig>(keys.config(team, 'read', ''), (was) => was && { ...was, instructions: { text: profile.instructions, version: profile.version } });
-    void qc.invalidateQueries({ queryKey: keys.config(team) });
+    // Held: by the time it is written, the page may be another team's.
+    const of = team;
+    const { profile } = await (await session.api(of)).setProfile('', { instructions: text }, version);
+    qc.setQueryData<AgentConfig>(keys.config(of, 'read', ''), (was) => was && { ...was, instructions: { text: profile.instructions, version: profile.version } });
+    void qc.invalidateQueries({ queryKey: keys.config(of) });
     return { text: profile.instructions, version: profile.version };
   }
   async function save() {

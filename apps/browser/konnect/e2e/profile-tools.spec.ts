@@ -166,3 +166,64 @@ test('a version says what it changed from the one before', async ({ page }) => {
   await expect(page.getByTestId('version-said')).toBeVisible();
   await expect(page.getByTestId('version-changed')).toHaveCount(0);
 });
+
+test('going through history straight from one note to another shows and saves its own text', async ({ page }) => {
+  const s = stamp();
+  const [a, b] = [`note-a-${s}`, `note-b-${s}`];
+  await (await ann()).writeNote('', a, 'First line', 'First text', 0);
+  await (await ann()).writeNote('', b, 'Second line', 'Second text', 0);
+  await signIn(page, `/hub/note?name=${a}`);
+  await expect(page.getByTestId('note-text')).toHaveValue('First text');
+  await page.getByTestId('history').click();
+  await expect(page).toHaveURL(/\/hub\/changes/);
+  await find(page, 'instructions', 'instructions');
+  await page.getByTestId('memory').click();
+  await page.getByTestId(`note-${b}`).click();
+  await expect(page.getByTestId('note-text')).toHaveValue('Second text');
+  // Past the two pages between them, so nothing else is shown on the way.
+  await page.evaluate((url) => {
+    const nav = (window as unknown as { navigation: { entries(): { url: string }[]; currentEntry: { index: number } } }).navigation;
+    history.go(nav.entries().findIndex((e) => e.url === url) - nav.currentEntry.index);
+  }, `${KONNECT}/hub/note?name=${a}`);
+  await expect(page).toHaveURL(`${KONNECT}/hub/note?name=${a}`);
+  await expect(page.getByTestId('note-text')).toHaveValue('First text');
+  await expect(page.getByTestId('note-summary')).toHaveValue('First line');
+  await page.getByTestId('note-text').fill('First text, and more');
+  await page.getByTestId('note-save').click();
+  await expect(page.getByTestId('note-save')).toHaveText('Saved');
+  expect(await (await ann()).note('', a)).toMatchObject({ summary: 'First line', text: 'First text, and more' });
+  expect(await (await ann()).note('', b)).toMatchObject({ summary: 'Second line', text: 'Second text' });
+});
+
+test('a profile left while it is being saved is written, and leaves the one opened next as it was', async ({ page }) => {
+  const s = stamp();
+  const [a, b] = [`left-${s}`, `next-${s}`];
+  // Left has more versions than next: what is kept of it would replace next's, were it taken for it.
+  await (await ann()).setProfile(a, { purpose: 'First' });
+  await (await ann()).setProfile(a, { purpose: 'The first' }, 1);
+  await (await ann()).setProfile(b, { purpose: 'The second' });
+  await signIn(page, `/hub/profiles/${a}`);
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  // Reads made once the save is answered are held too: they would put right what it got wrong.
+  let answered = false;
+  await page.route('**/mcp', async (route) => {
+    const tool = route.request().headers()['mcp-name'];
+    if (tool === 'konjir_set_profile') { await held; const r = await route.fetch(); answered = true; await route.fulfill({ response: r }); return; }
+    if (answered && tool === 'konjir_read_agent_config') return;
+    await route.continue();
+  });
+  await page.getByTestId('profile-purpose').fill('Sent');
+  await page.getByTestId('profile-save').click();
+  await expect(page.getByTestId('profile-save')).toHaveText('Saving…');
+  await find(page, b, `profile:${b}`);
+  await page.getByTestId('ask-yes').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/profiles/${b}`);
+  await expect(page.getByTestId('profile-purpose')).toHaveValue('The second');
+  const done = page.waitForResponse((r) => r.request().headers()['mcp-name'] === 'konjir_set_profile');
+  go();
+  await (await done).finished();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('profile-purpose')).toHaveValue('The second');
+  expect((await (await ann()).readConfig(a)).profile?.purpose).toBe('Sent');
+});
