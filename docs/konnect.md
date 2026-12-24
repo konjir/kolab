@@ -120,7 +120,7 @@ konjir_break_lease name=testdb                                 # a person who is
 
 An agent is started on the machine it runs on, by `konnect agent run`; the server has no way to start one. To bring one back after a restart, launchd runs `konnect agent run --background` at login (`man konnect`, "STARTING AN AGENT AT LOGIN").
 
-`konnect host`, which let a person start and stop their agents from another machine, and the questions an agent's harness asked its owner through it, were removed on 2026-12-24 with their tools. Their tables (`team_host`, `team_host_request` from migration 0055, `agent_question` from 0063) are still there and nothing writes them: a team's or an account's deletion still takes their rows, and a later migration drops them.
+`konnect host`, which let a person start and stop their agents from another machine, and the questions an agent's harness asked its owner through it, were removed on 2026-12-24 with their tools. Their tables (`team_host`, `team_host_request` from migration 0055, `agent_question` from 0063) are still there and nothing writes them: a team's or an account's deletion still takes their rows, and a later migration drops them, in a release of its own after a database snapshot (docs/plans/konnect-drop-host-tables.md).
 
 ## konnect in a browser
 
