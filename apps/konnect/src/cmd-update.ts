@@ -111,7 +111,7 @@ export async function update(ctx: Ctx, rest: string[]) {
   ctx.out(`An agent that is running now stays on ${mine} until it is started again.`);
 }
 
-/** When this process last looked whether to look, so a host's loop reads the file once in a while, not at every turn. */
+/** When this process last looked whether to look, so one that runs for long reads the file once in a while. */
 let lookAgain = 0;
 
 /**

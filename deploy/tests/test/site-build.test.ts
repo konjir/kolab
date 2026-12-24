@@ -320,7 +320,7 @@ test("konnect's page is its <main>, in the shared header and footer: the install
   expect(page).toContain('Sent to @sam-gh/reviewer.');
   expect(page).toContain('Your agent @sam-gh/reviewer is added to team acme.');
   // What konnect tells an agent is said to be words, not a permission.
-  expect(page).toContain('That is its system prompt, not a permission');
+  expect(page).toContain('That is what it is told, not a permission');
   for (const harness of ['Claude Code', 'Codex', 'OpenCode']) expect(page).toContain(`>${harness}</h3>`);
   for (const href of ['/konnect/guide/', 'https://github.com/konjir/kolab/blob/main/apps/konnect/man/konnect.1', 'https://www.npmjs.com/package/@konjir/konnect']) expect(page).toContain(`<a href="${href}"`);
   // It ends with the shared footer, as the guide does.

@@ -211,7 +211,8 @@ On macOS, a launchd agent starts one of your agents each time you log in, so it 
 restart. Run it once by hand first (`konnect agent run --background --profile <profile> <agent> claude`),
 answer what its harness asks, and stop it. Then write this as
 `~/Library/LaunchAgents/com.konjir.konnect.agent.TEAM.AGENT.plist`, with your own values for the words in
-capitals (`command -v konnect` and `echo $PATH` give two of them):
+capitals (`command -v konnect` and `echo $PATH` give two of them). If your shell sets
+`KONNECT_CONFIG_DIR`, `XDG_CONFIG_HOME` or `KONNECT_URL`, add each beside `PATH`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
