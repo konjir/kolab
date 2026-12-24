@@ -11,13 +11,11 @@ import { safeUrl } from '@konjir/login';
 import { serverName } from './agents.js';
 import { TeamClient } from './client.js';
 import { exec, multiplexer } from './cmd-agent.js';
-import { askingHost } from './cmd-ask.js';
 import { SetupNeeded, chooseTeam, type Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable } from './names.js';
-import { staying } from './host-stay.js';
-import { remembered } from './remembered.js';
-import { agentFile, hostFile, teamFile, teamsAt } from './teams.js';
+import { hostLeft } from './retired-host.js';
+import { agentFile, teamFile, teamsAt } from './teams.js';
 import { canCheck } from './provenance.js';
 import { older, readState, updatesOff, version } from './update.js';
 
@@ -130,26 +128,9 @@ export async function doctor(ctx: Ctx, rest: string[]) {
   const mux = await multiplexer(ctx);
   say(mux ? true : 'note', mux ? `${mux} is installed: konnect agent run --background works` : 'neither tmux nor screen is installed: konnect agent run --background needs one');
 
-  // Whether this machine hosts from login on, under each name it has hosted as, and what it starts again.
-  for (const team of teams) {
-    let names: string[] = [];
-    try { names = readdirSync(dirname(hostFile(team, 'x', ctx.env))).filter((f) => /^[a-z0-9][a-z0-9-]{0,39}\.json$/.test(f)).map((f) => f.slice(0, -5)).sort().slice(0, 20); } catch { /* it has hosted nothing there */ }
-    for (const name of names) {
-      const file = staying(ctx.io.platform ?? process.platform, team, name, ctx.env);
-      const again = remembered(team, name, ctx.env);
-      say('note', `${file ? `this machine hosts as ${name} in team ${team} from login on (konnect host uninstall ${name} ends that)` : `this machine hosts as ${name} in team ${team} only while konnect host run runs: konnect host install ${name} starts it at login`}${again.length ? `; it starts ${again.map((a) => a.name).join(', ')} again when it comes back` : ''}`);
-    }
-  }
-
-  // Whether an agent's question in Claude Code here reaches the person elsewhere (cmd-ask.ts).
-  if (claude.code !== -1) {
-    for (const team of teams) {
-      const as = askingHost(team, ctx.env);
-      say('note', as
-        ? `an agent run in claude here, in team ${team}, also asks you through konnect: answer from a machine or phone paired with ${as} (konnect agent answer)`
-        : `an agent run in claude here, in team ${team}, asks at its own terminal only: once this machine hosts (konnect host run), its questions can be answered from a paired machine or phone`);
-    }
-  }
+  // What konnect host, which is gone, left on this machine.
+  const left = hostLeft(ctx.io.platform ?? process.platform, ctx.env);
+  if (left.length) say('note', `an earlier konnect host left ${left.join(', ')}, which nothing uses now: konnect host uninstall takes it out`);
 
   // What an earlier konnect left in this folder.
   try {

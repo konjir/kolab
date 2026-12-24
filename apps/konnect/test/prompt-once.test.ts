@@ -62,23 +62,23 @@ const GIVEN_REST = 'The rest of what you run under was given to you as this sess
 test('the entry always names KONNECT_PROMPT and KONNECT_PROMPT_READ, empty; toolCommand says given, and what was read, where it hands the harness the prompt itself, in each of the three, and nowhere else', () => {
   // Named as the others are, so a harness started inside another agent's session hands nothing on; and empty in the entry agent add prints.
   expect(entryEnv({ team: 'hub', label: 'a' })).toStrictEqual({ KONNECT_TEAM: 'hub', KONNECT_AGENT: 'a', KONNECT_ACT_FOR: 'nobody', KONNECT_DIRECTED_BY: '', KONNECT_PROFILE: '', KONNECT_RUNS: '', KONNECT_PROMPT: '', KONNECT_PROMPT_READ: '' });
-  const full = entryEnv({ team: 'hub', label: 'a', actFor: 'me', systemPrompt: 'Be brief.', runs: { harness: 'claude', level: 'ask' } });
+  const full = entryEnv({ team: 'hub', label: 'a', actFor: 'me', runs: { harness: 'claude', level: 'ask' } });
   expect([full.KONNECT_PROMPT, full.KONNECT_PROMPT_READ]).toStrictEqual(['', '']);
   expect(PROMPT_GIVEN).toBe('given');
 
   // Claude Code: the prompt on its command line, once, and its server told, with the versions the prompt was made from.
-  const claude = toolCommand('claude', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, undefined, undefined, { read: '3/helper@2/guidance@1' });
+  const claude = toolCommand('claude', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, undefined, { read: '3/helper@2/guidance@1' });
   expect(claude.args.filter((w) => w === '--append-system-prompt')).toHaveLength(1);
   expect(claude.args[claude.args.indexOf('--append-system-prompt') + 1]).toBe('Be brief.');
   expect(serverEnv.claude(claude.args)).toStrictEqual({ ...entry.env, KONNECT_PROMPT: 'given', KONNECT_PROMPT_READ: '3/helper@2/guidance@1', KONNECT_WAKE: 'hook' });
   expect(serverEnv.claude(toolCommand('claude', 'konnect-a', entry, [], 'Be brief.').args)).toStrictEqual({ ...entry.env, KONNECT_PROMPT: 'given', KONNECT_PROMPT_READ: '', KONNECT_WAKE: 'hook' });
   // With no prompt to give, nothing is said to have been given: the person's own words alone are theirs, not konnect's.
-  for (const none of [toolCommand('claude', 'konnect-a', entry, []), toolCommand('claude', 'konnect-a', entry, [], '  ', undefined, undefined, undefined, undefined, { read: '3/' }), toolCommand('claude', 'konnect-a', entry, ['--append-system-prompt', 'Mine.'])]) {
+  for (const none of [toolCommand('claude', 'konnect-a', entry, []), toolCommand('claude', 'konnect-a', entry, [], '  ', undefined, undefined, undefined, { read: '3/' }), toolCommand('claude', 'konnect-a', entry, ['--append-system-prompt', 'Mine.'])]) {
     expect(serverEnv.claude(none.args)).toStrictEqual({ ...entry.env, KONNECT_PROMPT: '', KONNECT_PROMPT_READ: '', KONNECT_WAKE: 'hook' });
   }
 
   // Codex: as its developer instructions, once.
-  const codex = toolCommand('codex', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, undefined, undefined, { read: '3/' });
+  const codex = toolCommand('codex', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, undefined, { read: '3/' });
   expect(developer(codex.args)).toBe('Be brief.');
   expect(serverEnv.codex(codex.args)).toBe('mcp_servers.konnect-a.env={ KONNECT_TEAM = "hub", KONNECT_AGENT = "a", KONNECT_ACT_FOR = "nobody", KONNECT_DIRECTED_BY = "", KONNECT_PROFILE = "", KONNECT_RUNS = "", KONNECT_PROMPT = "given", KONNECT_PROMPT_READ = "3/", KONNECT_WAKE = "codex" }');
   const bare = toolCommand('codex', 'konnect-a', entry, []);
@@ -87,11 +87,11 @@ test('the entry always names KONNECT_PROMPT and KONNECT_PROMPT_READ, empty; tool
 
   // OpenCode: in the file it reads as instructions; without the file, nothing was given.
   const file = writeInstructions(join(machine('http://127.0.0.1:1', 'ann').root, 'a.json'), 'a', 'Be brief.');
-  const openCode = toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, undefined, 2, { instructionsFile: file, read: '3/' });
+  const openCode = toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, 2, { instructionsFile: file, read: '3/' });
   expect(JSON.parse(openCode.env.OPENCODE_CONFIG_CONTENT).instructions).toStrictEqual([file]);
   expect(serverEnv.opencode(openCode.env)).toStrictEqual({ ...entry.env, KONNECT_PROMPT: 'given', KONNECT_PROMPT_READ: '3/', KONNECT_WAKE: 'served' });
-  expect(serverEnv.opencode(toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, undefined, 1, { instructionsFile: file }).env)).toStrictEqual({ ...entry.env, KONNECT_PROMPT: 'given', KONNECT_PROMPT_READ: '', KONNECT_WAKE: 'beside' });
-  expect(serverEnv.opencode(toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, undefined, undefined, { read: '3/' }).env)).toStrictEqual({ ...entry.env, KONNECT_PROMPT: '', KONNECT_PROMPT_READ: '', KONNECT_WAKE: 'beside' });
+  expect(serverEnv.opencode(toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, 1, { instructionsFile: file }).env)).toStrictEqual({ ...entry.env, KONNECT_PROMPT: 'given', KONNECT_PROMPT_READ: '', KONNECT_WAKE: 'beside' });
+  expect(serverEnv.opencode(toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, undefined, undefined, { read: '3/' }).env)).toStrictEqual({ ...entry.env, KONNECT_PROMPT: '', KONNECT_PROMPT_READ: '', KONNECT_WAKE: 'beside' });
 });
 
 test('a harness asked to carry on a conversation it already has is not said to have been given the prompt, in each harness\'s own words for it: its server serves the whole prompt, as before', () => {
@@ -100,35 +100,35 @@ test('a harness asked to carry on a conversation it already has is not said to h
   // Claude Code keeps a conversation's first system prompt and sends it again when resumed, whatever is passed now: --resume, --continue, their short
   // forms alone or written with others, --fork-session, --from-pr and --teleport. The prompt is still passed, for a conversation it does reach.
   for (const extra of [['--resume'], ['--resume', 'abc'], ['--resume=abc'], ['-r'], ['-r', 'abc'], ['-rabc'], ['--continue'], ['-c'], ['-pc', 'go on'], ['-cp', 'go on'], ['-p', '--continue', 'go on'], ['--fork-session', '--resume', 'abc'], ['--from-pr'], ['--from-pr', '12'], ['--from-pr=12'], ['--teleport'], ['--teleport=abc']]) {
-    const run = toolCommand('claude', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, undefined, more);
+    const run = toolCommand('claude', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, more);
     expect([extra, carriesOn('claude', extra), serverEnv.claude(run.args).KONNECT_PROMPT, serverEnv.claude(run.args).KONNECT_PROMPT_READ]).toStrictEqual([extra, true, '', '']);
     expect(run.args[run.args.indexOf('--append-system-prompt') + 1]).toBe('Be brief.');
   }
   // A conversation that starts here is given it, whatever else is typed: another flag's letters or value, and anything after --, are not these.
   for (const extra of [[], ['-p', 'hi'], ['--model', 'opus'], ['-n', 'continue'], ['-ncr'], ['-dmcp'], ['-w', 'resume'], ['--session-id', '6c6f1f4e-7a0b-4c1e-9d55-0b6c2f1a9e10'], ['--name', 'resume'], ['-p', 'resume the review'], ['--', '--resume'], ['--', '-c']]) {
-    expect([extra, carriesOn('claude', extra), serverEnv.claude(toolCommand('claude', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, undefined, more).args).KONNECT_PROMPT]).toStrictEqual([extra, false, 'given']);
+    expect([extra, carriesOn('claude', extra), serverEnv.claude(toolCommand('claude', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, more).args).KONNECT_PROMPT]).toStrictEqual([extra, false, 'given']);
   }
 
   // Codex carries on with a subcommand, resume or fork, alone or after exec. -c is Codex's own flag for a setting, never this.
   for (const extra of [['resume'], ['resume', '--last'], ['resume', '0199a1b2-aaaa-bbbb-cccc-000000000000', 'go on'], ['exec', 'resume', '--last', 'go on'], ['fork'], ['fork', '--last'], ['exec', 'fork', '0199a1b2-aaaa-bbbb-cccc-000000000000'], ['-c', 'model="o9"', 'resume', '--last']]) {
-    const run = toolCommand('codex', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, undefined, more);
+    const run = toolCommand('codex', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, more);
     expect([extra, carriesOn('codex', extra)]).toStrictEqual([extra, true]);
     expect(serverEnv.codex(run.args)).toContain('KONNECT_PROMPT = "", KONNECT_PROMPT_READ = "", KONNECT_WAKE = "codex"');
     expect(developer(run.args)).toBe('Be brief.');
   }
   for (const extra of [[], ['exec', 'hi'], ['exec', 'resume the review'], ['-c', 'model="o9"'], ['--model', 'o9', 'fork the repo and fix it'], ['--', 'resume']]) {
     expect([extra, carriesOn('codex', extra)]).toStrictEqual([extra, false]);
-    expect(serverEnv.codex(toolCommand('codex', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, undefined, more).args)).toContain('KONNECT_PROMPT = "given", KONNECT_PROMPT_READ = "3/"');
+    expect(serverEnv.codex(toolCommand('codex', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, more).args)).toContain('KONNECT_PROMPT = "given", KONNECT_PROMPT_READ = "3/"');
   }
 
   // OpenCode: --continue, --session and --fork, and the short forms of the first two.
   for (const extra of [['--continue'], ['-c'], ['--session', 'ses_1'], ['--session=ses_1'], ['-s', 'ses_1'], ['--fork', '--session', 'ses_1'], ['--fork']]) {
-    const run = toolCommand('opencode', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, 2, { instructionsFile: file, ...more });
+    const run = toolCommand('opencode', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, 2, { instructionsFile: file, ...more });
     expect([extra, carriesOn('opencode', extra), serverEnv.opencode(run.env).KONNECT_PROMPT, serverEnv.opencode(run.env).KONNECT_PROMPT_READ]).toStrictEqual([extra, true, '', '']);
     expect(JSON.parse(run.env.OPENCODE_CONFIG_CONTENT).instructions).toStrictEqual([file]);
   }
   for (const extra of [[], ['--model', 'x/y'], ['-p', 'continue'], ['--prompt', 'session'], ['--', '--continue']]) {
-    expect([extra, carriesOn('opencode', extra), serverEnv.opencode(toolCommand('opencode', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, undefined, 2, { instructionsFile: file, ...more }).env).KONNECT_PROMPT]).toStrictEqual([extra, false, 'given']);
+    expect([extra, carriesOn('opencode', extra), serverEnv.opencode(toolCommand('opencode', 'konnect-a', entry, extra, 'Be brief.', undefined, undefined, 2, { instructionsFile: file, ...more }).env).KONNECT_PROMPT]).toStrictEqual([extra, false, 'given']);
   }
 });
 
@@ -293,8 +293,9 @@ test('konnect mcp, told the prompt was given, serves konnect\'s own part, whole,
   await signIn(ann, annId, 'hub');
   await ann.run(['instructions', 'set', 'Be brief.']);
   // agent add's entry says nothing was given: its server is what tells an agent anything in a harness opened by hand.
-  const added = JSON.parse((await ann.run(['agent', 'add', 'helper', '--act-for', 'me', '--wake-on', 'general', '--system-prompt', 'Today: the importer.', '--json'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) }))) as { entry: { mcpServers: Record<string, { env: Record<string, string> }> } };
-  const env = added.entry.mcpServers['konnect-helper'].env;
+  const added = JSON.parse((await ann.run(['agent', 'add', 'helper', '--json'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) }))) as { entry: { mcpServers: Record<string, { env: Record<string, string> }> } };
+  // An entry an earlier konnect printed may hold words of the person's own and a channel: both are still served.
+  const env: Record<string, string> = { ...added.entry.mcpServers['konnect-helper'].env, KONNECT_WAKE_ON: 'general', KONNECT_SYSTEM_PROMPT: 'Today: the importer.' };
   expect([env.KONNECT_PROMPT, env.KONNECT_PROMPT_READ]).toStrictEqual(['', '']);
 
   // What `konnect mcp` is started with, from its environment: marked only by the word konnect agent run writes, and what was read only beside it.

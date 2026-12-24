@@ -90,7 +90,6 @@ test('the command line reads the new options, and each belongs to its command; a
   expect(await fails(m.run(['profile', 'revert', 'researcher', 'two']))).toMatch(/^konnect profile revert researcher <version>: say which version to put back/);
   expect(await fails(m.run(['memory', 'show', 'Not A Note']))).toMatch(/isn't a note's name/);
   expect(await fails(m.run(['--team', 'hub', 'agent', 'run', '--profile', 'Bad', 'helper', 'claude']))).toMatch(/^Bad isn't a profile's name/);
-  expect(await fails(m.run(['--team', 'hub', 'agent', 'run', '--on', 'desktop', '--profile', 'researcher', 'helper', 'claude']))).toBe('you aren\'t logged in to team hub: run konnect login hub');
   // Editing is a person's, at a terminal: an agent has its own tools for the same.
   for (const words of [['instructions', 'edit'], ['profile', 'edit', 'researcher'], ['memory', 'edit', 'deploys'], ['profile', 'remove', 'researcher'], ['profile', 'revert', 'researcher', '1']]) {
     expect(await exitOf(m.run(['--agent', 'helper', '--team', 'hub', ...words]))).toBe(4);
@@ -133,10 +132,10 @@ test('konnect instructions, profile and memory: a person writes them, edits them
   expect(await ann.run(['profile', 'list'])).toBe('You have no profiles in hub. Make one with: konnect profile set <name> --purpose <what it is for> --instructions <text>');
   expect(await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers', '--instructions', 'Cite sources.', '--act-for', 'me', '--directed-by', 'lead', '--wake-on', '#general']))
     .toBe('Made profile researcher in hub (version 1). An agent runs with it once you choose it for the agent: with --profile researcher on konnect agent run, or on the agent\'s page in konnect\'s app.');
-  expect(await ann.run(['profile', 'set', 'researcher', '--permissions', 'edits'])).toBe('Profile researcher in hub is written (version 2). An agent that is running with it is told it changed.\nIts permissions are the level an agent konnect agent run starts with it is held to; one started from another machine (--on) runs at ask.');
+  expect(await ann.run(['profile', 'set', 'researcher', '--permissions', 'edits'])).toBe('Profile researcher in hub is written (version 2). An agent that is running with it is told it changed.\nIts permissions are the level an agent konnect agent run starts with it is held to.');
   expect(await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers'])).toBe('Profile researcher says that already: nothing was written.');
-  expect(await ann.run(['profile', 'list'])).toBe('researcher   Reads papers; acts for you; wakes on #general; 13 characters of instructions');
-  expect(await ann.run(['profile', 'show', 'researcher'])).toMatch(/^Profile researcher in hub \(version 2, written by @ann at \S+\)\n {2}purpose {7}Reads papers\n {2}act for {7}me\n {2}directed by {3}lead\n {2}wakes on {6}#general\n {2}permissions {3}edits, when its agent is started on its machine\n {2}notes {9}0\n\nCite sources\.$/);
+  expect(await ann.run(['profile', 'list'])).toBe('researcher   Reads papers; takes work from you, and your agent lead; woken by #general; 13 characters of instructions');
+  expect(await ann.run(['profile', 'show', 'researcher'])).toMatch(/^Profile researcher in hub \(version 2, written by @ann at \S+\)\n {2}purpose {11}Reads papers\n {2}takes work from {3}you, and your agent lead\n {2}permissions {7}edits\n {2}woken by {10}mentions, direct messages, #general\n {2}notes {13}0\n\nCite sources\.$/);
   expect(JSON.parse(await ann.run(['profile', 'show', 'researcher', '--json'])).profile).toMatchObject({ name: 'researcher', act_for: 'me', directed_by: ['lead'], wake_on: ['general'], permissions: { level: 'edits' }, version: 2 });
   expect(await ann.run(['profile', 'set', 'researcher', '--instructions-file', '-', '--clear', 'permissions', '--clear', 'directed-by'], { stdin: async () => 'Cite every source.\n' })).toMatch(/\(version 3\)/);
   expect(JSON.parse(await ann.run(['profile', 'show', 'researcher', '--json'])).profile).toMatchObject({ instructions: 'Cite every source.', directed_by: [], permissions: null });
@@ -150,7 +149,7 @@ test('konnect instructions, profile and memory: a person writes them, edits them
   expect(await exitOf(ann.run(['profile', 'show', 'nobody']))).toBe(4);
   // Its history, one version with what it held, and a version put back.
   expect(await ann.run(['profile', 'history', 'researcher'])).toMatch(/^ {3}4 {2}\S+ {2}@ann\n {3}3 {2}\S+ {2}@ann\n {3}2 {2}\S+ {2}@ann\n {3}1 {2}\S+ {2}@ann$/);
-  expect(await ann.run(['profile', 'history', 'researcher', '1'])).toMatch(/^1 {2}\S+ {2}@ann\n {2}purpose {7}Reads papers\n[^]*\n\nCite sources\.$/);
+  expect(await ann.run(['profile', 'history', 'researcher', '1'])).toMatch(/^1 {2}\S+ {2}@ann\n {2}purpose {11}Reads papers\n[^]*\n\nCite sources\.$/);
   expect(await ann.run(['profile', 'revert', 'researcher', '1'])).toBe('Put version 1 of profile researcher back, as version 5.');
   expect(await ann.run(['profile', 'history', 'researcher'])).toMatch(/^ {3}5 {2}\S+ {2}@ann {2}put version 1 back\n/);
   expect(JSON.parse(await ann.run(['profile', 'show', 'researcher', '--json'])).profile).toMatchObject({ instructions: 'Cite sources.', directed_by: ['lead'], permissions: null, version: 5 });
@@ -233,8 +232,8 @@ test('konnect agent run --profile: the agent runs with the profile, and keeps it
   await ann.run(['agent', 'run', '--profile', '', 'plain', 'opencode'], { self, start, port: async () => 4999, wakeOpenCode, openCodeVersion: async () => 1 });
   started.length = 0;
 
-  // --profile: its --act-for and --wake-on apply, and its instructions and memory follow the person's own.
-  await ann.run(['agent', 'run', '--profile', 'researcher', '--system-prompt', 'Today: the importer.', 'helper', 'claude'], { self, start });
+  // --profile: whose messages it carries out and what wakes it are the profile's, and its instructions and memory follow the person's own.
+  await ann.run(['agent', 'run', '--profile', 'researcher', 'helper', 'claude'], { self, start });
   expect(ann.err.join('\n')).toBe('Your agent @ann/helper is in team hub, and runs with your profile researcher.\nIt runs at all, as profile researcher says: it asks nothing, and does whatever its harness can.');
   // The service keeps the profile for the agent, so the entry names none: what it started in is named, for its first state.
   expect(serverEnv(started[0], 'helper')).toMatchObject({ KONNECT_AGENT: 'helper', KONNECT_PROFILE: '', KONNECT_RUNS: '{"harness":"claude","level":"all"}', KONNECT_ACT_FOR: 'team', KONNECT_WAKE_ON: 'general', KONNECT_DIRECTED_BY: '' });
@@ -244,7 +243,7 @@ test('konnect agent run --profile: the agent runs with the profile, and keeps it
   const prompt = promptOf(started[0]);
   const config = readKept(configFile(`${ann.env.KONNECT_CONFIG_DIR}/agents/hub/helper.json`))!.config;
   expect(config).toMatchObject({ owner: 'ann', instructions: { text: 'Be brief.', version: 1 }, profile: { name: 'researcher', instructions: 'Cite sources.' }, notes: [{ profile: '', name: 'deploys', summary: 'How we deploy' }, { profile: 'researcher', name: 'sources', summary: 'Where to look' }] });
-  expect(prompt).toBe(systemPrompt({ team: 'hub', name: 'helper', owner: 'ann', actFor: 'team', wakeOn: ['general'], own: 'Today: the importer.', config }));
+  expect(prompt).toBe(systemPrompt({ team: 'hub', name: 'helper', owner: 'ann', actFor: 'team', wakeOn: ['general'], config }));
   const parts = prompt.split('\n\n');
   expect(parts[0]).toMatch(/^You are @ann\/helper, an agent of @ann's in the team hub\./);
   expect(parts[2]).toMatch(/^Share anything longer than a screen, .* as an artifact: konnect_artifact_publish /);
@@ -258,44 +257,35 @@ test('konnect agent run --profile: the agent runs with the profile, and keeps it
     'The instructions of your profile researcher (Reads papers):', 'Cite sources.',
     'Memory, your owner\'s own, which every agent of theirs reads (konnect_memory_read name=<note>):\n- deploys: How we deploy',
     'Memory, your profile researcher\'s (konnect_memory_read name=<note> profile=researcher):\n- sources: Where to look',
-    'Today: the importer.',
   ]);
   expect(prompt).not.toMatch(/Kolab|kolab/);
 
-  // The command line's own options win over the profile's, for that run; the level is the profile's alone.
-  ann.err.length = 0;
-  await ann.run(['agent', 'run', '--profile', 'researcher', '--act-for', 'me', '--wake-on', 'deploys', 'helper', 'claude'], { self, start });
-  expect(serverEnv(started[1], 'helper')).toMatchObject({ KONNECT_PROFILE: '', KONNECT_ACT_FOR: 'me', KONNECT_WAKE_ON: 'deploys' });
-  expect(modeOf(started[1])).toBe('bypassPermissions');
-  expect(promptOf(started[1])).toContain('write one with konnect_memory_write when you learn something worth keeping');
-  expect(await fails(ann.run(['agent', 'run', '--profile', 'researcher', '--directed-by', 'lead', 'helper', 'claude'], { self, start }))).toBe('--directed-by is for an agent that carries out your messages, and profile researcher says it carries out the team\'s: add --act-for me');
-
   // Without --profile: the profile kept for it, from its last --profile.
   await ann.run(['agent', 'run', 'helper', 'claude'], { self, start });
-  expect(serverEnv(started[2], 'helper')).toMatchObject({ KONNECT_PROFILE: '', KONNECT_ACT_FOR: 'team', KONNECT_WAKE_ON: 'general' });
-  expect(promptOf(started[2])).toContain('The instructions of your profile researcher (Reads papers):\n\nCite sources.');
+  expect(serverEnv(started[1], 'helper')).toMatchObject({ KONNECT_PROFILE: '', KONNECT_ACT_FOR: 'team', KONNECT_WAKE_ON: 'general' });
+  expect(promptOf(started[1])).toContain('The instructions of your profile researcher (Reads papers):\n\nCite sources.');
   // A profile's leads go to an agent that carries out its owner's messages.
   await ann.run(['agent', 'run', '--profile', 'lead-follower', 'helper', 'claude'], { self, start });
-  expect(serverEnv(started[3], 'helper')).toMatchObject({ KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: 'lead' });
+  expect(serverEnv(started[2], 'helper')).toMatchObject({ KONNECT_ACT_FOR: 'me', KONNECT_DIRECTED_BY: 'lead' });
   await ann.run(['agent', 'run', 'plain', 'claude'], { self, start });
-  expect(serverEnv(started[4], 'plain')).toMatchObject({ KONNECT_PROFILE: '', KONNECT_ACT_FOR: 'me' });
-  expect(serverEnv(started[4], 'plain').KONNECT_WAKE_ON).toBeUndefined();
-  expect(promptOf(started[4])).toContain('@ann\'s instructions, for every agent of theirs:\n\nBe brief.');
-  expect(promptOf(started[4])).not.toContain('your profile');
+  expect(serverEnv(started[3], 'plain')).toMatchObject({ KONNECT_PROFILE: '', KONNECT_ACT_FOR: 'me' });
+  expect(serverEnv(started[3], 'plain').KONNECT_WAKE_ON).toBeUndefined();
+  expect(promptOf(started[3])).toContain('@ann\'s instructions, for every agent of theirs:\n\nBe brief.');
+  expect(promptOf(started[3])).not.toContain('your profile');
   // An agent named like a profile no longer runs with it.
   await ann.run(['agent', 'run', 'researcher', 'claude'], { self, start });
-  expect(promptOf(started[5])).not.toContain('your profile');
+  expect(promptOf(started[4])).not.toContain('your profile');
   // --profile '' keeps none.
   await ann.run(['agent', 'run', '--profile', '', 'helper', 'claude'], { self, start });
-  expect(promptOf(started[6])).not.toContain('your profile');
+  expect(promptOf(started[5])).not.toContain('your profile');
   await ann.run(['agent', 'run', 'helper', 'claude'], { self, start });
-  expect(promptOf(started[7])).not.toContain('your profile');
+  expect(promptOf(started[6])).not.toContain('your profile');
   // A kept profile that is removed starts nothing, saying how to choose another.
   await ann.run(['profile', 'set', 'brief', '--instructions', 'Short.']);
   await ann.run(['agent', 'run', '--profile', 'brief', 'plain', 'claude'], { self, start });
   await ann.run(['profile', 'remove', 'brief']);
   expect(await fails(ann.run(['agent', 'run', 'plain', 'claude'], { self, start }))).toBe('your agent plain runs with profile brief, which is gone: choose another on its page in konnect\'s app, or with konnect agent run --profile <name> plain <harness>, or none with --profile \'\'');
-  expect(started).toHaveLength(9);
+  expect(started).toHaveLength(8);
   await ann.run(['agent', 'run', '--profile', '', 'plain', 'claude'], { self, start });
 
   // --count: researcher-1 to researcher-2 run with researcher.

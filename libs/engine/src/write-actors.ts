@@ -154,7 +154,7 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   revoke: { recorded: ['audit_event:grant.removed', 'session.ended_by'] },
 
 
-  // ---- messages, channels, leases, hosts, push and agents ----
+  // ---- messages, channels, leases, push and agents ----
   sendMessage: { recorded: ['message.sent_by'] },
   readMessages: { recorded: ['message_receipt.actor_id'] },
   // "Read up to here" (konnect's app): a receipt names its recipient, a read position its member.
@@ -183,12 +183,6 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   claimLease: { recorded: ['team_lease.holder'] },
   releaseLease: { recorded: ['team_lease.ended_by'] },
   breakLease: { recorded: ['team_lease.ended_by'] },
-  // Hosts (migration 0055): a host and a request name their owner, the person whose session made
-  // them; an answer names who answered; ending a host leaves no row, so it is audited.
-  serveHost: { recorded: ['team_host.owner'] },
-  askHost: { recorded: ['team_host_request.owner'] },
-  answerHost: { recorded: ['team_host_request.answered_by'] },
-  endHost: { recorded: ['audit_event:host.ended'] },
   // Push (migration 0058): a device and prefs name the person whose session set them; unregistering
   // leaves no row, so it is audited. A message's push job is queued in its send's own transaction, by its sender's send.
   registerPushDevice: { recorded: ['push_device.actor_id'] },
@@ -213,12 +207,6 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   writeNote: { recorded: ['agent_note.updated_by', 'agent_note_version.written_by'] },
   removeNote: { recorded: ['agent_note.updated_by', 'agent_note_version.written_by'] },
   revertConfig: { recorded: ['agent_profile.updated_by', 'agent_profile_version.written_by', 'agent_note.updated_by', 'agent_note_version.written_by'] },
-  // A question an agent asks its owner (migration 0063): the row names the agent that asked, who
-  // answered (its owner), and who closed it (the agent, reading its answer or withdrawing it).
-  askQuestion: { recorded: ['agent_question.agent'] },
-  answerQuestion: { recorded: ['agent_question.answered_by'] },
-  readAnswer: { recorded: ['agent_question.closed_by'] },
-  withdrawQuestion: { recorded: ['agent_question.closed_by'] },
 
 };
 

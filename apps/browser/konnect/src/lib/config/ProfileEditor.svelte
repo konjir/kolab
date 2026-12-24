@@ -3,7 +3,7 @@
   the top, which of their agents use it. Then its settings in two groups, by when a saved change
   reaches an agent already running (REACHES, agent-config.ts): without a restart (its purpose, what
   its agent is told, and its schedules),
-  and after one (who can give it work, what it does without asking, the channels that wake it, its
+  and after one (whom it takes work from, its permissions, the channels that wake it, its
   model and MCP servers). Each is a Setting: its name, a sentence, and the rarer cases behind "More
   about this". One Save for both groups, which stays in sight with why a save was refused, writes what changed, naming the
   version read, and says which agents have it and which need a restart; a save refused because the
@@ -19,7 +19,8 @@
 
   The agents that direct it and the channels that wake it are chosen from what the team has (the
   person's agents here, its channels), and a name the team no longer has is shown, to be taken out.
-  The agents are shown only with "Only me" chosen, where alone they count; those chosen are kept.
+  The agents are part of "Takes work from", shown only with "Only me" chosen, where alone they
+  count; those chosen are kept.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -102,9 +103,11 @@
   function discard() { if (d.base) d.adopt(d.latest ?? d.base); stale = false; touched(); }
   /** Room for the rail: the sidebar, the settings and it, side by side. */
   const rail = new MediaQuery('min-width: 1320px', false);
-  const OUTLINE = $derived(([
-    ['purpose', 'purpose'], ['instructions', 'instructions'], ['schedules', 'schedules'], ['act-for', 'act_for'], ['directed-by', 'directed_by'], ['level', 'permissions'], ['wake-on', 'wake_on'], ['models', 'models'], ['mcp', 'mcp'],
-  ] as const).filter(([, key]) => key !== 'directed_by' || actForShown(d.draft?.act_for) === 'me'));
+  const OUTLINE = [
+    ['purpose', 'purpose'], ['instructions', 'instructions'], ['schedules', 'schedules'], ['act-for', 'act_for'], ['level', 'permissions'], ['wake-on', 'wake_on'], ['models', 'models'], ['mcp', 'mcp'],
+  ] as const;
+  /** Whether a setting is changed and not saved: whom it takes work from is kept in two fields. */
+  const isEdited = (key: (typeof OUTLINE)[number][1]) => edited.has(key) || (key === 'act_for' && edited.has('directed_by'));
   /** To a setting, for the eye and for the keyboard. */
   function jump(id: string) {
     const to = document.getElementById(`setting-${id}`);
@@ -197,38 +200,36 @@
         <SchedulesEditor testid="profile-schedules" value={draft.schedules} kept={profile.schedules} onchange={(v) => set({ schedules: v })} bind:writing={writingSchedule} />
         {#snippet more()}
           <p>Each schedule goes to every running agent with this profile. If the agent is working, it waits for that turn to end.</p>
-          <p>One missed while the agent isn't running is skipped, unless a machine that hosts agents starts it for the schedule.</p>
+          <p>One missed while the agent isn't running is skipped.</p>
         {/snippet}
       </Setting>
     </section>
     <section class="k-section group" data-testid="group-start">
       <div class="group-head"><h2>{REACHES.start.title}</h2><p class="k-body small">{REACHES.start.says}</p></div>
-      <Setting testid="act-for" name={SETTINGS.act_for.name} says="Whose messages the agent acts on." edited={edited.has('act_for')}>
+      <Setting testid="act-for" name={SETTINGS.act_for.name} says="Whose messages the agent acts on. It answers everyone either way." edited={isEdited('act_for')}>
         <div class="k-card thirds" role="radiogroup" aria-label={SETTINGS.act_for.name}>
           {#each ACT_FOR_CHOICES as c (c.value)}<Choice testid="act-for-{c.value}" label={c.label} detail={c.says} chosen={actForShown(draft.act_for) === c.value} onchoose={() => set({ act_for: c.value })} />{/each}
         </div>
+        {#if actForShown(draft.act_for) === 'me' && (agentLabels?.length !== 0 || draft.directed_by.length)}
+          <p class="k-body small">Your other agents it also takes work from, as if you had asked:</p>
+          <div class="k-card"><NameChoices testid="profile-directed-by" label="Your agents it also takes work from" value={draft.directed_by} have={agentLabels} none="You have no agents in {team}." goneSaid="no agent of yours in {team} now" onchange={(v) => set({ directed_by: v })} /></div>
+        {/if}
         {#snippet more()}
           <p>Only you can change this, never an agent.</p>
-          <p>The agent is told this rule; nothing blocks it from breaking it. What limits its actions is "{SETTINGS.permissions.name}", below.</p>
+          <p>The agent is told this rule; nothing blocks it from breaking it. What limits its actions is {SETTINGS.permissions.name}, below.</p>
         {/snippet}
       </Setting>
-      {#if actForShown(draft.act_for) === 'me'}
-        <Setting testid="directed-by" name={SETTINGS.directed_by.name} says="Your other agents whose messages it acts on, as if they were yours." edited={edited.has('directed_by')}>
-          <div class="k-card"><NameChoices testid="profile-directed-by" label={SETTINGS.directed_by.name} value={draft.directed_by} have={agentLabels} none="You have no agents in {team}." goneSaid="no agent of yours in {team} now" onchange={(v) => set({ directed_by: v })} /></div>
-          {#snippet more()}<p>This isn't applied to an agent started from another machine with <code>--on</code>.</p>{/snippet}
-        </Setting>
-      {/if}
-      <Setting testid="level" name={SETTINGS.permissions.name} says="How far the agent goes before it stops to ask you." edited={edited.has('permissions')}>
+      <Setting testid="level" name={SETTINGS.permissions.name} says="What the agent does without asking you first." edited={edited.has('permissions')}>
         <div class="k-card thirds" role="radiogroup" aria-label={SETTINGS.permissions.name}>
           {#each LEVEL_CHOICES as c (c.value)}<Choice testid="level-{c.value}" label={c.label} detail={c.says} chosen={draft.level === c.value} onchoose={() => set({ level: c.value })} />{/each}
         </div>
         {#snippet more()}
           <p>Only you can change this, never an agent.</p>
           <p>Claude Code, Codex or OpenCode, whichever runs the agent, enforces this. Its own settings can already allow some things at Ask.</p>
-          <p>A permission option typed in the start command wins over this. An agent started from another machine with <code>--on</code> always runs at Ask.</p>
+          <p>A permission option typed in the start command wins over this.</p>
         {/snippet}
       </Setting>
-      <Setting testid="wake-on" name={SETTINGS.wake_on.name} says="Every message in a channel you tick wakes the agent. A mention or a direct message does too." edited={edited.has('wake_on')}>
+      <Setting testid="wake-on" name={SETTINGS.wake_on.name} says="A mention or a direct message always wakes the agent. So does every message in a channel you tick." edited={edited.has('wake_on')}>
         <div class="k-card"><NameChoices testid="profile-wake-on" label="Channels that wake it" prefix="#" value={draft.wake_on} have={channelNames} none="{team} has no channels." goneSaid="no channel in {team} now" onchange={(v) => set({ wake_on: v })} /></div>
         {#snippet more()}
           <p>Each time the agent wakes, it uses your model.</p>
@@ -280,7 +281,7 @@
       <nav aria-label="Settings of {name}">
         <h2 class="k-section-title">Settings</h2>
         {#each OUTLINE as [id, key] (id)}
-          <button type="button" data-testid="jump-{id}" onclick={() => jump(id)}>{SETTINGS[key].name}{#if edited.has(key)}<span class="dot" title="Not saved yet"></span><span class="sr-only">, not saved yet</span>{/if}</button>
+          <button type="button" data-testid="jump-{id}" onclick={() => jump(id)}>{SETTINGS[key].name}{#if isEdited(key)}<span class="dot" title="Not saved yet"></span><span class="sr-only">, not saved yet</span>{/if}</button>
         {/each}
       </nav>
       <HarnessFit draft={d.draft} />

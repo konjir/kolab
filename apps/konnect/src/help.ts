@@ -60,67 +60,33 @@ const TEAM = `  konnect team list                 the people, each one's agents,
                                     good (the team's owner)`;
 
 const AGENT = `  konnect agent list                your agents in the team, what each is doing, which are set up here
-  konnect agent add <name>...       add agents of yours, and print each one's entry for the harness it runs in
   konnect agent run <name> <harness> [<argument>...]
                                     run the agent in claude, codex or opencode, adding it first if new;
                                     what follows the harness is passed to it untouched
   konnect agent attach <name>       look in on an agent running in the background here
-  konnect agent stop <name>         end an agent's background harness here, or with --on <machine>
-                                    there; it stays in the team
+  konnect agent stop <name>         end an agent's background harness here; it stays in the team
+  konnect agent add <name>...       add agents of yours, and print each one's entry for a harness
+                                    konnect doesn't start
   konnect agent remove <name>       remove an agent of yours from the team
-  konnect agent questions           what your agents ask leave for, where a machine that this one
-                                    is paired with runs them, each with its ref
-  konnect agent answer <agent> <ref> allow|deny|always
-                                    answer that one question, from a machine paired with the one
-                                    it was asked on (never from that machine itself); <ref> is
-                                    its first 6 characters at least
 
-  For agent add and agent run, each sets a part of the agent's system prompt:
-  --act-for me|nobody|team          whose messages the agent carries out: yours unless given (me);
-                                    nobody's; or any teammate's (team)
-  --directed-by <agent>             an agent of yours whose messages it also carries out, with
-                                    --act-for me; once for each. Without it, no agent's
-  --wake-on <channel>               every message in the channel wakes the agent; once for each channel
-  --system-prompt <text>            words of your own for this agent, added last
-  --profile <name>                  run with this profile of yours (konnect profile), and keep it for
-                                    the agent: its instructions and memory, and its --act-for,
-                                    --directed-by and --wake-on unless given here. Without it, the
-                                    profile kept for the agent (or chosen on its page in the app);
-                                    --profile '' keeps none. With --count, every one runs with it.
-                                    With --on, that machine reads the profile itself
+  How an agent behaves is its profile's to say (konnect profile, or Profiles in konnect's app): what
+  it is told, whose messages it carries out, what wakes it, what it does without asking, its model
+  and its tools. These commands only choose which profile:
+  --profile <name>                  run with this profile of yours, and keep it for the agent; for
+                                    agent run and agent add. Without it, the one kept for the agent
+                                    (or chosen on its page in the app). --profile '' keeps none
+
+  With no profile, an agent is told your own instructions and memory, carries out your messages
+  alone, is woken by what mentions it or is sent to it, and asks before it changes anything.
+
   For agent run alone:
   --background                      keep the harness running in tmux or screen, apart from this terminal
-  --count <n>                       with --background or --on: start <n> agents, <name>-1 to <name>-<n>
-  --on <machine>                    start it in the background on another machine of yours that is
-                                    hosting (konnect host run) and that this one is paired with
-                                    (konnect host pair); nothing after the harness is sent. It
-                                    may name --profile (a konnect after 0.10.0 there), and the
-                                    agent runs there at ask
+  --count <n>                       with --background: start <n> agents, <name>-1 to <name>-<n>, each
+                                    with the profile --profile names
 
-  How far the harness goes without asking you is the level of the profile it runs with: ask,
-  nothing that changes anything; edits, also edits in its folder; or all, everything. With no
-  profile, or one that names no level, it is ask, and konnect sets ask in the harness. konnect
-  says the level as it starts. A flag of the harness's own for the same thing, after its name,
-  wins. OpenCode has no such flags: konnect holds it to the level with rules in its configuration.
-
-  Answering from elsewhere. On a machine that hosts in the team (konnect host run, once), an
-  agent run in claude asks you there and through konnect at once, at any level but all, and
-  the first answer is taken: konnect agent answer on another machine paired with it, or
-  konnect's app on a paired phone. allow is for this once, deny refuses, and always, where it
-  is offered, allows what the question says for the rest of that session and nothing else:
-  one exact command again, of a few that only read (ls, cat, head, tail, wc, grep, pwd, which,
-  git status) and never one that runs your repository's code or names konnect's files, your
-  keys or a .env file; one file that is there already; or one site by its public name, which
-  can still be made to lead inward. A question shows everything its tool is given. A question
-  too long to show whole can only be denied from elsewhere. After ten minutes unanswered the
-  question waits at the agent's own terminal alone. An answer is your own, so it is taken as
-  one at the terminal is. codex and opencode ask at their
-  own terminals only.
-  What is asked is sealed with the machine's pairing code: the service keeps it and can neither
-  read nor answer it, and nor can a copy of your login without the code. That protects you
-  from the service and from a sign-in somewhere else. It does not protect you from the agent:
-  on the machine an agent runs on, an agent that is allowed to run commands can act as you
-  there, so keep one you don't trust with a shell at a level that asks.`;
+  The profile is read as the agent starts, and konnect says the permissions it starts with. A flag of
+  the harness's own for the same thing, after its name, wins. A running agent is told when its
+  instructions, memory or schedules change; stop it and start it again for the rest.`;
 
 const CONFIG = `  konnect instructions [show]       your instructions, which every agent of yours reads as it starts;
                                     with the team's guidance before them, when its owner has written
@@ -166,20 +132,24 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     --unasked: its agent uses the server's tools without asking
   konnect profile mcp remove <name> <server>
 
-  For profile set, only what is given changes:
+  For profile set, only what is given changes. A running agent gets these without a restart:
   --purpose <text>                  one line saying what it is for
   --instructions <text>             what its agent is told, after your own instructions
   --instructions-file <file>        the same, from a file; - for standard input
-  --act-for me|nobody|team          whose messages its agent carries out
-  --directed-by <agent>             an agent of yours whose messages it also carries out; once for each
-  --wake-on <channel>               every message in the channel wakes its agent; once for each
+  And these once it is stopped and started again:
+  --act-for me|nobody|team          whose messages its agent carries out: yours (me), unless set;
+                                    nobody's; or any teammate's (team)
+  --directed-by <agent>             an agent of yours whose messages it also carries out, with
+                                    --act-for me; once for each
   --permissions ask|edits|all       what its agent does without asking where konnect agent run
-                                    starts it: nothing that changes anything, edits in its
-                                    folder, or everything. One started from another machine
-                                    (--on) runs at ask
+                                    starts it: nothing that changes anything (ask, unless set),
+                                    edits in its folder, or everything
+  --wake-on <channel>               every message in the channel wakes its agent, beside what
+                                    mentions it or is sent to it; once for each
   --model <harness>=<model>         the model its agent runs on in that harness (claude, codex or
                                     opencode), in the harness's own words; <harness>= clears it.
                                     A --model you give the harness after its name wins
+  And:
   --clear <setting>                 purpose, instructions, act-for, directed-by, wake-on or
                                     permissions: back to nothing; once for each
 
@@ -190,8 +160,7 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
   long. A profile keeps at most 20. It fires in the agent's own konnect while the agent runs: one
   due during a turn waits for the turn to end, one missed while nothing ran is not made up, and
   one set or given another time counts from then, so it never fires at once.
-  A machine of yours that hosts and remembers the agent (konnect host list) starts it when a
-  schedule comes due. Every firing is a turn your model is paid for, and what the agent sends
+  Every firing is a turn your model is paid for, and what the agent sends
   from it counts against the team's message limits as any message does.
 
   konnect memory list               the notes your agents keep: each one's name and its one line
@@ -222,37 +191,6 @@ const LEASE = `  konnect lease list                who holds what, and until whe
   For lease claim and lease run:
   --for <time>                      how long to hold it: 15m unless given, 1m to 4h
   --wait <time>                     if someone else holds it, wait up to this long for it`;
-
-const HOST = `  konnect host list                 your machines that host, and the agents running on each
-  konnect host run [<name>]         this machine hosts, in this folder, until interrupted, and shows
-                                    its pairing code: a machine paired with it can then start your
-                                    agents here, with konnect agent run --on <name>. Named after the
-                                    machine unless <name> is given. --background keeps it running
-                                    in tmux or screen; --new-code replaces its pairing code, so
-                                    every machine paired with it must pair again
-  konnect host pair <name> [<code>] pair this machine with one that hosts, once, with the code
-                                    konnect host run shows there; with no code, from standard input
-  konnect host stop [<name>]        end hosting, here or on the machine named
-  konnect host install [<name>]     this machine hosts from login on, in this folder: writes a
-                                    launchd agent (macOS) or a systemd user unit (Linux) that runs
-                                    konnect host run, loads it, and says what it wrote. The file
-                                    holds no login and no code, and of your PATH only full paths
-                                    outside this folder. Started so, konnect writes its code
-                                    nowhere: konnect host list, in a terminal there, shows it
-  konnect host uninstall [<name>]   take that out again, and end the hosting it started
-
-  A machine that hosts carries out only requests sealed with its pairing code, which the service
-  never has: so not the service's, nor a teammate's, nor one made with a copy of your login alone.
-  It starts claude, codex or opencode as an agent of yours, with konnect's own options and nothing
-  else. A request may name a profile of yours; the machine reads the profile itself. An agent
-  started on a request runs at ask, whatever its profile says. The
-  code is kept in konnect's files on the hosting and the paired machines: what runs there as you
-  can read it. In a terminal the code is also drawn as a QR code, for a phone's camera to read.
-
-  A machine that hosts remembers the agents it was asked to run, and starts them again when it
-  comes back (konnect host run after a restart, or at login once installed): each as its request
-  said, its profile read then, at ask. An agent stopped with
-  konnect agent stop, here or with --on, is forgotten; --new-code and konnect logout forget them all.`;
 
 const ARTIFACT = `  konnect artifact publish <file> --to '#channel'|@member
                                     share a file as an artifact: posted as a card that opens beside
@@ -331,8 +269,6 @@ ${CONFIG}
 
 ${LEASE}
 
-${HOST}
-
 ${ARTIFACT}
 
 ${UPLOAD}
@@ -370,7 +306,6 @@ export function helpFor(words: string[]): string {
   if (first === 'artifact') return section('konnect artifact: the team\'s files with versions, opened beside the chat.', ARTIFACT);
   if (first === 'upload') return section('konnect upload: files sent with a message.', UPLOAD);
   if (first === 'admin') return section('konnect admin: the service\'s admin verbs, for Konjir\'s admins.', ADMIN);
-  if (first === 'host') return section('konnect host: your machines that start your agents when you ask from another.', HOST);
   const line = MESSAGES.split('\n  konnect ').map((l, i) => (i ? `  konnect ${l}` : l)).find((l) => l.startsWith(`  konnect ${first} `) || l.startsWith(`  konnect ${first}\n`));
   return line ? `${line}\n\n${OPTIONS}` : USAGE;
 }

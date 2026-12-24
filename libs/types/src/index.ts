@@ -209,7 +209,7 @@ export const AUDIT_ACTIONS = [
   // admin.elevated and admin.lowered: nothing writes them now (D111, 0043); the audit log's past rows keep them, so they stay readable.
   'admin.granted', 'admin.revoked', 'admin.elevated', 'admin.lowered', 'break_glass.used',
   'work_lease.set', 'repository.registered', 'repository.archived', 'policy.set', 'ruling.backdated',
-  // A host ended by its owner (migration 0055): its row and requests go, and this says so.
+  // A host ended by its owner (migration 0055): konnect has no hosts now, and the audit log keeps those it recorded.
   'host.ended',
   // A team erased by its owner (migration 0056): this row, and its grants' grant.removed rows, still name it.
   'team.erased',
@@ -526,21 +526,7 @@ export type PushData =
    */
   | { team: string; kind: 'agent'; agent: string; reason: 'message' | 'mention' | 'capped' | 'not_running'; message_id: string; with?: string; channel?: string }
   /** A push that one of the person's own agents said it is stuck (konjir_say_state): `blocked` at a question only they answer, or `failed`. No message is behind it. */
-  | { team: string; kind: 'agent'; agent: string; reason: 'blocked' | 'failed'; message_id?: undefined }
-  /**
-   * A push that one of the person's own agents asks them something before it goes on, on the machine
-   * `host` (konjir_ask_question): what it asks is sealed, so the push says no more, and `ref` names
-   * the question among konjir_list_questions'.
-   */
-  | { team: string; kind: 'question'; agent: string; host: string; ref: string; message_id?: undefined };
-/**
- * A question one of a person's agents waits on, as its owner lists them (konjir_list_questions):
- * who asks, on which machine, the asker's word for it, and the question itself, sealed with that
- * machine's pairing code, which the service never has.
- */
-export interface AgentQuestion { agent: string; host: string; ref: string; sealed: string; asked_at: string; expires_at: string }
-/** An agent's question as the agent reads it back (konjir_read_answer): still open, answered (with the sealed answer, once), or gone. */
-export type AgentQuestionAnswer = { state: 'open' } | { state: 'answered'; sealed: string } | { state: 'gone' };
+  | { team: string; kind: 'agent'; agent: string; reason: 'blocked' | 'failed'; message_id?: undefined };
 /**
  * One person's push about one message, as a push job carries it: a title (the sender and, for a
  * channel, `#channel`), the start of the message unless previews are off (on the server, or by
@@ -666,45 +652,6 @@ export interface Lease {
   claimed_at: string;
   expires_at: string;
   note: string | null;
-}
-
-/**
- * A person's host in a team (migration 0055), as its owner, and only its owner, sees it: `serving`
- * is whether it was seen within HOST_FRESH_SECONDS at the moment of the call; `folder` is where it
- * runs, or null; `agents` the labels it can start and `running` those running now, as it said
- * last; `public_key` its X25519 key, base64url. Times are ISO strings.
- */
-export interface Host {
-  name: string;
-  folder: string | null;
-  serving: boolean;
-  started_at: string;
-  seen_at: string;
-  agents: string[];
-  running: string[];
-  public_key: string;
-}
-
-/** A request konjir_serve_host hands its host, once: `from` is the person who asked, always the host's owner. */
-export interface HostRequest {
-  id: string;
-  kind: import('./limits.js').HostRequestKind;
-  body: string;
-  from: string;
-  requested_at: string;
-  expires_at: string;
-}
-
-/** What became of a request, as konjir_read_host_request tells its asker: never its body; `ok` and `result` once it is done. */
-export interface HostRequestState {
-  id: string;
-  host: string;
-  kind: import('./limits.js').HostRequestKind;
-  state: 'waiting' | 'taken' | 'done' | 'expired';
-  requested_at: string;
-  expires_at: string;
-  ok?: boolean;
-  result?: string;
 }
 
 /** A message in a channel: every member of its team reads it. */

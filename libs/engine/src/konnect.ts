@@ -9,14 +9,13 @@ import { checkText, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, w
 import {
   ACCESS_LEVELS, ADMIN_DOER, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_SCAN_CAP, SEARCH_SPLIT_ACTORS,
   SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX, ACTIVITY_MARKED_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, groupIncludes, groupMentionOf, groupMentionsIn, type GroupMention, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS,
-  MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, HOST_NAME, HOST_INSTANCE, HOST_PUBLIC_KEY, HOST_AGENT, MAX_HOST_AGENTS, MAX_HOST_FOLDER,
-  HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KEPT_SECONDS, MAX_HOSTS_PER_PERSON, MAX_HOST_REQUESTS_WAITING, HOST_REQUESTS_AT_ONCE, MAX_HOST_BODY, MAX_HOST_RESULT, HOST_FORGOTTEN_DAYS,
-  HOST_REQUEST_KINDS, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, HOST_CLEANUP_OTHERS, PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_TEAM_GUIDANCE, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR,
+  MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES,
+  PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_TEAM_GUIDANCE, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR,
   type ActFor, PERMISSION_LEVELS, type PermissionLevel, PROFILE_FIELDS, McpProblem, checkMcp, checkMcpServer, checkModels, type ProfileMcp, type ProfileModels, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY,
-  MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR, MAX_OPEN_QUESTIONS, MAX_QUESTIONS_PER_HOUR, MAX_QUESTIONS_PER_AGENT_HOUR,
-  MAX_QUESTION_PUSHES_PER_HOUR, MAX_QUESTION_SEALED, QUESTION_KEPT_S, QUESTION_REF, SEALED_TEXT, CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
-  MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote, type AgentQuestion,
-  AgentQuestionAnswer, AgentNoteLine, type AgentConfig, type ConfigVersion, type Host, type HostRequest, type HostRequestKind, type HostRequestState, RATE_WINDOW_MS, MAX_TEAM_TITLE, MAX_NAME,
+  MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR,
+  CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
+  MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote,
+  AgentNoteLine, type AgentConfig, type ConfigVersion, RATE_WINDOW_MS, MAX_TEAM_TITLE, MAX_NAME,
   MAX_MESSAGE_TEXT, isInboxEvent, isSessionEnded, ORG_ROLES, textLength, VISIBILITIES, type OutboxKind, type OutboxState, type Access, type AccessHolder, type AccessLevel,
   type AccessSource, type TeamAccessView, type InviteLevel, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind,
   type Archivable, type ArchiveTarget, type TeamRow, type OrgRole, type Visibility, type KonnectEvent, type AuditAction, type AuditEvent, type Doer, type Member, type Message,
@@ -911,8 +910,6 @@ interface PushPayload {
    * line it gave for its owner, if any. The job decides, as it runs, whether its owner is told.
    */
   said?: { agent: string; state: 'blocked' | 'failed'; note?: string };
-  /** In a message's place: an agent asks its owner a question (askQuestion), named by who asks, on which machine, and the asker's word for it. Nothing of what is asked: that is sealed. */
-  question?: { agent: string; host: string; ref: string };
 }
 
 /** How many times a push job is tried before it is dropped, its own lane's, not the outbox's (pushJob). */
@@ -3722,10 +3719,9 @@ export class Konnect {
     if (own.rows.length) await audit(tx, by, 'grant.removed', { team, subject: person });
     // Their leases there go, and their agents' (migration 0054): what they held is free now.
     await tx.query(`delete from team_lease where team_id = $1 and (holder = $2 or holder in (select id from actor where owner_id = $2 and kind = 'agent'))`, [team, person]);
-    // Their hosts there go, with every request to them (migration 0055): no one reaches their machines through this team now.
+    // Hosts and questions are gone from konnect; what earlier releases kept of them (0055, 0063) still goes with its person.
     await tx.query(`delete from team_host_request where team_id = $1 and owner = $2`, [team, person]);
     await tx.query(`delete from team_host where team_id = $1 and owner = $2`, [team, person]);
-    // The questions their agents wait on there (migration 0063): nobody answers them through this team now.
     await tx.query(`delete from outbox o where o.kind = 'push' and o.team_id = $1 and exists (select 1 from agent_question q where q.team_id = $1 and q.owner = $2 and q.agent = o.payload->'question'->>'agent')`, [team, person]);
     await tx.query(`delete from agent_question where team_id = $1 and owner = $2`, [team, person]);
     // Every session of theirs and their agents' in the team ends now, even one a public team's Read
@@ -3995,9 +3991,6 @@ export class Konnect {
     const gone = deletedId();
     const r = await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
-      // Their agents' questions (0063) wait behind this, before any row of theirs is locked: one asked
-      // first is deleted below, and one asked after finds no machine of theirs, never a renamed owner.
-      await this.questionLock(tx, me);
       const s = await this.appSession(tx, sessionId, say, true);
       if (s.actor_id !== me) throw new RoleError('no open session for that token');
       const account = (await tx.query<{ archived: boolean }>(`select archived_at is not null as archived from account where id = $1 and kind = 'user' for update`, [me])).rows[0];
@@ -7606,237 +7599,6 @@ export class Konnect {
     });
   }
 
-  // ---- questions an agent asks its owner from where it runs (migration 0063) ---------------------
-
-  /**
-   * In `tx`, takes the lock on `owner`'s questions and returns the transaction's one moment: one
-   * person's agents ask, and they answer, one at a time under it, so the counts hold and an answer
-   * is given once.
-   */
-  private async questionLock(tx: Q, owner: string): Promise<string> {
-    return (await tx.query<{ at: string }>(
-      `with l as materialized (select pg_advisory_xact_lock(hashtext('agent_question'), hashtext($1)))
-       select clock_timestamp()::text as at from l`, [owner])).rows[0].at;
-  }
-
-  /** The session of a person's agent, which asks, reads its answer and withdraws; anyone else is refused. */
-  private async askerSession(sessionId: string, what: string): Promise<{ s: Session; owner: string }> {
-    const s = await this.session(sessionId);
-    if (s.kind === 'person') throw new AccessError(`${s.actor_id} is a person: only an agent ${what}, from where it runs`);
-    const c = await this.configSession(sessionId);
-    return { s: c.s, owner: c.owner };
-  }
-
-  /** A person's own session, which lists and answers their agents' questions; an agent is refused. */
-  private async answererSession(sessionId: string, what: string): Promise<Session> {
-    const s = await this.session(sessionId);
-    if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only its person ${what}, from their own sign-in on a device paired with the machine it runs on`);
-    return s;
-  }
-
-  /**
-   * An agent of a person's leaves a question for them (konjir_ask_question): what its harness asks
-   * before it goes on, sealed by konnect with the pairing code of the machine `host`, which konnect
-   * never has, so konnect keeps text it can't read. `ref` is the asker's own word for it, which its
-   * answer is bound to. It waits QUESTION_KEPT_S, in the session's team, for its owner alone
-   * (listQuestions), who is signalled, and pushed once (questionPush) under their prefs. `host`
-   * is a machine its owner hosts in the team (team_host), or it is refused. At most
-   * MAX_OPEN_QUESTIONS wait unanswered for one agent (one answered and not yet read holds no place),
-   * an agent asks MAX_QUESTIONS_PER_AGENT_HOUR times an hour, and a person's agents
-   * MAX_QUESTIONS_PER_HOUR times together. What lapsed is deleted here, and nowhere else. Only a person's agent asks: a person and an organization's agent are refused.
-   */
-  async askQuestion(sessionId: string, input: { host: string; ref: string; sealed: string }): Promise<{ asked_at: string; expires_at: string }> {
-    const { s, owner } = await this.askerSession(sessionId, 'asks its owner a question');
-    checkHostName(input.host);
-    checkQuestionRef(input.ref);
-    checkSealed('the question', input.sealed);
-    const { host, ref, sealed } = input;
-    const out = await this.inTransaction(async (tx, signal) => {
-      const at = await this.questionLock(tx, owner);
-      // None should be in an archived team: its questions go before it is archived (setArchived), and
-      // the access lock, held here, keeps an ask from landing between the two. One there all the same
-      // is passed over, since the team refuses its delete (team_writable) and that would fail every ask.
-      // What lapsed goes here, and only here: this owner's, under their lock, then anyone's that no
-      // one else holds, in one order (skip locked), so two askers never wait on each other for it.
-      await tx.query(`delete from agent_question where owner = $1 and asked_at <= $2::timestamptz - make_interval(secs => $3) and not kj_team_archived(team_id)`, [owner, at, QUESTION_KEPT_S]);
-      await tx.query(
-        `delete from agent_question where (agent, ref) in (
-           select agent, ref from agent_question where asked_at <= $1::timestamptz - make_interval(secs => $2) and not kj_team_archived(team_id) order by agent, ref limit 500 for update skip locked)`, [at, QUESTION_KEPT_S]);
-      // After the sweeps, which ask whether a team is archived: kj_system may not (0014).
-      await tx.exec('set local role kj_system');
-      // The machine is one its owner hosts in this team (konjir_list_hosts), so an agent's sign-in names no other in a push.
-      if (!(await tx.query(`select 1 from team_host where team_id = $1 and owner = $2 and name = $3`, [s.team, owner, host])).rows.length) {
-        throw new TenancyError(`${owner} hosts no machine named ${host} in your team: a question is asked from a machine its owner hosts there (konnect host run)`);
-      }
-      const n = (await tx.query<{ hour: number; mine: number; open: number; same: number; pushed: number }>(
-        `select count(*)::int as hour, (count(*) filter (where agent = $2))::int as mine, (count(*) filter (where agent = $2 and closed_at is null and answered_at is null))::int as open,
-                (count(*) filter (where agent = $2 and ref = $3))::int as same, (count(*) filter (where agent = $2 and pushed))::int as pushed
-           from agent_question where owner = $1`, [owner, s.actor_id, ref])).rows[0];
-      if (n.same) throw new LimitError(`${s.actor_id} asked a question with that ref already: each question has a ref of its own`);
-      if (n.open >= MAX_OPEN_QUESTIONS) throw new LimitError(`${s.actor_id} has ${n.open} questions waiting, the most one agent has at once (${MAX_OPEN_QUESTIONS}): withdraw one (konjir_withdraw_question), or wait for an answer`);
-      if (n.mine >= MAX_QUESTIONS_PER_AGENT_HOUR) throw new LimitError(`${s.actor_id} has asked ${n.mine} questions in the last hour, the most one agent asks (${MAX_QUESTIONS_PER_AGENT_HOUR}): ask at the terminal, or try again later`);
-      if (n.hour >= MAX_QUESTIONS_PER_HOUR) throw new LimitError(`${owner}'s agents have asked ${n.hour} questions in the last hour, the most they ask together (${MAX_QUESTIONS_PER_HOUR}): ask at the terminal, or try again later`);
-      const row = (await tx.query<{ asked_at: Date | string }>(
-        `insert into agent_question(team_id, owner, agent, host, ref, sealed, asked_at) values ($1, $2, $3, $4, $5, $6, $7::timestamptz) returning asked_at`,
-        [s.team, owner, s.actor_id, host, ref, sealed, at])).rows[0];
-      await signal({ inbox: 'actor', team: s.team, actor: owner });
-      // A push job, which decides as it runs whether the owner is told (questionPush). None once the agent's hour of pushes is spent.
-      const push = !!this.push.send && n.pushed < MAX_QUESTION_PUSHES_PER_HOUR;
-      if (push) {
-        await tx.query(`insert into outbox(id, kind, team_id, payload) values ($1, 'push', $2, $3)`,
-          [outboxId(), s.team, JSON.stringify({ question: { agent: s.actor_id, host, ref } } satisfies PushPayload)]);
-        await this.notifyWork(tx as Db);
-      }
-      const asked = new Date(row.asked_at);
-      return { asked_at: iso(asked)!, expires_at: iso(new Date(asked.getTime() + QUESTION_KEPT_S * 1000))!, push };
-    }, { access: true });
-    if (out.push) this.wake();
-    return { asked_at: out.asked_at, expires_at: out.expires_at };
-  }
-
-  /**
-   * The questions a person's agents wait on in the session's team (konjir_list_questions), oldest
-   * first: unanswered, and asked within QUESTION_KEPT_S. Each is sealed, for a device paired with
-   * its machine to open. Only the person's own session reads them: an agent is refused, its own
-   * questions included, and no one else's are ever reached.
-   */
-  async listQuestions(sessionId: string): Promise<{ questions: AgentQuestion[] }> {
-    const s = await this.answererSession(sessionId, 'reads the questions its agents ask');
-    return this.asSystem(async (tx) => ({
-      questions: (await tx.query<{ agent: string; host: string; ref: string; sealed: string; asked_at: Date | string }>(
-        `select agent, host, ref, sealed, asked_at from agent_question
-          where owner = $1 and team_id = $2 and closed_at is null and answered_at is null and asked_at > clock_timestamp() - make_interval(secs => $3)
-          order by asked_at, agent, ref`, [s.actor_id, s.team, QUESTION_KEPT_S])).rows.map((r) => {
-        const asked = new Date(r.asked_at);
-        return { agent: r.agent, host: r.host, ref: r.ref, sealed: r.sealed, asked_at: iso(asked)!, expires_at: iso(new Date(asked.getTime() + QUESTION_KEPT_S * 1000))! };
-      }),
-    }));
-  }
-
-  /**
-   * A person answers a question of one of their agents (konjir_answer_question), from their own
-   * session: the answer is sealed as the question was, on a device paired with its machine, and
-   * konnect can't read it or make one. Once: a second answer is refused, as is one for a question
-   * that is gone. The asking agent is signalled.
-   */
-  async answerQuestion(sessionId: string, input: { agent: string; ref: string; sealed: string }): Promise<{ answered: true }> {
-    const s = await this.answererSession(sessionId, 'answers a question it asks');
-    if (typeof input.agent !== 'string' || !input.agent || input.agent.length > 200) throw new LimitError('agent is the asking agent\'s name, as konjir_list_questions gives it');
-    checkQuestionRef(input.ref);
-    checkSealed('the answer', input.sealed);
-    const { agent, ref, sealed } = input;
-    const owner = s.actor_id;
-    return this.inTransaction(async (tx, signal) => {
-      const at = await this.questionLock(tx, owner);
-      await tx.exec('set local role kj_system');
-      const q = (await tx.query<{ team_id: string; answered: boolean }>(
-        `select team_id, answered_at is not null as answered from agent_question
-          where owner = $1 and agent = $2 and ref = $3 and closed_at is null and asked_at > $4::timestamptz - make_interval(secs => $5) for update`, [owner, agent, ref, at, QUESTION_KEPT_S])).rows[0];
-      if (!q || q.team_id !== s.team) throw new TenancyError('there is no such question waiting in your team: it was answered where it was asked, withdrawn, or an hour old (konjir_list_questions lists what waits)');
-      if (q.answered) throw new LimitError('that question was answered already: an answer is given once');
-      await tx.query(`update agent_question set answer_sealed = $4, answered_at = $5::timestamptz, answered_by = $1 where owner = $1 and agent = $2 and ref = $3`, [owner, agent, ref, sealed, at]);
-      await signal({ inbox: 'actor', team: s.team, actor: agent });
-      return { answered: true as const };
-    });
-  }
-
-  /**
-   * The asking agent reads the answer to its question (konjir_read_answer): `open` while none has
-   * come; `answered`, with the sealed answer, once, since reading it closes the question and
-   * empties what was sealed; `gone` for one that was read, withdrawn or an hour old, or never
-   * asked. Only the agent that asked, in the team it asked in.
-   */
-  async readAnswer(sessionId: string, ref: string): Promise<AgentQuestionAnswer> {
-    const { s, owner } = await this.askerSession(sessionId, 'reads the answer to its question');
-    checkQuestionRef(ref);
-    // Asked every few seconds while a question waits: a plain read, with no lock and nothing written,
-    // until there is an answer to take.
-    const seen = await this.asSystem(async (tx) => (await tx.query<{ answered: boolean }>(
-      `select answer_sealed is not null as answered from agent_question
-        where agent = $1 and ref = $2 and team_id = $3 and closed_at is null and asked_at > clock_timestamp() - make_interval(secs => $4)`, [s.actor_id, ref, s.team, QUESTION_KEPT_S])).rows[0]);
-    if (!seen) return { state: 'gone' };
-    if (!seen.answered) return { state: 'open' };
-    return this.inTransaction(async (tx) => {
-      const at = await this.questionLock(tx, owner);
-      await tx.exec('set local role kj_system');
-      const q = (await tx.query<{ answer: string }>(
-        `with q as (select agent, ref, answer_sealed from agent_question
-                     where agent = $1 and ref = $2 and team_id = $3 and closed_at is null and answer_sealed is not null and asked_at > $4::timestamptz - make_interval(secs => $5) for update)
-         update agent_question t set sealed = null, answer_sealed = null, closed_at = $4::timestamptz, closed_by = $1
-           from q where t.agent = q.agent and t.ref = q.ref returning q.answer_sealed as answer`, [s.actor_id, ref, s.team, at, QUESTION_KEPT_S])).rows[0];
-      // Withdrawn or lapsed since the look.
-      return q ? { state: 'answered' as const, sealed: q.answer } : { state: 'gone' as const };
-    });
-  }
-
-  /**
-   * The asking agent withdraws its question (konjir_withdraw_question): answered at the terminal,
-   * or no longer asked. It is closed and what was sealed is emptied, an answer not yet read with
-   * it, and its owner is signalled, so it leaves their list. `withdrawn` is false when it was gone.
-   */
-  async withdrawQuestion(sessionId: string, ref: string): Promise<{ withdrawn: boolean }> {
-    const { s, owner } = await this.askerSession(sessionId, 'withdraws its question');
-    checkQuestionRef(ref);
-    return this.inTransaction(async (tx, signal) => {
-      const at = await this.questionLock(tx, owner);
-      await tx.exec('set local role kj_system');
-      const gone = (await tx.query(
-        `update agent_question set sealed = null, answer_sealed = null, closed_at = $4::timestamptz, closed_by = $1
-          where agent = $1 and ref = $2 and team_id = $3 and closed_at is null and asked_at > $4::timestamptz - make_interval(secs => $5) returning ref`, [s.actor_id, ref, s.team, at, QUESTION_KEPT_S])).rows.length > 0;
-      if (gone) {
-        await tx.query(`delete from outbox where kind = 'push' and team_id = $1 and state = 'pending' and payload->'question'->>'agent' = $2 and payload->'question'->>'ref' = $3`, [s.team, s.actor_id, ref]);
-        await signal({ inbox: 'actor', team: s.team, actor: owner });
-      }
-      return { withdrawn: gone };
-    });
-  }
-
-  /**
-   * The push that `q.agent` asks its owner something in `team` (askQuestion), to its owner alone, a
-   * person who is a member with a live device, under their prefs as a stuck agent's push is
-   * (saidPush): none at level none, while they listen in the team (the app shows it there), or with
-   * `never` for the agent; none for a question answered, withdrawn or gone since; and at most
-   * MAX_QUESTION_PUSHES_PER_HOUR an hour for each agent (`pushed`, claimed as it is sent; a claim
-   * this job made already, `held`, is its own on a retry). It says who asks and on which machine,
-   * and no more: what is asked is sealed.
-   */
-  private async questionPush(team: string, q: NonNullable<PushPayload['question']>, held: Set<string>): Promise<Pushed[]> {
-    const { agent, host, ref } = q;
-    const owner = (await this.readersAmong(this.db, team, [agent])).get(agent);
-    if (!owner) return [];
-    const listening = this.push.listening?.() ?? [];
-    const r = (await this.db.query<{ level: NotificationLevel; agents: Record<string, string>; listening: boolean; has_web: boolean }>(
-      `select coalesce(p.level, $4) as level, coalesce(p.agents, '{}'::jsonb) as agents,
-              exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.team_id = $1 and ${OPEN_SESSION}) as listening,
-              ${HAS_LIVE_WEB} as has_web
-         from actor a left join notification_pref p on p.team_id = $1 and p.actor_id = a.id
-        where a.id = $2 and a.kind = 'person'
-          and ${HAS_LIVE_DEVICE}`,
-      [team, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
-    // Listening in the team: their browsers alone, if they have one to push to (Pushed).
-    if (!r || r.level === 'none' || (r.listening && !r.has_web) || r.agents[agent] === 'never') return [];
-    const slot = `question ${agent} ${ref}`;
-    if (!held.has(slot)) {
-      const claimed = await this.inTransaction(async (tx) => {
-        await this.questionLock(tx, owner);
-        await tx.exec('set local role kj_system');
-        return (await tx.query(
-          `update agent_question set pushed = true
-            where agent = $1 and ref = $2 and team_id = $3 and owner = $4 and closed_at is null and answered_at is null and not pushed
-              and asked_at > clock_timestamp() - make_interval(secs => $5)
-              and (select count(*) from agent_question o where o.agent = $1 and o.pushed and o.asked_at > clock_timestamp() - interval '1 hour') < $6
-            returning ref`, [agent, ref, team, owner, QUESTION_KEPT_S, MAX_QUESTION_PUSHES_PER_HOUR])).rows.length > 0;
-      });
-      if (!claimed) return [];
-      held.add(slot);
-    }
-    return [{
-      actor: owner, title: `${agentDisplay(agent, owner)} has a question on ${host}`, body: 'Answer it in konnect, on a device paired with that machine.',
-      badge: await this.badgeOf(owner), data: { team: team, kind: 'question', agent, host, ref }, ...(r.listening ? { webOnly: true } : {}),
-    }];
-  }
-
   /** Refuses an agent's session: devices and what to be told of are a person's alone. */
   private personsOwn(s: Session, what: string) {
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person ${what}, from their own app`);
@@ -8410,7 +8172,8 @@ export class Konnect {
       log.warn(`push job ${job.id} dropped: push is off on this server`, { event: 'push_dropped', id: job.id, team: job.team_id });
       return;
     }
-    if (!p?.message && !p?.said && !p?.question) return;
+    // Neither: a question an earlier konnect's agent asked (0063), queued before those were taken away.
+    if (!p?.message && !p?.said) return;
     // Stale: a push is news only while it is fresh. A job left waiting (its team archived, then
     // unarchived, or every process down) is dropped, and says so, rather than pushing old messages.
     const age = (await this.db.query<{ s: number | string }>(`select extract(epoch from clock_timestamp() - created_at) as s from outbox where id = $1`, [job.id])).rows[0];
@@ -8428,10 +8191,8 @@ export class Konnect {
       const told = await this.pushNotifications(m);
       // Then each agent's owner it concerns, under their prefs for that agent, once per person.
       notifications = [...told, ...await this.agentPushes(m, told.map((n) => n.actor), held)];
-    } else if (p.said) {
-      notifications = await this.saidPush(job.team_id, p.said, held);
     } else {
-      notifications = await this.questionPush(job.team_id, p.question!, held);
+      notifications = await this.saidPush(job.team_id, p.said!, held);
     }
     if (held.size > before) await this.db.query(`update outbox set payload = jsonb_set(payload, '{stuck}', $2::jsonb) where claim = $1`, [claim.token, JSON.stringify([...held])]);
     if (!notifications.length) return;
@@ -8643,285 +8404,6 @@ export class Konnect {
       throw new AccessError(`${s.actor_id} is not a member of kolab ${s.team}: an agent says what it is doing in a team it is a member of`);
     }
     return { session: s.id, actor: s.actor_id, team: s.team };
-  }
-
-  // ---- hosts: a person's own machines (migration 0055) ----------------------------
-  //
-  // A host is one of a person's machines that runs `konnect host run`; from another, the same person
-  // asks it to start or stop one of their agents there. Everything here is the session's own actor's:
-  // no verb takes an owner, every query names the session's actor as owner, and another person's
-  // host or request answers exactly as one that doesn't exist. An agent's session is refused every
-  // verb, before anything is read. A request's body is opaque: konnect never parses it, never logs it,
-  // never puts it in an error, and empties it once answered.
-
-  /**
-   * The session `sessionId`, for the host verbs: a person's, never an agent's (a host starts
-   * programs on its person's machine), or refused.
-   */
-  private async hostSession(sessionId: string): Promise<Session> {
-    const s = await this.session(sessionId);
-    if (s.kind !== 'person') {
-      throw new AccessError(`${s.actor_id} is an agent: hosts are a person's own machines, reached only from that person's own session, never an agent's; ask your person`);
-    }
-    return s;
-  }
-
-  /**
-   * In `q`, refuses `s` unless its actor is a member of its team now (a reader of a public team
-   * holds nothing), and, with `write`, unless the team can change (it isn't archived).
-   */
-  private async hostMember(q: Q, s: Session, write: boolean): Promise<void> {
-    if (write && (await q.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so nothing in it changes`);
-    if (!(await holderRows(q, s.team, undefined, s.actor_id)).some((h) => h.id === s.actor_id && h.rank > 0)) throw new AccessError(notInHosts(s));
-  }
-
-  /**
-   * In `tx`, takes the lock on the session's actor's hosts in its team (a transaction-scoped
-   * advisory lock, after the shared access lock its transaction holds), and returns the one moment
-   * (Postgres's text for it) against which the transaction judges freshness and expiry and stamps
-   * what it writes. One person's host verbs in a team run one at a time under it, so a request is
-   * taken once and the caps hold.
-   */
-  private async hostLock(tx: Q, s: Session): Promise<string> {
-    return (await tx.query<{ at: string }>(
-      `with l as materialized (select pg_advisory_xact_lock(hashtext('team_host'), hashtext($1 || '/' || $2)))
-       select clock_timestamp()::text as at from l`, [s.team, s.actor_id])).rows[0].at;
-  }
-
-  /**
-   * In `tx`, under the caller's host lock at `at`, as kj_system: clears away, lazily, requests made
-   * over HOST_REQUEST_KEPT_SECONDS ago, hosts not seen for HOST_FORGOTTEN_DAYS (their requests with
-   * them), and the body of every request that expired untaken (it is never handed out, so its body
-   * is no use; the row stays, reading as expired, until its hour is up). The caller's own rows go
-   * without limit; other people's in the team at most HOST_CLEANUP_OTHERS of each kind, oldest
-   * first, so a team where only one person serves still drains, and no call pays for all of
-   * someone else's backlog.
-   */
-  private async hostCleanup(tx: Q, s: Session, at: string): Promise<void> {
-    await tx.query(
-      `delete from team_host_request where team_id = $1 and created_at < $3::timestamptz - make_interval(secs => $4)
-         and (owner = $2 or id in (
-           select q.id from team_host_request q where q.team_id = $1 and q.owner <> $2 and q.created_at < $3::timestamptz - make_interval(secs => $4)
-            order by q.created_at limit $5))`, [s.team, s.actor_id, at, HOST_REQUEST_KEPT_SECONDS, HOST_CLEANUP_OTHERS]);
-    await tx.query(
-      `delete from team_host where team_id = $1 and seen_at < $3::timestamptz - make_interval(days => $4)
-         and (owner = $2 or (owner, name) in (
-           select h.owner, h.name from team_host h where h.team_id = $1 and h.owner <> $2 and h.seen_at < $3::timestamptz - make_interval(days => $4)
-            order by h.seen_at limit $5))`, [s.team, s.actor_id, at, HOST_FORGOTTEN_DAYS, HOST_CLEANUP_OTHERS]);
-    await tx.query(
-      `update team_host_request set body = '' where team_id = $1 and taken_at is null and done_at is null and expires_at <= $3::timestamptz and body <> ''
-         and (owner = $2 or id in (
-           select q.id from team_host_request q where q.team_id = $1 and q.owner <> $2 and q.taken_at is null and q.done_at is null
-              and q.expires_at <= $3::timestamptz and q.body <> '' order by q.expires_at limit $4))`, [s.team, s.actor_id, at, HOST_CLEANUP_OTHERS]);
-  }
-
-
-  /**
-   * The machine that hosts `name` for the session's person calls this every few seconds
-   * (konjir_serve_host): it registers or renews the host, and takes the requests waiting for it.
-   * Upserts the caller's host `name` in the session's team with what the machine says (its
-   * instance, public key, folder, agents and running), seen now; started now when new or when its
-   * instance changed. A host of that name seen within HOST_FRESH_SECONDS with another instance is
-   * another process's, and refused; one not seen since then is taken over, and the requests to it
-   * not yet answered go, being sealed to the key it had. Then the host's waiting requests (not
-   * taken, not answered, not expired) are taken, at most HOST_REQUESTS_AT_ONCE, oldest first: each
-   * is handed out once, ever. On the way, old requests, forgotten hosts and the bodies of expired
-   * requests are cleared away (hostCleanup). Quiet (hostSession), and spends no budget.
-   */
-  async serveHost(sessionId: string, input: { name: string; instance: string; public_key: string; folder?: string | null; agents?: string[] | null; running?: string[] | null }): Promise<{ host: Host; requests: HostRequest[] }> {
-    const s = await this.hostSession(sessionId);
-    const { name, instance, public_key } = input;
-    checkHostName(name);
-    if (typeof instance !== 'string' || !HOST_INSTANCE.test(instance)) throw new LimitError('instance names the process serving the host: 16 to 64 lowercase hex digits, new each time it starts');
-    if (typeof public_key !== 'string' || !HOST_PUBLIC_KEY.test(public_key)) throw new LimitError('public_key is the host\'s X25519 public key: 32 bytes in unpadded base64url, 43 characters');
-    const folder = input.folder === undefined || input.folder === null ? null : input.folder;
-    checkHostFolder(folder);
-    const agents = checkHostAgents('agents', input.agents);
-    const running = checkHostAgents('running', input.running);
-    return this.inTransaction(async (tx) => {
-      await this.hostMember(tx, s, true);
-      const at = await this.hostLock(tx, s);
-      await tx.exec('set local role kj_system');
-      await this.hostCleanup(tx, s, at);
-      const old = (await tx.query<HostRow>(
-        `select ${HOST_COLUMNS('$4')} from team_host h where h.team_id = $1 and h.owner = $2 and h.name = $3`, [s.team, s.actor_id, name, at])).rows[0];
-      if (old && old.instance !== instance && old.serving) {
-        throw new TenancyError(`host ${name} is being served by another machine or process: it was last seen at ${iso(old.seen_at)}${old.folder === null ? '' : `, in ${old.folder}`}. Give this one another name, or stop that one: its name is free ${HOST_FRESH_SECONDS} seconds after it was last seen`);
-      }
-      if (!old) {
-        const n = (await tx.query<{ n: number }>(`select count(*)::int as n from team_host where team_id = $1 and owner = $2`, [s.team, s.actor_id])).rows[0].n;
-        if (n >= MAX_HOSTS_PER_PERSON) {
-          throw new LimitError(`you have ${n} hosts in team ${s.team}, the most a person has (${MAX_HOSTS_PER_PERSON}): end one you no longer use (konjir_list_hosts, konjir_end_host), or wait: a host not seen for ${HOST_FORGOTTEN_DAYS} days is forgotten`);
-        }
-      }
-      const row = (await tx.query<HostRow>(
-        `insert into team_host(team_id, owner, name, instance, public_key, folder, agents, running, started_at, seen_at)
-         values ($1, $2, $3, $4, $5, $6, $7::text[], $8::text[], $9::timestamptz, $9::timestamptz)
-         on conflict (team_id, owner, name) do update set
-           started_at = case when team_host.instance = excluded.instance then team_host.started_at else excluded.started_at end,
-           instance = excluded.instance, public_key = excluded.public_key, folder = excluded.folder,
-           agents = excluded.agents, running = excluded.running, seen_at = excluded.seen_at
-         returning ${HOST_COLUMNS('$9', 'team_host')}`, [s.team, s.actor_id, name, instance, public_key, folder, agents, running, at])).rows[0];
-      // Taken over: what waited for the process before was sealed to its key, and is no use to this one.
-      if (old && old.instance !== instance) {
-        await tx.query(`delete from team_host_request where team_id = $1 and owner = $2 and host = $3 and done_at is null`, [s.team, s.actor_id, name]);
-      }
-      const taken = (await tx.query<{ id: string; kind: HostRequestKind; body: string; owner: string; created_at: Date | string; expires_at: Date | string }>(
-        `with t as (
-           select q.id from team_host_request q
-            where q.team_id = $1 and q.owner = $2 and q.host = $3 and q.taken_at is null and q.done_at is null and q.expires_at > $4::timestamptz
-            order by q.created_at, q.id limit $5 for update
-         ), u as (
-           update team_host_request r set taken_at = $4::timestamptz from t
-            where r.id = t.id and r.taken_at is null and r.done_at is null
-           returning r.id, r.kind, r.body, r.owner, r.created_at, r.expires_at
-         )
-         select * from u order by u.created_at, u.id`, [s.team, s.actor_id, name, at, HOST_REQUESTS_AT_ONCE])).rows;
-      return {
-        host: hostOf(row),
-        requests: taken.map((r) => ({ id: r.id, kind: r.kind, body: r.body, from: r.owner, requested_at: iso(r.created_at)!, expires_at: iso(r.expires_at)! })),
-      };
-    }, { access: true });
-  }
-
-  /**
-   * The session's person asks their own host `host` in the session's team to do something
-   * (konjir_ask_host): a request of `kind` with an opaque `body`, which the host takes on its next
-   * call of konjir_serve_host, if it does so within HOST_REQUEST_SECONDS. Refused when the person
-   * has made MAX_HOST_ASKS_PER_HOUR requests in the team in the last hour, when they have no host
-   * of that name (another person's is no host of theirs), when it isn't serving now, or when it has
-   * MAX_HOST_REQUESTS_WAITING requests not answered (waiting and unexpired, or taken within
-   * HOST_TAKEN_SECONDS). The body is never read: only its length is checked. Clears away as serving
-   * does (hostCleanup).
-   */
-  async askHost(sessionId: string, host: string, kind: string, body: string): Promise<{ request: string; expires_at: string }> {
-    const s = await this.hostSession(sessionId);
-    checkHostName(host);
-    if (!(HOST_REQUEST_KINDS as readonly string[]).includes(kind)) throw new LimitError(`kind is what the request asks of the host: one of ${HOST_REQUEST_KINDS.join(', ')}`);
-    checkHostText('the request\'s body', body, MAX_HOST_BODY);
-    return this.inTransaction(async (tx) => {
-      await this.hostMember(tx, s, true);
-      const at = await this.hostLock(tx, s);
-      await tx.exec('set local role kj_system');
-      await this.hostCleanup(tx, s, at);
-      // Its own budget: the requests the person made in the team in the last hour, which cleanup keeps.
-      const asked = (await tx.query<{ n: number; oldest: Date | string | null }>(
-        `select count(*)::int as n, min(created_at) as oldest from team_host_request
-          where team_id = $1 and owner = $2 and created_at > $3::timestamptz - interval '1 hour'`, [s.team, s.actor_id, at])).rows[0];
-      if (asked.n >= MAX_HOST_ASKS_PER_HOUR) {
-        const again = new Date(new Date(asked.oldest!).getTime() + 60 * 60_000).toISOString();
-        throw new LimitError(`you have made ${asked.n} requests of your hosts in team ${s.team} in the last hour, the most a person makes (${MAX_HOST_ASKS_PER_HOUR}): try again after ${again}`);
-      }
-      const h = (await tx.query<{ seen_at: Date | string; serving: boolean; open: number }>(
-        `select h.seen_at, h.seen_at >= $4::timestamptz - make_interval(secs => $5) as serving,
-                (select count(*)::int from team_host_request q
-                  where q.team_id = h.team_id and q.owner = h.owner and q.host = h.name and q.done_at is null
-                    and ((q.taken_at is null and q.expires_at > $4::timestamptz)
-                      or q.taken_at > $4::timestamptz - make_interval(secs => $6))) as open
-           from team_host h where h.team_id = $1 and h.owner = $2 and h.name = $3`,
-        [s.team, s.actor_id, host, at, HOST_FRESH_SECONDS, HOST_TAKEN_SECONDS])).rows[0];
-      if (!h) throw new TenancyError(noHost(s, host));
-      if (!h.serving) {
-        throw new TenancyError(`host ${host} is not serving: it was last seen at ${iso(h.seen_at)}, and a host serves while it calls at least every ${HOST_FRESH_SECONDS} seconds. Start it again on its machine (konnect host run), then ask again`);
-      }
-      if (h.open >= MAX_HOST_REQUESTS_WAITING) {
-        throw new LimitError(`host ${host} has ${h.open} requests not answered yet, the most a host has (${MAX_HOST_REQUESTS_WAITING}): wait for it to answer them (konjir_read_host_request)`);
-      }
-      const id = randomBytes(16).toString('hex');
-      const r = (await tx.query<{ expires_at: Date | string }>(
-        `insert into team_host_request(id, team_id, owner, host, kind, body, created_at, expires_at)
-         values ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz + make_interval(secs => $8)) returning expires_at`,
-        [id, s.team, s.actor_id, host, kind, body, at, HOST_REQUEST_SECONDS])).rows[0];
-      return { request: id, expires_at: iso(r.expires_at)! };
-    }, { access: true });
-  }
-
-  /**
-   * A host's answer to a request it took (konjir_answer_host): the session's person's own request,
-   * taken and not answered yet, answered once. Records `ok` and `result` and empties the body, which
-   * may hold a sealed login and is not kept once answered. Anything else is refused: a request not
-   * the person's, or none, as unknown; one not taken, or answered already, saying so. Quiet.
-   */
-  async answerHost(sessionId: string, request: string, ok: boolean, result: string): Promise<{ answered: true }> {
-    const s = await this.hostSession(sessionId);
-    if (typeof request !== 'string' || !HOST_REQUEST_ID.test(request)) throw new TenancyError(noRequest(s));
-    if (typeof ok !== 'boolean') throw new LimitError('ok is true when the host did what was asked, false when it did not');
-    checkHostText('the answer\'s result', result, MAX_HOST_RESULT);
-    return this.inTransaction(async (tx) => {
-      await this.hostMember(tx, s, true);
-      const at = await this.hostLock(tx, s);
-      await tx.exec('set local role kj_system');
-      const r = (await tx.query<{ taken_at: Date | string | null; done_at: Date | string | null }>(
-        `select taken_at, done_at from team_host_request where id = $1 and team_id = $2 and owner = $3`, [request, s.team, s.actor_id])).rows[0];
-      if (!r) throw new TenancyError(noRequest(s));
-      if (r.done_at !== null) throw new TenancyError(`that request was answered at ${iso(r.done_at)}: a request is answered once`);
-      if (r.taken_at === null) throw new TenancyError('that request has not been taken by its host: a host answers a request it took (konjir_serve_host)');
-      // The row may have gone since it was read (another member's serve clears old rows away, under its own lock): then it is unknown.
-      const answered = (await tx.query(
-        `update team_host_request set done_at = $4::timestamptz, ok = $5, result = $6, body = '', answered_by = $3
-          where id = $1 and team_id = $2 and owner = $3 and taken_at is not null and done_at is null returning id`,
-        [request, s.team, s.actor_id, at, ok, result])).rows.length > 0;
-      if (!answered) throw new TenancyError(noRequest(s));
-      return { answered: true as const };
-    }, { access: true });
-  }
-
-  /**
-   * What became of one of the session's person's requests (konjir_read_host_request): waiting (not
-   * taken, not expired), taken (not answered), done (with ok and result), or expired (never taken
-   * in time). Never its body. A request not theirs, or none, is refused as unknown. Quiet: an asker
-   * polls it every second while it waits.
-   */
-  async readHostRequest(sessionId: string, request: string): Promise<{ request: HostRequestState }> {
-    const s = await this.hostSession(sessionId);
-    if (typeof request !== 'string' || !HOST_REQUEST_ID.test(request)) throw new TenancyError(noRequest(s));
-    await this.hostMember(this.db, s, false);
-    const r = (await this.db.query<{ id: string; host: string; kind: HostRequestKind; created_at: Date | string; expires_at: Date | string; state: HostRequestState['state']; ok: boolean | null; result: string | null }>(
-      `select r.id, r.host, r.kind, r.created_at, r.expires_at, r.ok, r.result,
-              case when r.done_at is not null then 'done' when r.taken_at is not null then 'taken'
-                   when r.expires_at <= clock_timestamp() then 'expired' else 'waiting' end as state
-         from team_host_request r where r.id = $1 and r.team_id = $2 and r.owner = $3`, [request, s.team, s.actor_id])).rows[0];
-    if (!r) throw new TenancyError(noRequest(s));
-    return {
-      request: {
-        id: r.id, host: r.host, kind: r.kind, state: r.state, requested_at: iso(r.created_at)!, expires_at: iso(r.expires_at)!,
-        ...(r.state === 'done' ? { ok: r.ok!, result: r.result ?? '' } : {}),
-      },
-    };
-  }
-
-  /** The session's person's own hosts in its team, by name (konjir_list_hosts): at most MAX_HOSTS_PER_PERSON, so never paged. Quiet. */
-  async listHosts(sessionId: string): Promise<{ hosts: Host[] }> {
-    const s = await this.hostSession(sessionId);
-    await this.hostMember(this.db, s, false);
-    const rows = (await this.db.query<HostRow>(
-      `with n as (select clock_timestamp() as at)
-       select ${HOST_COLUMNS('n.at')} from team_host h cross join n where h.team_id = $1 and h.owner = $2 order by h.name collate "C"`,
-      [s.team, s.actor_id])).rows;
-    return { hosts: rows.map(hostOf) };
-  }
-
-  /**
-   * The session's person ends their host `name` in its team (konjir_end_host): its row goes, and
-   * every request to it. With `instance`, only while the host's instance is that one, so a process
-   * saying goodbye never ends a successor that took the name over. `ended: false` when there was no
-   * such host. Audited (host.ended), for Konjir's admins. Quiet: a host ends itself as it stops.
-   */
-  async endHost(sessionId: string, name: string, instance?: string | null): Promise<{ ended: boolean }> {
-    const s = await this.hostSession(sessionId);
-    checkHostName(name);
-    const only = instance === undefined || instance === null ? null : instance;
-    if (only !== null && (typeof only !== 'string' || !HOST_INSTANCE.test(only))) throw new LimitError('instance names the process serving the host: 16 to 64 lowercase hex digits');
-    return this.inTransaction(async (tx) => {
-      await this.hostMember(tx, s, true);
-      await this.hostLock(tx, s);
-      // As konnect's own login, not kj_system: the audit log is written by it alone (0024). Its requests go with it (on delete cascade).
-      const gone = (await tx.query(
-        `delete from team_host where team_id = $1 and owner = $2 and name = $3 and ($4::text is null or instance = $4::text) returning name`,
-        [s.team, s.actor_id, name, only])).rows.length > 0;
-      if (gone) await audit(tx, s.actor_id, 'host.ended', { team: s.team, subject: s.actor_id, detail: { host: name } });
-      return { ended: gone };
-    }, { access: true });
   }
 
   async sessionInfo(sessionId: string) {
@@ -9696,63 +9178,6 @@ const LEASE_COLUMNS = `l.name, l.holder, l.claimed_at, l.expires_at, l.note`;
 type LeaseRow = { name: string; holder: string; claimed_at: Date | string; expires_at: Date | string; note: string | null };
 const leaseOf = (r: LeaseRow): Lease => ({ name: r.name, holder: r.holder, claimed_at: iso(r.claimed_at)!, expires_at: iso(r.expires_at)!, note: r.note });
 
-/** Why a session whose actor is no member of its team (a reader of a public team, say) has no hosts there. */
-const notInHosts = (s: Session) => `${s.actor_id} is not a member of kolab ${s.team}: hosts are for those who hold access there, and reading a public team gives none`;
-/** A host the session's person doesn't have: another person's of that name answers just so. */
-const noHost = (s: Session, name: string) => `you have no host named ${name} in team ${s.team}: konjir_list_hosts lists yours, and a host is yours once it serves (konnect host run on its machine)`;
-/** A request that isn't the session's person's, or none: the same words either way, never echoing what was given. */
-const noRequest = (s: Session) => `there is no request of yours by that id in team ${s.team}`;
-/** A request's id, as askHost makes it: 128 random bits, in hex. */
-const HOST_REQUEST_ID = /^[a-f0-9]{32,64}$/;
-/** A question's ref, or refused: QUESTION_REF's. */
-function checkQuestionRef(ref: unknown): asserts ref is string {
-  if (typeof ref !== 'string' || !QUESTION_REF.test(ref)) throw new LimitError('ref is the asker\'s own word for its question: 32 lowercase hex digits');
-}
-/** Sealed text, as konnect seals it with a machine's pairing code, or refused: SEALED_TEXT's shape, MAX_QUESTION_SEALED characters at most. */
-function checkSealed(what: string, sealed: unknown): asserts sealed is string {
-  if (typeof sealed !== 'string' || sealed.length > MAX_QUESTION_SEALED || !SEALED_TEXT.test(sealed)) {
-    throw new LimitError(`${what} is sealed text, as konnect seals it with the machine's pairing code, at most ${MAX_QUESTION_SEALED.toLocaleString('en-US')} characters: nothing else is kept`);
-  }
-}
-/** A host's name, or refused: HOST_NAME's. */
-function checkHostName(name: unknown): asserts name is string {
-  if (typeof name !== 'string' || !HOST_NAME.test(name)) {
-    throw new LimitError(`${JSON.stringify(typeof name === 'string' ? name.slice(0, 60) : name ?? null)} is no host name: a host is named with 1 to 40 lowercase letters, digits and hyphens, starting with a letter or digit (laptop, build-box)`);
-  }
-}
-/** A host's folder, or refused: at most MAX_HOST_FOLDER characters, on one line, as a lease's note is. */
-function checkHostFolder(folder: unknown): asserts folder is string | null {
-  if (folder === null) return;
-  if (typeof folder !== 'string' || !folder) throw new LimitError('folder is where the host runs: a path, or leave it out');
-  checkText('the host\'s folder', folder, MAX_HOST_FOLDER);
-  if (NOTE_UNSAFE.test(folder)) throw new LimitError('a host\'s folder is one line: no line breaks, tabs or other control characters');
-}
-/** A host's list of agents (`agents` or `running`), or refused: at most MAX_HOST_AGENTS labels, each HOST_AGENT's. None is an empty list. */
-function checkHostAgents(what: 'agents' | 'running', list: unknown): string[] {
-  if (list === undefined || list === null) return [];
-  if (!Array.isArray(list) || list.length > MAX_HOST_AGENTS || !list.every((l) => typeof l === 'string' && HOST_AGENT.test(l))) {
-    throw new LimitError(`${what} is a list of at most ${MAX_HOST_AGENTS} agent labels, each 1 to 24 lowercase letters, digits and hyphens, starting with a letter or digit`);
-  }
-  return list as string[];
-}
-/**
- * A request's body or an answer's result, or refused: a string of at most `max` characters,
- * counted as message text is (checkText), with no NUL, which the database can't hold. Nothing
- * else of it is read, and no refusal quotes it.
- */
-function checkHostText(what: string, text: unknown, max: number): asserts text is string {
-  if (typeof text !== 'string') throw new LimitError(`${what} is a string`);
-  checkText(what, text, max);
-  if (text.includes('\u0000')) throw new LimitError(`${what} holds a NUL character, which can't be kept: encode it`);
-}
-/** A host's columns (team_host, aliased `t`), with `serving`: seen within HOST_FRESH_SECONDS of `at`, one moment for the transaction. */
-const HOST_COLUMNS = (at: string, t = 'h') =>
-  `${t}.name, ${t}.instance, ${t}.folder, ${t}.agents, ${t}.running, ${t}.public_key, ${t}.started_at, ${t}.seen_at,
-   ${t}.seen_at >= ${at}::timestamptz - make_interval(secs => ${HOST_FRESH_SECONDS}) as serving`;
-type HostRow = { name: string; instance: string; folder: string | null; agents: string[]; running: string[]; public_key: string; started_at: Date | string; seen_at: Date | string; serving: boolean };
-const hostOf = (r: HostRow): Host => ({
-  name: r.name, folder: r.folder, serving: r.serving, started_at: iso(r.started_at)!, seen_at: iso(r.seen_at)!, agents: r.agents, running: r.running, public_key: r.public_key,
-});
 /** Why a session that only reads a public team sends and reads no messages there. */
 const notAMember = (s: Session) => `${s.actor_id} is not a member of kolab ${s.team}: messages go between those who hold access there, and reading a public team gives none`;
 

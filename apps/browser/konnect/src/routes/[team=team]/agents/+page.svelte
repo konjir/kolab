@@ -62,6 +62,9 @@
     {/if}
   </section>
 
+  <section class="k-section">
+  <h2 class="k-section-title">What your agents are told</h2>
+  <p class="k-body small">Every agent of yours gets the team's guidance and your instructions. A profile adds to them for the agents that run with it: its own instructions, permissions, what wakes it, and its tools.</p>
   <div class="k-card">
     <a class="k-row" href={teamHref(data.team, 'guidance')} data-testid="agent-guidance">
       <Icon name="team" /><span class="k-row-label">{data.team}'s guidance</span><span class="k-row-detail">for every agent here</span><span class="chev"><Icon name="chevron" size={16} /></span>
@@ -70,15 +73,17 @@
       <Icon name="instructions" /><span class="k-row-label">Your instructions</span><span class="k-row-detail">and your memory</span><span class="chev"><Icon name="chevron" size={16} /></span>
     </a>
     <a class="k-row" href={teamHref(data.team, 'profiles')} data-testid="agent-profiles">
-      <Icon name="profiles" /><span class="k-row-label">Profiles</span><span class="k-row-detail">and their schedules</span><span class="chev"><Icon name="chevron" size={16} /></span>
+      <Icon name="profiles" /><span class="k-row-label">Profiles</span><span class="k-row-detail">how each kind of agent behaves</span><span class="chev"><Icon name="chevron" size={16} /></span>
     </a>
   </div>
+  </section>
 </Screen>
 
 {#if starting}<RunCommand team={data.team} anchor={starting} onclose={() => { starting = undefined; }} />{/if}
 
 <style>
   .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .k-body.small { margin: 0 0 8px; font-size: var(--fs-sm); }
   .kb.small { gap: 6px; flex: none; }
   .kb.line { color: var(--ink); }
   /* One line at a desk: state, name, what it says (which gives way first), the time, Message. */

@@ -39,7 +39,7 @@ export interface IO {
   pause?: (ms: number) => Promise<void>;
   /** Whether a person is at a terminal, so a browser may be opened; by default, whether one is. */
   terminal?: boolean;
-  /** The system this machine runs, for `konnect host install`; by default this process's. */
+  /** The system this machine runs, for what an earlier `konnect host` left on it; by default this process's. */
   platform?: string;
   /** Runs a program and gives its exit status and what it printed; -1 when it isn't installed. By default it is run. */
   exec?: (cmd: string, args: string[], cwd: string) => Promise<{ code: number; out: string }>;

@@ -53,7 +53,7 @@ export function checkLabel(label: string): string {
 }
 
 /** What a setup issued: the client the logins were issued to, what was discovered of the service, and each agent's login. */
-export interface Issued {
+interface Issued {
   client: Parameters<typeof keepSignIn>[2]['client']; discovery?: Parameters<typeof keepSignIn>[2]['discovery'];
   agents: { label: string; agent: string; made: boolean; tokens: Parameters<typeof keepSignIn>[2]['tokens'] }[];
 }
@@ -61,10 +61,10 @@ export interface Issued {
 /**
  * Makes each agent that is new, and has each issued a login: one page of konnect's setup, in the
  * browser, where the person allows them all at once. Nothing is kept: the logins are returned, in
- * the order given, for whoever keeps them (setUpAgents here; a machine that hosts, for --on). When
+ * the order given, for whoever keeps them (setUpAgents). When
  * the service issued any of them none, those it did issue are revoked, and this throws.
  */
-export async function issueAgents(team: string, url: string, labels: string[], io: { open?: (u: URL) => void | Promise<void>; log: (l: string) => void }, again: string): Promise<Issued> {
+async function issueAgents(team: string, url: string, labels: string[], io: { open?: (u: URL) => void | Promise<void>; log: (l: string) => void }, again: string): Promise<Issued> {
   const named = labels.length === 1 ? `your agent ${labels[0]}` : `your agents ${labels.join(', ')}`;
   let done;
   try {
@@ -142,10 +142,10 @@ export function keepKonnect(keep: { from: string; to: string }) {
 
 /**
  * The environment of the agent's `konnect mcp`: its team, its name, what sets its system prompt
- * (whose messages it carries out, the channels that wake it, the owner's own words), and the
+ * (whose messages it carries out, the channels that wake it), and the
  * service's URL when it isn't the hosted one. No token.
  */
-export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; actFor?: string; directedBy?: string[]; systemPrompt?: string; profile?: string; url?: string; configDir?: string; xdgConfigHome?: string; runs?: { harness: string; level?: string } }): Record<string, string> {
+export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; actFor?: string; directedBy?: string[]; profile?: string; url?: string; configDir?: string; xdgConfigHome?: string; runs?: { harness: string; level?: string } }): Record<string, string> {
   return {
     KONNECT_TEAM: o.team, KONNECT_AGENT: o.label,
     // Where konnect keeps the agent's login, when it isn't the usual place: a harness needn't hand its own
@@ -166,7 +166,6 @@ export function entryEnv(o: { team: string; label: string; wakeOn?: string[]; ac
     KONNECT_PROMPT: '',
     KONNECT_PROMPT_READ: '',
     ...(o.wakeOn?.length ? { KONNECT_WAKE_ON: o.wakeOn.join(',') } : {}),
-    ...(o.systemPrompt?.trim() ? { KONNECT_SYSTEM_PROMPT: o.systemPrompt } : {}),
     ...(o.url ? { KONNECT_URL: o.url } : {}),
   };
 }
@@ -324,7 +323,7 @@ export const codexStartsBare = (extra: string[]) => ownDeveloperInstructions(ext
  * (mcp.ts), so the model holds that once. Asked to carry on a conversation (`carriesOn`), the
  * harness may not hold this prompt at all, so nothing is said to have been given.
  */
-export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** Claude Code, on a machine that hosts: the machine's name, the hook's time limit and where its questions are marked (cmd-ask.ts). */ ask?: { host: string; seconds: number; marks: string }, /** OpenCode's major version, as `opencode --version` says it: 2 and on are started on a server of the agent's own (opencode2.ts). */ openCode?: number, more: ProfileStart = {}): { cmd: string; args: string[]; env: Record<string, string> } {
+export function toolCommand(tool: Tool, name: string, entry: { command: string; args: string[]; env: Record<string, string> }, extra: string[], prompt?: string, harnessFile?: string, level?: Level, /** OpenCode's major version, as `opencode --version` says it: 2 and on are started on a server of the agent's own (opencode2.ts). */ openCode?: number, more: ProfileStart = {}): { cmd: string; args: string[]; env: Record<string, string> } {
   const allowed = levelArgs(tool, level, extra);
   const servers = more.mcp ?? [];
   const model = more.model && !ownModel(tool, extra) ? more.model : undefined;
@@ -343,18 +342,14 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     // only while something is kept.
     const konnect = [entry.command, ...entry.args.slice(0, -1)];
     const says = { type: 'command', command: shellLine([...konnect, '_harness']), async: true };
-    // On a machine that hosts, a second hook that Claude Code waits for carries the question to the
-    // person's paired devices and gives their answer (cmd-ask.ts); at `all` nothing is asked. A tool
-    // call's end and the turn's going on also take the question's mark away, so they run while one is there.
-    const asks = ask && harnessFile !== undefined && level !== 'all' ? { type: 'command', command: shellLine([...konnect, '_ask', ask.host]), timeout: ask.seconds } : undefined;
-    const ended = harnessFile === undefined ? undefined : { type: 'command', command: `[ ! -e ${shellLine([harnessFile])} ]${asks ? ` && [ ! -e ${shellLine([ask!.marks])} ]` : ''} || ${shellLine([...konnect, '_harness'])}`, async: true };
-    const moved = harnessFile === undefined ? undefined : { type: 'command', command: shellLine(asks ? ['rm', '-rf', harnessFile, ask!.marks] : ['rm', '-f', harnessFile]), async: true };
+    const ended = harnessFile === undefined ? undefined : { type: 'command', command: `[ ! -e ${shellLine([harnessFile])} ] || ${shellLine([...konnect, '_harness'])}`, async: true };
+    const moved = harnessFile === undefined ? undefined : { type: 'command', command: shellLine(['rm', '-f', harnessFile]), async: true };
     const ours = {
       permissions: { allow: [`mcp__${name}`, ...servers.filter((s) => s.unasked).map((s) => `mcp__${s.name}`)] },
       hooks: {
         SessionStart: [{ hooks: [hook] }], Stop: [{ hooks: [hook] }],
         ...(moved && ended ? {
-          PermissionRequest: [{ hooks: [says, ...(asks ? [asks] : [])] }], Notification: [{ hooks: [says] }], StopFailure: [{ hooks: [says] }],
+          PermissionRequest: [{ hooks: [says] }], Notification: [{ hooks: [says] }], StopFailure: [{ hooks: [says] }],
           PreToolUse: [{ hooks: [ended] }], PostToolUse: [{ hooks: [ended] }], PostToolUseFailure: [{ hooks: [ended] }], UserPromptSubmit: [{ hooks: [moved] }],
         } : {}),
       },

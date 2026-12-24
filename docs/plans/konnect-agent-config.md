@@ -1,5 +1,7 @@
 # konnect: an agent's configuration, one copy in a team, the same in every harness
 
+> **2026-12-24: `konnect host` is gone,** with `--on`, `konnect agent questions` and `konnect agent answer`, and their server tools. It needed repair, and removing it was simpler. What this plan says of hosts, of starting an agent from elsewhere and of answering a question from elsewhere is history; launchd starts an agent at login instead (`man konnect`). `--act-for`, `--directed-by`, `--wake-on` and `--system-prompt` are gone from `konnect agent run` and `add` too: they are the profile's to say.
+
 Lee asked on 2026-12-18 for the agent configuration to be made simpler to use and to control, for
 `konnect agent run` first: one place that says how an agent behaves, whichever harness it runs in
 and whichever machine it runs on. This plan is the answer, as one piece of work.

@@ -3,7 +3,7 @@
  * command is built from these, so a new server tool is a new method here and nothing else changes
  * below the command.
  *
- * A tool an older service may not have (leases, hosts, direct-message history, removing an agent,
+ * A tool an older service may not have (leases, direct-message history, removing an agent,
  * archiving or deleting a team, saying state) is called through `newer`, which refuses with NotYet,
  * said plainly, where konnect's own refusal would mislead.
  */
@@ -347,55 +347,6 @@ export class TeamClient {
   /** konjir_list_my_agents_status: each of the person's own agents, with its state and what it needs of them. */
   async agentsStatus(): Promise<AgentStatus[]> { return (await this.newer<{ agents: AgentStatus[] }>('konjir_list_my_agents_status', {}, 'say what your agents need of you')).agents; }
 
-  // ---- hosts: the person's own machines that start their agents when asked ---------------------------
-
-  /** konjir_list_hosts: the person's own machines that host, or did, in the team. */
-  async hosts(): Promise<Host[]> { return (await this.newer<{ hosts: Host[] }>('konjir_list_hosts', {}, 'start agents on another machine')).hosts; }
-
-  /** konjir_serve_host: this machine says it is hosting, and takes the requests waiting for it; each is given out once. */
-  serveHost(h: { name: string; instance: string; public_key: string; folder?: string; agents?: string[]; running?: string[] }) {
-    return this.newer<{ host: Host; requests: HostRequest[] }>('konjir_serve_host', h, 'start agents on another machine');
-  }
-
-  /** konjir_ask_host: asks a machine of the person's own that is hosting; `body` is between the two konnects, and the service never reads it. */
-  askHost(host: string, kind: HostRequest['kind'], body: string) {
-    return this.newer<{ request: string; expires_at: string }>('konjir_ask_host', { host, kind, body }, 'start agents on another machine');
-  }
-
-  // ---- questions: what an agent's harness asks its person, answered from a paired device ----------
-
-  /** konjir_ask_question: the agent leaves a sealed question for its owner; the service never reads it. */
-  askQuestion(host: string, ref: string, sealed: string) {
-    return this.newer<{ asked_at: string; expires_at: string }>('konjir_ask_question', { host, ref, sealed }, 'carry an agent\'s question to you');
-  }
-
-  /** konjir_list_questions: the questions the person's agents have waiting in the team, sealed. */
-  async questions(): Promise<AgentQuestion[]> { return (await this.newer<{ questions: AgentQuestion[] }>('konjir_list_questions', {}, 'carry an agent\'s question to you')).questions; }
-
-  /** konjir_answer_question: the person's sealed answer to one, once. */
-  answerQuestion(agent: string, ref: string, sealed: string) {
-    return this.newer<{ answered: boolean }>('konjir_answer_question', { agent, ref, sealed }, 'carry an agent\'s question to you');
-  }
-
-  /** konjir_read_answer: where the agent's own question stands, with its sealed answer once it has one; reading an answer takes the question away. */
-  readAnswer(ref: string) {
-    return this.newer<{ state: 'open' | 'answered' | 'gone'; sealed?: string }>('konjir_read_answer', { ref }, 'carry an agent\'s question to you');
-  }
-
-  /** konjir_withdraw_question: the agent takes its own question back. */
-  withdrawQuestion(ref: string) { return this.newer<{ withdrawn: boolean }>('konjir_withdraw_question', { ref }, 'carry an agent\'s question to you'); }
-
-  /** konjir_answer_host: the hosting machine's answer to a request it took. */
-  answerHost(request: string, ok: boolean, result: string) { return this.call<{ answered: boolean }>('konjir_answer_host', { request, ok, result }); }
-
-  /** konjir_read_host_request: where a request the person made stands, and its answer once it has one. */
-  async hostRequest(request: string) {
-    return (await this.call<{ request: { id: string; host: string; kind: string; state: 'waiting' | 'taken' | 'done' | 'expired'; ok?: boolean | null; result?: string | null } }>('konjir_read_host_request', { request })).request;
-  }
-
-  /** konjir_end_host: forgets a machine of the person's; with `instance`, only while it is still that one. */
-  endHost(name: string, instance?: string) { return this.newer<{ ended: boolean }>('konjir_end_host', { name, ...(instance ? { instance } : {}) }, 'start agents on another machine'); }
-
   /** konjir_archive_team: the owner archives the team, named: everything is kept, and a Konjir admin can unarchive it. */
   archiveTeam(team: string) { return this.newer<{ archived: string; ended: number }>('konjir_archive_team', { team: team }, 'archive a team'); }
 
@@ -708,12 +659,6 @@ export interface AgentStatus {
   agent: string; label: string | null; state: AgentState | null; here: boolean; unread: number; note?: string | null;
   needs_you: { mentioned_unread: number; capped: number; not_running_with_unread: number; blocked?: number; failed?: number };
 }
-
-/** A machine of the person's that hosts, as konnect's host tools give one: `serving` while it has said so in the last half minute. */
-export interface Host { name: string; folder: string | null; serving: boolean; started_at: string; seen_at: string; agents: string[]; running: string[]; public_key: string }
-
-/** A request a hosting machine took: `from` is who asked, always the machine's own person. */
-export interface HostRequest { id: string; kind: 'hello' | 'start' | 'stop' | 'end'; body: string; from: string; requested_at: string; expires_at: string }
 
 /** A lease, as konnect's lease tools give one: `holder` a stored name. */
 export interface Lease { name: string; holder: string; claimed_at: string; expires_at: string; note: string | null }

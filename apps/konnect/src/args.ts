@@ -55,12 +55,8 @@ export interface Args {
   models?: string[];
   /** instructions copy, profile copy: --from <team>, the team to copy from. */
   from?: string;
-  /** --background, --count: agent run (and --background: host run). */
+  /** --background, --count: agent run. */
   background: boolean; count?: number;
-  /** --new-code: host run, with a new pairing code in place of the one it had. */
-  newCode: boolean;
-  /** --on: agent run and agent stop, on another machine of the person's that is hosting. */
-  on?: string;
   /** --yes: team delete, which can't be undone. */
   yes: boolean;
   /** artifact publish: --to, --title, --kind, --language, --edit; publish and update: -m (--message). */
@@ -85,10 +81,10 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--kinds', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--header', '--command', '--arg', '--env', '--unasked', '--model', '--from', '--background', '--count', '--on', '--new-code', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--label', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--kinds', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--header', '--command', '--arg', '--env', '--unasked', '--model', '--from', '--background', '--count', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--label', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
-  const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
+  const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, yes: false, forget: false };
   const value = (i: number, what: string) => {
     const v = argv[i + 1];
     if (v === undefined || v.startsWith('--')) throw new UsageError(`${argv[i]} needs ${what}`);
@@ -195,8 +191,7 @@ export function parseArgs(argv: string[]): Args {
       if (!Number.isInteger(n) || n < 1 || n > 10) throw new UsageError('--count is a whole number from 1 to 10');
       a.count = n; i++; continue;
     }
-    if (w === '--on') { a.on = value(i, 'the name of a machine of yours that is hosting'); i++; continue; }
-    if (w === '--new-code') { a.newCode = true; continue; }
+    if (w === '--on') throw new UsageError('--on is gone, with konnect host: start the agent on the machine it runs on, with konnect agent run --background');
     if (w === '--yes') { a.yes = true; continue; }
     if (w === '--to') { a.to = value(i, 'where to post it: \'#channel\' or @member'); i++; continue; }
     if (w === '--kind') { a.kind = value(i, 'a kind: markdown, code, html, svg, mermaid, table, image, pdf or file'); i++; continue; }

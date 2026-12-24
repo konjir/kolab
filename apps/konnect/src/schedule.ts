@@ -26,9 +26,7 @@
  * never gives a capped conversation its turns back.
  *
  * What is kept between looks is beside the agent's login (`<name>.sched.json`): when times began to
- * count, when each schedule last fired here and was first seen with its time, and what a hosting
- * machine started the agent for (`pending`), which fires as soon as the agent is up. A running
- * konnect goes by what it holds in memory and keeps the file as a copy, for the process after it:
+ * count, and when each schedule last fired here and was first seen with its time. A running konnect goes by what it holds in memory and keeps the file as a copy, for the process after it:
  * a file that can't be written never makes a schedule fire again. The words always come from the
  * profile as the service holds it, never from this file.
  */
@@ -57,8 +55,6 @@ export const MAX_SCHEDULE_EVERY_S = 365 * 86_400;
 export const MIN_EVERY_MS = 5 * 60_000;
 /** A gap between two looks longer than this means the machine slept: what came due meanwhile is not made up. */
 export const SLEPT_MS = 120_000;
-/** How long what a host started the agent for stays worth firing. */
-export const PENDING_MS = 10 * 60_000;
 
 /** `30m`, `2h`, `1d` as milliseconds; undefined for anything else, or under five minutes. */
 export function everyMs(given: unknown): number | undefined {
@@ -323,8 +319,7 @@ export function noticeOf(s: ProfileSchedule, now: number, profile: NoticeProfile
 // ---- what is kept beside the agent's login -------------------------------------------------------
 
 interface Seen { key: string; at: number }
-interface Pending { name: string; at: number }
-interface Kept { v: 1; since: number; fired: Record<string, number>; seen?: Record<string, Seen>; pending?: Pending[] }
+interface Kept { v: 1; since: number; fired: Record<string, number>; seen?: Record<string, Seen> }
 
 /** Where an agent's schedule state is kept: beside its login. */
 export const schedFile = (loginFile: string) => `${loginFile.replace(/\.json$/, '')}.sched.json`;
@@ -337,8 +332,7 @@ function read(file: string): Kept | undefined {
     const seen = k.seen && typeof k.seen === 'object' && !Array.isArray(k.seen)
       ? Object.fromEntries(Object.entries(k.seen).filter(([n, x]) => SCHEDULE.test(n) && !!x && typeof x === 'object' && typeof x.key === 'string' && x.key.length <= 200 && typeof x.at === 'number' && Number.isFinite(x.at)).slice(0, MAX_SCHEDULES * 2).map(([n, x]) => [n, { key: x.key, at: x.at }]))
       : {};
-    const pending = Array.isArray(k.pending) ? k.pending.filter((p) => !!p && typeof p === 'object' && typeof p.name === 'string' && SCHEDULE.test(p.name) && typeof p.at === 'number' && Number.isFinite(p.at)).slice(0, MAX_SCHEDULES).map((p) => ({ name: p.name, at: p.at })) : [];
-    return { v: 1, since: k.since, fired, seen, ...(pending.length ? { pending } : {}) };
+    return { v: 1, since: k.since, fired, seen };
   } catch { return undefined; }
 }
 /** Whether it was written. */
@@ -352,17 +346,10 @@ function write(file: string, kept: Kept): boolean {
   } catch { return false; }
 }
 
-/** The agent's konnect has started: times count from now. What fired before, when each schedule was first seen, and what a host started it for, stay. */
+/** The agent's konnect has started: times count from now. What fired before, and when each schedule was first seen, stay. */
 export function startCounting(file: string, now = Date.now()) {
   const k = read(file);
-  const pending = (k?.pending ?? []).filter((p) => now - p.at < PENDING_MS);
-  write(file, { v: 1, since: now, fired: k?.fired ?? {}, seen: k?.seen ?? {}, ...(pending.length ? { pending } : {}) });
-}
-
-/** A hosting machine is about to start the agent for its schedule `name`: it fires as soon as the agent is up. */
-export function leavePending(file: string, name: string, now = Date.now()) {
-  const k = read(file) ?? { v: 1 as const, since: now, fired: {} };
-  write(file, { ...k, pending: [...(k.pending ?? []).filter((p) => p.name !== name && now - p.at < PENDING_MS), { name, at: now }] });
+  write(file, { v: 1, since: now, fired: k?.fired ?? {}, seen: k?.seen ?? {} });
 }
 
 /**
@@ -373,7 +360,7 @@ export function leavePending(file: string, name: string, now = Date.now()) {
  *
  * What it counts by is held here, in memory, for as long as the process runs; the file is read for
  * what another process of the same agent wrote (its konnect's start, a firing in the hook before
- * this one, what a host started it for) and written as a copy. A file that can't be written is
+ * this one) and written as a copy. A file that can't be written is
  * not gone by at all, and then times count from when this timer was made.
  */
 export class ScheduleTimer {
@@ -385,9 +372,6 @@ export class ScheduleTimer {
   private idleSince: number | undefined;
   private lastLook: number | undefined;
   private mem: { since: number; fired: Record<string, number>; seen: Record<string, Seen> };
-  /** What a host left that the agent was told of, whether or not the file could be told so. */
-  private readonly handled = new Set<string>();
-  private pending: Pending[] = [];
   private trusted = true;
   constructor(private readonly file: string, private readonly now: () => number = Date.now) {
     const born = now();
@@ -422,10 +406,9 @@ export class ScheduleTimer {
   /** Since when the agent has been idle; undefined while it works, or when that isn't known. */
   idleFrom(at: number | undefined) { this.idleSince = at; }
 
-  /** Takes in what another process of the agent wrote: a later start, a later firing, an earlier sight of a schedule as it is, and what a host left. */
+  /** Takes in what another process of the agent wrote: a later start, a later firing, an earlier sight of a schedule as it is. */
   private sync() {
     const k = this.trusted ? read(this.file) : undefined;
-    this.pending = k?.pending ?? [];
     if (!k) return;
     this.mem.since = Math.max(this.mem.since, k.since);
     for (const [n, at] of Object.entries(k.fired)) if (at > (this.mem.fired[n] ?? 0)) this.mem.fired[n] = at;
@@ -433,9 +416,7 @@ export class ScheduleTimer {
   }
   /** Keeps a copy for the process after this one; whether it could. Never read back for what this process itself did. */
   private persist(): boolean {
-    const now = this.now();
-    const pending = (this.trusted ? read(this.file)?.pending ?? [] : []).filter((p) => now - p.at < PENDING_MS && !this.handled.has(`${p.name}@${p.at}`));
-    return write(this.file, { v: 1, since: this.mem.since, fired: this.mem.fired, seen: this.mem.seen, ...(pending.length ? { pending } : {}) });
+    return write(this.file, { v: 1, since: this.mem.since, fired: this.mem.fired, seen: this.mem.seen });
   }
   private counting(): Counting {
     return { since: this.mem.since, fired: this.mem.fired, seen: Object.fromEntries(Object.entries(this.mem.seen).map(([n, x]) => [n, x.at])), ...(this.idleSince !== undefined ? { idleSince: this.idleSince } : {}) };
@@ -467,9 +448,7 @@ export class ScheduleTimer {
     }
     this.lastLook = now;
     if (!this.schedules.length) return undefined;
-    // What a hosting machine started the agent for comes first: it is why the agent runs at all.
-    const asked = this.pending.find((p) => now - p.at < PENDING_MS && p.at <= now && !this.handled.has(`${p.name}@${p.at}`) && this.schedules.some((s) => s.name === p.name));
-    const due = asked ? { schedule: this.schedules.find((s) => s.name === asked.name)!, at: asked.at } : nextDue(this.schedules, this.counting());
+    const due = nextDue(this.schedules, this.counting());
     if (!due || due.at > now) return undefined;
     return { schedule: due.schedule, notice: noticeOf(due.schedule, now, this.profile) };
   }
@@ -478,7 +457,6 @@ export class ScheduleTimer {
   fired(name: string) {
     const now = this.now();
     this.mem.fired[name] = now;
-    for (const p of this.pending) if (p.name === name) this.handled.add(`${p.name}@${p.at}`);
     if (this.idleSince !== undefined) this.idleSince = now;
     this.persist();
   }

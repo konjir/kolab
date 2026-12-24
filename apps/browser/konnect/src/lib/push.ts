@@ -17,7 +17,7 @@ export function pushHref(data: PushData): string {
     if (data.channel) return conversationHref(data.team, 'channel', data.channel, { message: data.message_id });
     if (data.with) return conversationHref(data.team, 'dm', data.with, { message: data.message_id, as: data.agent });
   }
-  if (data.kind === 'agent' || data.kind === 'question') return memberHref(data.team, data.agent, 'agent');
+  if (data.kind === 'agent') return memberHref(data.team, data.agent, 'agent');
   return teamHome((data as { team: string }).team);
 }
 

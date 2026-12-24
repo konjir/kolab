@@ -87,7 +87,7 @@
   {#each value as s (s.name)}
     <div class="k-row" data-testid="{testid}-{s.name}">
       <button type="button" class="label-button" data-testid="{testid}-{s.name}-edit" disabled={writing && open?.editing !== s.name} onclick={() => edit(s)}>
-        <span class="k-row-label">{s.name}<span class="sub mono">{mcpWhat(s)}</span>{#each mcpSettings(s) as line (line)}<span class="sub mono" data-testid="mcp-setting">{line}</span>{/each}<span class="sub">{s.unasked ? 'Its tools are used unasked' : 'The harness asks before its tools'}</span></span>
+        <span class="k-row-label">{s.name}<span class="sub mono">{mcpWhat(s)}</span>{#each mcpSettings(s) as line (line)}<span class="sub mono" data-testid="mcp-setting">{line}</span>{/each}<span class="sub">{s.unasked ? 'The agent uses its tools without asking' : 'The agent asks before it uses its tools, unless Permissions is All'}</span></span>
       </button>
       <button type="button" class="icon-button" aria-label="Remove {s.name}" data-testid="{testid}-{s.name}-remove" onclick={() => remove(s.name)}><Icon name="delete" /></button>
     </div>
@@ -171,7 +171,7 @@
       <p class="k-hint small pad" data-testid="mcp-name-a-variable">{NAME_A_VARIABLE}</p>
     {/if}
     <button type="button" class="k-row" role="checkbox" aria-checked={f.unasked} data-testid="mcp-unasked" onclick={() => { f.unasked = !f.unasked; }}>
-      <span class="k-row-label">Its tools are used unasked<span class="sub">{UNASKED_EXPLAINED}</span></span>
+      <span class="k-row-label">Use its tools without asking<span class="sub">{UNASKED_EXPLAINED}</span></span>
       {#if f.unasked}<span class="tick"><Icon name="check" /></span>{/if}
     </button>
     {#if problem}<p class="k-problem pad" role="alert" data-testid="mcp-problem">{problem}</p>{/if}

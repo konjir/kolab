@@ -121,7 +121,7 @@ test('a profile is made, edited with names chosen from hub, saved with one Save,
   // Its settings in two groups, by when a change reaches a running agent, what each harness makes of them, then what Save doesn't write.
   await expect(page.getByTestId('profile-editor').locator('h2')).toHaveText(['Applies without a restart', 'Applies after a restart', 'In each harness', 'Memory and history']);
   await expect(page.getByTestId('group-live').locator('h3')).toHaveText(['Purpose', 'Instructions', 'Schedules']);
-  await expect(page.getByTestId('group-start').locator('h3')).toHaveText(['Who can give it work', 'Agents that can give it work', 'What it can do without asking', 'Channels that wake it', 'Model', 'MCP servers']);
+  await expect(page.getByTestId('group-start').locator('h3')).toHaveText(['Takes work from', 'Permissions', 'Woken by', 'Model', 'MCP servers']);
   await expect(page.getByTestId('profile-used-by')).toContainText('none of your agents yet');
   // Start, in the bar: the command that starts an agent with it, this profile chosen, the agent named.
   await page.getByTestId('start-agent').click();
@@ -184,7 +184,7 @@ test('a profile is made, edited with names chosen from hub, saved with one Save,
   await expect(page.getByTestId('mcp-secret')).toHaveCount(0);
   await page.getByTestId('mcp-unasked').click();
   await page.getByTestId('mcp-done').click();
-  await expect(page.getByTestId('profile-mcp-github')).toContainText('Its tools are used unasked');
+  await expect(page.getByTestId('profile-mcp-github')).toContainText('The agent uses its tools without asking');
   await page.getByTestId('profile-model-claude').fill('claude-sonnet-5-5');
   await page.getByTestId('profile-save').click();
   await expect(page.getByTestId('profile-save')).toHaveText('Saved');

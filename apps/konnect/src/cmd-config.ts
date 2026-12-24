@@ -216,15 +216,18 @@ async function profileOf(c: TeamClient, name: string): Promise<{ profile: Profil
   return { profile: config.profile, notes: config.notes.filter((n) => n.profile === name).length, owner: config.owner };
 }
 
-/** A profile's settings. */
+/** Whose messages a profile's agent carries out: the person's, unless it says. Its leads count with the person's own alone. */
+const workFrom = (p: Pick<Profile, 'act_for' | 'directed_by'>): string => (p.act_for === 'team' ? 'anyone in the team' : p.act_for === 'nobody' ? 'nobody'
+  : `you${p.directed_by.length ? `, and your agent${p.directed_by.length === 1 ? '' : 's'} ${p.directed_by.map(printable).join(', ')}` : ''}`);
+
+/** A profile's settings, by the names konnect's app gives them (SETTINGS, its agent-config.ts). */
 const settings = (p: Omit<Profile, 'instructions'>): string[] => [
-    `  purpose       ${p.purpose.trim() ? printable(p.purpose) : '(none)'}`,
-    `  act for       ${p.act_for ?? '(as said where the agent starts: you, unless --act-for says)'}`,
-    `  directed by   ${p.directed_by.length ? p.directed_by.map(printable).join(', ') : '(no agent)'}`,
-    `  wakes on      ${p.wake_on.length ? p.wake_on.map((c) => `#${printable(c)}`).join(', ') : '(only what is sent to it or mentions it)'}`,
-    `  permissions   ${p.permissions ? `${printable(String(p.permissions.level))}, when its agent is started on its machine` : '(none: its agent runs at ask)'}`,
-    ...(p.mcp?.length ? [`  mcp servers   ${p.mcp.map((m) => `${printable(m.name)}${m.unasked ? ' (unasked)' : ''}`).join(', ')}: konnect profile mcp list ${p.name}`] : []),
-    ...(p.models && Object.keys(p.models).length ? [`  models        ${HARNESSES.filter((h) => p.models![h]).map((h) => `${HARNESS_NAMES[h]} ${printable(p.models![h]!)}`).join(', ')}`] : []),
+    `  purpose           ${p.purpose.trim() ? printable(p.purpose) : '(none)'}`,
+    `  takes work from   ${workFrom(p)}`,
+    `  permissions       ${p.permissions ? printable(String(p.permissions.level)) : 'ask (none set)'}`,
+    `  woken by          ${['mentions', 'direct messages', ...p.wake_on.map((c) => `#${printable(c)}`)].join(', ')}`,
+    ...(p.models && Object.keys(p.models).length ? [`  model             ${HARNESSES.filter((h) => p.models![h]).map((h) => `${HARNESS_NAMES[h]} ${printable(p.models![h]!)}`).join(', ')}`] : []),
+    ...(p.mcp?.length ? [`  mcp servers       ${p.mcp.map((m) => `${printable(m.name)}${m.unasked ? ' (unasked)' : ''}`).join(', ')}: konnect profile mcp list ${p.name}`] : []),
 ];
 
 /** A server as konnect profile mcp list shows it: secrets are names, so every value is shown. */
@@ -283,8 +286,7 @@ const versionLine = (v: ConfigVersion, owner: string) => `${String(v.version).pa
 /**
  * `konnect profile schedule list|set|remove <profile> [<schedule>]`: a profile's schedules
  * (schedule.ts). Each is a time and words; it fires in the konnect of an agent that runs with the
- * profile, as a turn of its own, and a machine that hosts and remembers such an agent starts it
- * when one comes due.
+ * profile, as a turn of its own.
  */
 async function schedule(ctx: Ctx, rest: string[]) {
   const [verb = 'list', given, named, ...more] = rest;
@@ -351,7 +353,7 @@ async function schedule(ctx: Ctx, rest: string[]) {
   });
   ctx.print({ profile: name, schedule: set, version: r.profile.version }, () => [
     `The schedule ${named} is ${r.there ? 'written over' : 'set'} in profile ${name} (version ${r.profile.version}): ${timeSays(set)}.`,
-    'It fires in an agent that runs with the profile, as a turn of its own, which your model is paid for each time. While no such agent runs nothing fires and nothing is made up, unless a machine of yours that hosts remembers the agent (konnect host list): it starts it when the schedule comes due.',
+    'It fires in an agent that runs with the profile, as a turn of its own, which your model is paid for each time. While no such agent runs nothing fires, and what was missed is not made up.',
   ].join('\n'));
 }
 
@@ -443,8 +445,8 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
       const width = Math.max(...profiles.map((p) => p.name.length)) + 3;
       return profiles.map((p) => `${p.name.padEnd(width)}${[
         ...(p.purpose.trim() ? [printable(p.purpose)] : []),
-        ...(p.act_for ? [`acts for ${p.act_for === 'me' ? 'you' : p.act_for === 'team' ? 'the team' : 'nobody'}`] : []),
-        ...(p.wake_on.length ? [`wakes on ${p.wake_on.map((c) => `#${printable(c)}`).join(', ')}`] : []),
+        ...(p.act_for ? [`takes work from ${workFrom(p)}`] : []),
+        ...(p.wake_on.length ? [`woken by ${p.wake_on.map((c) => `#${printable(c)}`).join(', ')}`] : []),
         `${p.instructions_chars ? `${p.instructions_chars.toLocaleString('en-US')} characters of instructions` : 'no instructions'}`,
         ...(p.notes ? [`${p.notes} note${p.notes === 1 ? '' : 's'}`] : []),
       ].join('; ')}`).join('\n');
@@ -465,8 +467,8 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
     ctx.print({ profile: p, notes }, () => [
       `Profile ${p.name} in ${team} (version ${p.version}, written by ${printable(writer(owner, p.updated_by))} at ${p.updated_at})`,
       ...settings(p),
-      `  notes         ${notes}`,
-      ...(schedulesOf(p)?.length ? [`  schedules     ${schedulesOf(p)!.map((x) => `${x.name} (${timeSays(x)})`).join(', ')}: konnect profile schedule list ${p.name}`] : []),
+      `  notes             ${notes}`,
+      ...(schedulesOf(p)?.length ? [`  schedules         ${schedulesOf(p)!.map((x) => `${x.name} (${timeSays(x)})`).join(', ')}: konnect profile schedule list ${p.name}`] : []),
       '',
       p.instructions.trim() ? printable(p.instructions) : '(no instructions)',
     ].join('\n'));
@@ -497,7 +499,7 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
     ctx.print({ profile: r.profile, changed: r.changed, made: r.made }, () => [
       r.made ? `Made profile ${name}${where} (version ${r.profile.version}). An agent runs with it once you choose it for the agent: with --profile ${name} on konnect agent run, or on the agent's page in konnect's app.`
         : r.changed ? `Profile ${name}${where} is written (version ${r.profile.version}). An agent that is running with it is told it changed.` : `Profile ${name} says that already: nothing was written.`,
-      ...(changes.permissions ? ['Its permissions are the level an agent konnect agent run starts with it is held to; one started from another machine (--on) runs at ask.'] : []),
+      ...(changes.permissions ? ['Its permissions are the level an agent konnect agent run starts with it is held to.'] : []),
     ].join('\n'));
     return;
   }
