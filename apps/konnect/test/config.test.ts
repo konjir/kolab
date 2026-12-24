@@ -224,6 +224,15 @@ test('konnect agent run --profile: the agent runs with the profile, and keeps it
   expect(await ann.run(['agent', 'list'])).toBe('reviewer   not running');
   await ann.run(['agent', 'add', 'helper', 'researcher', 'plain'], { open: allow, self });
 
+  // OpenCode is woken from here: the profile isn't named to what wakes it, since the service keeps it, so choosing none later is followed while it runs.
+  const waking: { label: string; profile?: string }[] = [];
+  const wakeOpenCode = async (o: { label: string; profile?: string }) => { waking.push(o); return async () => undefined; };
+  await ann.run(['agent', 'run', '--profile', 'researcher', 'plain', 'opencode'], { self, start, port: async () => 4999, wakeOpenCode, openCodeVersion: async () => 1 });
+  expect(waking).toHaveLength(1);
+  expect(waking[0]).not.toHaveProperty('profile');
+  await ann.run(['agent', 'run', '--profile', '', 'plain', 'opencode'], { self, start, port: async () => 4999, wakeOpenCode, openCodeVersion: async () => 1 });
+  started.length = 0;
+
   // --profile: its --act-for and --wake-on apply, and its instructions and memory follow the person's own.
   await ann.run(['agent', 'run', '--profile', 'researcher', '--system-prompt', 'Today: the importer.', 'helper', 'claude'], { self, start });
   expect(ann.err.join('\n')).toBe('Your agent @ann/helper is in team hub, and runs with your profile researcher.\nIt runs at all, as profile researcher says: it asks nothing, and does whatever its harness can.');

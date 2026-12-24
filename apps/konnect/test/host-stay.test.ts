@@ -7,10 +7,11 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, write
 import { join } from 'node:path';
 import { afterEach, expect, test } from '@jest/globals';
 import { agentFile } from '../src/konnect.js';
+import { TeamClient } from '../src/client.js';
 import { launchdPlist, stayLabel, systemdUnit, unitPath, type Stay } from '../src/host-stay.js';
 import { qrLines, qrModules } from '../src/qr.js';
-import { remembered, rememberedFile } from '../src/remembered.js';
-import { hostFile } from '../src/teams.js';
+import { remember, remembered, rememberedFile } from '../src/remembered.js';
+import { hostFile, teamFile } from '../src/teams.js';
 import { browse, exitOf, fails, machine, pressing, teams } from './team.js';
 
 afterEach(() => { process.exitCode = 0; });
@@ -275,9 +276,11 @@ test('a machine that hosts remembers the agents it was asked to run and starts t
   await laptop.run(['agent', 'run', '--on', 'desk', '--act-for', 'me', '--wake-on', 'general', '--system-prompt', 'be brief;', 'scout', 'claude'], { open: allow, pause: soon });
   // Started on a request: at ask, whatever the profile says.
   expect(modeOf(there.kept.get('konnect_hub_helper')!)).toBe('default');
-  // Remembered as each request said it, and the level it ran at beside it, to show: the person's alone.
+  // Its profile is kept for it by the service, though the agent was only just added: so nothing here names it, and another choice is followed.
+  expect(there.kept.get('konnect_hub_helper')!.env).toMatchObject({ KONNECT_AGENT: 'helper', KONNECT_PROFILE: '' });
+  // Remembered as each request said it, and what it ran with beside it, to show: the person's alone.
   expect(remembered('hub', 'desk', desk.env)).toStrictEqual([
-    { name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', profile: 'researcher', act_for: 'me', ran: { profile: 'researcher', level: 'ask' } },
+    { name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', act_for: 'me', ran: { profile: 'researcher', level: 'ask' } },
     { name: 'scout', folder: desk.cwd, v: 1, harness: 'claude', act_for: 'me', wake_on: ['general'], system_prompt: 'be brief;', ran: { level: 'ask' } },
   ]);
   expect(statSync(file).mode & 0o777).toBe(0o600);
@@ -297,12 +300,12 @@ test('a machine that hosts remembers the agents it was asked to run and starts t
   // helper: its profile as it is now, at ask.
   expect(modeOf(there.kept.get('konnect_hub_helper')!)).toBe('default');
   expect(promptOf(there.kept.get('konnect_hub_helper')!)).toContain('Cite sources, with page numbers.');
-  expect(there.kept.get('konnect_hub_helper')!.env).toMatchObject({ KONNECT_AGENT: 'helper', KONNECT_PROFILE: 'researcher' });
+  expect(there.kept.get('konnect_hub_helper')!.env).toMatchObject({ KONNECT_AGENT: 'helper', KONNECT_PROFILE: '' });
   // scout: konnect's own options, as its request gave them.
   expect(there.kept.get('konnect_hub_scout')!.env).toMatchObject({ KONNECT_AGENT: 'scout', KONNECT_ACT_FOR: 'me', KONNECT_WAKE_ON: 'general', KONNECT_SYSTEM_PROMPT: 'be brief;' });
   expect(hosting.err.join('\n')).toMatch(/started helper again in claude \(tmux session konnect_hub_helper\), with profile researcher, at ask/);
   expect(hosting.err.join('\n')).toMatch(/started scout again in claude \(tmux session konnect_hub_scout\)/);
-  expect(remembered('hub', 'desk', desk.env)[0]).toStrictEqual({ name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', profile: 'researcher', act_for: 'me', ran: { profile: 'researcher', level: 'ask' } });
+  expect(remembered('hub', 'desk', desk.env)[0]).toStrictEqual({ name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', act_for: 'me', ran: { profile: 'researcher', level: 'ask' } });
 
   // Hosting that ends and comes back while they run starts nothing twice.
   await hosting.end();
@@ -319,7 +322,7 @@ test('a machine that hosts remembers the agents it was asked to run and starts t
 
   // One whose login is gone from the machine is said, and stays remembered; one stopped here while it isn't running is forgotten.
   await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'researcher', 'helper', 'claude'], { pause: soon });
-  expect(remembered('hub', 'desk', desk.env)).toStrictEqual([{ name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', profile: 'researcher', act_for: 'me', ran: { profile: 'researcher', level: 'ask' } }]);
+  expect(remembered('hub', 'desk', desk.env)).toStrictEqual([{ name: 'helper', folder: desk.cwd, v: 2, harness: 'claude', act_for: 'me', ran: { profile: 'researcher', level: 'ask' } }]);
   await hosting.end();
   restart();
   const login = agentFile('hub', 'helper', desk.env);
@@ -402,3 +405,75 @@ test('a machine that hosts remembers the agents it was asked to run and starts t
   expect(await exitOf(desk.run(['agent', 'stop', 'helper'], { exec: there.exec }))).toBe(4);
   await hosting.end();
 }, 180_000);
+
+test('a machine that hosts starts a remembered agent again with the profile chosen for it since, or none; one its request named holds only while the service keeps none for the agent', async () => {
+  const { server, idp, signIn, ann: annId } = await teams();
+  const laptop = machine(server.url, 'ann-laptop');
+  const desk = machine(server.url, 'ann-desk');
+  await signIn(laptop, annId, 'hub');
+  await signIn(desk, annId, 'hub');
+  const allow = (u: URL) => { idp.next(annId); void browse(u, pressing('decision=allow')); };
+  const there = programs();
+  await laptop.run(['profile', 'set', 'researcher', '--instructions', 'Cite sources.']);
+  await laptop.run(['profile', 'set', 'editor', '--instructions', 'Fix the commas.']);
+  const choose = async (agent: string, profile: string) => {
+    const c = await TeamClient.open('hub', server.url, teamFile('hub', laptop.env));
+    try { await c.setAgentProfile(agent, profile); } finally { await c.close(); }
+  };
+  const host = () => {
+    const err: string[] = [];
+    let end: () => void = () => undefined;
+    const done = desk.run(['host', 'run', 'desk'], { exec: there.exec, self, pause: soon, waking: (e) => { end = e; }, err: (l) => err.push(l) });
+    return { err, end: async () => { end(); await done; } };
+  };
+  /** The machine restarts, and starts helper again: what it said, and what it ran. */
+  const again = async () => {
+    await hosting.end();
+    there.sessions.clear(); there.kept.clear();
+    hosting = host();
+    await until(async () => hosting.err.some((l) => / helper again/.test(l)), 'the desk says what it did about helper');
+    return { said: hosting.err.find((l) => / helper again/.test(l))!, ran: there.kept.get('konnect_hub_helper') };
+  };
+  let hosting = host();
+  try {
+    await until(async () => /^desk\s+hosting/.test(await laptop.run(['host', 'list'])) && hosting.err.length > 0, 'the desk hosts');
+    await laptop.run(['host', 'pair', 'desk', /konnect host pair desk (\S+)/.exec(hosting.err[0])![1]]);
+    await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'researcher', 'helper', 'claude'], { open: allow, pause: soon });
+
+    // Another profile is chosen: that one, not a refusal.
+    await choose('helper', 'editor');
+    let r = await again();
+    expect(r.said).toMatch(/started helper again in claude .*, with profile editor, at ask/);
+    expect(promptOf(r.ran!)).toContain('Fix the commas.');
+    // None is chosen: none, in its prompt or its environment.
+    await choose('helper', '');
+    r = await again();
+    expect(r.said).not.toContain('profile');
+    expect(promptOf(r.ran!)).not.toMatch(/Cite sources|Fix the commas/);
+    expect(r.ran!.env).toMatchObject({ KONNECT_PROFILE: '' });
+
+    // An agent asked for by an earlier konnect, which kept no profile for it: the one its request named, and still named.
+    const [entry] = remembered('hub', 'desk', desk.env);
+    remember('hub', 'desk', { ...entry, v: 2, profile: 'researcher' }, desk.env);
+    r = await again();
+    expect(r.said).toContain('with profile researcher');
+    expect(r.ran!.env).toMatchObject({ KONNECT_PROFILE: 'researcher' });
+    expect(remembered('hub', 'desk', desk.env)[0].profile).toBe('researcher');
+    // Once one is chosen for it, that one, and the one named is let go.
+    await choose('helper', 'editor');
+    r = await again();
+    expect(r.said).toContain('with profile editor');
+    expect(r.ran!.env).toMatchObject({ KONNECT_PROFILE: '' });
+    expect(remembered('hub', 'desk', desk.env)[0].profile).toBeUndefined();
+
+    // --profile '' from the other machine starts it with none.
+    await laptop.run(['agent', 'stop', '--on', 'desk', 'helper'], { pause: soon });
+    await laptop.run(['agent', 'run', '--on', 'desk', '--profile', '', 'helper', 'claude'], { pause: soon });
+    expect(promptOf(there.kept.get('konnect_hub_helper')!)).not.toContain('Fix the commas.');
+
+    // OpenCode, which konnect runs in front of, is told no profile the service keeps.
+    await laptop.run(['agent', 'stop', '--on', 'desk', 'helper'], { pause: soon });
+    await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'editor', 'helper', 'opencode'], { pause: soon });
+    expect(there.kept.get('konnect_hub_helper')!.args).not.toContain('--profile');
+  } finally { await hosting.end(); }
+}, 120_000);

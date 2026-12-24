@@ -465,7 +465,11 @@ Which profile an agent runs with is the agent's own setting in a team, kept by t
   signalled to the agent too: its instructions, memory and schedules follow as it runs, and the
   rest holds from its next start (9.3).
 - **`KONNECT_PROFILE`** in an entry already printed is still read when the service keeps no
-  profile for the agent. New entries don't carry it.
+  profile for the agent. New entries don't carry it, nor does anything else konnect starts, unless
+  the service keeps no profile for the agent.
+- **An agent another machine starts** (`konnect agent run --on`) has its profile kept too, once it
+  is added. A hosting machine that starts it again reads the profile kept for it then: another
+  chosen since is followed, and none is none. What its request named holds only when none was kept.
 - **The name rule goes** (`configFor`). `--count` with `--profile` gives every agent it starts
   that profile.
 - **A profile that was removed:** the agent's start is refused, saying which profile is gone and

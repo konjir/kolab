@@ -465,7 +465,8 @@ async function hostRun(ctx: Ctx, team: string, name: string, session: string, un
           try {
             remember(team, name, {
               name: a.name, v: asked.v, harness: asked.harness, folder: ctx.cwd,
-              ...(asked.v === 2 && asked.profile !== undefined ? { profile: asked.profile } : {}), ...(asked.v === 2 && asked.permissions !== undefined ? { permissions: asked.permissions } : {}),
+              // Its profile only when the service keeps none for it: one it keeps is read there at each start, so another choice, or none, is followed.
+              ...(asked.v === 2 && asked.profile !== undefined && !s.profileKept ? { profile: asked.profile } : {}), ...(asked.v === 2 && asked.permissions !== undefined ? { permissions: asked.permissions } : {}),
               ...(asked.act_for !== undefined ? { act_for: asked.act_for } : {}), ...(asked.wake_on?.length ? { wake_on: asked.wake_on } : {}), ...(asked.system_prompt !== undefined ? { system_prompt: asked.system_prompt } : {}),
               ran: { ...(s.profile ? { profile: s.profile } : {}), ...(s.runs.level ? { level: s.runs.level } : {}) },
             }, ctx.env);
@@ -539,7 +540,7 @@ async function hostRun(ctx: Ctx, team: string, name: string, session: string, un
 
     /**
      * The agents this machine was asked to run, started again now that it is back: each as its
-     * request said, with its profile read afresh, at ask. One that runs already is left; one whose login is gone is said, and stays remembered.
+     * request said, with the profile kept for it now (else the one its request named) read afresh, at ask. One that runs already is left; one whose login is gone is said, and stays remembered.
      */
     const again = async (a: Remembered) => {
       if (await sessionOf(ctx, kind, team, a.name)) return;
@@ -548,8 +549,10 @@ async function hostRun(ctx: Ctx, team: string, name: string, session: string, un
       const has = await works(a.name);
       if (has !== 'yes') { say(has === 'no' ? `didn't start ${a.name} again: its login here is gone. konnect agent add ${a.name}, here, makes one; konnect agent stop --on ${name} ${a.name} forgets it` : `didn't start ${a.name} again: its login couldn't be checked just now`); return; }
       try {
-        const s = await startInBackground(ctx, kind, { team, owner: me, name: a.name, tool: a.harness, extra: [], said: { actFor: a.act_for, wakeOn: a.wake_on ?? [], systemPrompt: a.system_prompt }, asked: a.v === 2 && a.profile !== undefined ? { profile: a.profile } : {} });
-        try { remember(team, name, { ...a, ran: { ...(s.profile ? { profile: s.profile } : {}), ...(s.runs.level ? { level: s.runs.level } : {}) } }, ctx.env); } catch { /* still remembered as it was */ }
+        const s = await startInBackground(ctx, kind, { team, owner: me, name: a.name, tool: a.harness, extra: [], said: { actFor: a.act_for, wakeOn: a.wake_on ?? [], systemPrompt: a.system_prompt }, asked: { ...(a.v === 2 && a.profile !== undefined ? { profile: a.profile } : {}), again: true } });
+        // Once the service keeps its profile, the one its request named is let go: it would come back after its person chose none.
+        const { profile: named, ...rest } = a;
+        try { remember(team, name, { ...rest, ...(named !== undefined && !s.profileKept ? { profile: named } : {}), ran: { ...(s.profile ? { profile: s.profile } : {}), ...(s.runs.level ? { level: s.runs.level } : {}) } }, ctx.env); } catch { /* still remembered as it was */ }
         say(`started ${a.name} again in ${a.harness} (${kind} session ${s.session})${s.profile ? `, with profile ${printable(s.profile)}` : ''}${s.runs.level ? `, at ${s.runs.level}` : ''}`);
       } catch (e) { say(`couldn't start ${a.name} again in ${a.harness}: ${brief(e)}`); }
     };
