@@ -11,7 +11,7 @@
  * and `problems` says why. What a profile has no place for is said, never dropped in silence.
  * Nothing here throws, and nothing pasted is run.
  */
-import { MCP_NAME, McpProblem, checkMcpServer, namesOf, type ProfileMcp } from '@konjir/types';
+import { MAX_MCP_VALUE, MCP_NAME, McpProblem, checkMcpServer, namesOf, type ProfileMcp } from '@konjir/types';
 import { addressHoldsSecret, argumentHoldsSecret, harmless, isVariable, namesSecret } from './secrets.ts';
 
 export interface Pasted { servers: ProfileMcp[]; notes: string[]; problems: string[] }
@@ -22,7 +22,7 @@ const isText = (v: unknown) => ['string', 'number', 'boolean'].includes(typeof v
 const strings = (v: unknown): Record<string, string> => (isObj(v) ? Object.fromEntries(Object.entries(v).filter((e) => isText(e[1])).map(([k, x]) => [k, String(x)])) : {});
 /** Those of them whose value isn't text, by name. */
 const notText = (v: unknown): string[] => (isObj(v) ? Object.keys(v).filter((k) => !isText(v[k])) : []);
-const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isText).map(String) : []);
 const some = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length) && !(isObj(v) && !Object.keys(v).length);
 
 /** A name as a profile keeps one: "GitHub MCP" is github-mcp. */
@@ -95,13 +95,22 @@ function serverOf(given: string, s: Obj, out: Pasted): void {
     if (s.disabled === true || s.enabled === false) say('it is turned off where this came from. Here it is on.');
   };
   const url = [s.url, s.serverUrl, s.httpUrl, s.uri].find((u): u is string => typeof u === 'string');
+  // Before anything is looked for in it: a profile takes none so long, and looking would hold the page up.
+  const long = `it has an address or an argument of more than ${MAX_MCP_VALUE.toLocaleString('en-US')} characters, the most a profile takes.`;
   const remote = (to: string, headers: Obj, read = READ_OF_URL) => {
+    if (to.length > MAX_MCP_VALUE) { refuse(long); return; }
     if (FILLED_IN.test(to)) { refuse('its address has a variable in it, and konnect can\'t name one there. Fill it in by hand, with a token in a header.'); return; }
-    if ([s.type, s.transport].some((t) => /^sse$/i.test(String(t))) || /\/sse\/?(?:[?#]|$)/i.test(to)) { refuse('it is reached over SSE, which konnect doesn\'t start agents with. Look for its HTTP address, which often ends in /mcp.'); return; }
+    if ([s.type, s.transport].some((t) => typeof t === 'string' && /^(?:ws|wss|websocket)$/i.test(t))) { refuse('it is reached over a WebSocket, which konnect doesn\'t start agents with. Look for its HTTP address.'); return; }
+    if ([s.type, s.transport].some((t) => typeof t === 'string' && /^sse$/i.test(t)) || /\/sse\/?(?:[?#]|$)/i.test(to)) { refuse('it is reached over SSE, which konnect doesn\'t start agents with. Look for its HTTP address, which often ends in /mcp.'); return; }
     if (addressHoldsSecret(to)) { refuse('its address may hold a token. Take it out, and send it in a header that names a variable, if the server takes one.'); return; }
     add({ name, url: to, ...(Object.keys(headers).length ? { headers } : {}) }, read);
   };
   const notVariable = 'something given as a variable\'s name isn\'t one. If it is a token, name the variable that holds it.';
+  // Something else in a field's place can't be read, and may be what the server needs.
+  const odd = [['env', isObj], ['environment', isObj], ['headers', isObj], ['http_headers', isObj], ['env_http_headers', isObj], ['env_vars', (v: unknown) => Array.isArray(v) && v.every(isText)], ['bearer_token_env_var', (v: unknown) => typeof v === 'string']] as const;
+  const [wrong] = odd.find(([k, ok]) => some(s[k]) && !ok(s[k])) ?? [];
+  if (wrong) { refuse(`its ${wrong} isn't written in a way konnect reads.`); return; }
+  if (new Set([s.url, s.serverUrl, s.httpUrl, s.uri].filter((u) => typeof u === 'string')).size > 1) say('it has more than one address: the first is kept.');
   if (url !== undefined) {
     const headers: Record<string, string> = {};
     const own = envName(plain);
@@ -134,6 +143,7 @@ function serverOf(given: string, s: Obj, out: Pasted): void {
   if ([s.command, s.args].some((v) => Array.isArray(v) && !v.every(isText))) { refuse('its arguments aren\'t all text.'); return; }
   const words = [...line, ...list(s.args)];
   if (!words.length) { refuse('it has neither an address nor a command.'); return; }
+  if (words.some((w) => unshelled(w).length > MAX_MCP_VALUE)) { refuse(long); return; }
   const [command, ...args] = words;
   // A bridge from a program to a URL, which every harness konnect starts reaches by itself.
   const plainArgs = args.filter((a) => a !== '-y' && a !== '--yes');
@@ -354,6 +364,7 @@ const COMMAND = /^[ \t]*(?:[$>%][ \t]+)?(?:sudo[ \t]+)?(?=(?:claude|codex)[ \t]+
 function fromLines(text: string, out: Pasted): void {
   let left = '';
   let at = 0;
+  let more = false;
   for (const m of text.matchAll(COMMAND)) {
     const from = m.index + m[0].length;
     if (from < at) continue;
@@ -361,10 +372,13 @@ function fromLines(text: string, out: Pasted): void {
     const { commands, end, unclosed } = commandsIn(text, from);
     at = end;
     if (unclosed) { out.problems.push('A quote or a bracket in that command isn\'t closed.'); continue; }
-    for (const w of commands) { if (ADDS(w)) fromCommand(w, out); else if (w.some((_, i) => ADDS(w.slice(i)))) left += ' claude mcp add x'; }
+    for (const w of commands) { if (ADDS(w)) fromCommand(w, out); else if (w.some((_, i) => ADDS(w.slice(i)))) left += ' claude mcp add x'; else more = true; }
+    // Its options on a line of their own, with no \ before them.
+    if (/^\s*\n[ \t]*--?[A-Za-z]/.test(text.slice(at))) out.problems.push('The line after that command starts with an option and isn\'t read. Join the two, or end the first with a \\.');
   }
   left += text.slice(at);
-  if (/(?:claude|codex)\s+mcp\s+add(?:-json)?\s+\S/.test(left.replace(/^\s*(?:#|\/\/).*$/gm, ''))) out.problems.push('Another line there mentions mcp add and isn\'t read. If it adds a server, paste it on its own.');
+  if (more) out.notes.push('What comes after that command on its line isn\'t read. An address with & in it needs quotes around it.');
+  if (/\bmcp\s+add(?:-json)?\s+\S|"(?:mcpServers|servers|command|url|serverUrl|httpUrl)"\s*:|^\s*\[mcp_servers\b/m.test(left.replace(/^\s*(?:#|\/\/).*$/gm, ''))) out.problems.push('Another line there looks like a server and isn\'t read. If it is one, paste it on its own.');
 }
 
 /** Every MCP server in what was pasted. Nothing found is a problem said; nothing pasted is nothing. */

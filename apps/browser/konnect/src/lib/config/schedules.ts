@@ -78,7 +78,7 @@ export function everySeconds(every: string): number | undefined {
  */
 function cronRefused(line: string, cron: NonNullable<ReturnType<typeof parseCron>>): string | undefined {
   const most = [59, 23, 31, 12, 7];
-  if (line.split(' ').some((field, i) => field.split(',').some((item) => Number(item.split('/')[1] ?? 1) > most[i]!))) return 'A step in that cron line is more than its field goes to: hours take up to */23.';
+  if (line.split(' ').some((field, i) => field.split(',').some((item) => Number(item.split('/')[1] ?? 1) > most[i]!))) return 'A step in that cron line is more than its field goes to, as */24 is for hours.';
   const longest = Math.max(...[...cron.month].map((m) => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]!));
   return Math.min(...cron.dom) > longest ? 'That cron line names a day that no month it names has.' : undefined;
 }
