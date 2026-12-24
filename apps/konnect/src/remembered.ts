@@ -6,10 +6,10 @@
  *
  * For each agent it keeps what the sealed request said, and nothing a request couldn't say: the
  * harness, konnect's own options (whom it acts for, what wakes it, the asker's own words), and, for
- * a request that named it, the profile's name (and the level an earlier konnect's request asked,
+ * a request that named one the service doesn't keep for the agent, the profile's name (and the level an earlier konnect's request asked,
  * which is not followed). It also keeps the level the agent ran at, to show. Starting again is the
- * request carried out again: the profile is read from the service as it is then, and the agent runs
- * at ask (levels.ts).
+ * request carried out again: the profile kept for the agent then (else the one named here) is read
+ * from the service, and the agent runs at ask (levels.ts).
  *
  * What is kept is read as strictly as a request is (host-ask.ts reads each entry as one), and a file
  * that isn't exactly what konnect wrote, that someone else owns or may write, or that is a link,

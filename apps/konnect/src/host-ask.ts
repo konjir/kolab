@@ -31,7 +31,7 @@ import { ACT_FOR, type ActFor } from './args.js';
 /** The levels a request or an answer may name: today's, and `tools`, which an earlier konnect knew. Shown, never followed. */
 export const EARLIER_LEVELS = ['ask', 'edits', 'tools', 'all'] as const;
 import { HARNESSES, checkLabel, issueAgents, listenList, type Issued, type Tool } from './agents.js';
-import { Refused, SignInError, type Host, type HostRequest, type TeamClient } from './client.js';
+import { NotYet, Refused, SignInError, type Host, type HostRequest, type TeamClient } from './client.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { printable } from './names.js';
@@ -348,6 +348,8 @@ export async function runOn(ctx: Ctx, team: string, givens: { name: string; owne
         for (const a of issued.agents) { sent.set(a.label, { issued, tokens: a.tokens }); made.set(a.label, a.made); }
       }
       try {
+        // An agent just added had no profile kept for it (keepProfile): kept now that it is there, so the machine, and the app, read it as they do any other's.
+        if (asks.profile) for (const name of need) { try { await client.setAgentProfile(name, asks.profile); } catch (e) { if (!(e instanceof NotYet)) throw e; } }
         answer = await askHost<Partial<Started>>(ctx, client, team, hostName, key, 'start', {
           ...(v2 ? { v: 2, profile: asks.profile } : {}),
           harness: tool,

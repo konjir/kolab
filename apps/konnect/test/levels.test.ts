@@ -177,7 +177,7 @@ test('a request from another machine names a profile and nothing of a harness\'s
   let out = await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'researcher', 'helper', 'claude'], { open: allow, pause: soon });
   expect(out).toBe('Your agent @ann/helper is added to team hub, and claude is running as it on desk, in ~/work.\nIt runs at ask, as an agent started from another machine does (profile researcher says all, which applies when it is started on its machine): it asks before it changes anything, but for what its harness\'s own settings already allow.\n  konnect agent stop --on desk helper     end it\nTo look in on it, on desk: konnect agent attach helper');
   expect(modeOf(waiting('helper'))).toBe('default');
-  expect(waiting('helper').env).toMatchObject({ KONNECT_AGENT: 'helper', KONNECT_PROFILE: 'researcher', KONNECT_ACT_FOR: 'team' });
+  expect(waiting('helper').env).toMatchObject({ KONNECT_AGENT: 'helper', KONNECT_PROFILE: '', KONNECT_ACT_FOR: 'team' });
   expect(promptOf(waiting('helper'))).toContain('The instructions of your profile researcher:\n\nCite sources.');
   expect(deskErr.join('\n')).toMatch(/started helper in claude \(tmux session konnect_hub_helper\), with profile researcher, at ask/);
   await stop('helper');

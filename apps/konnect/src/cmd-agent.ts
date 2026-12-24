@@ -421,19 +421,23 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   /**
    * A machine that hosts, asked from elsewhere: the profile a request names (read here, from the
    * service), and that it was asked for, so it runs at ask whatever the profile says. A level an
-   * earlier konnect's request names is not followed.
+   * earlier konnect's request names is not followed. `again`: the request is carried out again, by
+   * the machine itself, so the profile kept for the agent since goes before the one it named.
    */
-  asked?: { profile?: string; permissions?: Level };
+  asked?: { profile?: string; again?: boolean };
   /** The profile the entry names itself: when the service keeps none for the agent (an older one). */
   entryProfile?: string;
-}): Promise<{ session: string; dropped?: string; profile?: string; runs: Runs }> {
+}): Promise<{ session: string; dropped?: string; profile?: string; profileKept: boolean; runs: Runs }> {
   const { team, name, tool, said } = a;
-  const config = a.config !== undefined ? a.config : await configAsAgent(ctx, team, name, a.owner, a.asked?.profile, a.asked?.profile !== undefined);
+  const config = a.config !== undefined ? a.config : await configAsAgent(ctx, team, name, a.owner, a.asked?.profile, a.asked?.again);
   const profile = config?.profile?.name;
+  // Whether the service keeps this profile for the agent. Only one it doesn't keep is named to what is started: a name
+  // there is what the agent falls back to when none is kept, so it would bring the profile back after its person chose none.
+  const profileKept = profile !== undefined && (a.config !== undefined ? a.entryProfile === undefined : config?.agent?.profile === profile);
+  const unkept = profileKept ? undefined : profile;
   // The level its harness is held to: the profile's; ask when the start was asked from elsewhere.
   const runs = levelFor({ tool, profile: config?.profile, elsewhere: a.asked !== undefined });
-  // A request names its profile in the entry too, read when the service keeps none for the agent: an older konnect's request kept none.
-  const entry = entryFor(ctx, team, name, said, a.entryProfile ?? a.asked?.profile, { harness: tool, ...(runs.level ? { level: runs.level } : {}) });
+  const entry = entryFor(ctx, team, name, said, unkept, { harness: tool, ...(runs.level ? { level: runs.level } : {}) });
   const server = serverName(name);
   const prompt = systemPrompt({ team, name, owner: a.owner, actFor: said.actFor, directedBy: said.directedBy, wakeOn: said.wakeOn, own: said.systemPrompt, ...(config ? { config } : {}) });
   if (config) keepConfig(configFile(agentFile(team, name, ctx.env)), config);
@@ -453,7 +457,7 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
     // OpenCode is woken by the konnect that started it, so in the background it is konnect that
     // runs there, with OpenCode in front of it; the others run by themselves.
     const self = (ctx.io.self ?? (() => konnectCommand(undefined, ctx.env)))();
-    kept = { cmd: self.command, args: [...self.args, '--team', team, 'agent', 'run', '--act-for', said.actFor ?? 'nobody', ...(said.directedBy ?? []).flatMap((l) => ['--directed-by', l]), ...(profile ? ['--profile', profile] : []), ...said.wakeOn.flatMap((c) => ['--wake-on', c]), ...(said.systemPrompt !== undefined ? ['--system-prompt', said.systemPrompt] : []), name, tool, ...a.extra], env: carried };
+    kept = { cmd: self.command, args: [...self.args, '--team', team, 'agent', 'run', '--act-for', said.actFor ?? 'nobody', ...(said.directedBy ?? []).flatMap((l) => ['--directed-by', l]), ...(unkept ? ['--profile', unkept] : []), ...said.wakeOn.flatMap((c) => ['--wake-on', c]), ...(said.systemPrompt !== undefined ? ['--system-prompt', said.systemPrompt] : []), name, tool, ...a.extra], env: carried };
   } else {
     // konnect commands run inside the harness act as the agent, never as the person; the hook that wakes it reads the same.
     kept = { cmd: run.cmd, args: run.args, env: { ...carried, ...run.env, ...entry.env } };
@@ -463,17 +467,19 @@ export async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   // A session that is gone a moment later started nothing: the harness isn't installed, or it refused its command line.
   await ctx.pause(START_LOOK_MS);
   if (!await running(ctx, kind, session)) throw new Error(`${tool} ended as soon as it was started in the background as ${name}: run konnect agent run ${name} ${tool} in a terminal here to see why.`);
-  return { session, ...(dropped ? { dropped } : {}), ...(profile ? { profile } : {}), runs };
+  return { session, ...(dropped ? { dropped } : {}), ...(profile ? { profile } : {}), profileKept, runs };
 }
 
 /**
  * What the agent runs under, read with its own login on this machine: for a machine that hosts,
  * where nobody's own session reads it. With no profile `named`, what was last kept when the service
  * can't be asked, and nothing against a service that keeps none. A request that names a profile
- * (`strict`) is carried out only with what the service says now: the profile it names must be the
- * person's, and a read that fails starts nothing, since what was kept may be another profile's.
+ * is carried out only with what the service says now: the profile it names must be the person's, and
+ * a read that fails starts nothing, since what was kept may be another profile's. Carried out
+ * `again`, it gives way to the profile the service keeps for the agent, chosen since, and a read
+ * that fails starts nothing whether or not it named one.
  */
-async function configAsAgent(ctx: Ctx, team: string, name: string, owner: string, named?: string, strict = false): Promise<AgentConfig | null> {
+async function configAsAgent(ctx: Ctx, team: string, name: string, owner: string, named?: string, again = false): Promise<AgentConfig | null> {
   const file = agentFile(team, name, ctx.env);
   let config: AgentConfig | null;
   try {
@@ -488,12 +494,12 @@ async function configAsAgent(ctx: Ctx, team: string, name: string, owner: string
       if (named !== undefined) throw new Error(`the service keeps no profiles yet, so profile ${named} can't be read`);
       return null;
     }
-    if (named !== undefined || strict) throw new Error(`what ${name} runs under couldn't be read from the service just now, so it wasn't started: try again`);
+    if (named !== undefined || again) throw new Error(`what ${name} runs under couldn't be read from the service just now, so it wasn't started: try again`);
     return readKept(configFile(file))?.config ?? null;
   }
   // What the service gave is checked before it says how the agent starts, or is shown: its shape, and its profile's name.
   if (!isConfig(config) || (config.profile !== null && !PROFILE.test(config.profile.name))) throw new Error(`what ${name} runs under isn't what konnect reads from the service, so it wasn't started: update konnect on this machine`);
-  if (named !== undefined && config.profile?.name !== named) throw new Error(`you have no profile ${named}: konnect profile list shows yours`);
+  if (named !== undefined && config.profile?.name !== named && !(again && config.agent?.profile)) throw new Error(`you have no profile ${named}: konnect profile list shows yours`);
   return config;
 }
 
@@ -599,7 +605,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       if (extra.length) throw new UsageError(`konnect agent run --on sends no arguments for the harness (${printable(extra.join(' '))}): what an agent may do on another machine is set on that machine. Leave them out`);
       await keepProfile(ctx, team, givens.map((g) => g.name), true);
       return runOn(ctx, team, givens, tool, saidHere(ctx, configOf(given.name)?.profile), mine, `agent run --on ${ctx.args.on}${count !== undefined ? ` --count ${count}` : ''} ${given.name} ${tool}`,
-        { ...(ctx.args.profile !== undefined ? { profile: ctx.args.profile } : {}) });
+        { ...(ctx.args.profile ? { profile: ctx.args.profile } : {}) });
     }
     // The level each is held to here: its profile's, else ask.
     const runsOf = (name: string): Runs => levelFor({ tool, profile: configOf(name)?.profile });
@@ -673,7 +679,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
         run = { ...run, args: joined.args, env: { ...run.env, ...joined.env } };
         let idleAt: number | undefined = Date.now();
         const unwatch = (ctx.io.watchOpenCode ?? watchSession)({ ...served, path: servedFile(agentFile(team, name, ctx.env), name), idleFrom: (at) => { idleAt = at; } });
-        const waking = await (ctx.io.wakeOpenCode ?? wakeOpenCode)({ team, url: ctx.url, file: agentFile(team, name, ctx.env), label: name, owner: r.owner, port, wakeOn: here.wakeOn.join(',') || undefined, ...(profile ? { profile } : {}), give: (text) => giveNotice(served, text), idleSince: () => idleAt })
+        const waking = await (ctx.io.wakeOpenCode ?? wakeOpenCode)({ team, url: ctx.url, file: agentFile(team, name, ctx.env), label: name, owner: r.owner, port, wakeOn: here.wakeOn.join(',') || undefined, ...(profile && !kept ? { profile } : {}), give: (text) => giveNotice(served, text), idleSince: () => idleAt })
           .catch((e: unknown) => { ctx.err(`konnect can't wake ${name} in OpenCode (${(e as Error)?.message ?? e}): it receives at the start of each turn`); return undefined; });
         // When the terminal app ends, so does the server konnect started. The session stays in OpenCode's own history.
         stopWaking = async () => { await waking?.(); unwatch(); await served.stop(); };
@@ -681,7 +687,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
         const settled = await withPort(run.args, ctx.io.port ?? freePort);
         run = { ...run, args: settled.args };
         // Nothing is written to the terminal from here on: it is OpenCode's.
-        stopWaking = await (ctx.io.wakeOpenCode ?? wakeOpenCode)({ team, url: ctx.url, file: agentFile(team, name, ctx.env), label: name, owner: r.owner, port: settled.port, wakeOn: here.wakeOn.join(',') || undefined, ...(profile ? { profile } : {}) })
+        stopWaking = await (ctx.io.wakeOpenCode ?? wakeOpenCode)({ team, url: ctx.url, file: agentFile(team, name, ctx.env), label: name, owner: r.owner, port: settled.port, wakeOn: here.wakeOn.join(',') || undefined, ...(profile && !kept ? { profile } : {}) })
           .catch((e: unknown) => { ctx.err(`konnect can't wake ${name} in OpenCode (${(e as Error)?.message ?? e}): it receives at the start of each turn`); return undefined; });
       }
       // konnect commands run inside the harness act as the agent, never as the person; the hook that wakes it reads the same.
