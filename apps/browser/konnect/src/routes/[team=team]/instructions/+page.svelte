@@ -17,7 +17,7 @@
 
   let { data } = $props();
   const config = configQuery(() => data.team);
-  const refetch = async () => (await config.refetch()).data;
+  const refetch = async () => (await config.refetch({ throwOnError: true })).data;
 </script>
 
 <svelte:head><title>Instructions · {data.team} · konnect</title></svelte:head>

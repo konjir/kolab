@@ -12,14 +12,18 @@
  * Nothing here throws, and nothing pasted is run.
  */
 import { MCP_NAME, McpProblem, checkMcpServer, namesOf, type ProfileMcp } from '@konjir/types';
-import { addressHoldsSecret, argumentHoldsSecret, harmless, isVariable } from './secrets.ts';
+import { addressHoldsSecret, argumentHoldsSecret, harmless, isVariable, namesSecret } from './secrets.ts';
 
 export interface Pasted { servers: ProfileMcp[]; notes: string[]; problems: string[] }
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const strings = (v: unknown): Record<string, string> => (isObj(v) ? Object.fromEntries(Object.entries(v).filter((e) => ['string', 'number', 'boolean'].includes(typeof e[1])).map(([k, x]) => [k, String(x)])) : {});
+const isText = (v: unknown) => ['string', 'number', 'boolean'].includes(typeof v);
+const strings = (v: unknown): Record<string, string> => (isObj(v) ? Object.fromEntries(Object.entries(v).filter((e) => isText(e[1])).map(([k, x]) => [k, String(x)])) : {});
+/** Those of them whose value isn't text, by name. */
+const notText = (v: unknown): string[] => (isObj(v) ? Object.keys(v).filter((k) => !isText(v[k])) : []);
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+const some = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length) && !(isObj(v) && !Object.keys(v).length);
 
 /** A name as a profile keeps one: "GitHub MCP" is github-mcp. */
 export function serverName(given: string): string {
@@ -38,28 +42,35 @@ function variableIn(v: string): { name: string; default?: string } | undefined {
 }
 /** Words that stand where a value goes: <YOUR_TOKEN>, your-api-key, xxxx. */
 const PLACEHOLDER = /^(?:<[^>]+>|\[[A-Za-z _-]+\]|your[-_ ].*|x{3,}|\.{3}|…)$/i;
-/** What a harness would fill in, in an argument: only Claude Code does, and konnect passes arguments as they are. */
-const FILLED_IN = /\$\{|\{env:|^\$[A-Z_]/;
+/** Put before what a shell would have filled in, in a command that was pasted: $HOME, $(pwd), ~/x. Nothing pasted holds one (readMcp). */
+const SHELL = '\ue000';
+const unshelled = (s: string) => s.replaceAll(SHELL, '');
+/** What a harness or a shell would fill in, in an argument: konnect passes arguments as they are. */
+const FILLED_IN = /\ue000|\$\{|\{(?:env|file):|^\$[A-Z_]|%[A-Z_]{3,}%/;
 
-/** A header's or a variable's value as a profile keeps it: plain, or a variable's name; `wants` is the variable to name in the place of one that may be a secret. */
-function valueOf(key: string, given: string, wants: string, say: (note: string) => void): string {
+/** A header's or a variable's value as a profile keeps it: plain, a variable's name, or nothing when it is empty; `wants` is the variable to name in the place of one that may be a secret. */
+function valueOf(key: string, given: string, wants: string, say: (note: string) => void): string | undefined {
+  if (!given.trim() && !namesSecret(key)) { say(`${key} is left out, as it has no value.`); return undefined; }
   const authorization = /^authorization$/i.test(key);
   const bearer = authorization ? /^Bearer\s+(.+)$/i.exec(given.trim()) : null;
   const inner = bearer ? bearer[1]!.trim() : given.trim();
   const put = (name: string) => (bearer ? `Bearer \${${name}}` : `\${${name}}`);
   const named = variableIn(inner);
-  if (named) {
+  // A password may start with $ and go on in capitals.
+  if (named && !(inner.startsWith('$') && inner[1] !== '{' && namesSecret(key) && !namesSecret(named.name))) {
     if (named.default) say(`${named.name} has no default here: set it on each machine that runs the agent.`);
     return put(named.name);
   }
-  if (!bearer && !authorization && !PLACEHOLDER.test(inner) && !given.includes('${') && harmless(key, inner)) return inner;
+  if (inner && !bearer && !authorization && !PLACEHOLDER.test(inner) && !given.includes('${') && harmless(key, inner)) return inner;
   const scheme = authorization && !bearer ? /^([A-Za-z]+)\s+\S/.exec(inner)?.[1] : undefined;
-  say(`the value of ${key} isn't kept here, as it may be a secret. Set ${wants} on each machine that runs the agent${scheme ? `, to all of it, ${scheme} included` : ''}.`);
+  say(inner ? `the value of ${key} isn't kept here, as it may be a secret. Set ${wants} on each machine that runs the agent${scheme ? `, to all of it, ${scheme} included` : ''}.` : `${key} has no value there. Set ${wants} on each machine that runs the agent.`);
   return put(wants);
 }
 
-/** Fields that say nothing a profile needs, or that are read elsewhere. */
-const READ = new Set(['name', 'type', 'transport', 'url', 'serverUrl', 'httpUrl', 'uri', 'headers', 'http_headers', 'env_http_headers', 'bearer_token_env_var', 'command', 'args', 'env', 'environment', 'env_vars', 'enabled', 'disabled', 'description', 'title', 'gallery', 'version', '$schema']);
+/** Fields that say nothing a profile needs, or that are read either way. */
+const READ = ['name', 'type', 'transport', 'enabled', 'disabled', 'description', 'title', 'gallery', 'version', '$schema'];
+const READ_OF_URL = ['url', 'serverUrl', 'httpUrl', 'uri', 'headers', 'http_headers', 'env_http_headers', 'bearer_token_env_var'];
+const READ_OF_COMMAND = ['command', 'args', 'env', 'environment', 'env_vars'];
 
 /** One server, whichever program's fields it has. */
 function serverOf(given: string, s: Obj, out: Pasted): void {
@@ -68,7 +79,8 @@ function serverOf(given: string, s: Obj, out: Pasted): void {
   for (let n = 2; out.servers.some((x) => x.name === name); n++) name = `${plain.slice(0, 24 - `-${n}`.length)}-${n}`;
   const say = (note: string) => { out.notes.push(`${name}: ${note}`); };
   const refuse = (why: string) => { out.problems.push(`${name}: ${why}`); };
-  const add = (server: Obj) => {
+  /** Adds it, and says what wasn't read of what it came with: `read` are the fields that were. */
+  const add = (server: Obj, read: string[]) => {
     try {
       out.servers.push(checkMcpServer({ ...server, unasked: false }));
     } catch (e) {
@@ -76,15 +88,18 @@ function serverOf(given: string, s: Obj, out: Pasted): void {
       refuse(`${e.message}.`);
       return;
     }
-    const left = Object.keys(s).filter((k) => !READ.has(k));
+    const variables = [...new Set([...Object.keys(isObj(s.env) ? s.env : {}), ...Object.keys(isObj(s.environment) ? s.environment : {}), ...list(s.env_vars)])].filter(isVariable);
+    if (server.url !== undefined && variables.length) say(`${variables.join(', ')} ${variables.length === 1 ? 'isn\'t' : 'aren\'t'} kept: a server at an address is given no variables. If it needs a key, send it in a header.`);
+    const left = Object.keys(s).filter((k) => ![...READ, ...read].includes(k) && some(s[k]) && !(server.url !== undefined && variables.length && ['env', 'environment', 'env_vars'].includes(k)));
     if (left.length) say(`${left.join(', ')} ${left.length === 1 ? 'isn\'t' : 'aren\'t'} kept: a profile has no place for ${left.length === 1 ? 'it' : 'them'}.`);
     if (s.disabled === true || s.enabled === false) say('it is turned off where this came from. Here it is on.');
   };
   const url = [s.url, s.serverUrl, s.httpUrl, s.uri].find((u): u is string => typeof u === 'string');
-  const remote = (to: string, headers: Obj) => {
+  const remote = (to: string, headers: Obj, read = READ_OF_URL) => {
+    if (FILLED_IN.test(to)) { refuse('its address has a variable in it, and konnect can\'t name one there. Fill it in by hand, with a token in a header.'); return; }
     if ([s.type, s.transport].some((t) => /^sse$/i.test(String(t))) || /\/sse\/?(?:[?#]|$)/i.test(to)) { refuse('it is reached over SSE, which konnect doesn\'t start agents with. Look for its HTTP address, which often ends in /mcp.'); return; }
     if (addressHoldsSecret(to)) { refuse('its address may hold a token. Take it out, and send it in a header that names a variable, if the server takes one.'); return; }
-    add({ name, url: to, ...(Object.keys(headers).length ? { headers } : {}) });
+    add({ name, url: to, ...(Object.keys(headers).length ? { headers } : {}) }, read);
   };
   const notVariable = 'something given as a variable\'s name isn\'t one. If it is a token, name the variable that holds it.';
   if (url !== undefined) {
@@ -92,7 +107,10 @@ function serverOf(given: string, s: Obj, out: Pasted): void {
     const own = envName(plain);
     // Each server's own, so that no server is ever sent another's key.
     const wants = (k: string) => { const v = /^authorization$/i.test(k) ? 'TOKEN' : envName(/^x-/i.test(k) ? k.slice(2) : k); return v.startsWith(`${own}_`) ? v : `${own}_${v}`.slice(0, 64); };
-    for (const [k, v] of Object.entries(strings(s.headers ?? s.http_headers))) headers[k] = valueOf(k, v, wants(k), say);
+    for (const of of [s.http_headers, s.headers]) {
+      for (const [k, v] of Object.entries(strings(of))) { const kept = valueOf(k, unshelled(v), wants(k), say); if (kept !== undefined) headers[k] = kept; }
+      for (const k of notText(of)) say(`${k} is left out, as its value isn't text.`);
+    }
     const fromNames = Object.entries(strings(s.env_http_headers));
     const bearer = typeof s.bearer_token_env_var === 'string' ? s.bearer_token_env_var : undefined;
     if ([...fromNames.map(([, v]) => v), ...(bearer === undefined ? [] : [bearer])].some((v) => !isVariable(v))) { refuse(notVariable); return; }
@@ -102,7 +120,18 @@ function serverOf(given: string, s: Obj, out: Pasted): void {
     return;
   }
   // A program written with its arguments in one line is split, unless it is a path, which may hold spaces.
-  const line = typeof s.command === 'string' ? (/^(?:[/~.]|[A-Za-z]:)/.test(s.command) ? [s.command] : shellWords(s.command)) : list(s.command);
+  let line = list(s.command);
+  if (typeof s.command === 'string') {
+    line = [s.command];
+    if (/\s/.test(s.command.trim()) && !/^(?:[/~.]|[A-Za-z]:)/.test(s.command)) {
+      // Windows' \ is a folder's, and only a shell's before a quote or a space.
+      const { commands, unclosed } = commandsIn(s.command.replace(/\\(?=[\w.%@-])/g, '\\\\'));
+      if (commands.length !== 1 || unclosed || commands[0]!.some((w) => /^\d?[<>]/.test(w))) { refuse('its command is a line for a shell. Give the program alone, or run it with sh -c.'); return; }
+      line = commands[0]!.map(unshelled);
+    }
+  }
+  if (some(s.args) && !Array.isArray(s.args)) { refuse('its args aren\'t a list, so it can\'t be told where each ends.'); return; }
+  if ([s.command, s.args].some((v) => Array.isArray(v) && !v.every(isText))) { refuse('its arguments aren\'t all text.'); return; }
   const words = [...line, ...list(s.args)];
   if (!words.length) { refuse('it has neither an address nor a command.'); return; }
   const [command, ...args] = words;
@@ -110,19 +139,23 @@ function serverOf(given: string, s: Obj, out: Pasted): void {
   const plainArgs = args.filter((a) => a !== '-y' && a !== '--yes');
   if (command === 'npx' && plainArgs.length === 2 && /^mcp-remote(?:@.+)?$/.test(plainArgs[0]!) && /^https?:/.test(plainArgs[1]!)) {
     const before = out.servers.length;
-    remote(plainArgs[1]!, {});
+    remote(plainArgs[1]!, {}, ['command', 'args']);
     if (out.servers.length > before) say('reached at its address, without mcp-remote.');
     return;
   }
+  if (words.some((a) => FILLED_IN.test(a))) { refuse('its command has a variable in it, which a shell or only some programs fill in. Fill it in by hand, with the value itself if it is no secret, or a variable the server reads.'); return; }
   if (words.some((a, i) => argumentHoldsSecret(a, words[i - 1]))) { refuse('its command may hold a token, and konnect can\'t name a variable there. If the server can read it from a variable, fill it in by hand with that.'); return; }
-  if (words.some((a) => FILLED_IN.test(a))) { refuse('its command has a variable in it, which only some programs fill in. Fill it in by hand, with the value itself if it is no secret, or a variable the server reads.'); return; }
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(strings(s.env ?? s.environment))) {
-    if (!isVariable(k)) { refuse(notVariable); return; }
-    env[k] = valueOf(k, v, k, say);
+  for (const of of [s.environment, s.env]) {
+    for (const [k, v] of Object.entries(strings(of))) {
+      if (!isVariable(k)) { refuse(notVariable); return; }
+      const kept = valueOf(k, unshelled(v), k, say);
+      if (kept !== undefined) env[k] = kept;
+    }
+    for (const k of notText(of)) { if (!isVariable(k)) { refuse(notVariable); return; } say(`${k} is left out, as its value isn't text.`); }
   }
   for (const k of list(s.env_vars)) { if (!isVariable(k)) { refuse(notVariable); return; } env[k] = `\${${k}}`; }
-  add({ name, command, ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}) });
+  add({ name, command, ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}) }, READ_OF_COMMAND);
 }
 
 /** A name for a server given without one: its host's, or its package's. */
@@ -137,11 +170,15 @@ function guessName(s: Obj): string {
 const isServer = (v: unknown): v is Obj => isObj(v) && ['url', 'serverUrl', 'httpUrl', 'command'].some((k) => typeof v[k] === 'string' || Array.isArray(v[k]));
 
 function fromObject(root: Obj, out: Pasted): void {
-  const vs = isObj(root.mcp) && isObj(root.mcp.servers) ? root.mcp.servers : undefined;
-  const held = [root.mcpServers, root.mcp_servers, root.servers, vs, root.mcp, root.context_servers].find(isObj);
-  if (!held && isServer(root)) { serverOf(typeof root.name === 'string' ? root.name : guessName(root), root, out); return; }
-  const servers = Object.entries(held ?? root).filter((e): e is [string, Obj] => isServer(e[1]));
-  for (const [name, s] of servers) serverOf(name, s, out);
+  const vs = isObj(root.mcp) && isObj(root.mcp.servers) ? root.mcp.servers : root.mcp;
+  const held = [root.mcpServers, root.mcp_servers, root.servers, vs, root.context_servers].filter(isObj);
+  if (!held.length && isServer(root)) { serverOf(typeof root.name === 'string' ? root.name : guessName(root), root, out); return; }
+  // With nothing to say these are servers, one that is says so of those beside it.
+  const all = held.length ? held.flatMap((h) => Object.entries(h)) : Object.values(root).some(isServer) ? Object.entries(root).filter(([, v]) => isObj(v)) : [];
+  for (const [name, s] of all) {
+    if (isServer(s)) serverOf(name, s, out);
+    else out.problems.push(`${serverName(name)}: it has neither an address nor a command konnect knows.`);
+  }
 }
 
 // ---- JSON, as it is pasted: with comments, a comma too many, or its braces left out ----
@@ -209,26 +246,56 @@ function readToml(text: string): Obj | undefined {
 
 // ---- a command that adds one ----
 
-/** Each command in some lines, as its words, as a shell splits them; a comment is left out, and nothing is expanded. */
-function commandsIn(text: string): string[][] {
+/**
+ * The commands from `from` to the end of a line, each as its words, as a shell splits them; a comment
+ * is left out. Nothing is expanded: SHELL is put before what a shell would have. `unclosed`: a quote
+ * or a bracket isn't closed, so what was read runs on past its end.
+ */
+function commandsIn(text: string, from = 0): { commands: string[][]; end: number; unclosed: boolean } {
   const out: string[][] = [[]];
   let word: string | undefined;
+  let unclosed = false;
+  let i = from;
   const end = () => { if (word !== undefined) out.at(-1)!.push(word); word = undefined; };
-  for (let i = 0; i < text.length; i++) {
+  /** What starts here that a shell fills in, whole: $(…), `…` or $NAME. */
+  const filled = (): string | undefined => {
+    if (text[i] === '`') { const to = text.indexOf('`', i + 1); if (to < 0) unclosed = true; return text.slice(i, to < 0 ? undefined : to + 1); }
+    if (text[i] !== '$') return undefined;
+    if (text[i + 1] !== '(') return /^\$(?:\{[^}\n]*\}|\w+)/.exec(text.slice(i, i + 200))?.[0];
+    let deep = 0;
+    for (let at = i + 1; at < text.length; at++) { if (text[at] === '(') deep++; else if (text[at] === ')' && --deep === 0) return text.slice(i, at + 1); }
+    unclosed = true;
+    return text.slice(i);
+  };
+  const fill = (f: string) => { word = `${word ?? ''}${SHELL}${f}`; i += f.length - 1; };
+  for (; i < text.length; i++) {
     const c = text[i]!;
-    if (c === "'") { const to = text.indexOf("'", i + 1); word = (word ?? '') + text.slice(i + 1, to < 0 ? undefined : to); i = to < 0 ? text.length : to; }
-    else if (c === '"') { word ??= ''; for (i++; i < text.length && text[i] !== '"'; i++) { if (text[i] === '\\' && /["\\$`]/.test(text[i + 1] ?? '')) i++; word += text[i]; } }
+    const f = filled();
+    if (f) fill(f);
+    else if (c === "'") { const to = text.indexOf("'", i + 1); if (to < 0) unclosed = true; word = (word ?? '') + text.slice(i + 1, to < 0 ? undefined : to); i = to < 0 ? text.length : to; }
+    else if (c === '"') {
+      word ??= '';
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        const g = filled();
+        if (g) { fill(g); continue; }
+        if (text[i] === '\\' && /["\\$`]/.test(text[i + 1] ?? '')) i++;
+        word += text[i];
+      }
+      if (i >= text.length) unclosed = true;
+    }
     else if (c === '\\') { i++; if (text[i] === '\r') i++; if (text[i] !== undefined && text[i] !== '\n') word = (word ?? '') + text[i]; }
     else if (c === '#' && word === undefined) { while (i + 1 < text.length && text[i + 1] !== '\n') i++; }
-    else if (/[\n;|&]/.test(c)) { end(); if (out.at(-1)!.length) out.push([]); }
+    else if (c === '~' && word === undefined && /^~(?:[/\s]|$)/.test(text.slice(i, i + 2))) fill('~');
+    else if (c === '\n') break;
+    else if (/[;|&]/.test(c)) { end(); if (out.at(-1)!.length) out.push([]); }
     else if (/\s/.test(c)) end();
     else word = (word ?? '') + c;
   }
   end();
-  return out.filter((w) => w.length);
+  return { commands: out.filter((w) => w.length), end: i, unclosed };
 }
 /** The words of a command. */
-export const shellWords = (line: string): string[] => commandsIn(line)[0] ?? [];
+export const shellWords = (line: string): string[] => (commandsIn(line).commands[0] ?? []).map(unshelled);
 
 /** Options of `mcp add` that take a value konnect has no use for. */
 const TAKES_VALUE = new Set(['-s', '--scope', '--client-id', '--callback-port']);
@@ -238,14 +305,16 @@ function fromCommand(words: string[], out: Pasted): void {
   const at = words.indexOf('mcp') + 1;
   if (words[at] === 'add-json') {
     const [name, given] = words.slice(at + 1).filter((w, i, all) => !w.startsWith('-') && !/^(?:-s|--scope)$/.test(all[i - 1] ?? ''));
-    const s = given === undefined ? undefined : readJson(given);
+    const s = given === undefined ? undefined : readJson(unshelled(given));
     if (name && s) serverOf(name, s, out);
+    else if (name) out.problems.push(`${serverName(name)}: its JSON can't be read.`);
     return;
   }
   const s: { url?: string; transport?: string; headers: Record<string, string>; env: Record<string, string>; bearer_token_env_var?: string } = { headers: {}, env: {} };
   const rest: string[] = [];
   const dropped: string[] = [];
   const setEnv = (v: string) => { const [k, ...x] = v.split('='); s.env[k!] = x.join('='); };
+  const setHeader = (v: string) => { const [k, ...x] = v.split(':'); s.headers[unshelled(k!).trim()] = x.join(':').trim(); };
   for (let i = at + 1; i < words.length; i++) {
     const w = words[i]!;
     if (w === '--') { rest.push(...words.slice(i + 1)); break; }
@@ -255,7 +324,7 @@ function fromCommand(words: string[], out: Pasted): void {
     if (!name) { rest.push(w); continue; }
     const value = () => inline ?? words[++i] ?? '';
     if (name === '-e' || name === '--env') { setEnv(value()); while (/^[A-Za-z_]\w*=/.test(words[i + 1] ?? '')) setEnv(words[++i]!); }
-    else if (name === '-H' || name === '--header') { const [k, ...v] = value().split(':'); s.headers[k!.trim()] = v.join(':').trim(); }
+    else if (name === '-H' || name === '--header') { setHeader(value()); while (/^[A-Za-z][\w-]*:\s/.test(words[i + 1] ?? '')) setHeader(words[++i]!); }
     else if (name === '--url') s.url = value();
     else if (name === '--bearer-token-env-var') s.bearer_token_env_var = value();
     else if (name === '-t' || name === '--transport') s.transport = value();
@@ -263,25 +332,48 @@ function fromCommand(words: string[], out: Pasted): void {
     else if (TAKES_NONE.has(name)) dropped.push(name);
     else { out.problems.push(`konnect doesn't know ${name.length > 30 ? 'an option' : name} in that command. Paste the server's JSON instead, or fill it in by hand.`); return; }
   }
-  const [name, first, ...args] = rest;
-  if (!name) return;
-  const { env, headers, ...more } = s;
+  const [given, first, ...args] = rest;
+  if (!given) return;
+  const name = unshelled(given);
   const had = out.servers.length;
-  if (s.url ?? (first && /^https?:/.test(first))) serverOf(name, { ...more, url: s.url ?? first, headers }, out);
-  else if (first) serverOf(name, { command: [first, ...args], env }, out);
+  const url = s.url ?? (first && /^https?:/.test(first) ? first : undefined);
+  // It is asked for, never given in the line: a word after it would be taken for the server's name.
+  if (dropped.includes('--client-secret') && !url) { out.problems.push('--client-secret takes no value in that command, so it can\'t be told which word is the server\'s name.'); return; }
+  const more = s.url === undefined ? args : rest.slice(1);
+  if (url !== undefined && more.length) { out.problems.push(`${serverName(name)}: there is more after its address than konnect knows. Paste the server's JSON instead, or fill it in by hand.`); return; }
+  if (url !== undefined) serverOf(name, { ...s, url }, out);
+  else if (first) serverOf(name, { ...s, command: [first, ...args] }, out);
+  else out.problems.push(`${serverName(name)}: it has neither an address nor a command.`);
   if (dropped.length && out.servers.length > had) out.notes.push(`${out.servers.at(-1)!.name}: ${dropped.join(', ')} ${dropped.length === 1 ? 'isn\'t' : 'aren\'t'} kept: sign in to it from the harness, if it asks.`);
 }
 
 const ADDS = (w: string[]) => /^(?:claude|codex)$/.test(w[0] ?? '') && w[1] === 'mcp' && /^add(?:-json)?$/.test(w[2] ?? '');
-const COMMAND = /^\s*(?:[$>%]\s+)?(?:claude|codex)\s+mcp\s+add(?:-json)?(?:\s|$)/m;
+/** A line that starts with a command that adds a server, after a prompt or sudo. */
+const COMMAND = /^[ \t]*(?:[$>%][ \t]+)?(?:sudo[ \t]+)?(?=(?:claude|codex)[ \t]+mcp[ \t]+add(?:-json)?(?:\s|$))/gm;
+/** Every such command, each read from the line it starts, so that a README's words around them (an apostrophe, say) are no part of them. */
+function fromLines(text: string, out: Pasted): void {
+  let left = '';
+  let at = 0;
+  for (const m of text.matchAll(COMMAND)) {
+    const from = m.index + m[0].length;
+    if (from < at) continue;
+    left += text.slice(at, m.index);
+    const { commands, end, unclosed } = commandsIn(text, from);
+    at = end;
+    if (unclosed) { out.problems.push('A quote or a bracket in that command isn\'t closed.'); continue; }
+    for (const w of commands) { if (ADDS(w)) fromCommand(w, out); else if (w.some((_, i) => ADDS(w.slice(i)))) left += ' claude mcp add x'; }
+  }
+  left += text.slice(at);
+  if (/(?:claude|codex)\s+mcp\s+add(?:-json)?\s+\S/.test(left.replace(/^\s*(?:#|\/\/).*$/gm, ''))) out.problems.push('Another line there mentions mcp add and isn\'t read. If it adds a server, paste it on its own.');
+}
 
 /** Every MCP server in what was pasted. Nothing found is a problem said; nothing pasted is nothing. */
 export function readMcp(pasted: string): Pasted {
   const out: Pasted = { servers: [], notes: [], problems: [] };
   // Without a README's code fence.
-  const text = pasted.replace(/^\s*```[\w-]*\s*$/gm, '').trim();
+  const text = unshelled(pasted).replace(/^\s*```[\w-]*\s*$/gm, '').trim();
   if (!text) return out;
-  if (!/^[{["]/.test(text) && COMMAND.test(text)) { for (const words of commandsIn(text)) { const w = /^[$>%]$/.test(words[0]!) ? words.slice(1) : words; if (ADDS(w)) fromCommand(w, out); } }
+  if (!/^[{["]/.test(text) && text.search(COMMAND) >= 0) fromLines(text, out);
   else {
     const root = /^\s*\[\s*mcp_servers\s*\./m.test(text) ? readToml(text) : readJson(text);
     if (root) fromObject(root, out);

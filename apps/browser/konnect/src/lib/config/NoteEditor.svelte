@@ -80,8 +80,10 @@
   async function reload() {
     problem = undefined;
     // A note first written here that someone wrote meanwhile: there is one to read now.
-    const n = isNew ? await (await session.api(team)).note(profile, name).catch(() => undefined) : (await note.refetch()).data;
-    if (n) { d.adopt({ version: n.version, value: { summary: n.summary, text: n.text } }); stale = false; if (isNew) { made = true; await goto(noteHref(team, profile, name), { replace: true }); } }
+    // One that can't be read leaves what was typed as it is.
+    let n: AgentNote | undefined;
+    try { n = isNew ? await (await session.api(team)).note(profile, name) : (await note.refetch({ throwOnError: true })).data; } catch (e) { problem = saidOf(e); }
+    if (n && !left) { d.adopt({ version: n.version, value: { summary: n.summary, text: n.text } }); stale = false; if (isNew) { made = true; await goto(noteHref(team, profile, name), { replace: true }); } }
   }
   async function remove() {
     const of = { team, profile, name };

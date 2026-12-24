@@ -19,7 +19,7 @@ export const LEVEL_IN: Record<PermissionLevel, Record<Harness, string>> = {
     codex: 'Edits and runs commands in its folder; asks to go outside it',
     opencode: 'Edits files; asks before commands and web pages',
   },
-  all: { claude: 'Never asks', codex: 'Never asks, with no sandbox', opencode: 'Never asks' },
+  all: { claude: 'Never asks', codex: 'Never asks, with no sandbox', opencode: 'Never asks, except to read a .env file' },
 };
 
 export interface Fit {
@@ -31,7 +31,7 @@ export interface Fit {
   servers: string[];
   /** Those it starts without, each with why. */
   without: { name: string; why: string }[];
-  /** Those whose program is given a variable's name as it is written, in an argument, in place of its value. */
+  /** Those whose program is given a variable's name as it is written, in its command or an argument, in place of its value. */
   unfilled: string[];
 }
 
@@ -43,7 +43,7 @@ export const fitsOf = (d: Pick<ProfileDraft, 'level' | 'mcp' | 'models'>): Fit[]
     harness, name: HARNESS_NAMES[harness], ...(model ? { model } : {}), level: LEVEL_IN[d.level][harness],
     servers: d.mcp.map((s) => s.name).filter((n) => !without.some((w) => w.name === n)), without,
     // konnect passes arguments as they are, and only Claude Code fills one in.
-    unfilled: harness === 'claude' ? [] : d.mcp.filter((s) => s.args?.some((a) => a.includes('${'))).map((s) => s.name),
+    unfilled: harness === 'claude' ? [] : d.mcp.filter((s) => [s.command, ...(s.args ?? [])].some((a) => a?.includes('${'))).map((s) => s.name),
   };
 });
 

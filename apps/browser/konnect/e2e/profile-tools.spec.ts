@@ -227,3 +227,64 @@ test('a profile left while it is being saved is written, and leaves the one open
   await expect(page.getByTestId('profile-purpose')).toHaveValue('The second');
   expect((await (await ann()).readConfig(a)).profile?.purpose).toBe('Sent');
 });
+
+test('what stays on the page isn\'t asked about: a new note saved while more is typed, and an artifact opened beside it', async ({ page }) => {
+  const name = `new-${stamp()}`;
+  // Signed in and known first: the page is drawn again once konnect says whose it is, and nothing typed before stays.
+  await signIn(page);
+  await page.goto(`${KONNECT}/hub/note?name=${name}&fresh=1`);
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.route('**/mcp', async (route) => { if (route.request().headers()['mcp-name'] === 'konjir_write_note') await held; await route.continue(); });
+  await page.getByTestId('note-summary').fill('A line');
+  await page.getByTestId('note-text').fill('Sent');
+  await page.getByTestId('note-save').click();
+  await expect(page.getByTestId('note-save')).toHaveText('Saving…');
+  await page.getByTestId('note-text').fill('Sent, and more');
+  go();
+  await expect(page).toHaveURL(`${KONNECT}/hub/note?name=${name}`);
+  await expect(page.getByTestId('ask')).not.toBeVisible();
+  await expect(page.getByTestId('note-text')).toHaveValue('Sent, and more');
+  await page.evaluate((to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }, `/hub/note?name=${name}&artifact=none-of-this-name`);
+  await expect(page).toHaveURL(/artifact=/);
+  await expect(page.getByTestId('ask')).not.toBeVisible();
+  await expect(page.getByTestId('note-text')).toHaveValue('Sent, and more');
+});
+
+test('a jump through history onto another page\'s finder is asked about too', async ({ page }) => {
+  const name = `jump-${stamp()}`;
+  await (await ann()).setProfile(name, { purpose: 'Before' });
+  await signIn(page, `/hub/profiles/${name}`);
+  await expect(page.getByTestId('profile-purpose')).toHaveValue('Before');
+  await find(page, 'agents', 'agents');
+  await expect(page).toHaveURL(`${KONNECT}/hub/agents`);
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByTestId('finder')).toBeVisible();
+  await page.evaluate((url) => {
+    const nav = (window as unknown as { navigation: { entries(): { url: string }[]; currentEntry: { index: number } } }).navigation;
+    history.go(nav.entries().findIndex((e) => e.url === url) - nav.currentEntry.index);
+  }, `${KONNECT}/hub/profiles/${name}`);
+  await expect(page.getByTestId('profile-purpose')).toHaveValue('Before');
+  await page.getByTestId('profile-purpose').fill('Typed');
+  await page.evaluate(() => { const nav = (window as unknown as { navigation: { entries(): unknown[]; currentEntry: { index: number } } }).navigation; history.go(nav.entries().length - 1 - nav.currentEntry.index); });
+  await expect(page.getByTestId('ask')).toContainText('Leave without saving?');
+  await page.getByTestId('ask-cancel').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/profiles/${name}`);
+  await expect(page.getByTestId('profile-purpose')).toHaveValue('Typed');
+});
+
+test('a reload that can\'t be read leaves what was typed', async ({ page }) => {
+  const name = `reload-${stamp()}`;
+  await (await ann()).setProfile(name, { purpose: 'Before' });
+  await signIn(page, `/hub/profiles/${name}`);
+  await page.getByTestId('profile-purpose').fill('Typed');
+  await (await ann()).setProfile(name, { purpose: 'Elsewhere' }, 1);
+  await expect(page.getByTestId('reload')).toBeVisible();
+  await page.route('**/mcp', (route) => (route.request().headers()['mcp-name'] === 'konjir_read_agent_config' ? route.abort() : route.continue()));
+  await page.getByTestId('reload').click();
+  await expect(page.getByTestId('profile-problem')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('profile-purpose')).toHaveValue('Typed');
+  await page.unroute('**/mcp');
+  await page.getByTestId('reload').click();
+  await expect(page.getByTestId('profile-purpose')).toHaveValue('Elsewhere');
+});

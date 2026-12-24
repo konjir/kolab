@@ -14,7 +14,15 @@ const MOST = 4_000_000;
 
 /** The lines of `after` against `before`'s, by their longest run in common. */
 export function lineDiff(before: string, after: string): Line[] {
-  const a = before === '' ? [] : before.split('\n'), b = after === '' ? [] : after.split('\n');
+  const all = before === '' ? [] : before.split('\n'), next = after === '' ? [] : after.split('\n');
+  // What both start and end with needs no looking for, which leaves little to compare in most changes.
+  let head = 0, tail = 0;
+  while (head < all.length && head < next.length && all[head] === next[head]) head++;
+  while (tail < all.length - head && tail < next.length - head && all[all.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+  const same = (lines: string[]) => lines.map((text): Line => ({ kind: 'same', text }));
+  return [...same(all.slice(0, head)), ...between(all.slice(head, all.length - tail), next.slice(head, next.length - tail)), ...same(all.slice(all.length - tail))];
+}
+function between(a: string[], b: string[]): Line[] {
   if (a.length * b.length > MOST) return [...a.map((text): Line => ({ kind: 'out', text })), ...b.map((text): Line => ({ kind: 'in', text }))];
   const w = b.length + 1;
   const len = new Uint32Array((a.length + 1) * w);

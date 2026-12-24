@@ -24,7 +24,7 @@
     /** How it can have changed meanwhile, as Moved says it. Left out: an agent of the person's wrote to it, or they did somewhere else. */
     who?: string;
     read: { text: string; version: number } | undefined;
-    /** Reads them again: what is there now. */
+    /** Reads them again: what is there now. Throws when they can't be. */
     refetch: () => Promise<{ instructions: { text: string; version: number } } | undefined>;
     /** Writes `text` over the version read, and gives what is kept then. Left out: the person's own instructions in `team`. */
     save?: (text: string, version: number) => Promise<{ text: string; version: number }>;
@@ -63,7 +63,9 @@
   }
   async function reload() {
     problem = undefined;
-    const r = (await refetch())?.instructions;
+    // Ones that can't be read leave what was typed as it is.
+    let r: { text: string; version: number } | undefined;
+    try { r = (await refetch())?.instructions; } catch (e) { problem = saidOf(e); }
     if (r) { d.adopt({ version: r.version, value: r.text }); stale = false; }
   }
 </script>

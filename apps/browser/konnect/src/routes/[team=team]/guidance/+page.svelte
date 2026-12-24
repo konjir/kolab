@@ -49,7 +49,7 @@
   }
   /** Reads it again, for the editor to take in place of a draft that was refused. */
   const refetch = async () => {
-    const c = (await config.refetch()).data;
+    const c = (await config.refetch({ throwOnError: true })).data;
     return c && { instructions: c.guidance ?? NO_TEAM_GUIDANCE };
   };
 </script>
