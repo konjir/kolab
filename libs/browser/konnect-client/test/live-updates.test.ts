@@ -121,6 +121,35 @@ test('newerInto adds to the first page, each message once, and keeps the older p
   expect(newerInto(data, { messages: [m('m9')], newer: 'n1' }).pages[0]!.newer).toBe('n1');
 });
 
+test('two reads after the same newest that overlap: neither loses what the other has, nor puts older messages before newer', () => {
+  const data: ConversationData = { pages: [{ messages: [m('m10')] }], pageParams: [{}] };
+  const ids = (d: ConversationData) => d.pages[0]!.messages.map((x) => x.id);
+  const small = { messages: [m('m12'), m('m11')] };
+  const burst = { messages: [m('m14'), m('m13'), m('m12'), m('m11')], newer: 'n14' };
+  // The small one first, then the burst: the rest of the burst, and that more remains.
+  const both = newerInto(newerInto(data, small), burst);
+  expect(ids(both)).toStrictEqual(['m14', 'm13', 'm12', 'm11', 'm10']);
+  expect(both.pages[0]!.newer).toBe('n14');
+  // The burst first: the small one, answered late, adds nothing, and what remains is still known.
+  const other = newerInto(newerInto(data, burst), small);
+  expect(ids(other)).toStrictEqual(['m14', 'm13', 'm12', 'm11', 'm10']);
+  expect(other.pages[0]!.newer).toBe('n14');
+});
+
+test('a conversation konnect never answers for: reading its newest gives up in time, and a late answer changes nothing; one paged through is short of its newest', async () => {
+  const qc = new QueryClient(QUERY_CLIENT);
+  const key = keys.conversation('hub', 'channel', 'general');
+  const held: ConversationData = { pages: [{ messages: [m('m5')] }], pageParams: [{ cursor: 'n3' }] };
+  qc.setQueryData(key, held);
+  expect(shortOfNewest(qc, key)).toBe(true);
+  let answer!: (p: never) => void;
+  const channelMessages = () => new Promise<never>((r) => { answer = r; });
+  await expect(readNewest(qc, async () => ({ channelMessages }) as unknown as KonnectApi, key, 20)).rejects.toThrow('in time');
+  answer({ messages: [{ ...m('m9'), mentions: [] }], next: null, newer: null } as never);
+  await new Promise((r) => setTimeout(r, 10));
+  expect(qc.getQueryData(key)).toStrictEqual(held);
+});
+
 test('a conversation short of its newest is read again from there; what is read after its old newest meanwhile is left out; one that fails keeps what is held', async () => {
   const qc = new QueryClient(QUERY_CLIENT);
   const key = keys.conversation('hub', 'channel', 'general');

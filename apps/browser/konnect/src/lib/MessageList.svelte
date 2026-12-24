@@ -329,7 +329,7 @@
   {#if loadingNewer}<p class="loading bottom" role="status">Loading newer messages…</p>{/if}
   {#if copied}<p class="copied" role="status" data-testid="copied">Copied</p>{/if}
   {#if away}
-    <button type="button" class="jump" onclick={toNewest} aria-busy={jumping} aria-live="polite" data-testid="jump-newest">
+    <button type="button" class="jump" onclick={toNewest} aria-live="polite" data-testid="jump-newest">
       {#if jumping}Going to the newest…{:else if hasNewer && jumpFailed}Couldn't read the newest. <strong>Try again</strong>{:else if hasNewer}You're reading older messages. <strong>Jump to the newest</strong>{:else}<strong>Jump to the newest</strong>{/if}
     </button>
   {/if}
