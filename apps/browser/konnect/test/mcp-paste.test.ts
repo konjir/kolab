@@ -109,6 +109,8 @@ describe('a secret with its name beside it is found wherever the two are', () =>
     ['-c', 'npx -y db-mcp --password hunter2'], ['-lc', 'x --api-key "hunter2" y'], ['--db.password', 'hunter2'], ['--password', '-hunter2'], ['-c', 'x --config "{\\"apiKey\\":\\"hunter2\\"}"'], ['--password="no hunter2"'],
     ['root:hunter2@tcp(localhost:3306)/app'], ['root:p/hunter2@tcp(localhost:3306)/app'], ['admin:hunter2@db.example.com:5432/app'], ['--proxy', 'user:hunter2@proxy:80'], ['--user', 'admin:hunter2'], ['--user=admin:hunter2'],
     ['--dbpass', 'hunter2'], ['--dbpass=hunter2'], ['--accesskey', 'hunter2'], ['jdbc:sqlserver://h:1433;user=sa;password=hunter2'], ['https://x.example/token=hunter2/mcp'],
+    ['Driver={ODBC Driver 18 for SQL Server};Server=h;UID=sa;PWD={hunter2}'], ['--server', 'name=a,url=https://x.example,token=hunter2'], ['//admin:hunter2@host/db'], ['-c', 'curl -uadmin:hunter2 x'], ['--login', 'admin:hunter2'], ['-c', 'x `y --password hunter2`'], ['/password:hunter2'], ['password[]=hunter2'],
+    ['--connectionString', 'mongodb://u:hunter2@localhost/db'], ['--auth', 'hunter2'], ['--set', 'password', 'hunter2'], ['--header', 'X-Api-Key', 'hunter2'],
   ];
   test.each(args)('%s %s %s', (...a) => {
     const r = readMcp(JSON.stringify({ x: { command: 'x', args: a.filter((v) => typeof v === 'string') } }));
@@ -119,7 +121,7 @@ describe('a secret with its name beside it is found wherever the two are', () =>
     for (const command of ['/usr/local/bin/db-mcp --password hunter2', 'db-mcp --password hunter2']) expect(readMcp(JSON.stringify({ x: { command } }))).toMatchObject({ servers: [], problems: [expect.any(String)] });
   });
   test('in an address', () => {
-    for (const url of ['https://x.example/token=hunter2/mcp', 'https://x.example/key/hunter2/mcp', 'https://x.example/mcp;key=hunter2', 'https://x.example/mcp?account_key=482913']) expect(readMcp(JSON.stringify({ x: { url } })), url).toMatchObject({ servers: [], problems: [expect.stringContaining('may hold a token')] });
+    for (const url of ['https://x.example/token=hunter2/mcp', 'https://x.example/key/hunter2/mcp', 'https://x.example/mcp;key=hunter2', 'https://x.example,token=hunter2', 'https://x.example/auth-token/hunter2/mcp', 'https://x.example/authToken/hunter2', 'https://x.example/mcp?account_key=482913']) expect(readMcp(JSON.stringify({ x: { url } })), url).toMatchObject({ servers: [], problems: [expect.stringContaining('may hold a token')] });
     expect(readMcp('{"x":{"command":"x","env":{"DB_URL":"sqlserver://h:1433;user=sa;password=hunter2","J":"jdbc:sqlserver://h;password=hunter2"}}}').servers).toMatchObject([{ env: { DB_URL: '${DB_URL}', J: '${J}' } }]);
   });
   test('a number is a secret under a secret\'s name, unless it is a count of them', () => {
@@ -140,7 +142,10 @@ describe('nothing is dropped or altered in silence', () => {
     ['{"x":{"command":"npx","args":["foo"],"headers":{"X-A":"b"}}}', 'headers isn\'t kept'], ['claude mcp add x --header "X-A: b" -- npx foo', 'headers isn\'t kept'], ['{"x":{"command":"npx","args":["mcp-remote","https://x.example/mcp"],"env":{"A_B":"c"}}}', 'A_B isn\'t kept'],
     ['{"x":{"url":"https://x.example/mcp","command":"npx","args":["foo"]}}', 'command, args aren\'t kept'], ['{"x":{"command":"npx","args":"-y foo"}}', 'aren\'t a list'], ['{"x":{"command":"npx","args":["a",null]}}', 'aren\'t all text'], ['{"x":{"command":"x","env":{"A":null,"B":{}}}}', 'A is left out'],
     ['{"mcpServers":{"a":{"command":"a"},"b":{"type":"http","endpoint":"https://b.example"}}}', 'b: it has neither'], ['claude mcp add a https://a.example/mcp\nclaude mcp add-json b \'{"url\'', 'b: its JSON'], ['claude mcp add a https://a.example/mcp more', 'more after its address'],
-    ['claude mcp add a https://a.example/mcp\nThen run claude mcp add b https://b.example/mcp', 'Another line'], ['{"x":{"command":"cd /srv && npx foo"}}', 'a line for a shell'], ['claude mcp add a -- npx "foo', 'isn\'t closed'],
+    ['claude mcp add a https://a.example/mcp\nThen run claude mcp add b https://b.example/mcp', 'Another line'],
+    ['{"x":{"command":"x","env":["A=b"]}}', 'its env isn\'t'], ['{"x":{"command":"x","env":"A=b"}}', 'its env isn\'t'], ['{"x":{"command":"x","env_vars":"A"}}', 'its env_vars isn\'t'], ['{"x":{"url":"https://x.example/mcp","headers":["A: b"]}}', 'its headers isn\'t'],
+    ['claude mcp add x https://x.example/mcp\n  --header "X-Region: eu"', 'starts with an option'], ['claude mcp add x https://x.example/mcp?region=eu&project=abc', 'needs quotes'], ['claude mcp add x -- npx foo | tee log', 'isn\'t read'],
+    ['claude mcp add a https://a.example/mcp\n{"mcpServers":{"b":{"command":"b"}}}', 'Another line'], ['claude mcp add a https://a.example/mcp\ngemini mcp add b https://b.example/mcp', 'Another line'], ['{"x":{"type":"ws","url":"https://x.example/mcp"}}', 'WebSocket'], ['{"x":{"url":"https://x.example/mcp","serverUrl":"https://y.example/mcp"}}', 'more than one address'], ['{"x":{"command":"cd /srv && npx foo"}}', 'a line for a shell'], ['claude mcp add a -- npx "foo', 'isn\'t closed'],
     ['claude mcp add --transport http --client-secret hunter2 x https://x.example/mcp', '--client-secret takes no value'],
   ])('%s', (text, says) => { expect(said(text)).toContain(says); expect(said(text)).not.toContain('hunter2'); });
   test('every server is read, wherever it is listed', () => {
@@ -163,7 +168,11 @@ describe('nothing is dropped or altered in silence', () => {
   test('a big paste is read without holding the page up', () => {
     const at = performance.now();
     readMcp(JSON.stringify({ x: { command: 'x', args: ['a'.repeat(60_000), 'a:='.repeat(5_000)] } }));
+    readMcp(JSON.stringify({ x: { command: 'x', args: ['QUJD'.repeat(15_000)] } }));
+    // The most that is looked through, made of what patterns are slowest on.
+    for (const u of [':', '=:', 'a:=', 'a://:', 'key: ', '"', 'a@', '/']) { const s = u.repeat(1000 / u.length); readMcp(JSON.stringify({ x: { command: 'x', args: Array(20).fill(s) }, y: { url: `https://x.example/${s.slice(20)}` }, z: { command: 'x', env: { A: s } } })); }
     expect(performance.now() - at).toBeLessThan(1000);
+    for (const odd of ['{"command":[{"toString":1}]}', '{"url":"https://x.example/mcp","type":{"toString":1}}']) expect(() => readMcp(odd)).not.toThrow();
   });
 });
 
@@ -178,6 +187,8 @@ describe('an ordinary configuration comes through as it is', () => {
     ['uv', '--directory', '/Users/me/src/server', 'run', 'main.py'], ['npx', '@playwright/mcp@latest', '--port', '8931', '--caps=vision,pdf'], ['npx', '-y', 'firebase-tools@latest', 'experimental:mcp'],
     ['docker', 'run', '-u', '1000:1000', '-p', '8080:80', '-v', '/srv/a:/b', `ghcr.io/x/token-server:1.2@sha256:${'0a'.repeat(32)}`], ['npx', '-y', 'npm:foo@1.2.3', '--no-auth', 'server.js'], ['uvx', '--from', 'git+https://github.com/oraios/serena', 'serena', 'start-mcp-server', '--context', 'ide-assistant'],
     ['npx', 'x', '--token-file', '/run/token', '--no-auth', '--verbose', '--key-path=/etc/key.pem'], ['npx', '-y', '@supabase/mcp-server-supabase@latest', '--read-only', '--project-ref=abc'], ['python', '-m', 'server', '--registry', 'https://registry.npmjs.org/'],
+    ['npx', 'x', '--config', '{"package":"@scope/x"}'], ['npx', 'x', '--config', '{"email":"me@x.example"}'], ['npx', '-y', 'github:foo/bar@v1.2'], ['docker', 'run', '--user', 'node:node', 'img'], ['uvx', '--from', 'git+https://github.com/turnkey/mcp-server', 'x'], ['npx', 'x', 'https://x.example/session/default/mcp', 'https://auth.example.com:8443/mcp'],
+    ['npx', '-y', 'mongodb-mcp-server', '--connectionString', 'mongodb://localhost:27017/db'], ['npx', 'x', '--auth', 'none', '--auth-timeout', '60', '--model', 'claude-3-5-sonnet-20241022'],
   ])('%s %s %s %s', (command, ...args) => {
     expect(readMcp(JSON.stringify({ mcpServers: { x: { command, args } } }))).toEqual({ servers: [{ name: 'x', command, args, unasked: false }], notes: [], problems: [] });
   });
