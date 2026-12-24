@@ -9,7 +9,7 @@ import type * as Core from '@tanstack/svelte-query';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { KonnectApi, Msg, PageAt } from '../src/api.ts';
 import {
-  QUERY_CLIENT, conversationQuery, keys, liveUpdates, markedRead, newerInto, onAgentsUpdate, onAnswersUpdate, teamCountsInto, whenAgentsUpdate, type ConversationData,
+  QUERY_CLIENT, conversationQuery, keys, liveUpdates, markedRead, newerInto, onAgentsUpdate, onAnswersUpdate, readNewer, readNewest, shortOfNewest, teamCountsInto, whenAgentsUpdate, type ConversationData,
 } from '../src/query.ts';
 
 // TanStack's core, as svelte-query has it, without Svelte's components (which Node can't load).
@@ -119,6 +119,35 @@ test('newerInto adds to the first page, each message once, and keeps the older p
   expect(newerInto(data, { messages: [] })).toBe(data);
   // More than a page came: the first page pages on toward the newer ones.
   expect(newerInto(data, { messages: [m('m9')], newer: 'n1' }).pages[0]!.newer).toBe('n1');
+});
+
+test('a conversation short of its newest is read again from there; what is read after its old newest meanwhile is left out; one that fails keeps what is held', async () => {
+  const qc = new QueryClient(QUERY_CLIENT);
+  const key = keys.conversation('hub', 'channel', 'general');
+  const ids = () => qc.getQueryData<ConversationData>(key)!.pages.map((p) => p.messages.map((x) => x.id));
+  const page = (messages: string[], more: object = {}) => ({ messages: messages.map((id) => ({ ...m(id), mentions: [] })), next: null, newer: null, ...more });
+  const channelMessages = vi.fn(async (_c: string, at?: PageAt) => (at?.after ? page(['m5', 'm4'], { newer: 'n5' }) : page(['m9', 'm8'], { next: 'c8' })) as never);
+  const api = async () => ({ channelMessages }) as unknown as KonnectApi;
+  const held: ConversationData = { pages: [{ messages: [m('m5'), m('m4')], newer: 'n5' }, { messages: [m('m3')] }], pageParams: [{ cursor: 'n3' }, {}] };
+  qc.setQueryData(key, held);
+  expect(shortOfNewest(qc, key)).toBe(true);
+  await expect(readNewest(qc, async () => { throw new Error('offline'); }, key)).rejects.toThrow('offline');
+  expect(qc.getQueryData(key)).toStrictEqual(held);
+  await readNewest(qc, api, key);
+  expect(ids()).toStrictEqual([['m9', 'm8']]);
+  expect(qc.getQueryData<ConversationData>(key)!.pageParams).toStrictEqual([{}]);
+  expect(shortOfNewest(qc, key)).toBe(false);
+
+  // A live update's read, after what was the newest, answered once the newest are in.
+  qc.setQueryData(key, { pages: [{ messages: [m('m3')] }], pageParams: [{}] });
+  let answer!: () => void;
+  const waits = new Promise<void>((r) => { answer = r; });
+  const slow = readNewer(qc, async () => { await waits; return api(); }, key);
+  await readNewest(qc, api, key);
+  answer();
+  await slow;
+  expect(ids()).toStrictEqual([['m9', 'm8']]);
+  expect(shortOfNewest(qc, key)).toBe(false);
 });
 
 test('a conversation marked read here has no unread in the lists held, nor in its team\'s counts, with nothing read again', () => {
