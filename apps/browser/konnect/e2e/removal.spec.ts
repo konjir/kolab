@@ -156,6 +156,35 @@ test('a conversation with Ann\'s agent, cleared from its row in Chats, from its 
   await expect(earlier).toHaveCount(2);
   await expect(earlier.first()).toHaveClass(/cleared/);
 
+  // Sent with them shown, a message is there once they are hidden, too; and sent then, once they are
+  // shown: with no live stream, whose signal would have each read again whatever sending did.
+  const quiet = await ann.newPage();
+  await quiet.route(`${KONNECT}/mcp`, (route) => (route.request().postData()?.includes('subscriptions/listen') ? route.abort() : route.continue()));
+  await quiet.goto(`${KONNECT}/hub/c/dm/ann-kj`);
+  const messages = quiet.getByTestId('message');
+  const before = messages.filter({ hasText: `ask ${RUN}` });
+  const show = async () => { await quiet.getByTestId('show-earlier').click(); await expect(before).toHaveCount(2); };
+  const hide = async () => { await quiet.getByTestId('hide-earlier').click(); await expect(before).toHaveCount(0); };
+  const send = async (text: string) => {
+    await quiet.getByTestId('composer').fill(`${text} ${RUN}`);
+    await quiet.getByTestId('send').click();
+    await expect(messages.filter({ hasText: text })).toHaveCount(1);
+    // Long enough for what sending reads to be read.
+    await quiet.waitForTimeout(1_000);
+    await expect(messages.filter({ hasText: text })).not.toContainText('Sending…');
+  };
+  // Each way read once, so neither is read again for being new.
+  await show();
+  await hide();
+  await show();
+  await send('while shown');
+  await hide();
+  await expect(messages.filter({ hasText: 'while shown' })).toHaveCount(1);
+  await send('while hidden');
+  await show();
+  await expect(messages.filter({ hasText: 'while hidden' })).toHaveCount(1);
+  await quiet.close();
+
   // The header's menu offers the same, from the conversation.
   await k.sendMessage('ann-kj', `third ask ${RUN}`);
   await page.getByTestId('conversation-menu-open').click();
