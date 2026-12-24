@@ -181,8 +181,8 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}`);
     await expect(page.getByTestId('agent-owner')).toHaveText('Your agent');
     // It needs nothing of her, so the list has no row for that; it is signed in here, as its own token says.
-    await expect(page.getByTestId('agent-facts').locator('dt')).toHaveText(['State', 'Sign-in', 'Harness', 'Machine', 'Level', 'Profile', 'konnect']);
-    await expect(page.getByTestId('agent-facts').locator('dd')).toHaveText(['Idle', 'Signed in here', 'Codex 0.179.0', 'build-box', 'edits', `${profile}, version 1 (version 2 now)`, '0.13.0']);
+    await expect(page.getByTestId('agent-facts').locator('dt')).toHaveText(['State', 'Sign-in', 'Harness', 'Machine', 'Permissions', 'Profile', 'konnect']);
+    await expect(page.getByTestId('agent-facts').locator('dd')).toHaveText(['Idle', 'Signed in here', 'Codex 0.179.0', 'build-box', 'Edits', `${profile}, version 1 (version 2 now)`, '0.13.0']);
     await expect(page.getByTestId('agent-needs')).toHaveCount(0);
     await expect(page.getByTestId('agent-behind')).toContainText(`Profile ${profile} is at version 2 now`);
     await expect(page.getByTestId('agent-runs-unsaid')).toHaveCount(0);
@@ -194,14 +194,14 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     await expect(select).toHaveValue('');
     // What a profile is, which the select is described by; under it, what the choice gives, None's too, by when it reaches a running agent.
     await expect(select).toHaveAccessibleDescription(/reusable setup.*doesn't restart the agent/s);
-    await expect(page.getByTestId('agent-profile-gives')).toContainText('It asks before it changes anything.');
-    await expect(page.getByTestId('agent-profile-gives').locator('h3')).toHaveText(['With no profile']);
+    await expect(page.getByTestId('agent-profile-gives')).toContainText('With no profile it has your own instructions and memory');
+    await expect(page.getByTestId('agent-profile-start').locator('li')).toHaveText(['Takes work from: Only me', 'Permissions: Ask', 'Woken by: Mentions, direct messages']);
     await expect(page.getByTestId('agent-profile-open')).toHaveCount(0);
     await select.selectOption(profile);
     await expect(page.getByTestId('agent-profile-changed')).toHaveText(`Saved: ${profile}. ${label} is running: it gets the instructions, memory and schedules shortly, or when its current turn ends. Restart it to apply the rest.`);
     expect((await ann.myAgents()).agents.find((a) => a.agent === actor)?.profile).toBe(profile);
-    await expect(page.getByTestId('agent-profile-gives')).toContainText('For the agent\'s page');
-    await expect(page.getByTestId('agent-profile-gives').locator('h3')).toHaveText(['Applies without a restart', 'Applies after a restart']);
+    await expect(page.getByTestId('agent-profile-gives')).toContainText('Without a restart it gets the profile\'s instructions, memory and schedules.');
+    await expect(page.getByTestId('agent-profile-gives')).toContainText('After a restart it gets the rest:');
     await expect(page.getByTestId('agent-profile-open')).toHaveAttribute('href', `/hub/profiles/${profile}`);
     await page.reload();
     await expect(page.getByTestId('agent-profile')).toHaveValue(profile);

@@ -71,7 +71,7 @@ test('two versions differ in the parts that changed, by the names their page giv
   const after = content({ instructions: 'Be kind.\nBe thorough.', permissions: { level: 'ask' }, models: {} });
   expect(changesBetween(content(), after)).toEqual([
     { name: 'Instructions', lines: [{ kind: 'same', text: 'Be kind.' }, { kind: 'out', text: 'Be brief.' }, { kind: 'in', text: 'Be thorough.' }] },
-    { name: 'What it can do without asking', lines: [{ kind: 'out', text: 'Edits' }, { kind: 'in', text: 'Ask' }] },
+    { name: 'Permissions', lines: [{ kind: 'out', text: 'Edits' }, { kind: 'in', text: 'Ask' }] },
     { name: 'Model', lines: [{ kind: 'out', text: 'Claude Code: opus' }] },
   ]);
   expect(changesBetween({ summary: 'a', text: 'x' }, { summary: 'a', text: 'y' }).map((c) => c.name)).toEqual(['Note']);

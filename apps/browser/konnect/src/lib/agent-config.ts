@@ -156,7 +156,7 @@ export function changesOf(read: ProfileDraft, d: ProfileDraft): ProfileChanges {
 /**
  * When a saved change reaches an agent already running: `live`, soon after, as konnect's CLI tells it
  * (changeNotice, config.ts; ScheduleTimer); `start`, once it is restarted, being fixed as it starts
- * (saidHere, levelFor and profileStart, cmd-agent.ts). This changes when the CLI does.
+ * (profileSays, levelFor and profileStart, cmd-agent.ts). This changes when the CLI does.
  */
 export type Reach = 'live' | 'start';
 export const REACHES: Record<Reach, { title: string; says: string }> = {
@@ -164,15 +164,19 @@ export const REACHES: Record<Reach, { title: string; says: string }> = {
   start: { title: 'Applies after a restart', says: 'A running agent keeps what it started with until you stop it and start it again.' },
 };
 
-/** Each of a profile's settings by the name its page gives it, and when a change to it reaches a running agent. */
+/**
+ * Each of a profile's settings by its one name, wherever a screen speaks of it, and `konnect profile
+ * show` too (settings, apps/konnect/src/cmd-config.ts); and when a change to it reaches a running
+ * agent. Who gives it work is one setting, kept in two fields: its owner's leads count with "Only me".
+ */
 export const SETTINGS = {
   purpose: { name: 'Purpose', reach: 'live' },
   instructions: { name: 'Instructions', reach: 'live' },
   schedules: { name: 'Schedules', reach: 'live' },
-  act_for: { name: 'Who can give it work', reach: 'start' },
-  directed_by: { name: 'Agents that can give it work', reach: 'start' },
-  permissions: { name: 'What it can do without asking', reach: 'start' },
-  wake_on: { name: 'Channels that wake it', reach: 'start' },
+  act_for: { name: 'Takes work from', reach: 'start' },
+  directed_by: { name: 'Takes work from', reach: 'start' },
+  permissions: { name: 'Permissions', reach: 'start' },
+  wake_on: { name: 'Woken by', reach: 'start' },
   models: { name: 'Model', reach: 'start' },
   mcp: { name: 'MCP servers', reach: 'start' },
 } as const satisfies Partial<Record<keyof ProfileChanges, { name: string; reach: Reach }>>;
@@ -188,11 +192,24 @@ export interface RunningAgent { name: string; ours: boolean }
  */
 export const startUnknown = (runs: AgentRuns | null | undefined) => !runs?.harness;
 
+/** What a profile, or none, gives an agent of those settings a restart applies, in a few words each. */
+export function givesSaid(p: Pick<AgentProfile, 'act_for' | 'directed_by' | 'permissions' | 'wake_on'> & Partial<Pick<AgentProfile, 'models' | 'mcp'>> | undefined): { name: string; says: string }[] {
+  const from = actForShown(p?.act_for);
+  const models = HARNESSES.flatMap((h) => (p?.models?.[h] ? [`${p.models[h]} in ${HARNESS_NAMES[h]}`] : []));
+  return [
+    { name: SETTINGS.act_for.name, says: [ACT_FOR_CHOICES.find((c) => c.value === from)!.label, ...(from === 'me' ? p?.directed_by ?? [] : [])].join(', ') },
+    { name: SETTINGS.permissions.name, says: LEVEL_CHOICES.find((c) => c.value === (p?.permissions?.level ?? 'ask'))!.label },
+    { name: SETTINGS.wake_on.name, says: ['Mentions', 'direct messages', ...(p?.wake_on ?? []).map((c) => `#${c}`)].join(', ') },
+    ...(models.length ? [{ name: SETTINGS.models.name, says: models.join(', ') }] : []),
+    ...(p?.mcp?.length ? [{ name: SETTINGS.mcp.name, says: p.mcp.map((m) => m.name).join(', ') }] : []),
+  ];
+}
+
 /** Said once a profile is saved: what became of the change in the agents that run with it. `running` is undefined when that isn't known. */
 export function savedSaid(changes: ProfileChanges, running: readonly RunningAgent[] | undefined): string {
   if (!running) return 'Saved.';
   if (running.length === 0) return 'Saved. None of your agents is running with this profile, so the change applies when you next start one.';
-  const of = (reach: Reach) => Object.entries(SETTINGS).filter(([k, s]) => k in changes && s.reach === reach).map(([, s]) => s.name);
+  const of = (reach: Reach) => [...new Set(Object.entries(SETTINGS).filter(([k, s]) => k in changes && s.reach === reach).map(([, s]) => s.name))];
   const live = of('live'), start = of('start');
   const names = (ours: boolean) => running.filter((a) => a.ours === ours).map((a) => a.name);
   const ours = names(true), others = names(false);
@@ -297,7 +314,7 @@ export function codexLeavesOut(server: string, renamed: readonly (readonly [stri
 /** Said where a value is typed. */
 export const NAME_A_VARIABLE = 'Name a variable, as ${GITHUB_TOKEN}, instead of typing a token: the profile is kept by the service, and each machine supplies the value.';
 /** Said under the switch. */
-export const UNASKED_EXPLAINED = 'Off, the harness asks before it uses this server\'s tools at ask and edits, as for any tool. At all, nothing is asked either way.';
+export const UNASKED_EXPLAINED = 'Off, the agent asks before it uses this server\'s tools, unless Permissions is All.';
 
 /**
  * The names a profile may pick from, and those it holds that the team no longer has: `held`, what

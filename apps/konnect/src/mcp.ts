@@ -1061,7 +1061,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
         if (!there && list.length >= MAX_SCHEDULES) throw new Error(`profile ${profile.name} has ${list.length} schedules, the most one keeps (${MAX_SCHEDULES}): remove one first (konnect_schedule_remove)`);
         const r = await c.setProfile(profile.name, { schedules: [...list.filter((s) => s.name !== next.name), next] }, profile.version);
         await keepNow(c);
-        return { text: `The schedule ${next.name} is ${there ? 'written over' : 'set'} in profile ${r.profile.name} (version ${r.profile.version}): ${timeSays(next)}${next.while_idle ? '' : `, next ${at(schedules.when(next.name))}`}. It fires while you run, as a turn of its own; one that comes due while you aren't running is not made up, unless a machine of your owner's that hosts remembers you and starts you for it.`, data: { profile: r.profile.name, schedule: next, version: r.profile.version } };
+        return { text: `The schedule ${next.name} is ${there ? 'written over' : 'set'} in profile ${r.profile.name} (version ${r.profile.version}): ${timeSays(next)}${next.while_idle ? '' : `, next ${at(schedules.when(next.name))}`}. It fires while you run, as a turn of its own; one that comes due while you aren't running is not made up.`, data: { profile: r.profile.name, schedule: next, version: r.profile.version } };
       }));
 
       server.registerTool('konnect_schedule_remove', {

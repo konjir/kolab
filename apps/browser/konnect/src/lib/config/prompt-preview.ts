@@ -13,7 +13,7 @@ import {
 import { profileHref, teamHref } from '../routes.ts';
 
 /** The line under the preview: what it can't know of the machine the agent runs on. */
-export const PREVIEW_SAID = 'As this release of konnect writes it. What is typed on the machine (`--act-for`, `--system-prompt`) is added there, and an older konnect on the machine may word its own part differently, or leave the team\'s guidance out.';
+export const PREVIEW_SAID = 'As this release of konnect writes it. An older konnect on the machine may word its own part differently, or leave the team\'s guidance out.';
 
 /** The team's guidance's screen (step 5). */
 export const guidanceHref = (team: string) => teamHref(team, 'guidance');
@@ -38,7 +38,7 @@ export function previewInput(o: PreviewOf): PromptParts {
   return promptPartsFor({ team: o.team, name: o.agent, ...(owner ? { owner } : {}), config: o.config ?? null, ...(o.channels ? { channels: o.channels } : {}) });
 }
 
-/** The parts a person is shown: every part but `own`, the words typed on the machine, which the app can't know. */
+/** The parts a person is shown: every part but `own`, words in an entry an earlier konnect printed, which the app can't know. */
 export type ShownPart = Exclude<PromptPart, 'own'>;
 export const SHOWN_PARTS: readonly ShownPart[] = ['konnect', 'team', 'yours', 'profile', 'memory'];
 

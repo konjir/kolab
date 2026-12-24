@@ -8,7 +8,6 @@
  *   konnect login [<team>]
  *   konnect logout [<team>]
  */
-import { leaveHosting } from './cmd-host.js';
 import { readdirSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { dirname, join } from 'node:path';
@@ -281,9 +280,7 @@ export async function logOut(ctx: Ctx, rest: string[]) {
     if (e.status !== undefined) throw new Error(`the service refused to revoke your login (it answered ${e.status}), so ${kept}`);
     throw new Error(`${said(new Error(e.reason), name, url).message}. Until then ${kept}`);
   });
-  // With no login there, this machine hosts nothing in the team: what would start it at login, and what it was asked to keep running, go too.
-  const hosting = await leaveHosting(ctx, name);
-  ctx.print({ team: name, had: r.had, revoked: r.revoked, ...(hosting.length ? { hosting } : {}) }, () => [!r.had ? `You weren't logged in to team ${name}.`
-    : r.revoked ? `Logged out of team ${name}.` : `Logged out of team ${name} here; the service couldn't be told, so the login lapses within 30 days unused.`, ...hosting].join('\n'));
+  ctx.print({ team: name, had: r.had, revoked: r.revoked }, () => (!r.had ? `You weren't logged in to team ${name}.`
+    : r.revoked ? `Logged out of team ${name}.` : `Logged out of team ${name} here; the service couldn't be told, so the login lapses within 30 days unused.`));
 }
 

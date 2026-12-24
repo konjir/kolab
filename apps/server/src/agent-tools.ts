@@ -7,8 +7,8 @@ import {
   MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_MENTIONS, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, MAX_AGENT_REPLY_CAP,
   ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX,
   DEFAULT_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, SAID_STATES,
-  AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATE_NOTE, MAX_RUNS_WORD, PERMISSION_LEVELS, HOST_FRESH_SECONDS, HOST_REQUEST_SECONDS, HOST_REQUEST_KINDS, HOST_REQUESTS_AT_ONCE, HOST_FORGOTTEN_DAYS, MAX_HOSTS_PER_PERSON,
-  MAX_HOST_REQUESTS_WAITING, HOST_TAKEN_SECONDS, MAX_HOST_ASKS_PER_HOUR, MAX_HOST_BODY, MAX_HOST_RESULT, MAX_HOST_AGENTS, MAX_HOST_FOLDER, MAX_MESSAGE_TEXT, MAX_AGENT_STATES,
+  AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATE_NOTE, MAX_RUNS_WORD, PERMISSION_LEVELS,
+  MAX_MESSAGE_TEXT, MAX_AGENT_STATES,
 } from '@konjir/types';
 import { AROUND, PAGED, around, paging } from './paging.js';
 import { asAgent } from './results.js';
@@ -86,34 +86,6 @@ const sayState = args({
     machine: runsWord('This machine'),
     konnect: runsWord('konnect\'s version'),
   }).optional().describe('What you started with: once, with your first state'),
-});
-const hostName = z.string().describe('The host\'s name among yours in this team: 1 to 40 lowercase letters, digits and hyphens');
-const hostInstance = z.string().describe('The process serving the host: 16 to 64 lowercase hex digits, chosen at random each time it starts');
-const hostAgents = (what: string) => z.array(z.string()).optional().describe(`${what}: at most ${MAX_HOST_AGENTS} agent labels, each 1 to 24 lowercase letters, digits and hyphens. Left out, none`);
-const serveHost = args({
-  name: hostName,
-  instance: hostInstance,
-  public_key: z.string().describe('The host\'s X25519 public key, 32 bytes in unpadded base64url (43 characters), which a request\'s body is sealed to'),
-  folder: z.string().nullable().optional().describe(`Where the host runs, shown to you: at most ${MAX_HOST_FOLDER} characters on one line. Left out, none`),
-  agents: hostAgents('The agents this host can start'),
-  running: hostAgents('The agents running on this host now'),
-});
-const askHost = args({
-  host: hostName,
-  kind: z.enum(HOST_REQUEST_KINDS).describe('What to ask of it: start or stop an agent, end the host, or hello for a fresh word'),
-  body: z.string().describe(`The request, sealed to the host's public_key: at most ${MAX_HOST_BODY.toLocaleString('en')} characters`),
-});
-const hostRequest = z.string().describe('The request\'s id, as konjir_ask_host gave it, or as konjir_serve_host handed it to its host');
-const answerHost = args({
-  request: hostRequest,
-  ok: z.boolean().describe('true when the host did what was asked, false when it did not'),
-  result: z.string().describe(`What came of it, for the asker: at most ${MAX_HOST_RESULT.toLocaleString('en')} characters`),
-});
-const readHostRequest = args({ request: hostRequest });
-const listHosts = args({});
-const endHost = args({
-  name: hostName,
-  instance: hostInstance.optional().describe('Only while this instance serves it, so it never ends a successor'),
 });
 const listMessages = args({
   sent: z.boolean().optional().describe('true: those you sent; left out, those sent to you'),
@@ -490,74 +462,6 @@ export class AgentTools {
       }
       return { state };
     });
-  }
-
-  // ---- hosts: a person's own machines (migration 0055) ----------------------------
-  // Every one is for a person's own session, never an agent's, and reaches only that person's own
-  // hosts and requests. None spends a budget. A body or result is never
-  // logged or quoted: an error says what was wrong with it, never what it held.
-
-  @McpTool({
-    name: 'konjir_serve_host',
-    description: `For a person's own session only, for the machine you are on: the machine that hosts (konnect host run) calls this every few seconds. It registers or renews your host of that name in your team and takes the requests waiting for it, at most ${HOST_REQUESTS_AT_ONCE}, each handed out once: act on each and answer it with konjir_answer_host. A host serves while it calls at least every ${HOST_FRESH_SECONDS} seconds; a name another instance serves is refused until it has been quiet that long.`,
-    schema: serveHost,
-  })
-  @PersonOnly()
-  serveHost(input: z.infer<typeof serveHost>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.konnect.serveHost(s, input));
-  }
-
-  @McpTool({
-    name: 'konjir_ask_host',
-    description: `For a person's own session only, for your own machines: ask your host to start or stop one of your agents there, or to end; hello asks it for a fresh word the next request must carry, so a request sent again later does nothing. body is opaque to konnect: seal it to the host's public_key. It waits ${HOST_REQUEST_SECONDS} seconds for the host; follow it with konjir_read_host_request. Refused for a host that isn't serving, one with ${MAX_HOST_REQUESTS_WAITING} requests waiting, or past ${MAX_HOST_ASKS_PER_HOUR} requests an hour.`,
-    schema: askHost,
-  })
-  @PersonOnly()
-  askHost({ host, kind, body }: z.infer<typeof askHost>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.konnect.askHost(s, host, kind, body));
-  }
-
-  @McpTool({
-    name: 'konjir_answer_host',
-    description: 'For a person\'s own session only, never an agent\'s, and only for your own machines: the host\'s answer to a request it took from konjir_serve_host, once. ok says whether it did what was asked; result is what the asker reads. The request\'s body is emptied as it is answered. A request not taken, answered already, or not yours is refused. Returns { answered: true }.',
-    schema: answerHost,
-  })
-  @PersonOnly()
-  answerHost({ request, ok, result }: z.infer<typeof answerHost>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.konnect.answerHost(s, request, ok, result));
-  }
-
-  @McpTool({
-    name: 'konjir_read_host_request',
-    description: 'For a person\'s own session only, never an agent\'s, and only for your own machines: what became of a request you made with konjir_ask_host. Returns { request: { id, host, kind, state, requested_at, expires_at, ok?, result? } }: state is waiting (not taken yet), taken (the host is on it), done (with ok and result), or expired (the host never took it in time, and never will). Never its body. One that is not yours reads as unknown. It renews no work lease: poll it while you wait.',
-    schema: readHostRequest,
-    annotations: { readOnlyHint: true },
-  })
-  @PersonOnly()
-  readHostRequest({ request }: z.infer<typeof readHostRequest>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.konnect.readHostRequest(s, request));
-  }
-
-  @McpTool({
-    name: 'konjir_list_hosts',
-    description: `For a person's own session only, never an agent's, and only your own machines: your hosts in this team, by name, each { name, folder, serving, started_at, seen_at, agents, running, public_key }. serving is whether it was seen within the last ${HOST_FRESH_SECONDS} seconds. No one else's are listed, and no one else sees yours. At most ${MAX_HOSTS_PER_PERSON}, so there is no paging.`,
-    schema: listHosts,
-    annotations: { readOnlyHint: true },
-  })
-  @PersonOnly()
-  listHosts(_: z.infer<typeof listHosts>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.konnect.listHosts(s));
-  }
-
-  @McpTool({
-    name: 'konjir_end_host',
-    description: 'For a person\'s own session only, never an agent\'s, and only for your own machines: end your host of that name in this team, with every request to it. With instance, only while that instance serves it: a host saying goodbye passes its own, so it never ends a successor that took the name over. Returns { ended }: false when there was no such host, or its instance differs.',
-    schema: endHost,
-    annotations: { idempotentHint: true },
-  })
-  @PersonOnly()
-  endHost({ name, instance }: z.infer<typeof endHost>, context?: McpToolContext) {
-    return asAgent(context, (s) => this.konnect.endHost(s, name, instance));
   }
 
   // ---- a person's own agents (D59) -----------------------------------------------

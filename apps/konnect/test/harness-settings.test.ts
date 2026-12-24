@@ -40,12 +40,12 @@ test('instructions reach all three as instructions: Claude Code\'s system prompt
   expect(file).toBe(join(login, '..', 'helper.instructions.md'));
   expect(readFileSync(file, 'utf8')).toBe('Be brief.');
   expect(statSync(file).mode & 0o777).toBe(0o600);
-  expect(openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, 'ask', undefined, 1, { instructionsFile: file }).env).instructions).toStrictEqual([file]);
-  expect(openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, 'ask', undefined, 2, { instructionsFile: file }).env).instructions).toStrictEqual([file]);
+  expect(openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, 'ask', 1, { instructionsFile: file }).env).instructions).toStrictEqual([file]);
+  expect(openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], 'Be brief.', undefined, 'ask', 2, { instructionsFile: file }).env).instructions).toStrictEqual([file]);
 });
 
 test('OpenCode is held to each level by rules, with konnect\'s own tools allowed and the profile\'s servers asked unless unasked', () => {
-  const rules = (level: 'ask' | 'edits' | 'all', mcp: ProfileMcp[] = []) => openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], undefined, undefined, level, undefined, 1, { mcp }).env).permission;
+  const rules = (level: 'ask' | 'edits' | 'all', mcp: ProfileMcp[] = []) => openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], undefined, undefined, level, 1, { mcp }).env).permission;
   expect(rules('ask')).toStrictEqual({ edit: 'ask', bash: 'ask', webfetch: 'ask', 'konnect-a_*': 'allow' });
   expect(rules('edits')).toStrictEqual({ edit: 'allow', bash: 'ask', webfetch: 'ask', 'konnect-a_*': 'allow' });
   expect(rules('all')).toStrictEqual({ edit: 'allow', bash: 'allow', webfetch: 'allow', 'konnect-a_*': 'allow' });
@@ -59,14 +59,14 @@ test('OpenCode is held to each level by rules, with konnect\'s own tools allowed
 
 test('a profile\'s MCP servers, beside konnect\'s own, in each harness\'s own words: a secret by its name, and the switch', () => {
   // Claude Code: in --mcp-config, values as written (it reads ${NAME} itself); unasked in permissions.allow.
-  const claude = claudeOf(toolCommand('claude', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, undefined, { mcp: [github, files] }).args);
+  const claude = claudeOf(toolCommand('claude', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, { mcp: [github, files] }).args);
   expect(claude.servers.github).toStrictEqual({ type: 'http', url: github.url, headers: github.headers });
   expect(claude.servers.files).toStrictEqual({ type: 'stdio', command: 'npx', args: ['-y', 'server-files', '.'], env: { HOME: '${HOME}', MODE: 'read' } });
   expect(claude.servers['konnect-a']).toMatchObject({ type: 'stdio', command: 'node' });
   expect(claude.allow).toStrictEqual(['mcp__konnect-a', 'mcp__github']);
 
   // Codex: -c mcp_servers.<name>.…, a bearer token and a header by the variable's name, a program's by env_vars.
-  const codex = codexOf(toolCommand('codex', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, undefined, { mcp: [github, { ...files, env: { HOME: '${HOME}', MODE: 'read' } }] }).args);
+  const codex = codexOf(toolCommand('codex', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, { mcp: [github, { ...files, env: { HOME: '${HOME}', MODE: 'read' } }] }).args);
   expect(codex).toEqual(expect.arrayContaining([
     'mcp_servers.konnect-a.default_tools_approval_mode="approve"',
     'mcp_servers.github.url="https://api.example.com/mcp/"',
@@ -83,18 +83,18 @@ test('a profile\'s MCP servers, beside konnect\'s own, in each harness\'s own wo
   expect(codex.join('\n')).not.toMatch(/\$\{/);
 
   // OpenCode: mcp.<name>, remote or local, a name written {env:NAME}.
-  const open = openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, 1, { mcp: [github, files] }).env);
+  const open = openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], undefined, undefined, 'ask', 1, { mcp: [github, files] }).env);
   expect(open.mcp.github).toStrictEqual({ type: 'remote', url: github.url, headers: { Authorization: 'Bearer {env:GITHUB_TOKEN}', 'X-Key': '{env:API_KEY}', 'X-Team': 'hub' }, enabled: true });
   expect(open.mcp.files).toStrictEqual({ type: 'local', command: ['npx', '-y', 'server-files', '.'], environment: { HOME: '{env:HOME}', MODE: 'read' }, enabled: true });
   expect(open.mcp['konnect-a']).toMatchObject({ type: 'local' });
 });
 
 test('the model, in each harness\'s own way; a --model the person gives the harness stands', () => {
-  expect(toolCommand('claude', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, undefined, { model: 'claude-sonnet-5-5' }).args).toEqual(expect.arrayContaining(['--model', 'claude-sonnet-5-5']));
-  expect(toolCommand('codex', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, undefined, { model: 'gpt-5.5' }).args).toEqual(expect.arrayContaining(['--model', 'gpt-5.5']));
-  expect(openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, 1, { model: 'anthropic/claude-sonnet-5-5' }).env).model).toBe('anthropic/claude-sonnet-5-5');
+  expect(toolCommand('claude', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, { model: 'claude-sonnet-5-5' }).args).toEqual(expect.arrayContaining(['--model', 'claude-sonnet-5-5']));
+  expect(toolCommand('codex', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, { model: 'gpt-5.5' }).args).toEqual(expect.arrayContaining(['--model', 'gpt-5.5']));
+  expect(openCodeOf(toolCommand('opencode', 'konnect-a', entry, [], undefined, undefined, 'ask', 1, { model: 'anthropic/claude-sonnet-5-5' }).env).model).toBe('anthropic/claude-sonnet-5-5');
   const models = (tool: 'claude' | 'codex' | 'opencode', own: string[]) => {
-    const r = toolCommand(tool, 'konnect-a', entry, own, undefined, undefined, 'ask', undefined, 1, { model: 'ours' });
+    const r = toolCommand(tool, 'konnect-a', entry, own, undefined, undefined, 'ask', 1, { model: 'ours' });
     return [...r.args.filter((w, i) => r.args[i - 1] === '--model'), ...(tool === 'opencode' ? [openCodeOf(r.env).model] : [])].filter(Boolean);
   };
   expect(models('claude', ['--model', 'theirs'])).toStrictEqual(['theirs']);
@@ -143,8 +143,8 @@ test('konnect profile mcp list, set and remove, and --model: checked as the serv
   await ann.run(['profile', 'set', 'researcher', '--model', 'codex=']);
   expect(await fails(ann.run(['profile', 'set', 'researcher', '--model', 'gemini=x']))).toMatch(/^--model is <harness>=<model>, the harness one of claude, codex, opencode/);
   const shown = await ann.run(['profile', 'show', 'researcher']);
-  expect(shown).toContain('\n  mcp servers   github (unasked), files: konnect profile mcp list researcher\n');
-  expect(shown).toContain('\n  models        Claude Code claude-sonnet-5-5\n');
+  expect(shown).toContain('\n  mcp servers       github (unasked), files: konnect profile mcp list researcher\n');
+  expect(shown).toContain('\n  model             Claude Code claude-sonnet-5-5\n');
 
   // An agent writes neither: refused before anything is asked of the service.
   const asAgent = { env: { ...ann.env, KONNECT_AGENT: 'helper' } };

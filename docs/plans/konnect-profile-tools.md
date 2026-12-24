@@ -1,5 +1,7 @@
 # Profiles that are quick to set up and safe to edit
 
+> **2026-12-24: `konnect host` is gone,** with `--on`, `konnect agent questions` and `konnect agent answer`, and their server tools. It needed repair, and removing it was simpler. What this plan says of hosts, of starting an agent from elsewhere and of answering a question from elsewhere is history; launchd starts an agent at login instead (`man konnect`).
+
 2026-12-24. Built on the settings and groups of [konnect-control-board.md](konnect-control-board.md), step 3, and [konnect-agent-config.md](konnect-agent-config.md). Only the browser app changes: the service already took everything written here.
 
 A profile is what makes konnect a control plane for agents in any harness: one setup that runs in Claude Code, Codex and OpenCode. Using the app as someone new to it showed what got in the way.

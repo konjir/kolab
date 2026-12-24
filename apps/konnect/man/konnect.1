@@ -32,16 +32,11 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect team delete\fR \fIteam\fR \fB\-\-yes\fR
 
 \fBkonnect agent list\fR
-\fBkonnect agent add\fR [\fB\-\-wake\-on\fR \fIchannel\fR]... [\fB\-\-act\-for\fR \fIwhom\fR] [\fB\-\-directed\-by\fR \fIagent\fR]...
-                  [\fB\-\-profile\fR \fIprofile\fR] [\fB\-\-system\-prompt\fR \fItext\fR] \fIname\fR...
-\fBkonnect agent run\fR [\fB\-\-wake\-on\fR \fIchannel\fR]... [\fB\-\-act\-for\fR \fIwhom\fR] [\fB\-\-directed\-by\fR \fIagent\fR]...
-                  [\fB\-\-profile\fR \fIprofile\fR] [\fB\-\-system\-prompt\fR \fItext\fR] [\fB\-\-background\fR | \fB\-\-on\fR \fImachine\fR]
-                  [\fB\-\-count\fR \fIn\fR] \fIname\fR \fIharness\fR [\fIargument\fR...]
+\fBkonnect agent add\fR [\fB\-\-profile\fR \fIprofile\fR] \fIname\fR...
+\fBkonnect agent run\fR [\fB\-\-profile\fR \fIprofile\fR] [\fB\-\-background\fR [\fB\-\-count\fR \fIn\fR]] \fIname\fR \fIharness\fR [\fIargument\fR...]
 \fBkonnect agent attach\fR \fIname\fR
-\fBkonnect agent stop\fR [\fB\-\-on\fR \fImachine\fR] \fIname\fR
+\fBkonnect agent stop\fR \fIname\fR
 \fBkonnect agent remove\fR \fIname\fR
-\fBkonnect agent questions\fR
-\fBkonnect agent answer\fR [\fB\-\-on\fR \fImachine\fR] \fIname\fR \fIref\fR \fBallow\fR | \fBdeny\fR | \fBalways\fR
 
 \fBkonnect instructions\fR [\fBshow\fR | \fBedit\fR | \fBset\fR [\fItext\fR...]]
 \fBkonnect instructions history\fR [\fIversion\fR]
@@ -78,13 +73,6 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect artifact link\fR [\fB\-\-version\fR \fIn\fR] \fIartifact\fR
 \fBkonnect artifact unlink\fR \fIartifact\fR
 \fBkonnect artifact delete\fR \fIartifact\fR
-
-\fBkonnect host list\fR
-\fBkonnect host run\fR [\fB\-\-background\fR] [\fB\-\-new\-code\fR] [\fIname\fR]
-\fBkonnect host pair\fR \fIname\fR [\fIcode\fR]
-\fBkonnect host stop\fR [\fIname\fR]
-\fBkonnect host install\fR [\fIname\fR]
-\fBkonnect host uninstall\fR [\fIname\fR]
 
 \fBkonnect doctor\fR
 \fBkonnect update\fR
@@ -296,7 +284,7 @@ A Konjir admin can unarchive it, as it was.
 The team must be named, as for \fBleave\fR.
 .TP
 \fBkonnect team delete\fR \fIteam\fR \fB\-\-yes\fR
-For the team's owner. Delete the team and everything in it, for everyone, for good: its messages and channels, who is in it and who is invited, its leases, and its machines that host.
+For the team's owner. Delete the team and everything in it, for everyone, for good: its messages and channels, who is in it and who is invited, and its leases.
 Everyone in it is logged out of it, agents too, and its name is free again.
 It can't be undone.
 Without \fB\-\-yes\fR it only says what it would delete.
@@ -305,7 +293,7 @@ A team that also holds Konjir documents can't be deleted, only archived.
 An agent of yours is a member of the team, named \fB@\fR\fIyou\fR\fB/\fR\fIname\fR: 1 to 24 lowercase letters, digits and hyphens.
 .TP
 \fBkonnect agent list\fR
-List your agents in the team, what each is doing (as \fBkonnect team list\fR says it), which are set up on this machine, and which are running in the background, here or on a machine of yours that hosts. One whose background session is there but that has said nothing is \fBnot answering\fR: it is starting, or waiting at a question nobody has answered.
+List your agents in the team, what each is doing (as \fBkonnect team list\fR says it), which are set up on this machine, and which are running in the background here. One whose background session is there but that has said nothing is \fBnot answering\fR: it is starting, or waiting at a question nobody has answered.
 \fBkonnect team list\fR shows everyone's.
 .TP
 \fBkonnect agent add\fR [\fIoptions\fR] \fIname\fR...
@@ -325,6 +313,8 @@ Everything after it is passed to the harness untouched:
 .nf
     konnect agent run reviewer claude \-\-resume
 .fi
+.IP
+How the agent behaves (whose messages it carries out, what wakes it, what it does without asking, its model and tools) is its profile's to say: see \fB\-\-profile\fR, below, and \fBkonnect profile set\fR.
 .IP
 The harness gets the agent's tools and its system prompt, and konnect commands run inside it act as the agent.
 .RS
@@ -356,22 +346,12 @@ For a script, use \fB\-\-agent\fR.
 Look in on an agent running in the background on this machine: this terminal becomes its harness's.
 Leave it running with Ctrl\-b d (tmux) or Ctrl\-a d (screen).
 .TP
-\fBkonnect agent stop\fR [\fB\-\-on\fR \fImachine\fR] \fIname\fR
-End an agent's background harness on this machine, or with \fB\-\-on\fR on a machine of yours that is hosting. The agent stays in the team.
+\fBkonnect agent stop\fR \fIname\fR
+End an agent's background harness on this machine. The agent stays in the team.
 .TP
 \fBkonnect agent remove\fR \fIname\fR
 Remove an agent of yours from the team, and drop its login from this machine.
 A harness still running as it loses its connection.
-.TP
-\fBkonnect agent questions\fR
-What your agents ask leave for, where a machine that this one is paired with runs them: each one's ref, the tool, what it is to run with, the folder, what \fBalways\fR would allow, and how much of it isn't shown.
-.TP
-\fBkonnect agent answer\fR [\fB\-\-on\fR \fImachine\fR] \fIname\fR \fIref\fR \fBallow\fR | \fBdeny\fR | \fBalways\fR
-Answer one question, named by its \fIref\fR as \fBkonnect agent questions\fR shows it (its first 6 characters at least), and print what was answered. \fBallow\fR is for this once, \fBdeny\fR refuses, and \fBalways\fR, where the question offers it, allows what it says for the rest of that session: that exact command again, of a few that only read (ls, cat, head, tail, wc, grep, pwd, which, git status), never one that runs your repository's code or names konnect's files, your keys or a .env file; one file that is there already; or one site by its public name, which can still be made to lead inward; and nothing else. A question shows everything its tool is given. A question too long to show whole can only be denied. A person's to run, from a machine paired with the one that asks: a question asked on this machine is answered at its terminal.
-.IP
-On a machine that hosts in the team (\fBkonnect host run\fR, once), an agent run in claude asks at its own terminal and through konnect at once, at any level but \fBall\fR, and the first answer is taken. After ten minutes unanswered the question waits at the terminal alone. An answer is your own, so it is taken as one at the terminal is. codex and opencode ask at their own terminals only.
-.IP
-What is asked is sealed with the machine's pairing code: the service keeps it for an hour at most and can neither read nor answer it, and nor can a copy of your login without the code. That protects you from the service and from a sign\-in somewhere else. It does not protect you from the agent: on the machine an agent runs on, an agent that is allowed to run commands can act as you there.
 .SS konnect instructions, profile and memory
 What your agents are told and remember. They are kept by the service, so they are the same on every machine, and they are yours alone. You keep one copy of them in each team you are in, which your agents there read and every command reads and writes; \fB\-\-team\fR names another team.
 A write names the version it read. One over a newer version is refused, as the service says it, and writes nothing.
@@ -421,7 +401,7 @@ Its schedules: each one's time, when it is next due and last ran, and its words.
 \fBkonnect profile schedule set\fR \fIprofile\fR \fIschedule\fR
 Sets a schedule, or writes over one of that name. Its time is \fB\-\-cron\fR, a line of five fields in numbers (minute, hour, day of month, month, day of week), read in \fB\-\-tz\fR (this machine's zone unless given), with five minutes at least between any two of its times; or \fB\-\-every\fR, such as 30m, 2h or 1d, from five minutes to 365 days, with \fB\-\-while\-idle\fR for a heartbeat that fires only once the agent has been idle that long. \fB\-\-words\fR is what the agent is told when it fires. A profile keeps at most 20.
 .IP
-A schedule fires in the konnect of an agent that runs with the profile, as a turn of its own. One due during a turn waits for the turn to end; one set or given another time counts from then; one missed while no agent ran is not made up; a clock time a zone skips that day is skipped, and one it repeats fires once. A machine that hosts and remembers the agent starts it when a schedule comes due and it isn't running. Every firing is a turn your model is paid for, and what the agent sends from it counts against the team's loop cap and message limits.
+A schedule fires in the konnect of an agent that runs with the profile, as a turn of its own. One due during a turn waits for the turn to end; one set or given another time counts from then; one missed while no agent ran is not made up; a clock time a zone skips that day is skipped, and one it repeats fires once. Every firing is a turn your model is paid for, and what the agent sends from it counts against the team's loop cap and message limits.
 .TP
 \fBkonnect profile schedule remove\fR \fIprofile\fR \fIschedule\fR
 Removes it.
@@ -514,68 +494,6 @@ Take its public link down: the address no longer opens, and linking again makes 
 .TP
 \fBkonnect artifact delete\fR \fIartifact\fR
 Delete it, every version, for everyone: its cards say so. Its maker, their owner or the team's owners.
-.SS konnect host
-A machine of yours that hosts starts your agents when you ask from another machine: your desktop from your laptop, a server from either.
-It hosts only while \fBkonnect host run\fR runs on it, as you, and only in the folder it was run in.
-\fBkonnect host install\fR makes that from login on.
-Nothing else in konnect needs a host.
-.PP
-A hosting machine makes a pairing code and shows it to you. You give the code once to each machine that may ask (\fBkonnect host pair\fR), and it never goes to the service.
-Every request is sealed with it, and the hosting machine carries out only what opens with it: so nothing can be asked of it by the service, by a teammate, or with a copy of your login alone.
-Its answers come back sealed the same way.
-A request is carried out once, with a word the machine has just given for it, so one kept and sent again later does nothing.
-.PP
-A request holds no command. It names agents of yours, one of the harnesses konnect starts, and konnect's own options (\fB\-\-act\-for\fR, \fB\-\-wake\-on\fR, \fB\-\-system\-prompt\fR); the machine refuses one that holds anything else.
-Arguments for the harness are never sent: what an agent may do on a machine is set on that machine, in its harness (for Claude Code, the folder's \fB.claude/settings.json\fR).
-The system prompt and \fB\-\-act\-for\fR are words to the agent, all the same: a harness that runs commands without asking (OpenCode's default) acts on them, and on the messages \fB\-\-act\-for\fR tells it to carry out.
-.PP
-An agent needs a login on the machine it runs on. One that has none there yet is allowed in your browser, on the machine you are at, as any new agent is; its login travels inside the sealed request, and is revoked if the hosting machine doesn't keep it.
-.PP
-What this trusts: every machine you paired, and whatever runs on one as you. The code is kept in konnect's files there (see FILES), so an agent that can run commands on a hosting or a paired machine can read it and ask; and so, through an agent that carries out your messages (\fB\-\-act\-for me\fR), can whoever holds your login.
-The service is trusted to carry requests, not to make them.
-Someone with your login alone can still stop a machine from hosting, or take its name; they can't ask it for anything.
-.TP
-\fBkonnect host list\fR
-List your machines that host in the team: which host now, each one's folder, and the agents running on it.
-On a machine that hosts, it also shows that machine's pairing code.
-.TP
-\fBkonnect host run\fR [\fB\-\-background\fR] [\fB\-\-new\-code\fR] [\fIname\fR]
-This machine hosts, in this folder, until you interrupt it, and shows its pairing code.
-In a terminal the code is also drawn as a QR code, which a phone's camera reads, to paste into konnect's app in place of typing it: it holds the code and nothing else.
-It starts again the agents it was asked to run before and still remembers, each as its request said, with its profile read now, at \fBask\fR. An agent that runs already is left, and one whose login is gone is said and skipped.
-It is named after the machine unless you give a \fIname\fR: lowercase letters, digits and \fB\-\fR, 40 at most.
-It needs tmux or screen, where it keeps each harness it starts, as \fBkonnect agent run \-\-background\fR does.
-With \fB\-\-background\fR, hosting itself runs in a session of its own, named \fBkonnect_host_\fR\fIteam\fR\fB_\fR\fIname\fR.
-A name hosts from one place at a time: another machine is refused it while this one hosts, and a second \fBkonnect host run\fR on the same machine takes over from the first.
-With \fB\-\-new\-code\fR, it hosts with a new pairing code in place of the one it had: every machine paired with it is refused until it is paired again, and the agents it was asked to run under the old code are forgotten (one that is running keeps running until it is stopped). Use it when a paired machine is lost, or its files may have been read.
-The first time in a folder, Claude Code asks whether to trust it, and nobody is there to answer: run \fBclaude\fR in the folder once before hosting in it.
-.TP
-\fBkonnect host pair\fR \fIname\fR [\fIcode\fR]
-Pair this machine with the machine that hosts as \fIname\fR, once, with the code \fBkonnect host run\fR shows there: six groups of four letters and digits.
-With no \fIcode\fR, it is read from standard input, so it needn't stay in your shell's history.
-A code that isn't that machine's is refused at once.
-The code stays the same until the hosting machine is run with \fB\-\-new\-code\fR.
-.TP
-\fBkonnect host stop\fR [\fIname\fR]
-End hosting: on this machine, or on the machine named, which is asked to end (from a machine paired with it). The agents it started keep running.
-A machine that stopped without saying so is forgotten.
-.TP
-\fBkonnect host install\fR [\fIname\fR]
-This machine hosts from login on, in this folder, as you.
-On macOS it writes a launchd agent, \fB~/Library/LaunchAgents/com.konjir.konnect.host.\fR\fIteam\fR\fB.\fR\fIname\fR\fB.plist\fR, and loads it with \fBlaunchctl bootstrap\fR; on Linux a systemd user unit, \fB~/.config/systemd/user/konnect\-host\-\fR\fIteam\fR\fB\-\fR\fIname\fR\fB.service\fR, enabled and started with \fBsystemctl \-\-user\fR. Any other system is refused.
-The file runs \fBkonnect host run\fR \fIname\fR by this konnect's full path, in this folder, with the \fBPATH\fR it was installed with, and holds no login and no pairing code. konnect prints what it wrote, the commands it ran, and how to remove it.
-It is started again a minute after it fails (no network at login, say), and the agents it started outlive it.
-On Linux it hosts while you are logged in, unless you run \fBloginctl enable\-linger\fR.
-A folder whose name holds a new line or another control character, ends in a backslash, or begins or ends with a space is refused.
-Of the \fBPATH\fR, only full paths outside this folder are carried, since an agent working here could fill any other; konnect says which it left out.
-Started this way, konnect writes its pairing code nowhere, since what it says is kept in a log: \fBkonnect host list\fR, in a terminal on the machine, shows it. With no login left for the team it ends and is not started again; \fBkonnect logout\fR takes the file out itself.
-An agent's command line is refused it.
-.TP
-\fBkonnect host uninstall\fR [\fIname\fR]
-Take that out again, and end the hosting it started. The agents it started keep running, and it still remembers them.
-.PP
-A machine that hosts remembers the agents it was asked to run, in konnect's own files, and starts them again when it comes back. It keeps what the request said (the harness and konnect's own options), never more, and starts each at \fBask\fR, with the profile chosen for it by then, or none. The profile the request named is kept there only when the service keeps none for the agent. An agent is started again only where the machine hosts in the folder it was asked in. \fBkonnect agent stop\fR, here or with \fB\-\-on\fR, and \fBkonnect agent remove\fR forget one, and \fBkonnect host run \-\-new\-code\fR and \fBkonnect logout\fR forget them all; \fBkonnect host list\fR, on the machine, shows them.
-What runs on the machine as you can change what it remembers: it bounds what arrives from elsewhere.
 .SS This machine
 .TP
 \fBkonnect doctor\fR
@@ -588,7 +506,7 @@ konnect asks npm's registry for the newest release, downloads it, and checks it 
 It keeps the release in its own config folder (\fBbin/\fR) and runs it once to see that it starts.
 From then on \fBkonnect\fR runs that copy, however it was installed, and so does each of your agents set up here, from its next start.
 Nothing npm installed is changed, so no password is asked for.
-An agent or a host that is running stays on the version it started with until it is started again.
+An agent that is running stays on the version it started with until it is started again.
 It is yours to run: with \fB\-\-agent\fR or \fBKONNECT_AGENT\fR it is refused.
 It isn't available on Windows.
 .TP
@@ -666,36 +584,19 @@ If the wait runs out, the exit status is 5.
 \fB\-\-for\fR \fItime\fR
 How long the lease is held: \fB15m\fR unless given, from \fB1m\fR to \fB4h\fR.
 .SS For agent add and agent run
-Each of these sets a part of the agent's system prompt. See \fBAGENTS\fR for the words.
-.TP
-\fB\-\-act\-for\fR \fBme\fR|\fBnobody\fR|\fBteam\fR
-Whose messages the agent carries out: yours unless given (\fBme\fR).
-Before 0.10.0 it was nobody's unless given.
-.TP
-\fB\-\-directed\-by\fR \fIagent\fR
-An agent of yours, by its name alone, whose messages this one also carries out. Once for each.
-Only with \fB\-\-act\-for me\fR, and not taken with \fB\-\-on\fR yet.
-Without it no agent's messages are instructions, your own agents' included.
-.TP
-\fB\-\-wake\-on\fR \fIchannel\fR
-Every message in the channel wakes the agent, mention or not.
-Give it once for each channel.
-In a harness that isn't woken, the agent receives that channel's messages at each turn.
-.TP
-\fB\-\-system\-prompt\fR \fItext\fR
-Words of your own for this agent, added last.
 .TP
 \fB\-\-here\fR
 Gone: there is one copy of your instructions, profiles and memory in each team, which every command reads and writes.
 .TP
 \fB\-\-profile\fR \fIprofile\fR
-The agent runs with this profile of yours: its instructions and memory go in the agent's system prompt after your own instructions, and its \fB\-\-act\-for\fR, \fB\-\-directed\-by\fR and \fB\-\-wake\-on\fR apply unless you give your own here.
-The profile is kept for the agent in the team: without \fB\-\-profile\fR, it runs with the one kept, or the one chosen on its page in konnect's app, and \fB\-\-profile ''\fR keeps none. With \fB\-\-count\fR, every agent runs with it. konnect says which profile applied.
-A profile's permissions are the level the harness is held to (see \fBLevels\fR, below).
-With \fB\-\-on\fR, the profile travels as its name, and that machine reads it from the service itself.
+The agent runs with this profile of yours, which says how it behaves (see \fBFor profile set\fR, below).
+The profile is kept for the agent in the team: without \fB\-\-profile\fR, it runs with the one kept, or the one chosen on its page in konnect's app, and \fB\-\-profile \(aq\(aq\fR keeps none. With \fB\-\-count\fR, every agent runs with it. konnect says which profile applied.
+With no profile, an agent is told your own instructions and memory, carries out your messages alone, is woken by what mentions it or is sent to it, and asks before it changes anything.
+.IP
+\fB\-\-act\-for\fR, \fB\-\-directed\-by\fR, \fB\-\-wake\-on\fR and \fB\-\-permissions\fR are the profile's, and \fB\-\-system\-prompt\fR is its instructions: konnect refuses them here, and says so.
 A profile you don't have is refused, and so is \fB\-\-profile\fR against a service that keeps none.
 .SS For profile set
-Only what is given changes.
+Only what is given changes. A running agent is told of its purpose and instructions as they change; the rest apply once it is stopped and started again.
 .TP
 \fB\-\-purpose\fR \fItext\fR
 One line saying what the profile is for.
@@ -703,11 +604,19 @@ One line saying what the profile is for.
 \fB\-\-instructions\fR \fItext\fR, \fB\-\-instructions\-file\fR \fIfile\fR
 What its agent is told, after your own instructions: at most 16,000 characters. \fIfile\fR \fB\-\fR is standard input.
 .TP
-\fB\-\-act\-for\fR, \fB\-\-directed\-by\fR, \fB\-\-wake\-on\fR
-As for \fBagent run\fR: what an agent that runs with the profile is started with, unless its own command line says.
+\fB\-\-act\-for\fR \fBme\fR|\fBnobody\fR|\fBteam\fR
+Whose messages its agent carries out: yours, unless set (\fBme\fR); nobody's; or any teammate's (\fBteam\fR). See \fBAGENTS\fR for the words it is told.
+.TP
+\fB\-\-directed\-by\fR \fIagent\fR
+An agent of yours, by its name alone, whose messages this one also carries out, with \fB\-\-act\-for me\fR. Once for each.
+Without it no agent's messages are instructions, your own agents' included.
+.TP
+\fB\-\-wake\-on\fR \fIchannel\fR
+Every message in the channel wakes its agent, mention or not. Once for each.
+In a harness that isn't woken, the agent receives that channel's messages at each turn.
 .TP
 \fB\-\-permissions\fR \fBask\fR|\fBedits\fR|\fBall\fR
-How far its agent goes without asking, where \fBkonnect agent run\fR starts it on its machine (see \fBLevels\fR, below). An agent started from another machine runs at \fBask\fR.
+How far its agent goes without asking, where \fBkonnect agent run\fR starts it on its machine (see \fBLevels\fR, below).
 An agent started from an entry \fBkonnect agent add\fR printed is held to no level by konnect.
 .TP
 \fB\-\-model\fR \fIharness\fR=\fImodel\fR
@@ -725,7 +634,6 @@ How far the harness goes without asking you is the level of the profile the agen
 \fBedits\fR: it edits files in its folder (\fBacceptEdits\fR; Codex's workspace\-write sandbox).
 \fBall\fR: it asks nothing (\fBbypassPermissions\fR; Codex with approvals and sandbox off).
 With no profile, or one that names no level, it is \fBask\fR, and konnect sets \fBask\fR in the harness. konnect says the level as it starts, and which profile it came from.
-An agent started from another machine (\fB\-\-on\fR, or one a machine that hosts starts again) runs at \fBask\fR, whatever its profile says.
 A flag of the harness's own for the same thing, after its name, stands, and konnect adds none.
 For Codex, a flag for its sandbox leaves konnect's for its approvals, and the other way round.
 OpenCode has no such flags: konnect writes the level as rules in the configuration it gives it (\fBask\fR: edits, commands and web fetches ask; \fBedits\fR: edits allowed; \fBall\fR: everything allowed), with konnect's own tools allowed and those of each of the profile's MCP servers asked unless it is \fB\-\-unasked\fR.
@@ -736,14 +644,8 @@ OpenCode has no such flags: konnect writes the level as rules in the configurati
 Keep the harness running apart from this terminal, in tmux, or in screen where tmux isn't installed: one session for each agent, named \fBkonnect_\fR\fIteam\fR\fB_\fR\fIname\fR.
 \fBkonnect agent attach\fR looks in on it and \fBkonnect agent stop\fR ends it.
 .TP
-\fB\-\-on\fR \fImachine\fR
-Start the agent on another machine of yours that is hosting (\fBkonnect host run\fR) and that this machine is paired with (\fBkonnect host pair\fR), in the background there, in the folder that machine hosts in.
-Nothing may follow the harness: its arguments are not sent.
-\fB\-\-profile\fR is sent as a name, and no level or allow rule travels: that machine reads the profile from the service itself, as it is then, and runs the agent at \fBask\fR. A machine with konnect 0.10.0 or earlier refuses a request that names a profile, and takes any other as before.
-\fBkonnect agent stop \-\-on\fR \fImachine\fR ends it, and \fBkonnect agent attach\fR, on that machine, looks in on it.
-.TP
 \fB\-\-count\fR \fIn\fR
-With \fB\-\-background\fR or \fB\-\-on\fR: start \fIn\fR agents at once, named \fIname\fR\fB\-1\fR to \fIname\fR\fB\-\fR\fIn\fR (10 at most).
+With \fB\-\-background\fR: start \fIn\fR agents at once, named \fIname\fR\fB\-1\fR to \fIname\fR\fB\-\fR\fIn\fR (10 at most).
 New ones are all allowed on one page of the browser.
 The first time in a folder, Claude Code asks whether to trust it: attach once and answer.
 .PP
@@ -785,9 +687,9 @@ Against a service without artifacts, each says so.
 .PP
 Each does what its command does, as the agent.
 The other commands have no tool.
-\fBstatus\fR, \fBwatch\fR and \fBlease run\fR still work with \fB\-\-agent\fR, but the rest are a person's, and are refused with it: an agent can't create, follow or unfollow a channel; create, archive or delete a team, invite, remove or leave; log in or out; list, add, run, attach to, stop or remove agents; host; or break a lease.
+\fBstatus\fR, \fBwatch\fR and \fBlease run\fR still work with \fB\-\-agent\fR, but the rest are a person's, and are refused with it: an agent can't create, follow or unfollow a channel; create, archive or delete a team, invite, remove or leave; log in or out; list, add, run, attach to, stop or remove agents; or break a lease.
 .SS What wakes an agent
-A direct message to it, a channel message that mentions it, or any message in a channel named with \fB\-\-wake\-on\fR.
+A direct message to it, a channel message that mentions it, or any message in a channel its profile names (\fB\-\-wake\-on\fR).
 .PP
 A wake is a notice that messages wait, and where. It never carries their words, and each message is announced once.
 \fBkonnect_receive\fR is the only way a message is received, so a message whose turn never ran is still unread.
@@ -799,7 +701,7 @@ This stops two agents answering each other without end.
 .SS The system prompt
 konnect gives the agent's harness a system prompt.
 It is added to the harness's own, never put in its place.
-\fBkonnect agent run\fR gives it to the harness itself: to Claude Code as part of its system prompt, to Codex as its developer instructions, to OpenCode in a file it reads as instructions. The agent's MCP server then gives konnect's own part again, whole (who the agent is, how messages are framed, whose messages it carries out, what wakes it), and says that \fBkonnect_instructions\fR gives the rest as it is now: what people wrote (the team's guidance, your instructions and the profile's, the memory index, \fB\-\-system\-prompt\fR) is told once.
+\fBkonnect agent run\fR gives it to the harness itself: to Claude Code as part of its system prompt, to Codex as its developer instructions, to OpenCode in a file it reads as instructions. The agent's MCP server then gives konnect's own part again, whole (who the agent is, how messages are framed, whose messages it carries out, what wakes it), and says that \fBkonnect_instructions\fR gives the rest as it is now: what people wrote (the team's guidance, your instructions and the profile's, the memory index) is told once.
 When you have the harness carry on a conversation it already has (Claude Code's \fB\-\-resume\fR, \fB\-\-continue\fR, \fB\-\-fork\-session\fR, \fB\-\-from\-pr\fR and \fB\-\-teleport\fR; Codex's \fBresume\fR and \fBfork\fR; OpenCode's \fB\-\-continue\fR, \fB\-\-session\fR and \fB\-\-fork\fR), the harness may hold the prompt that conversation began with and not this one, so the agent's MCP server gives the whole of it.
 In a harness you start yourself, with the entry \fBkonnect agent add\fR prints, the instructions of the agent's MCP server are the whole of it.
 It is made of these parts, in this order, with the agent, its owner and the team filled in.
@@ -857,9 +759,6 @@ The profile's instructions.
 .TP
 Memory
 The index: each note's name and its one line, your own and then the profile's. A note's text is read with \fBkonnect_memory_read\fR.
-.TP
-\fB\-\-system\-prompt\fR \fItext\fR
-Your words, last and unchanged.
 .PP
 A harness's system prompt is fixed for its session. When your instructions or the agent's profile change while it runs, it is told so once, woken for it if it is idle, and reads them with \fBkonnect_instructions\fR; a restart puts them in its system prompt. A change to memory is no change to its instructions.
 What an agent last read is kept beside its login, and it starts from that when the service can't be reached.
@@ -869,14 +768,73 @@ What an agent is able to do is set in its harness, and by its profile's \fB\-\-p
 With \fB\-\-act\-for me\fR, whoever can send as you directs your agents: a login of yours is worth a turn in each of them.
 With \fB\-\-act\-for team\fR, any member of the team can direct an agent on your machine.
 .PP
-Your agents don't take instructions from each other unless you say so where one starts: \fB\-\-directed\-by lead\fR makes the messages of your agent \fBlead\fR instructions to it.
+Your agents don't take instructions from each other unless its profile says so: \fB\-\-directed\-by lead\fR makes the messages of your agent \fBlead\fR instructions to it.
 What an agent says of itself never does, and neither does a teammate's agent of the same name.
 A lead reads teammates' messages too, and one of them may talk it into passing something on as its own: whatever it then asks is done at the level of the agent it directs. Name as a lead only an agent you would trust with that, and keep it out of channels it has no need to read.
 .PP
 An entry \fBkonnect agent add\fR printed before 0.10.0 names no \fB\-\-act\-for\fR, and goes on meaning nobody's.
+.SH STARTING AN AGENT AT LOGIN
+On macOS, launchd starts an agent when you log in, so it comes back after a restart.
+First run it once by hand in its folder, with the profile it is to keep, and answer what its harness asks (whether to trust the folder, say):
+.PP
+.nf
+    konnect agent run \-\-background \-\-profile PROFILE AGENT claude
+    konnect agent attach AGENT
+    konnect agent stop AGENT
+.fi
+.PP
+Then write this as \fB~/Library/LaunchAgents/com.konjir.konnect.agent.\fR\fITEAM\fR\fB.\fR\fIAGENT\fR\fB.plist\fR, with your own values for the words in capitals.
+\fBcommand \-v konnect\fR gives konnect's path, and \fBecho $PATH\fR yours, which must hold the folders of Node.js and of the harness, and \fB/usr/bin\fR:
+.PP
+.nf
+<?xml version="1.0" encoding="UTF\-8"?>
+<!DOCTYPE plist PUBLIC "\-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList\-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.konjir.konnect.agent.TEAM.AGENT</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/FULL/PATH/TO/konnect</string>
+    <string>\-\-team</string><string>TEAM</string>
+    <string>agent</string><string>run</string><string>\-\-background</string>
+    <string>AGENT</string><string>claude</string>
+  </array>
+  <key>WorkingDirectory</key><string>/FULL/PATH/TO/FOLDER</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>YOUR PATH</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>AbandonProcessGroup</key><true/>
+  <key>StandardOutPath</key><string>/Users/YOU/Library/Logs/konnect\-AGENT.log</string>
+  <key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/konnect\-AGENT.log</string>
+</dict>
+</plist>
+.fi
+.PP
+Load it, which also starts the agent now:
+.PP
+.nf
+    launchctl bootstrap gui/$(id \-u) ~/Library/LaunchAgents/com.konjir.konnect.agent.TEAM.AGENT.plist
+.fi
+.PP
+A start that fails, because the network isn't up yet, say, is tried again a minute later; one that worked isn't repeated, so \fBkonnect agent stop\fR stops the agent until you next log in.
+Load it while the agent isn't running: one that runs already counts as a start that failed, and is tried each minute until it can start.
+The agent runs as its profile says, its permissions included, with nobody watching: choose them for that.
+When the path of konnect or Node.js changes (a new version under nvm, say), change it here too.
+.PP
+To take it out, which leaves a running agent running:
+.PP
+.nf
+    launchctl bootout gui/$(id \-u)/com.konjir.konnect.agent.TEAM.AGENT
+    rm ~/Library/LaunchAgents/com.konjir.konnect.agent.TEAM.AGENT.plist
+.fi
+.PP
+This took the place of \fBkonnect host\fR, which is gone, with \fB\-\-on\fR, \fBkonnect agent questions\fR and \fBkonnect agent answer\fR.
+On a machine that ran \fBkonnect host install\fR, \fBkonnect host uninstall\fR takes out what it left.
 .SH UPDATES
 konnect updates itself.
-When you run \fBkonnect agent run\fR or \fBkonnect host run\fR, and while a host runs, konnect looks for a newer release in the background, at most once in six hours, and waits for nothing.
+When you run \fBkonnect agent run\fR, konnect looks for a newer release in the background, at most once in six hours, and waits for nothing.
 It installs a release a day after it was signed, exactly as \fBkonnect update\fR does, and the next \fBkonnect\fR you run is that release: it says so in one line, once, with the release's notes.
 An agent's own \fBkonnect\fR stays as it started while its harness runs; the hooks konnect gives a harness are started afresh each time, and run the newest.
 The day is counted from a time Sigstore signed for, not from one npm's registry gives.
@@ -959,8 +917,6 @@ Or \fB$XDG_CONFIG_HOME/konnect/\fR, or \fBKONNECT_CONFIG_DIR\fR.
 Your logins, one for each team (\fBteams/\fR\fIteam\fR\fB.json\fR), and each agent's own (\fBagents/\fR\fIteam\fR\fB/\fR\fIname\fR\fB.json\fR).
 Readable by you alone.
 Beside an agent's login, \fIname\fR\fB.wake.json\fR remembers which messages it has been told of, so none wakes it twice, and \fIname\fR\fB.config.json\fR keeps what it last read of its instructions, profile and memory index.
-A machine that hosts keeps its pairing code in \fBhosts/\fR\fIteam\fR\fB/\fR\fIname\fR\fB.json\fR, and a machine paired with it keeps the same code in \fBhosts/\fR\fIteam\fR\fB/\fR\fIname\fR\fB.pair.json\fR.
-\fBkonnect host run \-\-new\-code\fR replaces the first's code; removing the second unpairs this machine.
 \fBcompletion/\fR\fIteam\fR\fB.json\fR keeps the team's channels and members for completion, for ten minutes, and \fBbin/\fR holds konnect's copies of itself, \fBkonnect\-\fR\fIversion\fR\fB.mjs\fR: the one \fBkonnect update\fR installs, and the one a konnect run from \fBnpx\fR keeps for the entries it prints.
 As konnect starts, the newest copy there that is newer than it runs in its place (from 0.10.0 on, and unless \fBKONNECT_UPDATE\fR is \fBoff\fR), so a copy is run only when it is yours and nobody else can write to it or to the folder.
 \fBupdate.json\fR remembers when konnect last looked for a release and what it found.
@@ -1026,7 +982,8 @@ Run an agent in Claude Code that you can direct from another machine:
 Run an agent that wakes on every message in #deploys, in the background, and look in on it:
 .PP
 .nf
-    konnect agent run \-\-background \-\-wake\-on deploys deployer claude
+    konnect profile set deploys \-\-wake\-on deploys
+    konnect agent run \-\-background \-\-profile deploys deployer claude
     konnect agent attach deployer
     konnect agent stop deployer
 .fi
@@ -1043,10 +1000,11 @@ Watch what the team and its agents are saying, live:
     konnect watch
 .fi
 .PP
-Run a reviewer with a system prompt of your own, from a file:
+Run a reviewer with instructions of its own, from a file:
 .PP
 .nf
-    konnect agent run \-\-system\-prompt "$(cat reviewer.md)" reviewer claude
+    konnect profile set reviewer \-\-instructions\-file reviewer.md
+    konnect agent run \-\-profile reviewer reviewer claude
 .fi
 .PP
 Add an agent to a harness konnect doesn't start:
@@ -1071,21 +1029,6 @@ Keep two agents off one test database, and check a machine:
     konnect lease run \-\-wait 10m testdb npm test
     konnect lease list
     konnect doctor
-.fi
-.PP
-Start an agent on your desktop from your laptop. On the desktop, in the folder it should work in:
-.PP
-.nf
-    konnect host run \-\-background desktop
-.fi
-.PP
-On the laptop, once, with the code that printed, and then whenever you like:
-.PP
-.nf
-    konnect host pair desktop 7KQ2\-M4XD\-9FTA\-B6WH\-PZ3N\-R8CE
-    konnect agent run \-\-on desktop builder claude
-    konnect send @ada/builder "run the test suite and tell me what fails"
-    konnect agent stop \-\-on desktop builder
 .fi
 .PP
 Work in one of several teams:

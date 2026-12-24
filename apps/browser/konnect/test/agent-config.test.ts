@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { KonnectRefused } from '@konjir/konnect-client';
 import type { ActFor, AgentProfile } from '@konjir/types';
 import {
-  ACT_FOR_CHOICES, accountsOf, savedSaid, startUnknown, actForShown, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, isUnwritten, LIMITS,
+  ACT_FOR_CHOICES, accountsOf, givesSaid, savedSaid, startUnknown, actForShown, asName, changesOf, choicesOf, countShows, didOf, directedByProblem, doneOf, draftOf, draftProblem, isOver, isStale, isUnwritten, LIMITS,
   namesOf, noteNameProblem, permissionsOf, profileNameProblem, saidOf, toggled, wakeOnProblem, whatOf,
   behind, boardOrder, boardRuns, needsOf, stateWord, harnessCannot, mcpSettings, otherTeams, panelLine, runProfiles,
   emptyMcpForm, formOf, looksSecret, mcpFormProblem, mcpWhat, modelsDraftOf, modelsOf, serverOf, urlLooksSecret,
@@ -269,8 +269,10 @@ describe('the command to run, and the teams to copy from', () => {
 describe('what is said once a profile is saved', () => {
   const kj = { name: 'kj', ours: true };
   test('names the running agents, and which changes reach them now and which need a restart', () => {
+    // Who gives it work is kept in two fields and is one setting: named once.
+    expect(savedSaid({ act_for: 'me', directed_by: ['kj'] }, [kj])).toBe('Saved. Restart kj to apply the change to Takes work from.');
     expect(savedSaid({ instructions: 'x', permissions: { level: 'edits' }, models: {} }, [kj, { name: 'rev', ours: true }])).toBe(
-      'Saved. kj and rev will get the change to Instructions shortly, or when the current turn ends. Restart kj and rev to apply the change to What it can do without asking and Model.');
+      'Saved. kj and rev will get the change to Instructions shortly, or when the current turn ends. Restart kj and rev to apply the change to Permissions and Model.');
     expect(savedSaid({ purpose: 'x' }, [kj])).toBe('Saved. kj will get the change to Purpose shortly, or when the current turn ends.');
   });
   test('asks for no restart of an agent that doesn\'t say konnect started it, which one alone may not change', () => {
@@ -283,5 +285,18 @@ describe('what is said once a profile is saved', () => {
   test('says a change waits when none is running, and no more than it knows', () => {
     expect(savedSaid({ purpose: 'x' }, [])).toContain('applies when you next start one');
     expect(savedSaid({ purpose: 'x' }, undefined)).toBe('Saved.');
+  });
+
+  test('what a profile, or none, gives of what a restart applies, each by its setting\'s name', () => {
+    const base = { act_for: null, directed_by: [], permissions: null, wake_on: [] };
+    const none = [{ name: 'Takes work from', says: 'Only me' }, { name: 'Permissions', says: 'Ask' }, { name: 'Woken by', says: 'Mentions, direct messages' }];
+    expect(givesSaid(undefined)).toEqual(none);
+    expect(givesSaid(base)).toEqual(none);
+    expect(givesSaid({ ...base, directed_by: ['lead'], permissions: { level: 'all' }, wake_on: ['deploys'], models: { claude: 'opus' }, mcp: [{ name: 'github', url: 'https://x.example/mcp', unasked: false }] })).toEqual([
+      { name: 'Takes work from', says: 'Only me, lead' }, { name: 'Permissions', says: 'All' }, { name: 'Woken by', says: 'Mentions, direct messages, #deploys' },
+      { name: 'Model', says: 'opus in Claude Code' }, { name: 'MCP servers', says: 'github' },
+    ]);
+    // Leads count only with the owner's own messages.
+    expect(givesSaid({ ...base, act_for: 'team', directed_by: ['lead'] })[0]).toEqual({ name: 'Takes work from', says: 'Anyone in the team' });
   });
 });

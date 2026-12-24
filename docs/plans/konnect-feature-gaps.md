@@ -1,5 +1,7 @@
 # konnect feature gaps: agents that work for you from anywhere
 
+> **2026-12-24: `konnect host` is gone,** with `--on`, `konnect agent questions` and `konnect agent answer`, and their server tools. It needed repair, and removing it was simpler. What this plan says of hosts, of starting an agent from elsewhere and of answering a question from elsewhere is history; launchd starts an agent at login instead (`man konnect`).
+
 A plan to make an agent that konnect starts useful as a personal agent, in the way Hermes and OpenClaw are: you tell it what to do from the app, it does it without you at its terminal, it keeps instructions and notes you and it can change, and it wakes by itself when there is work. Lee's instruction of 2026-12-06. Pull requests, CI, independent review and the migration snapshot apply.
 
 Nothing here is built. *Decisions* says what Lee has chosen and what is still open.

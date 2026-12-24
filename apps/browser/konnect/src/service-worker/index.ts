@@ -108,7 +108,7 @@ async function pushed(text: string | undefined) {
   const title = p?.title ?? 'konnect';
   const href = p ? pushHref(p.data) : resolve('/');
   // On that conversation in front: it is there already, and the page keeps the badge (+layout.svelte).
-  // A push about an agent with no message (stuck, a question) opens no conversation, and always shows.
+  // A push about an agent with no message (stuck) opens no conversation, and always shows.
   if (p && isConversation(href) && await seen(href)) return;
   await Promise.all([
     self.registration.showNotification(title, {

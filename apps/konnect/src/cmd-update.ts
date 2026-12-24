@@ -9,8 +9,8 @@
  * entry, runs that copy. Nothing npm installed is written to, so it needs no password.
  *
  * `konnect update` is the person's to run, and refused in a shell that acts as an agent. That is
- * a courtesy, not a wall: what runs as the person can write to konnect's folder all the same. By itself, konnect looks when a person runs `konnect agent run` or
- * `konnect host run` (and while a host runs), in the background, at most once in six hours, and
+ * a courtesy, not a wall: what runs as the person can write to konnect's folder all the same. By itself, konnect looks when a person runs `konnect agent run`,
+ * in the background, at most once in six hours, and
  * takes a release a day after it was signed; the person is told in one line, the next time
  * they run konnect. `KONNECT_UPDATE=off` turns both off.
  */
@@ -108,7 +108,7 @@ export async function update(ctx: Ctx, rest: string[]) {
 
   ctx.out(`konnect ${release.version} is installed (was ${mine}): ${NOTES(release.version)}`);
   if (replaced.length) ctx.out(`Your agents set up with konnect ${replaced.join(', ')} run ${release.version} from their next start.`);
-  ctx.out(`An agent or a host that is running now stays on ${mine} until it is started again.`);
+  ctx.out(`An agent that is running now stays on ${mine} until it is started again.`);
 }
 
 /** When this process last looked whether to look, so a host's loop reads the file once in a while, not at every turn. */

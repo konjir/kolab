@@ -11,12 +11,12 @@ const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcon
 
 /** The tools konnect refuses every agent, which only a person's session lists. */
 const PERSONS = [
-  'accept_invitation', 'decline_invitation', 'agent_activity', 'answer_host', 'ask_host', 'end_host', 'list_hosts', 'read_host_request', 'serve_host',
+  'accept_invitation', 'decline_invitation', 'agent_activity',
   'archive_agent', 'create_agent', 'list_agents', 'remove_agent', 'archive_team', 'archive_kolab', 'erase_team', 'erase_kolab', 'break_lease',
   'clear_conversation', 'delete_channel', 'delete_my_account', 'end_session', 'list_sessions', 'get_notification_prefs', 'set_notification_prefs',
   'invite', 'list_invitations', 'withdraw_invitation', 'remove_member', 'leave_team', 'leave_kolab', 'list_agent_conversations', 'list_agent_messages',
   'list_my_agents_status', 'list_deleted_channels', 'purge_channel', 'restore_channel', 'list_my_teams', 'make_team', 'register_push_device',
-  'unregister_push_device', 'register_web_push', 'unregister_web_push', 'set_agent_reply_cap', 'switch_team', 'list_questions', 'answer_question',
+  'unregister_push_device', 'register_web_push', 'unregister_web_push', 'set_agent_reply_cap', 'switch_team',
   'remove_profile', 'revert_config', 'set_team_guidance',
 ].map((t) => `konjir_${t}`);
 

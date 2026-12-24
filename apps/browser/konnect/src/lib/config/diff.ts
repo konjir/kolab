@@ -66,12 +66,11 @@ function partsOf(c: Content | undefined): [string, string][] {
     [SETTINGS.purpose.name, c.purpose],
     [SETTINGS.instructions.name, c.instructions],
     [SETTINGS.schedules.name, (c.schedules ?? []).map((s) => `${s.name}: ${whenSaid(s)}: ${s.words}`).join('\n')],
-    [SETTINGS.act_for.name, ACT_FOR_CHOICES.find((x) => x.value === actForShown(c.act_for))?.label ?? ''],
-    [SETTINGS.directed_by.name, c.directed_by.join('\n')],
+    [SETTINGS.act_for.name, [ACT_FOR_CHOICES.find((x) => x.value === actForShown(c.act_for))?.label ?? '', ...c.directed_by.map((n) => `My agent ${n}`)].join('\n')],
     [SETTINGS.permissions.name, LEVEL_CHOICES.find((x) => x.value === (c.permissions?.level ?? 'ask'))?.label ?? ''],
     [SETTINGS.wake_on.name, c.wake_on.map((n) => `#${n}`).join('\n')],
     [SETTINGS.models.name, HARNESSES.flatMap((h) => (c.models?.[h] ? [`${HARNESS_NAMES[h]}: ${c.models[h]}`] : [])).join('\n')],
-    [SETTINGS.mcp.name, (c.mcp ?? []).flatMap((s) => [`${s.name}: ${mcpWhat(s)}${s.unasked ? ', its tools used unasked' : ''}`, ...mcpSettings(s).map((l) => `  ${l}`)]).join('\n')],
+    [SETTINGS.mcp.name, (c.mcp ?? []).flatMap((s) => [`${s.name}: ${mcpWhat(s)}${s.unasked ? ', its tools used without asking' : ''}`, ...mcpSettings(s).map((l) => `  ${l}`)]).join('\n')],
   ];
 }
 

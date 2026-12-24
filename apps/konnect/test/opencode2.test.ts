@@ -65,7 +65,7 @@ test('the person\'s own --session is used in place of konnect\'s, and a server o
 
 test('OpenCode 2 is given konnect\'s server in front of the model, and that the konnect beside it says its state', () => {
   const entry = { command: 'node', args: ['k.mjs', 'mcp'], env: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder' } };
-  const two = JSON.parse(toolCommand('opencode', 'konnect-coder', entry, [], undefined, undefined, undefined, undefined, 2).env.OPENCODE_CONFIG_CONTENT);
+  const two = JSON.parse(toolCommand('opencode', 'konnect-coder', entry, [], undefined, undefined, undefined, 2).env.OPENCODE_CONFIG_CONTENT);
   expect(two.mcp['konnect-coder']).toStrictEqual({ type: 'local', command: ['node', 'k.mjs', 'mcp'], environment: { KONNECT_TEAM: 'hub', KONNECT_AGENT: 'coder', KONNECT_WAKE: 'served' }, enabled: true, codemode: false });
   // OpenCode 1 as it always was.
   const one = JSON.parse(toolCommand('opencode', 'konnect-coder', entry, []).env.OPENCODE_CONFIG_CONTENT);

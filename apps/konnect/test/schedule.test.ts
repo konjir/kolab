@@ -3,8 +3,7 @@
 // from the agent's start or the last run; the heartbeat, only once the agent has been idle that
 // long; one due while the agent works, which waits; one missed while nothing ran, which is not made
 // up; and, against a server started here, the person's commands, the agent's tools, a schedule that
-// fires in `konnect mcp` and in `konnect wake`, and a hosting machine that starts a remembered
-// agent once when its schedule comes due.
+// fires in `konnect mcp` and in `konnect wake`.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,9 +11,8 @@ import { afterEach, expect, jest, test } from '@jest/globals';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { NotYet, TeamClient, Woke, parseArgs, serveMcp, type McpOptions } from '../src/konnect.js';
-import { ScheduleTimer, cronLine, cronTooOften, dueAt, everyMs, leavePending, nextCron, noticeOf, parseCron, schedFile, scheduleFault, schedulesOf, startCounting, unrunnable, writable, type ProfileSchedule } from '../src/schedule.js';
+import { ScheduleTimer, cronLine, cronTooOften, dueAt, everyMs, nextCron, noticeOf, parseCron, schedFile, scheduleFault, schedulesOf, startCounting, unrunnable, writable, type ProfileSchedule } from '../src/schedule.js';
 import type { Profile } from '../src/config.js';
-import { scheduledStarts } from '../src/remembered.js';
 import { browse, exitOf, fails, machine, pressing, teams } from './team.js';
 
 afterEach(() => { process.exitCode = 0; });
@@ -220,26 +218,9 @@ test('the heartbeat fires only when the agent has been idle for the whole interv
   expect(timer.look()?.schedule.name).toBe('beat');
 });
 
-test('what a hosting machine started the agent for fires as soon as the agent is up, once, and not when it is stale or no longer in the profile', () => {
+test('a file that isn\'t konnect\'s own counts for nothing', () => {
   const file = tmpFile();
-  const clock = clockAt('2026-12-10T09:00:05Z');
-  leavePending(file, 'morning-ci', clock.now());
-  leavePending(file, 'gone', clock.now());
-  clock.go(20_000);
-  startCounting(file, clock.now());
-  const timer = new ScheduleTimer(file, clock.now);
-  timer.set(profileOf({ name: 'morning-ci', cron: '0 9 * * *', tz: 'UTC', words: 'Check CI.' }));
-  expect(timer.look()?.notice).toMatch(/^It is 09:00 on Thursday\. Your schedule "morning-ci" says: Check CI\./);
-  timer.fired('morning-ci');
-  expect(timer.look()).toBeUndefined();
-  // What was left for a schedule the profile doesn't hold fires nothing, and goes stale.
-  expect(JSON.parse(readFileSync(file, 'utf8')).pending).toMatchObject([{ name: 'gone' }]);
-  // Left an hour ago for an agent that never came up: nothing fires for it.
-  leavePending(file, 'morning-ci', clock.now());
-  clock.go(60 * MIN);
-  startCounting(file, clock.now());
-  expect(new ScheduleTimer(file, clock.now).look()).toBeUndefined();
-  // A file that isn't konnect's own counts for nothing.
+  const clock = clockAt('2026-12-10T10:00:25Z');
   writeFileSync(file, '{"v":1,"since":"now","fired":[]}');
   const fresh = new ScheduleTimer(file, clock.now);
   fresh.set(profileOf({ name: 'morning-ci', cron: '0 9 * * *', tz: 'UTC', words: 'Check CI.' }));
@@ -394,7 +375,7 @@ test('konnect profile schedule: a person lists, sets and removes a profile\'s sc
     { name: 'beat', every: '30m', while_idle: true, words: 'Look for anything left undone.' },
     { name: 'morning-ci', cron: '30 8 * * *', tz: 'UTC', words: 'Check CI.', next: '2026-12-11T08:30:00.000Z' },
   ]);
-  expect(await ann.run(['profile', 'show', 'researcher'])).toMatch(/\n {2}schedules {5}beat \(every 30m while idle\), morning-ci \(30 8 \* \* \* \(UTC\)\): konnect profile schedule list researcher/);
+  expect(await ann.run(['profile', 'show', 'researcher'])).toMatch(/\n {2}schedules {9}beat \(every 30m while idle\), morning-ci \(30 8 \* \* \* \(UTC\)\): konnect profile schedule list researcher/);
   // The rest of the profile is as it was, and a version is kept for each write.
   expect(await ann.run(['profile', 'show', 'researcher'])).toMatch(/Reads papers/);
   expect(await ann.run(['profile', 'schedule', 'remove', 'researcher', 'beat'])).toBe('Removed the schedule beat from profile researcher (version 5).');
@@ -627,101 +608,4 @@ test('konnect wake: Claude Code\'s hook wakes the idle agent when a schedule is 
     clock.go(11 * MIN);
     expect(((await (await wait()).done.then(() => undefined, (e: unknown) => e)) as Error).message).toMatch(/Your schedule "tidy" says/);
   } finally { ran.mockRestore(); }
-}, 300_000);
-
-/** A stand-in for one machine's tmux: its sessions, and every start. */
-function programs() {
-  const sessions = new Set<string>();
-  const starts: string[] = [];
-  const exec = async (cmd: string, args: string[]) => {
-    if (cmd !== 'tmux') return { code: -1, out: 'not installed' };
-    if (args[0] === '-V') return { code: 0, out: 'tmux 3.4' };
-    if (args[0] === 'has-session') return { code: sessions.has(args[2].slice(1)) ? 0 : 1, out: '' };
-    if (args[0] === 'list-sessions') return sessions.size ? { code: 0, out: [...sessions].join('\n') } : { code: 1, out: 'no server running' };
-    if (args[0] === 'list-panes') return { code: 1, out: '' };
-    if (args[0] === 'new-session') { sessions.add(args[3]); starts.push(args[3]); return { code: 0, out: '' }; }
-    if (args[0] === 'kill-session') { sessions.delete(args[2].slice(1)); return { code: 0, out: '' }; }
-    return { code: 1, out: 'unexpected' };
-  };
-  return { sessions, starts, exec };
-}
-
-test('a machine that hosts starts a remembered agent that isn\'t running when a schedule of its profile comes due: once for each due time, never for the heartbeat or for what came due while it slept, and konnect host list says so', async () => {
-  const { server, idp, signIn, ann: annId } = await teams();
-  const laptop = machine(server.url, 'ann-laptop');
-  const desk = machine(server.url, 'ann-desk');
-  await signIn(laptop, annId, 'hub');
-  await signIn(desk, annId, 'hub');
-  const allow = (u: URL) => { idp.next(annId); void browse(u, pressing('decision=allow')); };
-  const there = programs();
-  (desk.env as Record<string, string>).HOME = desk.root;
-  writeFileSync(join(desk.root, '.claude.json'), JSON.stringify({ projects: { [desk.cwd]: { hasTrustDialogAccepted: true } } }));
-  await laptop.run(['profile', 'set', 'helper', '--instructions', 'Cite sources.']);
-  await laptop.run(['profile', 'schedule', 'set', 'helper', 'beat', '--every', '5m', '--while-idle', '--words', 'Look around.']);
-
-  // The machine's clock is the test's alone: it moves by `step` at each turn of the host's own loop and never by itself, so however
-  // slowly the test runs, no time passes that the test didn't count and the machine never seems to have slept unless the test says so.
-  const base = Date.now();
-  let ahead = 0;
-  let step = 0;
-  const now = () => base + ahead;
-  const turn = async () => { ahead += step; await soon(); };
-  const err: string[] = [];
-  let end: () => void = () => undefined;
-  const done = desk.run(['host', 'run', 'desk'], { exec: there.exec, self, pause: turn, now, waking: (e) => { end = e; }, err: (l) => err.push(l) });
-  const eventually = until;
-  /** Time passes on the machine, awake: thirty seconds for each turn of its loop. */
-  const pass = async (minutes: number) => { const until = ahead + minutes * MIN; step = 30_000; await eventually(`${minutes} minutes pass`, () => ahead >= until); step = 0; };
-  /** It runs on until the agent has been started `n` times, and says how long that took. */
-  const untilStarts = async (n: number) => { const from = ahead; step = 30_000; await eventually(`start ${n}`, () => there.starts.length >= n); step = 0; return ahead - from; };
-  try {
-    await eventually('the desk hosts, and says so', async () => /^desk\s+hosting/.test(await laptop.run(['host', 'list'])) && err.length > 0);
-    const code = /konnect host pair desk (\S+)/.exec(err[0])![1];
-    await laptop.run(['host', 'pair', 'desk', code]);
-    await laptop.run(['agent', 'run', '--on', 'desk', '--profile', 'helper', 'helper', 'claude'], { open: allow, pause: soon });
-    expect(there.starts).toStrictEqual(['konnect_hub_helper']);
-    const sched = schedFile(`${desk.env.KONNECT_CONFIG_DIR}/agents/hub/helper.json`);
-
-    // The agent ends. The heartbeat alone starts nothing: an agent that isn't running isn't idle.
-    there.sessions.delete('konnect_hub_helper');
-    await pass(12);
-    expect(there.starts).toHaveLength(1);
-
-    // A schedule with a time, set now: the machine starts the agent when it comes due, ten minutes on and not at once, once, and leaves it what to fire.
-    await laptop.run(['profile', 'schedule', 'set', 'helper', 'tidy', '--every', '10m', '--words', 'Tidy the branch list.']);
-    const took = await untilStarts(2);
-    expect(took).toBeGreaterThanOrEqual(10 * MIN);
-    expect(took).toBeLessThan(17 * MIN);
-    expect(err.join('\n')).toMatch(/helper's schedule "tidy" \(every 10m\) is due and it isn't running: starting it/);
-    expect(JSON.parse(readFileSync(sched, 'utf8')).pending).toMatchObject([{ name: 'tidy' }]);
-    expect(scheduledStarts('hub', 'desk', desk.env)).toMatchObject({ helper: { schedule: 'tidy' } });
-    expect(await desk.run(['host', 'list'])).toMatch(/\nWhile desk hosts, it also starts one of them that isn't running when a schedule of its profile comes due\.\ndesk last started helper for its schedule "tidy", at \d{4}-\d\d-\d\dT[\d:.]+Z\.$/);
-    expect(await laptop.run(['host', 'list'])).not.toContain('schedule');
-
-    // While it runs, through four of its times, the machine starts nothing: each time that comes due is the agent's own konnect's to fire.
-    await pass(45);
-    expect(there.starts).toHaveLength(2);
-    // It ends. The times that came due while it ran are long gone and start nothing: the next is a whole interval after the machine saw it not running.
-    there.sessions.delete('konnect_hub_helper');
-    await pass(9);
-    expect(there.starts).toHaveLength(2);
-    expect(await untilStarts(3)).toBeLessThan(3 * MIN);
-
-    // That start didn't bring it up (a harness that exits at once): still one start for the due time.
-    there.sessions.delete('konnect_hub_helper');
-    await pass(8);
-    expect(there.starts).toHaveLength(3);
-    await untilStarts(4);
-    there.sessions.delete('konnect_hub_helper');
-
-    // A daily time, and the machine sleeps through it: not made up on waking, at once or later, and no storm of starts follows.
-    const soonDaily = new Date(now() + 30 * MIN);
-    await laptop.run(['profile', 'schedule', 'remove', 'helper', 'tidy']);
-    await laptop.run(['profile', 'schedule', 'set', 'helper', 'daily', '--cron', `${soonDaily.getUTCMinutes()} ${soonDaily.getUTCHours()} * * *`, '--tz', 'UTC', '--words', 'Sweep.']);
-    await pass(7);
-    ahead += 3 * 60 * MIN;
-    await pass(40);
-    expect(there.starts).toHaveLength(4);
-    expect(existsSync(sched)).toBe(true);
-  } finally { end(); await done.catch(() => undefined); }
 }, 300_000);

@@ -208,8 +208,7 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
     process.on('SIGINT', quiet);
     (ctx.io.waking ?? (() => undefined))(quiet);
     bridge.start();
-    // Last, once a signal is heard and the bridge is there to stop: what a hosting machine started the
-    // agent for, or what came due during the turn that just ended, fires at once.
+    // Last, once a signal is heard and the bridge is there to stop: what came due during the turn that just ended, fires at once.
     ring();
   });
   if (notice === undefined) return;

@@ -10,7 +10,6 @@ describe('a push opens', () => {
     expect(pushHref({ team: 'hub', kind: 'agent', agent: 'ann-claude', reason: 'mention', message_id: 'm3', channel: 'ops' })).toBe('/hub/c/channel/ops?message=m3');
     expect(pushHref({ team: 'hub', kind: 'agent', agent: 'ann-claude', reason: 'message', message_id: 'm4', with: 'bo' })).toBe('/hub/c/dm/bo?as=ann-claude&message=m4');
     expect(pushHref({ team: 'hub', kind: 'agent', agent: 'ann-claude', reason: 'blocked' })).toBe('/hub/agent/ann-claude');
-    expect(pushHref({ team: 'hub', kind: 'question', agent: 'ann-claude', host: 'mac', ref: 'r' })).toBe('/hub/agent/ann-claude');
   });
 });
 

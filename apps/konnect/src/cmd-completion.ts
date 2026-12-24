@@ -19,13 +19,12 @@ import { UsageError } from './errors.js';
 import { printable, shownName } from './names.js';
 import { agentFile, allTeams, configDir } from './teams.js';
 
-const TOP = ['status', 'send', 'receive', 'history', 'search', 'find', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'host', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'pins', 'pin', 'unpin', 'doctor', 'update', 'completion'];
+const TOP = ['status', 'send', 'receive', 'history', 'search', 'find', 'watch', 'login', 'logout', 'channel', 'team', 'agent', 'lease', 'instructions', 'profile', 'memory', 'artifact', 'upload', 'pins', 'pin', 'unpin', 'doctor', 'update', 'completion'];
 const VERBS: Record<string, string[]> = {
   channel: ['list', 'create', 'follow', 'unfollow', 'delete', 'restore', 'deleted'],
   team: ['list', 'create', 'invite', 'remove', 'leave', 'archive', 'delete'],
-  agent: ['list', 'add', 'run', 'attach', 'stop', 'remove', 'questions', 'answer'],
+  agent: ['list', 'add', 'run', 'attach', 'stop', 'remove'],
   lease: ['list', 'claim', 'release', 'break', 'run'],
-  host: ['list', 'run', 'pair', 'stop', 'install', 'uninstall'],
   instructions: ['show', 'edit', 'set', 'history', 'revert', 'copy'],
   profile: ['list', 'show', 'edit', 'set', 'remove', 'history', 'revert', 'copy', 'schedule', 'mcp'],
   memory: ['list', 'show', 'edit', 'remove'],
@@ -33,7 +32,7 @@ const VERBS: Record<string, string[]> = {
 };
 const GLOBAL = ['--team', '--agent', '--json', '--help'];
 /** Options that take a value, so the word after one isn't a command or a name. */
-const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--on', '--profile', '--purpose', '--instructions', '--instructions-file', '--cron', '--tz', '--every', '--words', '--clear', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--reply', '--label']);
+const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--profile', '--purpose', '--instructions', '--instructions-file', '--cron', '--tz', '--every', '--words', '--clear', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--reply', '--label']);
 /** How long the team's channels and members are kept, and how long a Tab waits to ask for them again. */
 const KEPT_MS = 10 * 60_000, ASK_MS = 1_500;
 
@@ -62,7 +61,7 @@ export async function completion(ctx: Ctx, rest: string[]) {
   ctx.out(SCRIPTS[shell]);
 }
 
-interface Names { at: number; channels: string[]; people: string[]; agents: string[]; hosts?: string[]; profiles?: string[] }
+interface Names { at: number; channels: string[]; people: string[]; agents: string[]; profiles?: string[] }
 
 /** The team's channels and members, from what is kept when it is fresh, else asked for briefly; nothing when neither can be had. */
 async function names(ctx: Ctx, typed?: string): Promise<Names> {
@@ -78,8 +77,8 @@ async function names(ctx: Ctx, typed?: string): Promise<Names> {
     const asked = (async () => {
       const client = await ctx.open(team);
       try {
-        const [channels, members, hosts, profiles] = await Promise.all([client.channels(), client.members(), client.as.kind === 'person' ? client.hosts().catch(() => []) : [], client.profiles().catch(() => [])]);
-        return { at: Date.now(), hosts: hosts.map((h) => h.name), profiles: profiles.map((p) => p.name), channels: channels.map((c) => c.channel), people: members.filter((m) => m.kind !== 'agent').map((m) => m.actor), agents: members.filter((m) => m.kind === 'agent').map(shownName) };
+        const [channels, members, profiles] = await Promise.all([client.channels(), client.members(), client.profiles().catch(() => [])]);
+        return { at: Date.now(), profiles: profiles.map((p) => p.name), channels: channels.map((c) => c.channel), people: members.filter((m) => m.kind !== 'agent').map((m) => m.actor), agents: members.filter((m) => m.kind === 'agent').map(shownName) };
       } finally { await client.close(); }
     })();
     asked.catch(() => undefined);
@@ -91,9 +90,6 @@ async function names(ctx: Ctx, typed?: string): Promise<Names> {
     return fresh;
   } catch { return kept; } finally { clearTimeout(timer); }
 }
-
-/** The person's machines that host, from what is kept: none when an older konnect kept it. */
-const hostsOf = (n: Names): string[] => (Array.isArray(n.hosts) ? n.hosts.filter((h) => typeof h === 'string') : []);
 
 /** The person's profiles, from what is kept: none when an older konnect kept it. */
 const profilesOf = (n: Names): string[] => (Array.isArray(n.profiles) ? n.profiles.filter((p) => typeof p === 'string') : []);
@@ -135,7 +131,6 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (prev === '--profile') return profilesOf(await names(ctx, team));
   if (prev === '--clear') return ['purpose', 'instructions', 'act-for', 'directed-by', 'wake-on', 'permissions'];
   if (prev === '--wake-on') return (await names(ctx, team)).channels;
-  if (prev === '--on') return hostsOf(await names(ctx, team));
   if (prev === '--kind') return [...ARTIFACT_KINDS];
   if (prev === '--edit') return ['maker', 'members'];
   if (prev === '--made-by') {
@@ -150,11 +145,9 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
 
   if (cur.startsWith('-')) {
     const own = cmd === 'receive' ? ['-n', '--wait'] : cmd === 'history' ? ['-n'] : cmd === 'search' ? ['-n', '--in'] : cmd === 'find' ? ['-n', '--in', '--kinds']
-      : cmd === 'agent' && verb === 'run' ? ['--act-for', '--directed-by', '--profile', '--wake-on', '--system-prompt', '--background', '--count', '--on']
-      : cmd === 'agent' && (verb === 'stop' || verb === 'answer') ? ['--on']
-      : cmd === 'host' && verb === 'run' ? ['--background', '--new-code']
+      : cmd === 'agent' && verb === 'run' ? ['--profile', '--background', '--count']
       : (cmd === 'team' || cmd === 'channel') && verb === 'delete' ? ['--yes']
-      : cmd === 'agent' && verb === 'add' ? ['--act-for', '--directed-by', '--profile', '--wake-on', '--system-prompt']
+      : cmd === 'agent' && verb === 'add' ? ['--profile']
       : cmd === 'profile' && verb === 'schedule' ? ['--cron', '--tz', '--every', '--while-idle', '--words']
       : cmd === 'profile' && verb === 'mcp' ? ['--url', '--header', '--command', '--arg', '--env', '--unasked']
       : cmd === 'profile' && verb === 'set' ? ['--purpose', '--instructions', '--instructions-file', '--act-for', '--directed-by', '--wake-on', '--permissions', '--model', '--clear']
@@ -187,7 +180,6 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (cmd === 'profile' && ['show', 'edit', 'set', 'remove', 'history', 'revert', 'copy'].includes(verb) && pos.length === 2) return profilesOf(await names(ctx, team));
   if (cmd === 'profile' && (verb === 'schedule' || verb === 'mcp') && pos.length === 2) return ['list', 'set', 'remove'];
   if (cmd === 'profile' && (verb === 'schedule' || verb === 'mcp') && pos.length === 3) return profilesOf(await names(ctx, team));
-  if (cmd === 'host' && (verb === 'stop' || verb === 'pair') && pos.length === 2) return hostsOf(await names(ctx, team));
   return [];
 }
 

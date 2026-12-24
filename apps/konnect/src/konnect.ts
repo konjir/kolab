@@ -6,10 +6,10 @@
  *
  *   send, receive, history       are about messages                         (cmd-messages.ts)
  *   status, login, logout        are about you                              (cmd-messages.ts, cmd-team.ts)
- *   channel …, team …, agent …, lease …, host …, profile …, memory …, instructions …, artifact …, upload …
+ *   channel …, team …, agent …, lease …, profile …, memory …, instructions …, artifact …, upload …
  *   pins, pin, unpin             are about what a conversation keeps in view   (cmd-pins.ts)
  *                                start with what they are about, then say what to do with it
- *                                                    (cmd-team.ts, cmd-agent.ts, cmd-lease.ts, cmd-host.ts, cmd-config.ts, cmd-artifact.ts)
+ *                                                    (cmd-team.ts, cmd-agent.ts, cmd-lease.ts, cmd-config.ts, cmd-artifact.ts)
  *
  * A command line that names no action (konnect alone, or a noun alone) does nothing: it prints the
  * help and exits with status 2. `konnect mcp` is plumbing: the agent's tools, for a harness (mcp.ts).
@@ -22,7 +22,6 @@ import { complete, completion } from './cmd-completion.js';
 import { instructions, memory, profile } from './cmd-config.js';
 import { doctor } from './cmd-doctor.js';
 import { lookForUpdate, lookInBackground, sayUpdated, update } from './cmd-update.js';
-import { host, thisMachine } from './cmd-host.js';
 import { lease } from './cmd-lease.js';
 import { history, receive, search, sendMessage, status } from './cmd-messages.js';
 import { channel, logOut, login, team } from './cmd-team.js';
@@ -31,7 +30,6 @@ import { artifact } from './cmd-artifact.js';
 import { upload } from './cmd-upload.js';
 import { find } from './cmd-find.js';
 import { pin, pins, unpin } from './cmd-pins.js';
-import { ask } from './cmd-ask.js';
 import { harness, harnessSaid } from './cmd-harness.js';
 import { waitingNow, wake } from './cmd-wake.js';
 import { servedFile, servedSaid } from './opencode2.js';
@@ -41,7 +39,8 @@ import { PROFILE } from './config.js';
 import { UsageError } from './errors.js';
 import { USAGE, helpFor } from './help.js';
 import { serveStdio } from './mcp.js';
-import { printable } from './names.js';
+import { printable, thisMachine } from './names.js';
+import { retiredHost } from './retired-host.js';
 import { agentFileReady } from './teams.js';
 
 export { TeamClient, NotYet, Refused, SignInError, UNREAD_WAIT_MS } from './client.js';
@@ -62,9 +61,6 @@ export { unannounced, wakeFile } from './cmd-wake.js';
 export { harnessFile, harnessSaid, noteOf, readHook, type HarnessSaid } from './cmd-harness.js';
 export { agentsNeeding } from './cmd-messages.js';
 export { USAGE, helpFor } from './help.js';
-export { fingerprint, keyOf, newCode, readCode, seal, unseal } from './seal.js';
-export { answerBound, readStart, readStop, requestBound } from './host-ask.js';
-export { thisMachine, formatHosts } from './cmd-host.js';
 export { systemPrompt } from './system-prompt.js';
 export { changeNotice, configFile, configFor, keepConfig, readKept, type AgentConfig, type Note, type NoteLine, type Profile } from './config.js';
 
@@ -106,7 +102,7 @@ function fromOld(a: Args, say: (old: string, now: string) => void, resolveTeam: 
 /** Refuses an option given to a command that doesn't take it. */
 function checkOptions(a: Args, words: string[]) {
   const [cmd, verb] = words;
-  const at = `konnect ${[cmd, ...((['channel', 'team', 'agent', 'lease', 'host', 'profile', 'memory', 'instructions', 'artifact'].includes(cmd) || (cmd === 'upload' && verb === 'get')) && verb ? [verb] : [])].join(' ')}`;
+  const at = `konnect ${[cmd, ...((['channel', 'team', 'agent', 'lease', 'profile', 'memory', 'instructions', 'artifact'].includes(cmd) || (cmd === 'upload' && verb === 'get')) && verb ? [verb] : [])].join(' ')}`;
   const only = (given: boolean, option: string, ok: boolean, where: string) => { if (given && !ok) throw new UsageError(`${at} takes no ${option}: ${where}`); };
   const artifacts = (...verbs: string[]) => cmd === 'artifact' && verbs.includes(verb);
   // konnect upload <file>… sends; konnect upload get <link> saves one.
@@ -126,11 +122,15 @@ function checkOptions(a: Args, words: string[]) {
   const starts = cmd === 'agent' && (verb === 'add' || verb === 'run');
   // A profile keeps what an agent that runs with it is started with.
   const sets = cmd === 'profile' && verb === 'set';
-  only(a.wakeOn.length > 0 || a.listen !== undefined, '--wake-on', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
-  only(a.actFor !== undefined, '--act-for', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
-  only(a.directedBy !== undefined, '--directed-by', starts || sets, 'konnect agent add, konnect agent run and konnect profile set do');
-  only(a.systemPrompt !== undefined, '--system-prompt', starts, 'konnect agent add and konnect agent run do');
-  if (a.permissions !== undefined && cmd === 'agent' && verb === 'run') throw new UsageError('konnect agent run takes no --permissions: the level is the profile\'s the agent runs with (konnect profile set <name> --permissions <level>), and ask without one');
+  // What an agent is and does is its profile's to say, in one place: agent add and agent run only name the profile.
+  if (starts) {
+    const moved = ([['--act-for', a.actFor], ['--directed-by', a.directedBy], ['--wake-on', a.wakeOn.length || a.listen], ['--permissions', a.permissions], ['--system-prompt', a.systemPrompt]] as const).find(([, given]) => given);
+    if (moved) throw new UsageError(`${at} takes no ${moved[0]}: that is the profile's to say. Set it once with konnect profile set <name> ${moved[0] === '--system-prompt' ? '--instructions <text>' : `${moved[0]} …`}, then run the agent with --profile <name>, which is kept for it`);
+  }
+  only(a.wakeOn.length > 0 || a.listen !== undefined, '--wake-on', sets, 'only konnect profile set does');
+  only(a.actFor !== undefined, '--act-for', sets, 'only konnect profile set does');
+  only(a.directedBy !== undefined, '--directed-by', sets, 'only konnect profile set does');
+  only(a.systemPrompt !== undefined, '--system-prompt', false, 'a profile\'s instructions say it (konnect profile set <name> --instructions <text>)');
   only(a.permissions !== undefined, '--permissions', sets, 'only konnect profile set does');
   only(a.profile !== undefined, '--profile', starts || cmd === 'memory', 'konnect agent add, konnect agent run and konnect memory do');
   only(!!a.here, '--here', ['instructions', 'profile', 'memory'].includes(cmd), 'konnect instructions, konnect profile and konnect memory do');
@@ -144,11 +144,8 @@ function checkOptions(a: Args, words: string[]) {
   only(a.from !== undefined, '--from', (cmd === 'instructions' || cmd === 'profile') && verb === 'copy', 'konnect instructions copy and konnect profile copy do');
   const schedules = cmd === 'profile' && verb === 'schedule';
   for (const [given, option] of [[a.cron, '--cron'], [a.tz, '--tz'], [a.every, '--every'], [a.whileIdle, '--while-idle'], [a.scheduleWords, '--words']] as const) only(given !== undefined && given !== false, option, schedules, 'only konnect profile schedule set does');
-  only(a.background, '--background', (cmd === 'agent' || cmd === 'host') && verb === 'run', 'konnect agent run and konnect host run do');
-  only(a.on !== undefined, '--on', cmd === 'agent' && (verb === 'run' || verb === 'stop' || verb === 'answer'), 'konnect agent run, konnect agent stop and konnect agent answer do');
-  only(a.newCode, '--new-code', cmd === 'host' && verb === 'run', 'only konnect host run does');
+  only(a.background, '--background', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.yes, '--yes', (cmd === 'team' || cmd === 'channel') && verb === 'delete', 'only konnect team delete and konnect channel delete do');
-  if (a.on !== undefined && a.background) throw new UsageError('konnect agent run --on starts the agent in the background on that machine already: leave --background out');
   only(a.count !== undefined, '--count', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.forget, '--forget', cmd === 'logout', 'only konnect logout does');
   only(a.label !== undefined, '--label', cmd === 'pin', 'only konnect pin does');
@@ -160,13 +157,6 @@ export async function main(argv: string[], io: IO = {}) {
   const env = io.env ?? process.env;
   const out = io.out ?? ((l: string) => console.log(l));
   const err = io.err ?? ((l: string) => console.error(l));
-  // Plumbing: the hook that carries a harness's question to its person's paired devices, and waits for the answer.
-  // Whatever goes wrong, a command line or an environment konnect can't read among it, it says nothing and ends
-  // well: Claude Code reads a hook that fails as a refusal.
-  if (argv[0] === '_ask') {
-    try { const asked = parseArgs(argv); await ask(new Ctx(asked, io), asked.words.slice(1)); } catch { /* the harness's own question stands */ }
-    return;
-  }
   const parsed = parseArgs(argv);
 
   if (parsed.version || parsed.words[0] === 'version') {
@@ -229,9 +219,9 @@ export async function main(argv: string[], io: IO = {}) {
   const words = fromOld(parsed, (old, now) => { if (!said.has(old)) { said.add(old); err(`(${old} is now ${now})`); } }, () => ctx.team());
   const [cmd, ...rest] = words;
   checkOptions(parsed, words);
-  // A person's own command: told once when konnect updated itself, and starting an agent or a host looks for a release.
+  // A person's own command: told once when konnect updated itself, and starting an agent looks for a release.
   sayUpdated(ctx);
-  if ((cmd === 'agent' || cmd === 'host') && rest[0] === 'run') lookInBackground(ctx);
+  if (cmd === 'agent' && rest[0] === 'run') lookInBackground(ctx);
 
   switch (cmd) {
     case 'status': return status(ctx, rest);
@@ -247,7 +237,7 @@ export async function main(argv: string[], io: IO = {}) {
     case 'team': return team(ctx, rest[0], rest.slice(1));
     case 'agent': return agent(ctx, rest[0], rest.slice(1));
     case 'lease': return lease(ctx, rest[0], rest.slice(1));
-    case 'host': return host(ctx, rest[0], rest.slice(1));
+    case 'host': return retiredHost(ctx, rest);
     case 'instructions': return instructions(ctx, rest);
     case 'profile': return profile(ctx, rest[0], rest.slice(1));
     case 'memory': return memory(ctx, rest[0], rest.slice(1));

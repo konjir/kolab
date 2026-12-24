@@ -28,8 +28,10 @@ async function hub(konnect?: TestKonnect) {
   await k.sendChannelMessage(bo, 'deploys', 'Thanks.', { replyTo: said.id });
   await k.readChannel(bo, 'deploys');
   await k.claimLease(annAgent, 'importer');
-  await k.serveHost(ann, { name: 'desk', instance: 'a'.repeat(32), public_key: 'k'.repeat(43), folder: '/w', agents: ['claude'], running: [] });
-  await k.askHost(ann, 'desk', 'hello', 'sealed');
+  // What releases before konnect host was taken away kept (0055, 0063): no verb writes it now, and it still goes with its team.
+  await k.db.query(`insert into team_host(team_id, owner, name, instance, public_key, started_at, seen_at) values ('hub', 'ann', 'desk', $1, $2, now(), now())`, ['a'.repeat(32), 'k'.repeat(43)]);
+  await k.db.query(`insert into team_host_request(id, team_id, owner, host, kind, body, created_at, expires_at) values ($1, 'hub', 'ann', 'desk', 'hello', 'sealed', now(), now())`, ['b'.repeat(32)]);
+  await k.db.query(`insert into agent_question(team_id, owner, agent, host, ref, sealed) values ('hub', 'ann', 'ann-claude', 'desk', $1, $2)`, ['c'.repeat(32), `k1.${'n'.repeat(16)}.AAAA.${'t'.repeat(22)}`]);
   return { konnect: k, ann, bo, annAgent, boAgent };
 }
 
@@ -48,7 +50,7 @@ async function rowsOf(konnect: TestKonnect, k: string) {
 test('its owner erases a team of messages: everything in it goes, its sessions end, and its name is free again; the audit log keeps the record', async () => {
   const { konnect, ann, bo, boAgent } = await hub();
   const before = await rowsOf(konnect, 'hub');
-  for (const t of ['message', 'message_receipt', 'channel', 'channel_message', 'channel_mention', 'channel_follow', 'channel_read', 'team_lease', 'team_host', 'team_host_request', 'team_grant', 'session']) {
+  for (const t of ['message', 'message_receipt', 'channel', 'channel_message', 'channel_mention', 'channel_follow', 'channel_read', 'team_lease', 'team_host', 'team_host_request', 'agent_question', 'team_grant', 'session']) {
     expect([t, (before[t] ?? 0) > 0]).toStrictEqual([t, true]);
   }
 
@@ -91,7 +93,8 @@ test('its owner archives a team: its sessions end and everything is kept, until 
   expect(await konnect.archiveOwnTeam(ann, 'hub')).toStrictEqual({ archived: 'hub', ended: 4 });
   expect(await rejection(konnect.unreadChannels(bo))).toMatch(/session|archived/);
   expect(await rejection(konnect.openSession('bo', { team: 'hub' }))).toMatch(/archived/);
-  expect(await rowsOf(konnect, 'hub')).toMatchObject(Object.fromEntries(Object.entries(before).filter(([t]) => t !== 'audit_event')));
+  // But for a question left from before those were taken away, which goes as the team is archived: nothing could delete it after.
+  expect(await rowsOf(konnect, 'hub')).toMatchObject(Object.fromEntries(Object.entries(before).filter(([t]) => !['audit_event', 'agent_question'].includes(t))));
   expect((await konnect.db.query<{ done_by: string }>(`select done_by from archive_event where target_id = 'hub'`)).rows).toStrictEqual([{ done_by: 'ann' }]);
   await konnect.unarchive({ team: 'hub' }, { by: 'admin' });
   const back = await konnect.openSession('bo', { team: 'hub' });

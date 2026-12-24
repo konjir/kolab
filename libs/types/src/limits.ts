@@ -236,60 +236,6 @@ export const MAX_LEASE_NOTE = 200;
 export const MAX_LEASES_PER_MEMBER = 64;
 export const MAX_LEASES = 500;
 /**
- * Hosts (migration 0055, for konnect): a person's own machine that serves `konnect host run`, so the
- * same person can ask it, from another machine, to start or stop one of their agents there. A
- * host's name, unique among one person's hosts in a team: 1 to 40 lowercase letters, digits and
- * hyphens, starting with a letter or digit.
- */
-export const HOST_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
-/** The process serving a host, as it names itself: 16 to 64 lowercase hex digits, new each time it starts. */
-export const HOST_INSTANCE = /^[a-f0-9]{16,64}$/;
-/** A host's public key: a raw X25519 key, 32 bytes, in unpadded base64url (43 characters). */
-export const HOST_PUBLIC_KEY = /^[A-Za-z0-9_-]{43}$/;
-/** An agent's label, as a host lists those it can start and those running: 1 to 24 lowercase letters, digits and hyphens. */
-export const HOST_AGENT = /^[a-z0-9][a-z0-9-]{0,23}$/;
-/** The most agents a host lists, in each of its lists (agents, running). */
-export const MAX_HOST_AGENTS = 100;
-/** The longest folder a host names (where it runs), in characters. */
-export const MAX_HOST_FOLDER = 400;
-/** A host is serving while it was last seen this many seconds ago or less: past it, another process may take its name. */
-export const HOST_FRESH_SECONDS = 30;
-/** How long a request waits for its host to take it, in seconds: past it, untaken, it has expired and is never handed out. */
-export const HOST_REQUEST_SECONDS = 60;
-/** How long a request is kept after it was made, answered or not, in seconds, before it is cleared away. */
-export const HOST_REQUEST_KEPT_SECONDS = 60 * 60;
-/** The most hosts one person has in a team. */
-export const MAX_HOSTS_PER_PERSON = 20;
-/** The most requests a host has waiting or taken and not answered at once. */
-export const MAX_HOST_REQUESTS_WAITING = 20;
-/**
- * A request taken this many seconds ago or less and not answered still counts toward
- * MAX_HOST_REQUESTS_WAITING; past it (its host stopped, say), it no longer does, though it still
- * reads as taken until it is answered or cleared away.
- */
-export const HOST_TAKEN_SECONDS = 5 * 60;
-/**
- * The most requests one person makes in a team in the last hour (konjir_ask_host), counted from
- * their requests made in that hour: its own budget, apart from messages' and drafts'.
- */
-export const MAX_HOST_ASKS_PER_HOUR = 120;
-/**
- * The most of other people's rows one call of konjir_serve_host or konjir_ask_host clears away of
- * each kind (old requests, forgotten hosts, expired bodies), oldest first: the caller's own are
- * cleared without limit, and no one's call pays for all of someone else's backlog.
- */
-export const HOST_CLEANUP_OTHERS = 20;
-/** The most requests one call of konjir_serve_host takes, oldest first. */
-export const HOST_REQUESTS_AT_ONCE = 10;
-/** The longest request body, and the longest answer, in characters (counted as message text is). */
-export const MAX_HOST_BODY = 98304;
-export const MAX_HOST_RESULT = 16384;
-/** A host not seen for this many days is forgotten: its row and its requests are cleared away. */
-export const HOST_FORGOTTEN_DAYS = 7;
-/** What a request asks of a host; konnect gives none of them a meaning. A `hello` asks the machine for a fresh word that the next request must carry. */
-export const HOST_REQUEST_KINDS = ['start', 'stop', 'end', 'hello'] as const;
-export type HostRequestKind = typeof HOST_REQUEST_KINDS[number];
-/**
  * What a running agent says it is doing (konjir_say_state), as konjir_list_members shows it: idle,
  * its harness waits and a message starts a turn at once; working, it is in a turn and sees new
  * messages when the turn ends; blocked, its turn has stopped at a question only its owner can
@@ -371,26 +317,3 @@ export const CONFIG_CHANGES_AT_ONCE = 50;
 /** A profile's fields: what a version keeps, and what putting one back writes. */
 export const PROFILE_FIELDS = ['purpose', 'instructions', 'act_for', 'directed_by', 'wake_on', 'permissions', 'schedules', 'mcp', 'models'] as const;
 export type ProfileField = typeof PROFILE_FIELDS[number];
-
-/**
- * A question an agent's harness asks before it does something, left for its owner to answer from
- * another device (migration 0063; docs/plans/konnect-feature-gaps.md, "Answering a question from
- * elsewhere"). It is sealed with the pairing code of the machine it was asked on, as is its answer,
- * so the service keeps text it can't read: SEALED_TEXT is that text's shape, as konnect's seal.ts
- * writes it.
- */
-export const SEALED_TEXT = /^k1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{22}$/;
-/** The longest a sealed question, or its sealed answer, is, in characters. */
-export const MAX_QUESTION_SEALED = 8000;
-/** The word an asker gives its question, which its answer is bound to: 32 lowercase hex digits, of its own choosing. */
-export const QUESTION_REF = /^[a-f0-9]{32}$/;
-/** How long a question waits for its answer, in seconds: after it, it is gone. */
-export const QUESTION_KEPT_S = 3600;
-/** The most questions one agent has waiting at once. */
-export const MAX_OPEN_QUESTIONS = 5;
-/** The most questions one agent asks in an hour, so one agent can't spend its owner's whole hour. */
-export const MAX_QUESTIONS_PER_AGENT_HOUR = 20;
-/** The most questions a person's agents ask together in an hour. */
-export const MAX_QUESTIONS_PER_HOUR = 60;
-/** The most pushes one agent's questions send its owner in an hour. */
-export const MAX_QUESTION_PUSHES_PER_HOUR = 6;

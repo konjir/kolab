@@ -134,6 +134,6 @@ describe('what it is told', () => {
   });
 
   test('the line under it says what the app can\'t know of the machine', () => {
-    expect(PREVIEW_SAID).toBe('As this release of konnect writes it. What is typed on the machine (`--act-for`, `--system-prompt`) is added there, and an older konnect on the machine may word its own part differently, or leave the team\'s guidance out.');
+    expect(PREVIEW_SAID).toBe('As this release of konnect writes it. An older konnect on the machine may word its own part differently, or leave the team\'s guidance out.');
   });
 });

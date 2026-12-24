@@ -58,7 +58,7 @@ test('konnect mcp wakes its agent: a mention once, a listened channel, a direct 
   await signIn(ann, annId, 'hub');
   await ann.run(['channel', 'create', 'deploys']);
   // The agent, set up as konnect agent add does it.
-  await ann.run(['agent', 'add', 'helper', '--wake-on', '#deploys'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
+  await ann.run(['agent', 'add', 'helper'], { open: (u) => { idp.next(annId); void browse(u, pressing('decision=allow')); }, self: () => ({ command: 'node', args: ['k.mjs'] }) });
   const file = `${ann.env.KONNECT_CONFIG_DIR}/agents/hub/helper.json`;
 
   const [a, b] = InMemoryTransport.createLinkedPair();

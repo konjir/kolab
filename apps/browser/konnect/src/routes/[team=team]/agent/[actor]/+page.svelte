@@ -4,7 +4,7 @@
   of you (in the board's words), whether it is signed in here, and what a running one started
   with, as a short list, its profile marked when that has moved on since; the profile it runs with
   chosen here, with what a profile is and when a choice reaches the agent said above the select (as
-  REACHES, agent-config.ts, has it), what the chosen one gives it, grouped as its page is, and a row to that page under it,
+  REACHES, agent-config.ts, has it), what the chosen one gives it, in a line for each group its page has, and a row to that page under it,
   and a refused choice said there too; and what you do with it, in one card:
   message it, get the command that starts it (RunCommand's dialog, the agent fixed), clear your conversation with it, and
   remove it from the team, which asks first. Someone else's: its state and whether it is signed in
@@ -18,8 +18,8 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { Avatar, Icon, presenceOf } from '@konjir/browser-ui';
   import { keys } from '@konjir/konnect-client/query';
-  import { DELETED_ACCOUNT, HARNESS_NAMES, HARNESSES } from '@konjir/types';
-  import { ACT_FOR_CHOICES, actForShown, behind, harnessName, LEVEL_CHOICES, REACHES, startUnknown, needsOf, saidOf, stateWord } from '#lib/agent-config.ts';
+  import { DELETED_ACCOUNT } from '@konjir/types';
+  import { behind, givesSaid, harnessName, LEVEL_CHOICES, SETTINGS, startUnknown, needsOf, saidOf, stateWord } from '#lib/agent-config.ts';
   import { ask } from '#lib/ask.svelte.ts';
   import ClearConversation from '#lib/ClearConversation.svelte';
   import { handleOf, isGone } from '#lib/names.ts';
@@ -119,13 +119,13 @@
         {#if runs}
           <div><dt>Harness</dt><dd data-testid="agent-harness">{runs.harness ? `${harnessName(runs.harness)}${runs.harness_version ? ` ${runs.harness_version}` : ''}` : 'One konnect didn\'t start'}</dd></div>
           {#if runs.machine}<div><dt>Machine</dt><dd data-testid="agent-machine">{runs.machine}</dd></div>{/if}
-          {#if runs.level}<div><dt>Level</dt><dd data-testid="agent-level">{runs.level}</dd></div>{/if}
+          {#if runs.level}<div><dt>{SETTINGS.permissions.name}</dt><dd data-testid="agent-level">{LEVEL_CHOICES.find((c) => c.value === runs.level)?.label ?? runs.level}</dd></div>{/if}
           <div><dt>Profile</dt><dd data-testid="agent-runs-profile">{runs.profile ? `${runs.profile}${runs.profile_version !== null ? `, version ${runs.profile_version}` : ''}` : 'None'}{#if behind(runs, now)}{' '}<span class="behind">(version {now!.version} now)</span>{/if}</dd></div>
           {#if runs.konnect}<div><dt>konnect</dt><dd data-testid="agent-konnect">{runs.konnect}</dd></div>{/if}
         {/if}
       </dl>
       {#if status?.state && !runs}<p class="k-body small" data-testid="agent-runs-unsaid">Running, but it doesn't say what it started with: it uses an entry made by konnect agent add, or an older konnect.</p>{/if}
-      {#if behind(runs, now)}<p class="k-body small" data-testid="agent-behind">Profile {now!.name} is at version {now!.version} now: its instructions reach it as it runs; its level, model and MCP servers at its next start.</p>{/if}
+      {#if behind(runs, now)}<p class="k-body small" data-testid="agent-behind">Profile {now!.name} is at version {now!.version} now: what applies without a restart reaches it as it runs; the rest when you restart it.</p>{/if}
     </section>
     <section class="k-section">
       <h2 class="k-section-title">Profile</h2>
@@ -144,22 +144,14 @@
         {/if}
         {#if status && (chosen === null || chosenNow)}
           <div class="gives" data-testid="agent-profile-gives">
-            <h3>{chosenNow ? REACHES.live.title : 'With no profile'}</h3>
-            <dl class="facts">
-              {#if chosenNow?.purpose}<div><dt>Purpose</dt><dd>{chosenNow.purpose}</dd></div>{/if}
-              <div><dt>Instructions</dt><dd>{chosenNow?.instructions_chars ? "Your own, and the profile's" : 'Your own'}</dd></div>
-              <div><dt>Memory</dt><dd>{chosenNow ? `Your own, and the profile's (${chosenNow.notes} ${chosenNow.notes === 1 ? 'note' : 'notes'})` : 'Your own'}</dd></div>
-              <div><dt>Schedules</dt><dd>{chosenNow?.schedules || 'None'}</dd></div>
-            </dl>
-            {#if chosenNow}<h3>{REACHES.start.title}</h3>{/if}
-            <dl class="facts">
-              <div><dt>Takes work from</dt><dd>{ACT_FOR_CHOICES.find((c) => c.value === actForShown(chosenNow?.act_for))?.label}{actForShown(chosenNow?.act_for) === 'me' && chosenNow?.directed_by.length ? `, and my agents ${chosenNow.directed_by.join(', ')}` : ''}</dd></div>
-              <div><dt>Without asking</dt><dd>{LEVEL_CHOICES.find((c) => c.value === (chosenNow?.permissions?.level ?? 'ask'))?.says}</dd></div>
-              <div><dt>Woken by</dt><dd>{['Mentions and direct messages', ...(chosenNow?.wake_on ?? []).map((c) => `#${c}`)].join(', ')}</dd></div>
-              <div><dt>Model</dt><dd>{HARNESSES.flatMap((h) => (chosenNow?.models?.[h] ? [`${HARNESS_NAMES[h]}: ${chosenNow.models[h]}`] : [])).join(', ') || 'Default'}</dd></div>
-              <div><dt>MCP servers</dt><dd>{chosenNow?.mcp?.map((m) => m.name).join(', ') || 'None'}</dd></div>
-            </dl>
-            {#if unknown}<p class="else" data-testid="agent-elsewhere">How {label} was started isn't known. If you used <code>konnect agent run</code>, restart it to apply these. If a program runs it from an entry made by <code>konnect agent add</code>, run that again and replace the entry, for who can give it work and what wakes it; what it does without asking, its model and its MCP servers are that program's own settings.</p>{/if}
+            {#if chosenNow}
+              <p><strong>Without a restart</strong> it gets the profile's instructions, memory and schedules.</p>
+              <p><strong>After a restart</strong> it gets the rest:</p>
+            {:else}
+              <p><strong>With no profile</strong> it has your own instructions and memory, no schedules, and:</p>
+            {/if}
+            <ul data-testid="agent-profile-start">{#each givesSaid(chosenNow) as g (g.name)}<li>{g.name}: <span>{g.says}</span></li>{/each}</ul>
+            {#if unknown}<p class="else" data-testid="agent-elsewhere">How {label} was started isn't known. If you used <code>konnect agent run</code>, restart it to apply these. If a program runs it from an entry made by <code>konnect agent add</code>, run that again and replace the entry, for whom it takes work from and what wakes it; its permissions, model and MCP servers are that program's own settings.</p>{/if}
           </div>
         {/if}
         {#if chosenNow}<a class="k-row" href={profileHref(data.team, chosenNow.name)} data-testid="agent-profile-open"><Icon name="profiles" /><span class="k-row-label">See or change profile {chosenNow.name}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>{/if}
@@ -209,14 +201,15 @@
   /* The facts: a name and what it is, a line each, a long note wrapping under itself. */
   .facts { margin: 0; }
   .facts > div { display: flex; gap: 12px; padding: 9px 14px; }
-  .facts dt { flex: 0 0 5.5em; color: var(--ink-muted); }
+  .facts dt { flex: 0 0 6.5em; color: var(--ink-muted); }
   .facts dd { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
-  .gives { padding: 4px 0 8px; font-size: var(--fs-sm); }
-  .gives h3 { padding: 10px 14px 4px; font-size: var(--fs-sm); font-weight: 700; }
-  .gives .facts > div { padding: 5px 14px; }
-  .gives .else { margin: 0; padding: 6px 14px; color: var(--ink-muted); }
+  .gives { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; font-size: var(--fs-sm); }
+  .gives p { margin: 0; }
+  /* What a restart applies, one after another in a line, wrapping between them. */
+  .gives ul { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 0; padding: 0; list-style: none; color: var(--ink-muted); }
+  .gives li span { color: var(--ink); overflow-wrap: anywhere; }
+  .gives .else { margin-top: 6px; color: var(--ink-muted); }
   .gives code { font-family: var(--font-mono); }
-  .gives dt { flex-basis: 9em; }
   .behind { color: var(--stale); white-space: nowrap; }
   select { max-width: 60%; }
 </style>

@@ -18,7 +18,7 @@ import { Konnect, sessionKey } from '@konjir/engine';
 import { people, persistentStore, rejection, testStore, thrown, type Store, TestKonnect, UNDO_0060_SCHEMA } from '@konjir/engine/testing';
 import {
   ARCHIVABLE, AUDIT_ACTIONS, ACCESS_LEVELS, ACCOUNT_KINDS, ACTOR_KINDS, INVITE_LEVELS, ORG_ROLES, OUTBOX_KINDS, OUTBOX_STATES,
-  ACT_FOR, HOST_REQUEST_KINDS, NOTIFICATION_LEVELS, PUSH_PLATFORMS, VISIBILITIES,
+  ACT_FOR, NOTIFICATION_LEVELS, PUSH_PLATFORMS, VISIBILITIES,
 } from '@konjir/types';
 
 const versions = MIGRATIONS.map((m) => m.version);
@@ -289,7 +289,7 @@ test('a fresh database reaches the current schema through the files, and Kolab w
   } finally { await konnect.close(); }
 });
 
-test("the database's value lists are @konjir/types' ACTOR_KINDS, ACCOUNT_KINDS, ORG_ROLES, ACCESS_LEVELS, VISIBILITIES, OUTBOX_KINDS, OUTBOX_STATES, ARCHIVABLE, AUDIT_ACTIONS, INVITE_LEVELS, HOST_REQUEST_KINDS, PUSH_PLATFORMS, NOTIFICATION_LEVELS and ACT_FOR", async () => {
+test("the database's value lists are @konjir/types' ACTOR_KINDS, ACCOUNT_KINDS, ORG_ROLES, ACCESS_LEVELS, VISIBILITIES, OUTBOX_KINDS, OUTBOX_STATES, ARCHIVABLE, AUDIT_ACTIONS, INVITE_LEVELS, PUSH_PLATFORMS, NOTIFICATION_LEVELS and ACT_FOR", async () => {
   // A new value in either list needs a migration that redefines the check (README.md, "Changing the schema").
   await withDb(async (db) => {
     await migrate(db);
@@ -308,7 +308,6 @@ test("the database's value lists are @konjir/types' ACTOR_KINDS, ACCOUNT_KINDS, 
     expect(await check('archive_event_kind_check')).toStrictEqual([...ARCHIVABLE].sort());
     expect(await check('audit_event_action_check')).toStrictEqual([...AUDIT_ACTIONS].sort());
     expect(await check('team_invitation_level_check')).toStrictEqual([...INVITE_LEVELS].sort());
-    expect(await check('team_host_request_kind_check')).toStrictEqual([...HOST_REQUEST_KINDS].sort());
     expect(await check('push_device_platform_check')).toStrictEqual([...PUSH_PLATFORMS].sort());
     expect(await check('notification_pref_level_check')).toStrictEqual([...NOTIFICATION_LEVELS].sort());
     expect(await check('agent_profile_act_for_check')).toStrictEqual([...ACT_FOR].sort());

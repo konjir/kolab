@@ -16,7 +16,7 @@ import { exitOf, fails, machine } from './team.js';
 
 const NOWHERE = 'http://127.0.0.1:9/mcp';
 /** parseArgs's answer when nothing but `words` was given. */
-const none = { json: false, help: false, version: false, wakeOn: [], background: false, newCode: false, yes: false, forget: false };
+const none = { json: false, help: false, version: false, wakeOn: [], background: false, yes: false, forget: false };
 
 test('options may go anywhere, and -- ends them; after `send <to>` every word is the message as written', () => {
   expect(parseArgs(['--json', 'send', '--team', 'hub', '@ann', 'hi'])).toStrictEqual({ ...none, json: true, team: 'hub', words: ['send', '@ann', 'hi'] });
@@ -76,7 +76,9 @@ test('a command line that names no action prints the help and does nothing, exit
   }
   expect(helpFor(['channel'])).toMatch(/^konnect channel: the team's channels\.\n\n {2}konnect channel list /);
   expect(helpFor(['team'])).toContain('  konnect team leave <team>');
-  expect(helpFor(['agent'])).toContain('  --act-for me|nobody|team');
+  expect(helpFor(['agent'])).toContain('  --profile <name>');
+  expect(helpFor(['agent'])).not.toContain('--act-for me|nobody|team');
+  expect(helpFor(['profile'])).toContain('  --act-for me|nobody|team');
   expect(helpFor(['agent'])).not.toContain('--permissions');
   expect(helpFor(['profile'])).toContain('  --permissions ask|edits|all');
   // Nothing was written: no login, no file in the folder.
@@ -101,7 +103,7 @@ test('help, asked for, is printed and exits 0: konnect --help, help <noun>, <com
     'konnect channel list', 'konnect channel create <name>', 'konnect channel follow <name>', 'konnect channel unfollow <name>',
     'konnect team list', 'konnect team create <name>', 'konnect team invite <github-user>...', 'konnect team remove <person>', 'konnect team leave <team>', 'konnect team archive <team>', 'konnect team delete <team> --yes',
     'konnect agent list', 'konnect agent add <name>', 'konnect agent run <name> <harness> [<argument>...]', 'konnect agent remove <name>',
-    '--wake-on <channel>', '--system-prompt <text>', '--agent <name>', '-V, --version',
+    '--wake-on <channel>', '--agent <name>', '-V, --version',
     'Exit status: 0 done, 1 failed, 2 the command line was wrong, 3 not logged in, 4 refused,\n5 --wait ran out.']) expect(USAGE).toContain(line);
   expect(await m.run(['--version'])).toBe('development (run from source)');
   expect(await m.run(['version'])).toBe('development (run from source)');
@@ -115,7 +117,7 @@ test('an unknown command, verb or option, or one an option doesn\'t belong to, i
   };
   expect(await usage(['frobnicate'])).toBe('konnect has no command frobnicate: run konnect --help');
   expect(await usage(['channel', 'new2'])).toBe('konnect channel has no new2: it is list, create, follow, unfollow, delete, restore or deleted');
-  expect(await usage(['agent', 'start', 'x'])).toBe('konnect agent has no start: it is list, add, run, attach, stop, remove, questions or answer');
+  expect(await usage(['agent', 'start', 'x'])).toBe('konnect agent has no start: it is list, add, run, attach, stop or remove');
   // 0.1.0's `konnect team <name>` is gone: konnect says which of the two it meant.
   expect(await usage(['team', 'hub'])).toBe('konnect team has no hub: it is list, create, invite, remove, leave, archive or delete. To log in to a team: konnect login hub. To create one: konnect team create hub');
   expect(await usage(['status', 'now'])).toBe('konnect status: unknown now');
@@ -124,10 +126,10 @@ test('an unknown command, verb or option, or one an option doesn\'t belong to, i
   expect(await usage(['history', '#general', '--in', '#general'])).toBe('konnect history takes no --in: konnect search, konnect find and konnect artifact list do');
   expect(await usage(['search'])).toBe('konnect search <words>: say what to search for');
   expect(await usage(['--wait', '5s', 'history', '#general'])).toBe('konnect history takes no --wait: konnect receive, konnect lease claim and konnect lease run do');
-  expect(await usage(['agent', 'add', 'helper', '--permissions', 'all'])).toBe('konnect agent add takes no --permissions: only konnect profile set does');
-  expect(await usage(['team', 'list', '--act-for', 'me'])).toBe('konnect team list takes no --act-for: konnect agent add, konnect agent run and konnect profile set do');
-  expect(await usage(['channel', 'list', '--wake-on', '#general'])).toBe('konnect channel list takes no --wake-on: konnect agent add, konnect agent run and konnect profile set do');
-  expect(await usage(['agent', 'list', '--system-prompt', 'x'])).toBe('konnect agent list takes no --system-prompt: konnect agent add and konnect agent run do');
+  expect(await usage(['agent', 'add', 'helper', '--permissions', 'all'])).toMatch(/^konnect agent add takes no --permissions: that is the profile's to say\./);
+  expect(await usage(['team', 'list', '--act-for', 'me'])).toBe('konnect team list takes no --act-for: only konnect profile set does');
+  expect(await usage(['channel', 'list', '--wake-on', '#general'])).toBe('konnect channel list takes no --wake-on: only konnect profile set does');
+  expect(await usage(['agent', 'list', '--system-prompt', 'x'])).toBe('konnect agent list takes no --system-prompt: a profile\'s instructions say it (konnect profile set <name> --instructions <text>)');
   expect(await usage(['status', '--forget'])).toBe('konnect status takes no --forget: only konnect logout does');
   expect(await usage(['receive', '--reply', 'm1'])).toBe('konnect receive takes no --reply: konnect send, konnect artifact publish and konnect upload do');
   // What a command needs, missing or too much.
@@ -241,7 +243,7 @@ test('acting as an agent (--agent, or KONNECT_AGENT), every command but status, 
   expect(await refused(['logout', 'hub'], { KONNECT_AGENT: 'helper' })).toBe(said('logout', 'KONNECT_AGENT'));
   expect(await refused(['--agent', 'helper', 'agent', 'attach', 'x'])).toBe(said('agent attach'));
   expect(await refused(['--agent', 'helper', 'agent', 'stop', 'x'])).toBe(said('agent stop'));
-  expect(await refused(['--agent', 'helper', 'host', 'list'])).toBe(said('host list'));
+  expect(await refused(['--agent', 'helper', 'host', 'uninstall'])).toBe(said('host uninstall'));
   expect(await refused(['--agent', 'helper', 'lease', 'break', 'testdb'])).toBe(said('lease break'));
   // Those it may run reach for the agent's own login (here, none is kept: 3), never the person's.
   for (const argv of [['status'], ['send', '@bo', 'hi'], ['receive'], ['history', '#general'], ['watch'], ['watch', '#general'], ['channel', 'list'], ['team', 'list'],

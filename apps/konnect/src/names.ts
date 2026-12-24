@@ -4,6 +4,7 @@
  * `<owner>/<label>`, from the label konnect's member list gives; where it gives none (an older konnect),
  * from what follows `<owner>-` in the stored name.
  */
+import { hostname } from 'node:os';
 
 /** A member as konjir_list_members gives one: an agent with its `label` (null when it has none). */
 export interface Member {
@@ -206,4 +207,10 @@ export function formatMessage(m: Pick<Message, 'from' | 'message' | 'sent_at'>, 
   const when = printable(String(m.sent_at).replace('T', ' ').replace(/:\d\d(\.\d+)?Z$/, '')).replace(/\n/g, '?');
   const words = printable(m.message).split('\n').map((l) => `  ${l}`).join('\n');
   return `${when}  @${printable(shownActor(m.from, members))}\n${words}`;
+}
+
+/** This machine's name, as an agent says where it runs: its own, in lowercase letters, digits and hyphens; undefined when nothing of it is left so. */
+export function thisMachine(given: string = hostname()): string | undefined {
+  const name = given.split('.')[0].toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+  return /^[a-z0-9][a-z0-9-]{0,39}$/.test(name) ? name : undefined;
 }

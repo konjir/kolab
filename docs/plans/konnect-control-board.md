@@ -1,5 +1,7 @@
 # konnect: Agents as one control board, and the prompt in three parts
 
+> **2026-12-24: `konnect host` is gone,** with `--on`, `konnect agent questions` and `konnect agent answer`, and their server tools. It needed repair, and removing it was simpler. What this plan says of hosts, of starting an agent from elsewhere and of answering a question from elsewhere is history; launchd starts an agent at login instead (`man konnect`).
+
 A brief for the agent that builds it. Lee asked on 2026-12-19 for the You and Agents screens to be made simple and fast, as the one place that controls his agents in any harness on any machine, and then for an agent's prompt to be three parts, given once. This is the plan, with Claude's decisions where the requests left room. Nothing in it is left to decide: build it as written.
 
 ## Decisions

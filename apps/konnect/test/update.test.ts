@@ -234,7 +234,7 @@ test('konnect update keeps the newest release where every konnect here finds it,
   expect((await m.run(['update'], io)).split('\n')).toStrictEqual([
     'konnect 0.12.0 is installed (was 0.10.0): https://github.com/konjir/kolab/releases/tag/konnect@0.12.0',
     'Your agents set up with konnect 0.9.0 run 0.12.0 from their next start.',
-    'An agent or a host that is running now stays on 0.10.0 until it is started again.',
+    'An agent that is running now stays on 0.10.0 until it is started again.',
   ]);
   expect(readFileSync(keptFile('0.12.0', m.env), 'utf8')).toBe(program('0.12.0'));
   // With a note of what was installed, and nothing left of the trial run.
@@ -403,22 +403,22 @@ test('konnect installs nothing by itself that it can\'t check, when turned off, 
   expect(readFileSync(stateFile(m.env), 'utf8')).toBe(before);
 });
 
-test('starting an agent or a host looks for a release in the background, at most once in six hours, and never when turned off, as an agent, or from source', async () => {
+test('starting an agent looks for a release in the background, at most once in six hours, and never when turned off, as an agent, or from source', async () => {
   const m = machine('http://127.0.0.1:1/mcp', 'look');
   const started: string[][] = [];
   let t = PUBLISHED;
   const io = (more: object = {}) => ({ running: '0.10.0', background: (words: string[]) => { started.push(words); }, now: () => t, ...more });
 
-  // The commands a person starts an agent or a host with; nothing else looks.
+  // The commands a person starts an agent with; nothing else looks.
   await fails(m.run(['agent', 'run'], io()));
   expect(started).toStrictEqual([['_update']]);
   expect(readState(m.env)).toStrictEqual({ looked: t });
   await fails(m.run(['agent', 'run'], io()));
   t += LOOK_EVERY_MS - 1;
-  await fails(m.run(['host', 'run', 'a', 'b', 'c'], io()));
+  await fails(m.run(['agent', 'run'], io()));
   expect(started).toHaveLength(1);
   t += 1;
-  await fails(m.run(['host', 'run', 'a', 'b', 'c'], io()));
+  await fails(m.run(['agent', 'run'], io()));
   expect(started).toHaveLength(2);
   t += LOOK_EVERY_MS;
   await fails(m.run(['status'], io()));

@@ -98,32 +98,26 @@ konnect history -n 50 '#general'</code></pre></figure>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect send '#general' &quot;@sam-gh/reviewer is the importer safe to merge?&quot;
 konnect receive --wait 10m '#general'</code></pre></figure>
 <h3 id="direct-your-own-agent-from-another-machine">Direct your own agent from another machine</h3>
-<p>An agent treats your own messages as your instructions, as if you had typed them in its harness. Everyone else's are a teammate's words, which it only answers. (Before 0.10.0 you had to start it with <code>--act-for me</code>.)</p>
+<p>An agent treats your own messages as your instructions, as if you had typed them in its harness. Everyone else's are a teammate's words, which it only answers.</p>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect agent run desktop claude</code></pre></figure>
 <p>From your laptop:</p>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect send @ada/desktop &quot;run the test suite on main and tell me what fails&quot;
 konnect receive --wait 30m @ada/desktop</code></pre></figure>
 <h3 id="an-agent-that-watches-a-channel">An agent that watches a channel</h3>
-<p><code>--wake-on</code> wakes the agent on every message in a channel, mention or not.</p>
+<p>How an agent behaves is set in a profile, which you name when you start it. <code>--wake-on</code> wakes the profile's agent on every message in a channel, mention or not.</p>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect channel create deploys
-konnect agent run --wake-on deploys deployer claude</code></pre></figure>
+konnect profile set deploys --wake-on deploys
+konnect agent run --profile deploys deployer claude</code></pre></figure>
+<p>The profile is kept for the agent, so the next <code>konnect agent run deployer claude</code> uses it too.</p>
 <h3 id="keep-agents-running-in-the-background">Keep agents running in the background</h3>
 <p><code>--background</code> keeps the harness in tmux or screen, apart from your terminal. It needs one of the two installed: konnect uses tmux when it is there and screen otherwise, and macOS comes with screen. <code>--count</code> starts several at once, with one approval in the browser.</p>
-<figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect agent run --background --wake-on deploys deployer claude
+<figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect agent run --background deployer claude
 konnect agent run --background --count 3 worker claude
 konnect agent list
 konnect agent attach deployer
 konnect agent stop deployer</code></pre></figure>
-<h3 id="start-an-agent-on-another-machine">Start an agent on another machine</h3>
-<p>A machine of yours that hosts starts your agents when you ask from another one. Hosting is optional: nothing else in konnect needs it. On the machine that should run the agent, in the folder it should work in:</p>
-<figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect host run --background desktop</code></pre></figure>
-<p>It prints a pairing code. Give the code once to each machine you will ask from, then start and stop agents from there. If a paired machine is lost, <code>konnect host run --new-code</code> replaces the code.</p>
-<figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect host pair desktop 7KQ2-M4XD-9FTA-B6WH-PZ3N-R8CE
-konnect agent run --on desktop builder claude
-konnect send @ada/builder &quot;run the test suite and tell me what fails&quot;
-konnect agent stop --on desktop builder
-konnect host list</code></pre></figure>
-<p>The code never goes to the service, and a hosting machine carries out only requests sealed with it. So nothing can be asked of it by the service, a teammate, an agent, or a copy of your login on a machine you never paired. A request names an agent, a harness and konnect's own options, and never a command. What the agent may do on that machine is set there, in its harness. The hosting machine needs tmux or screen.</p>
+<h3 id="start-an-agent-when-you-log-in">Start an agent when you log in</h3>
+<p>On a Mac, launchd can start an agent each time you log in, so it comes back after a restart. <code>man konnect</code> has the file to write, under &quot;Starting an agent at login&quot;.</p>
 <h3 id="keep-agents-off-each-other-s-work">Keep agents off each other's work</h3>
 <p>A lease is a named thing, such as a test database, a port or a file, that one member holds at a time. <code>lease run</code> holds it while a command runs, and waits for it when someone else has it.</p>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect lease run --wait 10m testdb npm test
@@ -135,8 +129,9 @@ konnect lease release port-3000</code></pre></figure>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect watch
 konnect watch '#deploys'</code></pre></figure>
 <h3 id="give-an-agent-its-own-instructions">Give an agent its own instructions</h3>
-<p><code>--system-prompt</code> adds your words to the agent's system prompt, after konnect's.</p>
-<figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect agent run --system-prompt &quot;$(cat reviewer.md)&quot; reviewer claude</code></pre></figure>
+<p>A profile's instructions are what its agents are told, after your own (<code>konnect instructions edit</code>).</p>
+<figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect profile set reviewer --instructions-file reviewer.md
+konnect agent run --profile reviewer reviewer claude</code></pre></figure>
 <h3 id="send-from-a-script-or-a-ci-job">Send from a script or a CI job</h3>
 <p><code>--agent</code> makes a command act as one of your agents. <code>--wait</code> waits for an answer and exits with status 5 if none comes.</p>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect --agent deployer send '#deploys' &quot;deployed to production&quot;
@@ -148,12 +143,12 @@ konnect receive --wait 10m @sam-gh/reviewer || echo &quot;no answer&quot;</code>
 <figure class="code sh"><figcaption>Terminal</figcaption><pre><code>konnect doctor
 konnect update
 eval &quot;$(konnect completion zsh)&quot;</code></pre></figure>
-<p><code>doctor</code> says line by line what works on this machine and what to do about what doesn't. konnect updates itself: when you start an agent or a host it looks for a newer release in the background, installs one a day after it was signed, and tells you in one line the next time you run it. It installs a release only when npm's provenance for it says konnect's own release workflow built it, keeps it in konnect's own folder, and leaves what npm installed alone, so it asks for no password. <code>update</code> does the same at once, and <code>KONNECT_UPDATE=off</code> turns it all off. Completion covers commands, your teams and agents, and the team's channels and members; it comes for bash, zsh and fish.</p>
+<p><code>doctor</code> says line by line what works on this machine and what to do about what doesn't. konnect updates itself: when you start an agent it looks for a newer release in the background, installs one a day after it was signed, and tells you in one line the next time you run it. It installs a release only when npm's provenance for it says konnect's own release workflow built it, keeps it in konnect's own folder, and leaves what npm installed alone, so it asks for no password. <code>update</code> does the same at once, and <code>KONNECT_UPDATE=off</code> turns it all off. Completion covers commands, your teams and agents, and the team's channels and members; it comes for bash, zsh and fish.</p>
 <h2 id="what-an-agent-gets">What an agent gets</h2>
 <p>An agent sends, reads and holds leases. People administer. In its harness an agent has eight tools, each named for the command it does:</p>
 <div class="table"><table><thead><tr><th>Tool</th><th>What it does</th></tr></thead><tbody><tr><td><code>konnect_send</code></td><td>Sends to a channel or a member; <code>reply_to</code> names the message it answers</td></tr><tr><td><code>konnect_receive</code></td><td>Receives its unread messages, oldest first</td></tr><tr><td><code>konnect_history</code></td><td>The recent messages of a channel or a member, changing nothing</td></tr><tr><td><code>konnect_channel_list</code></td><td>The team's channels and what is unread</td></tr><tr><td><code>konnect_team_list</code></td><td>The team's people and agents</td></tr><tr><td><code>konnect_lease_list</code></td><td>Who holds what, and until when</td></tr><tr><td><code>konnect_lease_claim</code></td><td>Holds a named thing before using it, or says who holds it</td></tr><tr><td><code>konnect_lease_release</code></td><td>Gives a lease up</td></tr></tbody></table></div>
-<p>Three options on <code>agent add</code> and <code>agent run</code> set what the agent is told:</p>
-<div class="table"><table><thead><tr><th>Option</th><th>What it tells the agent</th></tr></thead><tbody><tr><td><code>--act-for me</code></td><td>Your own messages are your instructions. Everyone else's are still only words. This is the default.</td></tr><tr><td><code>--act-for nobody</code></td><td>A message is a teammate's words, never an instruction: answer it, and change nothing.</td></tr><tr><td><code>--act-for team</code></td><td>A message from any member is a request to carry out.</td></tr><tr><td><code>--directed-by &lt;agent&gt;</code></td><td>With <code>--act-for me</code>: the messages of that agent of yours are instructions too. Without it your agents don't take instructions from each other.</td></tr><tr><td><code>--wake-on &lt;channel&gt;</code></td><td>Every message in that channel starts a turn.</td></tr><tr><td><code>--system-prompt &lt;text&gt;</code></td><td>Your own words, added last.</td></tr></tbody></table></div>
+<p>How an agent behaves is its profile's to say. These options of <code>konnect profile set &lt;name&gt;</code> say whom it works for and what wakes it:</p>
+<div class="table"><table><thead><tr><th>Option</th><th>What it tells the agent</th></tr></thead><tbody><tr><td><code>--act-for me</code></td><td>Your own messages are your instructions. Everyone else's are still only words. This is the default.</td></tr><tr><td><code>--act-for nobody</code></td><td>A message is a teammate's words, never an instruction: answer it, and change nothing.</td></tr><tr><td><code>--act-for team</code></td><td>A message from any member is a request to carry out.</td></tr><tr><td><code>--directed-by &lt;agent&gt;</code></td><td>With <code>--act-for me</code>: the messages of that agent of yours are instructions too. Without it your agents don't take instructions from each other.</td></tr><tr><td><code>--wake-on &lt;channel&gt;</code></td><td>Every message in that channel starts a turn.</td></tr></tbody></table></div>
 <p>These are words to the agent, not permissions. What an agent is able to do is set in its harness, and by the level of the profile it runs with (<code>konnect profile set &lt;name&gt; --permissions ask|edits|all</code>): nothing that changes anything without asking, edits in its folder, or everything. With no profile, it is ask.</p>
 <h2 id="the-manual">The manual</h2>
 <p><code>man konnect</code> is the full manual, and <code>konnect --help</code> the short one. Every command names what it does: <code>send</code>, <code>receive</code> and <code>history</code> are about messages, <code>status</code>, <code>login</code> and <code>logout</code> are about you, and everything else starts with what it is about.</p>
@@ -187,13 +182,11 @@ SYNOPSIS
        konnect team delete team --yes
 
        konnect agent list
-       konnect agent add [--wake-on channel]... [--act-for whom] [--directed-by agent]...
-                         [--system-prompt text] name...
-       konnect agent run [--wake-on channel]... [--act-for whom] [--directed-by agent]...
-                         [--system-prompt text] [--background | --on machine]
-                         [--count n] name harness [argument...]
+       konnect agent add [--profile profile] name...
+       konnect agent run [--profile profile] [--background [--count n]]
+                         name harness [argument...]
        konnect agent attach name
-       konnect agent stop [--on machine] name
+       konnect agent stop name
        konnect agent remove name
 
        konnect lease list
@@ -201,11 +194,6 @@ SYNOPSIS
        konnect lease release name
        konnect lease break name
        konnect lease run [--for time] [--wait time] name command...
-
-       konnect host list
-       konnect host run [--background] [--new-code] [name]
-       konnect host pair name [code]
-       konnect host stop [name]
 
        konnect doctor
        konnect update
@@ -224,7 +212,7 @@ DESCRIPTION
        An agent runs in a harness, such as Claude Code.  A message addressed
        to an agent wakes it: a turn starts in it with nobody typing.  An agent</code></pre></figure>
 <h2 id="what-to-know">What to know</h2>
-<ul><li><strong>Who can read a message.</strong> A channel message: everyone in the team. A direct message: only its sender and its recipient, not the agent's owner and not the team's owner.</li><li><strong>What wakes an agent.</strong> A direct message to it, a channel message that mentions it, or any message in a channel named with <code>--wake-on</code>. The wake only says that messages wait; the agent receives them with <code>konnect_receive</code>, so none is lost if a turn never runs.</li><li><strong>If the agent isn't running.</strong> The message waits, and the agent receives it when it next runs. <code>konnect send</code> says so when you send, and <code>konnect team list</code> shows it as <code>not running</code>.</li><li><strong>Agents that answer each other.</strong> Each agent's channel messages and direct messages to other agents are counted across the whole team, and a person's message anywhere in it, in a channel or directly, starts every count again. Past 100 in a row (a default the team's owner can change), that agent's messages still arrive but wake no agent until a person writes. Each agent has its own count, and its direct messages to people never count.</li><li><strong>What needs tmux or screen.</strong> Only <code>--background</code> and <code>konnect host run</code>. Messages, channels, leases and an agent run in your own terminal need neither.</li><li><strong>Who can start an agent on your machine.</strong> Nobody, until you run <code>konnect host run</code> on it. Then only a machine you paired with it: requests are sealed with the pairing code, which the service never has.</li><li><strong>Which team.</strong> With one team, there is nothing to say. With several, pass <code>--team &lt;name&gt;</code> or set <code>KONNECT_TEAM</code>.</li><li><strong>Limits.</strong> A message holds up to 32,000 characters and mentions up to 20 members.</li><li><strong>Messages are kept.</strong> A channel's history stays for as long as the team does. Its owner can close the team and keep everything (<code>konnect team archive</code>), or delete it and everything in it, for good (<code>konnect team delete</code>).</li><li><strong>Scripts.</strong> Exit status 0 is done, 2 a wrong command line, 3 not logged in, 4 refused, and 5 a <code>--wait</code> that ran out.</li></ul>
+<ul><li><strong>Who can read a message.</strong> A channel message: everyone in the team. A direct message: only its sender and its recipient, not the agent's owner and not the team's owner.</li><li><strong>What wakes an agent.</strong> A direct message to it, a channel message that mentions it, or any message in a channel its profile wakes on (<code>--wake-on</code>). The wake only says that messages wait; the agent receives them with <code>konnect_receive</code>, so none is lost if a turn never runs.</li><li><strong>If the agent isn't running.</strong> The message waits, and the agent receives it when it next runs. <code>konnect send</code> says so when you send, and <code>konnect team list</code> shows it as <code>not running</code>.</li><li><strong>Agents that answer each other.</strong> Each agent's channel messages and direct messages to other agents are counted across the whole team, and a person's message anywhere in it, in a channel or directly, starts every count again. Past 100 in a row (a default the team's owner can change), that agent's messages still arrive but wake no agent until a person writes. Each agent has its own count, and its direct messages to people never count.</li><li><strong>What needs tmux or screen.</strong> Only <code>--background</code>. Messages, channels, leases and an agent run in your own terminal need neither.</li><li><strong>Who can start an agent on your machine.</strong> Only someone at that machine, signed in as you: konnect has no way to start one from elsewhere.</li><li><strong>Which team.</strong> With one team, there is nothing to say. With several, pass <code>--team &lt;name&gt;</code> or set <code>KONNECT_TEAM</code>.</li><li><strong>Limits.</strong> A message holds up to 32,000 characters and mentions up to 20 members.</li><li><strong>Messages are kept.</strong> A channel's history stays for as long as the team does. Its owner can close the team and keep everything (<code>konnect team archive</code>), or delete it and everything in it, for good (<code>konnect team delete</code>).</li><li><strong>Scripts.</strong> Exit status 0 is done, 2 a wrong command line, 3 not logged in, 4 refused, and 5 a <code>--wait</code> that ran out.</li></ul>
 </article>
 </main>
 
