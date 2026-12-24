@@ -63,10 +63,9 @@
   }
   async function reload() {
     problem = undefined;
-    // Ones that can't be read leave what was typed as it is.
-    let r: { text: string; version: number } | undefined;
-    try { r = (await refetch())?.instructions; } catch (e) { problem = saidOf(e); }
-    if (r) { d.adopt({ version: r.version, value: r.text }); stale = false; }
+    try {
+      if (await d.reload(async () => { const r = (await refetch())?.instructions; return r && { version: r.version, value: r.text }; })) stale = false;
+    } catch (e) { problem = saidOf(e); }
   }
 </script>
 
