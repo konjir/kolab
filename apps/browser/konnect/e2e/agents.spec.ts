@@ -158,6 +158,12 @@ test('the board: a stopped agent and a running one, each with its state, its nam
     // One of hers runs now: the start command is still there, for another, but no longer the thing to do first.
     await expect(page.getByTestId('agents-start').getByTestId('none-running')).toHaveCount(0);
     await expect(page.getByTestId('agents-start').getByTestId('start-agent')).toHaveClass(/\bline\b/);
+    // And the command isn't offered for the one that runs: it is left out of the dialog's agents, and said to be.
+    await page.getByTestId('agents-start').getByTestId('start-agent').click();
+    await expect(page.getByTestId('run-agent-kj')).toHaveCount(0);
+    await expect(page.getByTestId('run-agent-running')).toContainText('kj');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('run-command')).toHaveCount(0);
     await expect(page.getByTestId('my-agent-needs-ann-kj')).toHaveText('Waiting on you: May I run the tests? · 2 for you · 1 past the reply cap');
     await expect(page.getByTestId('my-agent-runs-ann-kj')).toHaveText(`OpenCode · build-box · edits · ${profile}`);
     await expect(page.getByTestId('my-agent-last-ann-kj')).toHaveText(/\d/);
@@ -325,8 +331,10 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     // Running, though idle, it has no start command: there is nothing to start. Once it stops, the command is beside Message, the agent fixed.
     await expect(page.getByTestId('agent-state')).toHaveText('Idle');
     await expect(page.getByTestId('start-agent')).toHaveCount(0);
+    // Saying a state signals nothing, so the page is read again: her agents' answer says it has stopped, whatever the members' still says.
     await call(agent, 'konjir_say_state', { state: 'gone' });
-    await expect(page.getByTestId('agent-state')).toHaveText('Not running', { timeout: 30_000 });
+    await page.reload();
+    await expect(page.getByTestId('agent-state')).toHaveText('Not running');
     await page.getByTestId('start-agent').click();
     await expect(page.getByTestId('run-command')).toContainText(`Command to start ${label}`);
     await expect(page.getByTestId('run-agent')).toHaveCount(0);

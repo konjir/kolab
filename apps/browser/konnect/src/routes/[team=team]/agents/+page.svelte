@@ -7,9 +7,9 @@
 
   Under the board, Start an agent, a section of its own (Lee, 2026-12-25): the start command is no
   one agent's, since it is what someone with no agent, or none running, comes for. It says how
-  things stand (no agent yet, none running, or some), and Get start command opens a dialog
-  (RunCommand) that reads nothing until it is opened; the button is the filled one while nothing
-  of theirs runs. With no agent at all there is no board, and this section is first.
+  things stand (no agent yet, none running, some, or all), and Get start command opens a dialog
+  (RunCommand) that reads nothing until it is opened and offers only the agents that have stopped,
+  or a new one; the button is the filled one while nothing of theirs runs. With no agent at all there is no board, and this section is first.
 
   Under the board, what those agents follow, grouped by which agents each covers (Lee, 2026-12-24:
   the rows were one list, and nothing told a team's setting from the person's or one agent's). The
@@ -88,6 +88,8 @@
           <strong data-testid="no-agents">You have no agents in {data.team} yet.</strong>
         {:else if status.data && !running}
           <strong data-testid="none-running">None of your agents is running.</strong>
+        {:else if status.data && board.every((a) => !!a.state)}
+          <strong data-testid="all-running">A new agent: all of yours are running.</strong>
         {:else}
           <strong>A new agent, or one of yours that has stopped.</strong>
         {/if}

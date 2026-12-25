@@ -69,7 +69,9 @@
   const prefs = notificationPrefsQuery(() => data.team, () => yours);
   const status = $derived(yours ? mine.data?.agents.find((a) => a.agent === actor) : undefined);
   const label = $derived(status?.label ?? (m?.owner && actor.startsWith(`${m.owner}-`) ? actor.slice(m.owner.length + 1) : actor));
-  const doing = $derived(status?.state ?? m?.state);
+  // Her agents' own answer once it is read, and the members' only until then: the two are read at
+  // different times, and an agent that has stopped is null in the first while the second still says idle.
+  const doing = $derived(status ? status.state : m?.state);
   const runs = $derived(status?.runs);
   const unknown = $derived(!!doing && startUnknown(runs));
   /** What it needs of its owner, in the board's words: its state is its best session's, and a note is a blocked or failed one's, so the note is said here and not after the state. */
@@ -145,13 +147,17 @@
 
   /** Removes it from the team, asked first in the words People asks in, and goes to Agents. */
   async function remove() {
+    // The agent and team the question names are the ones removed: the address may move to another
+    // agent while it is open, and then nothing is said or done on that one's page.
+    const [team, agent] = [data.team, actor];
+    const here = () => shown === `${team}/${agent}`;
     if (!(await ask({ title: `Remove ${handle} from ${data.team}?`, message: 'The agent is removed from the team, and its sign-ins here end. Setting it up again later gives it access afresh.', yes: 'Remove', destructive: true }))) return;
-    busy = true; problem = undefined;
+    if (here()) { busy = true; problem = undefined; }
     try {
-      await (await session.api(data.team)).removeAgent(actor);
-      await Promise.all([qc.invalidateQueries({ queryKey: keys.members(data.team) }), qc.invalidateQueries({ queryKey: keys.myAgents(data.team) })]);
-      await goto(teamHref(data.team, 'agents'), { replace: true });
-    } catch (e) { problem = saidOf(e); } finally { busy = false; }
+      await (await session.api(team)).removeAgent(agent);
+      await Promise.all([qc.invalidateQueries({ queryKey: keys.members(team) }), qc.invalidateQueries({ queryKey: keys.myAgents(team) })]);
+      if (here()) await goto(teamHref(team, 'agents'), { replace: true });
+    } catch (e) { if (here()) problem = saidOf(e); } finally { if (here()) busy = false; }
   }
 </script>
 
@@ -173,7 +179,7 @@
   {#if yours}
     <div class="do">
       <a class="kb fill" href={conversationHref(data.team, 'dm', actor)} data-testid="message-agent"><Icon name="message" size={18} />Message</a>
-      {#if !doing}<button type="button" class="kb line" data-testid="start-agent" onclick={(e) => { starting = e.currentTarget; }}>Get start command</button>{/if}
+      {#if !doing || starting}<button type="button" class="kb line" data-testid="start-agent" onclick={(e) => { starting = e.currentTarget; }}>Get start command</button>{/if}
     </div>
 
     <section class="k-section" data-testid="agent-now">
