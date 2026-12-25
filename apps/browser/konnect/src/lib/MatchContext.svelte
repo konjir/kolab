@@ -2,7 +2,8 @@
   The conversation around a message of a list, under it (match-context.svelte.ts): one row of
   Activity's grid, the message marked; or why it can't be shown. The keyboard on its cards: ← and →
   the card before and after, Home and End its ends, Escape back to the message, Enter the
-  conversation at that card (one of the person's agents' opens for its owner to read). Tab moves on.
+  conversation at that card (one of the person's agents' opens for its owner to read), R answers it
+  (`onReply`: the list's dock). Tab moves on.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -25,8 +26,12 @@
     rowOf?: (message: string) => string | undefined;
     onToRow?: (row: string) => void;
     onReplies: (row: GridRow, m: Msg) => void;
+    /** Answers a card's message, from the list's dock. */
+    onReply?: (row: GridRow, m: Msg) => void;
+    /** The id of the message being answered from this row. */
+    answering?: string;
   }
-  let { team, row, state: how, store, members, rowOf = () => undefined, onToRow = () => undefined, onReplies }: Props = $props();
+  let { team, row, state: how, store, members, rowOf = () => undefined, onToRow = () => undefined, onReplies, onReply, answering }: Props = $props();
 
   let api: RowApi | undefined;
   let stop = $state<string>();
@@ -54,6 +59,7 @@
         void goto(href);
         break;
       }
+      case 'r': case 'R': if (e.metaKey || e.ctrlKey || e.altKey || !onReply) return; api.reply(card.dataset.card!); break;
       default: return;
     }
     e.preventDefault();
@@ -68,7 +74,7 @@
     <p class="k-problem ctx-note" role="alert">Couldn't read the conversation around this. Hide it and show it again to try once more.</p>
   {:else}
     {#if how === 'reading'}<p class="k-hint ctx-note reading" role="status">Reading…</p>{/if}
-    <ActivityRowView {team} {row} {store} {members} me={undefined} tabStop={stop ?? row.anchor} {rowOf} {onToRow} {onReplies}
+    <ActivityRowView {team} {row} {store} {members} me={undefined} tabStop={stop ?? row.anchor} {rowOf} {onToRow} {onReplies} {onReply} {answering}
       onCardFocus={(_, card) => { stop = card; }} register={(_, a) => { api = a; }} />
   {/if}
 </div>

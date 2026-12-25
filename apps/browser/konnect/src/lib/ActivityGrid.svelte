@@ -11,7 +11,7 @@
   Home and End to a row's oldest and newest card shown; Escape back to its mention; Enter opens the
   conversation at the card; R answers it.
 
-  A card's Reply opens a composer under the grid (ActivityReply), one for the whole grid; what is sent
+  A card's Reply opens a composer under the grid (ReplyDock), one for the whole grid; what is sent
   comes in at its row's newest end, and takes the focus there if the row reaches it.
 
   New rows that come while the person is scrolled down wait above, behind a pill ("1 new mention
@@ -25,9 +25,9 @@
   import ActivityRowView, { type RowApi } from './ActivityRow.svelte';
   import type { Msg } from '@konjir/konnect-client';
   import type { GridRow } from './activity-grid.ts';
-  import type { ReplyTo } from './activity-reply.svelte.ts';
+  import type { ReplyTo } from './reply-dock.svelte.ts';
   import type { ActivityStore } from './activity-store.svelte.ts';
-  import ActivityReply from './ActivityReply.svelte';
+  import ReplyDock from './ReplyDock.svelte';
   import { replies } from './replies.svelte.ts';
   import { conversationHref } from './routes.ts';
   import { createVirtualizer } from './virtualizer.svelte.ts';
@@ -158,7 +158,7 @@
     if (i >= 0) void toRow(i, () => to.m.id);
     else if (list.items[0]) void toRow(list.items[0].index);
   }
-  let dock = $state<ReturnType<typeof ActivityReply>>();
+  let dock = $state<ReturnType<typeof ReplyDock>>();
   async function replied(to: ReplyTo, sent: Msg) {
     await store.sent(to.conversation, sent);
     await tick();
@@ -216,7 +216,7 @@
   {#if waiting > 0}
     <button type="button" class="pill" onclick={showNew} data-testid="new-mentions">{waiting} new mention{waiting === 1 ? '' : 's'} ↑</button>
   {/if}
-  <ActivityReply bind:this={dock} {team} reply={store.reply} {members} {me} onSent={(to, sent) => void replied(to, sent)} onBack={backTo} />
+  <ReplyDock bind:this={dock} {team} reply={store.reply} {members} {me} onSent={(to, sent) => void replied(to, sent)} onBack={backTo} />
 </div>
 
 <style>

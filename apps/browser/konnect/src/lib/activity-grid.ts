@@ -12,6 +12,7 @@
  */
 import type { Msg } from '@konjir/konnect-client';
 import type { ActivityRow } from '@konjir/types';
+import { isGone } from './names.ts';
 
 /** What lies past one end of a stretch: read on with `cursor`, read `around` a message, or nothing (its end). */
 export type Edge = { cursor: string } | { around: string } | null;
@@ -31,6 +32,14 @@ export type GridConversation = { kind: 'channel'; name: string } | { kind: 'dm';
  * or an `answer`, made so from one of a message's replies (answerRow).
  */
 export type GridRow = Omit<ActivityRow, 'kind' | 'conversation' | 'message'> & { kind: ActivityRow['kind'] | 'match' | 'answer'; conversation: GridConversation; message: ActivityRow['message'] | Msg };
+
+/**
+ * Whether the person can answer a message of a conversation, wherever it is shown: not in a direct
+ * conversation with a deleted account, where there is no one to answer, nor in one of their agents'
+ * (`as`), which they read as its owner and have no part in.
+ */
+export const answerable = (c: GridConversation, m: { from: string; from_deleted?: boolean; to_deleted?: boolean }): boolean =>
+  c.kind === 'channel' || (!c.as && !isGone(c.with, m.from === c.with ? m.from_deleted : m.to_deleted));
 
 /** One of a message's replies as a row of the grid, for its Show context (RepliesList.svelte). */
 export const answerRow = (m: Msg, conversation: GridConversation): GridRow =>

@@ -1,6 +1,6 @@
 <!--
   The toast toast.svelte.ts shows: at the foot of the screen, above a phone's tab bar, and a composer
-  docked over it (`--toast-lift`, ActivityReply's) (on a desk, at the sidebar's foot), one line and its action. A status region, so a screen reader says it; its action is a button, and the toast
+  docked over it (`--toast-lift`, ReplyDock's) (on a desk, at the sidebar's foot), one line and its action. A status region, so a screen reader says it; its action is a button, and the toast
   stays while it is pointed at or focused.
 -->
 <script lang="ts">

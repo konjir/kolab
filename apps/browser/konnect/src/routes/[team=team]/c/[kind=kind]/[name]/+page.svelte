@@ -17,7 +17,8 @@
   this conversation's first; on a phone the attach menu's Link to… opens the same picker as a sheet.
 
   Pins (@konjir/browser-pins): the pinned strip under the header, while there are pins; the
-  message list's marker, Pin and Unpin, and `p` (conversationPins); the panel, in the team layout.
+  message list's marker, Pin and Unpin, and `p` (conversationPins); the panel, in the team layout,
+  whose Reply on a pin answers it here, in the composer (answer-here.svelte.ts).
   Removal (docs/plans/konnect-channel-and-chat-removal.md): a DM with an agent has a header menu
   with Clear conversation… (ClearConversation.svelte); one the person cleared starts after the mark,
   saying so, and Show earlier messages loads what was before it, greyed, for this visit. A channel
@@ -48,6 +49,7 @@
   import Screen from '#lib/Screen.svelte';
   import { at as handle, displayName, groupOptions, handleOf, isGone, mentionsFor, replyMentions, senderName } from '#lib/names.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
+  import { answerHere } from '#lib/answer-here.svelte.ts';
   import { whenGoingTo } from '#lib/go-to-message.ts';
   import { replies } from '#lib/replies.svelte.ts';
   import { nonce, type ShownMsg } from '#lib/thread.ts';
@@ -225,6 +227,8 @@
   const openPins = () => void goto(pinsHref(new URL(closedHref(page.url), page.url.href), to), { reset: false });
   const pins = conversationPins(() => to, openPins);
   $effect(() => () => files.clear());
+  // What is drawn beside or over this conversation answers its messages here too, in the composer (a pin's Reply), while there is one.
+  $effect(() => { if (signedIn && settled && !partnerGone && !channelDeleted) return answerHere.offer(to, reply); });
 
   async function send(text: string, retryOf?: ShownMsg) {
     // The files ready in the tray go with it: shown at once by their links, as konnect will write them.

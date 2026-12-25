@@ -316,12 +316,13 @@ cleared conversation's turns and windows.
 
 - **Reply on every card,** the row's own mention or any other: always drawn on the mention's card and
   on a touch screen, and on the others when pointed at or focused. `R` answers the focused card. There
-  is none in a direct conversation with a deleted account, nor in Search's Show context.
-- **One composer, docked under the grid** (`ActivityReply.svelte`), not in the row: a row's DOM is let
+  is none in a direct conversation with a deleted account, nor in one of the person's agents'
+  conversations, which they only read (`activity-grid.ts`'s `answerable`).
+- **One composer, docked under the grid** (`ReplyDock.svelte`), not in the row: a row's DOM is let
   go as it is scrolled away, and on a phone the foot of the screen is where a conversation's composer
   is. It says whose message it answers and where. It is the conversation's own `Composer`, so `@` and
   `#` complete, and a reply to an agent's message in a channel mentions it.
-- **What is written** is kept by the person's Activity store (`activity-reply.svelte.ts`), by
+- **What is written** is kept by the person's Activity store (`reply-dock.svelte.ts`), by
   conversation, so words for one are never offered to another, and are there after going to a
   conversation and back. Escape goes back to the card, keeping them, and Reply or `R` there comes
   back to them. The composer takes the focus only when asked to, never for a live update. A reply konnect doesn't take comes
@@ -330,6 +331,29 @@ cleared conversation's turns and windows.
   that end; the toast's Open goes to it either way. Nothing of others' is marked read that sending in
   the conversation wouldn't mark.
 - **Not here:** attaching files. The row's Open leads to the conversation, which has it.
+
+**Replying wherever a message is shown** (Lee, 2026-12-25). The grid and the conversation itself
+were the only places a message could be answered. Now every list that shows one has Reply, and
+answers it where it is:
+
+- **Search:** Reply beside each result, and on each card of its Show context (`R` on one focused).
+  The same dock, at the screen's foot (`Screen`'s `foot`), as under the grid.
+- **A message's replies:** Reply on the message, on each reply, and on a card of a reply's context.
+  The dock is at the dialog's foot. A toast would be under the dialog, so the dock says what became
+  of the reply in a line of its own (`notice="line"`). An answer to the message shown comes in at
+  the list's end, and the conversation behind the dialog reads it at once. Closing the dialog puts
+  the reply away; its words stay the conversation's.
+- **The list past the reply cap:** Reply beside each message. A reply to an agent's message
+  mentions it, so the agent the cap left asleep wakes for it.
+- **The Pins panel:** Reply on each pin, for whoever can send there. It answers in the
+  conversation's own composer (`answer-here.svelte.ts`), which is beside the panel on a desk; a
+  phone's sheet closes for it; and from the channel's details the conversation opens first.
+- **Each list keeps its own reply** in the person's Activity store (`replyAt`), as the grid keeps
+  its (`reply`): what is written under Search is still there on coming back to Search, and is never
+  offered under the grid.
+- **Not answered anywhere:** a message in a direct conversation with a deleted account, and one in
+  an agent's conversation that its owner reads (its page, its results in Search, its replies). The
+  owner has no part in that conversation, so there is nothing of theirs to send into it.
 
 **Not as planned, or left for later.**
 
@@ -348,8 +372,11 @@ cleared conversation's turns and windows.
   of a conversation with their cursors read on, stable paging while messages arrive, and nothing marked
   read.
 - `apps/server/test/activity.test.ts`: the tool over MCP.
-- `apps/browser/konnect/test/activity-grid.test.ts`: stretches, spans and labels; `activity-reply.test.ts`:
-  the reply being written.
+- `apps/browser/konnect/test/activity-grid.test.ts`: stretches, spans and labels, and what can be
+  answered; `reply-dock.test.ts`: the reply being written; `answer-here.test.ts`: a pin's reply
+  handed to its conversation.
+- `apps/browser/konnect/e2e/reply-anywhere.spec.ts`: Reply in Search, a message's replies, the Pins
+  panel and the list past the reply cap.
 - `apps/browser/konnect/e2e/activity.spec.ts`, covering every e2e case the plan lists.
 - `e2e/mentions.spec.ts` reaches the list through the switch now.
 
@@ -368,7 +395,8 @@ answers it, oldest first, 50 at a time, in Search's rows.
 - **The replies** are read when the dialog opens, never before (`konjir_list_replies`), and again by a
   live update while it is open. They are direct replies alone: one with its own has Replies, a level
   down, with Back.
-- **Each reply** has Open (its conversation at it) and Show context, Search's own, now shared
-  (`MatchContext.svelte`, `match-context.svelte.ts`). One in an agent's conversation has no
-  Open, and one the person cleared (Show earlier messages) no Show context.
+- **Each reply** has Reply (above, *Replying wherever a message is shown*), Open (its conversation
+  at it) and Show context, Search's own, now shared (`MatchContext.svelte`,
+  `match-context.svelte.ts`). One in an agent's conversation has no Reply and no Open, and one the
+  person cleared (Show earlier messages) no Show context.
 - Going anywhere closes it, and closing puts the focus back on the button. Nothing is marked read.

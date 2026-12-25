@@ -10,9 +10,9 @@
   In a search's row (`match`), the marked card is the result, and a faint one another result, whose
   marker goes to it in the list.
 
-  Reply (`onReply`, in Activity) answers it from the grid: always there on the mention's own card and
-  on a touch screen, and on the others when pointed at or focused; `answering` marks the card being
-  answered. Replies (`onReplies`), at its foot when it has some, shows them.
+  Reply (`onReply`: in Activity, Search's context and a message's replies) answers it from the dock
+  under its list: always there on the mention's own card and on a touch screen, and on the others
+  when pointed at or focused; `answering` marks the card being answered. Replies (`onReplies`), at its foot when it has some, shows them.
 
   The card is the row's stop for the keyboard (ActivityGrid moves between cards); what is inside it,
   links, Reply and Show all, comes after it with Tab.

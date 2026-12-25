@@ -295,9 +295,9 @@ test('Reply on a card answers it from the grid: the composer under it says what 
   await signIn(page, '/hub/activity');
   const r = row(page, mention);
   await expect(strip(r)).toHaveAttribute('data-placed', 'true');
-  await expect(page.getByTestId('activity-reply')).toHaveCount(0);
+  await expect(page.getByTestId('reply-dock')).toHaveCount(0);
   await card(r, mention).getByTestId('card-reply').click();
-  const dock = page.getByTestId('activity-reply');
+  const dock = page.getByTestId('reply-dock');
   await expect(dock.getByTestId('replying')).toContainText('Replying to bo in #reply-e2e: @ann look at reply-e2e 6');
   await expect(dock.getByTestId('composer')).toBeFocused();
   await expect(card(r, mention)).toHaveClass(/answering/);
@@ -343,7 +343,7 @@ test('a direct message is answered from its row; words written for one conversat
   const { mention } = await channelWith('reply-two-e2e', 3, 1);
   const dm = (await (await as('di')).sendMessage('ann', 'lunch?')).sent.id;
   await signIn(page, '/hub/activity');
-  const dock = page.getByTestId('activity-reply');
+  const dock = page.getByTestId('reply-dock');
   await row(page, mention).locator(`[data-card="${mention}"]`).getByTestId('card-reply').click();
   await dock.getByTestId('composer').fill('for the channel');
   await card(row(page, dm), dm).getByTestId('card-reply').click();
@@ -395,7 +395,7 @@ test('a reply left open keeps to itself while the person is elsewhere in the gri
     await route.fulfill({ response: res, body: hidden ? body.replaceAll(/(\\?"actor\\?":\s*\\?")di(\\?")/g, '$1someone$2') : body });
   });
   await signIn(page, '/hub/activity');
-  const dock = page.getByTestId('activity-reply');
+  const dock = page.getByTestId('reply-dock');
   await card(row(page, mention), mention).getByTestId('card-reply').click();
   await page.keyboard.type('a draft');
   await page.keyboard.press('Escape');
@@ -423,7 +423,7 @@ test('a reply to an agent in a channel mentions it, and says it will', async ({ 
   const asked = (await agent.sendChannelMessage('reply-agent-e2e', '@ann shall I ship it?', { mentions: ['ann'] })).sent;
   await signIn(page, '/hub/activity');
   await card(row(page, asked.id), asked.id).getByTestId('card-reply').click();
-  const dock = page.getByTestId('activity-reply');
+  const dock = page.getByTestId('reply-dock');
   await expect(dock.getByTestId('replying')).toContainText(`Replying to and mentioning @ann/${label} in #reply-agent-e2e`);
   await dock.getByTestId('composer').fill('yes');
   await dock.getByTestId('send').click();
@@ -439,7 +439,7 @@ test('on a phone, the reply\'s composer is over the tab bar with its card brough
   const { mention: upper } = await channelWith('reply-phone-e2e', 6, 3);
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/hub/activity');
-  const dock = page.getByTestId('activity-reply');
+  const dock = page.getByTestId('reply-dock');
   const low = card(row(page, lower), lower);
   await expect(strip(row(page, lower))).toHaveAttribute('data-placed', 'true');
   const box = async (l: Locator) => (await l.boundingBox())!;

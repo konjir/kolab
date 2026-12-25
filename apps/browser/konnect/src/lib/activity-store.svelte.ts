@@ -10,13 +10,16 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { VirtualItem } from '@tanstack/virtual-core';
 import { KonnectRefused, conversationPage, toMsg, type KonnectApi, type Msg, type PageAt } from '@konjir/konnect-client';
 import type { ActivityRow } from '@konjir/types';
-import { ActivityReplies } from './activity-reply.svelte.ts';
+import { DockedReplies } from './reply-dock.svelte.ts';
 import { addPiece, convKey, convOf, grow, overlaps, pieceWith, shownSpan, type ConvKey, type Edge, type GridConversation, type GridRow, type Piece } from './activity-grid.ts';
 
 /** What a row shows of its stretch (from and to, activity-grid.ts's shownSpan), and which of its cards are opened whole. */
 export interface RowView { from?: string; to?: string; open?: string[] }
 /** Where a row was scrolled to: the card at its left edge, and how far past that card's start. */
 export interface RowPos { id: string; dx: number }
+
+/** The lists, other than the grid, a message is answered from. */
+export type ReplyPlace = 'search' | 'replies' | 'capped';
 
 export class ActivityStore {
   /** Every message loaded, by id. */
@@ -40,9 +43,18 @@ export class ActivityStore {
   held: string | undefined;
   measurements: VirtualItem[] | undefined;
   /** The reply being written from the grid. */
-  readonly reply = new ActivityReplies();
+  readonly reply = new DockedReplies();
+  /** The replies being written from the other lists that have a dock, by which: each its own, as the grid's is. */
+  private readonly elsewhere = new Map<ReplyPlace, DockedReplies>();
 
   constructor(private readonly api: () => Promise<KonnectApi>) {}
+
+  /** The reply being written from a list other than the grid: Search, a message's replies, the list past the reply cap. */
+  replyAt(where: ReplyPlace): DockedReplies {
+    let r = this.elsewhere.get(where);
+    if (!r) this.elsewhere.set(where, r = new DockedReplies());
+    return r;
+  }
 
   /** The stretch that holds a row's anchor. */
   stretchOf(row: Pick<GridRow, 'conversation' | 'anchor'>): Piece | undefined {
@@ -223,12 +235,14 @@ export class ActivityStore {
   }
 
   /**
-   * A message the person sent from the grid: konnect needn't signal a sender of their own message, so
+   * A message the person sent from the grid, or another list's dock: konnect needn't signal a sender of their own message, so
    * the stretch at its conversation's newest end is read on to it here, with whatever came before
    * it. Where that can't be read just now, the end is left stale, and read once a row shows it.
    */
   async sent(conversation: GridConversation, m: Msg): Promise<void> {
     const conv = convKey(conversation);
+    // What it answers has a reply now, whether or not anything of the conversation is held.
+    if (m.reply_to) this.replied.add(m.reply_to);
     const pieces = this.stretches.get(conv);
     if (!pieces) return;
     this.stretches.set(conv, pieces.map((p) => (p.newer === null && p.ids.length > 0 && p.ids[0]! < m.id ? { ...p, newer: { around: p.ids[0]! } } : p)));

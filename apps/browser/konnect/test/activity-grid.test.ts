@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROW_CAP, addPiece, agoLong, agoShort, convKey, convOf, gapLabel, grow, insetFor, join, overlaps, shownSpan, type Piece } from '../src/lib/activity-grid.ts';
+import { ROW_CAP, addPiece, agoLong, agoShort, answerable, convKey, convOf, gapLabel, grow, insetFor, join, overlaps, shownSpan, type Piece } from '../src/lib/activity-grid.ts';
 
 const ids = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => `m${String(from - i).padStart(3, '0')}`);
 
@@ -81,5 +81,24 @@ describe('where a row starts', () => {
   it('a third in on a desk; on a phone, the card centred so both neighbours peek', () => {
     expect(insetFor(1200, 300)).toBe(400);
     expect(insetFor(390, 320)).toBe(35);
+  });
+});
+
+describe('what can be answered', () => {
+  const m = { from: 'bo' };
+  it('is any message of a channel, and of the person\'s own direct conversation', () => {
+    expect(answerable({ kind: 'channel', name: 'deploy' }, m)).toBe(true);
+    expect(answerable({ kind: 'channel', name: 'deploy' }, { from: 'bo', from_deleted: true })).toBe(true);
+    expect(answerable({ kind: 'dm', with: 'bo' }, m)).toBe(true);
+    expect(answerable({ kind: 'dm', with: 'bo' }, { from: 'ann' })).toBe(true);
+  });
+  it('is nothing in a direct conversation with a deleted account, whoever sent the message', () => {
+    expect(answerable({ kind: 'dm', with: 'bo' }, { from: 'bo', from_deleted: true })).toBe(false);
+    expect(answerable({ kind: 'dm', with: 'bo' }, { from: 'ann', to_deleted: true })).toBe(false);
+    // Her own account's deletion isn't her partner's.
+    expect(answerable({ kind: 'dm', with: 'bo' }, { from: 'ann', from_deleted: true })).toBe(true);
+  });
+  it('is nothing in one of the person\'s agents\' conversations, which they only read', () => {
+    expect(answerable({ kind: 'dm', with: 'bo', as: 'ann-kj' }, m)).toBe(false);
   });
 });

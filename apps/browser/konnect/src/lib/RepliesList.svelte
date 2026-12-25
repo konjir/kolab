@@ -3,7 +3,9 @@
   first, in Search's rows: who, when and its words whole, Open (its conversation at it), Show
   context (the conversation around it, MatchContext) and, for one with replies of its own, Replies.
   Read when opened (konjir_list_replies), a page at a time, and again by a live update while shown;
-  what was read before shows at once. It marks nothing read.
+  what was read before shows at once. It marks nothing read. Reply (`onAnswer`), on the message, on
+  each reply and on a card of a context, answers it from the dialog's dock; none in a conversation
+  that can't be answered (activity-grid.ts's answerable).
 -->
 <script lang="ts">
   import { Avatar, Icon } from '@konjir/browser-ui';
@@ -12,7 +14,7 @@
   import { keys, whenAgentsUpdate } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
   import { SvelteSet } from 'svelte/reactivity';
-  import { answerRow } from './activity-grid.ts';
+  import { answerRow, answerable } from './activity-grid.ts';
   import { activityStore } from './activity-store.svelte.ts';
   import MatchContext from './MatchContext.svelte';
   import { MatchContexts, contextId } from './match-context.svelte.ts';
@@ -20,11 +22,20 @@
   import { isGone, senderName } from './names.ts';
   import { membersQuery } from './queries.svelte.ts';
   import { replies, type RepliesOf } from './replies.svelte.ts';
+  import type { ReplyTo } from './reply-dock.svelte.ts';
   import { conversationHref } from './routes.ts';
   import { session } from './session.svelte.ts';
   import { isLong, quoteOf, shortWhen } from './thread.ts';
 
-  let { team, of }: { team: string; of: RepliesOf } = $props();
+  interface Props {
+    team: string;
+    of: RepliesOf;
+    /** What is being answered from the dialog, if anything: its line, or its card, is marked. */
+    answering?: ReplyTo;
+    /** Answers a message from the dialog's dock: `row`, where from (`asked`, the message shown, or a reply's row of the grid's). */
+    onAnswer: (row: string, m: Msg) => void;
+  }
+  let { team, of, answering, onAnswer }: Props = $props();
   const qc = useQueryClient();
   const items = itemsContext();
   const members = membersQuery(() => team);
@@ -55,6 +66,7 @@
   // None in a conversation with a deleted account. One of the person's agents' opens as its owner reads it.
   const href = (m: Msg) => (c.kind === 'channel' ? conversationHref(team, 'channel', c.name, { message: m.id })
     : isGone(c.with) ? undefined : conversationHref(team, 'dm', c.with, { message: m.id, ...(c.as ? { as: c.as } : {}) }));
+  const canAnswer = $derived(answerable(c, of.m));
   const into = (m: Msg) => replies.into({ conversation: c, m, cleared: of.cleared });
   // The message whose replies these are, met again in a context: they are here, from the top.
   let scroller = $state<HTMLElement>();
@@ -73,7 +85,10 @@
 <div class="scroll" bind:this={scroller} data-testid="replies-scroll">
   <div class="asked" data-testid="replies-of">
     {@render face(of.m)}
-    <div class="text">{@render who(of.m)}<p class="start">{quoteOf(of.m.message, 280)}</p></div>
+    <div class="text">
+      {@render who(of.m)}<p class="start">{quoteOf(of.m.message, 280)}</p>
+      {#if canAnswer}<div class="acts"><button type="button" class="act" onclick={() => onAnswer('asked', of.m)} aria-label="Reply to {senderName(of.m, memberList)}" data-answers={of.m.id} data-testid="replies-of-reply"><Icon name="reply" size={14} weight={2} />Reply</button></div>{/if}
+    </div>
   </div>
   {#if query.isError && (refused || !query.data)}
     <div class="note">
@@ -94,13 +109,14 @@
         {@const to = href(m)}
         {@const long = isLong(m.message)}
         {@const folded = long && !unfolded.has(m.id)}
-        <li class:opened={!!state} data-id={m.id} data-testid="reply-line">
+        <li class:opened={!!state || (answering?.row === row.id && answering.m.id === m.id)} data-id={m.id} data-testid="reply-line">
           <div class="line">
             {@render face(m)}
             <div class="text">
               {@render who(m)}
               <MessageBody {m} {agent} fold={long ? { folded, toggle: () => { if (folded) unfolded.add(m.id); else unfolded.delete(m.id); } } : undefined} />
               <div class="acts">
+                {#if canAnswer}<button type="button" class="act" onclick={() => onAnswer(row.id, m)} aria-label="Reply to {senderName(m, memberList)}" data-answers={m.id} data-testid="reply-line-reply"><Icon name="reply" size={14} weight={2} />Reply</button>{/if}
                 {#if to}<a class="act" href={to} data-testid="reply-line-open"><Icon name="open" size={14} weight={2} />Open</a>{/if}
                 <!-- What was cleared has no context: that is read as Activity reads, after the mark. -->
                 {#if !of.cleared || m.id > of.cleared}<button type="button" class="act" aria-expanded={!!state} aria-controls={contextId(row)} onclick={(e) => void contexts.toggle(row, e)} data-testid="reply-line-context"><Icon name="cards" size={14} weight={2} />{state ? 'Hide context' : 'Show context'}</button>{/if}
@@ -108,7 +124,8 @@
               </div>
             </div>
           </div>
-          {#if state}<MatchContext {team} {row} {state} {store} members={memberList} onReplies={(_, x) => fromContext(x)} />{/if}
+          {#if state}<MatchContext {team} {row} {state} {store} members={memberList} onReplies={(_, x) => fromContext(x)}
+            onReply={canAnswer ? (r, x) => onAnswer(r.id, x) : undefined} answering={answering?.row === row.id ? answering.m.id : undefined} />{/if}
         </li>
       {/each}
     </ul>

@@ -15,14 +15,15 @@
 
   Back to mention shows once it is scrolled away from the mention; Open opens the conversation at
   the mention. `register` gives the grid what it moves the keyboard's focus with. Each card has Reply
-  when the row is given `onReply` (Activity's), but in a conversation with a deleted account.
+  when the row is given `onReply`, but in a conversation with a deleted account.
 
   Search draws one too, for a result's Show context (a `match`, activity-grid.ts's GridRow): its
   header names the sender ("bo wrote this"), its button reads Back to match, and it may come with
   its matched message alone, its stretch read after (the store's seed), when it is placed again at
-  the match. One of the person's agents' conversations (`as`) opens as its owner reads it, on the
-  agent's own screen of it; nothing is answered there. A message's replies draw one too, for a
-  reply's Show context (an `answer`), as Search does.
+  the match. Its cards are answered as Activity's are, from the dock under Search. One of the
+  person's agents' conversations (`as`) opens as its owner reads it, on the agent's own screen of
+  it; nothing is answered there. A message's replies draw one too, for a reply's Show context (an
+  `answer`), as Search does.
 
   A card whose message has replies has Replies, which shows them (`onReplies`).
 -->
@@ -47,7 +48,7 @@
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { toMsg, type Msg } from '@konjir/konnect-client';
   import { type Member } from '@konjir/types';
-  import { SAYS, agoLong, agoShort, gapLabel, insetFor, shownSpan, type GridRow } from './activity-grid.ts';
+  import { SAYS, agoLong, agoShort, answerable, gapLabel, insetFor, shownSpan, type GridRow } from './activity-grid.ts';
   import type { ActivityStore } from './activity-store.svelte.ts';
   import MessageCard from './MessageCard.svelte';
   import { displayName, isGone, senderName } from './names.ts';
@@ -97,7 +98,7 @@
   const gone = $derived(c.kind === 'dm' && isGone(c.with, row.message.from === c.with ? row.message.from_deleted : 'to_deleted' in row.message && row.message.to_deleted));
   const by = $derived(senderName(row.message, members));
   // No one to answer in a conversation with a deleted account, nor in one of the person's agents'.
-  const canReply = $derived(!!onReply && !gone && !(c.kind === 'dm' && c.as));
+  const canReply = $derived(!!onReply && answerable(c, row.message));
   const href = (message: string) => (gone ? undefined
     : c.kind === 'channel' ? conversationHref(team, 'channel', c.name, { message })
     : conversationHref(team, 'dm', c.with, { message, as: c.as }));
