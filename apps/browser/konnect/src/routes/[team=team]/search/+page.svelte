@@ -117,20 +117,31 @@
   const actor = $derived(me.data?.actor ?? session.me?.actor);
   const reply = $derived(store.replyAt('search'));
   let dock = $state<ReturnType<typeof ReplyDock>>();
-  async function answer(row: GridRow, m: Msg) {
-    reply.open({ row: row.id, conversation: row.conversation, m });
+  /** `card`: answered from its card in a context, not from its result's own Reply. */
+  async function answer(row: GridRow, m: Msg, card = false) {
+    const to = { row: card ? row.id : `result:${m.id}`, conversation: row.conversation, m };
+    reply.open(to);
     await tick();
+    // The dock takes some of the screen's foot: what it answers stays in view over it.
+    answered(to)?.scrollIntoView({ block: 'nearest' });
     dock?.focus();
   }
-  /** Back from the dock to what it answers: its card, where its context is open and has it, else its result's Reply. */
-  function backTo(to: ReplyTo) {
-    const id = to.row.slice('search:'.length);
-    const row = rows.get(id);
-    const card = row && document.querySelector<HTMLElement>(`#${CSS.escape(contextId(row))} [data-card="${CSS.escape(to.m.id)}"]`);
-    (card ?? document.querySelector<HTMLElement>(`[data-testid="reply-${CSS.escape(id)}"]`))?.focus();
+  /** What a reply answers, on the page: its result's Reply; or its card in a result's context, and where that is closed since, that result's Reply. */
+  function answered(to: ReplyTo): HTMLElement | null {
+    const result = (id: string) => document.querySelector<HTMLElement>(`[data-testid="reply-${CSS.escape(id)}"]`);
+    if (!to.row.startsWith('search:')) return result(to.m.id);
+    const of = to.row.slice('search:'.length);
+    const row = rows.get(of);
+    return (row ? document.querySelector<HTMLElement>(`#${CSS.escape(contextId(row))} [data-card="${CSS.escape(to.m.id)}"]`) : null) ?? result(of);
   }
-  // What was sent comes in at the newest end of its conversation's contexts open here.
-  const replied = (to: ReplyTo, sent: Msg) => void store.sent(to.conversation, sent);
+  /** Back from the dock to what it answers. */
+  const backTo = (to: ReplyTo) => answered(to)?.focus();
+  // What was sent comes in at the newest end of its conversation's contexts open here; the focus, which went with the composer, goes back to what was answered.
+  async function replied(to: ReplyTo, sent: Msg) {
+    void store.sent(to.conversation, sent);
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) backTo(to);
+  }
 
   const status = $derived(waiting ? 'Waiting a moment before searching again…' : !q
     ? (typed.trim() ? 'Keep typing, or press Enter to search.' : 'Find words in every channel and your direct messages: "a phrase" in order, or -word to leave one out.')
@@ -140,7 +151,7 @@
 <svelte:head><title>Search · {data.team} · konnect</title></svelte:head>
 
 {#snippet foot()}
-  <ReplyDock bind:this={dock} team={data.team} {reply} members={members.data?.members} me={actor} onSent={replied} onBack={backTo} />
+  <ReplyDock bind:this={dock} team={data.team} {reply} members={members.data?.members} me={actor} onSent={(to, sent) => void replied(to, sent)} onBack={backTo} />
 {/snippet}
 
 <Screen back={teamHome(data.team)} title="Search" testid="search" {foot}>
@@ -177,7 +188,7 @@
                 <span class="excerpt" data-testid="excerpt-{r.id}">{#each excerptParts(r.excerpt, r.marks) as p, j (j)}{#if p.mark}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>
               </span>
             {/snippet}
-            <div class="line" class:opened={!!state} class:answering={reply.to?.row === row?.id && reply.to?.m.id === r.id}>
+            <div class="line" class:opened={!!state} class:answering={reply.to?.row === `result:${r.id}`}>
               <a class="result" {href} data-testid="result-{r.id}">{@render body()}</a>
               <button type="button" class="context" aria-expanded={!!state} aria-controls="ctx-{r.id}" data-testid="context-{r.id}"
                 title={state ? 'Hide the conversation around it' : 'Show the conversation around it'} onclick={(e) => void contexts.toggle(row!, e)}>
@@ -192,7 +203,7 @@
             {#if state && row}
               <MatchContext team={data.team} {row} {state} {store} members={members.data?.members} {rowOf} onToRow={(rid) => void toResult(rid)}
                 onReplies={(row, m) => replies.open({ conversation: row.conversation, m })}
-                onReply={(row, m) => void answer(row, m)} answering={reply.to?.row === row.id ? reply.to.m.id : undefined} />
+                onReply={(row, m) => void answer(row, m, true)} answering={reply.to?.row === row.id ? reply.to.m.id : undefined} />
             {/if}
           {/each}
         </div>

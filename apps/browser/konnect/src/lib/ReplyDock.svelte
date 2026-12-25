@@ -131,8 +131,11 @@
   }
 </script>
 
-{#if said && !(to && reply.sending)}
-  <p class="line said" class:k-problem={said.testid === 'reply-problem'} role="status" data-testid={said.testid}>{said.text}{#if said.open}{' '}<a href={said.open} data-testid="replied-open">Open</a>{/if}</p>
+{#if notice === 'line'}
+  <!-- There before its words, so a screen reader says them as they come. -->
+  <div class="said" role="status">
+    {#if said && !(to && reply.sending)}<p class="line" class:k-problem={said.testid === 'reply-problem'} data-testid={said.testid}>{said.text}{#if said.open}{' '}<a href={said.open} data-testid="replied-open">Open</a>{/if}</p>{/if}
+  </div>
 {/if}
 {#if to && c && answers}
   <!-- svelte-ignore a11y_no_static_element_interactions -->

@@ -347,7 +347,8 @@ answers it where it is:
   mentions it, so the agent the cap left asleep wakes for it.
 - **The Pins panel:** Reply on each pin, for whoever can send there. It answers in the
   conversation's own composer (`answer-here.svelte.ts`), which is beside the panel on a desk; a
-  phone's sheet closes for it; and from the channel's details the conversation opens first.
+  phone's sheet closes for it; and from the channel's details the conversation opens first, and
+  takes the message as its page opens (nothing waits once that navigation is over).
 - **Each list keeps its own reply** in the person's Activity store (`replyAt`), as the grid keeps
   its (`reply`): what is written under Search is still there on coming back to Search, and is never
   offered under the grid.
@@ -397,6 +398,7 @@ answers it, oldest first, 50 at a time, in Search's rows.
   down, with Back.
 - **Each reply** has Reply (above, *Replying wherever a message is shown*), Open (its conversation
   at it) and Show context, Search's own, now shared (`MatchContext.svelte`,
-  `match-context.svelte.ts`). One in an agent's conversation has no Reply and no Open, and one the
-  person cleared (Show earlier messages) no Show context.
+  `match-context.svelte.ts`). One in an agent's conversation has no Reply (its Open is the
+  conversation as its owner reads it), one in a conversation with a deleted account neither, and one
+  the person cleared (Show earlier messages) no Show context.
 - Going anywhere closes it, and closing puts the focus back on the button. Nothing is marked read.
