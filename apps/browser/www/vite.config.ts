@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -13,6 +14,8 @@ const repo = (p: string) => fileURLToPath(new URL(`../../../${p}`, import.meta.u
  * from site/src/ for now (site-sources.ts). Every asset is named from the root, so 404.html works at
  * any depth, and the prerender fails on a link to a page or an #id that isn't there.
  */
+const licences = Object.keys((JSON.parse(readFileSync(repo('deploy/site/fonts/source.json'), 'utf8')) as { files: Record<string, string> }).files).some((f) => f.endsWith('-OFL.txt'));
+
 export default defineConfig({
   plugins: [
     siteSources({ content: repo('site/src'), fonts: repo('deploy/site/fonts'), favicon: repo('brand/konjir-mark-tile.svg'), skip: ['konnect-app'] }),
@@ -24,8 +27,9 @@ export default defineConfig({
         handleHttpError: 'fail',
         handleMissingId: 'fail',
         // The fonts' licences have no page while no font is vendored (deploy/site/fonts holds none
-        // today): theirs is the one route the prerender may not meet. Any other is a fault.
-        handleUnseenRoutes: ({ routes, message }) => { if (routes.some((r) => r !== '/assets/fonts/[name]')) throw new Error(message); },
+        // today): only then may the prerender not meet their route. Any other is a fault, and so
+        // is theirs once a licence is vendored.
+        handleUnseenRoutes: ({ routes, message }) => { if (routes.some((r) => r !== '/assets/fonts/[name]' || licences)) throw new Error(message); },
       },
     }),
   ],

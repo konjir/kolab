@@ -82,6 +82,34 @@ test("a rebuild on a branch keeps main's assets, even after the branch's first b
   expect(existsSync(join(r, 'site/assets', mainCss))).toBe(false);
 });
 
+test("a font no longer vendored keeps its licence while a file of its family is still served, and loses it with the last", () => {
+  const r = copy('licence');
+  const fonts = join(r, 'site/assets/fonts');
+  mkdirSync(fonts, { recursive: true });
+  // What an earlier build left: a family's file, which a kept stylesheet still loads, and its licence.
+  writeFileSync(join(fonts, 'old-face-latin.0123456789.woff2'), 'f');
+  writeFileSync(join(fonts, 'old-face-OFL.txt'), 'l');
+  writeFileSync(join(r, 'site/index.html'), '<link rel="stylesheet" href="/assets/site.aaaaaaaaaa.css">');
+  mkdirSync(join(r, 'site/assets'), { recursive: true });
+  writeFileSync(join(r, 'site/assets/site.aaaaaaaaaa.css'), '@font-face{src:url(/assets/fonts/old-face-latin.0123456789.woff2)}');
+  git(r, 'add', '-A');
+  git(r, 'commit', '-qm', 'main, with the old face');
+  git(r, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+
+  // On a branch the file main's stylesheet loads is kept, and its licence with it.
+  git(r, 'checkout', '-qb', 'branch');
+  commitBuild(r, 'the branch');
+  expect(readdirSync(fonts).sort()).toStrictEqual(['old-face-OFL.txt', 'old-face-latin.0123456789.woff2']);
+
+  // Once main is that build, nothing serves the file: it goes, and the licence with it.
+  git(r, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(r, 'checkout', '-q', '--detach');
+  git(r, 'branch', '-qf', 'main', 'HEAD');
+  git(r, 'checkout', '-q', 'main');
+  expect(build(r).status).toBe(0);
+  expect(readdirSync(fonts)).toStrictEqual([]);
+});
+
 test('the build refuses to write outside its own files: a path with .. is refused, and site/src/ is untouched', () => {
   const r = copy('escape');
   const name = '../../src/evil-OFL.txt';

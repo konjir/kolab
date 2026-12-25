@@ -45,7 +45,7 @@ variable "site_dir" {
 locals {
   www = "www.${var.domain_name}"
 
-  # The page loads nothing from another origin (deploy/site/build.mjs self-hosts fonts and
+  # The page loads nothing from another origin (deploy/site/build.mjs serves any font itself and
   # moves inline styles into the stylesheet), so everything is 'self'.
   csp = join("; ", [
     "default-src 'none'",
