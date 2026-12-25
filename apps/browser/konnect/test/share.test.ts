@@ -52,6 +52,7 @@ describe('sharing a link', () => {
   test('says so where the link can\'t be copied: a clipboard that refuses, or none', async () => {
     expect(await shareLink(LINK, {}, browser({ clipboard: 'refused' }).nav)).toBe('failed');
     expect(await shareLink(LINK, {}, browser({ clipboard: 'none' }).nav)).toBe('failed');
-    expect(await shareLink(LINK, {}, undefined)).toBe('failed');
+    // And a share sheet that wouldn't open, with nowhere to copy to either.
+    expect(await shareLink(LINK, { sheet: true }, browser({ share: 'refused', clipboard: 'none' }).nav)).toBe('failed');
   });
 });

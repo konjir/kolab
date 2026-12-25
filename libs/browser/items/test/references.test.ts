@@ -24,6 +24,12 @@ describe('finding references', () => {
     expect(text.slice(found[0]!.start, found[0]!.end)).toBe(found[0]!.raw);
   });
 
+  test('a message\'s own link, a channel\'s address at a message, is no channel: it stays the whole address it was written as', () => {
+    const link = `${O}/hub/c/channel/general?message=01J0000000000000000000000M`;
+    expect(refs.find(`Look: ${link}`)).toStrictEqual([]);
+    expect(refs.inline(`Look: ${link} and ${O}/hub/c/channel/general?`).map((p) => (typeof p === 'string' ? p : `<${p.kind}:${p.id}>`))).toStrictEqual([`Look: ${link} and `, '<channel:general>', '?']);
+  });
+
   test('another host, another team, a relative link or one inside another address is no reference', () => {
     const text = [`${O}.evil/hub/artifacts/${A}`, `https://elsewhere.example/hub/artifacts/${A}`, `${O}/lab/artifacts/${A}`, `/hub/artifacts/${A}`, `https://x.example/?u=${art()}`].join('\n');
     expect(refs.find(text)).toStrictEqual([]);

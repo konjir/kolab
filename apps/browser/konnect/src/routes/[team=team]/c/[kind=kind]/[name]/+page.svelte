@@ -104,17 +104,19 @@
   // with this member already, or no conversation of theirs: it stays here.
   const elsewhere = $derived.by(() => {
     if (data.kind !== 'dm' || !data.and) return null;
-    const theirs = dmAddressFor(team, [data.and, data.name], at, actor || undefined, members.isError ? [] : members.data?.members);
+    const theirs = dmAddressFor(team, [data.and, data.name], at, actor || undefined, members.data?.members ?? (members.isError ? [] : undefined));
     return theirs === conversationHref(team, 'dm', data.name, { message: at }) ? null : theirs;
   });
   $effect(() => { if (elsewhere) void goto(elsewhere, { replace: true }); });
+  // Till then nothing of this conversation's is offered either (its pins, its composer): it may be another the person is taken to.
+  const settled = $derived(elsewhere === null);
   // Show earlier messages: a DM the person cleared, with what was before the mark too, for this visit.
   // Held as the conversation it was asked for, so another conversation starts without it, in the same render.
   const convKey = $derived(`${team}/${data.kind}/${data.name}`);
   let earlierFor = $state<string>();
   const earlier = $derived(earlierFor === convKey);
   const setEarlier = (on: boolean) => { earlierFor = on ? convKey : undefined; };
-  const convo = createInfiniteQuery(() => ({ ...conversationQuery((t) => session.api(t), team, data.kind, data.name, at, data.kind === 'dm' && earlier), enabled: signedIn && elsewhere === null }));
+  const convo = createInfiniteQuery(() => ({ ...conversationQuery((t) => session.api(t), team, data.kind, data.name, at, data.kind === 'dm' && earlier), enabled: signedIn && settled }));
   const cleared = $derived(convo.data?.pages.find((p) => p.cleared)?.cleared);
   // A channel deleted since it was opened, or before: konnect refuses it, saying so.
   const channelDeleted = $derived(data.kind === 'channel' && convo.isError && /was deleted/.test(convo.error?.message ?? ''));
@@ -184,11 +186,12 @@
   const partnerGone = $derived(data.kind === 'dm' && (isGone(data.name) || loaded.some((x) => (x.from === data.name && x.from_deleted) || (x.to === data.name && x.to_deleted))));
   const title = $derived(data.kind === 'channel' ? `#${data.name}` : partnerGone ? DELETED_ACCOUNT : displayName(data.name, memberList));
   const titleHref = $derived(data.kind === 'channel' ? detailsHref(team, data.name) : partnerGone ? undefined : memberHref(team, data.name, other?.kind));
-  // Who else reads a DM with an agent: its owner, unless that is you.
-  // A shared link to a message in someone else's conversation with this member, opened by a member who has no part in it.
-  const notTheirs = $derived(data.kind === 'dm' && data.and && actor && data.and !== actor && data.name !== actor && memberList?.some((m) => m.actor === data.and) ? data.and : undefined);
+  // A shared link that names another member's conversation with this one, opened by a member who has no part in it:
+  // whose it says it is, which konnect can't check (it reads no one else's), so the page says it as the link's word.
+  const notTheirs = $derived(data.kind === 'dm' && data.and && actor && data.and !== actor && data.and !== data.name && data.name !== actor && memberList?.some((m) => m.actor === data.and) ? data.and : undefined);
   // A message's own address, to give someone: this conversation at it, with nothing open beside it; a DM's says whose it is.
   const messageLink = (id: string) => page.url.origin + conversationHref(team, data.kind, data.name, { message: id, and: actor || undefined });
+  // Who else reads a DM with an agent: its owner, unless that is you.
   const disclosure = $derived(other?.kind === 'agent' && other.owner && other.owner !== actor && (other as { owner_reads?: boolean }).owner_reads !== false
     ? `${displayName(other.owner, memberList)} can read this conversation too: ${title} is their agent.` : undefined);
   const people = $derived((memberList ?? []).filter((m) => m.actor !== actor).map(handleOf));
@@ -353,9 +356,9 @@
     {/if}
   {/snippet}
   <div class="conversation" {@attach filesDrop(attachFiles)} data-loads={data.loads} data-at={data.message ?? ''}>
-    {#if disclosure}<p class="strip" data-testid="disclosure">{disclosure}</p>{/if}
-    {#if signedIn}<PinnedStrip {to} onOpen={openPins} />{/if}
-    {#if opened === 'missing'}<p class="strip" role="status" data-testid="missing">{notTheirs ? `The message this link is to is in ${title}'s conversation with ${displayName(notTheirs, memberList)}, which isn't yours to read: here is your own with ${title}.` : 'The message this link is to isn\'t in this conversation: here is its newest.'}</p>{/if}
+    {#if disclosure && settled}<p class="strip" data-testid="disclosure">{disclosure}</p>{/if}
+    {#if signedIn && settled}<PinnedStrip {to} onOpen={openPins} />{/if}
+    {#if opened === 'missing'}<p class="strip" role="status" data-testid="missing">{notTheirs ? `This link says its message is in ${displayName(notTheirs, memberList)}'s conversation with ${title}, which isn't yours to read: here is your own with ${title}.` : 'The message this link is to isn\'t in this conversation: here is its newest.'}</p>{/if}
     {#if cleared && !channelDeleted}
       <p class="strip cleared" role="status" data-testid="cleared-note">
         {#if earlier}
@@ -411,7 +414,7 @@
         bind:atNewest
       />
     {/if}
-    {#if signedIn && !channelDeleted}
+    {#if signedIn && settled && !channelDeleted}
       {#if partnerGone}
         <p class="strip foot" data-testid="deleted-note">This account was deleted, so there's no one to message. What was said here stays.</p>
       {:else}

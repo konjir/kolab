@@ -14,7 +14,8 @@
   message as markdown. Pointing at a row, or focusing it, offers Reply, Copy and Share; on a touch
   screen a long press (or the system's context menu) opens them as a sheet. Share gives the
   message's own address (`messageLink`), which opens the conversation at it: copied, or on a touch
-  screen handed to the system's share sheet where there is one (share.ts). The rows are one stop for Tab:
+  screen handed to the system's share sheet where there is one (share.ts). A message the person
+  cleared, shown again greyed, has none: its link would open a conversation it is no longer in. The rows are one stop for Tab:
   the arrow keys go between them (Home and End to either end), and Tab goes on into the one focused.
   A conversation shorter than its view sits at the bottom, by the composer, and one with no message
   shows `emptyState` if given.
@@ -233,6 +234,8 @@
   const touchOnly = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
   // Share: there, the system's share sheet if the browser has one; anywhere else the link is copied, and said to be.
   const shareSheet = touchOnly && hasShareSheet();
+  /** Whether a message is one the person cleared, shown again greyed (`dimThrough`): it has no link to share. */
+  const isCleared = (m: ShownMsg) => !!dimThrough && !m.pending && m.id <= dimThrough;
   const share = (m: ShownMsg) => {
     void shareLink(messageLink(m.id), { sheet: shareSheet }).then((how) => {
       if (how === 'copied') say('Link copied');
@@ -294,7 +297,7 @@
           class:marked={m.id === at}
           class:pinned={!!pin}
           class:pending={m.pending === 'sending'}
-          class:cleared={!!dimThrough && !m.pending && m.id <= dimThrough}
+          class:cleared={isCleared(m)}
           data-index={row.index}
           data-id={m.id}
           data-testid="message"
@@ -341,7 +344,7 @@
               <div class="actions">
                 {#if onReply}<button type="button" aria-label="Reply" title="Reply" onclick={() => onReply(m)} data-testid="reply"><Icon name="reply" size={16} /></button>{/if}
                 <button type="button" aria-label="Copy" title="Copy" onclick={() => copy(m)}><Icon name="copy" size={16} /></button>
-                <button type="button" aria-label="Share" title="Share: copy a link to this message" onclick={() => share(m)} data-testid="share"><Icon name="share" size={16} /></button>
+                {#if !isCleared(m)}<button type="button" aria-label="Share" title="Share: copy a link to this message" onclick={() => share(m)} data-testid="share"><Icon name="share" size={16} /></button>{/if}
                 {#if pins?.can}
                   <button type="button" aria-label={pin ? 'Unpin' : 'Pin'} title="{pin ? 'Unpin' : 'Pin'} (P)" aria-pressed={!!pin}
                     onclick={(e) => pins.toggle(m.id, e.currentTarget)} data-testid="pin-toggle"><PinGlyph name={pin ? 'unpin' : 'pin'} size={16} /></button>
@@ -369,7 +372,7 @@
     <p class="sheet-quote">{quoteOf(sheetFor.message, 90)}</p>
     {#if onReply}<button type="button" class="sheet-item" onclick={() => fromSheet((m) => onReply(m))} data-testid="sheet-reply"><Icon name="reply" size={20} />Reply</button>{/if}
     <button type="button" class="sheet-item" onclick={() => fromSheet(copy)} data-testid="sheet-copy"><Icon name="copy" size={20} />Copy text</button>
-    <button type="button" class="sheet-item" onclick={() => fromSheet(share)} data-testid="sheet-share"><Icon name="share" size={20} />{shareSheet ? 'Share…' : 'Copy link'}</button>
+    {#if !isCleared(sheetFor)}<button type="button" class="sheet-item" onclick={() => fromSheet(share)} data-testid="sheet-share"><Icon name="share" size={20} />{shareSheet ? 'Share…' : 'Copy link'}</button>{/if}
     {#if pins?.can}
       {@const pinned = !!pins.of(sheetFor.id)}
       <button type="button" class="sheet-item" onclick={() => fromSheet((m) => pins.toggle(m.id))} data-testid="sheet-pin"><PinGlyph name={pinned ? 'unpin' : 'pin'} size={20} />{pinned ? 'Unpin' : 'Pin'}</button>

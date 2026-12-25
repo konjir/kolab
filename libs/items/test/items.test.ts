@@ -30,6 +30,15 @@ test('a link names an item only when it is to the installation\'s origin, in the
   expect(k.parse(`${O}/hub/artifacts/${A}`, { origin: '', team: 'hub' })).toBeUndefined();
 });
 
+test('a channel\'s address with a query after it is an address of something in the channel (a message\'s own link), not the channel', () => {
+  const k = kinds();
+  const message = `${O}/hub/c/channel/deploy?message=01J0000000000000000000000M`;
+  expect(k.parse(message, at)).toBeUndefined();
+  expect(k.scan(`See ${message} and ${O}/hub/c/channel/deploy?pins=%23deploy.`, at)).toStrictEqual([]);
+  // A question's mark after the channel's link is the sentence's.
+  expect(k.scan(`Is it in ${O}/hub/c/channel/deploy? Or ${O}/hub/c/channel/general?`, at).map((r) => r.link)).toStrictEqual([`${O}/hub/c/channel/deploy`, `${O}/hub/c/channel/general`]);
+});
+
 test('scanning a message finds every reference of every kind, in order: in a sentence, on a line of its own, or as a markdown link\'s address', () => {
   const text = [
     `See [Deploy runbook](${O}/hub/artifacts/${A}?v=2), and the log:`,
