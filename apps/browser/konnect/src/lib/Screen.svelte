@@ -61,6 +61,8 @@
   .k-screen.footed > :global(*) { flex: none; }
   .k-screen.footed > .k-screen-body { width: 100%; }
   .k-screen-foot { position: sticky; bottom: 0; z-index: 4; margin-top: auto; background: var(--surface); }
+  /* What is scrolled to or focused stays clear of a foot that holds something (a composer's height, about). */
+  .k-screen.footed:has(.k-screen-foot > :global(*)) { scroll-padding-bottom: 150px; }
   .back { display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); margin-left: -6px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
   .back:hover { background: var(--accent-soft); }
   .gap { width: 6px; }

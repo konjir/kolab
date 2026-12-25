@@ -33,17 +33,27 @@
   let dock = $state<ReturnType<typeof ReplyDock>>();
   async function answer(item: AnswerChannelItem) {
     const m: Msg = { id: item.id, from: item.from, message: item.message, reply_to: item.reply_to, sent_at: item.sent_at ?? '', ...(item.from_deleted ? { from_deleted: true } : {}) };
-    reply.open({ row: m.id, conversation: { kind: 'channel', name: item.channel }, m });
+    const to = { row: m.id, conversation: { kind: 'channel' as const, name: item.channel }, m };
+    reply.open(to);
     await tick();
+    // The dock takes some of the screen's foot: what it answers stays in view over it.
+    answered(to)?.scrollIntoView({ block: 'nearest' });
     dock?.focus();
   }
-  const backTo = (to: ReplyTo) => document.querySelector<HTMLElement>(`[data-testid="capped-reply-${CSS.escape(to.m.id)}"]`)?.focus();
+  const answered = (to: ReplyTo) => document.querySelector<HTMLElement>(`[data-testid="capped-reply-${CSS.escape(to.m.id)}"]`);
+  const backTo = (to: ReplyTo) => answered(to)?.focus();
+  // Sent: the focus, which went with the composer, goes back to what was answered.
+  async function replied(to: ReplyTo, sent: Msg) {
+    void store.sent(to.conversation, sent);
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) backTo(to);
+  }
 </script>
 
 <svelte:head><title>Past the reply cap · {data.team} · konnect</title></svelte:head>
 
 {#snippet foot()}
-  <ReplyDock bind:this={dock} team={data.team} {reply} members={members.data?.members} me={me.data?.actor ?? session.me?.actor} onSent={(to, sent) => void store.sent(to.conversation, sent)} onBack={backTo} />
+  <ReplyDock bind:this={dock} team={data.team} {reply} members={members.data?.members} me={me.data?.actor ?? session.me?.actor} onSent={(to, sent) => void replied(to, sent)} onBack={backTo} />
 {/snippet}
 
 <Screen back={teamHref(data.team, 'activity')} title="Past the reply cap" testid="capped" {foot}>

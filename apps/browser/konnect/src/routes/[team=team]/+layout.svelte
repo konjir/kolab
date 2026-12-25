@@ -23,6 +23,7 @@
   lightbox, Link to…), and each conversation opened is recorded for its Recent.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { desk } from '#lib/desk.svelte.ts';
@@ -172,7 +173,8 @@
     const href = toHref(to);
     if (!href) return;
     answerHere.ask(to, m);
-    await goto(desk.current ? withPins(href, to) : href, { reset: false });
+    // Its page takes it as it opens. Once the way there is over, wherever it ended, nothing waits: a page opened later answers nothing by itself.
+    try { await goto(desk.current ? withPins(href, to) : href, { reset: false }); await tick(); } finally { answerHere.forget(m); }
   }
   const opened = $derived(panelOf(page.url));
   let full = $state(false);

@@ -1,12 +1,11 @@
 // Answering a message in its conversation's own composer from elsewhere (answer-here.svelte.ts): the
 // page on screen takes it at once, one not yet there takes what was asked just before it opened,
-// and nothing waits for a page opened later, or for another conversation's.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+// and nothing waits for another conversation's page, or once whoever asked lets go of it.
+import { describe, expect, it } from 'vitest';
 import type { Msg } from '@konjir/konnect-client';
 import { answerHere } from '#lib/answer-here.svelte.ts';
 
 const m = (id: string): Msg => ({ id, from: 'bo', message: `m ${id}`, sent_at: '2026-12-25T00:00:00.000Z' });
-afterEach(() => { vi.useRealTimers(); });
 
 describe('a conversation on screen', () => {
   it('answers what is asked of it, by its name with or without the @, and nothing once it has gone', () => {
@@ -44,16 +43,22 @@ describe('a conversation not yet on screen', () => {
     expect(got).toStrictEqual(['a']);
   });
 
-  it('answers nothing asked of another conversation, nor what was asked long before', () => {
+  it('answers nothing asked of another conversation, nor what whoever asked let go of since', () => {
     const got: string[] = [];
     answerHere.ask('#deploy', m('a'));
     answerHere.offer('#general', (x) => got.push(x.id))();
     answerHere.offer('#deploy', (x) => got.push(x.id))();
     expect(got).toStrictEqual([]);
-    vi.useFakeTimers();
-    answerHere.ask('#deploy', m('b'));
-    vi.advanceTimersByTime(6000);
+    const b = m('b');
+    answerHere.ask('#deploy', b);
+    // Another message's forgetting leaves it; its own lets it go.
+    answerHere.forget(m('b'));
+    answerHere.forget(b);
     answerHere.offer('#deploy', (x) => got.push(x.id))();
     expect(got).toStrictEqual([]);
+    answerHere.ask('#deploy', b);
+    answerHere.forget(m('c'));
+    answerHere.offer('#deploy', (x) => got.push(x.id))();
+    expect(got).toStrictEqual(['b']);
   });
 });

@@ -55,6 +55,8 @@ test('Search: Reply beside a result, and on a card of its context, answers it fr
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('replied')).toContainText(`Replied in #${channel}`);
   await expect(dock).toHaveCount(0);
+  // The focus, which went with the composer, is back on what was answered.
+  await expect(page.getByTestId(`reply-${hit}`)).toBeFocused();
   const [first] = await annSaid(channel);
   expect(first).toMatchObject({ message: 'ship it', reply_to: hit });
 
@@ -71,6 +73,7 @@ test('Search: Reply beside a result, and on a card of its context, answers it fr
   const second = (await annSaid(channel))[1]!;
   expect(second).toMatchObject({ message: 'after you', reply_to: before });
   await expect(card(ctx, second.id)).toHaveCount(1);
+  await expect(card(ctx, before)).toBeFocused();
 
   // R on a card focused answers it; Escape, with nothing written, goes back to the card and closes the reply.
   await card(ctx, after).focus();
@@ -107,6 +110,8 @@ test('a message\'s replies: Reply on the message and on a reply answers it from 
   await expect(dialog.getByTestId('replied')).toContainText(`Replied in #${channel}`);
   await expect(dock).toHaveCount(0);
   await expect(dialog.getByTestId('replies-count')).toHaveText('2 replies');
+  // The focus, which went with the composer, is back on what was answered, inside the dialog.
+  await expect(dialog.getByTestId('replies-of-reply')).toBeFocused();
   const [mine] = await annSaid(channel);
   expect(mine).toMatchObject({ message: 'Shipping now', reply_to: asked });
   await expect(line(mine!.id)).toBeInViewport();
@@ -204,9 +209,16 @@ test('the list past the reply cap: Reply beside a message answers it from there,
     await expect(dock.getByTestId('replying')).toContainText('Replying to and mentioning');
     await expect(dock.getByTestId('replying')).toContainText(`in #${channel}: Reviewing the second part`);
     await expect(dock.getByTestId('composer')).toBeFocused();
-    await page.keyboard.type('Go on');
+    // Escape with words written goes back to its Reply and keeps them.
+    await page.keyboard.type('Go');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId(`capped-reply-${capped}`)).toBeFocused();
+    await page.getByTestId(`capped-reply-${capped}`).click();
+    await expect(dock.getByTestId('composer')).toHaveValue('Go');
+    await page.keyboard.type(' on');
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('replied')).toContainText(`Replied in #${channel}`);
+    await expect(page.getByTestId(`capped-reply-${capped}`)).toBeFocused();
     const [mine] = await annSaid(channel);
     expect(mine).toMatchObject({ message: 'Go on', reply_to: capped });
     expect(mine!.mentions.join(' ')).toMatch(/reviewer/);

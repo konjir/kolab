@@ -37,23 +37,29 @@
   const store = $derived(activityStore(session.me?.actor ?? session.cache.person ?? '', team, () => session.api(team)));
   const reply = $derived(store.replyAt('replies'));
   let dock = $state<ReturnType<typeof ReplyDock>>();
-  /** `row`: where it is answered from, the message shown (`asked`) or a reply's line or context (its row of the grid's). */
+  /** `row`: where it is answered from: the message shown (`asked`), a reply's own line (`line:<id>`), or a card of a reply's context (its row of the grid's). */
   async function answer(row: string, m: Msg) {
     if (!of) return;
     reply.open({ row, conversation: of.conversation, m });
     await tick();
     dock?.focus();
   }
-  // Shown no longer, nothing is being answered here: what was written stays its conversation's.
+  // Shown no longer, nothing is being answered here: what was written stays its conversation's. So
+  // too for the reply left behind when the team, or the person, is another (its store is kept).
   $effect(() => { const r = reply; if (!of) untrack(() => r.close()); });
+  $effect(() => { const r = reply; return () => r.close(); });
   /** Back from the dock to what it answers: its card in a context open here, else its own Reply. */
   function backTo(to: ReplyTo) {
     (dialog?.querySelector<HTMLElement>(`[data-row="${CSS.escape(to.row)}"][data-card="${CSS.escape(to.m.id)}"]`)
       ?? dialog?.querySelector<HTMLElement>(`[data-answers="${CSS.escape(to.m.id)}"]`) ?? title)?.focus();
   }
-  // Sent: its conversation's contexts read on to it, and the replies to what it answers read again; one to the message shown is scrolled to.
+  // Sent: its conversation's contexts read on to it, and the replies to what it answers read again;
+  // one to the message shown is scrolled to. The focus, which went with the composer, goes back to
+  // what was answered, unless the person moved it since.
   async function replied(to: ReplyTo, sent: Msg) {
     void store.sent(to.conversation, sent);
+    await tick();
+    if (dialog?.open && (!document.activeElement || document.activeElement === document.body || document.activeElement === dialog)) backTo(to);
     await qc.invalidateQueries({ queryKey: keys.replies(team, to.m.id) });
     await tick();
     if (replies.of?.m.id === to.m.id) dialog?.querySelector(`[data-testid="reply-line"][data-id="${CSS.escape(sent.id)}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -76,7 +82,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} class="replies" aria-labelledby="replies-title" data-testid="replies" onclose={() => { if (!dialog?.open) replies.close(); }} {onclick}>
+<dialog bind:this={dialog} class="replies" class:answering={!!reply.to} aria-labelledby="replies-title" data-testid="replies" onclose={() => { if (!dialog?.open) replies.close(); }} {onclick}>
   {#if of}
     <div class="inner">
       <header>
@@ -93,7 +99,9 @@
 <style>
   .replies { box-sizing: border-box; width: min(720px, calc(100vw - 24px)); max-height: min(760px, calc(100dvh - 48px)); margin: auto; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); overflow: hidden; }
   .replies::backdrop { background: rgba(10, 9, 6, 0.55); }
-  .inner { display: flex; flex-direction: column; max-height: inherit; }
+  .inner { display: flex; flex-direction: column; max-height: inherit; min-height: inherit; }
+  /* While a reply is written, tall enough for what the composer offers over itself (names, the # picker), which the dialog's edge would cut. */
+  .replies.answering { min-height: min(560px, calc(100dvh - 48px)); }
   header { flex: none; display: flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 8px 10px 8px 18px; border-bottom: 1px solid var(--line); }
   h2 { flex: 1; min-width: 0; outline: none; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.01em; }
   .tool { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink-muted); cursor: pointer; }
@@ -102,5 +110,9 @@
   .tool:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   @media (max-width: 599px) {
     .replies { width: 100vw; max-width: 100vw; max-height: 88dvh; margin: auto 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; }
+    .replies.answering { min-height: min(560px, 88dvh); }
+    /* Inside the padding that clears the home indicator, so the dock at its foot is whole. */
+    .inner { max-height: calc(88dvh - env(safe-area-inset-bottom, 0px)); min-height: 0; }
+    .replies.answering .inner { min-height: calc(min(560px, 88dvh) - env(safe-area-inset-bottom, 0px)); }
   }
 </style>

@@ -32,7 +32,7 @@
     of: RepliesOf;
     /** What is being answered from the dialog, if anything: its line, or its card, is marked. */
     answering?: ReplyTo;
-    /** Answers a message from the dialog's dock: `row`, where from (`asked`, the message shown, or a reply's row of the grid's). */
+    /** Answers a message from the dialog's dock: `row`, where from (`asked`, the message shown; `line:<id>`, a reply's own line; or a reply's row of the grid's, for a card of its context). */
     onAnswer: (row: string, m: Msg) => void;
   }
   let { team, of, answering, onAnswer }: Props = $props();
@@ -83,7 +83,7 @@
 {/snippet}
 
 <div class="scroll" bind:this={scroller} data-testid="replies-scroll">
-  <div class="asked" data-testid="replies-of">
+  <div class="asked" class:answering={answering?.row === 'asked'} data-testid="replies-of">
     {@render face(of.m)}
     <div class="text">
       {@render who(of.m)}<p class="start">{quoteOf(of.m.message, 280)}</p>
@@ -109,14 +109,14 @@
         {@const to = href(m)}
         {@const long = isLong(m.message)}
         {@const folded = long && !unfolded.has(m.id)}
-        <li class:opened={!!state || (answering?.row === row.id && answering.m.id === m.id)} data-id={m.id} data-testid="reply-line">
+        <li class:opened={!!state || answering?.row === `line:${m.id}`} data-id={m.id} data-testid="reply-line">
           <div class="line">
             {@render face(m)}
             <div class="text">
               {@render who(m)}
               <MessageBody {m} {agent} fold={long ? { folded, toggle: () => { if (folded) unfolded.add(m.id); else unfolded.delete(m.id); } } : undefined} />
               <div class="acts">
-                {#if canAnswer}<button type="button" class="act" onclick={() => onAnswer(row.id, m)} aria-label="Reply to {senderName(m, memberList)}" data-answers={m.id} data-testid="reply-line-reply"><Icon name="reply" size={14} weight={2} />Reply</button>{/if}
+                {#if canAnswer}<button type="button" class="act" onclick={() => onAnswer(`line:${m.id}`, m)} aria-label="Reply to {senderName(m, memberList)}" data-answers={m.id} data-testid="reply-line-reply"><Icon name="reply" size={14} weight={2} />Reply</button>{/if}
                 {#if to}<a class="act" href={to} data-testid="reply-line-open"><Icon name="open" size={14} weight={2} />Open</a>{/if}
                 <!-- What was cleared has no context: that is read as Activity reads, after the mark. -->
                 {#if !of.cleared || m.id > of.cleared}<button type="button" class="act" aria-expanded={!!state} aria-controls={contextId(row)} onclick={(e) => void contexts.toggle(row, e)} data-testid="reply-line-context"><Icon name="cards" size={14} weight={2} />{state ? 'Hide context' : 'Show context'}</button>{/if}
@@ -139,6 +139,7 @@
   .scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px 18px; --msg-measure: 100%; }
   .scroll > * { flex: none; }
   .asked { display: flex; gap: 10px; padding: 0 0 0 12px; border-left: 3px solid var(--line-strong); color: var(--ink-muted); }
+  .asked.answering { border-left-color: var(--accent); }
   .start { margin: 0; font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
   .count { margin: 4px 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-muted); }
   .note { margin: 4px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
