@@ -5,6 +5,8 @@
  *   them is read until it is opened, then once, oldest first, marking nothing; one that comes while
  *   it is open shows; a reply's own replies are a level down, with Back; Show context; Escape
  *   closes, the focus back where it was; Open goes to the reply in its conversation.
+ * - Open on the reply the conversation is at already goes back to it.
+ * - Replies the person cleared from a DM, and those in one of their agents' conversations.
  * - A reply that comes live gives the message it answers its button.
  * - More than a page is read a page at a time; what can't be read says so, and is tried again.
  * - Activity's cards have it too, and on a phone it is a sheet.
@@ -13,7 +15,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { konnectApi, type KonnectApi } from '@konjir/konnect-client';
 import { teamClient } from '@konjir/konnect-client/mcp';
 import { fixedToken } from '@konjir/konnect-client/testing';
-import { KONNECT, MCP_FROM_NODE, seeded, signIn } from './hosts.ts';
+import { KONNECT, MCP_FROM_NODE, newAgent, seeded, signIn } from './hosts.ts';
 
 const RUN = Math.random().toString(36).replace(/[^a-z]/g, '').slice(0, 6).padEnd(6, 'q');
 const as = async (who: 'ann' | 'bo' | 'cy' | 'di'): Promise<KonnectApi> => konnectApi(await teamClient(MCP_FROM_NODE, fixedToken(seeded().tokens[who]!)));
@@ -87,6 +89,60 @@ test('Replies under a message shows what answers it, read when asked for: live, 
   await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/${channel}?message=${yes}`);
   await expect(dialog(page)).toBeHidden();
   await expect(row(page, yes)).toHaveClass(/marked/);
+
+  // In its own context, the message asked about has Replies too: they are these, not a level down.
+  await row(page, asked).getByTestId('replies-open').click();
+  await line(page, yes).getByTestId('reply-line-context').click();
+  await dialog(page).getByTestId(`context-row-${yes}`).locator(`[data-card="${asked}"]`).getByTestId('card-replies').click();
+  await expect(dialog(page).getByTestId('replies-back')).toHaveCount(0);
+  await expect(dialog(page).getByTestId('replies-of')).toContainText('Shall we ship it?');
+});
+
+test('Open on the reply the conversation is opened at already goes back to it, though it was scrolled away', async ({ page }) => {
+  const channel = `replies-far-${RUN}`;
+  const bo = await as('bo');
+  await bo.makeChannel(channel);
+  const asked = (await bo.sendChannelMessage(channel, 'Who is on call?')).sent.id;
+  for (let i = 0; i < 40; i++) await bo.sendChannelMessage(channel, `${channel} ${i}`);
+  const said = (await bo.sendChannelMessage(channel, 'I am', { replyTo: asked })).sent.id;
+  await signIn(page, `/hub/c/channel/${channel}?message=${said}`);
+  await expect(row(page, said)).toBeInViewport();
+  await page.getByTestId('message-list').evaluate((l) => { l.scrollTop = 0; });
+  await expect(row(page, said)).not.toBeInViewport();
+  await row(page, asked).getByTestId('replies-open').click();
+  await line(page, said).getByTestId('reply-line-open').click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(row(page, said)).toBeInViewport();
+  await expect(row(page, said).locator('.msg')).toBeFocused();
+});
+
+test('replies the person cleared show with the earlier messages, without a context; and those in their agent\'s conversation, from Search, live', async ({ page, browser }) => {
+  const label = `rep${RUN}`;
+  const agent = konnectApi(await teamClient(MCP_FROM_NODE, fixedToken(await newAgent(browser, label))));
+  const [ann, bo] = await Promise.all([as('ann'), as('bo')]);
+  const asked = (await ann.sendMessage(`ann-${label}`, 'Is it built?')).sent.id;
+  const old = (await agent.sendMessage('ann', 'Not yet', { replyTo: asked })).sent.id;
+  await ann.clearConversation(`ann-${label}`, false);
+  const since = (await agent.sendMessage('ann', 'Built now', { replyTo: asked })).sent.id;
+  await signIn(page, `/hub/c/dm/ann-${label}`);
+  await expect(row(page, since)).toBeVisible();
+  await page.getByTestId('show-earlier').click();
+  await row(page, asked).getByTestId('replies-open').click();
+  await expect(dialog(page).getByTestId('replies-count')).toHaveText('2 replies');
+  await expect(line(page, old).getByTestId('reply-line-context')).toHaveCount(0);
+  await line(page, since).getByTestId('reply-line-context').click();
+  await expect(dialog(page).getByTestId(`context-row-${since}`)).toHaveAttribute('data-state', 'ready');
+
+  const word = `wombat${RUN}`;
+  const task = (await bo.sendMessage(`ann-${label}`, `Run the ${word} job`)).sent.id;
+  const done = (await agent.sendMessage('bo', 'Done', { replyTo: task })).sent.id;
+  await page.goto(`${KONNECT}/hub/search?q=${word}`);
+  await page.getByTestId(`result-${task}`).click();
+  await page.getByTestId(`context-row-${task}`).locator(`[data-card="${task}"]`).getByTestId('card-replies').click();
+  await expect(line(page, done)).toContainText('Done');
+  await expect(line(page, done).getByTestId('reply-line-open')).toHaveCount(0);
+  const more = (await agent.sendMessage('bo', 'And tidied up', { replyTo: task })).sent.id;
+  await expect(line(page, more)).toBeVisible();
 });
 
 test('a reply that comes live gives its message the button, in a DM; its replies that can\'t be read say so, and are tried again', async ({ page }) => {

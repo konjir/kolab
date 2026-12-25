@@ -6428,7 +6428,8 @@ export class Konnect {
    * whether it has its own (has_replies). Only of a message the session's actor reads where it was
    * said: any channel's of its team; its own direct conversations', after its mark in one it cleared
    * (migration 0076) unless `cleared`; and, for a person, their own agents' (as agentMessagesPage). A
-   * member only, as channels are. One refusal for any other id, whether there is such a message or not.
+   * member only, as channels are. One refusal for any other id, whether there is such a message or not,
+   * but one in a deleted channel, which says so, as the channel's own list does.
    */
   async repliesPage(sessionId: string, message: string, page: PageOpts = {}, opts: { cleared?: boolean } = {}): Promise<{ message: string; items: (ChannelMessage | Message)[]; next: string | null }> {
     const s = await this.session(sessionId);

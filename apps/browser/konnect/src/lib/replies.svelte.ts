@@ -10,8 +10,8 @@ export interface RepliesOf {
   conversation: GridConversation;
   /** The message answered. */
   m: Msg;
-  /** Whether it is one the person cleared from a DM, shown again (Show earlier messages). */
-  cleared?: boolean;
+  /** For one the person cleared from a DM, shown again (Show earlier messages): the newest message they cleared, by id. */
+  cleared?: string;
 }
 
 class RepliesShown {
@@ -20,7 +20,11 @@ class RepliesShown {
   get of(): RepliesOf | undefined { return this.trail.at(-1); }
   get deeper() { return this.trail.length > 1; }
   open(of: RepliesOf) { this.trail = [of]; }
-  into(of: RepliesOf) { this.trail = [...this.trail, of]; }
+  /** One on the way down already is gone back to, so a level is never under itself. */
+  into(of: RepliesOf) {
+    const i = this.trail.findIndex((x) => x.m.id === of.m.id);
+    this.trail = i < 0 ? [...this.trail, of] : this.trail.slice(0, i + 1);
+  }
   back() { this.trail = this.trail.slice(0, -1); }
   close() { if (this.trail.length) this.trail = []; }
 }

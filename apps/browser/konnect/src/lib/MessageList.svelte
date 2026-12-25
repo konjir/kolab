@@ -190,17 +190,20 @@
     const find = () => scroller?.querySelector<HTMLElement>(`[data-index="${i}"] .msg`);
     (find() ?? (await new Promise<HTMLElement | null | undefined>((r) => requestAnimationFrame(() => r(find())))))?.focus();
   }
+  /** To a message loaded, centred and focused. */
+  export function toMessage(id: string) {
+    const i = messages.findIndex((m) => m.id === id);
+    if (i >= 0) void moveFocus(-1, i, 'center');
+    return i >= 0;
+  }
   // A reply's quote is a link to what it answers. When the list is opened at that message already,
   // the address wouldn't change, so nothing would move: the list scrolls back to it instead.
   // Otherwise Back would open the conversation as its address says, at its newest or at `at`: right
   // for a reply read there, and for one read anywhere else goToMessage has it return to the reply.
   function toQuoted(e: MouseEvent, id: string, reply: ShownMsg) {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const i = id === at ? messages.findIndex((m) => m.id === id) : -1;
-    if (i >= 0) {
-      e.preventDefault();
-      void moveFocus(-1, i, 'center');
-    } else if (!reply.pending && reply.id !== at && (at || away)) {
+    if (id === at && toMessage(id)) e.preventDefault();
+    else if (!reply.pending && reply.id !== at && (at || away)) {
       e.preventDefault();
       goToMessage(id, reply.id);
     }
