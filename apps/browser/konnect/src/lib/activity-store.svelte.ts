@@ -198,9 +198,10 @@ export class ActivityStore {
     await Promise.all([...this.stretches.keys()].filter((conv) => conv.startsWith('as:')).map((conv) => this.readNewestEnd(conv)));
   }
 
-  /** Reads a conversation's newest end again, around the newest message of the stretch that was there, unless none was, or a read toward it is under way. */
+  /** Reads a conversation's newest end again, around the newest message of the stretch that was there (the newest of them: an older one may say so still, stale), unless none was, or a read toward it is under way. */
   private async readNewestEnd(conv: ConvKey): Promise<void> {
-    const end = this.stretches.get(conv)?.find((p) => p.ids.length > 0 && (p.newer === null || 'around' in p.newer));
+    const end = this.stretches.get(conv)?.filter((p) => p.ids.length > 0 && (p.newer === null || 'around' in p.newer))
+      .reduce<Piece | undefined>((a, p) => (a && a.ids[0]! > p.ids[0]! ? a : p), undefined);
     const key = `${conv}>`;
     if (!end || this.loading.has(key)) return;
     this.loading.add(key);

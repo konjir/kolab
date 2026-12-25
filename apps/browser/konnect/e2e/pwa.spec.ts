@@ -20,7 +20,8 @@ test('the manifest names konnect, standalone, at its whole origin, with icons th
 });
 
 test('Chrome finds konnect installable: the manifest parses without errors, and a worker controls the page', async ({ page }) => {
-  await page.goto(`${KONNECT}/hub`);
+  // Signed in: nobody signed in is sent to sign in, and hub shows only until konnect answers.
+  await signIn(page, '/hub');
   await expect(page.getByTestId('team')).toHaveText('hub');
   // Kit registers the worker; it activates, and claims the page.
   expect(await page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL)).toBe(`${KONNECT}/service-worker.js`);

@@ -11,7 +11,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { konnectApi, type KonnectApi } from '@konjir/konnect-client';
 import { teamClient } from '@konjir/konnect-client/mcp';
 import { fixedToken } from '@konjir/konnect-client/testing';
-import { KONNECT, MCP_FROM_NODE, seeded, signIn } from './hosts.ts';
+import { KONNECT, MCP_FROM_NODE, newAgent, seeded, signIn } from './hosts.ts';
 
 const as = async (who: 'ann' | 'bo' | 'cy' | 'di'): Promise<KonnectApi> => konnectApi(await teamClient(MCP_FROM_NODE, fixedToken(seeded().tokens[who]!)));
 const row = (page: Page, id: string) => page.locator(`[data-testid="activity-row"][data-row-id="${id}"]`);
@@ -322,6 +322,14 @@ test('Reply on a card answers it from the grid: the composer under it says what 
   await page.keyboard.press('Escape');
   await expect(card(r, ids[7]!)).toBeFocused();
   await expect(dock.getByTestId('composer')).toHaveValue('and this');
+  // R again, or its Reply: back to those words.
+  await page.keyboard.press('r');
+  await expect(dock.getByTestId('composer')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(card(r, ids[7]!)).toBeFocused();
+  await card(r, ids[7]!).getByTestId('card-reply').click();
+  await expect(dock.getByTestId('composer')).toBeFocused();
+  await expect(dock.getByTestId('composer')).toHaveValue('and this');
   // Away to the conversation and back: it is there still.
   await r.getByTestId('open').click();
   await expect(page).toHaveURL(/reply-e2e\?message=/);
@@ -356,17 +364,82 @@ test('a direct message is answered from its row; words written for one conversat
   await expect(card(row(page, dm), got[0]!.id)).toBeVisible();
 });
 
-test('on a phone, the reply\'s composer is over the tab bar, with its card in view above it', async ({ page }) => {
-  const { mention } = await channelWith('reply-phone-e2e', 6, 3);
+test('a reply left open keeps to itself while the person is elsewhere in the grid; and Escape goes back to its card though it was scrolled away', async ({ page }) => {
+  // Rows below it, enough to scroll it away.
+  for (let i = 0; i < 10; i++) await channelWith(`reply-below-${i}-e2e`, 1, 0);
+  const { mention } = await channelWith('reply-away-e2e', 3, 1);
+  // Di isn't among the members as first read: a message of theirs has them read again, changed.
+  let hidden = true;
+  let reads = 0;
+  await page.route('**/mcp', async (route) => {
+    if (!route.request().postData()?.includes('konjir_list_members')) return route.continue();
+    const res = await route.fetch();
+    const body = await res.text();
+    if (!hidden) reads++;
+    await route.fulfill({ response: res, body: hidden ? body.replaceAll(/(\\?"actor\\?":\s*\\?")di(\\?")/g, '$1someone$2') : body });
+  });
+  await signIn(page, '/hub/activity');
+  const dock = page.getByTestId('activity-reply');
+  await card(row(page, mention), mention).getByTestId('card-reply').click();
+  await page.keyboard.type('a draft');
+  await page.keyboard.press('Escape');
+  await expect(card(row(page, mention), mention)).toBeFocused();
+  hidden = false;
+  await (await as('di')).sendMessage('ann', 'hello from di');
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  await expect(card(row(page, mention), mention)).toBeFocused();
+  await expect(dock.getByTestId('composer')).toHaveValue('a draft');
+
+  // Its row let go: Escape scrolls back to it.
+  await dock.getByTestId('composer').focus();
+  await page.getByTestId('activity-grid').evaluate((g) => { g.scrollTop = g.scrollHeight; });
+  await expect(row(page, mention)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(card(row(page, mention), mention)).toBeFocused();
+});
+
+test('a reply to an agent in a channel mentions it, and says it will', async ({ page, browser }) => {
+  const label = `reply${Math.random().toString(36).slice(2, 6)}`;
+  const agent = konnectApi(await teamClient(MCP_FROM_NODE, fixedToken(await newAgent(browser, label))));
+  const bo = await as('bo');
+  await bo.makeChannel('reply-agent-e2e');
+  const asked = (await agent.sendChannelMessage('reply-agent-e2e', '@ann shall I ship it?', { mentions: ['ann'] })).sent;
+  await signIn(page, '/hub/activity');
+  await card(row(page, asked.id), asked.id).getByTestId('card-reply').click();
+  const dock = page.getByTestId('activity-reply');
+  await expect(dock.getByTestId('replying')).toContainText(`Replying to and mentioning @ann/${label} in #reply-agent-e2e`);
+  await dock.getByTestId('composer').fill('yes');
+  await dock.getByTestId('send').click();
+  await expect(page.getByTestId('replied')).toBeVisible();
+  const got = (await bo.channelMessages('reply-agent-e2e')).messages.find((m) => m.reply_to === asked.id);
+  expect(got).toMatchObject({ message: 'yes', mentions: [asked.from] });
+});
+
+test('on a phone, the reply\'s composer is over the tab bar with its card brought above it, and the toast of one sent is clear of the next', async ({ page }) => {
+  const { mention: lower } = await channelWith('reply-phone-low-e2e', 6, 3);
+  const { mention: upper } = await channelWith('reply-phone-e2e', 6, 3);
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/hub/activity');
-  const r = row(page, mention);
-  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
-  await card(r, mention).getByTestId('card-reply').click();
   const dock = page.getByTestId('activity-reply');
+  const low = card(row(page, lower), lower);
+  await expect(strip(row(page, lower))).toHaveAttribute('data-placed', 'true');
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  // The second row's card reaches down to where the composer will be.
+  const tabs = await box(page.locator('nav.tabbar'));
+  const was = await box(low);
+  expect(was.y + was.height).toBeGreaterThan(tabs.y - 60);
+  await low.getByTestId('card-reply').click();
   await expect(dock.getByTestId('composer')).toBeFocused();
-  await expect(card(r, mention)).toBeInViewport({ ratio: 0.99 });
-  const [d, tabs, c] = await Promise.all([dock.boundingBox(), page.locator('nav.tabbar').boundingBox(), card(r, mention).boundingBox()]);
-  expect(d!.y + d!.height).toBeLessThanOrEqual(tabs!.y + 1);
-  expect(c!.y + c!.height).toBeLessThanOrEqual(d!.y);
+  await expect.poll(async () => { const [c, d] = [await box(low), await box(dock)]; return d.y - (c.y + c.height); }).toBeGreaterThanOrEqual(0);
+  const d = await box(dock);
+  expect(d.y + d.height).toBeLessThanOrEqual(tabs.y + 1);
+
+  await dock.getByTestId('composer').fill('one');
+  await dock.getByTestId('send').click();
+  await expect(page.getByTestId('replied')).toBeVisible();
+  await page.getByTestId('activity-grid').evaluate((g) => { g.scrollTop = 0; });
+  await card(row(page, upper), upper).getByTestId('card-reply').click();
+  await expect(dock.getByTestId('composer')).toBeFocused();
+  await expect.poll(async () => { const [t, n] = [await box(page.getByTestId('replied')), await box(dock)]; return n.y - (t.y + t.height); }).toBeGreaterThanOrEqual(0);
 });

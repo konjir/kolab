@@ -7,7 +7,8 @@
 
   While it is on its way the composer gives way to a line saying so; one that konnect doesn't take
   comes back with its words, to be sent again. Escape goes back to the card, and closes the reply
-  when nothing is written. The words and what they answer are the store's (activity-reply.svelte.ts).
+  when nothing is written. A phone's toast, at the foot of the screen, is lifted over it
+  (`--toast-lift`). The words and what they answer are the store's (activity-reply.svelte.ts).
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -49,7 +50,7 @@
     if (to.m.from === me) return `your message ${c.kind === 'channel' ? 'in' : 'to'} ${nameOf(c)}`;
     return `${senderName(to.m, members)}${c.kind === 'channel' ? ` in ${nameOf(c)}` : ''}`;
   });
-  const answers = $derived(to && { from: whose, message: to.m.message, mentions: c?.kind === 'channel' && replyMentions(to.m, members, me ?? '') });
+  const answers = $derived(to && { id: to.m.id, from: whose, message: to.m.message, mentions: c?.kind === 'channel' && replyMentions(to.m, members, me ?? '') });
 
   async function send(words: string) {
     // Where it goes, as it is now: another may be opened, or the team left, before it is sent.
@@ -66,7 +67,7 @@
     if (!done) return;
     if ('problem' in done) {
       // Open still, it says so itself.
-      if (reply.to !== at || !dock?.isConnected) toast.show(`Your reply to ${where} wasn't sent: ${done.problem}`, { testid: 'reply-problem' });
+      if (!reply.isOpen(at) || !dock?.isConnected) toast.show(`Your reply to ${where} wasn't sent: ${done.problem}`, { testid: 'reply-problem' });
       return;
     }
     const { sent } = done;
@@ -79,8 +80,19 @@
   }
 
   let dock = $state<HTMLElement>();
+  let composer = $state<ReturnType<typeof Composer>>();
+  /** To the composer, from the grid: Reply on the card answered already comes back to its words. */
+  export function focus() { composer?.focus(); }
+  const liftToasts = (el: HTMLElement) => {
+    const root = document.documentElement.style;
+    const ro = new ResizeObserver(() => root.setProperty('--toast-lift', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => { ro.disconnect(); root.removeProperty('--toast-lift'); };
+  };
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || !to) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || !to) return;
+    // An input method's own Escape (Safari's comes with key code 229, as in Composer).
+    if (e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     const at = to;
     if (!reply.text.trim()) reply.drop();
@@ -90,13 +102,13 @@
 
 {#if to && c && answers}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="dock" bind:this={dock} {onkeydown} data-testid="activity-reply">
+  <div class="dock" bind:this={dock} {@attach liftToasts} {onkeydown} data-testid="activity-reply">
     {#if reply.sending}
       <p class="line" role="status">Sending your reply to {nameOf(c)}…</p>
     {:else}
       {#if reply.problem}<p class="line k-problem" role="alert" data-testid="reply-failed">Not sent: {reply.problem}</p>{/if}
       {#key to.m.id}
-        <Composer bind:text={() => reply.text, (v) => { reply.text = v; }} {people} {groups} channels={channelNames}
+        <Composer bind:this={composer} bind:text={() => reply.text, (v) => { reply.text = v; }} {people} {groups} channels={channelNames}
           placeholder="Reply {c.kind === 'channel' ? 'in' : 'to'} {nameOf(c)}" to={c.kind === 'channel' ? `#${c.name}` : c.with}
           replyTo={answers} onCancelReply={() => { const at = to; reply.drop(); if (at) onBack(at); }} onSend={(words) => void send(words)} />
       {/key}
