@@ -13,7 +13,9 @@
   konjir_find_items; each module registers its kind on the line after it is provided, so an app
   without one drops that line. Pins (@konjir/browser-pins, providePins): the Pins panel, open in
   the address (`?pins=<conversation>`), beside what is open on a desk (where an artifact's panel
-  goes, which takes the place first) and a sheet over it on a phone; and the popover that pins.
+  goes, which takes the place first) and a sheet over it on a phone; and the popover that pins. A
+  pin's Reply answers its message in its conversation's composer (#lib/answer-here.svelte.ts): beside
+  the panel on a desk; a phone's sheet closes for it; and from anywhere else the conversation opens.
 
   A message's replies (#lib/Replies.svelte): drawn here, over whichever screen has the message.
 
@@ -37,7 +39,8 @@
   import { ArtifactPanel, artifactHref, artifactItemView, artifactsApi, changed as artifactsChanged, closedHref, panelHref, panelOf, provideArtifacts } from '@konjir/browser-artifacts';
   import { provideUploads, uploadItemView, uploadsApi } from '@konjir/browser-uploads';
   import { provideItems } from '@konjir/browser-items';
-  import { PinEditor, PinsPanel, pinsApi, pinsClosedHref, pinsOf, providePins, withPins } from '@konjir/browser-pins';
+  import { PinEditor, PinsPanel, pinsApi, pinsClosedHref, pinsOf, providePins, withPins, type PinnedMessage } from '@konjir/browser-pins';
+  import { answerHere } from '#lib/answer-here.svelte.ts';
   import { askedTwice, call } from '@konjir/konnect-client';
   import { ask } from '#lib/ask.svelte.ts';
   import Markdown from '#lib/Markdown.svelte';
@@ -152,6 +155,25 @@
     goingTo(href);
     void goto(desk.current ? withPins(href, pinsOpen) : href, { reset: false, replace: true });
   };
+  // A pinned message answered from the panel: in its conversation's composer. On a desk the panel
+  // stays beside it; a phone's sheet, over the composer, closes first; and where the conversation
+  // isn't the screen open (its details), it is opened, and answers once there. No Reply while the
+  // conversation is on screen and can't be written in (a deleted account's).
+  const pinsHere = $derived(!!pinsOpen && page.url.pathname === toHref(pinsOpen));
+  const canAnswerPins = $derived(!!pinsOpen && (answerHere.has(pinsOpen) || (!pinsHere && !!toHref(pinsOpen))));
+  async function answerPinned(m: PinnedMessage) {
+    const to = pinsOpen;
+    if (!to) return;
+    if (answerHere.has(to)) {
+      if (!desk.current) await goto(pinsClosedHref(page.url), { reset: false, replace: true });
+      answerHere.ask(to, m);
+      return;
+    }
+    const href = toHref(to);
+    if (!href) return;
+    answerHere.ask(to, m);
+    await goto(desk.current ? withPins(href, to) : href, { reset: false });
+  }
   const opened = $derived(panelOf(page.url));
   let full = $state(false);
   $effect(() => { if (!opened) full = false; });
@@ -192,7 +214,7 @@
     {#if desk.current && opened && session.cache.person}
       <ArtifactPanel id={opened.id} version={opened.version} keep={700} bind:full onVersion={panelAt} onClose={closePanel} onDeleted={closePanel} />
     {:else if pinsOpen && session.cache.person}
-      {#key pinsOpen}<PinsPanel to={pinsOpen} sheet={!desk.current} onClose={closePins} onJump={jumpTo} />{/key}
+      {#key pinsOpen}<PinsPanel to={pinsOpen} sheet={!desk.current} onClose={closePins} onJump={jumpTo} onReply={canAnswerPins ? (m) => void answerPinned(m) : undefined} />{/key}
     {/if}
     <PinEditor />
     <Replies team={data.team} />

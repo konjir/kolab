@@ -1,21 +1,23 @@
 /**
- * The reply being written from Activity's grid (ActivityReply.svelte), kept by the person's Activity
- * store, so it is there still when the grid is left and come back to, and goes with the store when
- * they sign out. One is open at a time; each conversation keeps its own words, so what was written
- * for one is never sent to another.
+ * The reply being written under a list of messages that isn't their conversation (ReplyDock.svelte):
+ * Activity's grid, Search, a message's replies, the list past the reply cap. Kept by the person's
+ * Activity store, one for each of those (its `reply`, the grid's, and `replyAt`), so it is there
+ * still when the list is left and come back to, and goes with the store when they sign out. One is
+ * open at a time; each conversation keeps its own words, so what was written for one is never sent
+ * to another.
  */
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Msg } from '@konjir/konnect-client';
 import { convKey, type ConvKey, type GridConversation } from './activity-grid.ts';
 import { nonce } from './thread.ts';
 
-/** What is being answered: the message, its conversation, and the row it was answered from. */
+/** What is being answered: the message, its conversation, and where in the list it was answered from (the grid's row, a result, a reply's line), for the way back to it. */
 export interface ReplyTo { row: string; conversation: GridConversation; m: Msg }
 
 /** How a send went: konnect's message, or why not. */
 export type ReplySent = { sent: Msg } | { problem: string };
 
-export class ActivityReplies {
+export class DockedReplies {
   /** What is being answered, if anything. */
   to = $state.raw<ReplyTo>();
   /** The messages whose answers are on their way to konnect. */
@@ -45,6 +47,9 @@ export class ActivityReplies {
 
   /** Opens `to`, as it stands: one opened before may be on its way, or have failed. */
   open(to: ReplyTo) { this.to = to; }
+
+  /** Put away with the list it is under (a dialog closed): its words stay its conversation's, for when one of it is next answered there. */
+  close() { this.to = undefined; }
 
   /** Closed by the person: what was written goes too. */
   drop() {

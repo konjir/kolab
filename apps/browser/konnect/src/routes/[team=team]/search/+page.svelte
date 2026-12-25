@@ -13,19 +13,29 @@
   this page's own: leaving and coming back closes them, and opening one again reads nothing. A
   result in one of the person's agents' conversations opens that conversation as its owner reads
   it (the agent's own screen of it), and so does its group's Open.
+
+  Reply, beside Show context, answers a result where it is, and so does Reply on a card of its
+  context (R on one focused): the composer docked at the screen's foot (ReplyDock), as under
+  Activity's grid, its words kept by the person's Activity store. Not a result in one of the
+  person's agents' conversations, nor one with a deleted account.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { Avatar, Icon } from '@konjir/browser-ui';
+  import { toMsg, type Msg } from '@konjir/konnect-client';
   import { keys, whenAgentsUpdate } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { answerable, type GridRow } from '#lib/activity-grid.ts';
   import { activityStore } from '#lib/activity-store.svelte.ts';
   import MatchContext from '#lib/MatchContext.svelte';
-  import { MatchContexts } from '#lib/match-context.svelte.ts';
+  import { MatchContexts, contextId } from '#lib/match-context.svelte.ts';
   import { senderName } from '#lib/names.ts';
-  import { membersQuery } from '#lib/queries.svelte.ts';
+  import { meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { replies } from '#lib/replies.svelte.ts';
+  import type { ReplyTo } from '#lib/reply-dock.svelte.ts';
+  import ReplyDock from '#lib/ReplyDock.svelte';
   import { conversationHref, searchHref, teamHome } from '#lib/routes.ts';
   import { conversationTitle, excerptParts, groupPages, matchRow, resultHref, SEARCH_AS_YOU_TYPE_MS, searchable, searchBudget } from '#lib/search.ts';
   import Screen from '#lib/Screen.svelte';
@@ -102,6 +112,26 @@
     el.focus({ preventScroll: true });
   }
 
+  // Answering a result, or a card of its context, from here: the dock at the screen's foot.
+  const me = meQuery(() => data.team);
+  const actor = $derived(me.data?.actor ?? session.me?.actor);
+  const reply = $derived(store.replyAt('search'));
+  let dock = $state<ReturnType<typeof ReplyDock>>();
+  async function answer(row: GridRow, m: Msg) {
+    reply.open({ row: row.id, conversation: row.conversation, m });
+    await tick();
+    dock?.focus();
+  }
+  /** Back from the dock to what it answers: its card, where its context is open and has it, else its result's Reply. */
+  function backTo(to: ReplyTo) {
+    const id = to.row.slice('search:'.length);
+    const row = rows.get(id);
+    const card = row && document.querySelector<HTMLElement>(`#${CSS.escape(contextId(row))} [data-card="${CSS.escape(to.m.id)}"]`);
+    (card ?? document.querySelector<HTMLElement>(`[data-testid="reply-${CSS.escape(id)}"]`))?.focus();
+  }
+  // What was sent comes in at the newest end of its conversation's contexts open here.
+  const replied = (to: ReplyTo, sent: Msg) => void store.sent(to.conversation, sent);
+
   const status = $derived(waiting ? 'Waiting a moment before searching again…' : !q
     ? (typed.trim() ? 'Keep typing, or press Enter to search.' : 'Find words in every channel and your direct messages: "a phrase" in order, or -word to leave one out.')
     : search.isError ? undefined : search.isPending ? 'Searching…' : count === 0 ? `Nothing found for “${q}”${where ? ` in ${where}` : ''}.` : undefined);
@@ -109,7 +139,11 @@
 
 <svelte:head><title>Search · {data.team} · konnect</title></svelte:head>
 
-<Screen back={teamHome(data.team)} title="Search" testid="search">
+{#snippet foot()}
+  <ReplyDock bind:this={dock} team={data.team} {reply} members={members.data?.members} me={actor} onSent={replied} onBack={backTo} />
+{/snippet}
+
+<Screen back={teamHome(data.team)} title="Search" testid="search" {foot}>
   <form class="field" onsubmit={enter} role="search">
     <Icon name="search" size={16} />
     <input bind:value={typed} placeholder="Search messages" aria-label="Search messages" data-testid="search-field" autocomplete="off" spellcheck="false" enterkeyhint="search" />
@@ -143,16 +177,22 @@
                 <span class="excerpt" data-testid="excerpt-{r.id}">{#each excerptParts(r.excerpt, r.marks) as p, j (j)}{#if p.mark}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>
               </span>
             {/snippet}
-            <div class="line" class:opened={!!state}>
+            <div class="line" class:opened={!!state} class:answering={reply.to?.row === row?.id && reply.to?.m.id === r.id}>
               <a class="result" {href} data-testid="result-{r.id}">{@render body()}</a>
               <button type="button" class="context" aria-expanded={!!state} aria-controls="ctx-{r.id}" data-testid="context-{r.id}"
                 title={state ? 'Hide the conversation around it' : 'Show the conversation around it'} onclick={(e) => void contexts.toggle(row!, e)}>
                 <Icon name="cards" size={16} weight={2} /><span class="context-label">{state ? 'Hide context' : 'Show context'}</span>
               </button>
+              {#if row && answerable(row.conversation, r)}
+                <button type="button" class="context" aria-label="Reply to {senderName(r, members.data?.members)}" title="Reply" data-testid="reply-{r.id}" onclick={() => void answer(row, toMsg(r))}>
+                  <Icon name="reply" size={16} weight={2} /><span class="context-label">Reply</span>
+                </button>
+              {/if}
             </div>
             {#if state && row}
               <MatchContext team={data.team} {row} {state} {store} members={members.data?.members} {rowOf} onToRow={(rid) => void toResult(rid)}
-                onReplies={(row, m) => replies.open({ conversation: row.conversation, m })} />
+                onReplies={(row, m) => replies.open({ conversation: row.conversation, m })}
+                onReply={(row, m) => void answer(row, m)} answering={reply.to?.row === row.id ? reply.to.m.id : undefined} />
             {/if}
           {/each}
         </div>
@@ -175,7 +215,7 @@
   .open { flex: none; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); }
   .open:hover { text-decoration: underline; }
   .line { display: flex; align-items: stretch; }
-  .line.opened { background: var(--accent-soft); }
+  .line.opened, .line.answering { background: var(--accent-soft); }
   .result { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; color: var(--ink); }
   .result:hover { background: var(--accent-soft); color: var(--ink); }
   .result:focus-visible, .context:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

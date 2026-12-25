@@ -1,8 +1,9 @@
-// The reply being written from Activity's grid (activity-reply.svelte.ts): each conversation's words
-// kept apart, and what a send leaves behind when it goes, fails, or another reply is opened meanwhile.
+// The reply being written under a list of messages (reply-dock.svelte.ts): each conversation's words
+// kept apart, what a send leaves behind when it goes, fails, or another reply is opened meanwhile,
+// and what putting it away with its list keeps.
 import { describe, expect, it } from 'vitest';
 import type { Msg } from '@konjir/konnect-client';
-import { ActivityReplies, type ReplyTo } from '#lib/activity-reply.svelte.ts';
+import { DockedReplies, type ReplyTo } from '#lib/reply-dock.svelte.ts';
 
 const m = (id: string): Msg => ({ id, from: 'bo', message: `m ${id}`, reply_to: null, sent_at: '2026-12-24T00:00:00.000Z' });
 const deploy = (id: string): ReplyTo => ({ row: id, conversation: { kind: 'channel', name: 'deploy' }, m: m(id) });
@@ -18,7 +19,7 @@ function held() {
 
 describe('the words written', () => {
   it('are their conversation\'s: kept for another message of it, never shown for another conversation', () => {
-    const r = new ActivityReplies();
+    const r = new DockedReplies();
     r.open(deploy('a'));
     r.text = 'for the channel';
     r.open(bo('b'));
@@ -35,9 +36,38 @@ describe('the words written', () => {
   });
 });
 
+describe('put away with its list', () => {
+  it('answers nothing, and keeps its conversation\'s words for the next message of it answered there', () => {
+    const r = new DockedReplies();
+    r.open(deploy('a'));
+    r.text = 'later';
+    r.close();
+    expect(r.to).toBeUndefined();
+    expect(r.text).toBe('');
+    r.open(bo('b'));
+    expect(r.text).toBe('');
+    r.open(deploy('c'));
+    expect(r.text).toBe('later');
+  });
+
+  it('while a send is under way, the send goes on, and what it fails with is its conversation\'s again', async () => {
+    const r = new DockedReplies();
+    const h = held();
+    r.open(deploy('a'));
+    const done = r.send('yes', h.post);
+    r.close();
+    h.no(new Error('offline'));
+    expect(await done).toStrictEqual({ problem: 'offline' });
+    expect(r.to).toBeUndefined();
+    r.open(deploy('a'));
+    expect(r.text).toBe('yes');
+    expect(r.problem).toBe('offline');
+  });
+});
+
 describe('a send', () => {
   it('closes the reply once konnect has it, and is under way till then, once', async () => {
-    const r = new ActivityReplies();
+    const r = new DockedReplies();
     const h = held();
     r.open(deploy('a'));
     r.text = 'yes';
@@ -52,7 +82,7 @@ describe('a send', () => {
   });
 
   it('that fails gives its words back and says why; the same words go again under the same nonce, others under a new one', async () => {
-    const r = new ActivityReplies();
+    const r = new DockedReplies();
     const h = held();
     r.open(deploy('a'));
     const fail = async (words: string) => { const done = r.send(words, h.post); h.no(new Error('offline')); return done; };
@@ -66,7 +96,7 @@ describe('a send', () => {
   });
 
   it('leaves alone a reply opened while it was on its way, and loses neither one\'s words when it fails', async () => {
-    const r = new ActivityReplies();
+    const r = new DockedReplies();
     const h = held();
     r.open(deploy('a'));
     const first = r.send('first', h.post);
@@ -87,7 +117,7 @@ describe('a send', () => {
   });
 
   it('is under way still when its message is opened again, after another, and closes it when it is sent', async () => {
-    const r = new ActivityReplies();
+    const r = new DockedReplies();
     const h = held();
     r.open(deploy('a'));
     const first = r.send('first', h.post);
@@ -102,7 +132,7 @@ describe('a send', () => {
 
   it('that failed says so no more once its words were sent as the answer to another message, or dropped', async () => {
     for (const how of ['send', 'drop'] as const) {
-      const r = new ActivityReplies();
+      const r = new DockedReplies();
       const h = held();
       r.open(deploy('a'));
       const first = r.send('yes', h.post);

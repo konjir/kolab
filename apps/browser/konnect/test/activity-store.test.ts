@@ -217,3 +217,25 @@ describe('sent from the grid', () => {
     expect(s.stretchOf(match(90))!.ids[0]).toBe('m100');
   });
 });
+
+describe('the replies written from its lists', () => {
+  it('are each list\'s own: the grid\'s, Search\'s, a message\'s replies\' and the capped list\'s, kept while the store is', () => {
+    const s = new ActivityStore(api);
+    const to = { row: 'r', conversation: { kind: 'channel' as const, name: 'deploy' }, m: { id: 'm001', from: 'bo', message: 'm 1', sent_at: '2026-12-17T00:00:00.000Z' } };
+    s.replyAt('search').open(to);
+    s.replyAt('search').text = 'from search';
+    expect(s.replyAt('search').to).toBe(to);
+    expect(s.reply.to).toBeUndefined();
+    expect(s.replyAt('replies').to).toBeUndefined();
+    s.replyAt('replies').open(to);
+    expect(s.replyAt('replies').text).toBe('');
+    expect(s.replyAt('capped')).not.toBe(s.replyAt('search'));
+  });
+
+  it('once sent, mark what they answer as having replies, though nothing of its conversation is held', async () => {
+    const s = new ActivityStore(api);
+    await s.sent({ kind: 'channel', name: 'deploy' }, { id: 'm900', from: 'ann', message: 'yes', reply_to: 'm001', sent_at: '2026-12-17T00:00:00.000Z' });
+    expect(s.replied.has('m001')).toBe(true);
+    expect(s.stretches.size).toBe(0);
+  });
+});

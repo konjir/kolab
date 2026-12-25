@@ -2,20 +2,20 @@
   One pin in the Pins panel (docs/plans/konnect-pins.md, "The Pins panel"): its label, the message
   as the conversation draws it (its sender, time, words, references and files), cut to about six
   lines with Show more, and who pinned it and when; then Go to message, and, for whoever can send
-  here, Edit label and Unpin.
+  here, Reply (`onReply`, where the app has a way to answer it), Edit label and Unpin.
 -->
 <script lang="ts">
   import { Avatar } from '@konjir/browser-ui';
   import { ItemRef, RefText, agoShort, itemsContext } from '@konjir/browser-items';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { DELETED_ACCOUNT, isDeletedActor } from '@konjir/types';
-  import type { Pin } from './api.ts';
+  import type { Pin, PinnedMessage } from './api.ts';
   import { pinsUi } from './context.svelte.ts';
   import Glyph from './Glyph.svelte';
   import { changed } from './queries.svelte.ts';
 
-  interface Props { pin: Pin; to: string; can: boolean; onJump: (message: string) => void }
-  let { pin, to, can, onJump }: Props = $props();
+  interface Props { pin: Pin; to: string; can: boolean; onJump: (message: string) => void; onReply?: (message: PinnedMessage) => void }
+  let { pin, to, can, onJump, onReply }: Props = $props();
   const ui = pinsUi();
   const items = itemsContext();
   const qc = useQueryClient();
@@ -84,6 +84,7 @@
   </p>
   <div class="actions">
     <button type="button" class="act" onclick={() => onJump(pin.message_id)} data-testid="pin-jump"><Glyph name="jump" size={16} />Go to message</button>
+    {#if onReply}<button type="button" class="act" onclick={() => onReply(pin.message)} aria-label="Reply to {name}" data-testid="pin-reply"><Glyph name="reply" size={16} />Reply</button>{/if}
     {#if can}
       <button type="button" class="act" bind:this={editAt} onclick={() => ui.edit({ to, message: pin.message_id, pin, anchor: editAt })} data-testid="pin-edit"><Glyph name="edit" size={16} />Edit label</button>
       <button type="button" class="act" disabled={busy} onclick={unpin} data-testid="pin-unpin"><Glyph name="unpin" size={16} />Unpin</button>

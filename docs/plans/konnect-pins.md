@@ -73,7 +73,8 @@ A slim bar under the conversation's header, shown only when there are pins:
   - the message rendered as it is in the conversation, cut to about six lines with "Show more",
     including its uploads (the image grid and chips) and artifact cards;
   - "Pinned by Bo · 2d", plus "until Fri" for one with an end date.
-- **Actions on each pin:** Jump to message, Edit label, Change end date, Unpin.
+- **Actions on each pin:** Jump to message, Reply (it answers the message in the conversation's
+  composer; the app gives the panel its way to, `onReply`), Edit label, Change end date, Unpin.
 - **Order:** newest pin first. No manual reordering: the labels and end dates cover what reordering
   would be for, and an order everyone has to agree on is one more thing to argue about.
 

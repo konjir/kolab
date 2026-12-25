@@ -2,11 +2,13 @@
   The Pins panel (docs/plans/konnect-pins.md, "The Pins panel"): a conversation's pins, newest
   first, each a PinCard. On a desk it is the side panel beside the conversation, where the artifact
   viewer opens; on a phone (`sheet`), a sheet over the whole screen. Escape closes it, unless
-  something over it (a dialog) takes the Escape first.
+  something over it (a dialog) takes the Escape first. Where the app gives `onReply`, each pin of a
+  conversation the person can send in has Reply, which answers its message the app's way.
 -->
 <script lang="ts">
   import { itemsContext } from '@konjir/browser-items';
   import { useQueryClient } from '@tanstack/svelte-query';
+  import type { PinnedMessage } from './api.ts';
   import { pinsUi } from './context.svelte.ts';
   import Glyph from './Glyph.svelte';
   import PinCard from './PinCard.svelte';
@@ -20,8 +22,10 @@
     onClose: () => void;
     /** Goes to a pinned message. */
     onJump: (message: string) => void;
+    /** Answers a pinned message, the app's way (its conversation's composer); none where the app has no way to. */
+    onReply?: (message: PinnedMessage) => void;
   }
-  let { to, sheet = false, onClose, onJump }: Props = $props();
+  let { to, sheet = false, onClose, onJump, onReply }: Props = $props();
   const ui = pinsUi();
   const items = itemsContext();
   const qc = useQueryClient();
@@ -63,7 +67,7 @@
         <p>{can ? 'Pin a message to keep it in view for everyone here: point at it and choose Pin, or press P with it focused.' : 'Whoever can send here can pin a message, to keep it in view.'}</p>
       </div>
     {:else}
-      {#each pins as p (p.id)}<PinCard pin={p} {to} {can} {onJump} />{/each}
+      {#each pins as p (p.id)}<PinCard pin={p} {to} {can} {onJump} onReply={can ? onReply : undefined} />{/each}
     {/if}
   </div>
 {/snippet}
