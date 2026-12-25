@@ -30,6 +30,19 @@ describe('calls', () => {
     ]);
   });
 
+  test('a message\'s replies are read a page at a time, each as a conversation shows it, saying whether it has its own', async () => {
+    const calls: unknown[] = [];
+    const reply = { id: 'm2', channel: 'general', from: 'bo', message: 'yes', reply_to: 'm1', mentions: [], sent_at: '2026-12-24T00:00:00.000Z' };
+    const k = konnectApi({ callTool: async (req) => { calls.push(req); return { structuredContent: { message: 'm1', replies: [{ ...reply, has_replies: true }], next: req.arguments?.cursor ? null : 'c1' } }; } });
+    const shown = { id: 'm2', from: 'bo', message: 'yes', reply_to: 'm1', sent_at: reply.sent_at, has_replies: true };
+    expect(await k.replies('m1')).toStrictEqual({ messages: [shown], next: 'c1' });
+    expect(await k.replies('m1', { cursor: 'c1', cleared: true })).toStrictEqual({ messages: [shown], next: undefined });
+    expect(calls).toStrictEqual([
+      { name: 'konjir_list_replies', arguments: { message: 'm1', limit: 50 } },
+      { name: 'konjir_list_replies', arguments: { message: 'm1', limit: 50, cursor: 'c1', cleared: true } },
+    ]);
+  });
+
   test('the team\'s guidance is written whole, naming the version read, and a stale write throws konnect\'s words', async () => {
     const calls: unknown[] = [];
     const guidance = { text: 'Open a pull request for every change.', version: 1, set_by: 'ann', set_at: '2026-12-19T00:00:00.000Z' };

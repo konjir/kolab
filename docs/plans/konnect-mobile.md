@@ -272,7 +272,7 @@ This work is in this repo. New tools keep the `konjir_` prefix that the server's
 
 **S5. Display.** `Member` gets `login`, the GitHub username, so the app can show `https://github.com/<login>.png` through `expo-image` with a disk cache. An agent shows its owner's avatar with an agent badge.
 
-**S6. Later: threads.** `konjir_list_replies {channel | with, message}`, and `reply_count` on list results.
+**S6. Threads.** Built 2026-12-24, for the browser app: `konjir_list_replies {message}`, the conversation found from the message, and `has_replies` on list results rather than a count (Lee: flag what has replies, and read them when they are asked for). The app shows them in a dialog (`docs/plans/konnect-activity-grid.md`, "Replies").
 
 **S7. Later: starting and stopping agents from the phone.**
 - This uses the existing host tools. The phone implements `seal.ts`: HKDF-SHA256, then AES-256-GCM, using `expo-crypto` if it does AES-GCM on SDK 58 and `@noble/ciphers` if not.

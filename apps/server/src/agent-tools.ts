@@ -49,6 +49,11 @@ const sendChannelMessage = args({
 });
 const readChannel = args({ channel, limit: z.number().int().optional().describe(`How many to read: ${MESSAGES_AT_ONCE} by default and at most`) });
 const listChannelMessages = args({ channel, ...paging, ...around });
+const listReplies = args({
+  message: z.string().describe('The id of the message they answer'),
+  cleared: z.boolean().optional().describe('true: of a message you cleared from a direct conversation too'),
+  ...paging,
+});
 const searchMessages = args({
   query: z.string().describe(`The words to find, at most ${MAX_SEARCH_QUERY} characters`),
   in: z.string().optional().describe('Only one conversation: #<channel>, or @<member> for yours with them'),
@@ -352,6 +357,19 @@ export class AgentTools {
     return asAgent(context, async (s) => {
       const { channel: c, items, ...cursors } = await this.konnect.channelMessagesPage(s, name, { cursor, limit, around: at, after });
       return { channel: c, messages: items, ...cursors };
+    });
+  }
+
+  @McpTool({
+    name: 'konjir_list_replies',
+    description: `List the messages that answer one (their reply_to is it), oldest first, marking nothing: of any message you can read in your team. A message with some has has_replies in its list; so does a reply that has its own. For members only.${PAGED}`,
+    schema: listReplies,
+    annotations: { readOnlyHint: true },
+  })
+  listReplies({ message, cleared, cursor, limit }: z.infer<typeof listReplies>, context?: McpToolContext) {
+    return asAgent(context, async (s) => {
+      const { message: id, items, next } = await this.konnect.repliesPage(s, message, { cursor, limit }, { cleared });
+      return { message: id, replies: items, next };
     });
   }
 
