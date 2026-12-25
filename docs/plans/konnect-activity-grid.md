@@ -369,5 +369,6 @@ answers it, oldest first, 50 at a time, in Search's rows.
   live update while it is open. They are direct replies alone: one with its own has Replies, a level
   down, with Back.
 - **Each reply** has Open (its conversation at it) and Show context, Search's own, now shared
-  (`MatchContext.svelte`, `match-context.svelte.ts`). One in an agent's conversation has no Open.
+  (`MatchContext.svelte`, `match-context.svelte.ts`). One in an agent's conversation has no
+  Open, and one the person cleared (Show earlier messages) no Show context.
 - Going anywhere closes it, and closing puts the focus back on the button. Nothing is marked read.

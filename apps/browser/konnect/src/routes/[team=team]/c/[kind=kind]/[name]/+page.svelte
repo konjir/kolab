@@ -30,7 +30,7 @@
 -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { DELETED_ACCOUNT } from '@konjir/types';
@@ -66,6 +66,9 @@
   // One at a time, so a double click makes one entry; and Kit resolves a navigation another took the
   // place of, so the second is made only from the reply's address: a link or Back used meanwhile wins.
   let going = false;
+  // Asked again for the message it is opened at (a reply's Open, a pin): the address stays, so the list goes back to it.
+  let messageList = $state<ReturnType<typeof MessageList>>();
+  afterNavigate(({ from, to }) => { if (at && from?.url && from.url.href === to?.url.href) messageList?.toMessage(at); });
   const goToMessage = async (id: string, from: string) => {
     if (going) return;
     going = true;
@@ -357,6 +360,7 @@
       <p class="state" role="status" data-testid="loading">Reading…</p>
     {:else}
       <MessageList
+        bind:this={messageList}
         {team}
         {messages}
         members={memberList}
@@ -373,7 +377,7 @@
         {jumping}
         {jumpFailed}
         onReply={partnerGone ? undefined : reply}
-        onReplies={(m) => replies.open({ conversation: data.kind === 'channel' ? { kind: 'channel', name: data.name } : { kind: 'dm', with: data.name }, m, cleared: earlier && !!cleared && m.id <= cleared.before })}
+        onReplies={(m) => replies.open({ conversation: data.kind === 'channel' ? { kind: 'channel', name: data.name } : { kind: 'dm', with: data.name }, m, cleared: earlier && cleared && m.id <= cleared.before ? cleared.before : undefined })}
         onRetry={(m) => void send(m.message, m)}
         onSaveCode={canPost ? saveCode : undefined}
         {pins}

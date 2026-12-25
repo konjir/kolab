@@ -32,13 +32,13 @@
   const c = $derived(of.conversation);
 
   const query = createInfiniteQuery(() => ({
-    queryKey: keys.replies(team, of.m.id, of.cleared),
+    queryKey: keys.replies(team, of.m.id, !!of.cleared),
     enabled: !!session.cache.person,
     staleTime: 0,
-    // Refused (its channel deleted, the conversation cleared), it is asked no more.
+    // Refused (its channel deleted, the conversation cleared), it isn't tried again by itself.
     retry: (n: number, e: Error) => !(e instanceof KonnectRefused) && n < 1,
     initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => (await session.api(team)).replies(of.m.id, { cursor: pageParam, cleared: of.cleared }),
+    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => (await session.api(team)).replies(of.m.id, { cursor: pageParam, cleared: !!of.cleared }),
     getNextPageParam: (last: { next?: string }) => last.next,
   }));
   // An agent's conversation changes with the agents' resource, not the person's answers.
@@ -56,6 +56,9 @@
   const href = (m: Msg) => (c.kind === 'channel' ? conversationHref(team, 'channel', c.name, { message: m.id })
     : c.as || isGone(c.with) ? undefined : conversationHref(team, 'dm', c.with, { message: m.id }));
   const into = (m: Msg) => replies.into({ conversation: c, m, cleared: of.cleared });
+  // The message whose replies these are, met again in a context: they are here, from the top.
+  let scroller = $state<HTMLElement>();
+  const fromContext = (m: Msg) => { if (m.id === of.m.id) scroller?.scrollTo({ top: 0 }); else replies.into({ conversation: c, m }); };
   // A plain click goes there in this window: closed though the address is the one it is at already.
   const opening = (e: MouseEvent) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) replies.close(); };
 </script>
@@ -69,7 +72,7 @@
   <Avatar name={isGone(m.from, m.from_deleted) ? '?' : sender?.kind === 'agent' ? (sender.owner ?? m.from) : m.from} agent={sender?.kind === 'agent'} size={24} />
 {/snippet}
 
-<div class="scroll" data-testid="replies-scroll">
+<div class="scroll" bind:this={scroller} data-testid="replies-scroll">
   <div class="asked" data-testid="replies-of">
     {@render face(of.m)}
     <div class="text">{@render who(of.m)}<p class="start">{quoteOf(of.m.message, 280)}</p></div>
@@ -101,12 +104,13 @@
               <MessageBody {m} {agent} fold={long ? { folded, toggle: () => { if (folded) unfolded.add(m.id); else unfolded.delete(m.id); } } : undefined} />
               <div class="acts">
                 {#if to}<a class="act" href={to} onclick={opening} data-testid="reply-line-open"><Icon name="open" size={14} weight={2} />Open</a>{/if}
-                <button type="button" class="act" aria-expanded={!!state} aria-controls={contextId(row)} onclick={(e) => void contexts.toggle(row, e)} data-testid="reply-line-context"><Icon name="cards" size={14} weight={2} />{state ? 'Hide context' : 'Show context'}</button>
+                <!-- What was cleared has no context: that is read as Activity reads, after the mark. -->
+                {#if !of.cleared || m.id > of.cleared}<button type="button" class="act" aria-expanded={!!state} aria-controls={contextId(row)} onclick={(e) => void contexts.toggle(row, e)} data-testid="reply-line-context"><Icon name="cards" size={14} weight={2} />{state ? 'Hide context' : 'Show context'}</button>{/if}
                 {#if m.has_replies || store.replied.has(m.id)}<button type="button" class="act" onclick={() => into(m)} aria-label="Replies to {senderName(m, memberList)}" data-testid="reply-line-replies"><Icon name="reply" size={14} weight={2} />Replies</button>{/if}
               </div>
             </div>
           </div>
-          {#if state}<MatchContext {team} {row} {state} {store} members={memberList} onReplies={(_, x) => replies.into({ conversation: c, m: x })} />{/if}
+          {#if state}<MatchContext {team} {row} {state} {store} members={memberList} onReplies={(_, x) => fromContext(x)} />{/if}
         </li>
       {/each}
     </ul>
