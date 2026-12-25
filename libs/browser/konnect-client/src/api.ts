@@ -93,6 +93,8 @@ export const konnectApi = (client: ToolCaller) => ({
   directMessages: (other: string, at?: PageAt) => call<ConversationPage<Message>>(client, 'konjir_list_messages', { with: other, limit: CONVERSATION_PAGE, ...pageArgs(at), ...(at?.cleared ? { cleared: true } : {}) }),
   /** The person's own agent `agent`'s direct conversation with the member `other`, as directMessages pages theirs (konjir_list_agent_messages). */
   agentMessages: (agent: string, other: string, at?: PageAt) => call<ConversationPage<Message> & { agent: string; with: string }>(client, 'konjir_list_agent_messages', { agent, with: other, limit: CONVERSATION_PAGE, ...pageArgs(at) }),
+  /** The direct conversations of the person's own agent `agent`, newest first, as conversations gives the person theirs; `unread` is the agent's own (konjir_list_agent_conversations). It marks nothing. */
+  agentConversations: (agent: string) => call<Page<'conversations', Conversation> & { agent: string }>(client, 'konjir_list_agent_conversations', { agent, limit: 200 }),
   sendChannelMessage: (channel: string, message: string, opts: { mentions?: string[]; replyTo?: string; nonce?: string } = {}) =>
     call<{ sent: ChannelMessage }>(client, 'konjir_send_channel_message', {
       channel, message, ...(opts.mentions?.length ? { mentions: opts.mentions } : {}), ...(opts.replyTo ? { reply_to: opts.replyTo } : {}), ...(opts.nonce ? { nonce: opts.nonce } : {}),
@@ -139,9 +141,10 @@ export const konnectApi = (client: ToolCaller) => ({
   /** Hides the person's conversation with an agent up to now, for them; `agentToo`, for their own agent too. */
   clearConversation: (other: string, agentToo = false) =>
     call<{ with: string; cleared: ClearMark | null; agent_too: boolean }>(client, 'konjir_clear_conversation', { with: other, ...(agentToo ? { agent_too: true } : {}) }),
-  /** What this team pushes to the person (konnect's app's sessions only: another is refused). */
+  /** What this team pushes to the person (konnect's own sign-ins only, in a browser or an installed app: another is refused). */
   notificationPrefs: () => call<NotificationPrefs>(client, 'konjir_get_notification_prefs'),
-  setNotificationPrefs: (p: { level?: NotificationPrefs['level']; muted_channels?: string[]; hide_preview?: boolean }) => call<NotificationPrefs>(client, 'konjir_set_notification_prefs', p),
+  /** Each choice left out stays as it was. `agents`: what the person is pushed of each of their own agents here, by name; those left out keep theirs. */
+  setNotificationPrefs: (p: { level?: NotificationPrefs['level']; muted_channels?: string[]; hide_preview?: boolean; agents?: NotificationPrefs['agents'] }) => call<NotificationPrefs>(client, 'konjir_set_notification_prefs', p),
   /** Every team the person is a member of, with their unread there, and their invitations (one sign-in covers them all). */
   myTeams: () => call<MyTeams>(client, 'konjir_list_my_teams'),
   /** The invitation waiting for the person to `team`: accepted (they become a member) or declined. */

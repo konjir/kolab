@@ -25,7 +25,7 @@
   // Instructions never written have no version, which konnect refuses rather than listing none: nothing written yet, and no error.
   const unwritten = $derived(!!of && isUnwritten(one.error));
   const title = $derived(of ? `Changes to ${whatOf(of)}` : 'Changes');
-  const back = $derived(!of ? teamHref(data.team, 'profiles') : of.note ? noteHref(data.team, of.profile, of.note) : of.profile ? profileHref(data.team, of.profile) : teamHref(data.team, 'instructions'));
+  const back = $derived(!of ? teamHref(data.team, 'agents') : of.note ? noteHref(data.team, of.profile, of.note) : of.profile ? profileHref(data.team, of.profile) : teamHref(data.team, 'instructions'));
 </script>
 
 <svelte:head><title>{title} · {data.team} · konnect</title></svelte:head>

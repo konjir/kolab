@@ -18,6 +18,7 @@
   import Choice from '#lib/config/Choice.svelte';
   import CopyFrom from '#lib/config/CopyFrom.svelte';
   import Field from '#lib/config/Field.svelte';
+  import Scope from '#lib/config/Scope.svelte';
   import { copyOf, freeName, STARTING_POINTS } from '#lib/config/starting-points.ts';
   import { myAgentsQuery, profilesQuery } from '#lib/queries.svelte.ts';
   import { changesHref, profileHref, teamHref } from '#lib/routes.ts';
@@ -86,7 +87,8 @@
 <svelte:head><title>Profiles · {data.team} · konnect</title></svelte:head>
 
 <Screen back={teamHref(data.team, 'agents')} title="Profiles" testid="profiles">
-  <p class="k-body">A profile is a reusable setup for your agents in {data.team}: what they are told, how far they go without asking, what wakes them, and their model and tools. The same profile runs in Claude Code, Codex and OpenCode.</p>
+  <Scope scope="profile" team={data.team} testid="profiles-scope" />
+  <p class="k-body">A profile is a reusable setup: what an agent is told, how far it goes without asking, what wakes it, its model and tools, and a memory of its own. It adds to your instructions and memory. Which profile an agent runs with is chosen on that agent's page. The same profile runs in Claude Code, Codex and OpenCode.</p>
   {#if profiles.error}<p class="k-problem" role="alert">{saidOf(profiles.error)}</p>{/if}
   <section class="k-section">
     <h2 class="k-section-title">Your profiles</h2>
@@ -132,7 +134,7 @@
   </section>
 
   <div class="k-card">
-    <a class="k-row" href={changesHref(data.team)} data-testid="changes-all"><Icon name="history" /><span class="k-row-label">Changes</span><span class="k-row-detail">every write</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+    <a class="k-row" href={changesHref(data.team)} data-testid="changes-all"><Icon name="history" /><span class="k-row-label">Changes</span><span class="k-row-detail">every write, and what was removed</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
   </div>
 </Screen>
 

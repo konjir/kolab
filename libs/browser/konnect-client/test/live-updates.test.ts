@@ -1,7 +1,7 @@
 /**
  * The rule of 1.1 and 1.4 (docs/plans/konnect-streamline.md): an update of the person's answers
  * re-reads the lists that count unread, not whoami, the members or a conversation, which reads only
- * what is newer than it holds; one of their agents' resource re-reads the agents' status alone; a
+ * what is newer than it holds; one of their agents' resource re-reads the agents' status and their conversations alone; a
  * burst is answered once; and a conversation marked read here clears its counts with nothing read.
  */
 import { createRequire } from 'node:module';
@@ -9,7 +9,7 @@ import type * as Core from '@tanstack/svelte-query';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { KonnectApi, Msg, PageAt } from '../src/api.ts';
 import {
-  QUERY_CLIENT, conversationQuery, keys, liveUpdates, markedRead, newerInto, onAgentsUpdate, onAnswersUpdate, readNewer, readNewest, shortOfNewest, teamCountsInto, whenAgentsUpdate, type ConversationData,
+  QUERY_CLIENT, agentConversationQuery, conversationQuery, keys, liveUpdates, markedRead, newerInto, onAgentsUpdate, onAnswersUpdate, readNewer, readNewest, shortOfNewest, teamCountsInto, whenAgentsUpdate, type ConversationData,
 } from '../src/query.ts';
 
 // TanStack's core, as svelte-query has it, without Svelte's components (which Node can't load).
@@ -84,6 +84,41 @@ test('an update of the agents\' resource re-reads the agents\' status and what r
   stop();
 });
 
+test('one of the person\'s agents\' conversations, shown: an update of the agents\' resource re-reads it, and its list; one of the person\'s answers leaves both alone', async () => {
+  const { qc, api, calls, stop } = await cache();
+  const shown: (() => void)[] = [];
+  for (const [queryKey, what] of [[keys.agentConversations('hub', 'ann-kj'), 'agent conversations'], [keys.agentConversation('hub', 'ann-kj', 'bo'), 'agent conversation']] as const) {
+    const o = new QueryObserver(qc, { queryKey, queryFn: async () => { calls.push(what); return {}; } });
+    shown.push(o.subscribe(() => undefined));
+    await vi.waitFor(() => expect(o.getCurrentResult().isSuccess).toBe(true));
+  }
+  calls.length = 0;
+  await onAnswersUpdate(qc, 'hub', async () => api)();
+  expect(calls.sort()).toStrictEqual(['agents', 'channels', 'conversations', 'messages {"after":"m3"}']);
+  calls.length = 0;
+  onAgentsUpdate(qc, 'hub')();
+  await vi.waitFor(() => expect(calls.sort()).toStrictEqual(['agent conversation', 'agent conversations', 'agents']));
+  // Given the way to konnect, a conversation on screen with pages held is read only after its newest, by the name it was asked for by, and its other pages are as they were.
+  const key = keys.agentConversation('hub', 'ann-kj', 'cy');
+  const older = { messages: [{ id: 'm1' }], next: undefined, newer: undefined };
+  const held = new InfiniteQueryObserver(qc, { ...agentConversationQuery(async () => api, 'hub', 'ann-kj', 'cy', undefined, 'ann/kj'), queryFn: async () => { calls.push('agent pages'); return { messages: [{ id: 'm3' }, { id: 'm2' }], next: 'c1', newer: undefined } as never; } });
+  shown.push(held.subscribe(() => undefined));
+  await vi.waitFor(() => expect(held.getCurrentResult().isSuccess).toBe(true));
+  qc.setQueryData<ConversationData>(key, (was) => ({ pages: [...was!.pages, older as never], pageParams: [...was!.pageParams, { cursor: 'c1' }] }));
+  calls.length = 0;
+  const asked: unknown[] = [];
+  const reading = { ...api, agentMessages: async (agent: string, other: string, at?: unknown) => { asked.push([agent, other, at]); return { agent: 'ann-kj', with: other, messages: [{ id: 'm4', from: 'cy', to: 'ann-kj', message: 'new', reply_to: null, sent_at: '2026-12-24T00:00:00.000Z', read_at: null }], next: null, newer: null }; } } as unknown as KonnectApi;
+  onAgentsUpdate(qc, 'hub', async () => reading)();
+  await vi.waitFor(() => expect(qc.getQueryData<ConversationData>(key)?.pages[0]?.messages.map((x) => x.id)).toStrictEqual(['m4', 'm3', 'm2']));
+  expect(asked).toStrictEqual([['ann/kj', 'cy', { after: 'm3' }]]);
+  expect(qc.getQueryData<ConversationData>(key)?.pages).toHaveLength(2);
+  expect(calls).not.toContain('agent pages');
+  // Neither is taken for a conversation of the person's own, which an update of their answers reads after its newest.
+  expect(keys.agentConversation('hub', 'ann-kj', 'bo', 'm5')).toStrictEqual(['hub', 'agent-conversation', 'ann-kj', 'bo', 'around', 'm5']);
+  shown.forEach((f) => f());
+  stop();
+});
+
 test('a burst of ten updates is answered once: after 250 ms quiet, or a second from its first at most, each kind by its own rule; a stream opened at once', async () => {
   vi.useFakeTimers();
   const qc = new QueryClient(QUERY_CLIENT);
@@ -98,7 +133,10 @@ test('a burst of ten updates is answered once: after 250 ms quiet, or a second f
   await vi.advanceTimersByTimeAsync(249);
   expect(spy).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
-  expect(spy.mock.calls.map(([f]) => f?.queryKey)).toStrictEqual([keys.myAgents('hub')]);
+  // The agents' status, and those of the team's queries that are an agent's conversations (none on screen here, to read after its newest).
+  expect(spy.mock.calls.map(([f]) => [f?.queryKey, typeof f?.predicate])).toStrictEqual([[keys.myAgents('hub'), 'undefined'], [keys.team('hub'), 'function']]);
+  const about = spy.mock.calls[1]![0]!.predicate as (q: { queryKey: readonly unknown[] }) => boolean;
+  expect([keys.agentConversations('hub', 'ann-kj'), keys.agentConversation('hub', 'ann-kj', 'bo'), keys.conversations('hub'), keys.myAgents('hub')].map((queryKey) => about({ queryKey }))).toStrictEqual([true, true, false, false]);
   // A stream opened re-reads everything at once, with what was waiting.
   spy.mockClear();
   updates.update('konjir://answers/hub/ann');

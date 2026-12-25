@@ -11,8 +11,8 @@
   marked and the other results in it marked faintly, whose marker scrolls the list to them. It
   reads with the person's Activity store, so what one has read the other has. Which are open is
   this page's own: leaving and coming back closes them, and opening one again reads nothing. A
-  result in one of the person's agents' conversations opens nowhere else, so the whole result is
-  its Show context, and its group has no Open.
+  result in one of the person's agents' conversations opens that conversation as its owner reads
+  it (the agent's own screen of it), and so does its group's Open.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -82,7 +82,7 @@
   }
 
   const byActor = $derived(new Map((members.data?.members ?? []).map((m) => [m.actor, m])));
-  const groupHref = (c: (typeof groups)[number]['conversation']) => (c.kind === 'channel' ? conversationHref(data.team, 'channel', c.name) : c.as ? undefined : conversationHref(data.team, 'dm', c.name));
+  const groupHref = (c: (typeof groups)[number]['conversation']) => conversationHref(data.team, c.kind, c.name, c.kind === 'dm' && c.as ? { as: c.as } : {});
   const groups = $derived(groupPages(search.data?.pages.map((p) => p.results) ?? []));
   const count = $derived(groups.reduce((n, g) => n + g.results.length, 0));
 
@@ -128,7 +128,7 @@
       <section class="k-section">
         <div class="group-head">
           <h2 class="k-section-title" data-testid="group-{where}">{where}</h2>
-          {#if open}<a class="open" href={open}>Open {where}</a>{/if}
+          <a class="open" href={open}>Open {where}</a>
         </div>
         <div class="k-card">
           {#each g.results as r (r.id)}
@@ -144,18 +144,11 @@
               </span>
             {/snippet}
             <div class="line" class:opened={!!state}>
-              {#if href}
-                <a class="result" {href} data-testid="result-{r.id}">{@render body()}</a>
-                <button type="button" class="context" aria-expanded={!!state} aria-controls="ctx-{r.id}" data-testid="context-{r.id}"
-                  title={state ? 'Hide the conversation around it' : 'Show the conversation around it'} onclick={(e) => void contexts.toggle(row!, e)}>
-                  <Icon name="cards" size={16} weight={2} /><span class="context-label">{state ? 'Hide context' : 'Show context'}</span>
-                </button>
-              {:else}
-                <button type="button" class="result whole" aria-expanded={!!state} aria-controls="ctx-{r.id}" data-testid="result-{r.id}"
-                  title={state ? 'Hide the conversation around it' : 'Show the conversation around it'} onclick={(e) => void contexts.toggle(row!, e)}>
-                  {@render body()}<span class="context whole-hint" aria-hidden="true"><Icon name="cards" size={16} weight={2} /></span>
-                </button>
-              {/if}
+              <a class="result" {href} data-testid="result-{r.id}">{@render body()}</a>
+              <button type="button" class="context" aria-expanded={!!state} aria-controls="ctx-{r.id}" data-testid="context-{r.id}"
+                title={state ? 'Hide the conversation around it' : 'Show the conversation around it'} onclick={(e) => void contexts.toggle(row!, e)}>
+                <Icon name="cards" size={16} weight={2} /><span class="context-label">{state ? 'Hide context' : 'Show context'}</span>
+              </button>
             </div>
             {#if state && row}
               <MatchContext team={data.team} {row} {state} {store} members={members.data?.members} {rowOf} onToRow={(rid) => void toResult(rid)}
@@ -185,11 +178,9 @@
   .line.opened { background: var(--accent-soft); }
   .result { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; color: var(--ink); }
   .result:hover { background: var(--accent-soft); color: var(--ink); }
-  button.result { margin: 0; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
   .result:focus-visible, .context:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .context { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); margin: 0; padding: 0 12px; border: 0; background: none; color: var(--accent); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
   button.context:hover { background: var(--accent-soft); }
-  .whole-hint { align-self: center; padding: 0 0 0 8px; min-height: 0; }
   @media (max-width: 599px) { .context-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .context { width: var(--tap); padding: 0; justify-content: center; } }
   .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .meta { display: flex; align-items: baseline; gap: 8px; }

@@ -19,11 +19,13 @@ const edToken = () => (seeded() as ReturnType<typeof seeded> & { ops: { tokens: 
 test('hub\'s owner writes its guidance from Agents, sees it saved and read again, is refused over a newer one and reloads, and clears it', async ({ page }) => {
   const s = stamp();
   await signIn(page, '/hub/agents');
-  // Agents' card lists what an agent is told, in the order it is told it.
-  await expect(page.locator('[data-testid="agent-guidance"], [data-testid="instructions"], [data-testid="agent-profiles"]'))
-    .toHaveText([/^hub's guidance/, /^Your instructions/, /^Profiles/]);
+  // Agents lists what an agent follows in the order it is told it, the team's first, under the team's scope.
+  await expect(page.locator('[data-testid="agent-guidance"], [data-testid="instructions"], [data-testid="agent-memory"], [data-testid="agent-profiles"]'))
+    .toHaveText([/^Guidance/, /^Instructions/, /^Memory/, /^Profiles/]);
   await page.getByTestId('agent-guidance').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/guidance`);
+  // Whom it covers, and who writes it, first: she owns hub.
+  await expect(page.getByTestId('guidance-scope')).toHaveText('TeamEvery agent in hub, whoever owns it. You own hub, so you write it, and everyone in hub reads it.');
 
   const text = page.getByTestId('guidance-edit-text');
   const save = page.getByTestId('guidance-edit-save');
@@ -31,7 +33,10 @@ test('hub\'s owner writes its guidance from Agents, sees it saved and read again
   await save.click();
   await expect(save).toHaveText('Saved');
   await expect(page.getByTestId('guidance-set')).toContainText('Written by you, ');
-  await page.reload();
+  // Agents says how it stands, at the end of its row.
+  await page.goto(`${KONNECT}/hub/agents`);
+  await expect(page.getByTestId('agent-guidance-said')).toHaveText('Written by you');
+  await page.goto(`${KONNECT}/hub/guidance`);
   await expect(text).toHaveValue(`Work in a branch of your own. ${s}`);
   // A member's read carries it: what Bo's agents' konnect is given as they start.
   expect((await (await as(seeded().tokens.bo!)).readConfig()).guidance).toMatchObject({ text: `Work in a branch of your own. ${s}`, set_by: 'ann' });
@@ -66,7 +71,8 @@ test('a member reads ops\'s guidance from the team menu, with who wrote it and w
     await page.getByTestId('team-guidance').click();
     await expect(page).toHaveURL(`${KONNECT}/ops/guidance`);
     await expect(page.getByTestId('guidance-read')).toHaveText(`Deploys go out at noon.\nAsk in #general first. ${s}`);
-    await expect(page.getByTestId('guidance-set')).toContainText(/Written by ed, .+\. ed owns ops, and writes it\. Version \d+\./);
+    await expect(page.getByTestId('guidance-scope')).toHaveText('TeamEvery agent in ops, whoever owns it. ed writes it, and everyone in ops reads it.');
+    await expect(page.getByTestId('guidance-set')).toHaveText(/^Written by ed, .+\. Version \d+\.$/);
     await expect(page.getByTestId('guidance-edit')).toHaveCount(0);
     await expect(page.getByTestId('guidance-edit-text')).toHaveCount(0);
     await expect(page.getByTestId('guidance-edit-save')).toHaveCount(0);

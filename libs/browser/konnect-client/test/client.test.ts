@@ -77,6 +77,21 @@ describe('an agent\'s conversation', () => {
     ]);
   });
 
+  test('agentConversations lists one of the person\'s agents\' direct conversations', async () => {
+    const calls: unknown[] = [];
+    const conversations = [{ with: 'cy', last: { id: 'm9', from: 'cy', to: 'ann-kj', message: 'hi', reply_to: null, sent_at: '2026-12-18T00:00:00.000Z', read_at: null }, unread: 1, unread_more: false, last_at: '2026-12-18T00:00:00.000Z' }];
+    const k = konnectApi({ callTool: async (req) => { calls.push(req); return { structuredContent: { agent: 'ann-kj', conversations, next: null } }; } });
+    expect((await k.agentConversations('kj')).conversations).toStrictEqual(conversations);
+    expect(calls).toStrictEqual([{ name: 'konjir_list_agent_conversations', arguments: { agent: 'kj', limit: 200 } }]);
+  });
+
+  test('setNotificationPrefs sends what the person is pushed of an agent of theirs, and nothing they left out', async () => {
+    const calls: unknown[] = [];
+    const k = konnectApi({ callTool: async (req) => { calls.push(req); return { structuredContent: { team: 'hub', level: 'mentions_and_dms', muted_channels: [], hide_preview: false, agents: { 'ann-kj': 'all' } } }; } });
+    expect((await k.setNotificationPrefs({ agents: { 'ann-kj': 'all' } })).agents).toStrictEqual({ 'ann-kj': 'all' });
+    expect(calls).toStrictEqual([{ name: 'konjir_set_notification_prefs', arguments: { agents: { 'ann-kj': 'all' } } }]);
+  });
+
   test('conversationPage with an agent reads that agent\'s conversation, and its newest when the message isn\'t there', async () => {
     const calls: { name: string; arguments?: Record<string, unknown> }[] = [];
     const msg = { id: 'm9', from: 'cy', to: 'ann-kj', message: 'hi', reply_to: null, sent_at: '2026-12-18T00:00:00.000Z', read_at: null };

@@ -8,7 +8,8 @@
  *   identity linked), not a new one, so she is in the seeded team.
  * - The team `hub`, owned by Ann, with Bo, Cy and Di, and KONJIR_SEED_MESSAGES (300) messages in
  *   #general from the three in turn, of lengths that vary from a line to a paragraph; Ann's agent
- *   ann-kj and Bo's bo-builder and bo-reviewer, with no conversations, and a DM from Bo to Ann.
+ *   ann-kj and Bo's bo-builder and bo-reviewer, with no conversations (the tests'; by hand, kj
+ *   has some, below), and a DM from Bo to Ann.
  *   bo-reviewer is signed in (a session of its own), for a test to write and say its state as it.
  * - The team `ops`, owned by Ed (in no other team), with Ann in it, and a few messages in its #general; and `lab`,
  *   Cy's, which Ann isn't in: one sign-in covers hub and ops, and lab is refused.
@@ -161,6 +162,23 @@ if (!process.env.KONJIR_E2E_SEED_FILE) {
   await konnect.setProfile(annOps, 'deployer', { purpose: 'Watches deploys', instructions: 'Say when a deploy fails, and why.', wake_on: ['deploys'], permissions: { level: 'ask' } });
   await konnect.endSession(annOps, by);
   const kj = await konnect.openSession('ann-kj', { team: 'hub', ...by });
+  // What kj says and is told, for Ann to read on its page: its conversations with Bo, with Cy and
+  // with Bo's builder, and what it posts in #general. And scout, an agent of hers that isn't
+  // running, with a message from Di waiting for it.
+  const builder = await konnect.openSession('bo-builder', { team: 'hub', ...by });
+  await konnect.sendMessage(tokens.bo!, 'ann-kj', 'kj, can you sum up the paper Di sent round? Two paragraphs is plenty.');
+  await konnect.sendMessage(kj, 'bo', 'Yes. It measures how long a review waits before anyone reads it, across 40 teams. The finding: a review read within the hour is merged the same day four times in five; one that waits a day takes a week.\n\nIts advice is to keep reviews small, and to say in the first line what to look at. Page 6 has the table.');
+  await konnect.sendMessage(tokens.bo!, 'ann-kj', 'Good. Does it say anything about reviews by agents?');
+  await konnect.sendMessage(kj, 'bo', 'Only in passing, on page 11: it counts them as reviews, and doesn\'t tell them apart.');
+  await konnect.sendMessage(tokens.cy!, 'ann-kj', 'Which of the three sources for the release notes is the newest?');
+  await konnect.sendMessage(kj, 'cy', 'The changelog in the repository: it was written to yesterday. The wiki page is a month old.');
+  await konnect.sendMessage(builder, 'ann-kj', 'The preview build failed on the type check. Do you have the list of files that changed since Tuesday?');
+  await konnect.sendMessage(kj, 'bo-builder', 'Seven files, all under libs/browser. I have put the list in #general.');
+  await konnect.sendChannelMessage(kj, 'general', 'The seven files changed since Tuesday, for @bo/builder: all under libs/browser, the largest MessageList.svelte.', { mentions: ['bo-builder'] });
+  await konnect.sendChannelMessage(tokens.di!, 'general', '@ann/kj thanks. Can you check whether any of them touch the composer?', { mentions: ['ann-kj'] });
+  await konnect.addActor('ann-scout', { owner: 'ann', ...by });
+  await konnect.grant('hub', 'ann-scout', 'write', by);
+  await konnect.sendMessage(tokens.di!, 'ann-scout', 'scout, is the staging database still on the old plan?');
   const runs = { profile: 'researcher', profile_version: 1, harness: 'opencode', harness_version: '2.6.3', level: 'edits', machine: 'build-box', konnect: '0.13.0' };
   const protocol = '2026-07-28';
   const say = () => fetch(`http://127.0.0.1:${port}/mcp`, {

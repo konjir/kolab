@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { conversationHref, isTeamName, memberHref, tabOf, teamHome, teamHref } from '#lib/routes.ts';
+import { agentConversationHref, conversationHref, isTeamName, memberHref, tabOf, teamHome, teamHref } from '#lib/routes.ts';
 import { params } from '../src/params.ts';
 
 const match = (name: keyof typeof params, value: string) => params[name]['~standard'].validate(value);
@@ -9,7 +9,10 @@ describe('konnect\'s addresses', () => {
     expect(teamHome('hub')).toBe('/hub');
     expect(teamHref('hub', 'search', { q: 'deploy plan' })).toBe('/hub/search?q=deploy+plan');
     expect(conversationHref('hub', 'channel', 'general', { message: 'm42' })).toBe('/hub/c/channel/general?message=m42');
-    expect(conversationHref('hub', 'dm', 'bob-builder', { as: 'ann-ops', message: 'm1' })).toBe('/hub/c/dm/bob-builder?as=ann-ops&message=m1');
+    // One of the person's agents' DMs is under the agent, wherever the address is made from.
+    expect(conversationHref('hub', 'dm', 'bob-builder', { as: 'ann-ops', message: 'm1' })).toBe('/hub/agent/ann-ops/with/bob-builder?message=m1');
+    expect(agentConversationHref('hub', 'ann-ops', 'bob builder')).toBe('/hub/agent/ann-ops/with/bob%20builder');
+    expect(conversationHref('hub', 'channel', 'general', { as: 'ann-ops' })).toBe('/hub/c/channel/general');
     expect(memberHref('hub', 'bob-builder', 'agent')).toBe('/hub/agent/bob-builder');
     expect(memberHref('hub', 'bob', 'person')).toBe('/hub/profile/bob');
   });
@@ -19,8 +22,8 @@ describe('konnect\'s addresses', () => {
     for (const [path, tab] of [
       ['/hub', 'home'], ['/hub/activity', 'activity'], ['/hub/agents', 'agents'],
       ['/hub/activity/capped', 'activity'],
-      ['/hub/instructions', 'agents'], ['/hub/profiles', 'agents'], ['/hub/profiles/rev', 'agents'], ['/hub/note', 'agents'], ['/hub/version', 'agents'], ['/hub/changes', 'agents'],
-      ['/hub/agent/ann-kj', 'agents'], ['/hub/agent/bo-builder', undefined],
+      ['/hub/instructions', 'agents'], ['/hub/memory', 'agents'], ['/hub/profiles', 'agents'], ['/hub/profiles/rev', 'agents'], ['/hub/note', 'agents'], ['/hub/version', 'agents'], ['/hub/changes', 'agents'],
+      ['/hub/agent/ann-kj', 'agents'], ['/hub/agent/ann-kj/with/bo', 'agents'], ['/hub/agent/bo-builder', undefined],
       // People, Notifications and a person's page are under no tab; nor are You and DMs, which were tabs and now open Home.
       ['/hub/members', undefined], ['/hub/notifications', undefined], ['/hub/profile/bo', undefined], ['/hub/you', undefined], ['/hub/dms', undefined],
       ['/hub/c/channel/general', undefined], ['/hub/search', undefined], ['/ops/agents', undefined],

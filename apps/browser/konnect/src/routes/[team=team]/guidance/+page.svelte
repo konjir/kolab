@@ -4,7 +4,8 @@
   instructions. The team's owner writes it here, in the editor the person's instructions have
   (a save names the version read; a stale one says so and reloads: an organization's team has
   several owners, so another of them may have written it); everyone else reads it, with
-  who wrote it last and when. Empty text clears it. It is read with the person's own instructions
+  who wrote it last and when. Who it covers and who writes it is said first (Scope), in the words
+  every screen that holds a setting says its reach in. Empty text clears it. It is read with the person's own instructions
   (konjir_read_agent_config), so the screen asks for nothing Instructions hasn't.
 -->
 <script lang="ts">
@@ -13,6 +14,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { saidOf, whenOf } from '#lib/agent-config.ts';
   import InstructionsEditor from '#lib/config/InstructionsEditor.svelte';
+  import Scope from '#lib/config/Scope.svelte';
   import { displayName } from '#lib/names.ts';
   import { configQuery, membersQuery, myTeamsQuery } from '#lib/queries.svelte.ts';
   import { teamHref } from '#lib/routes.ts';
@@ -57,14 +59,15 @@
 <svelte:head><title>Guidance · {data.team} · konnect</title></svelte:head>
 
 <Screen back={teamHref(data.team, 'agents')} title="Guidance" testid="guidance">
-  <p class="k-body">What every agent in {data.team} is told as it starts, whoever owns it: how work is done here. It comes after konnect's own words and before each person's instructions for their agents. It permits nothing an agent's owner hasn't, and where the two disagree an agent follows its owner's.</p>
+  <Scope scope="team" team={data.team} owner={known ? (owns ? true : owner) : undefined} testid="guidance-scope" />
+  <p class="k-body">How work is done in {data.team}, told to each agent as it starts: after konnect's own words and before its owner's instructions. It permits nothing an agent's owner hasn't, and where the two disagree an agent follows its owner's.</p>
   {#if config.error}<p class="k-problem" role="alert">{saidOf(config.error)}</p>{/if}
   {#key data.team}
     {#if !guidance || !known}
       {#if !config.error}<p class="k-hint">Reading…</p>{/if}
     {:else if owns}
       <InstructionsEditor team={data.team} title="{data.team}'s guidance" what="{data.team}'s guidance" testid="guidance-edit"
-        hint="You own {data.team}, so you write it, and everyone in {data.team} reads it. Save it empty to clear it. A running agent reads a change soon after its next message, and any agent at its next start."
+        hint="Save it empty to clear it. A running agent reads a change soon after its next message, and any agent at its next start."
         placeholder="How work is done in {data.team}: where things are kept, what to check before saying something is done, how to write."
         who={owner ? 'you wrote to it somewhere else' : 'you or another owner wrote to it'}
         read={guidance} {refetch} {save} />
@@ -77,7 +80,7 @@
         {:else}
           <p class="k-hint" data-testid="guidance-none">{data.team} has no guidance{guidance.set_by ? ' now' : ' yet'}: its agents are told konnect's own words, and their owners' instructions.</p>
         {/if}
-        <p class="k-body set" data-testid="guidance-set">{set ?? ''} {owner ? `${owner} owns ${data.team}, and writes it.` : `Only ${data.team}'s owner writes it.`}{guidance.version ? ` Version ${guidance.version}.` : ''}</p>
+        {#if set || guidance.version}<p class="k-body set" data-testid="guidance-set">{set ?? ''}{guidance.version ? ` Version ${guidance.version}.` : ''}</p>{/if}
       </section>
     {/if}
   {/key}

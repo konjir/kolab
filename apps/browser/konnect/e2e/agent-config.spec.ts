@@ -24,7 +24,7 @@ const LATER = ['konjir_list_notes', 'konjir_list_config_versions'];
 
 const stamp = () => Date.now().toString(36);
 
-test('her instructions in hub are edited, saved and read again; their history is a row to Changes, where a version shows what it held; and a note is written to her memory, read when it opens', async ({ page }) => {
+test('her instructions in hub are edited, saved and read again; their history is a row to Changes, where a version shows what it held; and a note is written to her memory, a screen of its own, read when it opens', async ({ page }) => {
   const s = stamp();
   const made = asked(page);
   await signIn(page, '/hub/agents');
@@ -60,10 +60,13 @@ test('her instructions in hub are edited, saved and read again; their history is
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(`${KONNECT}/hub/instructions`);
 
-  // Her memory is closed at first, and its notes are read as it opens.
+  // Her memory is a screen of its own, which covers the same agents and says so; its notes are read as it opens, not before.
+  await expect(page.getByTestId('instructions-scope')).toHaveText('YouAll your agents in hub. Only you and your own agents read or change it.');
   await expect(page.getByTestId('new-note')).toHaveCount(0);
   expect(made).not.toContain('konjir_list_notes');
-  await page.getByTestId('memory').click();
+  await page.getByTestId('instructions-memory').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/memory`);
+  await expect(page.getByTestId('memory-scope')).toHaveText('YouAll your agents in hub. Only you and your own agents read or change it.');
   await expect.poll(() => made.includes('konjir_list_notes')).toBe(true);
   const note = `deploy-${s}`;
   await page.getByTestId('new-note').fill(note);
@@ -85,10 +88,13 @@ test('her instructions in hub are edited, saved and read again; their history is
   await expect(page).toHaveURL(`${KONNECT}/hub/note?name=${note}`);
   await page.getByTestId('note-remove').click();
   await page.getByTestId('ask-yes').click();
-  await expect(page).toHaveURL(`${KONNECT}/hub/instructions`);
-  await page.getByTestId('memory').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/memory`);
   await expect(page.getByTestId('new-note')).toBeVisible();
   await expect(page.getByTestId(`note-${note}`)).toHaveCount(0);
+  // Memory leads back to Agents, where its row says how it stands.
+  await page.goto(`${KONNECT}/hub/agents`);
+  await expect(page.getByTestId('agent-memory-said')).toHaveText(/^(No notes yet|\d+ notes?)$/);
+  await expect(page.getByTestId('instructions-said')).toHaveText(/^\d+ lines?$/);
 
   // In ops, Ed's team, she has written no instructions of her own: their history says so, and is no error.
   await page.goto(`${KONNECT}/ops/instructions`);

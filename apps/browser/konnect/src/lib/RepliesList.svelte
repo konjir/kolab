@@ -52,9 +52,9 @@
   const unfolded = new SvelteSet<string>();
 
   const byActor = $derived(new Map((memberList ?? []).map((m) => [m.actor, m])));
-  // None in an agent's conversation, which no screen shows, nor in one with a deleted account.
+  // None in a conversation with a deleted account. One of the person's agents' opens as its owner reads it.
   const href = (m: Msg) => (c.kind === 'channel' ? conversationHref(team, 'channel', c.name, { message: m.id })
-    : c.as || isGone(c.with) ? undefined : conversationHref(team, 'dm', c.with, { message: m.id }));
+    : isGone(c.with) ? undefined : conversationHref(team, 'dm', c.with, { message: m.id, ...(c.as ? { as: c.as } : {}) }));
   const into = (m: Msg) => replies.into({ conversation: c, m, cleared: of.cleared });
   // The message whose replies these are, met again in a context: they are here, from the top.
   let scroller = $state<HTMLElement>();

@@ -20,8 +20,9 @@
   Search draws one too, for a result's Show context (a `match`, activity-grid.ts's GridRow): its
   header names the sender ("bo wrote this"), its button reads Back to match, and it may come with
   its matched message alone, its stretch read after (the store's seed), when it is placed again at
-  the match. One of the person's agents' conversations (`as`) has no Open: no screen shows it. A message's
-  replies draw one too, for a reply's Show context (an `answer`), as Search does.
+  the match. One of the person's agents' conversations (`as`) opens as its owner reads it, on the
+  agent's own screen of it; nothing is answered there. A message's replies draw one too, for a
+  reply's Show context (an `answer`), as Search does.
 
   A card whose message has replies has Replies, which shows them (`onReplies`).
 -->
@@ -99,8 +100,7 @@
   const canReply = $derived(!!onReply && !gone && !(c.kind === 'dm' && c.as));
   const href = (message: string) => (gone ? undefined
     : c.kind === 'channel' ? conversationHref(team, 'channel', c.name, { message })
-    : c.as ? undefined
-    : conversationHref(team, 'dm', c.with, { message }));
+    : conversationHref(team, 'dm', c.with, { message, as: c.as }));
   const label = $derived(`${where}, ${by} ${SAYS[row.kind]}${row.marked.length > 1 ? ` ${row.marked.length} times` : ''}, ${agoLong(row.at)}`);
 
   // Sizes: on a desk, cards 300px wide and 176px tall; on a phone (a row under 600px), 82% of the row, and a row about 45% of the screen.

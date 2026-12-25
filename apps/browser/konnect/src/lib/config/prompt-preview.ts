@@ -73,8 +73,8 @@ export function sectionsOf(parts: SystemPromptParts, o: { team: string; profile?
     team: { title: `${o.team}'s guidance`, href: guidanceHref(o.team), link: 'Open' },
     yours: { title: 'Your instructions', href: teamHref(o.team, 'instructions'), link: 'Change' },
     profile: { title: o.profile ? `Profile ${o.profile}` : 'Profile', href: elsewhere, link: 'Change' },
-    // The person's own notes are written under their instructions; with none of those, the index is the profile's.
-    memory: { title: 'Memory', href: o.ownNotes ? teamHref(o.team, 'instructions') : elsewhere, link: 'Change' },
+    // The person's own notes are written in Memory; with none of those, the index is the profile's.
+    memory: { title: 'Memory', href: o.ownNotes ? teamHref(o.team, 'memory') : elsewhere, link: 'Change' },
   };
   return SHOWN_PARTS.filter((part) => parts[part] !== '').map((part) => {
     const { href, link, ...rest } = said[part];

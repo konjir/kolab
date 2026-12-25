@@ -430,6 +430,8 @@ test('a reply to an agent in a channel mentions it, and says it will', async ({ 
   await expect(page.getByTestId('replied')).toBeVisible();
   const got = (await bo.channelMessages('reply-agent-e2e')).messages.find((m) => m.reply_to === asked.id);
   expect(got).toMatchObject({ message: 'yes', mentions: [asked.from] });
+  // The agent was this test's own: left, it would stay on Ann's board for every test after.
+  await (await as('ann')).removeAgent(asked.from);
 });
 
 test('on a phone, the reply\'s composer is over the tab bar with its card brought above it, and the toast of one sent is clear of the next', async ({ page }) => {

@@ -18,7 +18,7 @@ const seg = encodeURIComponent;
 export const teamHome = (team: string) => `/${seg(team)}`;
 
 /** One of a team's screens that has no name of its own in its address. */
-export type TeamScreen = 'activity' | 'agents' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'profiles' | 'changes' | 'guidance' | 'deleted-channels';
+export type TeamScreen = 'activity' | 'agents' | 'search' | 'notifications' | 'browse' | 'new' | 'members' | 'instructions' | 'memory' | 'profiles' | 'changes' | 'guidance' | 'deleted-channels';
 export const teamHref = (team: string, screen: TeamScreen, query?: Record<string, string>) =>
   `/${seg(team)}/${screen}${query && Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`;
 
@@ -27,7 +27,7 @@ export type Tab = 'home' | 'activity' | 'agents';
 
 /** Each tab's screens under it, besides its own: what the person's agents are told under Agents. The team's people and notifications are under no tab. */
 const UNDER: Partial<Record<Tab, readonly string[]>> = {
-  agents: ['instructions', 'profiles', 'note', 'version', 'changes', 'guidance'],
+  agents: ['instructions', 'memory', 'profiles', 'note', 'version', 'changes', 'guidance'],
 };
 
 /**
@@ -47,13 +47,22 @@ export function tabOf(team: string, pathname: string, ownAgent?: (actor: string)
   return undefined;
 }
 
-/** A conversation: `message`, a message's id, which it opens at, marked; `as` and `only` as the app has them. */
-export function conversationHref(team: string, kind: Kind, name: string, extra: { message?: string; as?: string; only?: string } = {}): string {
-  const q = new URLSearchParams();
-  for (const k of ['as', 'only', 'message'] as const) if (extra[k]) q.set(k, extra[k]!);
-  const s = q.toString();
-  return `/${seg(team)}/c/${kind}/${seg(name)}${s ? `?${s}` : ''}`;
+/**
+ * A conversation: `message`, a message's id, which it opens at, marked. With `as`, one of the
+ * person's own agents, a DM is that agent's with `name`, which has a screen of its own
+ * (agentConversationHref).
+ */
+export function conversationHref(team: string, kind: Kind, name: string, extra: { message?: string; as?: string } = {}): string {
+  if (kind === 'dm' && extra.as) return agentConversationHref(team, extra.as, name, extra);
+  return `/${seg(team)}/c/${kind}/${seg(name)}${extra.message ? `?${new URLSearchParams({ message: extra.message })}` : ''}`;
 }
+
+/**
+ * One of the person's own agents' direct conversations, with the member `other`, for its owner to
+ * read: under the agent's page, opened at `message`, marked. Nothing is sent or marked read there.
+ */
+export const agentConversationHref = (team: string, agent: string, other: string, extra: { message?: string } = {}) =>
+  `/${seg(team)}/agent/${seg(agent)}/with/${seg(other)}${extra.message ? `?${new URLSearchParams({ message: extra.message })}` : ''}`;
 
 /** Activity's list of channel messages past an agent's reply cap. */
 export const cappedHref = (team: string) => `/${seg(team)}/activity/capped`;

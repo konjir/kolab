@@ -1,10 +1,11 @@
 /**
  * The Agents tab (src/routes/[team=team]/agents): the board of Ann's own agents in hub, not Bo's,
- * each row with its state, what it needs and what it runs with, kept live; what they're told, whose
- * screens go back to Agents and keep it the tab marked; none in ops; and Get start command, a dialog
- * that reads her profiles only when it opens. And an agent's page (agent/[actor]): one of hers with
- * what it runs with, its profile chosen and the agent removed there; Bo's as it was. Against the
- * local konnect of playwright.config.ts.
+ * each row with its state, what it needs and what it runs with, kept live; what they follow, grouped
+ * by which agents each covers (the team, her, a profile, one agent), whose screens go back to Agents
+ * and keep it the tab marked; none in ops; and Get start command, a dialog. And an agent's page
+ * (agent/[actor]): one of hers with what it runs with, its conversations, which she opens to read
+ * (agent/[actor]/with/[name]), its profile chosen and the agent removed there; Bo's as it was.
+ * Against the local konnect of playwright.config.ts.
  */
 import { expect, test, type Route } from '@playwright/test';
 import { call, konnectApi } from '@konjir/konnect-client';
@@ -17,7 +18,7 @@ const as = async (who: string) => konnectApi(await teamClient(MCP_FROM_NODE, fix
 const reviewer = async () => konnectApi(await teamClient(MCP_FROM_NODE, fixedToken((seeded() as ReturnType<typeof seeded> & { agents: Record<string, string> }).agents['bo-reviewer']!)));
 const RUN = Math.random().toString(36).slice(2, 7);
 
-test('Agents on a phone: her agents, not Bo\'s, each opening its page and a DM, and what they\'re told, Back coming back here', async ({ page }) => {
+test('Agents on a phone: her agents, not Bo\'s, each opening its page and a DM, and what they follow, grouped by which agents each covers, Back coming back here', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/hub');
   await page.getByTestId('tab-agents').click();
@@ -30,6 +31,9 @@ test('Agents on a phone: her agents, not Bo\'s, each opening its page and a DM, 
   await expect(page.locator('[data-testid^="my-agent-bo-"]')).toHaveCount(0);
   await expect(page.getByTestId('no-agents')).toHaveCount(0);
   await expect(page.getByTestId('my-agent-message-ann-kj')).toHaveAttribute('href', '/hub/c/dm/ann-kj');
+  // The start command is no one agent's: a section of its own under the board, which says none of hers runs, its button the filled one.
+  await expect(page.getByTestId('agents-start').getByTestId('none-running')).toHaveText('None of your agents is running.');
+  await expect(page.getByTestId('agents-start').getByTestId('start-agent')).toHaveClass(/\bfill\b/);
 
   // Get start command is a sheet here, with Done.
   await page.getByTestId('start-agent').click();
@@ -40,14 +44,30 @@ test('Agents on a phone: her agents, not Bo\'s, each opening its page and a DM, 
   // Its page, and Back.
   await page.getByTestId('my-agent-open-ann-kj').click();
   await expect(page).toHaveURL(`${KONNECT}/hub/agent/ann-kj`);
-  await expect(page.getByTestId('agent-owner')).toHaveText('Your agent');
+  await expect(page.getByTestId('agent-owner')).toHaveText('Your agent in hub');
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(`${KONNECT}/hub/agents`);
 
-  // What they're told, and Back.
-  for (const [row, path] of [['instructions', '/hub/instructions'], ['agent-profiles', '/hub/profiles']] as const) {
+  // What they follow, under the four scopes, widest first, each saying which agents it covers.
+  const follow = page.getByTestId('agents-follow');
+  await expect(follow.locator('[data-scope]')).toHaveText([
+    'TeamEvery agent in hub, whoever owns it', 'YouAll your agents in hub', 'ProfileYour agents in hub that run with a given profile', 'One agentA single agent of yours',
+  ]);
+  // Each row is under its own scope, and says how it stands; one agent's own setting is on its page.
+  await expect(follow.locator('.level').nth(0).locator('a')).toHaveAttribute('data-testid', 'agent-guidance');
+  await expect(follow.locator('.level').nth(1).locator('a')).toHaveCount(2);
+  await expect(follow.locator('.level').nth(2).locator('a')).toHaveAttribute('data-testid', 'agent-profiles');
+  await expect(follow.locator('.level').nth(3).locator('a')).toHaveCount(0);
+  await expect(page.getByTestId('agent-own-said')).toContainText('on the agent\'s own page');
+  for (const said of ['agent-guidance-said', 'instructions-said', 'agent-memory-said', 'agent-profiles-said']) await expect(page.getByTestId(said)).toHaveText(/\S/);
+  // Nothing is wider than the phone.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // Each opens its screen, which says the same scope first, and Back comes back.
+  for (const [row, path, scope] of [['agent-guidance', '/hub/guidance', 'team'], ['instructions', '/hub/instructions', 'you'], ['agent-memory', '/hub/memory', 'you'], ['agent-profiles', '/hub/profiles', 'profile'], ['changes-all', '/hub/changes', undefined]] as const) {
     await page.getByTestId('agents').getByTestId(row).click();
     await expect(page).toHaveURL(`${KONNECT}${path}`);
+    if (scope) await expect(page.locator('p[data-scope]')).toHaveAttribute('data-scope', scope);
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(`${KONNECT}/hub/agents`);
   }
@@ -59,10 +79,11 @@ test('opened by their address, what her agents are told goes back to Agents; Bo\
   await signIn(page, '/hub/profiles');
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(`${KONNECT}/hub/agents`);
-  for (const [address, back] of [['/hub/instructions', '/hub/agents'], ['/hub/agent/ann-kj', '/hub/agents'], ['/hub/agent/bo-builder', '/hub']] as const) {
+  for (const [address, back] of [['/hub/instructions', '/hub/agents'], ['/hub/memory', '/hub/agents'], ['/hub/guidance', '/hub/agents'], ['/hub/agent/ann-kj', '/hub/agents'], ['/hub/agent/ann-kj/with/bo', '/hub/agent/ann-kj'], ['/hub/agent/bo-builder', '/hub']] as const) {
     await page.goto(`${KONNECT}${address}`);
     await expect(page.getByTestId('shell')).toBeVisible();
-    if (address.includes('/agent/')) await expect(page.getByTestId('agent-owner')).toBeVisible();
+    if (/\/agent\/[^/]+$/.test(address)) await expect(page.getByTestId('agent-owner')).toBeVisible();
+    if (address.includes('/with/')) await expect(page.getByTestId('agent-conversation-said')).toBeVisible();
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(`${KONNECT}${back}`);
   }
@@ -76,7 +97,7 @@ test('at a desk, the sidebar marks Agents on its screens and her own agents\' pa
   await expect(page.getByTestId('my-agent-ann-kj')).toBeVisible();
   const marked = page.getByTestId('sidebar').locator('.foot [aria-current="page"]');
   for (const [address, tab] of [
-    ['/hub/agents', 'side-agents'], ['/hub/instructions', 'side-agents'], ['/hub/profiles', 'side-agents'], ['/hub/agent/ann-kj', 'side-agents'],
+    ['/hub/agents', 'side-agents'], ['/hub/instructions', 'side-agents'], ['/hub/memory', 'side-agents'], ['/hub/profiles', 'side-agents'], ['/hub/agent/ann-kj', 'side-agents'], ['/hub/agent/ann-kj/with/bo', 'side-agents'],
   ] as const) {
     await page.goto(`${KONNECT}${address}`);
     await expect(page.getByTestId(tab)).toHaveAttribute('aria-current', 'page');
@@ -134,6 +155,9 @@ test('the board: a stopped agent and a running one, each with its state, its nam
     running = true;
     await k.sendMessage('ann-kj', `for the board again ${RUN}`);
     await expect(page.getByTestId('my-agent-state-ann-kj')).toHaveText('Working');
+    // One of hers runs now: the start command is still there, for another, but no longer the thing to do first.
+    await expect(page.getByTestId('agents-start').getByTestId('none-running')).toHaveCount(0);
+    await expect(page.getByTestId('agents-start').getByTestId('start-agent')).toHaveClass(/\bline\b/);
     await expect(page.getByTestId('my-agent-needs-ann-kj')).toHaveText('Waiting on you: May I run the tests? · 2 for you · 1 past the reply cap');
     await expect(page.getByTestId('my-agent-runs-ann-kj')).toHaveText(`OpenCode · build-box · edits · ${profile}`);
     await expect(page.getByTestId('my-agent-last-ann-kj')).toHaveText(/\d/);
@@ -159,8 +183,10 @@ test('the board: a stopped agent and a running one, each with its state, its nam
   }
 });
 
-test('an agent of hers, on its page: what it started with as a short list, its profile chosen from the select, the start command with the agent fixed, and Remove, asked first, which leads to Agents without it', async ({ page, browser }) => {
-  const ann = await as('ann');
+test('an agent of hers, on its page: what it started with as a short list, its profile chosen from the select, what notifies her of it, its conversations, opened for her to read, the start command with the agent fixed, and Remove, asked first, which leads to Agents without it', async ({ page, browser }) => {
+  // Long, and one test: konnect lets a person make three agents in ten minutes, and the suite's other files make the rest.
+  test.setTimeout(120_000);
+  const [ann, bo] = await Promise.all([as('ann'), as('bo')]);
   const profile = `page-${RUN}`;
   const label = `scout-${RUN}`;
   const actor = `ann-${label}`;
@@ -179,21 +205,30 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     // Its page: the facts, its profile marked as having moved on.
     await page.getByTestId(`my-agent-open-${actor}`).click();
     await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}`);
-    await expect(page.getByTestId('agent-owner')).toHaveText('Your agent');
+    await expect(page.getByTestId('agent-owner')).toHaveText('Your agent in hub');
     // It needs nothing of her, so the list has no row for that; it is signed in here, as its own token says.
-    await expect(page.getByTestId('agent-facts').locator('dt')).toHaveText(['State', 'Sign-in', 'Harness', 'Machine', 'Permissions', 'Profile', 'konnect']);
-    await expect(page.getByTestId('agent-facts').locator('dd')).toHaveText(['Idle', 'Signed in here', 'Codex 0.179.0', 'build-box', 'Edits', `${profile}, version 1 (version 2 now)`, '0.13.0']);
+    await expect(page.getByTestId('agent-facts').locator('dt')).toHaveText(['State', 'Runs in', 'Started with']);
+    for (const [fact, said] of [['agent-state', 'Idle'], ['agent-here', 'Signed in here'], ['agent-harness', 'Codex 0.179.0'], ['agent-machine', 'build-box'], ['agent-konnect', '0.13.0'], ['agent-runs-profile', `Profile ${profile}, version 1`], ['agent-level', 'Edits']] as const) {
+      await expect(page.getByTestId('agent-facts').getByTestId(fact)).toHaveText(said);
+    }
+    await expect(page.getByTestId('agent-facts').locator('dd').nth(1)).toContainText('Codex 0.179.0 on build-box');
+    await expect(page.getByTestId('agent-facts').locator('dd').nth(2)).toContainText('(version 2 now)');
     await expect(page.getByTestId('agent-needs')).toHaveCount(0);
     await expect(page.getByTestId('agent-behind')).toContainText(`Profile ${profile} is at version 2 now`);
     await expect(page.getByTestId('agent-runs-unsaid')).toHaveCount(0);
-    // Nothing here repeats the board's links, and its owner isn't told who owns it.
-    for (const gone of ['owner-tools', 'agent-instructions', 'agent-profiles', 'instructions', 'agent-owner-row', 'run-command']) await expect(page.getByTestId('agent').getByTestId(gone)).toHaveCount(0);
+    // Its owner isn't told who owns it, and nothing is open that wasn't asked for.
+    for (const gone of ['owner-tools', 'agent-owner-row', 'run-command']) await expect(page.getByTestId('agent').getByTestId(gone)).toHaveCount(0);
+    // Its own settings are under its own scope, and are the profile alone; what it shares with other agents is apart, each tagged with its scope, widest first.
+    await expect(page.getByTestId('agent-scope')).toHaveText(`This agent@ann/${label} alone`);
+    await expect(page.getByTestId('agent-own').locator('select')).toHaveCount(2);
+    await expect(page.getByTestId('agent-inherits').locator('a.k-row')).toHaveText([/^Teamhub's guidance/, /^YouYour instructions/, /^YouYour memory/]);
+    for (const [row, href] of [['agent-follows-guidance', '/hub/guidance'], ['agent-follows-instructions', '/hub/instructions'], ['agent-follows-memory', '/hub/memory']] as const) await expect(page.getByTestId(row)).toHaveAttribute('href', href);
 
     // Its profile: none kept yet; one chosen from the select is kept, and read again.
     const select = page.getByTestId('agent-profile');
     await expect(select).toHaveValue('');
     // What a profile is, which the select is described by; under it, what the choice gives, None's too, by when it reaches a running agent.
-    await expect(select).toHaveAccessibleDescription(/reusable setup.*doesn't restart the agent/s);
+    await expect(select).toHaveAccessibleDescription(/reusable setup.*doesn't restart it/s);
     await expect(page.getByTestId('agent-profile-gives')).toContainText('With no profile it has your own instructions and memory');
     await expect(page.getByTestId('agent-profile-start').locator('li')).toHaveText(['Takes work from: Only me', 'Permissions: Ask', 'Woken by: Mentions, direct messages']);
     await expect(page.getByTestId('agent-profile-open')).toHaveCount(0);
@@ -202,7 +237,9 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     expect((await ann.myAgents()).agents.find((a) => a.agent === actor)?.profile).toBe(profile);
     await expect(page.getByTestId('agent-profile-gives')).toContainText('Without a restart it gets the profile\'s instructions, memory and schedules.');
     await expect(page.getByTestId('agent-profile-gives')).toContainText('After a restart it gets the rest:');
+    // The profile joins what it follows, last, as the narrowest of them.
     await expect(page.getByTestId('agent-profile-open')).toHaveAttribute('href', `/hub/profiles/${profile}`);
+    await expect(page.getByTestId('agent-inherits').locator('a.k-row').last()).toContainText(`Profile ${profile}`);
     await page.reload();
     await expect(page.getByTestId('agent-profile')).toHaveValue(profile);
     // A choice konnect refuses (here, of a profile she hasn't: the call is made to name one) is said under the select, which goes back to what is kept.
@@ -219,9 +256,77 @@ test('an agent of hers, on its page: what it started with as a short list, its p
     await expect(page.getByTestId('agent-problem')).toHaveCount(0);
     await page.unroute(`${KONNECT}/mcp`, refused);
 
-    // The actions, one card: Message, the start command with the agent fixed, and Remove; no conversation with it to clear.
-    await expect(page.getByTestId('agent-actions').locator('[data-testid]')).toHaveCount(3);
+    // What notifies her of it, its own too: when it is stuck until she chooses; chosen, it is kept, and Notifications says the same and leads back here.
+    const notify = page.getByTestId('agent-notify');
+    await expect(notify).toHaveValue('stuck');
+    await expect(notify.locator('option')).toHaveText(['When it is stuck', 'Every message to it', 'Never']);
+    await expect(notify).toHaveAccessibleDescription(/when it waits on you/);
+    await notify.selectOption('all');
+    await expect(page.getByTestId('agent-notify-saved')).toContainText('Saved, wherever you use konnect.');
+    await expect(notify).toHaveAccessibleDescription(/each direct message to it and each mention of it/);
+    await page.goto(`${KONNECT}/hub/notifications`);
+    await expect(page.getByTestId(`notify-agent-${actor}`)).toHaveText(`@ann/${label}Every message to it`);
+    await expect(page.getByTestId('notify-agent-ann-kj')).toHaveText('@ann/kjWhen it is stuck');
+    await page.getByTestId(`notify-agent-${actor}`).click();
+    await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}`);
+    await expect(notify).toHaveValue('all');
+    await notify.selectOption('stuck');
+    await expect(page.getByTestId('agent-notify-saved')).toContainText('Saved');
+
+    // Its conversations: her own with it first, which is hers to write in; it has none yet.
+    const scout = konnectApi(agent);
+    await bo.sendMessage(actor, `Can you look at the report ${RUN}?`);
+    const answered = (await scout.sendMessage('bo', 'Yes: it is two pages. The second has the table.')).sent;
+    await bo.sendMessage(actor, 'Thanks. Which table?');
+    const unread = async () => (await ann.agentConversations(label)).conversations.find((c) => c.with === 'bo')?.unread;
+    const before = await unread();
+    expect(before).toBeGreaterThan(0);
+    const rows = page.getByTestId('agent-conversations').locator('a.convo');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toHaveAttribute('data-testid', 'agent-conversation-own');
+    await expect(rows.first()).toHaveAttribute('href', `/hub/c/dm/${actor}`);
+    await expect(rows.first()).toContainText('Nothing yet');
+    // Then its conversation with Bo, kept live: who it is with, the newest words, and how much of it the agent hasn't read, said as the agent's.
+    const row = page.getByTestId('agent-conversation-bo');
+    await expect(row).toHaveAttribute('href', `/hub/agent/${actor}/with/bo`);
+    await expect(row).toContainText('Thanks. Which table?');
+    await expect(page.getByTestId('agent-conversation-unread-bo')).toHaveText(`${before} unread by ${label}`);
+    await expect(page.getByTestId('agent-conversations-none')).toHaveCount(0);
+    await scout.sendMessage('bo', `The one on page two ${RUN}.`);
+    await expect(row).toContainText(`${label}: The one on page two ${RUN}.`);
+
+    // Opened, it is read and not written in: the strip says whose it is, and the foot leads to the two conversations that are hers.
+    await row.click();
+    await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}/with/bo`);
+    await expect(page.getByTestId('agent-conversation-said')).toHaveText(`Read-only. @ann/${label}'s conversation with bo, as @ann/${label} has it. Reading it marks nothing read and wakes no one.`);
+    const reading = page.getByTestId('agent-conversation');
+    await expect(reading).toContainText(`Can you look at the report ${RUN}?`);
+    await expect(reading).toContainText('Yes: it is two pages. The second has the table.');
+    await expect(page.getByTestId('composer')).toHaveCount(0);
+    await expect(page.getByTestId('tell-agent')).toHaveAttribute('href', `/hub/c/dm/${actor}`);
+    await expect(page.getByTestId('message-other')).toHaveAttribute('href', '/hub/c/dm/bo');
+    // Reading it marked nothing read for the agent.
+    expect(await unread()).toBe(before);
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}`);
+    // The address older links and pushes carry leads to the same screen, at the message.
+    await page.goto(`${KONNECT}/hub/c/dm/bo?as=${actor}&message=${answered.id}`);
+    await expect(page).toHaveURL(`${KONNECT}/hub/agent/${actor}/with/bo?message=${answered.id}`);
+    await expect(page.getByTestId('agent-conversation-said')).toBeVisible();
+    await expect(page.getByTestId('missing')).toHaveCount(0);
+    // Her own conversation with it is the conversation's own screen.
+    await page.goto(`${KONNECT}/hub/agent/${actor}/with/ann`);
+    await expect(page).toHaveURL(`${KONNECT}/hub/c/dm/${actor}`);
+    await page.goto(`${KONNECT}/hub/agent/${actor}`);
+
+    // Message is under its name; the last card has Remove alone, with no conversation of hers with it to clear.
+    await expect(page.getByTestId('agent-actions').locator('[data-testid]')).toHaveCount(1);
     await expect(page.getByTestId('message-agent')).toHaveAttribute('href', `/hub/c/dm/${actor}`);
+    // Running, though idle, it has no start command: there is nothing to start. Once it stops, the command is beside Message, the agent fixed.
+    await expect(page.getByTestId('agent-state')).toHaveText('Idle');
+    await expect(page.getByTestId('start-agent')).toHaveCount(0);
+    await call(agent, 'konjir_say_state', { state: 'gone' });
+    await expect(page.getByTestId('agent-state')).toHaveText('Not running', { timeout: 30_000 });
     await page.getByTestId('start-agent').click();
     await expect(page.getByTestId('run-command')).toContainText(`Command to start ${label}`);
     await expect(page.getByTestId('run-agent')).toHaveCount(0);
@@ -266,16 +371,33 @@ test('an agent of hers, on its page: what it started with as a short list, its p
   }
 });
 
-test('with no agent of hers in the team, Agents says so, and Get start command makes the command that starts one, and copies it; her profiles are read when it opens, not before', async ({ page, context }) => {
+test('another\'s agent\'s conversations are not hers to read, and nothing of them is asked for', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('/mcp') && r.method() === 'POST') asked.push(r.headers()['mcp-name'] ?? '?'); });
+  await signIn(page, '/hub/agent/bo-builder/with/bo');
+  await expect(page.getByTestId('agent-conversation-not-yours')).toContainText('@bo/builder isn\'t your agent');
+  await expect(page.getByTestId('agent-conversation-said')).toHaveCount(0);
+  expect(asked).not.toContain('konjir_list_agent_messages');
+  // Its page has none of an owner's parts either.
+  await page.goto(`${KONNECT}/hub/agent/bo-builder`);
+  await expect(page.getByTestId('agent-owner')).toHaveText('bo\'s agent');
+  for (const hers of ['agent-conversations', 'agent-own', 'agent-inherits', 'agent-actions']) await expect(page.getByTestId(hers)).toHaveCount(0);
+});
+
+test('with no agent of hers in the team, Agents says so, and Get start command makes the command that starts one, and copies it', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: KONNECT });
   const asked: string[] = [];
   page.on('request', (r) => { if (r.url().endsWith('/mcp') && r.method() === 'POST') asked.push(r.headers()['mcp-name'] ?? r.headers()['mcp-method'] ?? '?'); });
   await signIn(page, '/ops/agents');
-  await expect(page.getByTestId('no-agents')).toBeVisible();
+  // No board to show: Start an agent is first, and says so.
+  await expect(page.getByTestId('agents-start').getByTestId('no-agents')).toHaveText('You have no agents in ops yet.');
+  await expect(page.getByTestId('agents').locator('section').first()).toHaveAttribute('data-testid', 'agents-start');
+  await expect(page.getByTestId('agents-start').getByTestId('start-agent')).toHaveClass(/\bfill\b/);
   await expect(page.getByTestId('shell')).toHaveAttribute('data-live', 'true');
   await expect(page.getByTestId('run-command')).toHaveCount(0);
   expect(asked).toContain('konjir_list_my_agents_status');
-  expect(asked).not.toContain('konjir_list_profiles');
+  // With no agent, one agent's own setting has no page to be on yet.
+  await expect(page.getByTestId('agent-own-said')).toContainText('once you have one');
 
   // A popover at a desk, under its button; Escape closes it.
   await page.getByTestId('start-agent').click();
@@ -283,7 +405,6 @@ test('with no agent of hers in the team, Agents says so, and Get start command m
   await expect(page.getByTestId('run-command-how')).toContainText("This doesn't start the agent.");
   await expect(dialog).toBeVisible();
   await expect(page.getByTestId('run-command-done')).toBeHidden();
-  await expect.poll(() => asked.includes('konjir_list_profiles')).toBe(true);
   // Nothing to run until the agent is named.
   await expect(page.getByTestId('run-command-problem')).toBeVisible();
   await page.getByTestId('run-agent-new').fill('helper');

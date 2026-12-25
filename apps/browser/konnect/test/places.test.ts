@@ -19,3 +19,12 @@ describe("the finder's Set up", () => {
   });
   it('offers four at most', () => expect(rankPlaces(placesOf('hub', Array.from({ length: 9 }, (_, i) => ({ name: `rev-${i}`, purpose: '' }))), 'rev')).toHaveLength(4));
 });
+
+describe('instructions and memory, which are two screens', () => {
+  it('finds each by its own name, and memory no longer under instructions', () => {
+    expect(found('memory')).toStrictEqual(['memory']);
+    expect(found('notes')).toStrictEqual(['memory']);
+    expect(found('instructions')[0]).toBe('instructions');
+    expect(places.find((p) => p.key === 'memory')?.href).toBe('/hub/memory');
+  });
+});

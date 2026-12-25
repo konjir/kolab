@@ -23,13 +23,11 @@ export const searchable = (query: string | undefined) => /[\p{L}\p{N}]{2,}/u.tes
 
 /**
  * Where a result opens: its conversation at it, marked. A result in one of the person's agents'
- * conversations (`as`) opens nowhere: no screen shows that conversation, so it is read where it was
- * found, in its context (matchRow).
+ * conversations (`as`) opens that conversation as its owner reads it, on the agent's own screen of it.
  */
-export function resultHref(team: string, r: Pick<SearchResult, 'id' | 'conversation'>): string | undefined {
+export function resultHref(team: string, r: Pick<SearchResult, 'id' | 'conversation'>): string {
   const c = r.conversation;
-  if (c.kind === 'dm' && c.as) return undefined;
-  return conversationHref(team, c.kind, c.name, { message: r.id });
+  return conversationHref(team, c.kind, c.name, { message: r.id, ...(c.kind === 'dm' && c.as ? { as: c.as } : {}) });
 }
 
 /**

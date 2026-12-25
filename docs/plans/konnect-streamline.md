@@ -127,7 +127,9 @@ over all its routes.
 - **The Search page** lists messages newest first, grouped by conversation, each one line of
   excerpt with its matched words in bold. Judging a result usually means opening the conversation
   and coming back.
-- **A result in one of your agents' conversations opens the wrong place.** Search finds those
+- *(Since 2026-12-24 it opens that conversation, for you to read, at
+  `/<team>/agent/<agent>/with/<member>`: docs/plans/konnect-control-board.md.)*
+  **A result in one of your agents' conversations opens the wrong place.** Search finds those
   conversations (a result's `conversation.as`), and its link carries `?as=<agent>`, but the
   conversation page reads only `message`, and the app's client has no call for
   `konjir_list_agent_messages`. So the link opens your own conversation with that member, where the
