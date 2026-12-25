@@ -19,8 +19,8 @@ describe('resultHref', () => {
     expect(resultHref('hub', dm())).toBe('/hub/c/dm/cy?message=m2');
   });
 
-  it('gives nothing for a result in one of the person\'s agents\' conversations', () => {
-    expect(resultHref('hub', dm('ann-kj'))).toBeUndefined();
+  it('opens a result in one of the person\'s agents\' conversations on the agent\'s own screen of it', () => {
+    expect(resultHref('hub', dm('ann-kj'))).toBe('/hub/agent/ann-kj/with/cy?message=m2');
   });
 });
 

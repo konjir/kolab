@@ -139,39 +139,47 @@ test('a result far from its conversation\'s newest end: its context stays at the
   await expect(card(ctx, hit)).toBeInViewport({ ratio: 0.9 });
 });
 
-test('a result in one of Ann\'s agents\' conversations isn\'t a link: its context is that conversation, under "@agent and @member", with no Open', async ({ page }) => {
+test('a result in one of Ann\'s agents\' conversations is a link to that conversation, which she opens to read: under "@agent and @member", with its context and Open', async ({ page }) => {
   const word = `wombat${RUN}`;
   const rev = await reviewer();
   const ids: string[] = [];
   for (let i = 0; i < 7; i++) ids.push((await rev.sendMessage('ann-kj', i === 3 ? `the ${word} notes, as asked` : `reviewer to kj ${RUN} ${i}`)).sent.id);
   const hit = ids[3]!;
+  const there = '/hub/agent/ann-kj/with/bo-reviewer';
 
   await signIn(page, `/hub/search?q=${word}`);
   const title = '@ann/kj and @bo/reviewer';
   await expect(page.getByTestId(`group-${title}`)).toBeVisible();
   const group = page.locator('section', { has: page.getByTestId(`group-${title}`) });
-  await expect(group.getByRole('link')).toHaveCount(0);
+  await expect(group.getByRole('link', { name: `Open ${title}` })).toHaveAttribute('href', there);
   const result = page.getByTestId(`result-${hit}`);
-  await expect(result).toHaveJSProperty('tagName', 'BUTTON');
-  await expect(page.getByTestId(`context-${hit}`)).toHaveCount(0);
+  await expect(result).toHaveAttribute('href', `${there}?message=${hit}`);
   const reads = calls(page, 'konjir_list_agent_messages');
 
-  await result.click();
-  await expect(result).toHaveAttribute('aria-expanded', 'true');
+  // Its context is that conversation, as the agent has it, read once; Open goes to it at the match.
+  await page.getByTestId(`context-${hit}`).click();
   const ctx = page.getByTestId(`context-row-${hit}`);
   await expect(ctx).toHaveAttribute('data-state', 'ready');
   await expect(ctx.getByRole('heading')).toHaveText(title);
   await expect(card(ctx, hit)).toHaveClass(/mention/);
   await expect(card(ctx, ids[2]!)).toBeAttached();
   await expect(card(ctx, ids[4]!)).toBeAttached();
-  await expect(ctx.getByTestId('open')).toHaveCount(0);
+  await expect(ctx.getByTestId('open')).toHaveAttribute('href', `${there}?message=${hit}`);
   expect(reads()).toBe(1);
 
-  // Enter on a card goes nowhere.
-  await card(ctx, hit).focus();
+  // Enter on a card opens the conversation there, for reading: no composer, and its words in view.
+  await card(ctx, ids[4]!).focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(`${KONNECT}/hub/search?q=${word}`);
-  await expect(card(ctx, hit)).toBeFocused();
+  await expect(page).toHaveURL(`${KONNECT}${there}?message=${ids[4]!}`);
+  await expect(page.getByTestId('agent-conversation-said')).toContainText('Read-only. @ann/kj\'s conversation with @bo/reviewer');
+  await expect(page.getByTestId('agent-conversation')).toContainText(`reviewer to kj ${RUN} 4`);
+  await expect(page.getByTestId('composer')).toHaveCount(0);
+
+  // The result itself leads to the same screen, at the match.
+  await page.goBack();
+  await page.getByTestId(`result-${hit}`).click();
+  await expect(page).toHaveURL(`${KONNECT}${there}?message=${hit}`);
+  await expect(page.getByTestId('agent-conversation')).toContainText(`the ${word} notes, as asked`);
 });
 
 test('while its conversation is read, a result\'s context is the match alone, saying so; a conversation that can\'t be read any more says so in place', async ({ page }) => {

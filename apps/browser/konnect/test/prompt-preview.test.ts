@@ -25,7 +25,7 @@ describe('what it is told', () => {
     expect(textOf(p, 'konnect')).toContain('A message marked (your owner) is @ann\'s instruction, as if typed here. ');
     expect(textOf(p, 'konnect')).not.toContain('your lead, set by your owner): @ann set');
     expect(p.sections[1]).toEqual({ part: 'yours', title: 'Your instructions', href: '/hub/instructions', link: 'Change', text: '@ann\'s instructions, for every agent of theirs:\n\nBe brief.' });
-    expect(p.sections[2]).toEqual({ part: 'memory', title: 'Memory', href: '/hub/instructions', link: 'Change', text: 'Memory, your owner\'s own, which every agent of theirs reads (konnect_memory_read name=<note>):\n- style: About style.' });
+    expect(p.sections[2]).toEqual({ part: 'memory', title: 'Memory', href: '/hub/memory', link: 'Change', text: 'Memory, your owner\'s own, which every agent of theirs reads (konnect_memory_read name=<note>):\n- style: About style.' });
     expect(p.whole).toBe(systemPrompt(promptPartsFor({ team: 'hub', name: 'kj', owner: 'ann', config: none })));
     // Nothing written yet: konnect's own alone, and nothing to link to.
     const empty = previewOf({ team: 'hub', agent: 'kj', owner: 'ann', config: config({ instructions: { text: '', version: 0 }, profile: null, notes: [] }) });

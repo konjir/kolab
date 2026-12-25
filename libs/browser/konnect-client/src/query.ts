@@ -11,7 +11,8 @@
  *   1.4): an update of the answers re-reads the lists that count unread and whatever else of the
  *   team is on screen, a conversation on screen only what is newer than it holds (newerInto), and
  *   whoami, the members and the person's teams only once they are stale (onAnswersUpdate); one of
- *   the agents' resource, the agents' status and what registered for it (onAgentsUpdate). A
+ *   the agents' resource, the agents' status, their lists of conversations, what is newer of
+ *   one of their conversations on screen, and what registered for it (onAgentsUpdate). A
  *   stream opened re-reads everything on screen, its searches aside (onTeamUpdate).
  *
  * `@konjir/konnect-client/query`: an app imports it where it keeps the cache.
@@ -80,6 +81,15 @@ export const keys = {
   members: (team: string) => [team, 'members'] as const,
   /** The person's own agents' status (konjir_list_my_agents_status). */
   myAgents: (team: string) => [team, 'my-agents'] as const,
+  /**
+   * One of the person's own agents' direct conversations (konjir_list_agent_conversations), and one
+   * of them with a member, read from its newest or, with `around`, opened at that message (an
+   * infinite query). Neither is a conversation of the person's own (conversationOfKey): an update of
+   * their agents' resource re-reads them (whenAgentsUpdate), never one of their answers.
+   */
+  agentConversations: (team: string, agent: string) => [team, 'agent-conversations', agent] as const,
+  agentConversation: (team: string, agent: string, other: string, around?: string) =>
+    [team, 'agent-conversation', agent, other, ...(around ? ['around', around] : [])] as readonly string[],
   conversations: (team: string) => [team, 'conversations'] as const,
   answers: (team: string) => [team, 'answers'] as const,
   notificationPrefs: (team: string) => [team, 'notification-prefs'] as const,
@@ -124,6 +134,23 @@ export function conversationQuery(api: (team: string) => Promise<KonnectApi>, te
   };
 }
 
+/**
+ * One of the person's own agents' conversations with a member, as conversationQuery pages the
+ * person's own: newest page first, or opened at `around`, paging both ways. Read only: konnect
+ * marks nothing read for the agent.
+ */
+export function agentConversationQuery(api: (team: string) => Promise<KonnectApi>, team: string, agent: string, other: string, around?: string, named: string = agent) {
+  return {
+    queryKey: keys.agentConversation(team, agent, other, around),
+    // What konnect is asked for it by (`named`, `<owner>/<label>` where the caller knows them): a bare name is tried as a label of the person's first, so an agent labelled as another's actor is named would be read in its place.
+    meta: { named },
+    initialPageParam: (around ? { around } : {}) as PageAt,
+    queryFn: async ({ pageParam }: { pageParam: PageAt }) => conversationPage(await api(team), 'dm', other, pageParam, named),
+    getNextPageParam: (last: ConversationPageOf): PageAt | undefined => (last.next ? { cursor: last.next } : undefined),
+    getPreviousPageParam: (first: ConversationPageOf): PageAt | undefined => (first.newer ? { cursor: first.newer } : undefined),
+  };
+}
+
 /** A conversation's messages loaded so far, oldest first, as a list shows them top to bottom. */
 export const oldestFirst = (data: { pages: ConversationPageOf[] } | undefined) => (data ? data.pages.toReversed().flatMap((p) => p.messages.toReversed()) : []);
 
@@ -145,10 +172,20 @@ export function conversationOfKey(key: QueryKey): { team: string; kind: Conversa
   return { team, kind, name, around: rest[0] === 'around', cleared: rest.includes('cleared') };
 }
 
-/** Whether an update of the answers invalidates this query of the team: not a search, whoami, the members or a conversation (onAnswersUpdate). */
+/** Whether a query is of one of the person's agents' conversations (keys.agentConversations, keys.agentConversation): what their agents' resource is signalled for, and their answers never are. */
+export const isAgentConversationKey = (q: { queryKey: QueryKey }) => q.queryKey[1] === 'agent-conversations' || q.queryKey[1] === 'agent-conversation';
+
+/** One of an agent's conversations' query's key (keys.agentConversation), read back; undefined for any other key. */
+export function agentConversationOfKey(key: QueryKey): { team: string; agent: string; other: string; around: boolean } | undefined {
+  const [team, what, agent, other, ...rest] = key;
+  if (typeof team !== 'string' || what !== 'agent-conversation' || typeof agent !== 'string' || typeof other !== 'string') return undefined;
+  return { team, agent, other, around: rest[0] === 'around' };
+}
+
+/** Whether an update of the answers invalidates this query of the team: not a search, whoami, the members, a conversation or one of an agent's (onAnswersUpdate). */
 const rereadOnAnswers = (q: { queryKey: QueryKey }) => {
   const what = q.queryKey[1];
-  return liveKeys(q) && what !== 'me' && what !== 'members' && !conversationOfKey(q.queryKey);
+  return liveKeys(q) && what !== 'me' && what !== 'members' && !conversationOfKey(q.queryKey) && !isAgentConversationKey(q);
 };
 
 /**
@@ -186,6 +223,30 @@ export async function readNewer(qc: QueryClient, api: (team: string) => Promise<
     page = await conversationPage(await api(c.team), c.kind, c.name, { after: newest, ...(c.cleared ? { cleared: true } : {}) });
   } catch {
     // Its newest gone (a message removed with its sender's account): read it whole again.
+    await qc.invalidateQueries({ queryKey: key, exact: true });
+    return [];
+  }
+  qc.setQueryData<ConversationData>(key, (was) => (was ? newerInto(was, page) : was));
+  return page.messages;
+}
+
+/**
+ * readNewer for one of the person's agents' conversations (agentConversationQuery), as the agent
+ * has it: one request for what is newer than its first page, whatever pages are held behind it.
+ */
+export async function readNewerOfAgent(qc: QueryClient, api: (team: string) => Promise<KonnectApi>, key: QueryKey): Promise<Msg[]> {
+  const c = agentConversationOfKey(key);
+  const data = qc.getQueryData<ConversationData>(key);
+  const first = data?.pages?.[0];
+  if (!c || !data || !first) { await qc.invalidateQueries({ queryKey: key, exact: true }); return []; }
+  if (first.newer) return [];
+  const newest = first.messages[0]?.id;
+  if (!newest) { await qc.invalidateQueries({ queryKey: key, exact: true }); return []; }
+  const named = qc.getQueryCache().find({ queryKey: key, exact: true })?.meta?.named;
+  let page: ConversationPageOf;
+  try {
+    page = await conversationPage(await api(c.team), 'dm', c.other, { after: newest }, typeof named === 'string' ? named : c.agent);
+  } catch {
     await qc.invalidateQueries({ queryKey: key, exact: true });
     return [];
   }
@@ -301,9 +362,18 @@ export function whenAgentsUpdate(team: string, fn: () => void): () => void {
   };
 }
 
-/** What an update of the person's agents' resource does (1.4): re-reads the agents' status, if it is on screen, and what registered for it; nothing else. */
-export const onAgentsUpdate = (qc: QueryClient, team: string) => () => {
+/**
+ * What an update of the person's agents' resource does (1.4): re-reads the agents' status, their
+ * lists of conversations and what registered for it; of an agent's conversation on screen it
+ * reads only what is newer (readNewerOfAgent, given `api`), as an update of the answers does of
+ * the person's own, so pages read behind it aren't read again at every message. The rest are
+ * marked stale. Nothing else.
+ */
+export const onAgentsUpdate = (qc: QueryClient, team: string, api?: (team: string) => Promise<KonnectApi>) => () => {
   void qc.invalidateQueries({ queryKey: keys.myAgents(team), exact: true });
+  const reading = api ? qc.getQueryCache().findAll({ queryKey: keys.team(team), predicate: (q) => !!agentConversationOfKey(q.queryKey) && q.isActive() && q.state.data !== undefined }) : [];
+  for (const q of reading) void readNewerOfAgent(qc, api!, q.queryKey);
+  void qc.invalidateQueries({ queryKey: keys.team(team), predicate: (q) => isAgentConversationKey(q) && !reading.includes(q) });
   for (const fn of agentsHooks.get(team) ?? []) fn();
 };
 
@@ -331,7 +401,7 @@ export function liveUpdates(qc: QueryClient, team: string, api: (team: string) =
     answers = agents = all = false;
     if (everything) return onTeamUpdate(qc, team)();
     if (an) void onAnswersUpdate(qc, team, api)();
-    if (ag) onAgentsUpdate(qc, team)();
+    if (ag) onAgentsUpdate(qc, team, api)();
   };
   return {
     update(uri?: string) {

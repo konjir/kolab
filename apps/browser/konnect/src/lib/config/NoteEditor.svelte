@@ -45,7 +45,7 @@
   let stale = $state(false);
   let saved = $state(false);
   const where = $derived(profile ? `${profile}'s memory` : 'your memory');
-  const back = $derived(profile ? profileHref(team, profile) : teamHref(team, 'instructions'));
+  const back = $derived(profile ? profileHref(team, profile) : teamHref(team, 'memory'));
   const refresh = (of: string) => void qc.invalidateQueries({ queryKey: keys.config(of) });
 
   /** The note was left while it was being saved or removed: what comes after goes nowhere. */

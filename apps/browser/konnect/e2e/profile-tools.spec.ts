@@ -176,8 +176,7 @@ test('going through history straight from one note to another shows and saves it
   await expect(page.getByTestId('note-text')).toHaveValue('First text');
   await page.getByTestId('history').click();
   await expect(page).toHaveURL(/\/hub\/changes/);
-  await find(page, 'instructions', 'instructions');
-  await page.getByTestId('memory').click();
+  await find(page, 'memory', 'memory');
   await page.getByTestId(`note-${b}`).click();
   await expect(page.getByTestId('note-text')).toHaveValue('Second text');
   // Past the two pages between them, so nothing else is shown on the way.

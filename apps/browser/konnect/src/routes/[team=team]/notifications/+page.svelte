@@ -6,8 +6,10 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { session } from '#lib/session.svelte.ts';
   import { fromBase64Url, pushSupport, type PushSupport } from '#lib/push.ts';
-  import { channelsQuery } from '#lib/queries.svelte.ts';
-  import { teamHome } from '#lib/routes.ts';
+  import { AGENT_NOTIFY_CHOICES } from '#lib/agent-conversations.ts';
+  import { displayName } from '#lib/names.ts';
+  import { channelsQuery, membersQuery } from '#lib/queries.svelte.ts';
+  import { memberHref, teamHome } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
 
   let { data } = $props();
@@ -78,10 +80,13 @@
     }
   }
 
-  // What this team pushes to the person (konnect keeps it, for every device of theirs): konnect may
-  // keep it for its apps' own sign-ins only, and then this part isn't shown.
+  // What this team pushes to the person (konnect keeps it, for every device of theirs). A konnect
+  // from before 2026-12-24 keeps it for an installed app's sign-in only, and then this part isn't shown.
+  // What they are notified of each of their agents is chosen on that agent's page, as its own
+  // setting; here each is a row saying the choice and leading there.
   const qc = useQueryClient();
   const channels = channelsQuery(() => data.team);
+  const members = membersQuery(() => data.team);
   const prefs = createQuery(() => ({
     queryKey: keys.notificationPrefs(data.team),
     queryFn: async () => (await session.api(data.team)).notificationPrefs(),
@@ -158,6 +163,17 @@
         </div>
       </section>
     {/if}
+    {#if Object.keys(p.agents).length}
+      <section class="k-section" data-testid="notify-agents">
+        <h2 class="k-section-title">About your agents</h2>
+        <div class="k-card">
+          {#each Object.entries(p.agents) as [agent, choice] (agent)}
+            <a class="k-row" href={memberHref(data.team, agent, 'agent')} data-testid="notify-agent-{agent}"><Icon name="agent" /><span class="k-row-label">{displayName(agent, members.data?.members)}</span><span class="k-row-detail">{AGENT_NOTIFY_CHOICES.find((c) => c.value === choice)?.label ?? choice}</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
+          {/each}
+        </div>
+        <p class="k-body small" data-testid="notify-agents-said">{p.level === 'none' ? `With Nothing chosen above, none of these reaches you either. ` : ''}Chosen on each agent's page, as a setting of that agent alone.</p>
+      </section>
+    {/if}
     <section class="k-section">
       <h2 class="k-section-title">Privacy</h2>
       <div class="k-card">
@@ -180,6 +196,7 @@
   .pad p { margin: 0 0 8px; }
   ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
   .tick { color: var(--accent); }
+  .small { margin: 0; font-size: var(--fs-sm); }
   .about { font-size: var(--fs-sm); color: var(--ink-muted); }
   .about summary { cursor: pointer; }
 </style>

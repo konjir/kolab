@@ -2,7 +2,7 @@
   The conversation around a message of a list, under it (match-context.svelte.ts): one row of
   Activity's grid, the message marked; or why it can't be shown. The keyboard on its cards: ← and →
   the card before and after, Home and End its ends, Escape back to the message, Enter the
-  conversation at that card (none for one of the person's agents'). Tab moves on.
+  conversation at that card (one of the person's agents' opens for its owner to read). Tab moves on.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -49,8 +49,7 @@
         break;
       case 'Enter': {
         const c = row.conversation;
-        if (c.kind === 'dm' && c.as) return;
-        const href = conversationHref(team, c.kind, c.kind === 'channel' ? c.name : c.with, { message: card.dataset.card! });
+        const href = conversationHref(team, c.kind, c.kind === 'channel' ? c.name : c.with, { message: card.dataset.card!, ...(c.kind === 'dm' && c.as ? { as: c.as } : {}) });
         goingTo(href);
         void goto(href);
         break;

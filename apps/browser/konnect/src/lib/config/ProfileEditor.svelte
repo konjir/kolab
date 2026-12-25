@@ -41,6 +41,7 @@
   import Moved from '#lib/config/Moved.svelte';
   import NameChoices from '#lib/config/NameChoices.svelte';
   import NotesSection from '#lib/config/NotesSection.svelte';
+  import Scope from '#lib/config/Scope.svelte';
   import { agentForProfile } from '#lib/config/prompt-preview.ts';
   import PromptPreview from '#lib/config/PromptPreview.svelte';
   import SchedulesEditor from '#lib/config/SchedulesEditor.svelte';
@@ -178,7 +179,7 @@
   {#if profile && d.draft}
     {@const draft = d.draft}
     <div class="intro">
-      <p class="k-body">A profile is a reusable setup for your agents in {team}. Every agent that runs with it gets these settings.</p>
+      <Scope scope="profile" {team} profile={name} testid="profile-scope" />
       {#if users}
         <p class="k-body" data-testid="profile-used-by"><strong>Used by</strong> {#each users as a, i (a.agent)}{i ? ', ' : ''}<a href={memberHref(team, a.agent, 'agent')}>{a.label ?? labelOf(a.agent) ?? a.agent}</a>{a.state ? ' (running)' : ''}{:else}none of your agents yet. Choose it on an agent's page, or start an agent with it: Get start command, above, gives you the command.{/each}</p>
       {/if}
@@ -267,7 +268,7 @@
   {#if profile}
     <section class="k-section">
       <h2 class="k-section-title">Memory and history</h2>
-      {#key name}<NotesSection {team} profile={name} title="Memory" />{/key}
+      {#key name}<NotesSection {team} profile={name} title="{name}'s memory" />{/key}
       <div class="k-card">
         <a class="k-row" href={changesHref(team, { profile: name })} data-testid="history"><Icon name="history" /><span class="k-row-label">History</span><span class="k-row-detail">earlier versions</span><span class="chev"><Icon name="chevron" size={16} /></span></a>
         <button type="button" class="k-row destructive" data-testid="profile-remove" disabled={busy} onclick={remove}><Icon name="delete" /><span class="k-row-label">Remove profile</span></button>

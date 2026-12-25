@@ -157,12 +157,22 @@ test('replies the person cleared show with the earlier messages, without a conte
   const task = (await bo.sendMessage(`ann-${label}`, `Run the ${word} job`)).sent.id;
   const done = (await agent.sendMessage('bo', 'Done', { replyTo: task })).sent.id;
   await page.goto(`${KONNECT}/hub/search?q=${word}`);
-  await page.getByTestId(`result-${task}`).click();
+  await page.getByTestId(`context-${task}`).click();
   await page.getByTestId(`context-row-${task}`).locator(`[data-card="${task}"]`).getByTestId('card-replies').click();
   await expect(line(page, done)).toContainText('Done');
-  await expect(line(page, done).getByTestId('reply-line-open')).toHaveCount(0);
+  // A reply in her agent's conversation opens it as she reads it, its owner: on the agent's own screen of it.
+  await expect(line(page, done).getByTestId('reply-line-open')).toHaveAttribute('href', `/hub/agent/ann-${label}/with/bo?message=${done}`);
   const more = (await agent.sendMessage('bo', 'And tidied up', { replyTo: task })).sent.id;
   await expect(line(page, more)).toBeVisible();
+  // There, read-only, the message has its Replies too, and a reply's Open goes back to the message in the list.
+  await line(page, done).getByTestId('reply-line-open').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/agent/ann-${label}/with/bo?message=${done}`);
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.getByTestId('agent-conversation-said')).toBeVisible();
+  await row(page, task).getByTestId('replies-open').click();
+  await expect(dialog(page).getByTestId('replies-count')).toHaveText('2 replies');
+  await expect(line(page, more)).toContainText('And tidied up');
+  await dialog(page).getByTestId('replies-close').click();
 });
 
 test('a reply that comes live gives its message the button, in a DM; its replies that can\'t be read say so, and are tried again', async ({ page }) => {

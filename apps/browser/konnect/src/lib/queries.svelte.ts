@@ -134,3 +134,20 @@ export const changesQuery = (team: () => string, enabled: () => boolean = () => 
   enabled: on() && enabled(),
   retry,
 }));
+
+/** The direct conversations of one of the person's own agents, as the agent has them, for its owner to read (`enabled` once the agent is known to be theirs). */
+export const agentConversationsQuery = (team: () => string, agent: () => string, enabled: () => boolean, named: () => string = agent) => createQuery(() => ({
+  queryKey: keys.agentConversations(team(), agent()),
+  // Asked for by `named` (agentNamed), which names that agent alone.
+  queryFn: async () => (await session.api(team())).agentConversations(named()),
+  enabled: on() && enabled(),
+  retry,
+}));
+
+/** What the team pushes to the person, and of each of their agents: konnect keeps it for its own app's sign-ins, and refuses any other, so it is asked once. */
+export const notificationPrefsQuery = (team: () => string, enabled: () => boolean = () => true) => createQuery(() => ({
+  queryKey: keys.notificationPrefs(team()),
+  queryFn: async () => (await session.api(team())).notificationPrefs(),
+  enabled: on() && enabled(),
+  retry: false,
+}));
