@@ -141,6 +141,11 @@ test('a reply to an agent\'s message in a channel mentions it, and the channel s
   // A reply to a person mentions no one.
   await row(page, fromBo.sent.id).hover();
   await row(page, fromBo.sent.id).getByTestId('reply').click();
+  await expect(page.getByTestId('composer')).toBeFocused();
+  // Elsewhere, then Reply on the same message again: back to the composer.
+  await page.getByTestId('composer').blur();
+  await row(page, fromBo.sent.id).getByTestId('reply').click();
+  await expect(page.getByTestId('composer')).toBeFocused();
   await expect(page.getByTestId('replying')).toContainText('Replying to bo:');
   await page.getByTestId('replying').getByRole('button', { name: 'Don\'t reply' }).click();
 

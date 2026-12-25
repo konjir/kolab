@@ -38,8 +38,8 @@
     groups?: GroupOption[];
     channels: string[];
     placeholder: string;
-    /** What is being answered, by its id; `mentions`: sending mentions its sender (a channel's reply to an agent), and the strip says so. */
-    replyTo?: { id: string; from: string; message: string; mentions?: boolean };
+    /** What is being answered; `id`, the message's, has the field take the focus as it is answered (without, the parent calls `focus`); `mentions`: sending mentions its sender (a channel's reply to an agent), and the strip says so. */
+    replyTo?: { id?: string; from: string; message: string; mentions?: boolean };
     onCancelReply: () => void;
     onSend: (text: string) => void;
     attach?: Snippet;

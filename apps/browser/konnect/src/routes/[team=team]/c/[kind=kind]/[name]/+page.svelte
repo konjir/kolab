@@ -29,7 +29,7 @@
   an agent's state changes without a message.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { Avatar, Icon } from '@konjir/browser-ui';
@@ -154,6 +154,8 @@
   });
   let replyTo = $state<ShownMsg>();
   let atNewest = $state(false);
+  // To the composer, the message answered already too; once a touch screen's sheet, which it may come from, is closed.
+  const reply = (m: ShownMsg) => { replyTo = m; void tick().then(() => composer?.focus()); };
 
   const memberList = $derived(members.data?.members);
   const other = $derived(data.kind === 'dm' ? memberList?.find((m) => m.actor === data.name) : undefined);
@@ -369,7 +371,7 @@
         jumpToNewest={() => void toNewest()}
         {jumping}
         {jumpFailed}
-        onReply={partnerGone ? undefined : (m) => { replyTo = m; }}
+        onReply={partnerGone ? undefined : reply}
         onRetry={(m) => void send(m.message, m)}
         onSaveCode={canPost ? saveCode : undefined}
         {pins}
