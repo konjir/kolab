@@ -10,7 +10,8 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { VirtualItem } from '@tanstack/virtual-core';
 import { KonnectRefused, conversationPage, toMsg, type KonnectApi, type Msg, type PageAt } from '@konjir/konnect-client';
 import type { ActivityRow } from '@konjir/types';
-import { addPiece, convKey, convOf, grow, overlaps, pieceWith, shownSpan, type ConvKey, type Edge, type GridRow, type Piece } from './activity-grid.ts';
+import { ActivityReplies } from './activity-reply.svelte.ts';
+import { addPiece, convKey, convOf, grow, overlaps, pieceWith, shownSpan, type ConvKey, type Edge, type GridConversation, type GridRow, type Piece } from './activity-grid.ts';
 
 /** What a row shows of its stretch (from and to, activity-grid.ts's shownSpan), and which of its cards are opened whole. */
 export interface RowView { from?: string; to?: string; open?: string[] }
@@ -36,6 +37,8 @@ export class ActivityStore {
   /** The newest row shown while the grid was scrolled down: newer ones wait behind its pill, coming back too. */
   held: string | undefined;
   measurements: VirtualItem[] | undefined;
+  /** The reply being written from the grid. */
+  readonly reply = new ActivityReplies();
 
   constructor(private readonly api: () => Promise<KonnectApi>) {}
 
@@ -192,28 +195,39 @@ export class ActivityStore {
    * read a conversation, none while one is under way toward its newer end.
    */
   async refreshAgentConversations(): Promise<void> {
-    const reads: Promise<void>[] = [];
-    for (const [conv, pieces] of this.stretches) {
-      if (!conv.startsWith('as:')) continue;
-      const end = pieces.find((p) => p.ids.length > 0 && (p.newer === null || 'around' in p.newer));
-      const key = `${conv}>`;
-      if (!end || this.loading.has(key)) continue;
-      this.loading.add(key);
-      reads.push((async () => {
-        try {
-          const { kind, name, as } = convOf(conv);
-          const page = await conversationPage(await this.api(), kind, name, { around: end.ids[0]! }, as);
-          if (page.opened !== 'around') return;
-          this.remember(page.messages);
-          this.add(conv, { ids: page.messages.map((m) => m.id), newer: page.newer ? { cursor: page.newer } : null, older: page.next ? { cursor: page.next } : null }, true);
-        } catch {
-          // Left as it was: the next update, or a scroll to that end, reads it again.
-        } finally {
-          this.loading.delete(key);
-        }
-      })());
+    await Promise.all([...this.stretches.keys()].filter((conv) => conv.startsWith('as:')).map((conv) => this.readNewestEnd(conv)));
+  }
+
+  /** Reads a conversation's newest end again, around the newest message of the stretch that was there, unless none was, or a read toward it is under way. */
+  private async readNewestEnd(conv: ConvKey): Promise<void> {
+    const end = this.stretches.get(conv)?.find((p) => p.ids.length > 0 && (p.newer === null || 'around' in p.newer));
+    const key = `${conv}>`;
+    if (!end || this.loading.has(key)) return;
+    this.loading.add(key);
+    try {
+      const { kind, name, as } = convOf(conv);
+      const page = await conversationPage(await this.api(), kind, name, { around: end.ids[0]! }, as);
+      if (page.opened !== 'around') return;
+      this.remember(page.messages);
+      this.add(conv, { ids: page.messages.map((m) => m.id), newer: page.newer ? { cursor: page.newer } : null, older: page.next ? { cursor: page.next } : null }, true);
+    } catch {
+      // Left as it was: the next update, or a scroll to that end, reads it again.
+    } finally {
+      this.loading.delete(key);
     }
-    await Promise.all(reads);
+  }
+
+  /**
+   * A message the person sent from the grid: konnect needn't signal a sender of their own message, so
+   * the stretch at its conversation's newest end is read on to it here, with whatever came before
+   * it. Where that can't be read just now, the end is left stale, and read once a row shows it.
+   */
+  async sent(conversation: GridConversation, m: Msg): Promise<void> {
+    const conv = convKey(conversation);
+    const pieces = this.stretches.get(conv);
+    if (!pieces) return;
+    this.stretches.set(conv, pieces.map((p) => (p.newer === null && p.ids.length > 0 && p.ids[0]! < m.id ? { ...p, newer: { around: p.ids[0]! } } : p)));
+    await this.readNewestEnd(conv);
   }
 
   /** Opens a card whole, or closes it. */

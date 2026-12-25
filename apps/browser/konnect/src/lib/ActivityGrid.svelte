@@ -9,7 +9,10 @@
   where, who and when, its cards a list. The keyboard: the grid is one Tab stop (a roving tabindex
   over the cards); ↑ and ↓ (or K and J) go between rows, ← and → between cards, older and newer;
   Home and End to a row's oldest and newest card shown; Escape back to its mention; Enter opens the
-  conversation at the card.
+  conversation at the card; R answers it.
+
+  A card's Reply opens a composer under the grid (ActivityReply), one for the whole grid; what is sent
+  comes in at its row's newest end, and takes the focus there if the row reaches it.
 
   New rows that come while the person is scrolled down wait above, behind a pill ("1 new mention
   ↑"), so the view never jumps; at the top they show at once. Where the grid was scrolled to is kept
@@ -20,7 +23,11 @@
   import { tick, untrack } from 'svelte';
   import type { ActivityRow, Member } from '@konjir/types';
   import ActivityRowView, { type RowApi } from './ActivityRow.svelte';
+  import type { Msg } from '@konjir/konnect-client';
+  import type { GridRow } from './activity-grid.ts';
+  import type { ReplyTo } from './activity-reply.svelte.ts';
   import type { ActivityStore } from './activity-store.svelte.ts';
+  import ActivityReply from './ActivityReply.svelte';
   import { conversationHref } from './routes.ts';
   import { createVirtualizer } from './virtualizer.svelte.ts';
 
@@ -120,6 +127,32 @@
   }
   const goToRow = (rowId: string) => { const i = indexOf(rowId); if (i >= 0) void toRow(i, () => shown[i]!.anchor); };
 
+  // Answering a card: the composer takes some of the grid's height, so its card is brought above it.
+  async function reply(r: GridRow, m: Msg) {
+    stop = { row: r.id, card: m.id };
+    store.reply.open({ row: r.id, conversation: r.conversation, m });
+    await tick();
+    const card = scroller?.querySelector(`[data-row="${CSS.escape(r.id)}"][data-card="${CSS.escape(m.id)}"]`);
+    if (!card || !scroller) return;
+    const under = card.getBoundingClientRect().bottom + 12 - scroller.getBoundingClientRect().bottom;
+    if (under > 0) scroller.scrollTop += under;
+  }
+  /** The focus to a card of a row that is drawn: none is scrolled to. */
+  function focusCard(row: string, card: string) {
+    const api = apis.get(row);
+    if (!api?.ids().includes(card)) return false;
+    stop = { row, card };
+    void api.focus(card);
+    return true;
+  }
+  async function replied(to: ReplyTo, sent: Msg) {
+    await store.sent(to.conversation, sent);
+    await tick();
+    // The composer went with the focus in it: to what was sent, or what it answers. Elsewhere by now, it is left there.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (!focusCard(to.row, sent.id)) focusCard(to.row, to.m.id);
+  }
+
   function onKey(e: KeyboardEvent) {
     const card = (e.target as HTMLElement).closest<HTMLElement>('[data-card]');
     if (!card || card !== e.target) return;
@@ -144,6 +177,7 @@
         void goto(r.conversation.kind === 'channel' ? conversationHref(team, 'channel', r.conversation.name, { message: id }) : conversationHref(team, 'dm', r.conversation.with, { message: id }));
         break;
       }
+      case 'r': case 'R': if (e.metaKey || e.ctrlKey || e.altKey) return; api.reply(card.dataset.card!); break;
       default: return;
     }
     e.preventDefault();
@@ -159,7 +193,7 @@
         <div class="slot" data-index={v.index} style:top="{v.start}px" {@attach list.measure}>
           <ActivityRowView {team} row={r} {store} {members} {me} index={v.index} setsize={hasMore ? -1 : shown.length}
             tabStop={r.id === tabRow ? tabCard : undefined} {rowOf} onCardFocus={(row, card) => { stop = { row, card }; }}
-            onToRow={goToRow} {register} />
+            onToRow={goToRow} onReply={(r, m) => void reply(r, m)} answering={store.reply.to?.row === r.id ? store.reply.to.m.id : undefined} {register} />
         </div>
       {/each}
     </div>
@@ -168,6 +202,7 @@
   {#if waiting > 0}
     <button type="button" class="pill" onclick={showNew} data-testid="new-mentions">{waiting} new mention{waiting === 1 ? '' : 's'} ↑</button>
   {/if}
+  <ActivityReply {team} reply={store.reply} {members} {me} onSent={(to, sent) => void replied(to, sent)} onBack={(to) => focusCard(to.row, to.m.id)} />
 </div>
 
 <style>

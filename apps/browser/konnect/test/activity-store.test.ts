@@ -159,3 +159,32 @@ describe('seed', () => {
     expect(k.calls).toStrictEqual([{ tool: 'agent', at: { around: 'm100' }, agent: 'ann-kj', with: 'cy' }]);
   });
 });
+
+describe('sent from the grid', () => {
+  const deploy = { kind: 'channel', name: 'deploy' } as const;
+  it('reads the stretch at its conversation\'s newest end on to the message, with what came before it', async () => {
+    const k = fakeApi();
+    const s = new ActivityStore(k.api);
+    s.addRows([row(90, 97, 84, true)], false);
+    await s.sent(deploy, msg(100));
+    expect(k.calls).toStrictEqual([{ tool: 'channel', at: { around: 'm097' } }]);
+    const p = s.stretchOf(match(90))!;
+    expect(p.ids.slice(0, 4)).toStrictEqual(['m100', 'm099', 'm098', 'm097']);
+    expect(p.newer).toBeNull();
+    expect(s.arrived.has('m100')).toBe(true);
+  });
+
+  it('leaves a stretch short of its newest end as it is, and one it can\'t read stale', async () => {
+    const k = fakeApi();
+    const s = new ActivityStore(k.api);
+    s.addRows([row(40, 46, 34, false)], false);
+    await s.sent(deploy, msg(100));
+    expect(k.calls).toHaveLength(0);
+    expect(s.stretchOf(match(40))!.newer).toStrictEqual({ cursor: 'newer' });
+    const off = new ActivityStore(api);
+    off.addRows([row(90, 97, 84, true)], false);
+    await off.sent(deploy, msg(100));
+    expect(off.stretchOf(match(90))!.newer).toStrictEqual({ around: 'm097' });
+    expect(off.loading.size).toBe(0);
+  });
+});
