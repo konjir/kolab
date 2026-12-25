@@ -20,8 +20,8 @@
 <script lang="ts">
   import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { createInfiniteQuery } from '@tanstack/svelte-query';
-  import { agentConversationQuery, oldestFirst } from '@konjir/konnect-client/query';
+  import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { agentConversationQuery, keys, oldestFirst } from '@konjir/konnect-client/query';
   import { DELETED_ACCOUNT } from '@konjir/types';
   import { saidOf } from '#lib/agent-config.ts';
   import { agentNamed } from '#lib/agent-conversations.ts';
@@ -63,6 +63,16 @@
     enabled: !!session.cache.person && yours === true && other !== me.data?.actor,
   }));
   const messages = $derived(oldestFirst(convo.data));
+  const qc = useQueryClient();
+  /**
+   * Jump to the newest: its address where this is opened at a message; else, short of the newest
+   * (more came at once than a page holds), the conversation read again from its newest, as when
+   * it is opened. Rare here, so it is the plain way and not a read in place.
+   */
+  const toNewest = () => {
+    if (at) void goto(here, { replace: true });
+    else void qc.resetQueries({ queryKey: keys.agentConversation(team, agent, other), exact: true });
+  };
   // Only the page it was opened at says how, so the message itself is what's looked for.
   const opened = $derived(convo.data?.pages.find((p) => p.opened)?.opened);
   const view = $derived(`${team}/${agent}/${other}@${at ?? 'newest'}`);
@@ -123,7 +133,7 @@
           loadingNewer={convo.isFetchingPreviousPage}
           loadOlder={() => void convo.fetchNextPage()}
           loadNewer={() => void convo.fetchPreviousPage()}
-          jumpToNewest={() => { if (at) void goto(here, { replace: true }); }}
+          jumpToNewest={toNewest}
           {messageHref}
           goToMessage={(id, from) => void goToMessage(id, from)}
         />

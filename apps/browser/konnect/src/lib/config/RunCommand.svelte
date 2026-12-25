@@ -2,7 +2,8 @@
   Get start command (docs/plans/konnect-control-board.md, step 1): it starts nothing itself, and says so. A dialog that opens as it is
   mounted, so the person's profiles and teams are read when it opens, not with the page. In it, the
   command to run on a machine (docs/plans/konnect-agent-config.md, 13): an agent (one of the
-  person's in the team, or a new name), a profile (the agent's own first, any other of theirs, or
+  person's in the team that has stopped, or a new name: one that is running has nothing to start,
+  and is left out and said to be), a profile (the agent's own first, any other of theirs, or
   none) and a harness, and the line they make, with a Copy button. Running it makes the profile the
   agent's own. `agent` fixes the agent (its page); `profile` starts with that profile chosen (the
   profile's page). On a desk it is a popover under `anchor`, the button that opened it (Escape or a
@@ -35,13 +36,16 @@
   const agents = myAgentsQuery(() => team);
   const profiles = profilesQuery(() => team);
   const teams = myTeamsQuery();
-  const labels = $derived((agents.data?.agents ?? []).flatMap((a) => (a.label ? [{ label: a.label, profile: a.profile ?? null }] : [])).sort((a, b) => a.label.localeCompare(b.label)));
+  const all = $derived((agents.data?.agents ?? []).flatMap((a) => (a.label ? [{ label: a.label, profile: a.profile ?? null, running: !!a.state }] : [])).sort((a, b) => a.label.localeCompare(b.label)));
+  /** The ones offered: those that have stopped (Lee, 2026-12-25: a running agent isn't offered its start command). */
+  const labels = $derived(all.filter((l) => !l.running));
+  const running = $derived(all.filter((l) => l.running).map((l) => l.label));
 
   /** The agent typed or chosen: undefined until the person picks one, when the first of theirs is offered. */
   let picked = $state<string>();
   let typed = $state('');
   const agent = $derived(fixedAgent ?? (typed || picked || labels[0]?.label || ''));
-  const kept = $derived(labels.find((l) => l.label === agent)?.profile);
+  const kept = $derived(all.find((l) => l.label === agent)?.profile);
   /** The profile chosen: undefined follows what the agent keeps; null is none. */
   let chosenProfile = $state<string | null | undefined>(untrack(() => startProfile));
   const profile = $derived(chosenProfile !== undefined ? chosenProfile : (kept ?? null));
@@ -88,6 +92,7 @@
         {/each}
         <Field testid="run-agent-new" label="A new agent's name" bind:value={typed} oninput={(v) => { typed = asName(v); chosenProfile = startProfile; }} placeholder={labels.length ? 'Or a new agent: researcher-2' : 'Its name: researcher'} plain />
       </div>
+      {#if running.length}<p class="small" data-testid="run-agent-running">Not listed, since {running.length === 1 ? 'it is' : 'they are'} running already: {running.join(', ')}.</p>{/if}
     {/if}
     <h3 class="k-section-title">Profile</h3>
     <div class="k-card" role="radiogroup" aria-label="Profile" data-testid="run-profile">
