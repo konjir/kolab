@@ -17,8 +17,11 @@ test('every page loads under the site\'s CSP with no error, its fonts and styles
       const r = await page.goto(path);
       expect([path, r?.status()]).toStrictEqual([path, 200]);
       await page.evaluate(() => document.fonts.ready);
-      // The shared stylesheet applied (base.css's link rule) and the brand's font loaded.
-      expect(await page.evaluate(() => document.fonts.check('16px "Instrument Sans"'))).toBe(true);
+      // The page's text is the device's own sans, and code its monospace: no face is served, and none is asked for that someone would have had to install.
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('.kj')!).fontFamily)).toMatch(/^system-ui, /);
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('h1')!).fontFamily)).toMatch(/^system-ui, /);
+      expect(await page.evaluate(() => [...document.querySelectorAll('code, pre')].map((e) => getComputedStyle(e).fontFamily).filter((f) => !f.startsWith('ui-monospace')))).toStrictEqual([]);
+      expect(await page.evaluate(() => document.fonts.size)).toBe(0);
       expect(await page.locator('main').count()).toBe(1);
     }
   });

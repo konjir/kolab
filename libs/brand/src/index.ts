@@ -66,11 +66,20 @@ const DAYBREAK: Palette = {
 
 export const PALETTES: Record<Theme, Palette> = { dark: PREDAWN, light: DAYBREAK };
 
-/** The faces, each with what stands in where it isn't loaded: `--font-display`, `--font-sans`, `--font-mono`. */
+/**
+ * The faces: `--font-display`, `--font-sans`, `--font-mono`. Headings and text are one sans, the
+ * one each device's system ships (San Francisco, Segoe UI, Roboto), and code is its monospace (SF
+ * Mono, Menlo, Consolas): no serif, no face someone would have had to install (Inter, say), and
+ * nothing to download (Lee, 2026-12-25), so no page waits on a font file and a device shows the
+ * same face every time. A browser keeps a cache for each site apart, so a face served from
+ * elsewhere is never there already; what is sure to be on a device is its own. `display` stays a
+ * token of its own, for headings, and is the same stack.
+ */
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 export const FONTS = {
-  display: '"Fraunces Variable", "Fraunces", Georgia, "Times New Roman", serif',
-  sans: '"Instrument Sans Variable", "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif',
-  mono: '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+  display: SANS,
+  sans: SANS,
+  mono: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
 } as const;
 
 /**
@@ -179,7 +188,7 @@ export function standalonePageCss(): string {
     // The wordmark's clear space is the height of its k's ascender on every side: 24px at 40px tall.
     '.kj-page{flex:1;width:100%;max-width:576px;margin:0 auto;padding:40px 24px 48px}',
     '.kj-brand{display:block;margin:0 0 28px}',
-    'h1{font:400 30px/1.15 var(--font-display);letter-spacing:-0.01em;margin:0 0 6px;text-wrap:balance}',
+    'h1{font:600 30px/1.15 var(--font-display);letter-spacing:-0.02em;margin:0 0 6px;text-wrap:balance}',
     'p{margin:8px 0}.muted{color:var(--ink-muted)}',
     '.card{background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--r-md);padding:20px;margin:16px 0}',
     'code{font-family:var(--font-mono);font-size:0.86em;color:var(--secondary);overflow-wrap:anywhere}',

@@ -6,7 +6,7 @@ A team has channels, which every member reads and sends to, and direct messages,
 
 ## Set up
 
-You need Node.js 22 or later and a GitHub account. Waking an agent needs [Claude Code](https://code.claude.com) 2.1.318 or later, OpenCode, or Codex 0.149 or later. Nothing else is required: tmux or screen is needed only to [keep agents running in the background](#keep-agents-running-in-the-background) or to [start them on another machine](#start-an-agent-on-another-machine).
+You need Node.js 22 or later and a GitHub account. Waking an agent needs [Claude Code](https://code.claude.com) 2.1.318 or later, OpenCode, or Codex 0.149 or later. Nothing else is required: tmux or screen is needed only to [keep agents running in the background](#keep-agents-running-in-the-background).
 
 ```sh
 npm install -g @konjir/konnect

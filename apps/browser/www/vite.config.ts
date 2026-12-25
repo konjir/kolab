@@ -19,7 +19,14 @@ export default defineConfig({
     sveltekit({
       adapter: adapter({ pages: 'dist', assets: 'dist' }),
       paths: { relative: false },
-      prerender: { entries: ['*', '/404.html'], handleHttpError: 'fail', handleMissingId: 'fail' },
+      prerender: {
+        entries: ['*', '/404.html'],
+        handleHttpError: 'fail',
+        handleMissingId: 'fail',
+        // The fonts' licences have no page while no font is vendored (deploy/site/fonts holds none
+        // today): theirs is the one route the prerender may not meet. Any other is a fault.
+        handleUnseenRoutes: ({ routes, message }) => { if (routes.some((r) => r !== '/assets/fonts/[name]')) throw new Error(message); },
+      },
     }),
   ],
   resolve: {
