@@ -9,7 +9,7 @@
  *   the conversation behind; Escape goes back to what is answered; closing the dialog puts the reply
  *   away, its words kept.
  * - The Pins panel: Reply on a pin answers it in its conversation's composer, beside the panel on a
- *   desk; a phone's sheet closes for it.
+ *   desk; from the channel's details the conversation opens first; a phone's sheet closes for it.
  * - The list past the reply cap: Reply beside a message answers it from there, mentioning the agent
  *   that sent it.
  *
@@ -162,6 +162,14 @@ test('the Pins panel: Reply on a pin answers it in its conversation\'s composer,
   await page.keyboard.type('Done');
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await annSaid(channel))[0]).toMatchObject({ message: 'Done', reply_to: pinned });
+
+  // From the channel's details, which lists its pins too, the conversation opens first, the panel beside it, and answers there.
+  await page.goto(`${KONNECT}/hub/details/${channel}?pins=${encodeURIComponent(`#${channel}`)}`);
+  await panel.getByTestId('pin-reply').click();
+  await expect(page).toHaveURL(`${KONNECT}${at}`);
+  await expect(page.getByTestId('replying')).toContainText('Replying to bo: Deploy with make ship');
+  await expect(page.getByTestId('conversation').getByTestId('composer')).toBeFocused();
+  await expect(panel).toBeVisible();
 
   // A phone: the panel is a sheet over the composer, so it closes, and the composer has the message.
   const phone = await browser.newContext({ ...devices['Pixel 7'], storageState: await page.context().storageState() });
