@@ -107,6 +107,11 @@ export const konnectApi = (client: ToolCaller) => ({
     const r = await client.request<{ contents: { text?: string }[] }>('resources/read', { uri });
     return JSON.parse(r.contents[0]?.text ?? '{}') as Answers;
   },
+  /** The messages that answer `message`, oldest first, a page from `cursor`; `cleared`, of one the person cleared from a DM too. */
+  replies: async (message: string, at: { cursor?: string; cleared?: boolean } = {}): Promise<{ messages: Msg[]; next?: string }> => {
+    const p = await call<Page<'replies', ChannelMessage | Message>>(client, 'konjir_list_replies', { message, limit: CONVERSATION_PAGE, ...(at.cursor ? { cursor: at.cursor } : {}), ...(at.cleared ? { cleared: true } : {}) });
+    return { messages: p.replies.map(toMsg), next: p.next ?? undefined };
+  },
   /** The messages the person can read whose words match `query`, newest first; `where` (`#channel` or `@member`) narrows it. */
   search: (query: string, where?: string, cursor?: string) => call<SearchPage>(client, 'konjir_search_messages', {
     query, limit: SEARCH_PAGE_DEFAULT, ...(where ? { in: where } : {}), ...(cursor ? { cursor } : {}),
@@ -206,6 +211,8 @@ export type ConversationKind = 'channel' | 'dm';
 export interface Msg {
   id: string; from: string; message: string; reply_to?: string | null; sent_at: string; mentions?: string[];
   to?: string; from_deleted?: boolean; to_deleted?: boolean;
+  /** Whether messages answer it (konjir_list_replies). */
+  has_replies?: boolean;
 }
 
 export const toMsg = (m: ChannelMessage | Message): Msg => ({
@@ -214,6 +221,7 @@ export const toMsg = (m: ChannelMessage | Message): Msg => ({
   ...('to' in m ? { to: m.to } : {}),
   ...(m.from_deleted ? { from_deleted: true } : {}),
   ...('to_deleted' in m && m.to_deleted ? { to_deleted: true } : {}),
+  ...(m.has_replies ? { has_replies: true } : {}),
 });
 
 /**

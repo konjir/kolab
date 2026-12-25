@@ -92,6 +92,8 @@ export const keys = {
   config: (team: string, ...what: (string | number)[]) => [team, 'config', ...what] as const,
   /** The person's Activity, newest first, each row with its window (an infinite query: a live update re-reads its pages). */
   activity: (team: string) => [team, 'activity'] as const,
+  /** A message's replies, oldest first (an infinite query): re-read by a live update while on screen. */
+  replies: (team: string, message: string, cleared = false) => [team, 'replies', message, ...(cleared ? ['cleared'] : [])] as readonly string[],
   /** A search's results: never re-read by a live update (liveKeys). */
   search: (team: string, q: string, where?: string) => [team, 'search', q, where ?? ''] as const,
   /** A conversation, read from its newest; or, with `around`, opened at that message (a query of its own). */

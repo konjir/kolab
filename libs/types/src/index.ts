@@ -285,6 +285,8 @@ export interface Message {
    * Present only when someone does.
    */
   readable_by?: string[];
+  /** Present, true, when a message answers it, in a conversation's list and Activity: konjir_list_replies lists them. */
+  has_replies?: true;
 }
 /**
  * One of a member's direct conversations (konjir_list_conversations): the member they talk with,
@@ -664,6 +666,8 @@ export interface ChannelMessage {
   /** The members it mentions, by name. */
   mentions: string[];
   sent_at: string;
+  /** Present, true, when a message answers it, in a conversation's list and Activity: konjir_list_replies lists them. */
+  has_replies?: true;
 }
 
 /**

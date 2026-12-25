@@ -5743,7 +5743,7 @@ export class Konnect {
       ? `((m.sent_by = $2 and m.sent_to = $3) or (m.sent_by = $3 and m.sent_to = $2)) and ($4::boolean is null or (m.sent_by = $2) = $4::boolean) and ($7::text is null or m.id > $7)`
       : `(case when $4::boolean then m.sent_by else m.sent_to end) = $2 and $3::text is null and $7::text is null and not ${CLEARED('$2')}`;
     const read: ReadToward<MessageRow> = async (toward, id, n) => (await this.db.query<MessageRow>(
-      `select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id
+      `select ${MESSAGE_COLUMNS}, ${HAS_REPLIES('message')} from message m left join message_receipt r on r.message_id = m.id
         where m.team_id = $1 and ${whose} and ($5::text is null or m.id ${toward} $5)
         order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $6`,
       [s.team, s.actor_id, filter.with ?? null, filter.with !== undefined ? filter.sent ?? null : !!filter.sent, id, n, mark && !filter.cleared ? mark.before : null])).rows;
@@ -6422,6 +6422,52 @@ export class Konnect {
     return { channel: c.name, items: shown.map(channelMessageOf), ...cursors };
   }
 
+  /**
+   * One page of the messages that answer `message`, oldest first, as a thread is read, marking
+   * nothing (konjir_list_replies): those whose reply_to is it, not the replies to those, each saying
+   * whether it has its own (has_replies). Only of a message the session's actor reads where it was
+   * said: any channel's of its team; its own direct conversations', after its mark in one it cleared
+   * (migration 0076) unless `cleared`; and, for a person, their own agents' (as agentMessagesPage). A
+   * member only, as channels are. One refusal for any other id, whether there is such a message or not.
+   */
+  async repliesPage(sessionId: string, message: string, page: PageOpts = {}, opts: { cleared?: boolean } = {}): Promise<{ message: string; items: (ChannelMessage | Message)[]; next: string | null }> {
+    const s = await this.session(sessionId);
+    const size = pageSize(page.limit);
+    await this.requireMember(this.db, s);
+    const missing = () => new LimitError(`message names no message you read in team ${s.team}: give the id of one, as the lists of messages give them`);
+    if (typeof message !== 'string' || !message || message.length > 2048 || message.includes('\u0000')) throw missing();
+    const list = scoped('replies', { team: s.team, actor: s.actor_id, message, cleared: opts.cleared || undefined });
+    const [after] = (keyOf(list, page.cursor, ['text']) ?? [undefined]) as [string | undefined];
+    const inChannel = (await this.db.query<{ name: string; deleted: boolean }>(
+      `select c.name, c.deleted_at is not null as deleted from channel_message m join channel c on c.id = m.channel_id where m.id = $1 and m.team_id = $2`, [message, s.team])).rows[0];
+    if (inChannel) {
+      if (inChannel.deleted) throw new LimitError(channelDeleted(inChannel.name));
+      const rows = (await this.db.query<ChannelMessageRow>(
+        `select ${CHANNEL_MESSAGE_COLUMNS}, ${HAS_REPLIES('channel_message')} from channel_message m join channel c on c.id = m.channel_id
+          where m.reply_to = $1 and m.team_id = $2 and ($3::text is null or m.id > $3) order by m.id limit $4`, [message, s.team, after ?? null, size + 1])).rows;
+      const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
+      return { message, items: shown.map(channelMessageOf), next };
+    }
+    const ends = (await this.db.query<{ sent_by: string; sent_to: string }>(`select sent_by, sent_to from message where id = $1 and team_id = $2`, [message, s.team])).rows[0];
+    if (!ends) throw missing();
+    // Whose conversation it is read as: the caller's own, else that of an agent of theirs in it.
+    const either = [ends.sent_by, ends.sent_to];
+    let actor = either.find((x) => x === s.actor_id);
+    if (!actor && s.kind === 'person') {
+      const mine = ownAgentsAmong(await this.membersIn(this.db, s.team), s.actor_id);
+      actor = either.find((x) => mine.includes(x));
+    }
+    if (!actor) throw missing();
+    const mark = opts.cleared ? undefined : await this.clearMarkOf(this.db, s.team, actor, actor === ends.sent_by ? ends.sent_to : ends.sent_by);
+    if (mark && message <= mark.before) throw missing();
+    const rows = (await this.db.query<MessageRow>(
+      `select ${MESSAGE_COLUMNS}, ${HAS_REPLIES('message')} from message m left join message_receipt r on r.message_id = m.id
+        where m.reply_to = $1 and m.team_id = $2 and ($3::text is null or m.id > $3) order by m.id limit $4`, [message, s.team, after ?? null, size + 1])).rows;
+    const { rows: shown, next } = pageOf(rows, size, list, (r) => [r.id]);
+    const readers = await this.readersAmong(this.db, s.team, either);
+    return { message, items: shown.map((m) => ({ ...messageOf(m), ...readableBy(readers, m.sent_by, m.sent_to) })), next };
+  }
+
   // ---- deleting a channel, and clearing a conversation (migration 0076) -----------------
 
   /** The modules' hooks that delete their own rows of a channel being purged, by name (onChannelPurged). */
@@ -6745,7 +6791,7 @@ export class Konnect {
   /** Reads a channel's messages from an id, as pageBothWays reads them. */
   private channelReader(channelId: string): ReadToward<ChannelMessageRow> {
     return async (toward, id, n) => (await this.db.query<ChannelMessageRow>(
-      `select ${CHANNEL_MESSAGE_COLUMNS} from channel_message m join channel c on c.id = m.channel_id
+      `select ${CHANNEL_MESSAGE_COLUMNS}, ${HAS_REPLIES('channel_message')} from channel_message m join channel c on c.id = m.channel_id
         where m.channel_id = $1 and ($2::text is null or m.id ${toward} $2) order by m.id ${toward === '>' ? 'asc' : 'desc'} limit $3`, [channelId, id, n])).rows;
   }
 
@@ -6761,7 +6807,7 @@ export class Konnect {
     if (!ids.length) return out;
     type Row = ChannelMessageRow & { anchor: string; channel_id: string; to_me: boolean };
     const anchors = (await this.db.query<Row>(
-      `select ${CHANNEL_MESSAGE_COLUMNS}, m.id as anchor, m.channel_id, true as to_me from channel_message m join channel c on c.id = m.channel_id
+      `select ${CHANNEL_MESSAGE_COLUMNS}, ${HAS_REPLIES('channel_message')}, m.id as anchor, m.channel_id, true as to_me from channel_message m join channel c on c.id = m.channel_id
         where m.id = any($1::text[]) and m.team_id = $2 and c.deleted_at is null`, [ids, s.team])).rows;
     if (!anchors.length) return out;
     // One query for each side of every anchor: the messages after (or before) each, in its own channel.
@@ -6769,7 +6815,7 @@ export class Konnect {
       const got = new Map<string, Row[]>();
       if (n <= 0) return got;
       const rows = (await this.db.query<Row>(
-        `select a.id as anchor, ${CHANNEL_MESSAGE_COLUMNS}, m.channel_id, ${ADDRESSED('m')} as to_me
+        `select a.id as anchor, ${CHANNEL_MESSAGE_COLUMNS}, ${HAS_REPLIES('channel_message')}, m.channel_id, ${ADDRESSED('m')} as to_me
            from unnest($1::text[], $3::text[]) as a(id, channel_id)
            cross join lateral (select p.* from channel_message p where p.channel_id = a.channel_id and p.id ${toward} a.id
                                 order by p.id ${toward === '>' ? 'asc' : 'desc'} limit $4) m
@@ -6810,7 +6856,7 @@ export class Konnect {
     if (!ids.length) return out;
     type Row = MessageRow & { anchor: string; floor: string };
     const anchors = (await this.db.query<Row>(
-      `select ${MESSAGE_COLUMNS}, m.id as anchor, ${ACTIVITY_DM_FLOOR('m.sent_by')} as floor
+      `select ${MESSAGE_COLUMNS}, ${HAS_REPLIES('message')}, m.id as anchor, ${ACTIVITY_DM_FLOOR('m.sent_by')} as floor
          from message m left join message_receipt r on r.message_id = m.id
         where m.id = any($3::text[]) and m.team_id = $1 and m.sent_to = $2`, [s.team, s.actor_id, ids])).rows
       .filter((a) => a.id > a.floor);
@@ -6819,7 +6865,7 @@ export class Konnect {
       const got = new Map<string, Row[]>();
       if (n <= 0) return got;
       const rows = (await this.db.query<Row>(
-        `select a.id as anchor, ${MESSAGE_COLUMNS}
+        `select a.id as anchor, ${MESSAGE_COLUMNS}, ${HAS_REPLIES('message')}
            from unnest($3::text[], $4::text[], $5::text[]) as a(id, other, floor)
            cross join lateral (select p.* from message p
                                 where p.team_id = $1 and ((p.sent_by = $2 and p.sent_to = a.other) or (p.sent_by = a.other and p.sent_to = $2))
@@ -8741,20 +8787,28 @@ const iso = (t: Date | string | null) => (t === null ? null : new Date(t).toISOS
 /** Whether a message's sender and recipient deleted their accounts (migration 0060): shown as DELETED_ACCOUNT. */
 const MESSAGE_COLUMNS = `m.id, m.sent_by, m.sent_to, m.body, m.reply_to, m.sent_at, r.read_at,
   kj_actor_deleted(m.sent_by) as from_deleted, kj_actor_deleted(m.sent_to) as to_deleted`;
-interface MessageRow { id: string; sent_by: string; sent_to: string; body: string; reply_to: string | null; sent_at: Date | string; read_at: Date | string | null; from_deleted?: boolean; to_deleted?: boolean }
+interface MessageRow { id: string; sent_by: string; sent_to: string; body: string; reply_to: string | null; sent_at: Date | string; read_at: Date | string | null; from_deleted?: boolean; to_deleted?: boolean; has_replies?: boolean }
 const messageOf = (m: MessageRow): Message => ({
   id: m.id, from: m.sent_by, to: m.sent_to, message: m.body, reply_to: m.reply_to, sent_at: iso(m.sent_at)!, read_at: iso(m.read_at),
-  ...(m.from_deleted ? { from_deleted: true as const } : {}), ...(m.to_deleted ? { to_deleted: true as const } : {}),
+  ...(m.from_deleted ? { from_deleted: true as const } : {}), ...(m.to_deleted ? { to_deleted: true as const } : {}), ...(m.has_replies ? { has_replies: true as const } : {}),
 });
 /** A channel message as it is read: `m` the message, `c` its channel, with the members it mentions, and whether its sender deleted their account. */
 const CHANNEL_MESSAGE_COLUMNS = `m.id, c.name as channel, m.sent_by, m.body, m.reply_to, m.agent_run, m.sent_at,
   array(select x.actor_id from channel_mention x where x.message_id = m.id order by x.actor_id) as mentions,
   kj_actor_deleted(m.sent_by) as from_deleted`;
-interface ChannelMessageRow { id: string; channel: string; sent_by: string; body: string; reply_to: string | null; agent_run: number; sent_at: Date | string; mentions: string[] | null; from_deleted?: boolean }
+interface ChannelMessageRow { id: string; channel: string; sent_by: string; body: string; reply_to: string | null; agent_run: number; sent_at: Date | string; mentions: string[] | null; from_deleted?: boolean; has_replies?: boolean }
 const channelMessageOf = (m: ChannelMessageRow): ChannelMessage => ({
   id: m.id, channel: m.channel, from: m.sent_by, message: m.body, reply_to: m.reply_to, mentions: m.mentions ?? [], sent_at: iso(m.sent_at)!,
-  ...(m.from_deleted ? { from_deleted: true as const } : {}),
+  ...(m.from_deleted ? { from_deleted: true as const } : {}), ...(m.has_replies ? { has_replies: true as const } : {}),
 });
+/**
+ * SQL, a column: whether a message answers `m`, a row of `table` (Message's has_replies): one look in
+ * the index on reply_to (message_replies, 0050; channel_message_replies, 0077), which stops at the
+ * first. Not `exists`: Postgres, which counts every message of the conversation though a page shows
+ * few, would read every reply there is into a hash first, for each page. A reply is in its message's conversation and newer than it, so who reads the message reads
+ * the reply: a direct message after the reader's mark (dm_clear, 0076) has its replies after it too.
+ */
+const HAS_REPLIES = (table: 'message' | 'channel_message') => `(select true from ${table} y where y.reply_to = m.id limit 1) as has_replies`;
 // ---- Activity's rows (activityPage; docs/plans/konnect-activity-grid.md) ----
 // $1 is the team, $2 the actor whose Activity it is.
 
