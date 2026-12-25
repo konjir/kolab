@@ -44,6 +44,7 @@
   import Screen from '#lib/Screen.svelte';
   import { at as handle, displayName, groupOptions, handleOf, isGone, mentionsFor, replyMentions, senderName } from '#lib/names.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
+  import { whenGoingTo } from '#lib/go-to-message.ts';
   import { replies } from '#lib/replies.svelte.ts';
   import { nonce, type ShownMsg } from '#lib/thread.ts';
   import { agentNotes, noteWords } from '#lib/waiting.ts';
@@ -66,9 +67,12 @@
   // One at a time, so a double click makes one entry; and Kit resolves a navigation another took the
   // place of, so the second is made only from the reply's address: a link or Back used meanwhile wins.
   let going = false;
-  // Asked again for the message it is opened at (a reply's Open, a pin): the address stays, so the list goes back to it.
+  // Going to the message it is opened at already (go-to-message.ts): the list goes back to it, once
+  // there, since what was open beside it may have closed. Any other navigation leaves it where it is.
   let messageList = $state<ReturnType<typeof MessageList>>();
-  afterNavigate(({ from, to }) => { if (at && from?.url && from.url.href === to?.url.href) messageList?.toMessage(at); });
+  let backTo: string | undefined;
+  $effect(() => whenGoingTo((href) => { backTo = at && href === conversationHref(team, data.kind, data.name, { message: at }) ? at : undefined; }));
+  afterNavigate(() => { if (backTo && backTo === at) messageList?.toMessage(backTo); backTo = undefined; });
   const goToMessage = async (id: string, from: string) => {
     if (going) return;
     going = true;

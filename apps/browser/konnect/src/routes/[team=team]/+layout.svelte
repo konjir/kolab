@@ -25,6 +25,7 @@
   import { page } from '$app/state';
   import { desk } from '#lib/desk.svelte.ts';
   import Home from '#lib/Home.svelte';
+  import { goingTo } from '#lib/go-to-message.ts';
   import { listenTo } from '#lib/konnect.ts';
   import { channelsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { conversationHref, teamHome, teamHref } from '#lib/routes.ts';
@@ -147,7 +148,9 @@
   // A pinned message: on a desk, the panel stays open beside it; a phone's sheet gives way to it.
   const jumpTo = (message: string) => {
     const href = pinsOpen && toHref(pinsOpen, message);
-    if (href) void goto(desk.current ? withPins(href, pinsOpen) : href, { reset: false, replace: true });
+    if (!href) return;
+    goingTo(href);
+    void goto(desk.current ? withPins(href, pinsOpen) : href, { reset: false, replace: true });
   };
   const opened = $derived(panelOf(page.url));
   let full = $state(false);
