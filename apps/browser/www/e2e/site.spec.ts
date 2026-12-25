@@ -11,7 +11,7 @@ async function errorsDuring(page: Page, run: () => Promise<void>) {
   return errors;
 }
 
-test('every page loads under the site\'s CSP with no error, its fonts and styles applied', async ({ page }) => {
+test('every page loads under the site\'s CSP with no error, its styles applied and no font loaded', async ({ page }) => {
   const errors = await errorsDuring(page, async () => {
     for (const path of PAGES) {
       const r = await page.goto(path);

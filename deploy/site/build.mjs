@@ -22,14 +22,14 @@
 //
 // site/src/site.css is the stylesheet every page shares, and a section's site/src/<section>/footer.html,
 // when it has one (none does now), the footer its pages end with. It reads nothing from the
-// network: the fonts are vendored in deploy/site/fonts/ (vendor-fonts.mjs). It writes only site/'s
+// network: a font a page loads is vendored in deploy/site/fonts/ (vendor-fonts.mjs; none today). It writes only site/'s
 // built files and never touches site/src/ or site/README.md. See site/README.md.
 //
 // The site is static, under a CSP that allows nothing inline and nothing from elsewhere, so this:
 //  - puts each page in the one root and header chrome.mjs writes (the Konjir mark, the product
 //    switcher, the section's links, the theme switch, which deploy/site/site.js runs), and ends it
 //    with its section's footer;
-//  - serves the vendored fonts, checked against source.json, with each family's OFL licence;
+//  - serves the vendored fonts, if any, checked against source.json, with each family's OFL licence;
 //  - moves every inline style="" into a generated class, so the CSP needs no 'unsafe-inline';
 //  - hashes asset names (site/assets/), so they can be cached for a year, and keeps the previous
 //    build's hashed assets one more build, so a page still cached for a minute finds its CSS;
@@ -500,8 +500,9 @@ if (!signed.length) {
 }
 if (existsSync(outPath('.well-known')) && !readdirSync(outPath('.well-known')).length) rmSync(outPath('.well-known'), { recursive: true });
 
-// Open Graph images and hashed assets neither this build nor the one before uses go; licences and
-// other files stay.
+// Open Graph images and hashed assets neither this build nor the one before uses go. A font's
+// licence goes with the last of its family's files: it stays while a kept file is still served
+// under it, and not after. Other files stay.
 for (const file of existsSync(outPath('og')) ? readdirSync(outPath('og')) : []) {
   if (![...ogImages.values()].some((og) => og.file === `og/${file}`)) rmSync(outPath(`og/${file}`));
 }
@@ -511,6 +512,14 @@ for (const file of walk(outPath('assets'))) {
   if (HASHED.test(rel) && !current.has(rel) && !previous.has(rel)) {
     rmSync(file);
     pruned.push(rel);
+  }
+}
+const fontsOut = outPath('assets/fonts');
+for (const file of readdirSync(fontsOut).filter((f) => f.endsWith('-OFL.txt') && !vendored[f])) {
+  const family = file.slice(0, -'OFL.txt'.length);
+  if (!readdirSync(fontsOut).some((f) => f !== file && f.startsWith(family))) {
+    rmSync(join(fontsOut, file));
+    pruned.push(`fonts/${file}`);
   }
 }
 const kept = [...previous].filter((p) => !current.has(p) && existsSync(join(out, 'assets', p)));

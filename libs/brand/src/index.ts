@@ -66,6 +66,7 @@ const DAYBREAK: Palette = {
 
 export const PALETTES: Record<Theme, Palette> = { dark: PREDAWN, light: DAYBREAK };
 
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 /**
  * The faces: `--font-display`, `--font-sans`, `--font-mono`. Headings and text are one sans, the
  * one each device's system ships (San Francisco, Segoe UI, Roboto), and code is its monospace (SF
@@ -75,7 +76,6 @@ export const PALETTES: Record<Theme, Palette> = { dark: PREDAWN, light: DAYBREAK
  * elsewhere is never there already; what is sure to be on a device is its own. `display` stays a
  * token of its own, for headings, and is the same stack.
  */
-const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 export const FONTS = {
   display: SANS,
   sans: SANS,
