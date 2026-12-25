@@ -3,7 +3,8 @@
  * against the local konnect of playwright.config.ts:
  *
  * - Search: Reply beside a result, and on a card of its context (R too), answers it from the
- *   composer docked at the screen's foot; what is sent comes into the context open there.
+ *   composer docked at the screen's foot; what is sent comes into the context open there. In a list
+ *   longer than the screen, what is answered is scrolled clear of the dock, and the list stays put.
  * - A message's replies: Reply on the message, and on a reply, answers it from the dialog's own
  *   dock, which says what became of it; an answer to the message comes in at the list's end and in
  *   the conversation behind; Escape goes back to what is answered; closing the dialog puts the reply
@@ -82,6 +83,41 @@ test('Search: Reply beside a result, and on a card of its context, answers it fr
   await expect(dock.getByTestId('composer')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(card(ctx, after)).toBeFocused();
+  await expect(dock).toHaveCount(0);
+});
+
+test('Search, in a list longer than the screen: what is answered is scrolled clear of the dock once, and the list stays put while the reply is written', async ({ page }) => {
+  const channel = `anywhere-l-${RUN}`;
+  const word = `kelp${RUN}`;
+  const bo = await as('bo');
+  await bo.makeChannel(channel);
+  const ids: string[] = [];
+  for (let i = 0; i < 24; i++) ids.push((await bo.sendChannelMessage(channel, `${word} number ${i}`)).sent.id);
+  await signIn(page, `/hub/search?q=${word}`);
+  const screen = page.getByTestId('search');
+  await expect(page.getByTestId(`result-${ids.at(-1)!}`)).toBeAttached();
+  // Newest first: one a screen or so down, at the foot of what is seen, where the dock will be.
+  const hit = ids.at(-12)!;
+  await expect(page.getByTestId(`result-${ids.at(-18)!}`)).toBeAttached();
+  const line = page.getByTestId(`result-${hit}`);
+  await line.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.getByTestId(`reply-${hit}`).click();
+  const dock = page.getByTestId('reply-dock');
+  await expect(dock.getByTestId('composer')).toBeFocused();
+  const clearOf = async () => {
+    const [l, d] = await Promise.all([line.boundingBox(), dock.boundingBox()]);
+    return l!.y + l!.height <= d!.y + 1;
+  };
+  await expect.poll(clearOf).toBe(true);
+  const at = await screen.evaluate((el) => el.scrollTop);
+  // Writing moves nothing: the composer is in the screen's foot, and no key scrolls the list to "show" it.
+  await page.keyboard.type('one two three four five');
+  expect(await screen.evaluate((el) => el.scrollTop)).toBe(at);
+  expect(await clearOf()).toBe(true);
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('and a second line');
+  expect(await screen.evaluate((el) => el.scrollTop)).toBe(at);
+  await dock.getByRole('button', { name: "Don't reply" }).click();
   await expect(dock).toHaveCount(0);
 });
 

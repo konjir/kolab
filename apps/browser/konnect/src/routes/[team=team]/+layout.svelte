@@ -167,7 +167,8 @@
     if (!to) return;
     if (answerHere.has(to)) {
       if (!desk.current) await goto(pinsClosedHref(page.url), { reset: false, replace: true });
-      answerHere.ask(to, m);
+      // Its page gone meanwhile, nothing waits for another.
+      if (!answerHere.ask(to, m)) answerHere.forget(m);
       return;
     }
     const href = toHref(to);
