@@ -312,6 +312,24 @@ cleared conversation's turns and windows.
   leading to `/<team>/activity/capped`, a list from the answers resource.
 - **A new icon,** `cards`, in @konjir/browser-ui, for the Grid switch while it was there.
 
+**Replying** (Lee, 2026-12-24). A message is answered from its card, without leaving the grid.
+
+- **Reply on every card,** the row's own mention or any other: always drawn on the mention's card and
+  on a touch screen, and on the others when pointed at or focused. `R` answers the focused card. There
+  is none in a direct conversation with a deleted account, nor in Search's Show context.
+- **One composer, docked under the grid** (`ActivityReply.svelte`), not in the row: a row's DOM is let
+  go as it is scrolled away, and on a phone the foot of the screen is where a conversation's composer
+  is. It says whose message it answers and where. It is the conversation's own `Composer`, so `@` and
+  `#` complete, and a reply to an agent's message in a channel mentions it.
+- **What is written** is kept by the person's Activity store (`activity-reply.svelte.ts`), by
+  conversation, so words for one are never offered to another, and are there after going to a
+  conversation and back. Escape goes back to the card, keeping them. A reply konnect doesn't take comes
+  back with its words and why, and goes again under the same nonce, so it is never kept twice.
+- **Sent,** it comes in at the newest end of its row and takes the focus, if the row's stretch reaches
+  that end; the toast's Open goes to it either way. Nothing of others' is marked read that sending in
+  the conversation wouldn't mark.
+- **Not here:** attaching files. The row's Open leads to the conversation, which has it.
+
 **Not as planned, or left for later.**
 
 - **A conversation the person neither follows nor was mentioned in** sends their sessions no signal.
@@ -329,6 +347,7 @@ cleared conversation's turns and windows.
   of a conversation with their cursors read on, stable paging while messages arrive, and nothing marked
   read.
 - `apps/server/test/activity.test.ts`: the tool over MCP.
-- `apps/browser/konnect/test/activity-grid.test.ts`: stretches, spans and labels.
+- `apps/browser/konnect/test/activity-grid.test.ts`: stretches, spans and labels; `activity-reply.test.ts`:
+  the reply being written.
 - `apps/browser/konnect/e2e/activity.spec.ts`, covering every e2e case the plan lists.
 - `e2e/mentions.spec.ts` reaches the list through the switch now.

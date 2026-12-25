@@ -10,11 +10,15 @@
   In a search's row (`match`), the marked card is the result, and a faint one another result, whose
   marker goes to it in the list.
 
+  Reply (`onReply`, in Activity) answers it from the grid: always there on the mention's own card and
+  on a touch screen, and on the others when pointed at or focused; `answering` marks the card being
+  answered.
+
   The card is the row's stop for the keyboard (ActivityGrid moves between cards); what is inside it,
-  links and Show all, comes after it with Tab.
+  links, Reply and Show all, comes after it with Tab.
 -->
 <script lang="ts">
-  import { Avatar } from '@konjir/browser-ui';
+  import { Avatar, Icon } from '@konjir/browser-ui';
   import { DELETED_ACCOUNT, type Member } from '@konjir/types';
   import MessageBody from './MessageBody.svelte';
   import { isGone, senderName } from './names.ts';
@@ -32,13 +36,17 @@
     match?: boolean;
     /** Another row's: its marker goes there. */
     toRow?: () => void;
+    /** Answers it from here; none where it can't be answered. */
+    onReply?: () => void;
+    /** Whether it is the one being answered. */
+    answering?: boolean;
     open: boolean;
     onToggle: () => void;
     tabindex: number;
     rowId: string;
     onfocus: () => void;
   }
-  let { m, members, parent, parentHref, mark, match = false, toRow, open, onToggle, tabindex, rowId, onfocus }: Props = $props();
+  let { m, members, parent, parentHref, mark, match = false, toRow, onReply, answering = false, open, onToggle, tabindex, rowId, onfocus }: Props = $props();
 
   const sender = $derived(members?.find((x) => x.actor === m.from));
   const agent = $derived(sender?.kind === 'agent');
@@ -62,7 +70,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="card" class:mention={mark === 'mention'} class:faint={mark === 'faint'} class:open class:over={over && !open}
+<div class="card" class:mention={mark === 'mention'} class:faint={mark === 'faint'} class:answering class:open class:over={over && !open}
   {tabindex} role="group" data-card={m.id} data-row={rowId} data-testid="card"
   aria-label="{gone ? DELETED_ACCOUNT : name}, {fullDate}{mark === 'mention' ? (match ? ', the match' : ', addressed to you') : mark === 'faint' && match ? ', another match' : ''}" {onfocus}>
   <header>
@@ -74,6 +82,7 @@
       {#if toRow}<button type="button" class="other" onclick={toRow} title={match ? 'Go to this result in the list' : "Go to this mention's own row"} data-testid="to-row">{match ? 'Its result' : 'Its row'}</button>
       {:else}<span class="other" aria-hidden="true">@</span>{/if}
     {/if}
+    {#if onReply}<button type="button" class="reply" {tabindex} onclick={onReply} aria-label="Reply to {gone ? DELETED_ACCOUNT : name}" title="Reply (R)" data-testid="card-reply"><Icon name="reply" size={15} weight={2} /></button>{/if}
   </header>
   {#if m.reply_to}<a class="quote" href={parentHref} title={parentHref && 'Go to the original message'} data-testid="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message, 60)}` : 'Replying to an earlier message'}</a>{/if}
   <div class="content" {@attach watch}>
@@ -97,13 +106,20 @@
   .card.mention { border-color: var(--accent); background: var(--accent-soft-strong); box-shadow: inset 3px 0 var(--accent); }
   /* Another mention of the person: the accent's edge, faintly, on the card's own surface. */
   .card.faint { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: inset 3px 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+  .card.answering { border-color: var(--accent); }
   header { display: flex; align-items: center; gap: 6px; min-width: 0; flex: none; }
   .from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: var(--fs-sm); }
   .tag { flex: none; padding: 0 5px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--question) 16%, transparent); color: var(--question); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; }
   time { flex: none; margin-left: auto; font-size: var(--fs-xs); color: var(--ink-muted); }
   .other { flex: none; display: inline-flex; align-items: center; min-height: 22px; padding: 0 7px; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: var(--r-full); background: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
   button.other:hover { background: var(--accent-soft); }
-  button.other:focus-visible, .more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .reply { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 22px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-muted); cursor: pointer; }
+  .reply:hover, .card.answering .reply { background: var(--accent-soft); color: var(--accent); }
+  .card.mention .reply { color: var(--accent); }
+  .card.mention .reply:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  /* Drawn always, so the keyboard reaches it; seen on another's card when it is pointed at or focused. */
+  @media (hover: hover) { .card:not(.mention, .answering, :hover, :focus-within) .reply { opacity: 0; } }
+  button.other:focus-visible, .reply:focus-visible, .more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .quote { flex: none; align-self: flex-start; box-sizing: border-box; max-width: 100%; margin: 0; padding-left: 7px; border-left: 3px solid var(--line-strong); font-size: var(--fs-xs); color: var(--ink-muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .quote:any-link:hover { border-left-color: var(--accent); color: var(--ink); text-decoration: underline; }
   .quote:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -115,5 +131,5 @@
   .more { flex: none; align-self: flex-start; min-height: 24px; margin: 0; padding: 0 2px; border: 0; background: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 700; cursor: pointer; }
   .more:hover { text-decoration: underline; }
   /* A phone's finger gets --tap's reach without the card giving up its words: a larger hit area around each. */
-  @media (pointer: coarse) { .more, button.other { position: relative; } .more::after, button.other::after { content: ''; position: absolute; inset: -10px -8px; } }
+  @media (pointer: coarse) { .more, .reply, button.other { position: relative; } .more::after, .reply::after, button.other::after { content: ''; position: absolute; inset: -10px -8px; } }
 </style>

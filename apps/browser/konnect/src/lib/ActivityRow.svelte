@@ -14,7 +14,8 @@
   it is where it was when its DOM comes back, or the person comes back from a conversation.
 
   Back to mention shows once it is scrolled away from the mention; Open opens the conversation at
-  the mention. `register` gives the grid what it moves the keyboard's focus with.
+  the mention. `register` gives the grid what it moves the keyboard's focus with. Each card has Reply
+  when the row is given `onReply` (Activity's), but in a conversation with a deleted account.
 
   Search draws one too, for a result's Show context (a `match`, activity-grid.ts's GridRow): its
   header names the sender ("bo wrote this"), its button reads Back to match, and it may come with
@@ -32,13 +33,15 @@
     focus(id: string): Promise<void>;
     /** Back to the mention, focused if `focus`. */
     back(focus?: boolean): Promise<void>;
+    /** Answers a card's message, if it can be. */
+    reply(id: string): void;
   }
 </script>
 
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { Avatar, Icon } from '@konjir/browser-ui';
-  import { toMsg } from '@konjir/konnect-client';
+  import { toMsg, type Msg } from '@konjir/konnect-client';
   import { type Member } from '@konjir/types';
   import { SAYS, agoLong, agoShort, gapLabel, insetFor, shownSpan, type GridRow } from './activity-grid.ts';
   import type { ActivityStore } from './activity-store.svelte.ts';
@@ -62,9 +65,13 @@
     rowOf: (message: string) => string | undefined;
     onCardFocus: (row: string, card: string) => void;
     onToRow: (row: string) => void;
+    /** Answers a message of the row from here. */
+    onReply?: (row: GridRow, m: Msg) => void;
+    /** The id of the message being answered from this row. */
+    answering?: string;
     register: (row: string, api: RowApi | undefined) => void;
   }
-  let { team, row, store, members, me, index, setsize, tabStop, rowOf, onCardFocus, onToRow, register }: Props = $props();
+  let { team, row, store, members, me, index, setsize, tabStop, rowOf, onCardFocus, onToRow, onReply, answering, register }: Props = $props();
 
   const stretch = $derived(store.stretchOf(row));
   const view = $derived(store.views.get(row.id));
@@ -83,6 +90,8 @@
   const partner = $derived(c.kind === 'dm' ? members?.find((x) => x.actor === c.with) : undefined);
   const gone = $derived(c.kind === 'dm' && isGone(c.with, row.message.from === c.with ? row.message.from_deleted : 'to_deleted' in row.message && row.message.to_deleted));
   const by = $derived(senderName(row.message, members));
+  // No one to answer in a conversation with a deleted account, nor in one of the person's agents'.
+  const canReply = $derived(!!onReply && !gone && !(c.kind === 'dm' && c.as));
   const href = (message: string) => (gone ? undefined
     : c.kind === 'channel' ? conversationHref(team, 'channel', c.name, { message })
     : c.as ? undefined
@@ -253,6 +262,10 @@
         goTo(row.anchor);
       }
     },
+    reply(id) {
+      const m = canReply ? cards.find((x) => x.id === id) : undefined;
+      if (m) onReply?.(row, m);
+    },
   };
   $effect(() => {
     const id = row.id;
@@ -305,6 +318,7 @@
           <MessageCard {m} {members} parent={m.reply_to ? store.messages.get(m.reply_to) : undefined} parentHref={m.reply_to ? href(m.reply_to) : undefined}
             mark={marked.has(m.id) ? 'mention' : faint ? 'faint' : undefined} {match}
             toRow={other ? () => onToRow(other) : undefined}
+            onReply={canReply ? () => onReply?.(row, m) : undefined} answering={answering === m.id}
             open={open.has(m.id)} onToggle={() => store.toggleOpen(row.id, m.id)}
             tabindex={tabStop === m.id ? 0 : -1} rowId={row.id} onfocus={() => onCardFocus(row.id, m.id)} />
         </li>

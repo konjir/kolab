@@ -20,7 +20,8 @@
   with files ready goes without words, and none goes while a file is still going up. A paste goes
   to `onPaste` first, which may take its files. `room`: the most characters the words may have
   beside the files' lines (each file's two lines count against the message's limit); without
-  files, the limit itself.
+  files, the limit itself. `text`, bound, is kept by the parent (Activity's reply, whose words
+  outlive it).
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
@@ -48,13 +49,14 @@
     onPaste?: (e: ClipboardEvent) => void;
     /** The conversation written in, as sending names it (`#general`, or a member): the picker's items there come first. */
     to?: string;
+    /** The words written, for a parent that keeps them. */
+    text?: string;
   }
-  let { people, groups = [], channels, placeholder, replyTo, onCancelReply, onSend, attach, tray, files = 'none', onPaste, room = MAX_MESSAGE_TEXT, to }: Props = $props();
+  let { people, groups = [], channels, placeholder, replyTo, onCancelReply, onSend, attach, tray, files = 'none', onPaste, room = MAX_MESSAGE_TEXT, to, text = $bindable('') }: Props = $props();
   const items = maybeItems();
 
   /** The count shows once the message is within this many characters of the limit. */
   const NEAR = 2_000;
-  let text = $state('');
   let cursor = $state(0);
   let dismissed = $state(false);
   let field = $state<HTMLTextAreaElement>();

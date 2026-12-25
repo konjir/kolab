@@ -4,7 +4,8 @@
  * no other test's channel changes. A row for each mention, newest first, a channel mentioned twice
  * twice; each row a strip of its conversation, newest on the right, opened at its mention with a newer
  * card peeking; more loads at either end; the keyboard on both axes; Back to mention and Open; live
- * messages and mentions; a phone's page scrolling both ways; and nothing read by looking.
+ * messages and mentions; answering a message from its card; a phone's page scrolling both ways; and
+ * nothing read by looking.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { konnectApi, type KonnectApi } from '@konjir/konnect-client';
@@ -287,4 +288,85 @@ test('Activity\'s header has no switch, and /<team>/mentions, an address someone
   await expect(page.getByTestId('activity-grid')).toBeVisible();
   await expect(page.getByTestId('activity').locator('header nav')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'List' })).toHaveCount(0);
+});
+
+test('Reply on a card answers it from the grid: the composer under it says what and where, and the answer comes in at the row\'s newest end', async ({ page }) => {
+  const { mention, ids } = await channelWith('reply-e2e', 10, 6);
+  await signIn(page, '/hub/activity');
+  const r = row(page, mention);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  await expect(page.getByTestId('activity-reply')).toHaveCount(0);
+  await card(r, mention).getByTestId('card-reply').click();
+  const dock = page.getByTestId('activity-reply');
+  await expect(dock.getByTestId('replying')).toContainText('Replying to bo in #reply-e2e: @ann look at reply-e2e 6');
+  await expect(dock.getByTestId('composer')).toBeFocused();
+  await expect(card(r, mention)).toHaveClass(/answering/);
+  await page.keyboard.type('on it');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('replied')).toContainText('Replied in #reply-e2e');
+  await expect(dock).toHaveCount(0);
+  // konnect has it, once, as an answer to that message; and its card is in the row, with the focus.
+  const listed = (await (await as('bo')).channelMessages('reply-e2e')).messages.filter((m) => m.from === 'ann');
+  expect(listed).toHaveLength(1);
+  expect(listed[0]).toMatchObject({ message: 'on it', reply_to: mention });
+  await expect(card(r, listed[0]!.id)).toBeFocused();
+  await expect(card(r, listed[0]!.id)).toBeInViewport({ ratio: 0.99 });
+  await expect(card(r, listed[0]!.id).getByTestId('quote')).toContainText('bo: @ann look at');
+
+  // By the keyboard, another card of the row: R answers it; Escape with words written goes back to the card and keeps them.
+  await card(r, ids[7]!).focus();
+  await page.keyboard.press('r');
+  await expect(dock.getByTestId('composer')).toBeFocused();
+  await expect(dock.getByTestId('composer')).toHaveValue('');
+  await page.keyboard.type('and this');
+  await page.keyboard.press('Escape');
+  await expect(card(r, ids[7]!)).toBeFocused();
+  await expect(dock.getByTestId('composer')).toHaveValue('and this');
+  // Away to the conversation and back: it is there still.
+  await r.getByTestId('open').click();
+  await expect(page).toHaveURL(/reply-e2e\?message=/);
+  await page.goBack();
+  await expect(dock.getByTestId('composer')).toHaveValue('and this');
+  await dock.getByRole('button', { name: "Don't reply" }).click();
+  await expect(dock).toHaveCount(0);
+});
+
+test('a direct message is answered from its row; words written for one conversation aren\'t offered to another; and a reply that fails comes back to be sent again', async ({ page }) => {
+  const { mention } = await channelWith('reply-two-e2e', 3, 1);
+  const dm = (await (await as('di')).sendMessage('ann', 'lunch?')).sent.id;
+  await signIn(page, '/hub/activity');
+  const dock = page.getByTestId('activity-reply');
+  await row(page, mention).locator(`[data-card="${mention}"]`).getByTestId('card-reply').click();
+  await dock.getByTestId('composer').fill('for the channel');
+  await card(row(page, dm), dm).getByTestId('card-reply').click();
+  await expect(dock.getByTestId('replying')).toContainText('Replying to di: lunch?');
+  await expect(dock.getByTestId('composer')).toHaveValue('');
+  await dock.getByTestId('composer').fill('at one');
+
+  // konnect out of reach: it says so, the words back in the composer.
+  await page.route('**/mcp', (route) => (route.request().postData()?.includes('konjir_send_message') ? route.abort() : route.continue()));
+  await dock.getByTestId('send').click();
+  await expect(dock.getByTestId('reply-failed')).toBeVisible({ timeout: 30_000 });
+  await expect(dock.getByTestId('composer')).toHaveValue('at one');
+  await page.unroute('**/mcp');
+  await dock.getByTestId('send').click();
+  await expect(page.getByTestId('replied')).toContainText('Replied to di');
+  const got = (await (await as('di')).directMessages('ann')).messages.filter((m) => m.reply_to === dm);
+  expect(got.map((m) => m.message)).toStrictEqual(['at one']);
+  await expect(card(row(page, dm), got[0]!.id)).toBeVisible();
+});
+
+test('on a phone, the reply\'s composer is over the tab bar, with its card in view above it', async ({ page }) => {
+  const { mention } = await channelWith('reply-phone-e2e', 6, 3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, '/hub/activity');
+  const r = row(page, mention);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  await card(r, mention).getByTestId('card-reply').click();
+  const dock = page.getByTestId('activity-reply');
+  await expect(dock.getByTestId('composer')).toBeFocused();
+  await expect(card(r, mention)).toBeInViewport({ ratio: 0.99 });
+  const [d, tabs, c] = await Promise.all([dock.boundingBox(), page.locator('nav.tabbar').boundingBox(), card(r, mention).boundingBox()]);
+  expect(d!.y + d!.height).toBeLessThanOrEqual(tabs!.y + 1);
+  expect(c!.y + c!.height).toBeLessThanOrEqual(d!.y);
 });
