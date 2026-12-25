@@ -113,6 +113,17 @@
   let composer = $state<ReturnType<typeof Composer>>();
   /** To the composer, when the grid's Reply asks: it doesn't take the focus itself, as when Activity is come back to with a reply open. */
   export function focus() { composer?.focus(); }
+  /**
+   * Scrolls what is answered clear of the dock, once, where the dock lies over the foot of the list's
+   * scroller (a screen's sticky foot) and it is under it. By hand: a scroll padding there would have
+   * the list run on at every key, the composer itself being inside it.
+   */
+  export function clear(el: HTMLElement | null | undefined) {
+    const scroller = el?.closest<HTMLElement>('.k-screen');
+    if (!el || !dock || !scroller) return;
+    const under = el.getBoundingClientRect().bottom + 12 - dock.getBoundingClientRect().top;
+    if (under > 0) scroller.scrollTop += under;
+  }
   const liftToasts = (el: HTMLElement) => {
     if (notice === 'line') return;
     const root = document.documentElement.style;

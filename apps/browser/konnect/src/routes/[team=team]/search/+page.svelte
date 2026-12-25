@@ -123,7 +123,7 @@
     reply.open(to);
     await tick();
     // The dock takes some of the screen's foot: what it answers stays in view over it.
-    answered(to)?.scrollIntoView({ block: 'nearest' });
+    dock?.clear(answered(to));
     dock?.focus();
   }
   /** What a reply answers, on the page: its result's Reply; or its card in a result's context, and where that is closed since, that result's Reply. */

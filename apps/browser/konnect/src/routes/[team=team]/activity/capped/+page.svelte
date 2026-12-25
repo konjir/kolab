@@ -37,7 +37,7 @@
     reply.open(to);
     await tick();
     // The dock takes some of the screen's foot: what it answers stays in view over it.
-    answered(to)?.scrollIntoView({ block: 'nearest' });
+    dock?.clear(answered(to));
     dock?.focus();
   }
   const answered = (to: ReplyTo) => document.querySelector<HTMLElement>(`[data-testid="capped-reply-${CSS.escape(to.m.id)}"]`);
