@@ -22,6 +22,10 @@
   with Clear conversation… (ClearConversation.svelte); one the person cleared starts after the mark,
   saying so, and Show earlier messages loads what was before it, greyed, for this visit. A channel
   deleted while open (or opened after) says so in place of its messages and the composer.
+  Sharing: a message's Share gives its address here (`?message=<id>`), and a DM's names the person
+  sharing it as well (`&and=<them>`), since a DM's address is its reader's own. Opened by the other
+  side, or by the owner of an agent on either side, such a link leads to the conversation as they
+  have it (routes.ts's dmAddressFor); to anyone else it says the message isn't theirs to read.
   Agents: a reply to an agent's message in a channel mentions it (names.ts's mentionsFor), so it
   wakes, and the composer's strip says so. Above the composer, what the conversation waits on
   (waiting.ts): the agent of a DM, or the agents a channel's latest messages mention, working,
@@ -34,7 +38,7 @@
   import { page } from '$app/state';
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { DELETED_ACCOUNT } from '@konjir/types';
-  import { conversationHref, detailsHref, memberHref, searchHref, teamHome } from '#lib/routes.ts';
+  import { conversationHref, detailsHref, dmAddressFor, memberHref, searchHref, teamHome } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
   import { desk } from '#lib/desk.svelte.ts';
   import Composer from '#lib/Composer.svelte';
@@ -94,13 +98,23 @@
 
   // A conversation, opened at a message (`?message=`) or at its newest: a query of each.
   const at = $derived(data.message ?? undefined);
+  // A DM's address that someone shared names them (`and`): whoever opens it is taken to that
+  // conversation as they have it, their own or their agent's, and nothing is read here till where
+  // they belong is known (once who they are is, and the team's members for an agent's). Their own
+  // with this member already, or no conversation of theirs: it stays here.
+  const elsewhere = $derived.by(() => {
+    if (data.kind !== 'dm' || !data.and) return null;
+    const theirs = dmAddressFor(team, [data.and, data.name], at, actor || undefined, members.isError ? [] : members.data?.members);
+    return theirs === conversationHref(team, 'dm', data.name, { message: at }) ? null : theirs;
+  });
+  $effect(() => { if (elsewhere) void goto(elsewhere, { replace: true }); });
   // Show earlier messages: a DM the person cleared, with what was before the mark too, for this visit.
   // Held as the conversation it was asked for, so another conversation starts without it, in the same render.
   const convKey = $derived(`${team}/${data.kind}/${data.name}`);
   let earlierFor = $state<string>();
   const earlier = $derived(earlierFor === convKey);
   const setEarlier = (on: boolean) => { earlierFor = on ? convKey : undefined; };
-  const convo = createInfiniteQuery(() => ({ ...conversationQuery((t) => session.api(t), team, data.kind, data.name, at, data.kind === 'dm' && earlier), enabled: signedIn }));
+  const convo = createInfiniteQuery(() => ({ ...conversationQuery((t) => session.api(t), team, data.kind, data.name, at, data.kind === 'dm' && earlier), enabled: signedIn && elsewhere === null }));
   const cleared = $derived(convo.data?.pages.find((p) => p.cleared)?.cleared);
   // A channel deleted since it was opened, or before: konnect refuses it, saying so.
   const channelDeleted = $derived(data.kind === 'channel' && convo.isError && /was deleted/.test(convo.error?.message ?? ''));
@@ -171,6 +185,10 @@
   const title = $derived(data.kind === 'channel' ? `#${data.name}` : partnerGone ? DELETED_ACCOUNT : displayName(data.name, memberList));
   const titleHref = $derived(data.kind === 'channel' ? detailsHref(team, data.name) : partnerGone ? undefined : memberHref(team, data.name, other?.kind));
   // Who else reads a DM with an agent: its owner, unless that is you.
+  // A shared link to a message in someone else's conversation with this member, opened by a member who has no part in it.
+  const notTheirs = $derived(data.kind === 'dm' && data.and && actor && data.and !== actor && data.name !== actor && memberList?.some((m) => m.actor === data.and) ? data.and : undefined);
+  // A message's own address, to give someone: this conversation at it, with nothing open beside it; a DM's says whose it is.
+  const messageLink = (id: string) => page.url.origin + conversationHref(team, data.kind, data.name, { message: id, and: actor || undefined });
   const disclosure = $derived(other?.kind === 'agent' && other.owner && other.owner !== actor && (other as { owner_reads?: boolean }).owner_reads !== false
     ? `${displayName(other.owner, memberList)} can read this conversation too: ${title} is their agent.` : undefined);
   const people = $derived((memberList ?? []).filter((m) => m.actor !== actor).map(handleOf));
@@ -337,7 +355,7 @@
   <div class="conversation" {@attach filesDrop(attachFiles)} data-loads={data.loads} data-at={data.message ?? ''}>
     {#if disclosure}<p class="strip" data-testid="disclosure">{disclosure}</p>{/if}
     {#if signedIn}<PinnedStrip {to} onOpen={openPins} />{/if}
-    {#if opened === 'missing'}<p class="strip" role="status" data-testid="missing">The message this link is to isn't in this conversation: here is its newest.</p>{/if}
+    {#if opened === 'missing'}<p class="strip" role="status" data-testid="missing">{notTheirs ? `The message this link is to is in ${title}'s conversation with ${displayName(notTheirs, memberList)}, which isn't yours to read: here is your own with ${title}.` : 'The message this link is to isn\'t in this conversation: here is its newest.'}</p>{/if}
     {#if cleared && !channelDeleted}
       <p class="strip cleared" role="status" data-testid="cleared-note">
         {#if earlier}
@@ -386,6 +404,7 @@
         onSaveCode={canPost ? saveCode : undefined}
         {pins}
         {messageHref}
+        {messageLink}
         goToMessage={(id, from) => void goToMessage(id, from)}
         emptyState={data.kind === 'dm' && other && !convo.isError ? dmStart : undefined}
         dimThrough={earlier ? cleared?.before : undefined}

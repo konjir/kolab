@@ -11,8 +11,10 @@
   minute, a group's first row with the sender's picture, name, an "agent" tag and the time; a day's
   first message under the day's name; a reply with the start of what it answers, a link to that
   message (`messageHref`), loaded or not, and Back from there returns to the reply; an agent's
-  message as markdown. Pointing at a row, or focusing it, offers Reply and Copy; on a touch screen a
-  long press (or the system's context menu) opens them as a sheet. The rows are one stop for Tab:
+  message as markdown. Pointing at a row, or focusing it, offers Reply, Copy and Share; on a touch
+  screen a long press (or the system's context menu) opens them as a sheet. Share gives the
+  message's own address (`messageLink`), which opens the conversation at it: copied, or on a touch
+  screen handed to the system's share sheet where there is one (share.ts). The rows are one stop for Tab:
   the arrow keys go between them (Home and End to either end), and Tab goes on into the one focused.
   A conversation shorter than its view sits at the bottom, by the composer, and one with no message
   shows `emptyState` if given.
@@ -48,6 +50,7 @@
   import MessageBody from './MessageBody.svelte';
   import { isGone, senderName } from './names.ts';
   import { memberHref } from './routes.ts';
+  import { hasShareSheet, shareLink } from './share.ts';
   import { SvelteSet } from 'svelte/reactivity';
   import { dayLabel, isLong, quoteOf, startsDay, startsGroup, timeOf, type ShownMsg } from './thread.ts';
   import { createVirtualizer } from './virtualizer.svelte.ts';
@@ -90,10 +93,12 @@
     messageHref: (id: string) => string;
     /** Goes to the message `id` from the reply `from`, such that Back opens the conversation at that reply. */
     goToMessage: (id: string, from: string) => void;
+    /** A message's own address, whole, to give someone: what Share copies, or hands to the system's share sheet. */
+    messageLink: (id: string) => string;
     /** Messages up to this id are greyed: those the person cleared from a DM, shown again (Show earlier messages). */
     dimThrough?: string;
   }
-  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, jumping = false, jumpFailed = false, onReply, onReplies, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, messageHref, goToMessage, dimThrough }: Props = $props();
+  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, jumping = false, jumpFailed = false, onReply, onReplies, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, messageHref, goToMessage, messageLink, dimThrough }: Props = $props();
 
   const items = itemsContext();
   const qc = useQueryClient();
@@ -167,14 +172,16 @@
   const byActor = $derived(new Map((members ?? []).map((m) => [m.actor, m])));
   const answered = $derived(new Set(messages.flatMap((m) => (m.reply_to && !m.pending ? [m.reply_to] : []))));
   const byId = $derived(new Map(messages.map((m) => [m.id, m])));
-  let copied = $state(false);
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  // What was just done with a message (Copied, Link copied), said over the list's foot for a moment.
+  let said = $state<string>();
+  let saidTimer: ReturnType<typeof setTimeout> | undefined;
+  const say = (words: string, ms = 1500) => {
+    said = words;
+    clearTimeout(saidTimer);
+    saidTimer = setTimeout(() => { said = undefined; }, ms);
+  };
   const copy = (m: ShownMsg) => {
-    void navigator.clipboard?.writeText(m.message).then(() => {
-      copied = true;
-      clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => { copied = false; }, 1500);
-    }, () => undefined);
+    void navigator.clipboard?.writeText(m.message).then(() => say('Copied'), () => undefined);
   };
 
   // The row that takes Tab (a roving tabindex): the one last focused, else the newest.
@@ -224,6 +231,14 @@
 
   // A touch screen: a long press on a row opens its actions as a sheet.
   const touchOnly = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
+  // Share: there, the system's share sheet if the browser has one; anywhere else the link is copied, and said to be.
+  const shareSheet = touchOnly && hasShareSheet();
+  const share = (m: ShownMsg) => {
+    void shareLink(messageLink(m.id), { sheet: shareSheet }).then((how) => {
+      if (how === 'copied') say('Link copied');
+      else if (how === 'failed') say('Couldn\'t copy the link', 3000);
+    });
+  };
   let sheetFor = $state<ShownMsg>();
   let sheet = $state<HTMLDialogElement>();
   let press: { timer: ReturnType<typeof setTimeout>; x: number; y: number } | undefined;
@@ -326,6 +341,7 @@
               <div class="actions">
                 {#if onReply}<button type="button" aria-label="Reply" title="Reply" onclick={() => onReply(m)} data-testid="reply"><Icon name="reply" size={16} /></button>{/if}
                 <button type="button" aria-label="Copy" title="Copy" onclick={() => copy(m)}><Icon name="copy" size={16} /></button>
+                <button type="button" aria-label="Share" title="Share: copy a link to this message" onclick={() => share(m)} data-testid="share"><Icon name="share" size={16} /></button>
                 {#if pins?.can}
                   <button type="button" aria-label={pin ? 'Unpin' : 'Pin'} title="{pin ? 'Unpin' : 'Pin'} (P)" aria-pressed={!!pin}
                     onclick={(e) => pins.toggle(m.id, e.currentTarget)} data-testid="pin-toggle"><PinGlyph name={pin ? 'unpin' : 'pin'} size={16} /></button>
@@ -339,7 +355,7 @@
   </div>
   {#if loadingOlder}<p class="loading top" role="status">Loading older messages…</p>{/if}
   {#if loadingNewer}<p class="loading bottom" role="status">Loading newer messages…</p>{/if}
-  {#if copied}<p class="copied" role="status" data-testid="copied">Copied</p>{/if}
+  {#if said}<p class="copied" role="status" data-testid="copied">{said}</p>{/if}
   {#if away}
     <button type="button" class="jump" onclick={toNewest} aria-live="polite" data-testid="jump-newest">
       {#if jumping}Going to the newest…{:else if hasNewer && jumpFailed}Couldn't read the newest. <strong>Try again</strong>{:else if hasNewer}You're reading older messages. <strong>Jump to the newest</strong>{:else}<strong>Jump to the newest</strong>{/if}
@@ -353,6 +369,7 @@
     <p class="sheet-quote">{quoteOf(sheetFor.message, 90)}</p>
     {#if onReply}<button type="button" class="sheet-item" onclick={() => fromSheet((m) => onReply(m))} data-testid="sheet-reply"><Icon name="reply" size={20} />Reply</button>{/if}
     <button type="button" class="sheet-item" onclick={() => fromSheet(copy)} data-testid="sheet-copy"><Icon name="copy" size={20} />Copy text</button>
+    <button type="button" class="sheet-item" onclick={() => fromSheet(share)} data-testid="sheet-share"><Icon name="share" size={20} />{shareSheet ? 'Share…' : 'Copy link'}</button>
     {#if pins?.can}
       {@const pinned = !!pins.of(sheetFor.id)}
       <button type="button" class="sheet-item" onclick={() => fromSheet((m) => pins.toggle(m.id))} data-testid="sheet-pin"><PinGlyph name={pinned ? 'unpin' : 'pin'} size={20} />{pinned ? 'Unpin' : 'Pin'}</button>
@@ -402,7 +419,7 @@
   .note { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--ink-muted); }
   .note.stale { color: var(--stale); }
   button.note.failed { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--boundary); cursor: pointer; }
-  /* Reply and Copy: drawn always, seen when the row is pointed at or has the focus, so the keyboard reaches them. */
+  /* Reply, Copy and Share: drawn always, seen when the row is pointed at or has the focus, so the keyboard reaches them. */
   .actions { position: absolute; top: -14px; right: 16px; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); opacity: 0; pointer-events: none; }
   .row:first-child .actions { top: 2px; }
   .msg:hover .actions, .msg:focus-within .actions { opacity: 1; pointer-events: auto; }

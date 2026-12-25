@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { agentConversationHref, conversationHref, isTeamName, memberHref, tabOf, teamHome, teamHref } from '#lib/routes.ts';
+import { agentConversationHref, conversationHref, dmAddressFor, isTeamName, memberHref, tabOf, teamHome, teamHref } from '#lib/routes.ts';
 import { params } from '../src/params.ts';
 
 const match = (name: keyof typeof params, value: string) => params[name]['~standard'].validate(value);
@@ -15,6 +15,38 @@ describe('konnect\'s addresses', () => {
     expect(conversationHref('hub', 'channel', 'general', { as: 'ann-ops' })).toBe('/hub/c/channel/general');
     expect(memberHref('hub', 'bob-builder', 'agent')).toBe('/hub/agent/bob-builder');
     expect(memberHref('hub', 'bob', 'person')).toBe('/hub/profile/bob');
+  });
+
+  test('a message\'s address to give someone: a channel\'s is everyone\'s, a DM\'s names who shares it', () => {
+    expect(conversationHref('hub', 'channel', 'general', { message: 'm42', and: 'ann' })).toBe('/hub/c/channel/general?message=m42');
+    expect(conversationHref('hub', 'dm', 'bo', { message: 'm42', and: 'ann' })).toBe('/hub/c/dm/bo?message=m42&and=ann');
+    expect(conversationHref('hub', 'dm', 'bo b', { and: 'a&n' })).toBe('/hub/c/dm/bo%20b?and=a%26n');
+    expect(conversationHref('hub', 'dm', 'bo', { message: 'm42' })).toBe('/hub/c/dm/bo?message=m42');
+  });
+
+  test('a direct conversation, as whoever opens a link to it has it: their own, their agent\'s, or none of theirs', () => {
+    const members = [
+      { actor: 'ann', kind: 'person', owner: null }, { actor: 'bo', kind: 'person', owner: null }, { actor: 'cy', kind: 'person', owner: null },
+      { actor: 'ann-kj', kind: 'agent', owner: 'ann' }, { actor: 'bo-builder', kind: 'agent', owner: 'bo' },
+    ] as const;
+    const of = (a: string, b: string, me: string | undefined, known = true) => dmAddressFor('hub', [a, b], 'm1', me, known ? members : undefined);
+    // Either side's own conversation is with the other, whichever way the link names them, and needs no members to tell.
+    expect(of('ann', 'bo', 'ann', false)).toBe('/hub/c/dm/bo?message=m1');
+    expect(of('ann', 'bo', 'bo', false)).toBe('/hub/c/dm/ann?message=m1');
+    expect(of('bo', 'ann', 'bo')).toBe('/hub/c/dm/ann?message=m1');
+    // An agent's owner reads it under the agent, whichever side the agent is.
+    expect(of('bo', 'ann-kj', 'ann')).toBe('/hub/agent/ann-kj/with/bo?message=m1');
+    expect(of('ann-kj', 'bo', 'ann')).toBe('/hub/agent/ann-kj/with/bo?message=m1');
+    expect(of('ann-kj', 'bo-builder', 'bo')).toBe('/hub/agent/bo-builder/with/ann-kj?message=m1');
+    // Their own conversation with their agent is their own, not the agent's.
+    expect(of('ann', 'ann-kj', 'ann')).toBe('/hub/c/dm/ann-kj?message=m1');
+    // Anyone else has no such conversation; someone else's agent is not theirs.
+    expect(of('ann', 'bo', 'cy')).toBeNull();
+    expect(of('ann', 'bo-builder', 'cy')).toBeNull();
+    // Not known until who they are is, and for an agent's the team's members.
+    expect(of('ann', 'bo', undefined)).toBeUndefined();
+    expect(of('bo', 'ann-kj', 'ann', false)).toBeUndefined();
+    expect(dmAddressFor('hub', ['ann', 'bo'], undefined, 'bo', members)).toBe('/hub/c/dm/ann');
   });
 
   test('the tab an address is under: a tab\'s own screen, Activity\'s capped messages under Activity, what the person\'s agents are told under Agents, their own agents\' pages too', () => {
