@@ -11,6 +11,7 @@
   import type { GridRow } from './activity-grid.ts';
   import type { ActivityStore } from './activity-store.svelte.ts';
   import ActivityRowView, { type RowApi } from './ActivityRow.svelte';
+  import { goingTo } from './go-to-message.ts';
   import { contextId, type ContextState } from './match-context.svelte.ts';
   import { conversationHref } from './routes.ts';
 
@@ -49,7 +50,9 @@
       case 'Enter': {
         const c = row.conversation;
         if (c.kind === 'dm' && c.as) return;
-        void goto(conversationHref(team, c.kind, c.kind === 'channel' ? c.name : c.with, { message: card.dataset.card! }));
+        const href = conversationHref(team, c.kind, c.kind === 'channel' ? c.name : c.with, { message: card.dataset.card! });
+        goingTo(href);
+        void goto(href);
         break;
       }
       default: return;

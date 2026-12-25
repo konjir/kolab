@@ -106,12 +106,32 @@ test('Open on the reply the conversation is opened at already goes back to it, t
   for (let i = 0; i < 40; i++) await bo.sendChannelMessage(channel, `${channel} ${i}`);
   const said = (await bo.sendChannelMessage(channel, 'I am', { replyTo: asked })).sent.id;
   await signIn(page, `/hub/c/channel/${channel}?message=${said}`);
+  const list = page.getByTestId('message-list');
   await expect(row(page, said)).toBeInViewport();
-  await page.getByTestId('message-list').evaluate((l) => { l.scrollTop = 0; });
+  // Placed first: until then, the list puts itself back at the message.
+  await expect(list).toHaveAttribute('data-placed', 'true');
+  await list.evaluate((l) => { l.scrollTop = 0; });
+  await expect(row(page, asked)).toBeInViewport();
   await expect(row(page, said)).not.toBeInViewport();
   await row(page, asked).getByTestId('replies-open').click();
   await line(page, said).getByTestId('reply-line-open').click();
   await expect(dialog(page)).toBeHidden();
+  await expect(row(page, said)).toBeInViewport();
+  await expect(row(page, said).locator('.msg')).toBeFocused();
+
+  // With the Pins panel open beside it, which the reply's address closes; and opening that again moves nothing.
+  await page.goto(`${KONNECT}/hub/c/channel/${channel}?message=${said}&pins=%23${channel}`);
+  await expect(row(page, said)).toBeInViewport();
+  await expect(list).toHaveAttribute('data-placed', 'true');
+  await list.evaluate((l) => { l.scrollTop = 0; });
+  await expect(row(page, asked)).toBeInViewport();
+  await page.evaluate(() => { const a = document.createElement('a'); a.href = location.href; a.id = 'same'; a.textContent = 'same'; document.querySelector('[data-testid="conversation"]')!.append(a); });
+  await page.locator('#same').click();
+  await page.waitForTimeout(500);
+  expect(await list.evaluate((l) => l.scrollTop)).toBe(0);
+  await row(page, asked).getByTestId('replies-open').click();
+  await line(page, said).getByTestId('reply-line-open').click();
+  await expect(page).toHaveURL(`${KONNECT}/hub/c/channel/${channel}?message=${said}`);
   await expect(row(page, said)).toBeInViewport();
   await expect(row(page, said).locator('.msg')).toBeFocused();
 });

@@ -8,6 +8,7 @@
   import { tick, untrack } from 'svelte';
   import { page } from '$app/state';
   import { Icon } from '@konjir/browser-ui';
+  import { goingTo } from './go-to-message.ts';
   import { replies } from './replies.svelte.ts';
   import RepliesList from './RepliesList.svelte';
 
@@ -25,10 +26,15 @@
   });
   $effect(() => { void page.url.href; untrack(() => replies.close()); });
   $effect(() => () => replies.close());
+  function onclick(e: MouseEvent) {
+    if (e.target === dialog) return replies.close();
+    // A link followed in this window, to a message perhaps (Open, a quote): the conversation under this may be at it already.
+    const a = (e.target as Element).closest('a[href]');
+    if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) goingTo(a.getAttribute('href')!);
+  }
 </script>
 
-<dialog bind:this={dialog} class="replies" aria-labelledby="replies-title" data-testid="replies" onclose={() => { if (!dialog?.open) replies.close(); }}
-  onclick={(e) => { if (e.target === dialog) replies.close(); }}>
+<dialog bind:this={dialog} class="replies" aria-labelledby="replies-title" data-testid="replies" onclose={() => { if (!dialog?.open) replies.close(); }} {onclick}>
   {#if of}
     <div class="inner">
       <header>

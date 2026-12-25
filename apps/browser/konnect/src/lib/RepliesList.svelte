@@ -59,8 +59,6 @@
   // The message whose replies these are, met again in a context: they are here, from the top.
   let scroller = $state<HTMLElement>();
   const fromContext = (m: Msg) => { if (m.id === of.m.id) scroller?.scrollTo({ top: 0 }); else replies.into({ conversation: c, m }); };
-  // A plain click goes there in this window: closed though the address is the one it is at already.
-  const opening = (e: MouseEvent) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) replies.close(); };
 </script>
 
 {#snippet who(m: Msg)}
@@ -103,7 +101,7 @@
               {@render who(m)}
               <MessageBody {m} {agent} fold={long ? { folded, toggle: () => { if (folded) unfolded.add(m.id); else unfolded.delete(m.id); } } : undefined} />
               <div class="acts">
-                {#if to}<a class="act" href={to} onclick={opening} data-testid="reply-line-open"><Icon name="open" size={14} weight={2} />Open</a>{/if}
+                {#if to}<a class="act" href={to} data-testid="reply-line-open"><Icon name="open" size={14} weight={2} />Open</a>{/if}
                 <!-- What was cleared has no context: that is read as Activity reads, after the mark. -->
                 {#if !of.cleared || m.id > of.cleared}<button type="button" class="act" aria-expanded={!!state} aria-controls={contextId(row)} onclick={(e) => void contexts.toggle(row, e)} data-testid="reply-line-context"><Icon name="cards" size={14} weight={2} />{state ? 'Hide context' : 'Show context'}</button>{/if}
                 {#if m.has_replies || store.replied.has(m.id)}<button type="button" class="act" onclick={() => into(m)} aria-label="Replies to {senderName(m, memberList)}" data-testid="reply-line-replies"><Icon name="reply" size={14} weight={2} />Replies</button>{/if}
