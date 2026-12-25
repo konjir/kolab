@@ -434,6 +434,24 @@ test('only konnect\'s app\'s sign-in registers a device, unregisters one or sets
   expect((await pushed()).messages.map((m) => m.to).sort()).toStrictEqual([token('real'), token('tablet')]);
 });
 
+test('konnect in a browser reads and sets notification prefs (Lee, 2026-12-24): its own sign-in, the client konjir-web, on whatever host it is deployed; a level left out stays as it was', async () => {
+  const { konnect } = await hub();
+  // Bo's sign-in to konnect's own pages, as its callback leaves one: a grant of the server's built-in web client.
+  const web = await appSignIn(konnect, 'bo', 'hub');
+  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [web.session]);
+  expect(await konnect.notificationPrefs(web.access)).toStrictEqual({ team: 'hub', level: 'mentions_and_dms', muted_channels: [], hide_preview: false, agents: { 'bo-claude': 'stuck' } });
+  // What is left out stays as it was, the level too: nothing chosen yet, it is the default.
+  expect(await konnect.setNotificationPrefs(web.access, { agents: { claude: 'all' } })).toStrictEqual({ team: 'hub', level: 'mentions_and_dms', muted_channels: [], hide_preview: false, agents: { 'bo-claude': 'all' } });
+  expect(await konnect.setNotificationPrefs(web.access, { level: 'all' })).toMatchObject({ level: 'all', agents: { 'bo-claude': 'all' } });
+  expect(await konnect.setNotificationPrefs(web.access, { hide_preview: true })).toMatchObject({ level: 'all', hide_preview: true });
+  expect(await konnect.setNotificationPrefs(web.access, { muted_channels: ['general'], agents: { claude: 'never' } })).toStrictEqual({ team: 'hub', level: 'all', muted_channels: ['general'], hide_preview: true, agents: { 'bo-claude': 'never' } });
+  expect(await konnect.setNotificationPrefs(web.access, { level: null })).toMatchObject({ level: 'all' });
+  expect(await konnect.notificationPrefs(web.access)).toMatchObject({ level: 'all', muted_channels: ['general'], hide_preview: true });
+  expect(await rejection(konnect.setNotificationPrefs(web.access, { level: 'loud' }))).toMatch(/LimitError: level is one of all, mentions_and_dms, none/);
+  // A phone's device is still the installed app's sign-in alone to register.
+  expect(await rejection(konnect.registerPushDevice(web.access, token('w'), 'ios'))).toMatch(/registering a device for push is for konnect's own app only/);
+});
+
 test('a device Expo says is no longer registered is forgotten; other refusals are logged and not retried', async () => {
   const { konnect, ann, bo, cy, phone, pushed } = await hub({
     answer: (m) => (m.to === token('gone') ? { ok: false, unregistered: true, error: 'DeviceNotRegistered' }
