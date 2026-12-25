@@ -15,6 +15,8 @@
   the address (`?pins=<conversation>`), beside what is open on a desk (where an artifact's panel
   goes, which takes the place first) and a sheet over it on a phone; and the popover that pins.
 
+  A message's replies (#lib/Replies.svelte): drawn here, over whichever screen has the message.
+
   The finder (#lib/finder): drawn here, opened by ⌘K or Ctrl+K anywhere but over another modal (a
   lightbox, Link to…), and each conversation opened is recorded for its Recent.
 -->
@@ -27,6 +29,7 @@
   import { channelsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { conversationHref, teamHome, teamHref } from '#lib/routes.ts';
   import { session } from '#lib/session.svelte.ts';
+  import Replies from '#lib/Replies.svelte';
   import TabBar from '#lib/TabBar.svelte';
   import Toast from '#lib/Toast.svelte';
   import { McpHttpError } from '@konjir/konnect-client/mcp';
@@ -189,6 +192,7 @@
       {#key pinsOpen}<PinsPanel to={pinsOpen} sheet={!desk.current} onClose={closePins} onJump={jumpTo} />{/key}
     {/if}
     <PinEditor />
+    <Replies team={data.team} />
     <Finder team={data.team} />
   {/if}
 </div>

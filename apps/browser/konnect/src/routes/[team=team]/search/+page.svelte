@@ -17,17 +17,15 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { tick } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { keys, whenAgentsUpdate } from '@konjir/konnect-client/query';
   import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
-  import type { SearchResult } from '@konjir/types';
-  import type { GridRow } from '#lib/activity-grid.ts';
   import { activityStore } from '#lib/activity-store.svelte.ts';
-  import ActivityRowView, { type RowApi } from '#lib/ActivityRow.svelte';
+  import MatchContext from '#lib/MatchContext.svelte';
+  import { MatchContexts } from '#lib/match-context.svelte.ts';
   import { senderName } from '#lib/names.ts';
   import { membersQuery } from '#lib/queries.svelte.ts';
+  import { replies } from '#lib/replies.svelte.ts';
   import { conversationHref, searchHref, teamHome } from '#lib/routes.ts';
   import { conversationTitle, excerptParts, groupPages, matchRow, resultHref, SEARCH_AS_YOU_TYPE_MS, searchable, searchBudget } from '#lib/search.ts';
   import Screen from '#lib/Screen.svelte';
@@ -93,18 +91,8 @@
   // An update of the person's agents' resource: the agents' conversations open here read their newest end again.
   $effect(() => { const s = store; return whenAgentsUpdate(data.team, () => void s.refreshAgentConversations()); });
   const rows = $derived(new Map(groups.flatMap((g) => g.results.map((r) => [r.id, matchRow(r)] as const))));
-  /** The results whose context is open, and how its reading went. */
-  const opened = new SvelteMap<string, 'reading' | 'ready' | 'gone' | 'failed'>();
-  async function toggle(r: SearchResult) {
-    if (opened.has(r.id)) { opened.delete(r.id); return; }
-    const row = rows.get(r.id) ?? matchRow(r);
-    const s = store;
-    if (s.stretchOf(row)) { opened.set(r.id, 'ready'); return; }
-    opened.set(r.id, 'reading');
-    let said: 'ready' | 'gone' | 'failed';
-    try { said = (await s.seed(row)) ? 'ready' : 'gone'; } catch { said = 'failed'; }
-    if (opened.has(r.id)) opened.set(r.id, said);
-  }
+  /** The results whose context is open. */
+  const contexts = new MatchContexts(() => store);
   // Another result marked faintly in a strip: its marker scrolls the list to it.
   const rowOf = (message: string) => (rows.has(message) ? `search:${message}` : undefined);
   async function toResult(rowId: string) {
@@ -114,42 +102,6 @@
     el.focus({ preventScroll: true });
   }
 
-  // The keyboard on a row's cards: ← and → the card before and after, Home and End its ends, Escape
-  // back to the match, Enter the conversation at that card (none for an agent's). Tab moves on.
-  const apis = new Map<string, RowApi>();
-  const register = (row: string, api: RowApi | undefined) => { if (api) apis.set(row, api); else apis.delete(row); };
-  const stops = new SvelteMap<string, string>();
-  function onCardKey(e: KeyboardEvent, row: GridRow) {
-    const card = (e.target as HTMLElement).closest<HTMLElement>('[data-card]');
-    const api = apis.get(row.id);
-    if (!card || card !== e.target || !api) return;
-    const ids = api.ids();
-    const at = ids.indexOf(card.dataset.card!);
-    const cardTo = (j: number) => { const id = ids[Math.max(0, Math.min(ids.length - 1, j))]; if (id && id !== ids[at]) { stops.set(row.id, id); void api.focus(id); } };
-    switch (e.key) {
-      case 'ArrowLeft': cardTo(at + 1); break;
-      case 'ArrowRight': cardTo(at - 1); break;
-      case 'Home': cardTo(ids.length - 1); break;
-      case 'End': cardTo(0); break;
-      case 'Escape': stops.set(row.id, row.anchor); void api.back(true); break;
-      case 'Enter': {
-        const c = row.conversation;
-        if (c.kind === 'dm' && c.as) return;
-        void goto(conversationHref(data.team, c.kind, c.kind === 'channel' ? c.name : c.with, { message: card.dataset.card! }));
-        break;
-      }
-      default: return;
-    }
-    e.preventDefault();
-  }
-  // Opened by the keyboard, the match's card takes the focus once it is drawn.
-  async function openFrom(r: SearchResult, e: MouseEvent) {
-    const was = opened.has(r.id);
-    await toggle(r);
-    if (was || e.detail !== 0) return;
-    await tick();
-    document.querySelector<HTMLElement>(`#ctx-${CSS.escape(r.id)} [data-card="${CSS.escape(r.id)}"]`)?.focus({ preventScroll: true });
-  }
   const status = $derived(waiting ? 'Waiting a moment before searching again…' : !q
     ? (typed.trim() ? 'Keep typing, or press Enter to search.' : 'Find words in every channel and your direct messages: "a phrase" in order, or -word to leave one out.')
     : search.isError ? undefined : search.isPending ? 'Searching…' : count === 0 ? `Nothing found for “${q}”${where ? ` in ${where}` : ''}.` : undefined);
@@ -182,7 +134,7 @@
           {#each g.results as r (r.id)}
             {@const who = byActor.get(r.from)}
             {@const href = resultHref(data.team, r)}
-            {@const state = opened.get(r.id)}
+            {@const state = contexts.state(r.id)}
             {@const row = rows.get(r.id)}
             {#snippet body()}
               <Avatar name={who?.kind === 'agent' ? (who.owner ?? r.from) : r.from} agent={who?.kind === 'agent'} size={24} />
@@ -195,29 +147,19 @@
               {#if href}
                 <a class="result" {href} data-testid="result-{r.id}">{@render body()}</a>
                 <button type="button" class="context" aria-expanded={!!state} aria-controls="ctx-{r.id}" data-testid="context-{r.id}"
-                  title={state ? 'Hide the conversation around it' : 'Show the conversation around it'} onclick={(e) => void openFrom(r, e)}>
+                  title={state ? 'Hide the conversation around it' : 'Show the conversation around it'} onclick={(e) => void contexts.toggle(row!, e)}>
                   <Icon name="cards" size={16} weight={2} /><span class="context-label">{state ? 'Hide context' : 'Show context'}</span>
                 </button>
               {:else}
                 <button type="button" class="result whole" aria-expanded={!!state} aria-controls="ctx-{r.id}" data-testid="result-{r.id}"
-                  title={state ? 'Hide the conversation around it' : 'Show the conversation around it'} onclick={(e) => void openFrom(r, e)}>
+                  title={state ? 'Hide the conversation around it' : 'Show the conversation around it'} onclick={(e) => void contexts.toggle(row!, e)}>
                   {@render body()}<span class="context whole-hint" aria-hidden="true"><Icon name="cards" size={16} weight={2} /></span>
                 </button>
               {/if}
             </div>
             {#if state && row}
-              <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <div class="ctx" id="ctx-{r.id}" data-testid="context-row-{r.id}" data-state={state} onkeydown={(e) => onCardKey(e, row)}>
-                {#if state === 'gone'}
-                  <p class="k-hint ctx-note" data-testid="context-gone">This conversation can't be read any more, or the message is no longer in it.</p>
-                {:else if state === 'failed'}
-                  <p class="k-problem ctx-note" role="alert">Couldn't read the conversation around this. Hide it and show it again to try once more.</p>
-                {:else}
-                  {#if state === 'reading'}<p class="k-hint ctx-note reading" role="status">Reading…</p>{/if}
-                  <ActivityRowView team={data.team} {row} {store} members={members.data?.members} me={undefined}
-                    tabStop={stops.get(row.id) ?? row.anchor} {rowOf} onCardFocus={(rid, card) => stops.set(rid, card)} onToRow={(rid) => void toResult(rid)} {register} />
-                {/if}
-              </div>
+              <MatchContext team={data.team} {row} {state} {store} members={members.data?.members} {rowOf} onToRow={(rid) => void toResult(rid)}
+                onReplies={(row, m) => replies.open({ conversation: row.conversation, m })} />
             {/if}
           {/each}
         </div>
@@ -248,9 +190,6 @@
   .context { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); margin: 0; padding: 0 12px; border: 0; background: none; color: var(--accent); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
   button.context:hover { background: var(--accent-soft); }
   .whole-hint { align-self: center; padding: 0 0 0 8px; min-height: 0; }
-  .ctx { border-top: 1px solid var(--line); }
-  .ctx-note { margin: 0; padding: 10px 16px 0; font-size: var(--fs-sm); }
-  .ctx :global(.arow) { border-bottom: 0; }
   @media (max-width: 599px) { .context-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .context { width: var(--tap); padding: 0; justify-content: center; } }
   .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .meta { display: flex; align-items: baseline; gap: 8px; }

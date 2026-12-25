@@ -20,7 +20,10 @@
   Search draws one too, for a result's Show context (a `match`, activity-grid.ts's GridRow): its
   header names the sender ("bo wrote this"), its button reads Back to match, and it may come with
   its matched message alone, its stretch read after (the store's seed), when it is placed again at
-  the match. One of the person's agents' conversations (`as`) has no Open: no screen shows it.
+  the match. One of the person's agents' conversations (`as`) has no Open: no screen shows it. A message's
+  replies draw one too, for a reply's Show context (an `answer`), as Search does.
+
+  A card whose message has replies has Replies, which shows them (`onReplies`).
 -->
 <script lang="ts" module>
   /** What the grid asks of a row for the keyboard. */
@@ -67,25 +70,27 @@
     onToRow: (row: string) => void;
     /** Answers a message of the row from here. */
     onReply?: (row: GridRow, m: Msg) => void;
+    /** Shows the replies to a message of the row. */
+    onReplies: (row: GridRow, m: Msg) => void;
     /** The id of the message being answered from this row. */
     answering?: string;
     register: (row: string, api: RowApi | undefined) => void;
   }
-  let { team, row, store, members, me, index, setsize, tabStop, rowOf, onCardFocus, onToRow, onReply, answering, register }: Props = $props();
+  let { team, row, store, members, me, index, setsize, tabStop, rowOf, onCardFocus, onToRow, onReply, onReplies, answering, register }: Props = $props();
 
   const stretch = $derived(store.stretchOf(row));
   const view = $derived(store.views.get(row.id));
   const span = $derived(stretch ? shownSpan(stretch.ids, view?.from, view?.to) : [0, 0]);
   const shownIds = $derived(stretch ? stretch.ids.slice(span[0], span[1] + 1) : [row.anchor]);
   // As drawn: oldest first, so newest at the right.
-  const cards = $derived(shownIds.toReversed().map((id) => store.messages.get(id) ?? (id === row.anchor ? toMsg(row.message) : undefined)).filter((m) => m !== undefined));
+  const cards = $derived(shownIds.toReversed().map((id) => store.messages.get(id) ?? (id === row.anchor ? ('read_at' in row.message || 'channel' in row.message ? toMsg(row.message) : row.message) : undefined)).filter((m) => m !== undefined));
   const marked = $derived(new Set(row.marked));
   const open = $derived(new Set(view?.open ?? []));
   const hasNewer = $derived(!!stretch && (span[0] > 0 || stretch.newer !== null));
   const hasOlder = $derived(!!stretch && (span[1] < stretch.ids.length - 1 || stretch.older !== null));
 
   const c = $derived(row.conversation);
-  const match = $derived(row.kind === 'match');
+  const match = $derived(row.kind === 'match' ? 'match' : row.kind === 'answer' ? 'reply' : undefined);
   const where = $derived(c.kind === 'channel' ? `#${c.name}` : c.as ? conversationTitle({ kind: 'dm', name: c.with, as: c.as }, members) : displayName(c.with, members));
   const partner = $derived(c.kind === 'dm' ? members?.find((x) => x.actor === c.with) : undefined);
   const gone = $derived(c.kind === 'dm' && isGone(c.with, row.message.from === c.with ? row.message.from_deleted : 'to_deleted' in row.message && row.message.to_deleted));
@@ -298,8 +303,8 @@
     </p>
     <span class="tools">
       {#if away}
-        <button type="button" class="tool" onclick={() => void api.back()} data-testid="back-to-mention" title={match ? 'Back to the match' : 'Back to the mention'}>
-          <Icon name="history" size={16} weight={2} /><span class="tool-label">{match ? 'Back to match' : 'Back to mention'}</span>
+        <button type="button" class="tool" onclick={() => void api.back()} data-testid="back-to-mention" title="Back to the {match ?? 'mention'}">
+          <Icon name="history" size={16} weight={2} /><span class="tool-label">Back to {match ?? 'mention'}</span>
         </button>
       {/if}
       {#if href(row.anchor)}
@@ -318,6 +323,7 @@
           <MessageCard {m} {members} parent={m.reply_to ? store.messages.get(m.reply_to) : undefined} parentHref={m.reply_to ? href(m.reply_to) : undefined}
             mark={marked.has(m.id) ? 'mention' : faint ? 'faint' : undefined} {match}
             toRow={other ? () => onToRow(other) : undefined}
+            onReplies={store.replied.has(m.id) ? () => onReplies(row, m) : undefined}
             onReply={canReply ? () => onReply?.(row, m) : undefined} answering={answering === m.id}
             open={open.has(m.id)} onToggle={() => store.toggleOpen(row.id, m.id)}
             tabindex={tabStop === m.id ? 0 : -1} rowId={row.id} onfocus={() => onCardFocus(row.id, m.id)} />

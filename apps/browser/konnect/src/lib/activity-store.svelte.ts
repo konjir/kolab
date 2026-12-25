@@ -21,6 +21,8 @@ export interface RowPos { id: string; dx: number }
 export class ActivityStore {
   /** Every message loaded, by id. */
   readonly messages = new SvelteMap<string, Msg>();
+  /** The messages known to have replies: konnect said so (has_replies), or one was loaded. A reply that comes live is one, so nothing is read again for it. */
+  readonly replied = new SvelteSet<string>();
   /** Each conversation's loaded stretches. */
   readonly stretches = new SvelteMap<ConvKey, Piece[]>();
   /** What each row shows, by row id. */
@@ -51,6 +53,8 @@ export class ActivityStore {
     for (const m of messages) {
       const had = this.messages.get(m.id);
       if (!had || JSON.stringify(had) !== JSON.stringify(m)) this.messages.set(m.id, m);
+      if (m.has_replies) this.replied.add(m.id);
+      if (m.reply_to) this.replied.add(m.reply_to);
     }
   }
 

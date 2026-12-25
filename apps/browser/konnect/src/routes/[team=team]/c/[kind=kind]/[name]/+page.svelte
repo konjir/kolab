@@ -44,6 +44,7 @@
   import Screen from '#lib/Screen.svelte';
   import { at as handle, displayName, groupOptions, handleOf, isGone, mentionsFor, replyMentions, senderName } from '#lib/names.ts';
   import { channelsQuery, conversationsQuery, meQuery, membersQuery } from '#lib/queries.svelte.ts';
+  import { replies } from '#lib/replies.svelte.ts';
   import { nonce, type ShownMsg } from '#lib/thread.ts';
   import { agentNotes, noteWords } from '#lib/waiting.ts';
   import { conversationQuery, keys, markedRead, oldestFirst, readNewer, readNewest, shortOfNewest, type ConversationData } from '@konjir/konnect-client/query';
@@ -372,6 +373,7 @@
         {jumping}
         {jumpFailed}
         onReply={partnerGone ? undefined : reply}
+        onReplies={(m) => replies.open({ conversation: data.kind === 'channel' ? { kind: 'channel', name: data.name } : { kind: 'dm', with: data.name }, m, cleared: earlier && !!cleared && m.id <= cleared.before })}
         onRetry={(m) => void send(m.message, m)}
         onSaveCode={canPost ? saveCode : undefined}
         {pins}

@@ -352,3 +352,22 @@ cleared conversation's turns and windows.
   the reply being written.
 - `apps/browser/konnect/e2e/activity.spec.ts`, covering every e2e case the plan lists.
 - `e2e/mentions.spec.ts` reaches the list through the switch now.
+
+## Replies
+
+Built 2026-12-24 (Lee: flag the messages that have replies, and read those when a button is clicked).
+A message with replies has a **Replies** button, under it in its conversation and at the foot of its
+card in Activity and in Search's Show context. It opens a dialog, a sheet on a phone, drawn once in the
+team's layout (`replies.svelte.ts`, `Replies.svelte`, `RepliesList.svelte`): the message, then what
+answers it, oldest first, 50 at a time, in Search's rows.
+
+- **The flag** is `has_replies` on the message, from the server (one look in the index on `reply_to`
+  for each message listed). A message a loaded one answers counts too, so a reply that comes live
+  shows the button with nothing read again. In a conversation opened at an older message, short of
+  its newest, a new reply isn't loaded, so its button waits for the next read of that page.
+- **The replies** are read when the dialog opens, never before (`konjir_list_replies`), and again by a
+  live update while it is open. They are direct replies alone: one with its own has Replies, a level
+  down, with Back.
+- **Each reply** has Open (its conversation at it) and Show context, Search's own, now shared
+  (`MatchContext.svelte`, `match-context.svelte.ts`). One in an agent's conversation has no Open.
+- Going anywhere closes it, and closing puts the focus back on the button. Nothing is marked read.

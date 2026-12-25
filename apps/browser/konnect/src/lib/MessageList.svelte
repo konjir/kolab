@@ -34,6 +34,9 @@
   it again. Which are unfolded is kept here, so a row scrolled away and back stays as it was left.
   The message the conversation is opened at is never folded: what was searched for may be past the
   fold. Copy takes the whole message either way.
+
+  A message with replies has Replies under it (`onReplies`), which shows them: one konnect says has
+  some, or one a message loaded answers, so a reply that comes live shows it at once.
 -->
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
@@ -70,6 +73,8 @@
     /** The parent couldn't get there: the button says so, and tries again. */
     jumpFailed?: boolean;
     onReply?: (m: ShownMsg) => void;
+    /** Shows a message's replies. */
+    onReplies: (m: ShownMsg) => void;
     onRetry?: (m: ShownMsg) => void;
     /** Whether the list is placed and at its newest end, for the parent (to mark what is read). */
     atNewest?: boolean;
@@ -88,7 +93,7 @@
     /** Messages up to this id are greyed: those the person cleared from a DM, shown again (Show earlier messages). */
     dimThrough?: string;
   }
-  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, jumping = false, jumpFailed = false, onReply, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, messageHref, goToMessage, dimThrough }: Props = $props();
+  let { team, messages, members, at, view, hasOlder, hasNewer, loadingOlder, loadingNewer, loadOlder, loadNewer, jumpToNewest, jumping = false, jumpFailed = false, onReply, onReplies, onRetry, atNewest = $bindable(false), empty, emptyState, onSaveCode, pins, messageHref, goToMessage, dimThrough }: Props = $props();
 
   const items = itemsContext();
   const qc = useQueryClient();
@@ -160,6 +165,7 @@
   $effect(() => { void view; untrack(() => unfolded.clear()); });
 
   const byActor = $derived(new Map((members ?? []).map((m) => [m.actor, m])));
+  const answered = $derived(new Set(messages.flatMap((m) => (m.reply_to && !m.pending ? [m.reply_to] : []))));
   const byId = $derived(new Map(messages.map((m) => [m.id, m])));
   let copied = $state(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -305,6 +311,9 @@
               {#if m.reply_to}{@const to = m.reply_to}<a class="quote" href={messageHref(to)} title="Go to the original message" onclick={(e) => toQuoted(e, to, m)} data-testid="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message)}` : 'Replying to an earlier message'}</a>{/if}
               <MessageBody {m} {agent} {onSaveCode} fold={long ? { folded, toggle: () => { if (folded) unfolded.add(m.id); else unfolded.delete(m.id); } } : undefined} />
               {#if m.capped}<p class="note stale">Past the agent reply cap: it woke no agent.</p>{/if}
+              {#if m.has_replies || answered.has(m.id)}
+                <button type="button" class="replies" onclick={() => onReplies(m)} aria-haspopup="dialog" aria-label="Replies to {gone ? DELETED_ACCOUNT : name}" data-testid="replies-open"><Icon name="reply" size={14} weight={2} />Replies</button>
+              {/if}
               {#if m.pending === 'sending'}<p class="note">Sending…</p>{/if}
               {#if m.pending === 'failed'}
                 <button type="button" class="note failed" onclick={() => onRetry?.(m)} data-testid="retry"><Icon name="failed" size={14} /> Not sent. Retry</button>
@@ -383,6 +392,10 @@
   time { font-size: var(--fs-xs); color: var(--ink-muted); }
   .quote { display: block; width: fit-content; box-sizing: border-box; max-width: min(80ch, 100%); margin: 0 0 2px; padding-left: 8px; border-left: 3px solid var(--line-strong); font-size: var(--fs-sm); color: var(--ink-muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .quote:hover { border-left-color: var(--accent); color: var(--ink); text-decoration: underline; }
+  .replies { position: relative; display: flex; align-items: center; gap: 5px; min-height: 26px; margin: 3px 0 2px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface-raised); color: var(--accent); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+  .replies:hover { background: var(--accent-soft); }
+  .replies:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  @media (pointer: coarse) { .replies::after { content: ''; position: absolute; inset: -9px -8px; } }
   .note { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--ink-muted); }
   .note.stale { color: var(--stale); }
   button.note.failed { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--boundary); cursor: pointer; }
