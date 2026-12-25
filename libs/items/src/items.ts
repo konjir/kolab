@@ -91,8 +91,12 @@ export interface ItemRef {
 /** Where links are read: the installation's origin (`https://konnect.example.com`) and the reader's team. Only links to that origin, in that team, count. */
 export interface LinkScope { origin: string; team: string }
 
-/** A channel's app link: `/<team>/c/channel/<name>`, with its origin before it in a message. */
-export const CHANNEL_LINK = /(?:https?:\/\/[^\s/]+)?\/([a-z0-9][a-z0-9-]{0,39})\/c\/channel\/([a-z0-9][a-z0-9-]{0,39})(?![\w-])/;
+/**
+ * A channel's app link: `/<team>/c/channel/<name>`, with its origin before it in a message. The
+ * channel's address with a query after it (`?message=<id>`, a message's own link) is an address of
+ * something in the channel, not the channel: it isn't one, and stays the whole link it was written as.
+ */
+export const CHANNEL_LINK = /(?:https?:\/\/[^\s/]+)?\/([a-z0-9][a-z0-9-]{0,39})\/c\/channel\/([a-z0-9][a-z0-9-]{0,39})(?![\w-]|\?[\w%])/;
 /** A channel by its name alone, as a message says it: `#deploy`. */
 export const CHANNEL_TAG = /^#([a-z0-9][a-z0-9-]{0,39})$/;
 /** Channels as konnect's core has them: by link, or by name. */

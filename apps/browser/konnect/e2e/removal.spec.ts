@@ -155,6 +155,10 @@ test('a conversation with Ann\'s agent, cleared from its row in Chats, from its 
   const earlier = page.getByTestId('message').filter({ hasText: `ask ${RUN}` });
   await expect(earlier).toHaveCount(2);
   await expect(earlier.first()).toHaveClass(/cleared/);
+  // A cleared message, shown again, has no link to share: its link would open the conversation without it.
+  await earlier.first().locator('.msg').hover();
+  await expect(earlier.first().getByTestId('reply')).toBeVisible();
+  await expect(earlier.first().getByTestId('share')).toHaveCount(0);
 
   // Sent with them shown, a message is there once they are hidden, too; and sent then, once they are
   // shown: with no live stream, whose signal would have each read again whatever sending did.

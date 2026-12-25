@@ -109,14 +109,16 @@ test('a link to a message in a conversation that isn\'t hers says so, and shows 
   const theirs = (await (await as('bo')).sendMessage('cy', `Between us two ${RUN}`)).sent.id;
   const link = `${KONNECT}/hub/c/dm/bo?message=${theirs}&and=cy`;
   const page = await open(link.slice(KONNECT.length));
-  await expect(page.getByTestId('missing')).toHaveText('The message this link is to is in bo\'s conversation with cy, which isn\'t yours to read: here is your own with bo.');
+  await expect(page.getByTestId('missing')).toHaveText('This link says its message is in cy\'s conversation with bo, which isn\'t yours to read: here is your own with bo.');
   await expect(page).toHaveURL(link);
   await expect(page.getByTestId('message-list')).toHaveAttribute('data-placed', 'true');
   await expect(page.getByTestId('conversation')).not.toContainText(`Between us two ${RUN}`);
 
-  // One that names nobody in the team says only that the message isn't here.
-  await page.goto(`${KONNECT}/hub/c/dm/bo?message=${theirs}&and=nobody-${RUN}`);
-  await expect(page.getByTestId('missing')).toHaveText('The message this link is to isn\'t in this conversation: here is its newest.');
+  // One that names nobody in the team, or only the member it is with, says just that the message isn't here.
+  for (const and of [`nobody-${RUN}`, 'bo']) {
+    await page.goto(`${KONNECT}/hub/c/dm/bo?message=${theirs}&and=${and}`);
+    await expect(page.getByTestId('missing')).toHaveText('The message this link is to isn\'t in this conversation: here is its newest.');
+  }
 });
 
 test('a link to a message of her agent\'s conversation leads her to it under the agent, whichever side shared it; Share there gives that address', async () => {
