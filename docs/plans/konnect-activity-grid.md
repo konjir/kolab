@@ -323,7 +323,8 @@ cleared conversation's turns and windows.
   `#` complete, and a reply to an agent's message in a channel mentions it.
 - **What is written** is kept by the person's Activity store (`activity-reply.svelte.ts`), by
   conversation, so words for one are never offered to another, and are there after going to a
-  conversation and back. Escape goes back to the card, keeping them. A reply konnect doesn't take comes
+  conversation and back. Escape goes back to the card, keeping them, and Reply or `R` there comes
+  back to them. The composer takes the focus only when asked to, never for a live update. A reply konnect doesn't take comes
   back with its words and why, and goes again under the same nonce, so it is never kept twice.
 - **Sent,** it comes in at the newest end of its row and takes the focus, if the row's stretch reaches
   that end; the toast's Open goes to it either way. Nothing of others' is marked read that sending in

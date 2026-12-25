@@ -187,4 +187,18 @@ describe('sent from the grid', () => {
     expect(off.stretchOf(match(90))!.newer).toStrictEqual({ around: 'm097' });
     expect(off.loading.size).toBe(0);
   });
+
+  it('reads the newest of the stretches that say they end there, an older one stale or not', async () => {
+    const k = fakeApi();
+    const s = new ActivityStore(k.api);
+    s.addRows([row(10, 13, 7, true)], false);
+    s.addRows([row(90, 97, 84, true)], true);
+    // The older one is the last put in, as after a scroll there.
+    s.stretches.set('channel:deploy', s.stretches.get('channel:deploy')!.toReversed());
+    await s.sent(deploy, msg(100));
+    s.stretches.set('channel:deploy', s.stretches.get('channel:deploy')!.toReversed());
+    await s.sent(deploy, msg(100));
+    expect(k.calls.map((c) => c.at?.around)).toStrictEqual(['m097', 'm100']);
+    expect(s.stretchOf(match(90))!.ids[0]).toBe('m100');
+  });
 });

@@ -85,4 +85,18 @@ describe('a send', () => {
     await again;
     expect(r.to?.m.id).toBe('c');
   });
+
+  it('is under way still when its message is opened again, after another, and closes it when it is sent', async () => {
+    const r = new ActivityReplies();
+    const h = held();
+    r.open(deploy('a'));
+    const first = r.send('first', h.post);
+    r.open(deploy('b'));
+    r.open(deploy('a'));
+    expect(r.sending).toBe(true);
+    expect(await r.send('again', h.post)).toBeUndefined();
+    h.ok(m('z'));
+    await first;
+    expect(r.to).toBeUndefined();
+  });
 });

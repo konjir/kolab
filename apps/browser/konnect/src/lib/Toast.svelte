@@ -1,6 +1,6 @@
 <!--
-  The toast toast.svelte.ts shows: at the foot of the screen, above a phone's tab bar (on a desk,
-  at the sidebar's foot), one line and its action. A status region, so a screen reader says it; its action is a button, and the toast
+  The toast toast.svelte.ts shows: at the foot of the screen, above a phone's tab bar, and a composer
+  docked over it (`--toast-lift`, ActivityReply's) (on a desk, at the sidebar's foot), one line and its action. A status region, so a screen reader says it; its action is a button, and the toast
   stays while it is pointed at or focused.
 -->
 <script lang="ts">
@@ -47,7 +47,7 @@
 </div>
 
 <style>
-  .toasts { position: fixed; left: 0; right: 0; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 50; display: flex; justify-content: center; padding: 0 12px; pointer-events: none; }
+  .toasts { position: fixed; left: 0; right: 0; bottom: calc(76px + var(--toast-lift, 0px) + env(safe-area-inset-bottom, 0px)); z-index: 50; display: flex; justify-content: center; padding: 0 12px; pointer-events: none; }
   .toast { pointer-events: auto; display: flex; align-items: center; gap: 6px; max-width: min(520px, 100%); box-sizing: border-box; padding: 6px 6px 6px 16px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--ink); color: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); font-size: var(--fs-sm); font-weight: 500; }
   .text { flex: 1; min-width: 0; }
   .act { min-height: var(--tap); padding: 0 12px; border: 0; border-radius: var(--r-md); background: none; color: var(--surface); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

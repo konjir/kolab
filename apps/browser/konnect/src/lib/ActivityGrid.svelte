@@ -132,10 +132,15 @@
     stop = { row: r.id, card: m.id };
     store.reply.open({ row: r.id, conversation: r.conversation, m });
     await tick();
+    // The card answered already, say after Escape: back to its words.
+    dock?.focus();
     const card = scroller?.querySelector(`[data-row="${CSS.escape(r.id)}"][data-card="${CSS.escape(m.id)}"]`);
     if (!card || !scroller) return;
     const under = card.getBoundingClientRect().bottom + 12 - scroller.getBoundingClientRect().bottom;
-    if (under > 0) scroller.scrollTop += under;
+    if (under <= 0) return;
+    // A phone's rows snap by their tops: anywhere between, the grid would go back to one, perhaps with the card under the composer.
+    if (phone) scroller.scrollTop = card.closest<HTMLElement>('.slot')!.offsetTop;
+    else scroller.scrollTop += under;
   }
   /** The focus to a card of a row that is drawn: none is scrolled to. */
   function focusCard(row: string, card: string) {
@@ -145,6 +150,14 @@
     void api.focus(card);
     return true;
   }
+  // From the composer, back to the card it answers, scrolled to if its row was let go; a row that
+  // left the grid (its channel deleted), to the first row drawn.
+  function backTo(to: ReplyTo) {
+    const i = indexOf(to.row);
+    if (i >= 0) void toRow(i, () => to.m.id);
+    else if (list.items[0]) void toRow(list.items[0].index);
+  }
+  let dock = $state<ReturnType<typeof ActivityReply>>();
   async function replied(to: ReplyTo, sent: Msg) {
     await store.sent(to.conversation, sent);
     await tick();
@@ -202,7 +215,7 @@
   {#if waiting > 0}
     <button type="button" class="pill" onclick={showNew} data-testid="new-mentions">{waiting} new mention{waiting === 1 ? '' : 's'} ↑</button>
   {/if}
-  <ActivityReply {team} reply={store.reply} {members} {me} onSent={(to, sent) => void replied(to, sent)} onBack={(to) => focusCard(to.row, to.m.id)} />
+  <ActivityReply bind:this={dock} {team} reply={store.reply} {members} {me} onSent={(to, sent) => void replied(to, sent)} onBack={backTo} />
 </div>
 
 <style>

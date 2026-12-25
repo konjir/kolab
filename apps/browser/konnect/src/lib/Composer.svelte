@@ -38,8 +38,8 @@
     groups?: GroupOption[];
     channels: string[];
     placeholder: string;
-    /** What is being answered; `mentions`: sending mentions its sender (a channel's reply to an agent), and the strip says so. */
-    replyTo?: { from: string; message: string; mentions?: boolean };
+    /** What is being answered, by its id; `mentions`: sending mentions its sender (a channel's reply to an agent), and the strip says so. */
+    replyTo?: { id: string; from: string; message: string; mentions?: boolean };
     onCancelReply: () => void;
     onSend: (text: string) => void;
     attach?: Snippet;
@@ -89,7 +89,10 @@
     field.style.height = 'auto';
     field.style.height = `${Math.min(field.scrollHeight, 180)}px`;
   });
-  $effect(() => { if (replyTo) field?.focus(); });
+  // Once for each message answered: what is said of it may change (its sender's name) while the person is elsewhere.
+  const answering = $derived(replyTo?.id);
+  $effect(() => { if (answering) field?.focus(); });
+  export function focus() { field?.focus(); }
 
   const write = (next: string) => { text = next; dismissed = false; };
   function send() {

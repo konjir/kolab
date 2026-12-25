@@ -390,7 +390,7 @@
           </p>
         {/if}
         <Composer bind:this={composer} {people} {groups} channels={channelNames} placeholder="Message {title}" {to}
-          replyTo={replyTo && { from: senderName(replyTo, memberList), message: replyTo.message, mentions: data.kind === 'channel' && replyMentions(replyTo, memberList, actor) }}
+          replyTo={replyTo && { id: replyTo.id, from: senderName(replyTo, memberList), message: replyTo.message, mentions: data.kind === 'channel' && replyMentions(replyTo, memberList, actor) }}
           onCancelReply={() => { replyTo = undefined; }} onSend={(t) => void send(t)}
           files={files.busy ? 'busy' : files.ids.length ? 'ready' : 'none'}
           room={files.room(page.url.origin)}
