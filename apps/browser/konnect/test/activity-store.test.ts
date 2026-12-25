@@ -34,6 +34,21 @@ describe('a live update', () => {
   });
 });
 
+describe('which messages have replies', () => {
+  it('are those konnect says so of, and those a message loaded answers, whatever order they are read in', () => {
+    const s = new ActivityStore(api);
+    const with_ = (r: ActivityRow, change: Record<number, Partial<ChannelMessage>>): ActivityRow => ({ ...r, window: { ...r.window!, messages: r.window!.messages.map((m) => ({ ...m, ...change[Number(m.id.slice(1))] }) as ChannelMessage) } });
+    s.addRows([with_(row(10, 13, 7, true), { 8: { has_replies: true } })], false);
+    expect([...s.replied]).toStrictEqual(['m008']);
+    // A reply that comes live says so of what it answers.
+    s.addRows([with_(row(14, 14, 9, true), { 14: { reply_to: 'm010' } })], true);
+    expect([...s.replied].sort()).toStrictEqual(['m008', 'm010']);
+    // An answer from before it was said takes nothing back.
+    s.addRows([row(10, 13, 7, true)], true);
+    expect(s.replied.has('m010')).toBe(true);
+  });
+});
+
 describe('whose store', () => {
   it('is one person\'s in one team, let go when someone else signs in or nobody is', () => {
     const ann = activityStore('ann', 'hub', api);

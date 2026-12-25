@@ -12,7 +12,7 @@
 
   Reply (`onReply`, in Activity) answers it from the grid: always there on the mention's own card and
   on a touch screen, and on the others when pointed at or focused; `answering` marks the card being
-  answered.
+  answered. Replies (`onReplies`), at its foot when it has some, shows them.
 
   The card is the row's stop for the keyboard (ActivityGrid moves between cards); what is inside it,
   links, Reply and Show all, comes after it with Tab.
@@ -32,12 +32,14 @@
     /** Its conversation opened at what it answers: where the quote goes. */
     parentHref?: string;
     mark?: 'mention' | 'faint';
-    /** A search's row: what is marked is results, not mentions. */
-    match?: boolean;
+    /** A search's row, or a reply's among a message's replies: what is marked is that, not mentions. */
+    match?: 'match' | 'reply';
     /** Another row's: its marker goes there. */
     toRow?: () => void;
     /** Answers it from here; none where it can't be answered. */
     onReply?: () => void;
+    /** Shows its replies; none where it has none. */
+    onReplies?: () => void;
     /** Whether it is the one being answered. */
     answering?: boolean;
     open: boolean;
@@ -46,7 +48,7 @@
     rowId: string;
     onfocus: () => void;
   }
-  let { m, members, parent, parentHref, mark, match = false, toRow, onReply, answering = false, open, onToggle, tabindex, rowId, onfocus }: Props = $props();
+  let { m, members, parent, parentHref, mark, match, toRow, onReply, onReplies, answering = false, open, onToggle, tabindex, rowId, onfocus }: Props = $props();
 
   const sender = $derived(members?.find((x) => x.actor === m.from));
   const agent = $derived(sender?.kind === 'agent');
@@ -72,7 +74,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="card" class:mention={mark === 'mention'} class:faint={mark === 'faint'} class:answering class:open class:over={over && !open}
   {tabindex} role="group" data-card={m.id} data-row={rowId} data-testid="card"
-  aria-label="{gone ? DELETED_ACCOUNT : name}, {fullDate}{mark === 'mention' ? (match ? ', the match' : ', addressed to you') : mark === 'faint' && match ? ', another match' : ''}" {onfocus}>
+  aria-label="{gone ? DELETED_ACCOUNT : name}, {fullDate}{mark === 'mention' ? (match ? `, the ${match}` : ', addressed to you') : mark === 'faint' && match ? ', another match' : ''}" {onfocus}>
   <header>
     <Avatar name={gone ? '?' : agent ? (sender?.owner ?? m.from) : m.from} agent={agent} size={22} />
     <span class="from">{gone ? DELETED_ACCOUNT : name}</span>
@@ -88,8 +90,11 @@
   <div class="content" {@attach watch}>
     <div class="grows"><MessageBody {m} agent={agent} /></div>
   </div>
-  {#if over || open}
-    <button type="button" class="more" onclick={onToggle} aria-expanded={open} data-testid="show-all">{open ? 'Show less' : 'Show all'}</button>
+  {#if over || open || onReplies}
+    <div class="foot">
+      {#if over || open}<button type="button" class="more" onclick={onToggle} aria-expanded={open} data-testid="show-all">{open ? 'Show less' : 'Show all'}</button>{/if}
+      {#if onReplies}<button type="button" class="more replies" {tabindex} onclick={onReplies} aria-haspopup="dialog" aria-label="Replies to {gone ? DELETED_ACCOUNT : name}" data-testid="card-replies"><Icon name="reply" size={13} weight={2} />Replies</button>{/if}
+    </div>
   {/if}
 </div>
 
@@ -128,7 +133,9 @@
   .content :global(.body), .content :global(.md) { font-size: var(--fs-sm); line-height: 1.4; }
   .card.open .content { overflow: visible; }
   .card.over .content { mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); }
-  .more { flex: none; align-self: flex-start; min-height: 24px; margin: 0; padding: 0 2px; border: 0; background: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 700; cursor: pointer; }
+  .foot { flex: none; display: flex; align-items: center; gap: 16px; }
+  .replies { display: inline-flex; align-items: center; gap: 4px; }
+  .more { flex: none; min-height: 24px; margin: 0; padding: 0 2px; border: 0; background: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 700; cursor: pointer; }
   .more:hover { text-decoration: underline; }
   /* A phone's finger gets --tap's reach without the card giving up its words: a larger hit area around each. */
   @media (pointer: coarse) { .more, .reply, button.other { position: relative; } .more::after, .reply::after, button.other::after { content: ''; position: absolute; inset: -10px -8px; } }

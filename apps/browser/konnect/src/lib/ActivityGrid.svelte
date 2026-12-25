@@ -28,6 +28,7 @@
   import type { ReplyTo } from './activity-reply.svelte.ts';
   import type { ActivityStore } from './activity-store.svelte.ts';
   import ActivityReply from './ActivityReply.svelte';
+  import { replies } from './replies.svelte.ts';
   import { conversationHref } from './routes.ts';
   import { createVirtualizer } from './virtualizer.svelte.ts';
 
@@ -206,7 +207,7 @@
         <div class="slot" data-index={v.index} style:top="{v.start}px" {@attach list.measure}>
           <ActivityRowView {team} row={r} {store} {members} {me} index={v.index} setsize={hasMore ? -1 : shown.length}
             tabStop={r.id === tabRow ? tabCard : undefined} {rowOf} onCardFocus={(row, card) => { stop = { row, card }; }}
-            onToRow={goToRow} onReply={(r, m) => void reply(r, m)} answering={store.reply.to?.row === r.id ? store.reply.to.m.id : undefined} {register} />
+            onToRow={goToRow} onReply={(r, m) => void reply(r, m)} onReplies={(r, m) => replies.open({ conversation: r.conversation, m })} answering={store.reply.to?.row === r.id ? store.reply.to.m.id : undefined} {register} />
         </div>
       {/each}
     </div>

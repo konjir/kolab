@@ -10,6 +10,7 @@
  * row's window is one; two that share a message are one stretch, so every row of a conversation that
  * reaches a message shows the same cards, read once.
  */
+import type { Msg } from '@konjir/konnect-client';
 import type { ActivityRow } from '@konjir/types';
 
 /** What lies past one end of a stretch: read on with `cursor`, read `around` a message, or nothing (its end). */
@@ -20,15 +21,20 @@ export interface Piece { ids: string[]; newer: Edge; older: Edge }
 
 /**
  * Where a row of the grid is: a channel, the person's own direct conversation with a member, or
- * (`as`, from Search alone) one of their own agents' with a member, which they read as its owner.
+ * (`as`, from Search alone, and its replies) one of their own agents' with a member, which they read as its owner.
  */
 export type GridConversation = { kind: 'channel'; name: string } | { kind: 'dm'; with: string; as?: string };
 
 /**
  * A row of the grid: one of Activity's (the server's ActivityRow), or a search's `match`, made from a
- * result (search.ts's matchRow): its id `search:<message>`, anchored on the result, marking it alone.
+ * result (search.ts's matchRow): its id `search:<message>`, anchored on the result, marking it alone;
+ * or an `answer`, made so from one of a message's replies (answerRow).
  */
-export type GridRow = Omit<ActivityRow, 'kind' | 'conversation'> & { kind: ActivityRow['kind'] | 'match'; conversation: GridConversation };
+export type GridRow = Omit<ActivityRow, 'kind' | 'conversation' | 'message'> & { kind: ActivityRow['kind'] | 'match' | 'answer'; conversation: GridConversation; message: ActivityRow['message'] | Msg };
+
+/** One of a message's replies as a row of the grid, for its Show context (RepliesList.svelte). */
+export const answerRow = (m: Msg, conversation: GridConversation): GridRow =>
+  ({ id: `answer:${m.id}`, kind: 'answer', conversation, anchor: m.id, marked: [m.id], by: m.from, at: m.sent_at, message: m });
 
 /**
  * A conversation's key: `channel:<name>`, `dm:<member>`, or for one of the person's agents' with a
@@ -99,7 +105,7 @@ export function agoLong(iso: string, now = Date.now()): string {
 }
 
 /** What a row says its sender did. */
-export const SAYS: Record<GridRow['kind'], string> = { mention: 'mentioned you', reply: 'replied to you', turn: 'wrote to you', match: 'wrote this' };
+export const SAYS: Record<GridRow['kind'], string> = { mention: 'mentioned you', reply: 'replied to you', turn: 'wrote to you', match: 'wrote this', answer: 'replied' };
 
 /** The gap a card divider shows between a newer card and the older one before it: none within an hour, hours within a day, else the older one's day. */
 export function gapLabel(newerIso: string, olderIso: string, now = Date.now()): string | undefined {
