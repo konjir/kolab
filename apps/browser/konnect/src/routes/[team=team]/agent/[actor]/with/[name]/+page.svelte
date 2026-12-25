@@ -16,6 +16,10 @@
   `as`), and so does the agent's page, which lists its conversations. An agent that isn't the
   person's own has no such screen, and it says so: konnect would refuse it. The person's own
   conversation with their agent is theirs, not the agent's with someone: its address opens that.
+
+  A message's Share gives this address at the message, which names both sides: opened by the other
+  side, or by the other side's owner where that is an agent too, it leads to the conversation as
+  they have it (routes.ts's dmAddressFor).
 -->
 <script lang="ts">
   import { afterNavigate, goto } from '$app/navigation';
@@ -30,7 +34,7 @@
   import { displayName, isGone } from '#lib/names.ts';
   import { meQuery, membersQuery } from '#lib/queries.svelte.ts';
   import { replies } from '#lib/replies.svelte.ts';
-  import { agentConversationHref, conversationHref, memberHref, teamHref } from '#lib/routes.ts';
+  import { agentConversationHref, conversationHref, dmAddressFor, memberHref, teamHref } from '#lib/routes.ts';
   import Screen from '#lib/Screen.svelte';
   import { session } from '#lib/session.svelte.ts';
 
@@ -53,10 +57,12 @@
   const otherName = $derived(otherGone ? DELETED_ACCOUNT : displayName(other, memberList));
   const title = $derived(`${agentName} and ${otherName}`);
 
-  // The person's own conversation with their agent is the conversation's own screen.
-  $effect(() => {
-    if (me.data && other === me.data.actor) void goto(conversationHref(team, 'dm', agent, { message: at }), { replace: true });
-  });
+  // The conversation as the person has it: their own with their agent is the conversation's own
+  // screen, and so is theirs with someone else's agent, which a link the agent's owner shared names
+  // this way; and where it is the other side that is their agent, it is read under that one.
+  const theirs = $derived(dmAddressFor(team, [agent, other], at, me.data?.actor, memberList));
+  const elsewhere = $derived(theirs && theirs !== agentConversationHref(team, agent, other, { message: at }) ? theirs : undefined);
+  $effect(() => { if (elsewhere) void goto(elsewhere, { replace: true }); });
 
   const convo = createInfiniteQuery(() => ({
     ...agentConversationQuery((t) => session.api(t), team, agent, other, at, agentNamed(mine, agent)),
@@ -102,7 +108,9 @@
 
 <Screen back={memberHref(team, agent, 'agent')} {title} bare testid="agent-conversation">
   <div class="conversation" data-at={at ?? ''}>
-    {#if yours === false}
+    {#if elsewhere}
+      <p class="state" role="status" data-testid="loading">Reading…</p>
+    {:else if yours === false}
       <div class="state" role="status" data-testid="agent-conversation-not-yours">
         <p class="lead">{mine ? `${agentName} isn't your agent` : `No agent ${agent} in ${team}`}</p>
         <p>Only an agent's owner reads its conversations, and only where both are members.</p>
@@ -135,6 +143,7 @@
           loadNewer={() => void convo.fetchPreviousPage()}
           jumpToNewest={toNewest}
           {messageHref}
+          messageLink={(id) => page.url.origin + agentConversationHref(team, agent, other, { message: id })}
           goToMessage={(id, from) => void goToMessage(id, from)}
         />
       {/if}

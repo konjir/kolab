@@ -3,7 +3,7 @@
  * under the team's name, `/<team>/…`, and a conversation is `/<team>/c/<kind>/<name>`, opened at a
  * message with `?message=<id>`. The root's own addresses (KONNECT_ROOT_ADDRESSES) are no team's.
  */
-import { KONNECT_ROOT_ADDRESSES } from '@konjir/types';
+import { KONNECT_ROOT_ADDRESSES, type Member } from '@konjir/types';
 
 const rootScreens: ReadonlySet<string> = new Set(KONNECT_ROOT_ADDRESSES);
 
@@ -47,14 +47,22 @@ export function tabOf(team: string, pathname: string, ownAgent?: (actor: string)
   return undefined;
 }
 
+/** The address's query: only what is set. */
+const query = (q: Record<string, string | undefined>) => {
+  const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1])).toString();
+  return s ? `?${s}` : '';
+};
+
 /**
  * A conversation: `message`, a message's id, which it opens at, marked. With `as`, one of the
  * person's own agents, a DM is that agent's with `name`, which has a screen of its own
- * (agentConversationHref).
+ * (agentConversationHref). With `and`, a DM's address is one to give someone: it names whose
+ * conversation with `name` it is, the person's who shares it, so whoever opens it is taken to that
+ * conversation as they have it (dmAddressFor). A channel is the same to everyone, and has none.
  */
-export function conversationHref(team: string, kind: Kind, name: string, extra: { message?: string; as?: string } = {}): string {
+export function conversationHref(team: string, kind: Kind, name: string, extra: { message?: string; as?: string; and?: string } = {}): string {
   if (kind === 'dm' && extra.as) return agentConversationHref(team, extra.as, name, extra);
-  return `/${seg(team)}/c/${kind}/${seg(name)}${extra.message ? `?${new URLSearchParams({ message: extra.message })}` : ''}`;
+  return `/${seg(team)}/c/${kind}/${seg(name)}${query({ message: extra.message, and: kind === 'dm' ? extra.and : undefined })}`;
 }
 
 /**
@@ -63,6 +71,24 @@ export function conversationHref(team: string, kind: Kind, name: string, extra: 
  */
 export const agentConversationHref = (team: string, agent: string, other: string, extra: { message?: string } = {}) =>
   `/${seg(team)}/agent/${seg(agent)}/with/${seg(other)}${extra.message ? `?${new URLSearchParams({ message: extra.message })}` : ''}`;
+
+/**
+ * The direct conversation between `a` and `b`, as `me` has it, opened at `message`: where a link to
+ * one of its messages that someone shared leads whoever opens it. Their own conversation with the
+ * other side, if they are one of the two; else their agent's, read under the agent, if one of the
+ * two is an agent of theirs. Null if it is neither: it isn't theirs to read. Undefined until that
+ * can be told (who they are, and for an agent's, the team's `members`).
+ */
+export function dmAddressFor(team: string, [a, b]: readonly [string, string], message: string | undefined, me: string | undefined, members: readonly Pick<Member, 'actor' | 'kind' | 'owner'>[] | undefined): string | null | undefined {
+  if (!me) return undefined;
+  if (me === a) return conversationHref(team, 'dm', b, { message });
+  if (me === b) return conversationHref(team, 'dm', a, { message });
+  if (!members) return undefined;
+  const mine = (actor: string) => members.some((m) => m.actor === actor && m.kind === 'agent' && m.owner === me);
+  if (mine(a)) return agentConversationHref(team, a, b, { message });
+  if (mine(b)) return agentConversationHref(team, b, a, { message });
+  return null;
+}
 
 /** Activity's list of channel messages past an agent's reply cap. */
 export const cappedHref = (team: string) => `/${seg(team)}/activity/capped`;
@@ -75,12 +101,6 @@ export const detailsHref = (team: string, channel: string) => `/${seg(team)}/det
 
 /** Search: `q` the words, `in` (`#channel` or `@member`) narrowing it to one conversation. */
 export const searchHref = (team: string, q = '', where?: string) => teamHref(team, 'search', { ...(q ? { q } : {}), ...(where ? { in: where } : {}) });
-
-/** The address's query: only what is set. */
-const query = (q: Record<string, string | undefined>) => {
-  const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1])).toString();
-  return s ? `?${s}` : '';
-};
 
 /** One of the person's agent profiles. */
 export const profileHref = (team: string, name: string) => `/${seg(team)}/profiles/${seg(name)}`;
