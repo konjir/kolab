@@ -7813,16 +7813,19 @@ export class Konnect {
   }
 
   /**
-   * Sets what the session's person is pushed of in its team (konjir_set_notification_prefs): a
-   * level (NOTIFICATION_LEVELS); when given, the channels they mute, by name, which replace the
-   * ones muted before; and when given, hide_preview, whether their pushes carry none of a message's
-   * words. Left out, each stays as it was (no muted channel, previews shown, at first). A muted
+   * Sets what the session's person is pushed of in its team (konjir_set_notification_prefs): when
+   * given, a level (NOTIFICATION_LEVELS); when given, the channels they mute, by name, which
+   * replace the ones muted before; and when given, hide_preview, whether their pushes carry none of
+   * a message's words. Left out, each stays as it was (mentions and direct messages, no muted
+   * channel, previews shown, at first). It is for konnect's own sign-ins: its app in a browser (its
+   * client konjir-web, the same on every deployment) and an installed app's. A muted
    * channel pushes nothing, a mention there included. Every name must be a channel of the team.
    * `agents`, when given, sets for each of their own agents it names (`<label>`, `<you>/<label>` or
    * its name) what they are pushed of it (AGENT_NOTIFY_LEVELS); the agents it leaves out keep theirs.
    */
-  async setNotificationPrefs(sessionId: string, prefs: { level: string; muted_channels?: string[] | null; hide_preview?: boolean | null; agents?: Record<string, string> | null }): Promise<NotificationPrefs> {
-    if (!(NOTIFICATION_LEVELS as readonly string[]).includes(prefs.level)) throw new LimitError(`level is one of ${NOTIFICATION_LEVELS.join(', ')}`);
+  async setNotificationPrefs(sessionId: string, prefs: { level?: string | null; muted_channels?: string[] | null; hide_preview?: boolean | null; agents?: Record<string, string> | null }): Promise<NotificationPrefs> {
+    const level = prefs.level ?? null;
+    if (level !== null && !(NOTIFICATION_LEVELS as readonly string[]).includes(level)) throw new LimitError(`level is one of ${NOTIFICATION_LEVELS.join(', ')}`);
     const hide = prefs.hide_preview ?? null;
     if (hide !== null && typeof hide !== 'boolean') throw new LimitError('hide_preview is true or false');
     const asked = prefs.muted_channels ?? null;
@@ -7834,7 +7837,7 @@ export class Konnect {
     for (const v of Object.values(agentsAsked ?? {})) if (!(AGENT_NOTIFY_LEVELS as readonly string[]).includes(v)) throw new LimitError(`each agent's choice is one of ${AGENT_NOTIFY_LEVELS.join(', ')}`);
     const s = await this.session(sessionId);
     this.personsOwn(s, 'chooses what they are told of');
-    await this.appSession(this.db, sessionId, { does: 'chooses what they are told of', doing: 'choosing what you are told of', instead: 'sign in with konnect\'s app' });
+    await this.appSession(this.db, sessionId, { does: 'chooses what they are told of', doing: 'choosing what you are told of', instead: 'sign in with konnect' }, false, { web: true });
     return this.inTransaction(async (tx) => {
       await this.pushMember(tx, s);
       let muted: string[] | null = null;
@@ -7860,21 +7863,21 @@ export class Konnect {
       }
       await tx.exec('set local role kj_system');
       await tx.query(
-        `insert into notification_pref(team_id, actor_id, level, muted, hide_preview, agents) values ($1, $2, $3, coalesce($4::text[], '{}'), coalesce($5::boolean, false), coalesce($6::jsonb, '{}'))
-         on conflict (team_id, actor_id) do update set level = excluded.level,
+        `insert into notification_pref(team_id, actor_id, level, muted, hide_preview, agents) values ($1, $2, coalesce($3::text, $7), coalesce($4::text[], '{}'), coalesce($5::boolean, false), coalesce($6::jsonb, '{}'))
+         on conflict (team_id, actor_id) do update set level = coalesce($3::text, notification_pref.level),
            muted = case when $4::text[] is null then notification_pref.muted else excluded.muted end,
            hide_preview = coalesce($5::boolean, notification_pref.hide_preview),
            agents = notification_pref.agents || coalesce($6::jsonb, '{}'), updated_at = clock_timestamp()`,
-        [s.team, s.actor_id, prefs.level, muted, hide, agents === null ? null : JSON.stringify(agents)]);
+        [s.team, s.actor_id, level, muted, hide, agents === null ? null : JSON.stringify(agents), DEFAULT_NOTIFICATION_LEVEL]);
       return this.prefsIn(tx, s.team, s.actor_id, members);
     });
   }
 
-  /** What the session's person is pushed of in its team (konjir_get_notification_prefs): mentions_and_dms and no muted channel until they choose. */
+  /** What the session's person is pushed of in its team (konjir_get_notification_prefs): mentions_and_dms and no muted channel until they choose. For konnect's own sign-ins, in a browser or an installed app, as setting it is. */
   async notificationPrefs(sessionId: string): Promise<NotificationPrefs> {
     const s = await this.session(sessionId);
     this.personsOwn(s, 'has notification prefs');
-    await this.appSession(this.db, sessionId, { does: 'has notification prefs', doing: 'notification prefs', instead: 'sign in with konnect\'s app' });
+    await this.appSession(this.db, sessionId, { does: 'has notification prefs', doing: 'notification prefs', instead: 'sign in with konnect' }, false, { web: true });
     if (!(await this.isMember(this.db, s.team, s.actor_id))) {
       throw new AccessError(`${s.actor_id} is not a member of kolab ${s.team}: pushes are of its messages, for those who hold access there`);
     }

@@ -170,7 +170,7 @@ const registerPushDevice = args({
 });
 const unregisterPushDevice = args({ token: z.string().describe('The Expo push token the app registered') });
 const setNotificationPrefs = args({
-  level: z.enum(NOTIFICATION_LEVELS).describe('all: every direct message, and every message in a channel you follow or that mentions you. mentions_and_dms: direct messages and mentions only (the default). none: nothing'),
+  level: z.enum(NOTIFICATION_LEVELS).optional().describe('all: every direct message, and every message in a channel you follow or that mentions you. mentions_and_dms: direct messages and mentions only (the default). none: nothing. Left out, it stays as it was'),
   muted_channels: z.array(z.string()).optional().describe(`The channels to mute, by name, at most ${MAX_CHANNELS}: nothing is pushed from them, mentions included. They replace those muted before; left out, those stay`),
   hide_preview: z.boolean().optional().describe('true: your pushes say who sent a message and where, never its words. Left out, it stays as it was (false at first)'),
   agents: z.record(z.string(), z.enum(AGENT_NOTIFY_LEVELS)).optional().describe('For your own agents in this team, by label (or <you>/<label>): never, nothing about it; stuck (the default), a push when it is stuck, saying it is blocked or failed, capped at the reply cap or not running while a message waits for it, at most once an hour; all, besides, each direct message to it and each mention of it from someone else. The agents it leaves out keep their choice'),
@@ -253,7 +253,7 @@ export class PushTools {
 
   @McpTool({
     name: 'konjir_set_notification_prefs',
-    description: `For a person's own session in konnect's app only: choose what this team pushes to your devices (each team has its own). level is all, mentions_and_dms (the default) or none; muted_channels replaces the channels that push nothing; hide_preview keeps a message's words out of your pushes; agents sets what you are pushed of each of your own agents here (never, stuck or all). What you leave out stays as it is. Nothing from this team is pushed while you have it open.`,
+    description: `For a person's own session in konnect only, in a browser or an installed app: choose what this team pushes to your devices (each team has its own). level is all, mentions_and_dms (the default) or none; muted_channels replaces the channels that push nothing; hide_preview keeps a message's words out of your pushes; agents sets what you are pushed of each of your own agents here (never, stuck or all). What you leave out stays as it is. Nothing from this team is pushed while you have it open.`,
     schema: setNotificationPrefs,
     annotations: { idempotentHint: true },
   })
@@ -264,7 +264,7 @@ export class PushTools {
 
   @McpTool({
     name: 'konjir_get_notification_prefs',
-    description: 'For a person\'s own session in konnect\'s app only, never an agent\'s nor any other app\'s: what your team pushes to your devices, as konjir_set_notification_prefs set it: { team, level, muted_channels, hide_preview, agents }, mentions_and_dms, none muted, previews shown and each of your agents here stuck until you choose.',
+    description: 'For a person\'s own session in konnect only, in a browser or an installed app, never an agent\'s nor any other app\'s: what your team pushes to your devices, as konjir_set_notification_prefs set it: { team, level, muted_channels, hide_preview, agents }, mentions_and_dms, none muted, previews shown and each of your agents here stuck until you choose.',
     schema: noArgs,
     annotations: { readOnlyHint: true },
   })
