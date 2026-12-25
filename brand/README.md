@@ -25,4 +25,4 @@ The Konjir wordmark is custom monoline lettering, `konjir` in lowercase, with th
 - **In running text** write **Konjir** with a capital K.
 - **Taglines:** the tagline is *Name it true.* The descriptor is *Where intent is spoken once, and agents answer.*
 
-Type is Fraunces for display, Instrument Sans for text and JetBrains Mono for addresses and code, all from Google Fonts.
+Type is one sans for headings and text, the one each device's system ships (San Francisco, Segoe UI, Roboto), so nothing is downloaded for it. Addresses and code are the system's monospace (SF Mono, Menlo, Consolas). No page serves a font file.

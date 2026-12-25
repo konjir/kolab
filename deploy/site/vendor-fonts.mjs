@@ -4,9 +4,10 @@
 //
 //   node deploy/site/vendor-fonts.mjs '<a fonts.googleapis.com/css2 href>'
 //
-// Run it only to change the fonts the pages name (Fraunces, Instrument Sans and JetBrains Mono
-// today): the href is kept in source.json, and build.mjs serves exactly the files it lists, after
-// checking each against it. It writes:
+// Run it only to have the pages load a font. They load none today (Lee, 2026-12-25): headings,
+// text and code use faces the device has already, and fonts/ holds an empty fonts.css. The href is
+// kept in source.json, and build.mjs serves exactly the files it lists, after checking each
+// against it. It writes:
 //  - <family>-<subset>.woff2: the latin and latin-ext files Google serves a current Chrome
 //  - fonts.css: their @font-face rules, pointing at those files
 //  - <family>-OFL.txt: each family's SIL Open Font License, from github.com/google/fonts, which

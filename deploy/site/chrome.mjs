@@ -12,7 +12,7 @@
 const esc = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
 /** The opening tag of every page's root; the build closes it after the footer. */
-export const ROOT = `<div class="kj" data-theme="dark" style="background: var(--surface); color: var(--ink); font-family: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; line-height: 26px; min-width: 0;">`;
+export const ROOT = `<div class="kj" data-theme="dark" style="background: var(--surface); color: var(--ink); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; font-size: 16px; line-height: 26px; min-width: 0;">`;
 
 /** The Konjir mark, in its two sizes. */
 const mark = (width, height) => `<svg viewBox="0 0 122 56" width="${width}" height="${height}" role="img" aria-label="Konjir">
