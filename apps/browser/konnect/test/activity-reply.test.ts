@@ -99,4 +99,21 @@ describe('a send', () => {
     await first;
     expect(r.to).toBeUndefined();
   });
+
+  it('that failed says so no more once its words were sent as the answer to another message, or dropped', async () => {
+    for (const how of ['send', 'drop'] as const) {
+      const r = new ActivityReplies();
+      const h = held();
+      r.open(deploy('a'));
+      const first = r.send('yes', h.post);
+      h.no(new Error('offline'));
+      await first;
+      r.open(deploy('b'));
+      expect(r.text).toBe('yes');
+      if (how === 'send') { const next = r.send('yes', h.post); h.ok(m('z')); await next; } else r.drop();
+      r.open(deploy('a'));
+      expect(r.problem).toBeUndefined();
+      expect(r.text).toBe('');
+    }
+  });
 });

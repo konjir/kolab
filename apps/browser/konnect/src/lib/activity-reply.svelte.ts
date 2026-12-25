@@ -20,8 +20,8 @@ export class ActivityReplies {
   to = $state.raw<ReplyTo>();
   /** The messages whose answers are on their way to konnect. */
   private readonly going = new SvelteSet<string>();
-  /** Why konnect didn't take an answer, by the message it answers. */
-  private readonly failed = new SvelteMap<string, string>();
+  /** Each conversation's answer konnect didn't take: the message it answers, and why. Over once its words are sent or dropped. */
+  private readonly failed = new SvelteMap<ConvKey, { id: string; problem: string }>();
   /** Each conversation's words, not yet sent. */
   private readonly drafts = new SvelteMap<ConvKey, string>();
   /** The nonce each failed reply went with, by the message it answers: sent again as it was, konnect keeps it once. */
@@ -30,7 +30,10 @@ export class ActivityReplies {
   get text(): string { return this.to ? this.drafts.get(convKey(this.to.conversation)) ?? '' : ''; }
   set text(words: string) { if (this.to) this.keep(this.to, words); }
   get sending(): boolean { return !!this.to && this.going.has(this.to.m.id); }
-  get problem(): string | undefined { return this.to && this.failed.get(this.to.m.id); }
+  get problem(): string | undefined {
+    const f = this.to && this.failed.get(convKey(this.to.conversation));
+    return f?.id === this.to?.m.id ? f?.problem : undefined;
+  }
 
   private keep(to: ReplyTo, words: string) {
     const key = convKey(to.conversation);
@@ -45,7 +48,7 @@ export class ActivityReplies {
 
   /** Closed by the person: what was written goes too. */
   drop() {
-    if (this.to) this.failed.delete(this.to.m.id);
+    if (this.to) this.failed.delete(convKey(this.to.conversation));
     this.text = '';
     this.to = undefined;
   }
@@ -60,7 +63,7 @@ export class ActivityReplies {
     const before = this.tried.get(to.m.id);
     const id = before?.words === words ? before.nonce : nonce();
     this.tried.set(to.m.id, { words, nonce: id });
-    this.failed.delete(to.m.id);
+    this.failed.delete(convKey(to.conversation));
     this.going.add(to.m.id);
     this.keep(to, '');
     try {
@@ -72,7 +75,7 @@ export class ActivityReplies {
       const problem = e instanceof Error ? e.message : String(e);
       const since = this.drafts.get(convKey(to.conversation));
       this.keep(to, since ? `${words}\n\n${since}` : words);
-      this.failed.set(to.m.id, problem);
+      this.failed.set(convKey(to.conversation), { id: to.m.id, problem });
       return { problem };
     } finally {
       this.going.delete(to.m.id);

@@ -352,10 +352,26 @@ test('a direct message is answered from its row; words written for one conversat
   await dock.getByTestId('composer').fill('at one');
 
   // konnect out of reach: it says so, the words back in the composer.
-  await page.route('**/mcp', (route) => (route.request().postData()?.includes('konjir_send_message') ? route.abort() : route.continue()));
+  let fail!: () => void;
+  let held = new Promise<void>((r) => { fail = r; });
+  await page.route('**/mcp', async (route) => {
+    if (!route.request().postData()?.includes('konjir_send_message')) return route.continue();
+    await held;
+    await route.abort();
+  });
   await dock.getByTestId('send').click();
+  fail();
   await expect(dock.getByTestId('reply-failed')).toBeVisible({ timeout: 30_000 });
   await expect(dock.getByTestId('composer')).toHaveValue('at one');
+  await expect(dock.getByTestId('composer')).toBeFocused();
+  // Again, the person at a card by the time it fails: left there.
+  held = new Promise<void>((r) => { fail = r; });
+  await dock.getByTestId('send').click();
+  await expect(dock.getByTestId('composer')).toHaveCount(0);
+  await card(row(page, dm), dm).focus();
+  fail();
+  await expect(dock.getByTestId('reply-failed')).toBeVisible({ timeout: 30_000 });
+  await expect(card(row(page, dm), dm)).toBeFocused();
   await page.unroute('**/mcp');
   await dock.getByTestId('send').click();
   await expect(page.getByTestId('replied')).toContainText('Replied to di');

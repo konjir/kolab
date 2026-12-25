@@ -11,6 +11,7 @@
   (`--toast-lift`). The words and what they answer are the store's (activity-reply.svelte.ts).
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { toMsg } from '@konjir/konnect-client';
   import { keys } from '@konjir/konnect-client/query';
@@ -50,7 +51,7 @@
     if (to.m.from === me) return `your message ${c.kind === 'channel' ? 'in' : 'to'} ${nameOf(c)}`;
     return `${senderName(to.m, members)}${c.kind === 'channel' ? ` in ${nameOf(c)}` : ''}`;
   });
-  const answers = $derived(to && { id: to.m.id, from: whose, message: to.m.message, mentions: c?.kind === 'channel' && replyMentions(to.m, members, me ?? '') });
+  const answers = $derived(to && { from: whose, message: to.m.message, mentions: c?.kind === 'channel' && replyMentions(to.m, members, me ?? '') });
 
   async function send(words: string) {
     // Where it goes, as it is now: another may be opened, or the team left, before it is sent.
@@ -66,8 +67,10 @@
     });
     if (!done) return;
     if ('problem' in done) {
-      // Open still, it says so itself.
-      if (!reply.isOpen(at) || !dock?.isConnected) toast.show(`Your reply to ${where} wasn't sent: ${done.problem}`, { testid: 'reply-problem' });
+      if (!reply.isOpen(at) || !dock?.isConnected) { toast.show(`Your reply to ${where} wasn't sent: ${done.problem}`, { testid: 'reply-problem' }); return; }
+      // Open still, it says so itself; and takes back the focus that went with the composer, unless the person moved it since.
+      await tick();
+      if (!document.activeElement || document.activeElement === document.body) focus();
       return;
     }
     const { sent } = done;
@@ -81,7 +84,7 @@
 
   let dock = $state<HTMLElement>();
   let composer = $state<ReturnType<typeof Composer>>();
-  /** To the composer, from the grid: Reply on the card answered already comes back to its words. */
+  /** To the composer, when the grid's Reply asks: it doesn't take the focus itself, as when Activity is come back to with a reply open. */
   export function focus() { composer?.focus(); }
   const liftToasts = (el: HTMLElement) => {
     const root = document.documentElement.style;
