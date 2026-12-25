@@ -1,7 +1,7 @@
 // Prototype item 6: konnect's manifest and service worker, through SvelteKit 3's own setup
 // (src/service-worker, $app/manifest), served by konnect's server at its root.
 import { expect, test } from '@playwright/test';
-import { KONNECT } from './hosts.ts';
+import { KONNECT, signIn } from './hosts.ts';
 
 test('the manifest names konnect, standalone, at its whole origin, with icons that are served', async ({ request }) => {
   const res = await request.get(`${KONNECT}/manifest.webmanifest`);
@@ -46,7 +46,8 @@ test('konnect starts offline: a page opened with no network is the cached app sh
 test('on an iPhone in Safari, not on the Home Screen, the Notifications screen says to add konnect there first', async ({ browser }) => {
   const ctx = await browser.newContext({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' });
   const page = await ctx.newPage();
-  await page.goto(`${KONNECT}/hub/notifications`);
+  // Signed in: nobody signed in is sent to sign in, so the screen would show only until konnect answers.
+  await signIn(page, '/hub/notifications');
   await expect(page.getByTestId('install-first')).toContainText('Add to Home Screen');
   await ctx.close();
 });
