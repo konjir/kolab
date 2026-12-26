@@ -29,8 +29,6 @@
  * - By hand (without KONJIR_E2E_SEED_FILE, so the tests' counts of #general are as they were): a
  *   table artifact, "Launch checklist", that Bo posts in hub's #general for anyone there to edit
  *   (docs/plans/konnect-artifacts.md, "Tables").
- * - For tests only: with KONJIR_E2E_SEED_FILE, a person may send far more messages an hour than
- *   konnect allows (MAX_MESSAGES_PER_HOUR), as the suite's tests share its people.
  * - For tests only: GET /__test/statements says how many SQL statements the server has run since it
  *   started, as { statements }, for the statement budgets' Playwright tests
  *   (docs/plans/konnect-streamline.md, 1.9): a test reads it before and after what it counts.
@@ -49,8 +47,6 @@ const by = { by: ADMIN_DOER };
 
 let statements = 0;
 const konnect = await Konnect.open({ onStatement: () => { statements += 1; } });
-// The whole e2e suite sends as the same few people within the hour: more than a person's budget there.
-if (process.env.KONJIR_E2E_SEED_FILE) Object.assign(konnect.rates, { messages: 5_000, orgMessages: 25_000 });
 // Ann is the stub identity's person, added as an admin adds anyone (konnect is by invitation):
 // signing in with it signs her in. She is a Konjir admin, so she makes teams.
 const ann = { provider: 'stub', subject: 'stub-ann', login: 'ann', name: 'Ann' };

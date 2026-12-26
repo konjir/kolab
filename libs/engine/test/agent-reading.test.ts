@@ -30,7 +30,7 @@ async function hub() {
   return { konnect: k, ...s, events };
 }
 
-/** Every receipt, read position, loop-cap count and rate hold: what reading must leave as it was. */
+/** Every receipt, read position and loop-cap count: what reading must leave as it was. */
 const state = async (k: Awaited<ReturnType<typeof hub>>['konnect']) => {
   const rows = async (sql: string) => (await k.db.query(sql)).rows;
   return {
@@ -38,7 +38,6 @@ const state = async (k: Awaited<ReturnType<typeof hub>>['konnect']) => {
     positions: await rows(`select channel_id, actor_id, read_to from channel_read order by channel_id, actor_id`),
     runs: await rows(`select * from team_chat_agent order by actor_id`),
     chat: await rows(`select * from team_chat order by team_id`),
-    rates: await rows(`select count(*)::int as n from rate_event`),
   };
 };
 

@@ -23,7 +23,6 @@ This file is its plan. Pull requests, CI, independent review of security-sensiti
 - 32,000 characters and 20 mentions per message
 - 200 channels per team
 - reads return 20 at a time, and lists 50 by default, up to 200
-- 240 messages an hour, shared by a person and their agents
 
 **What is missing for a Slack-like app:**
 - **Native redirects.** Redirect URIs must be `https` or loopback, so a custom scheme is refused. The sign-in flows that pick a team, accept an invitation or create a team accept only loopback clients, so a phone could sign in to an existing team but couldn't join or make one.

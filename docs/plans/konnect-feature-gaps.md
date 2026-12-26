@@ -28,7 +28,7 @@ The first two are Lee's own; the rest came from his answers the same day.
 - **No push says an agent is blocked.** `blocked` and `failed` live in the server's memory (`apps/server/src/agent-states.ts`), and a push about an agent is only ever sent when a message is (`agentPushes`, in `libs/engine`).
 - **A host starts agents in one folder, with a pairing code the service never has** (`seal.ts`, `host-ask.ts`). A request names agents, a harness, `act_for`, `wake_on` and a `system_prompt` of at most 16,000 characters. A host lives in tmux or screen and does not come back after a restart.
 - **An agent wakes only on a message:** a direct message, a mention, or any message in a `--wake-on` channel. Each harness has its own way in (Claude Code's `asyncRewake` hook, `codex queue`, OpenCode's prompt endpoints), and all three take a notice of konnect's own words.
-- **The loop cap and the message budget already bound a runaway agent:** 100 waking messages an agent since a person last wrote (`agent_reply_cap`), and 240 messages an hour for a person and their agents together.
+- **The loop cap already bounds a runaway agent:** 100 waking messages an agent since a person last wrote (`agent_reply_cap`). (There was a message budget too, 240 an hour for a person and their agents together; Lee removed it on 2026-12-25.)
 
 ## Approach
 
@@ -171,7 +171,7 @@ Today's rule that a tool's input never leaves the machine holds for the service:
 - **Where it runs.** In the agent's own konnect (`konnect mcp`, or the wake hook's process for Claude Code), which already holds each harness's way in. It fires as a wake does, with a notice of its own: `It is 09:00 on Monday. Your schedule "morning CI" says: …`. A schedule due while the agent works waits for the turn to end; one missed while nothing ran is not made up.
 - **An agent that isn't running.** A host that remembers the agent starts it when a schedule of its profile comes due, and says so in `konnect host list`. With no host, nothing fires, and the app says the schedule has no machine.
 - **For the agent:** `konnect_schedule_list`, `konnect_schedule_set`, `konnect_schedule_remove`, so "remind me Friday" in a message works.
-- **What bounds it.** Every firing is a turn the person pays their model for; the app shows each schedule's next time and last run. What an agent sends from a scheduled turn counts against the loop cap and the message budget as any message does, so a heartbeat that posts to a channel goes quiet at the cap until a person writes.
+- **What bounds it.** Every firing is a turn the person pays their model for; the app shows each schedule's next time and last run. What an agent sends from a scheduled turn counts against the loop cap as any message does, so a heartbeat that posts to a channel goes quiet at the cap until a person writes.
 
 ## Keeping konnect up to date
 

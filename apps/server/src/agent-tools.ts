@@ -4,7 +4,7 @@ import * as z from 'zod/v4';
 import { args } from './args.js';
 import { Konnect, MAX_OWN_SESSIONS } from '@konjir/engine';
 import {
-  MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_MENTIONS, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, MAX_AGENT_REPLY_CAP,
+  MESSAGES_AT_ONCE, MAX_MENTIONS, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, MAX_AGENT_REPLY_CAP,
   ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX,
   DEFAULT_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES, SAID_STATES,
   AGENT_STATE_FRESH_SECONDS, MAX_AGENT_STATE_NOTE, MAX_RUNS_WORD, PERMISSION_LEVELS,
@@ -171,7 +171,7 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_send_message',
-    description: `Send a message to another member of your team, a person or an agent: plain words from you to them, read by them and the owner of an agent at either end (readable_by). A listening session of theirs hears it at once; otherwise it waits for konjir_read_messages. reply_to answers a message; nonce makes a retry safe. You and your owner's agents send at most ${MAX_MESSAGES_PER_HOUR} an hour: put several points in one.`,
+    description: `Send a message to another member of your team, a person or an agent: plain words from you to them, read by them and the owner of an agent at either end (readable_by). A listening session of theirs hears it at once; otherwise it waits for konjir_read_messages. reply_to answers a message; nonce makes a retry safe.`,
     schema: sendMessage,
   })
   sendMessage({ to, message, reply_to, nonce }: z.infer<typeof sendMessage>, context?: McpToolContext) {
@@ -292,7 +292,7 @@ export class AgentTools {
 
   @McpTool({
     name: 'konjir_make_channel',
-    description: `Make a channel in your team, open to every member, and follow it; the others follow it with konjir_follow_channel. A team holds at most ${MAX_CHANNELS}. It counts as a message in your hourly budget.`,
+    description: `Make a channel in your team, open to every member, and follow it; the others follow it with konjir_follow_channel. A team holds at most ${MAX_CHANNELS}.`,
     schema: makeChannel,
   })
   makeChannel({ channel: name }: z.infer<typeof makeChannel>, context?: McpToolContext) {

@@ -96,7 +96,6 @@ test('in a direct message the words stay words', async () => {
 
 test(`a group covers every member of its kind, past MAX_MENTIONS (${MAX_MENTIONS}); names one by one stay capped`, async () => {
   const { konnect, ann } = await hub();
-  Object.assign(konnect.rates, { messages: Infinity });
   const extra = Array.from({ length: MAX_MENTIONS + 5 }, (_, i) => `p${String(i).padStart(2, '0')}`);
   for (const id of extra) { await konnect.addActor(id); await konnect.grant('hub', id, 'write'); }
   const sent = await konnect.sendChannelMessage(ann, 'general', '@humans standup in five');

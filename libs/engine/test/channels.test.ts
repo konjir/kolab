@@ -177,22 +177,6 @@ test('a member who joins later starts unread at their joining, the history still
   expect(await rejection(konnect.readChannel(sam, 'general', { limit: 0 }))).toMatch(/LimitError: limit is a whole number/);
 });
 
-test('channel messages and channels are counted in the message budget, with direct messages; a refused one is not written', async () => {
-  const { konnect, ann, annAgent, bo } = await hub();
-  Object.assign(konnect.rates, { messages: 3 });
-  await konnect.sendMessage(ann, 'bo', 'one');
-  await konnect.sendChannelMessage(annAgent, 'general', 'two');
-  expect(await rejection(konnect.sendChannelMessage(ann, 'general', 'no', { mentions: ['sam'] }))).toMatch(/not a member/);
-  await konnect.makeChannel(ann, 'three');
-  expect(await rejection(konnect.sendChannelMessage(ann, 'general', 'four'))).toMatch(/LimitError: ann and ann's agents sent 3 messages in the last hour; the limit is 3 in an hour/);
-  expect(await rejection(konnect.makeChannel(annAgent, 'four'))).toMatch(/LimitError: ann-claude, with the rest of ann's agents and ann, sent 3 messages/);
-  expect(await rejection(konnect.sendMessage(ann, 'bo', 'four'))).toMatch(/LimitError: ann and ann's agents sent 3 messages/);
-  expect((await konnect.db.query(`select count(*)::int as n from channel_message`)).rows[0]).toStrictEqual({ n: 1 });
-  expect((await konnect.db.query(`select name from channel order by name`)).rows).toStrictEqual([{ name: 'general' }, { name: 'three' }]);
-  // Bo's budget is his own.
-  await konnect.sendChannelMessage(bo, 'general', 'mine');
-});
-
 test('direct messages stay their two members\' alone: a channel shows none of them, they show no channel message, and no session\'s role reads a channel table', async () => {
   const { konnect, ann, bo, annAgent, boAgent } = await hub();
   const direct = await konnect.sendMessage(ann, 'bo', 'just between us');
@@ -275,7 +259,6 @@ test('direct messages: read_messages from=<member> reads and marks only theirs, 
 
 test('a mention is among the items however much is unread before it, and wakes its agent; counts stop at the ceiling and say there are more', async () => {
   const { konnect, ann, bo, boAgent } = await hub();
-  Object.assign(konnect.rates, { messages: Infinity });
   for (let i = 1; i <= MESSAGES_AT_ONCE + 5; i++) await konnect.sendChannelMessage(ann, 'general', `chatter ${i}`);
   const mention = await konnect.sendChannelMessage(ann, 'general', 'bo-claude, look at this', { mentions: ['bo/claude'] });
   const general = (await konnect.unreadChannels(boAgent))[0];
@@ -376,7 +359,6 @@ test('a team holds at most MAX_CHANNELS channels, general among them', async () 
 // race for real, and the channel's row lock is what keeps the order (sendChannelMessage).
 test('messages sent at once to one channel are numbered in the order they commit, and a reader reading meanwhile skips none', async () => {
   const { konnect, ann, bo, annAgent, boAgent } = await hub();
-  Object.assign(konnect.rates, { messages: Infinity });
   const senders = [ann, bo, boAgent];
   const read: string[] = [];
   const reads: Promise<void>[] = [];
@@ -426,7 +408,6 @@ test('after agent_reply_cap messages from one agent that could wake an agent, wi
 
 test('the loop cap is each agent\'s own, across the whole team: hopping channels doesn\'t reset it, one member\'s agents exhausting theirs leave another\'s waking, direct messages to a person never count, and a person anywhere resets every run', async () => {
   const { konnect, ann, bo, annAgent, boAgent } = await hub();
-  Object.assign(konnect.rates, { messages: Infinity });
   await konnect.setAgentReplyCap(ann, 2);
   await konnect.addActor('ann-helper', { owner: 'ann' });
   await konnect.grant('hub', 'ann-helper', 'write');
@@ -537,7 +518,6 @@ test.each([
 
 test('a mention in a channel the agent doesn\'t follow, after a long history, is where its reading starts: the mention wakes it, and reading the channel begins there', async () => {
   const { konnect, ann, boAgent } = await hub();
-  Object.assign(konnect.rates, { messages: Infinity });
   await konnect.makeChannel(ann, 'side');
   for (let i = 1; i <= MESSAGES_AT_ONCE + 5; i++) await konnect.sendChannelMessage(ann, 'side', `history ${i}`);
   const mention = await konnect.sendChannelMessage(ann, 'side', 'bo-claude, over here', { mentions: ['bo/claude'] });
@@ -551,7 +531,6 @@ test('a mention in a channel the agent doesn\'t follow, after a long history, is
 
 test('a member\'s own messages never pile up after its read position: a send moves it when nothing of others\' is unread, and reading passes a tail of its own', async () => {
   const { konnect, ann, bo } = await hub();
-  Object.assign(konnect.rates, { messages: Infinity });
   // Posting alone, read up or with nothing read: the position follows each message.
   for (let i = 0; i < 5; i++) await konnect.sendChannelMessage(bo, 'general', `alone ${i}`);
   const at = async (who: string) => (await konnect.db.query<{ read_to: string | null }>(`select read_to from channel_read where channel_id = 'general:hub' and actor_id = $1`, [who])).rows[0]?.read_to;
