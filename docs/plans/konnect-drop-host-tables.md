@@ -14,7 +14,7 @@
 
 With them go the functions only they use: `kj_host_labels_valid` (0055) and `kj_agent_question_asker` (0063). Check their names, and the triggers', in the database as it is now, since the tables have been renamed.
 
-Also left, since 2026-12-25, when Lee had the hourly limit on messages removed: `rate_event` (migration 0025), which counted a person's and their agents' sends, with the three functions only it uses, `kj_rate_take`, `kj_rate_use` and `kj_rate_release`. It holds an owner's id and a time for each send of the last hour before that release, and nothing prunes it now. No server from that release on reads or writes it, but one on an earlier release calls the functions on every send, so they can't go in the release that stops using them. Drop it here, or in a release of its own, under the same rules.
+Also left, since 2026-12-25, when Lee had the hourly limit on messages removed: `rate_event` (migration 0025), which counted a person's and their agents' sends, with the three functions only it uses, `kj_rate_take`, `kj_rate_use` and `kj_rate_release`. It holds an owner's id and a time for each of their sends in the day before their last one under the limit (a take pruned only that owner's rows, and only those over a day old), and nothing prunes it now: a row stays until its account is deleted. No server from that release on reads or writes it, but one on an earlier release calls the functions on every send, so they can't go in the release that stops using them. Drop it here, or in a release of its own, under the same rules.
 
 ## Before it
 
@@ -26,7 +26,7 @@ Also left, since 2026-12-25, when Lee had the hourly limit on messages removed: 
 
 - A new migration that drops the three tables, then the two functions, with its test in `libs/engine/test/migrations.cases.ts`.
 - `libs/engine/src/konnect.ts`: the deletes from these tables (a member or an agent removed, an account deleted, a team archived), their names in the lists of a team's tables, and the case in `pushJob` that drops a queued question push. Have the migration delete any such push still in `outbox` first.
-- For `rate_event`: drop the table and its three functions in the migration, and take out the delete from it when an account is deleted (`libs/engine/src/konnect.ts`) and the count of it in `messages.test.ts`.
+- For `rate_event`: drop the table and its three functions in the migration, and take out the delete from it when an account is deleted (`libs/engine/src/konnect.ts`), the counts of it in `messages.test.ts` and `limits.test.ts`, and its line in `delete-account.test.ts`'s list of columns. As with the host tables (below), a server still on the earlier release runs that delete, so deleting an account fails, and can be tried again, for the moments between the migration and the new server taking over.
 - The tests that insert leftover rows (`erase.test.ts`) or list these columns (`delete-account.test.ts`).
 - Keep the audit action `host.ended`: the audit log is never edited, and may hold it.
 - `site/src/www/privacy.md`: take out "What konnect kept to run agents on your other machines", change the policy's date, and rebuild with `node deploy/site/build.mjs`. Publish it once the migration has run, not before.

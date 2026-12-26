@@ -81,7 +81,7 @@ test('pages by the newest message, at most limit at a time, with a cursor bound 
 
 test('the unread count stops at the ceiling and says there are more', async () => {
   const { konnect, ann, bo } = await hub();
-  // Written straight in, as many as the ceiling and one more: the budget is not what is tested here.
+  // Written straight in, as many as the ceiling and one more: sending them is not what is tested here.
   await konnect.db.query(
     `insert into message(id, team_id, sent_by, sent_to, body)
      select '01J' || lpad(g::text, 23, '0'), 'hub', 'bo', 'ann', 'x' from generate_series(1, $1::int) g`, [UNREAD_COUNT_CEILING + 1]);

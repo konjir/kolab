@@ -98,7 +98,7 @@ const revertConfig = args({ ...target, version: z.number().int().describe('The v
 /**
  * The tools that read and write a person's instructions, profiles and memory. Each is for the
  * session's own person, or an agent of theirs, and reaches only that person's (Konnect.configSession).
- * A write spends the config budget, never the message budget. With them, the one that writes the
+ * A write spends the config budget. With them, the one that writes the
  * team's guidance (docs/plans/konnect-control-board.md, step 5): the team's, written by its owner
  * alone, and read with a person's own by every member and each of their agents.
  */

@@ -6012,8 +6012,8 @@ export class Konnect {
   /**
    * A member makes a channel in the session's team (konjir_make_channel), open to every member,
    * and follows it. Its name is CHANNEL_NAME's, unique in the team; a `#` before it is dropped. A
-   * team holds at most MAX_CHANNELS, counted under its team_chat row's lock, so a loop can't make
-   * channels without end.
+   * team holds at most MAX_CHANNELS, counted under its team_chat row's lock: the one bound on
+   * making them, since making one no longer counts as a message (Lee, 2026-12-25).
    */
   async makeChannel(sessionId: string, name: string): Promise<Channel> {
     const n = channelName(name);

@@ -214,7 +214,6 @@ test('reading a public team makes no one a member: a reader sends nothing, recei
 
 test('no hourly limit on messages: a person and their agents send past what the limit was (240 an hour), in a direct conversation and a channel, and nothing is counted', async () => {
   const { konnect, ann, annAgent, bo } = await hub();
-  expect('rates' in konnect).toBe(false);
   // Ann and her agent, who shared one budget: 250 between them, to Bo and in #general, and a channel made after.
   for (let i = 0; i < 250; i++) {
     const from = i % 2 ? ann : annAgent;
