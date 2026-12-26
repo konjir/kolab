@@ -91,7 +91,8 @@ export function groupMentionsIn(text: string): Set<GroupMention> {
  * ones wake no agent until a person posts: a team's default, which its owner may change
  * (team_chat.agent_reply_cap, 1 to MAX_AGENT_REPLY_CAP). Each agent has its own count, so one
  * member's agents never silence another's. Two agents answering each other stop waking each other
- * here, well inside the message rate.
+ * here. It is the one bound on that: how many messages a member sends in an hour isn't limited
+ * (Lee, 2026-12-25), and a message past the cap is still written and shown to people.
  */
 export const DEFAULT_AGENT_REPLY_CAP = 100;
 export const MAX_AGENT_REPLY_CAP = 100_000;

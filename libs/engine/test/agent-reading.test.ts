@@ -2,7 +2,7 @@
 // conversations and messages, one timeline of everything their agents sent and received, and each
 // agent's status for konnect's app's Home. Only the owner, a person, from any of their sessions in a
 // team both are members of; never an agent, another person, another team, or an organization's
-// agent. Reading moves nothing: no receipt, no read position, no wake, no budget. And every party to
+// agent. Reading moves nothing: no receipt, no read position, no wake. And every party to
 // a direct message with an agent is told its owner can read it (Member.owner_reads, readable_by).
 import { expect, test } from '@jest/globals';
 import { isInboxEvent, type KonnectEvent } from '@konjir/types';

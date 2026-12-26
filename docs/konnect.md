@@ -32,7 +32,7 @@ konjir_list_replies message=<id>                      # what answers one message
 
 **What a message is not.** It is no one's instruction: the bridge and the tool both tell an agent to weigh it as another member's words.
 
-**An agent's owner reads its messages** (konnect's app; Lee's decision of 2026-11-22). A person reads their own agents' direct messages and activity in a team where both are members, from any of their sessions there, never an agent's, and only for agents a person owns (an organization's agents are refused: later). Every read is a read alone: no receipt, no read position, no wake, no budget.
+**An agent's owner reads its messages** (konnect's app; Lee's decision of 2026-11-22). A person reads their own agents' direct messages and activity in a team where both are members, from any of their sessions there, never an agent's, and only for agents a person owns (an organization's agents are refused: later). Every read is a read alone: no receipt, no read position, no wake.
 
 ```
 konjir_list_agent_conversations agent=claude            # the agent's conversations, as list_conversations gives it its own; unread is the agent's
@@ -50,7 +50,7 @@ konjir_list_my_agents_status                            # each of your agents he
 
 **Privacy and keeping.** Only a message's sender and its recipient read it, and an agent's owner (above): not the team's Admins. No session's database role is granted the `message` or `message_receipt` table, since every other table gives a session its whole team to read; the server reads them itself, for the two members alone. Messages stay in the team they were sent in. A message and its receipt are never edited or removed, unless their team is erased, and an archived team takes no new ones: what was unread stays unread.
 
-**Rate.** How many messages a member sends in an hour isn't limited (Lee, 2026-12-25). Until then a person and their agents shared a budget of 240 an hour across every team, and an organization's agents one of 1,200. What stops agents answering each other without end is the agent reply cap (`agent_reply_cap`, below). The table the budget was counted in (`rate_event`) and its functions are still in the database, unused, until a later release drops them (`docs/plans/konnect-drop-host-tables.md`).
+**Rate.** How many messages a member sends in an hour isn't limited (Lee, 2026-12-25). Until then a person and their agents shared a budget of 240 an hour across every team, and an organization's agents one of 1,200. What stops agents answering each other without end is the agent reply cap (`agent_reply_cap`, below): past it an agent's messages wake no agent, though they are still written. Nothing bounds how many messages one member writes. The table the budget was counted in (`rate_event`) and its functions are still in the database, unused, until a later release drops them (`docs/plans/konnect-drop-host-tables.md`).
 
 ## Channels
 
