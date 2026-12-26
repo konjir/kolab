@@ -2,10 +2,10 @@
 // another member. Only the two of them read it; it reaches its
 // recipient through their answers, which is signalled as it arrives, and waits unread until they
 // read it. A reply names the message it answers. Messages stay in their team, go only between
-// members (reading a public team makes no one a member), have a rate budget of their own, are
+// members (reading a public team makes no one a member), are sent without an hourly limit, are
 // never edited or removed, and touch nothing else: no question, mark, review or work.
 import { expect, test } from '@jest/globals';
-import { MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MAX_MESSAGE_TEXT, MESSAGES_AT_ONCE, isInboxEvent, type KonnectEvent } from '@konjir/types';
+import { MAX_MESSAGE_TEXT, MESSAGES_AT_ONCE, isInboxEvent, type KonnectEvent } from '@konjir/types';
 import { openKonnect, rejection, TestKonnect } from '@konjir/engine/testing';
 
 /**
@@ -212,23 +212,22 @@ test('reading a public team makes no one a member: a reader sends nothing, recei
   expect((await konnect.membersPage(ann)).items.map((m) => m.actor)).toStrictEqual(['ann']);
 });
 
-test('messages have an hourly budget of their own, shared by a person and their agents; a refused one is not written and spends nothing of the questions\' budget', async () => {
+test('no hourly limit on messages: a person and their agents send past what the limit was (240 an hour), in a direct conversation and a channel, and nothing is counted', async () => {
   const { konnect, ann, annAgent, bo } = await hub();
-  expect([konnect.rates.messages, konnect.rates.orgMessages]).toStrictEqual([MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR]);
-  expect(MAX_ORG_MESSAGES_PER_HOUR).toBe(5 * MAX_MESSAGES_PER_HOUR);
-  Object.assign(konnect.rates, { messages: 3, asks: 1 });
-  await konnect.sendMessage(ann, 'bo', 'one');
-  await konnect.sendMessage(annAgent, 'bo', 'two');
-  // A refused message costs nothing.
-  expect(await rejection(konnect.sendMessage(ann, 'sam', 'no'))).toMatch(/not a member/);
-  await konnect.sendMessage(annAgent, 'bo', 'three');
-  expect(await rejection(konnect.sendMessage(ann, 'bo', 'four'))).toMatch(/LimitError: ann and ann's agents sent 3 messages in the last hour; the limit is 3 in an hour, shared by a person and their agents\. Wait \d+ minutes? before sending again, or put several points in one message/);
-  expect(await rejection(konnect.sendMessage(annAgent, 'bo', 'four'))).toMatch(/LimitError: ann-claude, with the rest of ann's agents and ann, sent 3 messages/);
-  expect((await konnect.db.query(`select 1 from message`)).rows.length).toBe(3);
-  // Bo's budget is his own, and the questions' budget is untouched.
-  await konnect.sendMessage(bo, 'ann', 'received all three');
-  expect((await konnect.db.query<{ kind: string; n: number }>(`select kind, count(*)::int as n from rate_event group by kind order by kind`)).rows).toStrictEqual([{ kind: 'message', n: 4 }]);
-});
+  expect('rates' in konnect).toBe(false);
+  // Ann and her agent, who shared one budget: 250 between them, to Bo and in #general, and a channel made after.
+  for (let i = 0; i < 250; i++) {
+    const from = i % 2 ? ann : annAgent;
+    if (i % 5 === 0) await konnect.sendMessage(from, 'bo', `direct ${i}`);
+    else await konnect.sendChannelMessage(from, 'general', `channel ${i}`);
+  }
+  await konnect.makeChannel(ann, 'side');
+  await konnect.sendMessage(bo, 'ann', 'all 250 received');
+  const n = async (sql: string) => (await konnect.db.query<{ n: number }>(sql)).rows[0].n;
+  expect([await n(`select count(*)::int as n from message where sent_by in ('ann', 'ann-claude')`), await n(`select count(*)::int as n from channel_message where sent_by in ('ann', 'ann-claude')`)]).toStrictEqual([50, 200]);
+  // Nothing counts them: the table the budget was counted in holds nothing.
+  expect(await n(`select count(*)::int as n from rate_event`)).toBe(0);
+}, 120_000);
 
 test('unread messages are read oldest first, a batch at a time, and the answers say how many wait in all', async () => {
   const { konnect, ann, bo, events } = await hub();

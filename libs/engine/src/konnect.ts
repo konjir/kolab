@@ -7,7 +7,7 @@ import { LIVE_SESSION, Requests, findSession, type FoundSession } from './reques
 import { log, maskTokens } from '@konjir/log';
 import { checkText, keyOf, LimitError, pageBothWays, pageOf, pageSize, scoped, windowOf, type AroundOpts, type PageOpts, type ReadToward } from './page.js';
 import {
-  ACCESS_LEVELS, ADMIN_DOER, MAX_MESSAGES_PER_HOUR, MAX_ORG_MESSAGES_PER_HOUR, MESSAGES_AT_ONCE, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_SCAN_CAP, SEARCH_SPLIT_ACTORS,
+  ACCESS_LEVELS, ADMIN_DOER, MESSAGES_AT_ONCE, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_SCAN_CAP, SEARCH_SPLIT_ACTORS,
   SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX, ACTIVITY_MARKED_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, groupIncludes, groupMentionOf, groupMentionsIn, type GroupMention, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS,
   MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES,
   PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_TEAM_GUIDANCE, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR,
@@ -15,7 +15,7 @@ import {
   MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR,
   CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
   MAX_SCHEDULE_CRON, MAX_SCHEDULE_EVERY_S, CONFIG_REMOVED_KEPT_DAYS, CONFIG_CHANGES_AT_ONCE, type AgentProfile, type AgentProfileLine, ProfileSchedule, type AgentNote,
-  AgentNoteLine, type AgentConfig, type ConfigVersion, RATE_WINDOW_MS, MAX_TEAM_TITLE, MAX_NAME,
+  AgentNoteLine, type AgentConfig, type ConfigVersion, MAX_TEAM_TITLE, MAX_NAME,
   MAX_MESSAGE_TEXT, isInboxEvent, isSessionEnded, ORG_ROLES, textLength, VISIBILITIES, type OutboxKind, type OutboxState, type Access, type AccessHolder, type AccessLevel,
   type AccessSource, type TeamAccessView, type InviteLevel, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind,
   type Archivable, type ArchiveTarget, type TeamRow, type OrgRole, type Visibility, type KonnectEvent, type AuditAction, type AuditEvent, type Doer, type Member, type Message,
@@ -4099,6 +4099,7 @@ export class Konnect {
       // Each push of a question of their agents' still waiting (0063; the questions went above).
       await tx.query(`delete from outbox where kind = 'push' and payload->'question'->>'agent' = any($1::text[])`, [agents]);
       await tx.query(`delete from oauth_setup where person_id = $1`, [me]);
+      // What the hourly budget of messages counted, while there was one (to 2026-12-25): the table stays until a later release drops it.
       await tx.query(`delete from rate_event where owner_id = any($1::text[])`, [mine]);
       await tx.query(
         `delete from oauth_client c
@@ -4985,77 +4986,6 @@ export class Konnect {
   readonly ownTeams = { max: 10, burst: 3, windowMs: 10 * 60_000 };
 
   /**
-   * How many messages a person and their agents may send, together, in a window of `windowMs`,
-   * across every team (W2.21, D71): counted in the database, as ownTeams' rate is, so every
-   * process sees the same count (MAX_MESSAGES_PER_HOUR). An agent's count against its owner's
-   * budget, so making more agents doesn't raise it. An organization's agents share the
-   * organization's budget, whose limit is `orgMessages` (MAX_ORG_MESSAGES_PER_HOUR).
-   */
-  readonly rates = { messages: MAX_MESSAGES_PER_HOUR, orgMessages: MAX_ORG_MESSAGES_PER_HOUR, windowMs: RATE_WINDOW_MS };
-
-  /**
-   * Takes one message from the budget of `actor`'s owner (itself,
-   * for a person; the organization, for an organization's agent), before the call writes it:
-   * kj_rate_take, in a short transaction of its own, locks the owner's budget, counts the budget's
-   * events in the window (each from its take, whatever became of what it wrote),
-   * and holds one more. Past the limit, refused, saying when the oldest leaves
-   * the window, and nothing is held. The lock is never held through the write, so one person's
-   * burst can't keep everyone else waiting for a connection (W2.21). Returns the hold, which the
-   * write marks used in its own transaction (useRate), so it counts from then to the end of the window;
-   * if the write fails, the hold is released after (rated). Null when nothing is limited.
-   */
-  private async takeRate(actor: string, what: RateKind): Promise<string | null> {
-    const max = this.rates.messages;
-    const orgMax = this.rates.orgMessages;
-    if (max === Infinity && orgMax === Infinity) return null;
-    // Postgres's int: a limit lifted to Infinity on one budget only is as good as none.
-    const asInt = (n: number) => Math.min(n, 2_147_483_647);
-    type Taken = { r_owner: string; r_org: boolean; r_max: number; r_count: number; r_wait_s: number | null; r_hold: string | null };
-    let c: Taken;
-    try {
-      c = await this.asSystem(async (tx) => (await tx.query<Taken>(
-        `select * from kj_rate_take($1, $2, $3, $4, $5)`, [actor, what, this.rates.windowMs, asInt(max), asInt(orgMax)])).rows[0]);
-    } catch (e) {
-      // Waited past lock_timeout behind others in the same budget: refused, nothing held.
-      if ((e as { code?: string }).code === '55P03') {
-        throw new LimitError(`${actor}'s messages are arriving faster than konnect can count them, so this one wasn't written. Try again in a few seconds, one at a time`);
-      }
-      throw e;
-    }
-    if (c.r_hold) return c.r_hold;
-    const window = this.rates.windowMs === 3_600_000 ? 'an hour' : `${Math.round(this.rates.windowMs / 60_000)} minutes`;
-    const last = window === 'an hour' ? 'hour' : window;
-    const minutes = Math.max(1, Math.ceil((c.r_wait_s ?? 60) / 60));
-    const who = c.r_org ? `${actor}, with the rest of organization ${c.r_owner}'s agents,`
-      : c.r_owner === actor ? `${actor} and ${actor}'s agents` : `${actor}, with the rest of ${c.r_owner}'s agents and ${c.r_owner},`;
-    const shared = c.r_org ? 'shared by an organization\'s agents' : 'shared by a person and their agents';
-    throw new LimitError(`${who} sent ${c.r_count} messages in the last ${last}; the limit is ${c.r_max} in ${window}, ${shared}. Wait ${minutes} minute${minutes === 1 ? '' : 's'} before sending again, or put several points in one message`);
-  }
-
-  /** Marks a rate hold used in `tx`, the transaction that writes what it was held for: it counts to the end of the window. */
-  private async useRate(tx: Q, hold: string | null) {
-    if (hold) await tx.query(`select kj_rate_use($1)`, [hold]);
-  }
-
-  /**
-   * Runs `write` with one from `actor`'s budget held for it (takeRate), which `write` marks used as
-   * it commits; if `write` fails, the hold is given back after, so a refused or failed call costs
-   * nothing.
-   */
-  private async rated<T>(actor: string, what: RateKind, write: (hold: string | null) => Promise<T>): Promise<T> {
-    const hold = await this.takeRate(actor, what);
-    try {
-      return await write(hold);
-    } catch (e) {
-      if (hold) {
-        await this.asSystem(async (tx) => { await tx.query(`select kj_rate_release($1)`, [hold]); })
-          .catch((err: unknown) => log.error('rate: a hold was not released; it stops counting after ten minutes', { error: err }));
-      }
-      throw e;
-    }
-  }
-
-  /**
    * A person makes a private team of their own (D54; TEN2, TEN3), from a session that holds at
    * least Write in its team, so a reader invited to look can't. Its name follows the team
    * grammar, at most 40 characters, is unique across Konjir (TEN4) and is none of the reserved
@@ -5438,8 +5368,9 @@ export class Konnect {
    * only the two of them read it. It reaches its recipient through their answers, which a listening
    * session hears at once, and waits there unread for one that isn't. `replyTo` names the message it
    * answers, one between the same two members in this team. Both must be members when it is sent,
-   * checked under the access lock; one from the sender's owner's budget of messages is held for it
-   * and marked used as it commits (W2.21). An archived team takes none.
+   * checked under the access lock. How many a member sends in an hour isn't limited (Lee,
+   * 2026-12-25): what bounds agents answering each other is the loop cap (countRun). An archived
+   * team takes none.
    */
   async sendMessage(sessionId: string, to: string, body: string, opts: { replyTo?: string; nonce?: string; attach?: AttachToMessage } = {}): Promise<Message> {
     if (typeof body !== 'string' || !body.trim()) throw new LimitError('a message needs some words: give message');
@@ -5447,7 +5378,7 @@ export class Konnect {
     const nonce = nonceOf(opts.nonce);
     const s = await this.session(sessionId);
     if (to === s.actor_id) throw new LimitError(`${to} is you: a message goes to another member of team ${s.team}`);
-    // A send repeated with its nonce: the message it sent, with nothing sent or spent again.
+    // A send repeated with its nonce: the message it sent, with nothing sent again.
     const repeat = async (q: Q) => {
       if (nonce === null) return undefined;
       const m = (await q.query<MessageRow>(`select ${MESSAGE_COLUMNS} from message m left join message_receipt r on r.message_id = m.id
@@ -5461,7 +5392,7 @@ export class Konnect {
     if (before) return before;
     let queued = false;
     let id = '';
-    const sent = await this.rated(s.actor_id, 'message', (hold) => this.inTransaction(async (tx, signal) => {
+    const sent = await this.inTransaction(async (tx, signal) => {
       if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so it takes no new messages`);
       const members = await this.membersIn(tx, s.team);
       if (!members.some((h) => h.id === s.actor_id)) throw new AccessError(notAMember(s));
@@ -5488,7 +5419,6 @@ export class Konnect {
                          (select max(id) from message where team_id = $1 and sent_by = $3 and sent_to = $2)) as id`, [s.team, s.actor_id, to])).rows[0];
       const fresh = ulid();
       id = last?.id && fresh <= last.id ? ulid(decodeTime(last.id) + 1) : fresh;
-      await this.useRate(tx, hold);
       const sent = (await tx.query<{ sent_at: Date | string }>(
         `insert into message(id, team_id, sent_by, sent_to, body, reply_to, nonce) values ($1,$2,$3,$4,$5,$6,$7) returning sent_at`,
         [id, s.team, s.actor_id, to, body, opts.replyTo ?? null, nonce])).rows[0];
@@ -5506,7 +5436,7 @@ export class Konnect {
       // Their owners may be pushed of it too (agentPushes), so the job is queued for them as well.
       queued = await this.enqueuePush(tx, { kind: 'dm', team: s.team, id, recipients: [to, ...owners] });
       return { id, from: s.actor_id, to, message: body, reply_to: opts.replyTo ?? null, sent_at: iso(sent.sent_at)!, read_at: null, ...readableBy(readers, s.actor_id, to) };
-    }, { access: true })).catch(async (e: unknown) => {
+    }, { access: true }).catch(async (e: unknown) => {
       if (e instanceof Repeated) return e.message as Message;
       // The same nonce sent at once to another conversation, under another lock: the index refuses
       // the later one, which is the earlier's repeat or, naming another message, refused for it.
@@ -5812,7 +5742,7 @@ export class Konnect {
   /**
    * One page of the direct conversations of the caller's own agent `agent` in the session's team
    * (konjir_list_agent_conversations), as conversationsPage gives the agent's own: `unread` is what
-   * the agent hasn't read. It reads only: no receipt, read position, wake or budget moves.
+   * the agent hasn't read. It reads only: no receipt, read position or wake moves.
    */
   async agentConversationsPage(sessionId: string, agent: string, page: PageOpts = {}): Promise<{ agent: string; items: Conversation[]; next: string | null }> {
     const { s, agent: a } = await this.ownAgent(sessionId, agent);
@@ -6082,14 +6012,14 @@ export class Konnect {
   /**
    * A member makes a channel in the session's team (konjir_make_channel), open to every member,
    * and follows it. Its name is CHANNEL_NAME's, unique in the team; a `#` before it is dropped. A
-   * team holds at most MAX_CHANNELS, counted under its team_chat row's lock. It is counted in the
-   * maker's budget of messages, so a loop can't make channels without end.
+   * team holds at most MAX_CHANNELS, counted under its team_chat row's lock, so a loop can't make
+   * channels without end.
    */
   async makeChannel(sessionId: string, name: string): Promise<Channel> {
     const n = channelName(name);
     const s = await this.session(sessionId);
     const id = ulid();
-    return this.rated(s.actor_id, 'message', (hold) => this.inTransaction(async (tx) => {
+    return this.inTransaction(async (tx) => {
       if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so it takes no new channels`);
       await this.requireMember(tx, s);
       await tx.exec('set local role kj_system');
@@ -6105,12 +6035,11 @@ export class Konnect {
         if (gone) throw new LimitError(`#${n} was deleted, and its name is kept until ${iso(gone.purge_after)!.slice(0, 10)}, while a team owner can restore it: give another name`);
         throw new LimitError(`team ${s.team} already has a channel #${n}: follow it with konjir_follow_channel, or give another name`);
       }
-      await this.useRate(tx, hold);
       await tx.query(`insert into channel_follow(channel_id, team_id, actor_id, following) values ($1, $2, $3, true)`, [id, s.team, s.actor_id]);
       // An empty channel: nothing in it is unread, to a person or an agent.
       await tx.query(`insert into channel_read(channel_id, team_id, actor_id, read_to) values ($1, $2, $3, null)`, [id, s.team, s.actor_id]);
       return { channel: n, following: true, unread: 0, unread_more: false, mentions: 0, mentions_more: false, made_by: s.actor_id, made_at: iso(made.made_at)! };
-    }, { access: true }));
+    }, { access: true });
   }
 
   /**
@@ -6155,9 +6084,8 @@ export class Konnect {
    * message in `general` signals; an agent's message mentions no group, so no agent wakes every
    * agent. `replyTo` names a message of the same channel. It signals the answers of every
    * member who follows the channel or is mentioned, but the sender (who is never mentioned). It is
-   * counted for the loop cap (countRun), and numbered under the channel's row lock. One
-   * from the sender's owner's budget of messages is held for it, as for a message. An archived team
-   * takes none.
+   * counted for the loop cap (countRun), and numbered under the channel's row lock. An archived
+   * team takes none.
    */
   async sendChannelMessage(sessionId: string, channel: string, body: string, opts: { replyTo?: string; mentions?: string[]; nonce?: string; attach?: AttachToMessage } = {}): Promise<ChannelMessage> {
     if (typeof body !== 'string' || !body.trim()) throw new LimitError('a message needs some words: give message');
@@ -6167,7 +6095,7 @@ export class Konnect {
     if (!Array.isArray(asked) || asked.some((m) => typeof m !== 'string')) throw new LimitError('mentions is a list of members\' names');
     if (asked.length > MAX_MENTIONS) throw new LimitError(`a message mentions at most ${MAX_MENTIONS} members; it names ${asked.length}`);
     const s = await this.session(sessionId);
-    // A send repeated with its nonce: the message it sent, with nothing sent or spent again.
+    // A send repeated with its nonce: the message it sent, with nothing sent again.
     const repeat = async (q: Q) => {
       if (nonce === null) return undefined;
       const m = (await q.query<ChannelMessageRow & { deleted_at: Date | string | null }>(`select ${CHANNEL_MESSAGE_COLUMNS}, c.deleted_at from channel_message m join channel c on c.id = m.channel_id
@@ -6180,7 +6108,7 @@ export class Konnect {
     const before = await repeat(this.db);
     if (before) return before;
     let queued = false;
-    const done = await this.rated(s.actor_id, 'message', (hold) => this.inTransaction(async (tx, signal) => {
+    const done = await this.inTransaction(async (tx, signal) => {
       if ((await tx.query(`select 1 where ${archivedTeamSql('$1::text')}`, [s.team])).rows.length) throw new TenancyError(`team ${s.team} is archived, so it takes no new messages`);
       const members = await this.channelMembers(tx, s);
       const c = await this.channelIn(tx, s.team, channel);
@@ -6219,7 +6147,6 @@ export class Konnect {
       // Each later than the last, so a read position never passes a message sent after it.
       const fresh = ulid();
       const id = last && fresh <= last.id ? ulid(decodeTime(last.id) + 1) : fresh;
-      await this.useRate(tx, hold);
       const sent = (await tx.query<{ sent_at: Date | string }>(
         `insert into channel_message(id, team_id, channel_id, sent_by, body, reply_to, agent_run, nonce) values ($1, $2, $3, $4, $5, $6, $7, $8) returning sent_at`,
         [id, s.team, c.id, s.actor_id, body, opts.replyTo ?? null, run, nonce])).rows[0];
@@ -6256,7 +6183,7 @@ export class Konnect {
         sent: { id, channel: c.name, from: s.actor_id, message: body, reply_to: opts.replyTo ?? null, mentions, sent_at: iso(sent.sent_at)! },
         channelId: c.id, recipients: signalled,
       };
-    }, { access: true })).catch(async (e: unknown) => {
+    }, { access: true }).catch(async (e: unknown) => {
       if (e instanceof Repeated) return { repeated: e.message as ChannelMessage };
       // The same nonce sent at once to another channel, under another lock: as for sendMessage.
       if (isUniqueViolation(e, 'channel_message_nonce')) {
@@ -8578,9 +8505,6 @@ async function insertSession(tx: Q, token: string, s: { actor: string; team: str
      values ($1, $2, $3, $4, $5, now() + $6 * interval '1 second', $7, $8, $9)`, [id, s.actor, s.team, s.grant, sessionKey(token), s.ttlS ?? 900, s.by, s.machine, s.place ?? null]);
   return id;
 }
-
-/** What a rate budget counts (rate_event's kinds, migrations 0025 and 0050). */
-type RateKind = 'message';
 
 /** An open session: its actor and team, and the actor's access there now. */
 /** What modules beside the engine record in the audit log (recordAudit). */

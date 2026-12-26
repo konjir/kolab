@@ -40,7 +40,7 @@ cost is bounded by the team instead:
   count toward the reply cap again, as it always has, so `@agents` wakes each agent once. An
   agent's messages never mention a group, so the agent reply cap holds as before: an agent's
   message past the cap wakes no agent. `@mine` and `@theirs` wake no more agents than `@agents`.
-- **Rate:** a person's messages still count against their hourly budget.
+- **Rate:** nothing of a group's own. (When this was written a person's messages counted against an hourly budget; it was removed on 2026-12-25.)
 
 ## Members named after an alias
 

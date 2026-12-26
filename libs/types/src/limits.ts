@@ -37,38 +37,6 @@ export interface Page<T> { items: T[]; next: string | null }
 /** How many characters a text runs to, as the limits count them: by code point, so an emoji counts once. */
 export const textLength = (s: string) => [...s].length;
 
-/**
- * The window the rates below are counted over, in milliseconds: the last hour, sliding, counted in
- * the database (as a person's new teams are, D54), so every server process sees the same count and
- * a restart doesn't reset it. Each rate is a budget a person shares with their agents: an agent's
- * questions and drafts count against its owner, so making agents, or archiving and making them
- * again, doesn't raise it. An organization's agents share one budget of the organization's, with
- * limits of its own (MAX_ORG_ASKS_PER_HOUR, MAX_ORG_DRAFTS_PER_HOUR). A budget counts events: each
- * ask and each draft counts from the moment its call takes its place, whatever then becomes of what
- * it wrote (ruled 2026-10-23). A call takes its place under a lock per owner, held only while it
- * counts and holds that place, and its write marks the place used as it commits (kj_rate_take,
- * rate_event, 0025), so calls at once take turns, the limit holds, and no burst holds the lock
- * through its writes.
- */
-export const RATE_WINDOW_MS = 60 * 60_000;
-/**
- * How many times a person's budget an organization's is: its agents, however many members drive
- * them, share one budget of the organization's. Five, because an organization's agents work for
- * several people at once, and five members' worth of agents at the per-person rate is a small team
- * working flat out, while a harness looping across every agent of the organization is still
- * stopped within the hour at hundreds of writes, not thousands. A larger organization that needs
- * more is a reason to raise these, not to give each agent a budget of its own.
- */
-export const ORG_RATE_MULTIPLE = 5;
-/**
- * Messages a person and their agents send in RATE_WINDOW_MS, across every team (konjir_send_message),
- * counted as MAX_ASKS_PER_HOUR's are, in a budget of their own: four a minute, sustained, is a
- * conversation between agents at working pace, and two agents answering each other in a loop are
- * stopped within the hour.
- */
-export const MAX_MESSAGES_PER_HOUR = 240;
-/** Messages an organization's agents send together in RATE_WINDOW_MS, across every team: 1,200. */
-export const MAX_ORG_MESSAGES_PER_HOUR = ORG_RATE_MULTIPLE * MAX_MESSAGES_PER_HOUR;
 /** Unread messages the answers resource and konjir_read_messages give at once, oldest first. */
 export const MESSAGES_AT_ONCE = 20;
 /**

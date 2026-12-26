@@ -22,7 +22,7 @@
  *     and one that happens twice (the hour a clock repeats) fires the first time only.
  *
  * What an agent sends from a scheduled turn is a message like any other: the service counts it
- * against the loop cap and the message budget, and a scheduled wake is no person's message, so it
+ * against the loop cap, and a scheduled wake is no person's message, so it
  * never gives a capped conversation its turns back.
  *
  * What is kept between looks is beside the agent's login (`<name>.sched.json`): when times began to

@@ -67,7 +67,7 @@ export interface Seeded { team: string; tokens: Record<string, string>; ids: str
 
 /**
  * Seeds `team`, owned by ann, with `people` (ann first) and `messages` messages in #general, sent
- * by the others in turn (each person may send 240 an hour, so up to 240 × the others).
+ * by the others in turn.
  */
 export async function seedTeam(url: string, adminToken: string, opts: { team?: string; people?: string[]; messages?: number } = {}): Promise<Seeded> {
   const team = opts.team ?? 'hub';
