@@ -72,5 +72,6 @@ test('nothing is published before every part is ready: the package waits, the im
 test('a release is named once, by the day it started and its run: the tag of its GitHub release and of its image', () => {
   expect(releaseName('17', new Date('2026-12-29T23:59:59Z'))).toBe('release-2026-12-29.17');
   expect(releaseName(17, new Date('2026-12-30T00:00:00Z'))).toBe('release-2026-12-30.17');
-  expect(releaseName(3)).toMatch(/^release-\d{4}-\d\d-\d\d\.3$/);
+  // No day of its own to fall back on: the day is the run's, and a name made without one is refused.
+  expect(() => releaseName(3)).toThrow();
 });
