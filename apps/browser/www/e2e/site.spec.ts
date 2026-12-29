@@ -95,12 +95,12 @@ test('no page loads a script besides the header\'s', async ({ page }) => {
   }
 });
 
-test('the org page presents Konjir and konnect, and leads to konnect\'s page and its app', async ({ page }) => {
+test('the org page presents Konjir and konnect, and leads to konnect\'s page', async ({ page }) => {
   await page.goto('/');
   const main = page.locator('main');
   await expect(main.getByRole('heading', { level: 2 })).toHaveText(['konnect']);
   await expect(main.getByRole('link', { name: 'konnect’s page →' })).toHaveAttribute('href', '/konnect/');
-  await expect(main.getByRole('link', { name: 'Open konnect →' })).toHaveAttribute('href', 'https://konnect.konjir.com/');
+  await expect(main.getByRole('link', { name: 'Open konnect →' })).toHaveCount(0);
   await expect(page.locator('[aria-label="Products"]').getByRole('link')).toHaveText(['konnect']);
   await expect(main.locator('article')).toHaveCount(1);
 });
