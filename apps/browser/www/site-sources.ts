@@ -3,11 +3,10 @@
 // favicon and the fonts' licences, served to the app as one virtual module, `#site-sources`, and the
 // classes their inline styles become as a style sheet, `#site-sources.css`.
 //
-// For the prototype they are read where they are today, in site/src/ (and the vendored fonts in
-// deploy/site/fonts/); the real thing moves them into this app.
+// They are this app's own, in content/ (and the vendored fonts in fonts/), and nowhere else.
 //
-// The site is served under a CSP of style-src 'self' and script-src 'self', so, as
-// deploy/site/build.mjs does, every inline style="" becomes a generated class (".kj .sN", which
+// The site is served under a CSP of style-src 'self' and script-src 'self', so every inline
+// style="" becomes a generated class (".kj .sN", which
 // outranks the shared rules as the inline style did), and a source holding anything that CSP or a
 // static page can't have is refused rather than guessed at.
 import { createHash } from 'node:crypto';
@@ -16,14 +15,12 @@ import { join, relative } from 'node:path';
 import type { Plugin } from 'vite';
 
 export interface SiteSourcesOptions {
-  /** site/src: <section>/main.html, <section>/footer.html, <section>/*.md, <section>/og.jpg. */
+  /** content/: <section>/main.html, <section>/footer.html, <section>/*.md, <section>/og.jpg. */
   content: string;
-  /** deploy/site/fonts: the vendored fonts, their source.json and their licences. */
+  /** fonts/: the vendored fonts, their source.json and their licences. */
   fonts: string;
   /** brand/konjir-mark-tile.svg. */
   favicon: string;
-  /** Sections whose pages the site no longer builds (konnect's native app's). */
-  skip?: string[];
 }
 
 export interface SiteSources {
@@ -39,7 +36,7 @@ export interface SiteSources {
   css: string;
 }
 
-// What a static page under the CSP can't have (deploy/site/build.mjs's refusals). Links to other
+// What a static page under the CSP can't have. Links to other
 // sites are fine; loading from them isn't.
 const REFUSE: [RegExp, string][] = [
   [/\{\{[^}]*\}\}/, 'an unhandled template hole'],
@@ -72,7 +69,7 @@ export function check(html: string, where: string) {
 const TYPES: Record<string, string> = { jpg: 'image/jpeg', svg: 'image/svg+xml', txt: 'text/plain; charset=utf-8' };
 
 /** Reads and checks every source; throws on the first it refuses. */
-export function readSiteSources({ content, fonts, favicon, skip = [] }: SiteSourcesOptions): SiteSources {
+export function readSiteSources({ content, fonts, favicon }: SiteSourcesOptions): SiteSources {
   const mains: Record<string, string> = {};
   const footers: Record<string, string> = {};
   const articles: Record<string, string> = {};
@@ -94,7 +91,7 @@ export function readSiteSources({ content, fonts, favicon, skip = [] }: SiteSour
     });
 
   const sections = readdirSync(content, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && !skip.includes(d.name))
+    .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .sort();
   for (const section of sections) {
@@ -119,7 +116,7 @@ export function readSiteSources({ content, fonts, favicon, skip = [] }: SiteSour
     }
   }
 
-  // The vendored fonts, each checked against source.json, as deploy/site/build.mjs does; the
+  // The vendored fonts, each checked against source.json (scripts/vendor-fonts.mjs writes both); the
   // style sheet loads them through Vite, and their licences are served beside them as before.
   const manifest = JSON.parse(readFileSync(join(fonts, 'source.json'), 'utf8')) as { files: Record<string, string> };
   for (const [name, digest] of Object.entries(manifest.files)) {

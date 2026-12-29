@@ -27,7 +27,6 @@
           "default",
           "^production",
           "jest",
-          "{workspaceRoot}/deploy/site/site.js",
           "{workspaceRoot}/brand/*.svg",
           "{workspaceRoot}/brand/README.md"
         ]

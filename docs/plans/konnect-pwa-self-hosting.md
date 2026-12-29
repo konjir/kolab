@@ -192,7 +192,7 @@ In order, so no one is stranded:
 2. **Tell iPhone users,** through one last over-the-air update of the native app: a banner on Home that the app is moving to the web, with the address and how to add it to the Home Screen, and the date the app stops.
 3. **After that date** (Lee's to set):
    - Remove the app from sale in App Store Connect (Lee), and delete the TestFlight builds.
-   - Remove `apps/konnect-mobile`, `site/` and `deploy/site/`'s build.
+   - Remove `apps/konnect-mobile`, `site/` and `deploy/site/`'s build. (Done: the app earlier, the site's build on 2026-12-29, its content and fonts moving into `apps/browser/www`.)
    - Remove workflows `mobile.yml`, `mobile-e2e.yml`, `mobile-release.yml`, and from `release.yml` the fingerprint job, the app's build, "Update the app", the guard on `expo.install.exclude`, and the `app-stores` environment (and delete it in the repo's settings).
    - Remove the server's Expo push sender, `push_device` and its rows (a migration), `KONJIR_EXPO_ACCESS_TOKEN` and its SSM parameter, the app's OAuth redirect schemes (`KONJIR_APP_DEV_SCHEMES`, `appRedirects`), and the `konnect-web` Terraform module (its bucket and distribution).
    - Close the EAS project and the Expo account's push credentials.

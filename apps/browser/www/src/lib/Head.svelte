@@ -9,7 +9,7 @@
   let { title, description, url, og }: Props = $props();
 </script>
 
-<!-- A page's title, description, canonical URL, and Open Graph and Twitter tags, as deploy/site/build.mjs wrote them. -->
+<!-- A page's title, description, canonical URL, and Open Graph and Twitter tags. -->
 <svelte:head>
   <title>{title}</title>
   <meta name="description" content={description} />

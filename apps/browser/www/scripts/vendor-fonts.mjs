@@ -1,27 +1,27 @@
 #!/usr/bin/env node
-// Vendors the marketing site's fonts into deploy/site/fonts/, so building site/ never fetches
-// anything (build.mjs reads only these files).
+// Vendors the marketing site's fonts into apps/browser/www/fonts/, so building the site never
+// fetches anything (site-sources.ts reads only these files).
 //
-//   node deploy/site/vendor-fonts.mjs '<a fonts.googleapis.com/css2 href>'
+//   node apps/browser/www/scripts/vendor-fonts.mjs '<a fonts.googleapis.com/css2 href>'
 //
 // Run it only to have the pages load a font. They load none today (Lee, 2026-12-25): headings,
 // text and code use faces the device has already, and fonts/ holds an empty fonts.css. The href is
-// kept in source.json, and build.mjs serves exactly the files it lists, after checking each
+// kept in source.json, and the build serves exactly the files it lists, after checking each
 // against it. It writes:
 //  - <family>-<subset>.woff2: the latin and latin-ext files Google serves a current Chrome
 //  - fonts.css: their @font-face rules, pointing at those files
 //  - <family>-OFL.txt: each family's SIL Open Font License, from github.com/google/fonts, which
 //    OFL-1.1 condition 2 requires to travel with every copy
-//  - source.json: the href, and each file's sha256, which build.mjs checks
+//  - source.json: the href, and each file's sha256, which site-sources.ts checks
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const dir = join(dirname(fileURLToPath(import.meta.url)), 'fonts');
+const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'fonts');
 const href = process.argv[2];
 if (!href || !href.startsWith('https://fonts.googleapis.com/css2?')) {
-  console.error("usage: node deploy/site/vendor-fonts.mjs 'https://fonts.googleapis.com/css2?…'");
+  console.error("usage: node apps/browser/www/scripts/vendor-fonts.mjs 'https://fonts.googleapis.com/css2?…'");
   process.exit(2);
 }
 const fail = (msg) => {
@@ -72,4 +72,4 @@ mkdirSync(dir, { recursive: true });
 for (const [name, { buf }] of Object.entries(files)) writeFileSync(join(dir, name), buf);
 const manifest = { href, files: Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f.sha256]).sort()) };
 writeFileSync(join(dir, 'source.json'), JSON.stringify(manifest, null, 2) + '\n');
-console.log(`deploy/site/fonts/: ${readdirSync(dir).length} files for ${[...families].join(', ')}`);
+console.log(`apps/browser/www/fonts/: ${readdirSync(dir).length} files for ${[...families].join(', ')}`);

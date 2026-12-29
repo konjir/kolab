@@ -1,6 +1,4 @@
-// A small Markdown renderer for www.konjir.com's article pages: deploy/site/markdown.mjs, moved here
-// with its types and otherwise unchanged, so the pages render as they did (test/compare-site.test.ts
-// holds the two builds' text equal).
+// A small Markdown renderer for www.konjir.com's article pages.
 // It renders only the subset those pages use, and refuses anything else rather than guess, so a page
 // never ships something the site's CSP or the build's rules would object to:
 //

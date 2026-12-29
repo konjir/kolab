@@ -1,5 +1,4 @@
-// Each page's content, from the site's sources (#site-sources, site-sources.ts), as
-// deploy/site/build.mjs assembled it: a main page's <main> as written, an article rendered from its
+// Each page's content, from the site's sources (#site-sources, site-sources.ts): a main page's <main> as written, an article rendered from its
 // Markdown under its kicker with its contents list, each with its title and description, and the
 // section's own footer, its in-page links pointing at its landing page from the section's others.
 // Run only while prerendering: no page ships it.
