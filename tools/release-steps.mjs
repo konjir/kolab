@@ -5,19 +5,19 @@
 //   node tools/release-steps.mjs parts                         which parts changed since each was last released
 //   node tools/release-steps.mjs start                         starts the parts' own workflows at this commit
 //   node tools/release-steps.mjs checks                        waits for main's required checks on this commit
-//   node tools/release-steps.mjs ready                         waits until every started part is built, or planned
-//   node tools/release-steps.mjs finished <deploy|konnect>...     waits until those runs have succeeded
-//   node tools/release-steps.mjs say <ready|live> <success|failure>   tells the started runs
-//   node tools/release-steps.mjs stop                          cancels the started runs that wait, never a deploy under way
+//   node tools/release-steps.mjs ready                         waits until every started part is built and tested
+//   node tools/release-steps.mjs finished <konnect>...         waits until those runs have succeeded
+//   node tools/release-steps.mjs say <success|failure>         tells the started runs whether every part is ready
+//   node tools/release-steps.mjs stop                          cancels the started runs that wait
 //   node tools/release-steps.mjs record                        tags the release and says what went out
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 /**
  * What each published part is made of. A part none of whose files changed since its last release is
- * left as it is: publishing it again would give people an update with nothing in it. The server and
- * konnect's web app aren't here: every release deploys them, and Terraform changes only what differs.
+ * left as it is: publishing it again would give people an update with nothing in it. konnect's
+ * Docker image isn't here: every release builds and pushes it, under the server's version.
  */
 export const PARTS = {
   konnect: {
@@ -27,12 +27,11 @@ export const PARTS = {
 };
 /** Each started run: its workflow, and the job that says it is ready to ship. */
 export const RUNS = {
-  deploy: { workflow: 'deploy.yml', ready: 'Plan production' },
   konnect: { workflow: 'release-konnect.yml', ready: 'Build konnect release' },
 };
 const REQUIRED = ['Test on PGlite', 'Test on Postgres', 'Check Terraform'];
 /** The commit status a started run waits on, by what it says: this release's alone. */
-export const contextOf = (release, what) => `Release ${release}: ${what === 'ready' ? 'every part is ready' : 'the server is live'}`;
+export const contextOf = (release) => `Release ${release}: every part is ready`;
 
 const env = process.env;
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
@@ -69,18 +68,7 @@ export function checksOf(runs) {
   return newest.every((r) => r?.status === 'completed') ? [] : undefined;
 }
 
-/**
- * What to do with a deploy's run when its release stops. Terraform cut short leaves its state
- * locked, and an apply leaves production half changed: so a plan under way is waited for, and a
- * deploy that has begun is left to end.
- */
-export function stopping(jobs) {
-  const at = (name) => jobs.find((j) => j.name === name)?.status;
-  if (['in_progress', 'completed'].includes(at('Deploy production'))) return 'leave';
-  return at('Plan production') === 'in_progress' ? 'wait' : 'cancel';
-}
-
-const started = () => Object.entries({ deploy: env.DEPLOY_RUN, konnect: env.KONNECT_RUN }).filter(([, id]) => id);
+const started = () => Object.entries({ konnect: env.KONNECT_RUN }).filter(([, id]) => id);
 
 const steps = {
   parts() {
@@ -89,14 +77,14 @@ const steps = {
       out(name, String(r.changed));
       summary(`- **${name}:** ${r.changed ? `goes out (last released as ${r.last ?? 'nothing yet'})` : `unchanged since ${r.last}`}`);
     }
-    summary('- **server and web:** go out');
+    summary('- **image:** goes out');
   },
 
   async start() {
     const { GITHUB_RUN_ID: release, GITHUB_SHA: commit, BUMP: bump } = env;
-    // A dry run's packages are dry runs of their own, which end once built; its deploy is stopped at its plan.
+    // A dry run's packages are dry runs of their own, which end once built.
     const version = ['-f', `version=${bump}`, '-f', `dry-run=${env.DRY_RUN === 'true'}`];
-    const want = [['deploy', env.ALLOW_REPLACEMENT === 'true' ? ['-f', 'allow_replacement=true'] : []], ...(env.KONNECT === 'true' ? [['konnect', version]] : [])];
+    const want = env.KONNECT === 'true' ? [['konnect', version]] : [];
     // Started again (a re-run): the runs of the first attempt are found by their name, not made twice.
     const find = (name) => api(`actions/workflows/${RUNS[name].workflow}/runs?event=workflow_dispatch&head_sha=${commit}&per_page=30`).workflow_runs.find((r) => r.display_title.endsWith(`for release ${release}`))?.id;
     for (const [name, inputs] of want) {
@@ -120,7 +108,7 @@ const steps = {
         if (j?.status === 'completed') return j.conclusion;
         // A job before it failed, so it never runs.
         return api(`actions/runs/${id}`).status === 'completed' ? 'never ran' : undefined;
-      }, 4);
+      }, 1);
       if (r !== 'success') fail(`${name} isn't ready (${job}: ${r}): nothing is released. https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`);
       console.log(`${name} is ready`);
     }
@@ -128,10 +116,10 @@ const steps = {
 
   async finished(...names) {
     const runs = started().filter(([n]) => names.includes(n));
-    // This job re-run: a package whose run failed gets its failed jobs again, which wait for the
-    // server's status once more. Never the deploy: that takes its approvals, and a new release.
+    // This job re-run: a package whose run failed gets its failed jobs again, which read the
+    // release's status once more.
     if (Number(env.GITHUB_RUN_ATTEMPT) > 1) {
-      for (const [name, id] of runs.filter(([n]) => n !== 'deploy')) {
+      for (const [name, id] of runs) {
         const was = api(`actions/runs/${id}`);
         if (was.status !== 'completed' || was.conclusion === 'success') continue;
         api(`actions/runs/${id}/rerun-failed-jobs`, '-X', 'POST');
@@ -139,30 +127,23 @@ const steps = {
       }
     }
     for (const [name, id] of runs) {
-      const r = await until(`${name} to finish`, () => { const x = api(`actions/runs/${id}`); return x.status === 'completed' ? x.conclusion : undefined; }, 5);
+      const r = await until(`${name} to finish`, () => { const x = api(`actions/runs/${id}`); return x.status === 'completed' ? x.conclusion : undefined; }, 0.9);
       if (r !== 'success') fail(`${name}'s run ended as ${r}. https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`);
       summary(`- **${name}:** released`);
     }
   },
 
-  async say(what, state) {
+  async say(state) {
+    if (!['success', 'failure'].includes(state)) fail(`say success or failure, not ${state}`);
     const id = env.GITHUB_RUN_ID;
-    await until('GitHub to take the status', () => api(`statuses/${env.GITHUB_SHA}`, '-X', 'POST', '-f', `state=${state}`, '-f', `context=${contextOf(id, what)}`, '-f', `target_url=https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`), 0.1);
-    console.log(`${contextOf(id, what)}: ${state}`);
+    await until('GitHub to take the status', () => api(`statuses/${env.GITHUB_SHA}`, '-X', 'POST', '-f', `state=${state}`, '-f', `context=${contextOf(id)}`, '-f', `target_url=https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`), 0.1);
+    console.log(`${contextOf(id)}: ${state}`);
   },
 
   async stop() {
     for (const [name, id] of started()) {
       if (await until(`${name}'s run`, () => api(`actions/runs/${id}`).status, 0.1) === 'completed') continue;
-      // One approved after this looks is refused by its own check, which reads the failure said before.
-      const to = name !== 'deploy' ? 'cancel' : await until('the plan to end', () => {
-        const what = stopping(api(`actions/runs/${id}/jobs?per_page=100`).jobs);
-        return what === 'wait' ? undefined : what;
-      }, 0.6);
-      if (to === 'leave') {
-        console.log(`::warning::the deploy had begun to apply, so it goes on: https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${id}`);
-        continue;
-      }
+      // One that looks after this is refused by its own check, which reads the failure said before.
       try { gh('api', '-X', 'POST', `repos/${env.GITHUB_REPOSITORY}/actions/runs/${id}/cancel`); console.log(`cancelled ${name}`); } catch (e) { console.log(`::warning::couldn't cancel ${name} (${id}): ${String(e.message).split('\n')[0]}`); }
     }
   },
@@ -173,8 +154,9 @@ const steps = {
     const previous = git('tag', '--list', 'release-*', '--sort=-creatordate').split('\n').filter(Boolean).find((t) => !t.endsWith(`.${env.GITHUB_RUN_NUMBER}`));
     const tag = `release-${new Date().toISOString().slice(0, 10)}.${env.GITHUB_RUN_NUMBER}`;
     const link = (t) => `[${t}](https://github.com/${env.GITHUB_REPOSITORY}/releases/tag/${encodeURIComponent(t)})`;
+    const image = `public.ecr.aws/m9v6l3f8/konnect:${JSON.parse(readFileSync('apps/server/package.json', 'utf8')).version}`;
     const notes = [
-      '| Part | |', '| --- | --- |', '| Server and web | live |',
+      '| Part | |', '| --- | --- |', `| Image (server and web) | \`${image}\` |`,
       `| konnect | ${newest('konnect@*') ? link(newest('konnect@*')) : 'unchanged'} |`,
     ].join('\n');
     // Not marked the repository's latest: each konnect@ release is its own.

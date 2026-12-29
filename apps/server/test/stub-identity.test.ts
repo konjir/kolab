@@ -28,14 +28,14 @@ test('KONJIR_STUB_IDENTITY: the stub signs everyone in as its login, on a local 
   for (const bad of ['a b', '-ann', 'ann;rm', 'x'.repeat(40)]) expect(() => signInSettings({ KONJIR_STUB_IDENTITY: bad })).toThrow(/the login everyone signs in as/);
 });
 
-test('the deployed konnect can\'t turn the stub on: its config never names it, and always gives the public host that refuses it', () => {
-  const userdata = readFileSync(join(root, 'deploy/terraform/modules/konnect/userdata.sh.tftpl'), 'utf8');
-  const start = readFileSync(join(root, 'deploy/release/start.sh'), 'utf8');
-  for (const text of [userdata, start]) expect(text).not.toContain('KONJIR_STUB_IDENTITY');
-  expect(userdata).toMatch(/^KONJIR_PUBLIC_HOST=\$DOMAIN$/m);
+test('a deployed konnect can\'t turn the stub on: the image and the stack never name it, and the stack always gives the public host that refuses it', () => {
+  const stack = readFileSync(join(root, 'deploy/aws/src/konnect-stack.ts'), 'utf8');
+  for (const file of ['deploy/image/Dockerfile', 'deploy/image/entrypoint.mjs']) expect(readFileSync(join(root, file), 'utf8')).not.toContain('KONJIR_STUB_IDENTITY');
+  expect(stack).not.toContain('KONJIR_STUB_IDENTITY');
+  expect(stack).toContain("env('KONJIR_PUBLIC_HOST', host)");
 });
 
-test('Sign in with Apple is gone (Lee, 2026-12-13): its old settings sign no one in, GitHub alone does, and the deployed start script reads none of them', async () => {
+test('Sign in with Apple is gone (Lee, 2026-12-13): its old settings sign no one in, and GitHub alone does', async () => {
   const { GitHubIdentity } = await import('@konjir/server');
   const load = async () => ({ StubIdentity, GitHubIdentity });
   const apple = { KONJIR_APPLE_SERVICES_ID: 'com.konjir.kolab.web', KONJIR_APPLE_TEAM_ID: '7Y8QD34KJQ', KONJIR_APPLE_KEY_ID: 'ABCDE12345', KONJIR_APPLE_PRIVATE_KEY: 'k' };
@@ -44,8 +44,6 @@ test('Sign in with Apple is gone (Lee, 2026-12-13): its old settings sign no one
   expect([ids(made), made.describe, made.webTokenSignIn]).toStrictEqual([['github'], 'GitHub; hand-issued session tokens', false]);
   const alone = await signInSettings(apple).identity(load);
   expect([ids(alone), alone.webTokenSignIn]).toStrictEqual([[], true]);
-  const start = readFileSync(join(root, 'deploy/release/start.sh'), 'utf8');
-  expect(start).not.toMatch(/apple/i);
 });
 
 test('konnect-server with KONJIR_STUB_IDENTITY and a public host refuses to start', async () => {

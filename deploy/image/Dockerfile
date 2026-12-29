@@ -13,8 +13,7 @@
 # are plain JavaScript (no native module), so the last stage only copies them onto each platform's
 # Node, and a multi-platform build runs nothing under emulation.
 #
-# Node is production's (node_version in production's Terraform); release.yml's image
-# job passes it as NODE_VERSION.
+# The Node konnect runs on. CI and the release read this default, so the tests run on it too.
 ARG NODE_VERSION=22.23.3
 
 # ---- build: the workspaces the image runs, compiled (tsc for the server, Vite for the app)
@@ -22,9 +21,9 @@ FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm-slim AS build
 WORKDIR /src
 ENV NX_DAEMON=false NX_NO_CLOUD=true NX_TUI=false CI=true
 COPY . .
-# Only the image's workspaces (deploy/release/workspaces.mjs): the server with what it depends on,
+# Only the image's workspaces (deploy/image/workspaces.mjs): the server with what it depends on,
 # and konnect's app with its libraries. Never www, nor konnect's CLI.
-RUN node deploy/release/workspaces.mjs @konjir/server @konjir/browser-konnect > /tmp/workspaces \
+RUN node deploy/image/workspaces.mjs @konjir/server @konjir/browser-konnect > /tmp/workspaces \
  && npm ci --ignore-scripts --include-workspace-root $(sed 's/^/--workspace /' /tmp/workspaces) --no-audit --no-fund --loglevel=error \
  && node_modules/.bin/nx run-many -t build -p $(tr '\n' ' ' < /tmp/workspaces) --skip-nx-cache --output-style=static \
  && test -f apps/browser/konnect/dist/index.html && test -f apps/server/dist/main.js

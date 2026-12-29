@@ -33,7 +33,7 @@ Usage: konnect-server [--port 7420] [--listen-host 127.0.0.1] [--data .konjir | 
   Behind a load balancer in the same network, KONJIR_TRUST_PROXY=on counts clients by its X-Forwarded-For.
   KONJIR_INITIAL_ADMIN=<GitHub username> makes that person a Konjir admin when they sign in while there is none.
   --no-migrate applies no migration (a database that needs one is refused) and --no-worker runs no outbox
-  jobs, so a restored database can be checked without changing it (docs/recovery.md). --quiet doesn't print
+  jobs, so a restored database can be checked without changing it. --quiet doesn't print
   the admin token a local server makes when none is given. KONJIR_TEAMS_PER_PERSON caps how many teams of
   their own a person may make; KONJIR_AGENTS_PER_PERSON how many live agents a person may have.
   The admin token is a break-glass only: Konjir's admins are people who sign in as themselves with GitHub,

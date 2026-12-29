@@ -1,16 +1,15 @@
 #!/usr/bin/env node
-// The workspaces a release installs and builds: konnect's server, the @konjir/server package
-// (apps/server), and konnect's web app, @konjir/browser-konnect (apps/browser/konnect), which the
-// server serves, with every workspace either depends on, from the package.json files the release
-// holds. Nothing else: not the konnect CLI, which production never runs, nor the marketing site.
-// install.sh reads it.
+// The workspaces the Docker image installs and builds (deploy/image/Dockerfile): konnect's server,
+// the @konjir/server package (apps/server), and konnect's web app, @konjir/browser-konnect
+// (apps/browser/konnect), which the server serves, with every workspace either depends on, from the
+// package.json files in the checkout. Nothing else: not the konnect CLI, which a server never runs,
+// nor the marketing site.
 //
-//   node deploy/release/workspaces.mjs          one name a line
-//   node deploy/release/workspaces.mjs @konjir/server @konjir/browser-konnect
-//                                               the closure of the packages named instead, such as
-//                                               the Docker image's (deploy/image/Dockerfile)
+//   node deploy/image/workspaces.mjs            one name a line
+//   node deploy/image/workspaces.mjs @konjir/server @konjir/browser-konnect
+//                                               the closure of the packages named instead
 //
-// Run from the release's top. A workspace the closure names that isn't there fails, so a release
+// Run from the repository's top. A workspace the closure names that isn't there fails, so an image
 // never builds half of what it runs.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

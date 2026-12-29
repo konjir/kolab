@@ -6,9 +6,7 @@ node_modules/
 
 # Terraform: anything that can hold secret values, anywhere in the tree
 **/.terraform/
-# deploy/konjir-ops.sh keeps each environment's Terraform working data apart
 **/.terraform-*/
-deploy/terraform/.build/
 *.tfstate
 *.tfstate.*
 *.tfvars
@@ -33,9 +31,6 @@ dist-bin/
 # Playwright's reports
 test-results/
 playwright-report/
-# Restore drill logs (deploy/recovery-drill.sh)
-deploy/drills/
-
 # The harness entries an agent's connect writes and the session files it keeps name this machine's paths
 /.mcp.json
 /.claude/konjir-*.json

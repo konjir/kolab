@@ -19,8 +19,8 @@ Also left, since 2026-12-25, when Lee had the hourly limit on messages removed: 
 ## Before it
 
 1. The release with pull request 277 is deployed and works, so that no running server writes these tables.
-2. Look at how many rows production has, reading counts only, and tell Lee. Not checked as of 2026-12-24. If there are recent rows, someone used the feature: ask Lee before going on.
-3. Take a database snapshot, as `README.md` (*Releasing*) asks, and pass it to `ship --snapshot <id>`. Lee asked for one here: the earlier permission to release without a snapshot doesn't cover this. A dropped table comes back only from it.
+2. Look at how many rows production has, reading counts only, and tell Lee. Not checked as of 2026-12-24. If there are recent rows, someone used the feature: ask Lee before going on. (Konjir's own database was deleted on 2026-12-28, so this and the next step are now for whichever stack's database the release reaches: ask Lee which.)
+3. Take a database snapshot, as `deploy/aws/README.md` (*Updating*) says how. Lee asked for one here: the earlier permission to release without a snapshot doesn't cover this. A dropped table comes back only from it.
 
 ## The change
 

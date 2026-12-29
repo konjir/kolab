@@ -63,7 +63,7 @@ const fail = (msg) => {
   process.exit(1);
 };
 
-/** Where the site is served; konjir.com redirects here (deploy/terraform/modules/site). */
+/** The site's canonical origin, to which konjir.com redirects when it is served. */
 const ORIGIN = 'https://www.konjir.com';
 
 // Each section: the links its pages' header carries (a page may give its own), and the alt text of

@@ -7704,7 +7704,7 @@ export class Konnect {
    * public key's 65 bytes uncompressed, the private key's 32.
    */
   async webPushVapid(given: { publicKey: string; privateKey: string } | null, make: () => { publicKey: string; privateKey: string }): Promise<{ publicKey: string; privateKey: string; dropped: number }> {
-    // Nothing to change, nothing written: so a server on a read-only copy (deploy/recovery-verify.cjs) starts.
+    // Nothing to change, nothing written: so a server on a read-only copy of a database starts.
     const kept = (await this.db.query<{ public_key: string; private_key: string | null }>(`select public_key, private_key from web_push_vapid where id = 1`)).rows[0];
     if (kept && (given ? kept.public_key === given.publicKey && !kept.private_key : kept.private_key)) return { ...(given ?? { publicKey: kept.public_key, privateKey: kept.private_key! }), dropped: 0 };
     return this.inTransaction(async (tx) => {

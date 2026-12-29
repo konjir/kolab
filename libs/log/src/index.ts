@@ -1,6 +1,6 @@
 /**
  * konnect's log lines (P11, D68): one JSON object per line, `{"time", "level", "message", ...fields}`,
- * so CloudWatch Logs can count them by field (deploy/terraform/modules/monitoring). A field
+ * so CloudWatch Logs can count them by field (the stack's metric filters, deploy/aws). A field
  * such as `team`, `actor` or `event` goes beside the message where the caller knows it.
  *
  * No secret reaches a line: every string in it, the message included, has konnect's and GitHub's
@@ -65,8 +65,7 @@ export function maskTokens(e: unknown): string {
 
 /**
  * Text fit for a log line: konnect's and GitHub's tokens, a URL's or libpq's password, a secret in a
- * query string, and a bearer or basic credential masked. deploy/release/journal-copy.py masks the
- * same way; test/mask-vectors.json holds both to it.
+ * query string, and a bearer or basic credential masked. test/mask-vectors.json holds it to its cases.
  */
 export function maskSecrets(text: string): string {
   return maskTokens(text

@@ -1,5 +1,5 @@
 {
-  "_": "Shared by libs/log (maskSecrets, test/log.test.ts) and deploy/release/journal-copy.py (mask_text, test/journal-copy.test.ts), so the two maskings can't drift apart. text: [input, masked]. secretFields are written as ***, plainFields are kept.",
+  "_": "What libs/log masks (maskSecrets, test/log.test.ts). text: [input, masked]. secretFields are written as ***, plainFields are kept.",
   "text": [
     ["could not check kjs_AbC123-_secretPart", "could not check kjs_***"],
     ["refused kjr_refresh0 and kjc_code1 and kji_invite2", "refused kjr_*** and kjc_*** and kji_***"],
