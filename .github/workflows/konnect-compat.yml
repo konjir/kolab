@@ -1,8 +1,8 @@
 name: konnect compat
 
 # Every published @konjir/konnect still works against the server as this branch has it
-# (README.md, "Older konnect keeps working"). Each talks to the hosted server,
-# and some recognise the server's errors by their words, so a change to the server, the engine or
+# (README.md, "Older konnect keeps working"). Each may meet a server newer
+# than itself, and some recognise the server's errors by their words, so a change to the server, the engine or
 # the sign-in could break people who never update. Nothing is published, and nothing reaches the
 # hosted server or GitHub.
 #

@@ -1,7 +1,7 @@
 /**
  * konnect in a customer's AWS (docs/plans/konnect-pwa-self-hosting.md, part 5, "The stack"): one
  * CloudFormation template, written here in CDK, that a customer launches from the console with no
- * tools of their own, and that Konjir's production runs too (part 6).
+ * tools of their own, and that Konjir's own production is to run on too (part 6).
  *
  * It is self-contained: no CDK bootstrap, no assets, no Lambda, no lookups. Every choice the
  * customer makes is a parameter and every variant a condition, so the one template serves a new

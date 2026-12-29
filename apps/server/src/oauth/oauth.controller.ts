@@ -124,7 +124,7 @@ export class Limit {
 }
 
 /**
- * The address a request comes from. Behind the TLS proxy (Caddy, on loopback), the last entry of
+ * The address a request comes from. Behind a TLS proxy on this machine (loopback), the last entry of
  * X-Forwarded-For, which the proxy writes with the address it saw and doesn't take from the
  * client; otherwise the socket's own address.
  */

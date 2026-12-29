@@ -230,7 +230,7 @@ test('a hosted zone given: the host is an alias of the load balancer in it; with
   for (const o of ['KonnectUrl', 'ArtifactBucket', 'LoadBalancerDnsName', 'AdminTokenSecret', 'DatabaseInstance', 'DatabaseSecret', 'LogGroup', 'ClusterName', 'ServiceName']) template.hasOutput(o, {});
 });
 
-test('alarms for what production watches, to an SNS topic emailing the address given; none of them without one', () => {
+test('alarms for what an operator watches, to an SNS topic emailing the address given; none of them without one', () => {
   for (const type of ['AWS::SNS::Topic', 'AWS::SNS::Subscription', 'AWS::CloudWatch::Alarm', 'AWS::Logs::MetricFilter']) {
     for (const [id, r] of ofType(type)) expect([id, r.Condition]).toStrictEqual([id, 'HasAlarmEmail']);
   }
@@ -239,7 +239,7 @@ test('alarms for what production watches, to an SNS topic emailing the address g
   const alarms = Object.fromEntries(ofType('AWS::CloudWatch::Alarm').map(([id, r]) => [id, r.Properties]));
   expect(Object.keys(alarms).sort()).toStrictEqual(['AdminsGranted', 'BreakGlassUses', 'DatabaseCpu', 'DatabaseStorage', 'ErrorLines', 'LoadBalancer5xx', 'LogFlood', 'OutboxJobsDead', 'Unhealthy']);
   for (const [id, a] of Object.entries(alarms)) expect([id, a.AlarmActions, a.OKActions]).toStrictEqual([id, [{ Ref: 'Alarms' }], [{ Ref: 'Alarms' }]]);
-  // The server's JSON log lines, as production's metric filters read them.
+  // The server's JSON log lines, as the metric filters read them.
   const filters = Object.fromEntries(ofType('AWS::Logs::MetricFilter').map(([, r]) => [(r.Properties.MetricTransformations as { MetricName: string }[])[0].MetricName, r.Properties.FilterPattern]));
   expect(filters).toStrictEqual({
     ErrorLines: '{ $.level = "error" }', OutboxJobsDead: '{ $.event = "outbox_job_dead" }',

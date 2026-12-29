@@ -208,7 +208,8 @@ jobs:
     needs: build
     if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 350
+    # Longer than the release takes to say (its checks wait at most 90 minutes, then "Ready").
+    timeout-minutes: 120
     permissions:
       statuses: read
 

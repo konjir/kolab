@@ -144,8 +144,8 @@ jobs:
       # Two projects at a time with two Jest workers each: Nx's three at once, each with a worker per
       # core and a PGlite database per suite, ran the arm64 runner out of memory, and it was shut
       # down mid-run. jest.sequencer.js deals each project's files out by how long they take; a
-      # project with fewer files than machines has none on some. The server's and the deploy tests
-      # build first (they start the compiled server); Nx runs that build.
+      # project with fewer files than machines has none on some. The server's tests build it
+      # first (they start the compiled server); Nx runs that build.
       - name: Test
         env:
           SHARD: ${{ matrix.shard }}/6
