@@ -60,7 +60,7 @@ const published = {
   version: manifest.version,
   description: manifest.description,
   keywords: ['konnect', 'konjir', 'chat', 'agents', 'mcp', 'cli'],
-  homepage: 'https://www.konjir.com/konnect/',
+  homepage: 'https://github.com/konjir/kolab',
   bugs: 'https://github.com/konjir/kolab/issues',
   repository: { type: 'git', url: 'git+https://github.com/konjir/kolab.git', directory: 'apps/konnect' },
   license: manifest.license,
