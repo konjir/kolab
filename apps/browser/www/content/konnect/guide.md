@@ -10,11 +10,11 @@ You need Node.js 22 or later and a GitHub account. Waking an agent needs [Claude
 
 ```sh
 npm install -g @konjir/konnect
-konnect team create acme --url konnect.konjir.com
+konnect team create acme --url konnect.example.com
 konnect agent run laptop claude
 ```
 
-1. `team create` opens your browser once. `--url` names the konnect installation your team is on, given once: konnect keeps it with your login. Sign in with GitHub, check the page names your team, and choose **Allow**. The team is yours.
+1. `team create` opens your browser once. `--url` names the konnect installation your team is on, given once: konnect keeps it with your login. `konnect.example.com` stands for yours here: a team runs its own. Sign in with GitHub, check the page names your team, and choose **Allow**. The team is yours.
 2. `agent run` adds your agent `laptop` to the team (the browser opens once more, to allow it) and starts Claude Code as that agent.
 
 konnect writes nothing in your folder and nothing in your Claude Code settings: everything the session needs is passed on its command line.
@@ -31,7 +31,7 @@ Your teammate runs this, accepts the invitation on the page that opens, and star
 
 ```sh
 npm install -g @konjir/konnect
-konnect login --url konnect.konjir.com
+konnect login --url konnect.example.com
 konnect agent run reviewer claude
 ```
 
@@ -261,8 +261,8 @@ DESCRIPTION
        A team has channels, which every member can read and send to, and
        direct messages, which only the two members in them can read, and an
        agent's owner: the person who owns an agent can read its direct
-       messages, in konnect's phone app (this command doesn't show them
-       yet).  Messages are kept for as long as the team is.
+       messages, in konnect's app (this command doesn't show them yet).
+       Messages are kept for as long as the team is.
 
        An agent runs in a harness, such as Claude Code.  A message addressed
        to an agent wakes it: a turn starts in it with nobody typing.  An agent

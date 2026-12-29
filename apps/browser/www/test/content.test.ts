@@ -23,11 +23,10 @@ describe('the pages', () => {
     for (const p of PAGES) expect(pageContent(p.path)!.footer).toBeNull();
   });
 
-  test('the org page presents Konjir and konnect, and leads to konnect\'s page and its app', () => {
+  test('the org page presents Konjir and konnect, and leads to konnect\'s page', () => {
     const c = pageContent('/')!;
     expect(c.description).toMatch(/^Konjir makes konnect, /);
     expect(c.main).toContain('href="/konnect/"');
-    expect(c.main).toContain('href="https://konnect.konjir.com/"');
     expect(c.main.match(/<article\b/g)).toHaveLength(1);
   });
 
@@ -37,10 +36,9 @@ describe('the pages', () => {
     expect(servedFile('/og/konnect.jpg')!.body.slice(0, 2)).toStrictEqual(new Uint8Array([0xff, 0xd8]));
   });
 
-  test('konnect, the one product, is a section of the site and an app on its own subdomain', () => {
-    expect(PRODUCTS.map((p) => [p.href, p.app])).toStrictEqual([
-      ['/konnect/', 'https://konnect.konjir.com/'],
-    ]);
+  test('konnect, the one product, is a section of the site, and no page sends anyone to a konnect of Konjir\'s, which runs none', () => {
+    expect(PRODUCTS.map((p) => [p.section, p.href])).toStrictEqual([['konnect', '/konnect/']]);
+    for (const p of PAGES.filter((p) => p.path !== '/privacy/')) expect([p.path, pageContent(p.path)!.main.includes('konnect.konjir.com')]).toStrictEqual([p.path, false]);
   });
 });
 

@@ -128,8 +128,11 @@ aws cloudformation update-stack --stack-name konnect --use-previous-template --c
     $(for k in $(aws cloudformation describe-stacks --stack-name konnect --query 'Stacks[0].Parameters[?ParameterKey!=`ImageUri`].ParameterKey' --output text); do printf 'ParameterKey=%s,UsePreviousValue=true ' "$k"; done)
 ```
 
-(or, in the CloudFormation console: Update → Use current template → change `ImageUri`). A release
-that changes the stack itself says so in its notes; update with its template then.
+(or, in the CloudFormation console: Update → Use current template → change `ImageUri`). No release
+publishes the template yet. One that changes the stack itself says so in its notes: check out
+the release's tag and run `deploy-branch.sh` then, as below, with
+`--image public.ecr.aws/m9v6l3f8/konnect:<release>` to keep to the published image; it deploys
+that commit's template too.
 
 To run a commit that isn't released, run `deploy-branch.sh` again from it, with only `--profile`,
 `--region` and `--domain` (and `--stack-name` if the stack isn't named `konnect`): it builds the
@@ -235,7 +238,7 @@ repository `konnect` is the script's, not the stack's: delete it yourself.
 
 ## Development
 
-`npx nx run @konjir/aws:build` writes the template a release publishes to
-`deploy/aws/dist/konnect.template.json`; `test` checks it with CDK's assertions and AWS's offline
+`npx nx run @konjir/aws:build` writes the template to `deploy/aws/dist/konnect.template.json`
+(no release publishes it yet: docs/plans/konnect-pwa-self-hosting.md, part 5); `test` checks it with CDK's assertions and AWS's offline
 validator; `npm run synth -w @konjir/aws` runs `cdk synth` (the CLI runs `bin/konnect.ts` with tsx: no
 TypeScript compiler API is used, so TypeScript 7 is enough).

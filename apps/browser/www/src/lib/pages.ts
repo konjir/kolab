@@ -3,9 +3,13 @@ import type { HeaderLink, HeaderProduct } from '@konjir/browser-ui';
 /** Where the site is served; konjir.com redirects here. Every canonical URL and og:url names it. */
 export const ORIGIN = 'https://www.konjir.com';
 
-/** The products the header's switcher offers, each the section it leads to and the app it is: konnect, Konjir's one product. */
-export const PRODUCTS: (HeaderProduct & { section: string; app: string })[] = [
-  { section: 'konnect', name: 'konnect', href: '/konnect/', app: 'https://konnect.konjir.com/' },
+/**
+ * The products the header's switcher offers, each with the section it leads to: konnect, Konjir's
+ * one product. None names an app's address: a team's konnect is at its own server, and Konjir runs
+ * none at present.
+ */
+export const PRODUCTS: (HeaderProduct & { section: string })[] = [
+  { section: 'konnect', name: 'konnect', href: '/konnect/' },
 ];
 
 export interface Section {
