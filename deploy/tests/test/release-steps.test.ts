@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@jest/globals';
 // @ts-expect-error a plain JavaScript file, which the workflow runs with nothing installed
-import { PARTS, RUNS, changed, checksOf, contextOf } from '../../../tools/release-steps.mjs';
+import { PARTS, RUNS, changed, checksOf, contextOf, releaseName } from '../../../tools/release-steps.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const workflow = (name: string) => readFileSync(join(ROOT, '.github/workflows', name), 'utf8');
@@ -53,6 +53,18 @@ test('nothing is published before every part is ready: the package waits, the im
   expect(job('stop')).toContain("needs.ready.result != 'success'");
   // The image role trusts release.yml alone (deploy/terraform/github-oidc/image.tf), so the image's job is here.
   expect(job('image')).toContain('role-to-assume: ${{ vars.KONNECT_IMAGE_ROLE }}');
+  // Each release's image has a tag of its own, the release's name: the server's version doesn't rise
+  // with a release, so its tag and latest move on to the next one's image.
+  expect(job('parts')).toContain('name: ${{ steps.parts.outputs.name }}');
+  for (const registry of ['public.ecr.aws/m9v6l3f8/konnect', 'ghcr.io/konjir/konnect']) expect(job('image')).toContain(`-t "${registry}:$NAME" -t "${registry}:$VERSION" -t ${registry}:latest`);
+  expect(job('image')).toContain('smoke.sh docker "public.ecr.aws/m9v6l3f8/konnect:$NAME"');
+  for (const name of ['image', 'record']) expect(job(name)).toContain('NAME: ${{ needs.parts.outputs.name }}');
   // Nothing deploys: the workflow that did is gone, and no job waits for an approval.
   expect(r).not.toMatch(/deploy\.yml|environment:/);
+});
+
+test('a release is named once, by the day it started and its run: the tag of its GitHub release and of its image', () => {
+  expect(releaseName('17', new Date('2026-12-29T23:59:59Z'))).toBe('release-2026-12-29.17');
+  expect(releaseName(17, new Date('2026-12-30T00:00:00Z'))).toBe('release-2026-12-30.17');
+  expect(releaseName(3)).toMatch(/^release-\d{4}-\d\d-\d\d\.3$/);
 });

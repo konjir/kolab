@@ -17,8 +17,10 @@ run-name: "Release: ${{ inputs.message }}${{ inputs.dry-run && ' (dry run)' || '
 #     it is and this drives it, as far as a tested tarball.
 # "Ready" passes once all of that has, and says so on the commit. Then, at once:
 #   1. The package, whose run was waiting for that.
-#   2. The image, built from this commit and pushed to both registries.
-#   3. The tag and GitHub release release-<date>.<run>, which says what went out.
+#   2. The image, built from this commit and pushed to both registries under the release's name,
+#      release-<date>.<run>, a tag that never moves, and under the server's version and latest,
+#      which do.
+#   3. The tag and GitHub release of that name, which says what went out.
 #
 # All or none, up to "Ready": if anything fails before it, nothing ships, and "Stop" ends the run
 # that waits: start the release again. npm and the registries share no transaction, so after that a
@@ -65,6 +67,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      name: ${{ steps.parts.outputs.name }}
       konnect: ${{ steps.parts.outputs.konnect }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,19 +154,22 @@ jobs:
       - run: node tools/release-steps.mjs finished konnect
 
   # konnect's Docker image (deploy/image, docs/plans/konnect-pwa-self-hosting.md, part 5), from the
-  # release's commit, once every part is ready: public.ecr.aws/m9v6l3f8/konnect:<version> and
-  # ghcr.io/konjir/konnect:<version> (and :latest), for linux/amd64 and linux/arm64, with its build
-  # provenance attested in each registry, as konnect's npm package is.
+  # release's commit, once every part is ready: public.ecr.aws/m9v6l3f8/konnect and
+  # ghcr.io/konjir/konnect, each tagged with the release's name (release-<date>.<run>), the server's
+  # version and latest, for linux/amd64 and linux/arm64, with its build provenance attested in each
+  # registry, as konnect's npm package is. The name is the tag to install by: the server's version
+  # is apps/server/package.json's, which a release doesn't raise, so that tag and latest move to
+  # each release's image in turn.
   #
   # Its registry and role are deploy/terraform/github-oidc's (image.tf): the repository `konnect` in
   # ECR Public, under the registry's default alias `m9v6l3f8`, and the role
   # konjir-konnect-image, which only this workflow on main may assume, named in the repository
   # variable KONNECT_IMAGE_ROLE. ghcr.io needs nothing: GITHUB_TOKEN pushes with packages: write,
   # and the package ghcr.io/konjir/konnect is made public once, in the organization's settings.
-  # A release is recorded only once its image is out, so every recorded version can be installed.
+  # A release is recorded only once its image is out, so every recorded release can be installed.
   image:
     name: Image
-    needs: [ready]
+    needs: [parts, ready]
     if: ${{ !cancelled() && needs.ready.result == 'success' && !inputs.dry-run }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -193,18 +199,20 @@ jobs:
         id: push
         env:
           VERSION: ${{ steps.v.outputs.version }}
+          NAME: ${{ needs.parts.outputs.name }}
         run: |
+          [[ "$NAME" =~ ^release-[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9]+$ ]] || { echo "::error::the release has no name (got '$NAME')"; exit 1; }
           docker buildx create --use --name konnect
           docker buildx build -f deploy/image/Dockerfile --platform linux/amd64,linux/arm64 \
             --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
-            -t "public.ecr.aws/m9v6l3f8/konnect:$VERSION" -t public.ecr.aws/m9v6l3f8/konnect:latest \
-            -t "ghcr.io/konjir/konnect:$VERSION" -t ghcr.io/konjir/konnect:latest \
+            -t "public.ecr.aws/m9v6l3f8/konnect:$NAME" -t "public.ecr.aws/m9v6l3f8/konnect:$VERSION" -t public.ecr.aws/m9v6l3f8/konnect:latest \
+            -t "ghcr.io/konjir/konnect:$NAME" -t "ghcr.io/konjir/konnect:$VERSION" -t ghcr.io/konjir/konnect:latest \
             --metadata-file "$RUNNER_TEMP/image.json" --push .
           echo "digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >> "$GITHUB_OUTPUT"
       - name: Check the image as the stack runs it
         env:
-          VERSION: ${{ steps.v.outputs.version }}
-        run: deploy/image/smoke.sh docker "public.ecr.aws/m9v6l3f8/konnect:$VERSION"
+          NAME: ${{ needs.parts.outputs.name }}
+        run: deploy/image/smoke.sh docker "public.ecr.aws/m9v6l3f8/konnect:$NAME"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: public.ecr.aws/m9v6l3f8/konnect
@@ -218,7 +226,7 @@ jobs:
 
   record:
     name: Record the release
-    needs: [ready, packages, image]
+    needs: [parts, ready, packages, image]
     # Every part went out, or wasn't in this release.
     if: ${{ !cancelled() && needs.ready.result == 'success' && !inputs.dry-run && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
@@ -233,6 +241,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           MESSAGE: ${{ inputs.message }}
+          NAME: ${{ needs.parts.outputs.name }}
         run: node tools/release-steps.mjs record
 
   stop:

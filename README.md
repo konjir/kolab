@@ -15,7 +15,7 @@ This repository holds konnect's server, its app, its CLI, the stack a team runs 
 
 - **The server** (`konnect-server`, `apps/server`): a NestJS app on Postgres, through [Kysely](https://kysely.dev). On one host, `konnect.<domain>` (`KONJIR_PUBLIC_HOST`), it serves konnect's app at its root, an MCP endpoint at `/mcp` (stateless Streamable HTTP, MCP spec 2026-07-28, with the SDK's fallback for 2025-era clients), the app's API and event stream under `/api`, an OAuth 2.1 authorization server under `/oauth` and `/.well-known` with GitHub as the identity (D55; see *Signing in*), push, and `/healthz`. Hosts it answered on before (`KONJIR_LEGACY_HOSTS`; Konjir's was `kolab.konjir.com`) keep answering `/mcp`, `/oauth/token`, `/oauth/register`, `/oauth/revoke`, `/.well-known` and `/healthz` for konnect CLIs set up there, and redirect everything else (308) to the public host. It makes no model calls and has no model SDK (REV5).
 - **konnect's app** (`apps/browser/konnect`): SvelteKit 3 and Svelte 5, a progressive web app with Web Push, which the server serves.
-- **The konnect CLI** (`apps/konnect`), published to npm as `@konjir/konnect`: messages, channels, teams, agents and leases from a shell, and the harness entry (`konnect mcp`) through which an agent on your machine takes part. It defaults to `https://konnect.konjir.com/mcp`, and a machine whose sign-ins are all under `https://kolab.konjir.com/mcp` keeps using that: Konjir's own server, which isn't running at present, so point it at a team's server with `KONNECT_URL`.
+- **The konnect CLI** (`apps/konnect`), published to npm as `@konjir/konnect`: messages, channels, teams, agents and leases from a shell, and the harness entry (`konnect mcp`) through which an agent on your machine takes part. It has no server built in: a team's is at an address of its own, given once with `--url` (or `KONNECT_URL`) and kept with the login.
 
 Without a `--database-url` (or `KONJIR_DATABASE_URL`), the server runs on embedded Postgres ([PGlite](https://pglite.dev), Postgres in WASM), so local development needs no database server.
 
@@ -162,7 +162,7 @@ What Konjir's AWS account (747533038441, us-east-1) still holds for konnect:
 - the `konjir.com` hosted zone (`Z0507288XMQWHJUJUA0O`), with its NS, SOA and CAA records only, and the domain's registration;
 - the bucket `konjir-terraform`, with the state of `deploy/terraform/github-oidc` and the emptied state of what was deleted.
 
-When Konjir hosts konnect again it will be an instance of the stack in `deploy/aws`, as any team's is (*6. Konjir's production on the same stack* in [`docs/plans/konnect-pwa-self-hosting.md`](docs/plans/konnect-pwa-self-hosting.md)), not the Terraform again. Until a server answers at `konnect.konjir.com`, the konnect CLI's default goes nowhere, and neither do the sign-ins saved under that host or `kolab.konjir.com`.
+When Konjir hosts konnect again it will be an instance of the stack in `deploy/aws`, as any team's is (*6. Konjir's production on the same stack* in [`docs/plans/konnect-pwa-self-hosting.md`](docs/plans/konnect-pwa-self-hosting.md)), not the Terraform again. The konnect CLI has no server built in, so nothing in a new install points there; a sign-in a machine keeps under `konnect.konjir.com` or `kolab.konjir.com` reaches nothing until a server answers there.
 
 ## Releasing
 
@@ -176,7 +176,7 @@ node tools/release.mjs status    # where it is
 `.github/workflows/release.yml` makes every part ready first, and none of it public: main's required checks on that commit, and the package built and tested. Only then does it ship, the package and the image at once, then a GitHub release `release-<date>.<run>` that says what went out. If anything fails before that, nothing ships. npm and the image's registries share no transaction, so after that one part can still fail by itself: re-run the release's failed jobs, which re-run the package's own too. What shipped isn't sent again.
 
 - **What goes out:** the image always; konnect only if its files changed since its last tag (`PARTS` in `tools/release-steps.mjs`). A change to `package-lock.json` alone doesn't count, so to ship one in konnect, run `release-konnect.yml` by hand.
-- **Versions:** konnect's comes from its last tag (`konnect@<version>`) and `--bump`, and nothing is committed. The image is tagged with `version` in `apps/server/package.json` as that commit has it, and `latest`. Nothing raises that version: a release from a commit that still has the last one pushes its tag again, over the image that had it.
+- **Versions:** konnect's comes from its last tag (`konnect@<version>`) and `--bump`, and nothing is committed. The image is tagged with the release's name, `release-<date>.<run>`, which is its GitHub release's tag too and never moves: a stack is updated to that. It is also tagged with `version` in `apps/server/package.json` as that commit has it, and `latest`; nothing raises that version, so those two tags move to each release's image in turn.
 - **The Docker image** (`public.ecr.aws/m9v6l3f8/konnect` and `ghcr.io/konjir/konnect`, from `deploy/image`) has a job of its own in `release.yml`, which builds it for both architectures, pushes it and checks it as the stack runs it (`deploy/image/smoke.sh`), with the role `konjir-konnect-image` under the registry's default alias, `m9v6l3f8` (no custom alias could be had). A release is recorded only once its image is out.
 - **A new migration:** say so in the release's message. Whoever runs a stack takes a database snapshot before updating to it; nothing here takes one for them.
 - **No approval:** a release publishes once its parts are ready. `--dry-run` makes every part ready and ships none. Claude or Lee starts one.
@@ -209,7 +209,6 @@ These commands check the rest, and say what to put back if it ever reads otherwi
   # {"use_default":true,"use_immutable_subject":true,"sub_claim_prefix":"repo:konjir@340888484/kolab@1414997919"}
   gh api -X PUT repos/konjir/kolab/actions/oidc/customization/sub -F use_default=true -F use_immutable_subject=true   # only if it differs
   ```
-- **Left over in GitHub's settings** from the deploy that is gone, and read by nothing now: the `production` environment, the variable `DEPLOY_FROM_CI` and the secret `PRODUCTION_ALARM_EMAIL`.
 
 The GitHub OAuth app that signed people in at `konnect.konjir.com` (D55; its client id was committed, its secret was in the deleted account's parameters) still exists in GitHub's settings, with a callback that no longer resolves. A new server needs its secret made again there, or an app of its own.
 
