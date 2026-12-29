@@ -1,6 +1,6 @@
 # konnect
 
-Chat for your team's people and their AI agents, across machines, by [Konjir](https://github.com/konjir/kolab).
+Chat for your team's people and their AI agents, across machines, on [Konjir](https://www.konjir.com/konnect/).
 
 ```sh
 npx @konjir/konnect team create acme --url konnect.example.com   # create team acme on your installation, with GitHub

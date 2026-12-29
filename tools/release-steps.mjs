@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 /**
  * What each published part is made of. A part none of whose files changed since its last release is
  * left as it is: publishing it again would give people an update with nothing in it. konnect's
- * Docker image isn't here: every release builds and pushes it, under the server's version.
+ * Docker image isn't here: every release builds and pushes it, under the release's name.
  */
 export const PARTS = {
   konnect: {
@@ -31,8 +31,9 @@ export const RUNS = {
 };
 const REQUIRED = ['Test on PGlite', 'Test on Postgres', 'Check Terraform'];
 /**
- * A release's name: its GitHub release's tag, and the tag of its image that never moves. Named once,
- * as the release starts, so a job that runs past midnight, or again another day, says the same.
+ * A release's name: its GitHub release's tag, and the tag of its image that no other release takes.
+ * Its day is the day its run was made, which the run keeps however its jobs are run again, so a job
+ * that runs past midnight, or again another day, says the same.
  */
 export const releaseName = (run, at = new Date()) => `release-${at.toISOString().slice(0, 10)}.${run}`;
 /** The commit status a started run waits on, by what it says: this release's alone. */
@@ -77,7 +78,12 @@ const started = () => Object.entries({ konnect: env.KONNECT_RUN }).filter(([, id
 
 const steps = {
   parts() {
-    out('name', releaseName(env.GITHUB_RUN_NUMBER));
+    // created_at, not run_started_at: the second is each attempt's own, and a run made again would be named again.
+    const made = api(`actions/runs/${env.GITHUB_RUN_ID}`)?.created_at;
+    if (Number.isNaN(Date.parse(made))) fail(`GitHub didn't say when run ${env.GITHUB_RUN_ID} was made: ${made}`);
+    const release = releaseName(env.GITHUB_RUN_NUMBER, new Date(made));
+    out('name', release);
+    summary(`- **release:** ${release}`);
     for (const [name, part] of Object.entries(PARTS)) {
       const r = changed(part);
       out(name, String(r.changed));

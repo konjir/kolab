@@ -18,8 +18,8 @@ run-name: "Release: ${{ inputs.message }}${{ inputs.dry-run && ' (dry run)' || '
 # "Ready" passes once all of that has, and says so on the commit. Then, at once:
 #   1. The package, whose run was waiting for that.
 #   2. The image, built from this commit and pushed to both registries under the release's name,
-#      release-<date>.<run>, a tag that never moves, and under the server's version and latest,
-#      which do.
+#      release-<date>.<run>, a tag no other release takes, and under the server's version and
+#      latest, which each release takes in turn.
 #   3. The tag and GitHub release of that name, which says what went out.
 #
 # All or none, up to "Ready": if anything fails before it, nothing ships, and "Stop" ends the run
@@ -66,6 +66,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # when this run was made: the day in the release's name
     outputs:
       name: ${{ steps.parts.outputs.name }}
       konnect: ${{ steps.parts.outputs.konnect }}
@@ -75,6 +76,8 @@ jobs:
           fetch-depth: 0 # each part's last tag
           persist-credentials: false
       - id: parts
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node tools/release-steps.mjs parts
 
   checks:

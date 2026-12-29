@@ -59,6 +59,12 @@ test('nothing is published before every part is ready: the package waits, the im
   for (const registry of ['public.ecr.aws/m9v6l3f8/konnect', 'ghcr.io/konjir/konnect']) expect(job('image')).toContain(`-t "${registry}:$NAME" -t "${registry}:$VERSION" -t ${registry}:latest`);
   expect(job('image')).toContain('smoke.sh docker "public.ecr.aws/m9v6l3f8/konnect:$NAME"');
   for (const name of ['image', 'record']) expect(job(name)).toContain('NAME: ${{ needs.parts.outputs.name }}');
+  // A job reads another's output only if it needs it: without parts, the name would be empty.
+  expect(job('image')).toContain('needs: [parts, ready]');
+  expect(job('record')).toContain('needs: [parts, ready, packages, image]');
+  // The name's day is the run's, asked of GitHub.
+  expect(job('parts')).toContain('actions: read');
+  expect(job('parts')).toContain('GH_TOKEN: ${{ github.token }}');
   // Nothing deploys: the workflow that did is gone, and no job waits for an approval.
   expect(r).not.toMatch(/deploy\.yml|environment:/);
 });

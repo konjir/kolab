@@ -109,10 +109,14 @@ recorded and alarmed.
 Every konnect release publishes its image as `public.ecr.aws/m9v6l3f8/konnect:<release>` (and
 `ghcr.io/konjir/konnect:<release>`), for both architectures, where `<release>` is the release's
 name, such as `release-2026-12-29.17`: the tag of its GitHub release, whose notes give the image.
-That tag never moves. The image is also tagged with the server's version (`:0.8.0`) and `:latest`,
-but a release doesn't raise the server's version, so those two move to each release's image in
-turn, and a stack already at one of them sees no change when it is given the same tag again:
-update by the release's name. To move to one, take a snapshot first
+No other release takes that tag. Releases up to `release-2026-12-28.16` have none: their images
+went out under the server's version alone. The image is also tagged with the server's version
+(`:0.8.0`) and `:latest`, but a release doesn't raise the server's version, so those two move to
+each release's image in turn. A stack already at one of them sees no change when it is given the
+same tag again, and takes whatever image the tag then names the next time ECS deploys the service
+for another reason (a change to another parameter, say), new migrations included and no snapshot
+taken: update by the release's name, and a stack left at the default is better given one. To move
+to a release, take a snapshot first
 if the release has a new migration (an earlier release refuses a newer database, so it can't be
 undone by an older image):
 `aws rds create-db-snapshot --db-instance-identifier <DatabaseInstance> --db-snapshot-identifier konnect-before-<release>`.
