@@ -131,8 +131,9 @@ aws cloudformation update-stack --stack-name konnect --use-previous-template --c
 (or, in the CloudFormation console: Update → Use current template → change `ImageUri`). No release
 publishes the template yet. One that changes the stack itself says so in its notes: check out
 the release's tag and run `deploy-branch.sh` then, as below, with
-`--image public.ecr.aws/m9v6l3f8/konnect:<release>` to keep to the published image; it deploys
-that commit's template too.
+`--image public.ecr.aws/m9v6l3f8/konnect:<release>` to keep to the published image (and
+`--arch amd64` again if the stack runs x86: the script sets `CpuArchitecture` each time); it
+deploys that commit's template too.
 
 To run a commit that isn't released, run `deploy-branch.sh` again from it, with only `--profile`,
 `--region` and `--domain` (and `--stack-name` if the stack isn't named `konnect`): it builds the
@@ -162,7 +163,7 @@ working, and a call refused then answers 500 and signs nobody out.
 | `DbInstanceClass`, `DbAllocatedStorage` | `db.t4g.micro`, `20` | GiB of gp3 |
 | `DbMultiAz`, `DbBackupRetentionDays` | `false`, `7` | |
 | `LoadBalancerScheme`, `AllowedCidr` | `internet-facing`, `0.0.0.0/0` | `internal` for a konnect only on your network |
-| `VpcId`, `LoadBalancerSubnetIds`, `TaskSubnetIds`, `DatabaseSubnetIds`, `TaskPublicIp` | a new VPC | your own; the task needs HTTPS out to GitHub, the push services (`fcm.googleapis.com`, `push.services.mozilla.com`, `web.push.apple.com`) and the image's registry |
+| `VpcId`, `LoadBalancerSubnetIds`, `TaskSubnetIds`, `DatabaseSubnetIds`, `TaskPublicIp` | a new VPC | your own; the task needs HTTPS out to GitHub, the push services (`fcm.googleapis.com`, `push.services.mozilla.com`, `web.push.apple.com`, `*.notify.windows.com`) and the image's registry |
 | `LogRetentionDays` | `30` | |
 
 The task's settings, all `KONJIR_*` variables (the server, `apps/server`, reads the rest):
