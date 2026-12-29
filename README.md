@@ -63,7 +63,7 @@ For design work on konnect's app, `npm run dev:local` (`tools/konnect-dev.mjs`) 
 ## Testing
 
 ```
-npm test                  # builds every project, then every project's Jest tests through Nx
+npm test                  # every project's Jest tests through Nx, which builds the server first, since its tests start it
 npm run test:postgres     # the same tests on Postgres 18 in a container, as a non-superuser like RDS's (needs Docker)
 npm run typecheck         # every project
 npm run build             # every project, to its dist/
@@ -176,7 +176,7 @@ node tools/release.mjs status    # where it is
 `.github/workflows/release.yml` makes every part ready first, and none of it public: main's required checks on that commit, and the package built and tested. Only then does it ship, the package and the image at once, then a GitHub release `release-<date>.<run>` that says what went out. If anything fails before that, nothing ships. npm and the image's registries share no transaction, so after that one part can still fail by itself: re-run the release's failed jobs, which re-run the package's own too. What shipped isn't sent again.
 
 - **What goes out:** the image always; konnect only if its files changed since its last tag (`PARTS` in `tools/release-steps.mjs`). A change to `package-lock.json` alone doesn't count, so to ship one in konnect, run `release-konnect.yml` by hand.
-- **Versions:** konnect's comes from its last tag (`konnect@<version>`) and `--bump`, and nothing is committed. The image is tagged with `version` in `apps/server/package.json` as that commit has it, and `latest`.
+- **Versions:** konnect's comes from its last tag (`konnect@<version>`) and `--bump`, and nothing is committed. The image is tagged with `version` in `apps/server/package.json` as that commit has it, and `latest`. Nothing raises that version: a release from a commit that still has the last one pushes its tag again, over the image that had it.
 - **The Docker image** (`public.ecr.aws/m9v6l3f8/konnect` and `ghcr.io/konjir/konnect`, from `deploy/image`) has a job of its own in `release.yml`, which builds it for both architectures, pushes it and checks it as the stack runs it (`deploy/image/smoke.sh`), with the role `konjir-konnect-image` under the registry's default alias, `m9v6l3f8` (no custom alias could be had). A release is recorded only once its image is out.
 - **A new migration:** say so in the release's message. Whoever runs a stack takes a database snapshot before updating to it; nothing here takes one for them.
 - **No approval:** a release publishes once its parts are ready. `--dry-run` makes every part ready and ships none. Claude or Lee starts one.

@@ -45,7 +45,7 @@ export interface OAuthOptions {
   /**
    * Whether the peer of every request is the proxy in front, whatever its address (KONJIR_TRUST_PROXY=on):
    * a load balancer in the same network (deploy/aws's), so a client is counted by the address it
-   * appends to X-Forwarded-For. Off, only a proxy on this machine (loopback, Caddy's) is trusted.
+   * appends to X-Forwarded-For. Off, only a proxy on this machine (loopback) is trusted.
    * Only with a public host, and only where nothing but the proxy can reach the server.
    */
   trustProxy?: boolean;

@@ -198,8 +198,8 @@ export async function startServer(opts: {
   // Every 5xx answer is an error line, which the deployed stack's server-error alarm counts.
   app.use(serverErrors());
   // What it answers is compressed for a client that takes it, but never an event stream: the live
-  // stream and a streamed answer go as they are, each event when it happens. Production's Caddy
-  // leaves an answer already encoded alone; the self-hosting stack's load balancer compresses nothing.
+  // stream and a streamed answer go as they are, each event when it happens. A proxy in front
+  // leaves an answer already encoded alone; the stack's load balancer compresses nothing.
   app.use(compression({ filter: (req, res) => !(req.method === 'GET' && isEventStream(req.headers.accept)) && !isEventStream(res.getHeader('content-type')) && compression.filter(req, res) }));
   // A legacy host answers what installed clients call, and sends everything else to the public host.
   if (legacy.length) app.use(legacyHosts(legacy, opts.publicHost!));

@@ -139,7 +139,7 @@ jobs:
     needs: [start, ready]
     if: ${{ !cancelled() && needs.ready.result == 'success' && !inputs.dry-run }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 75
     permissions:
       contents: read
       actions: write # on a re-run, re-run the failed jobs of the package's own run
