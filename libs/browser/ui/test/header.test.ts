@@ -3,6 +3,7 @@ import { render } from 'svelte/server';
 import { createRawSnippet } from 'svelte';
 import { describe, expect, test } from 'vitest';
 import { Header, brandCss, chosenTheme, otherTheme } from '../src/index.ts';
+import { THEME_STORAGE_KEY } from '../src/brand.ts';
 
 const snippet = (html: string) => createRawSnippet(() => ({ render: () => html }));
 
@@ -49,6 +50,10 @@ describe('the theme', () => {
     expect(chosenTheme(null, true)).toBe('light');
     expect(chosenTheme('sepia', false)).toBe('dark');
     expect(otherTheme('dark')).toBe('light');
+  });
+
+  test('header.js, which a page that doesn\'t hydrate runs, keeps the theme under the key the apps do', () => {
+    expect(readFileSync(new URL('../src/header.js', import.meta.url), 'utf8')).toContain(`var KEY = '${THEME_STORAGE_KEY}'`);
   });
 
   test('src/brand.css says what @konjir/brand says (npm run brand -w @konjir/browser-ui)', () => {

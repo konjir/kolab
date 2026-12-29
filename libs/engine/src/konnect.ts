@@ -250,10 +250,11 @@ export function loopbackRedirect(uri: string): boolean {
 /**
  * konnect's own app's redirect URI in production (Lee's decision of 2026-11-21): an https link on
  * Konjir's own site that the app claims as a Universal Link on iOS and an App Link on Android, each
- * verified by the site (`/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json`;
- * the site's old build wrote both, and went on 2026-12-29), so only konnect's signed app receives a code sent there; without the app, the
- * site's page at that path says to open or install it, and never shows or uses the code. Matched as
- * a string, exactly: no other path, query, fragment, host or case.
+ * verified by the site (`/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json`),
+ * so only konnect's signed app receives a code sent there. The site's old build wrote the first of
+ * those and a page at that path, for a phone without the app; both went with it on 2026-12-29, and
+ * the site as built now has neither (README, *Marketing site*). Matched as a string, exactly: no
+ * other path, query, fragment, host or case.
  */
 export const APP_REDIRECT_URI = 'https://www.konjir.com/konnect/app/oauth';
 

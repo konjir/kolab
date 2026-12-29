@@ -2,7 +2,7 @@
   "name": "@konjir/deploy-tests",
   "version": "0.0.0",
   "private": true,
-  "description": "Tests of the release's steps, the image's entry and the marketing site's build, which no other project owns",
+  "description": "Tests of the release's steps and the image's entry, which no other project owns",
   "license": "FSL-1.1-ALv2",
   "type": "module",
   "scripts": {

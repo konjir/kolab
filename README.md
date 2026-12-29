@@ -43,9 +43,9 @@ An [Nx](https://nx.dev) workspace of npm workspaces (D23). `npm test`, `npm run 
 | `@konjir/blob-store` | `libs/blob-store` | Where artifacts and uploads keep their bytes: an S3 bucket, or a folder for local development |
 | (browser libraries) | `libs/browser/*` | Code the browser apps share: the client that talks to the server (typed calls, the `/mcp` client and its live stream, the cached queries) and the Svelte UI. An app never imports from another app |
 | `@konjir/aws` | `deploy/aws` | The self-hosting stack, in CDK (*Self-hosting*) |
-| `@konjir/deploy-tests` | `deploy/tests` | Tests of the release's steps, the image's entry and the site's build |
+| `@konjir/deploy-tests` | `deploy/tests` | Tests of the release's steps and the image's entry |
 
-The rest of `deploy/`: `image` (the Docker image), `site` (the site's build) and `terraform/github-oidc` (the image's registry and its role, in Konjir's AWS account; *Releasing*).
+The rest of `deploy/`: `image` (the Docker image) and `terraform/github-oidc` (the image's registry and its role, in Konjir's AWS account; *Releasing*).
 
 Each package's `exports` give two entry points. The `@konjir/source` condition points at its TypeScript source, which development uses: `bin/konnect-server` runs it through `tsx`, Jest resolves it, and type-checking follows it. The default points at the compiled `dist/`, which the Docker image runs on plain `node`. `tsx` is a development dependency only.
 
@@ -226,7 +226,9 @@ The marketing site (D81) is Konjir, the company, and its product, konnect. Its p
 
 Its source is in this repository, in `apps/browser/www` (`@konjir/browser-www`), and nowhere else: a SvelteKit app whose every page is prerendered into static files. What the pages say is in `apps/browser/www/content/`: the `<main>` of the org page and konnect's page (`www/main.html`, `konnect/main.html`), the Markdown pages (`konnect/guide.md`, `www/privacy.md`), which `src/lib/markdown.ts` renders, and each section's Open Graph image (`og.jpg`). `site-sources.ts` reads them at build time, turns every inline style into a class, so the pages need no `'unsafe-inline'`, and refuses anything a static page under a strict CSP can't have. The pages load no font: `fonts/` holds an empty `fonts.css`, and `scripts/vendor-fonts.mjs` vendors one there, with its licence, if a page is ever to. Build it with `npx nx run @konjir/browser-www:build`, into `apps/browser/www/dist`; nothing publishes that.
 
-The hand-rolled build that came before it (`site/`, `deploy/site/`, D92) was removed on 2026-12-29, with the pages it built for the phone app's sign-in links; it is in the repository's history. Whatever serves the site again has to do what its CloudFront distribution did: redirect `konjir.com` to `https://www.konjir.com` with the same path and query, and `/messages…` to `/konnect/guide/…`; serve a folder's page from its `index.html`; and send HSTS, a CSP allowing only the site's own origin, `nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `frame-ancestors 'none'` on every response.
+The hand-rolled build that came before it (`site/`, `deploy/site/`, D92) was removed on 2026-12-29; it is in the repository's history. With it went the page it built for the phone app's sign-in link (`/konnect/app/oauth/`) and the file that let the app claim that link. The server still accepts that address as the app's redirect (`APP_REDIRECT_URI`), until its support for installed phones is removed (the plan's step 7.3), so a site served again from this app would answer such a sign-in with its 404 page.
+
+Whatever serves the site again has to do what its CloudFront distribution did: redirect `konjir.com` to `https://www.konjir.com` with the same path and query, the location built from that fixed host and never from the request's `Host`, and `/messages…` to `/konnect/guide/…`; serve a folder's page from its `index.html`, send a folder's path without its slash there, and answer a path that isn't there with `404.html` and a 404; and send HSTS, a CSP allowing only the site's own origin, `nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY` and `frame-ancestors 'none'` on every response.
 
 ## Releasing konnect
 
