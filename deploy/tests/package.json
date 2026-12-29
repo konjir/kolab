@@ -18,11 +18,8 @@
           "{workspaceRoot}/deploy/image/**/*",
           "{workspaceRoot}/apps/**/package.json",
           "{workspaceRoot}/libs/**/package.json",
-          "{workspaceRoot}/deploy/site/**/*",
-          "{workspaceRoot}/site/**/*",
           "{workspaceRoot}/tools/release-steps.mjs",
-          "{workspaceRoot}/.github/workflows/*.yml",
-          "{workspaceRoot}/brand/konjir-mark-tile.svg"
+          "{workspaceRoot}/.github/workflows/*.yml"
         ]
       }
     }

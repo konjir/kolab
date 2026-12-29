@@ -58,9 +58,8 @@ test('as CSS: Predawn by default, Daybreak where the system prefers light or the
   for (const t of THEMES) for (const [k, v] of Object.entries(PALETTES[t]) as [keyof Palette, string][]) expect(paletteCss(t)).toContain(`--${k}:${v}`);
 });
 
-test('the marketing site keeps the theme under the same key', () => {
+test('the theme is kept under the key browsers already hold it under', () => {
   expect(THEME_STORAGE_KEY).toBe('konjir.theme');
-  expect(read('deploy', 'site', 'site.js')).toContain(`var KEY = '${THEME_STORAGE_KEY}'`);
 });
 
 test('a standalone page is whole, loads nothing, and carries no style attribute: its one style sheet colors the wordmark and the horizon', () => {

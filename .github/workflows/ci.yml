@@ -3,8 +3,7 @@ name: CI
 # Checks every pull request into main, and main after each merge (W2.4, W2.9, binding element TST3).
 # main requires three checks (D45):
 # - "Test on PGlite" and "Test on Postgres": both pass once every job below them has:
-#   - "Typecheck, build and lint": that site/ is built from site/src/ (D92), then typecheck, build
-#     and lint.
+#   - "Typecheck, build and lint".
 #   - the Jest suite on embedded Postgres (PGlite), and again on Postgres 18 through
 #     Testcontainers, as a non-superuser like RDS's (jest.global-setup.js), the runner's Docker
 #     hosting the container. Each is split over six machines by how long each file takes
@@ -73,24 +72,6 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           cache: npm
-
-      # site/ must be what deploy/site/build.mjs builds from site/src/ (D92), or the committed pages
-      # are stale. The build needs only Node and the vendored fonts, and reads no
-      # network. It keeps what origin/main's pages use (the full fetch above has origin/main), so on
-      # a pull request it changes nothing; on main it may prune the builds before the last, which
-      # is its job, so a deletion isn't a failure. Anything changed or added is.
-      - name: Check site/ is built from site/src/
-        run: |
-          node deploy/site/build.mjs
-          if ! git diff --exit-code --diff-filter=d --stat -- site; then
-            echo "::error file=site/README.md::site/ isn't built from site/src/: run node deploy/site/build.mjs and commit the result"
-            exit 1
-          fi
-          untracked=$(git ls-files --others --exclude-standard -- site)
-          if [ -n "$untracked" ]; then
-            echo "::error file=site/README.md::the build wrote files that aren't committed: $untracked"
-            exit 1
-          fi
 
       - run: npm ci --ignore-scripts --no-audit --no-fund
 

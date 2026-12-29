@@ -1,7 +1,0 @@
-{
-  "note": "No font is served: headings, text and code use faces the device has (libs/brand's FONTS). vendor-fonts.mjs writes this directory when a page is to load one.",
-  "href": null,
-  "files": {
-    "fonts.css": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  }
-}

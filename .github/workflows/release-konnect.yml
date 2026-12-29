@@ -32,10 +32,10 @@ run-name: Release konnect ${{ inputs.version }}${{ inputs.release && format(' fo
 #
 # Set up once (docs/konnect.md, "Releasing konnect"): @konjir/konnect must exist on npm (a first version
 # published by hand) before it can trust this workflow; then `npm run release:trust -- konnect`
-# (tools/npm-trust.sh) makes it trust this workflow in the npm-release environment, which
-# release-cli.yml uses too, and sets it to disallow tokens.
+# (tools/npm-trust.sh) makes it trust this workflow in the npm-release environment, and sets it
+# to disallow tokens.
 #
-# Recovery: as release-cli.yml's. A run that stops before job 4 has published nothing; delete its
+# Recovery: a run that stops before job 4 has published nothing; delete its
 # draft release, if any, and run again. If job 4 published and job 5 failed, re-run job 5, or run
 # `gh release edit konnect@<version> --draft=false`.
 
@@ -129,7 +129,7 @@ jobs:
           bun=$(node apps/konnect/scripts/bun.mjs "$RUNNER_TEMP/bun")
           dirname "$bun" >> "$GITHUB_PATH"
 
-      # Plain semver, computed here rather than by nx release (release-cli.yml's): a bump from the
+      # Plain semver, computed here rather than by nx release: a bump from the
       # newest konnect@* tag, or from apps/konnect/package.json's version before the first release;
       # or the exact version given.
       - name: Set the version
@@ -304,7 +304,7 @@ jobs:
         run: sha256sum -c SHA256SUMS
 
       # Expired or missing trust fails with "OIDC token exchange error", which npm logs only at
-      # verbose level (README, "Releasing the CLI").
+      # verbose level (docs/konnect.md, "Releasing konnect").
       - name: npm publish
         env:
           NPM_CONFIG_LOGLEVEL: verbose
