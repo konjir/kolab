@@ -14,17 +14,17 @@ type Parts = (env: Record<string, string | undefined>) => string | undefined;
 const { databaseUrlFromParts } = await import(pathToFileURL(resolve(IMAGE, 'entrypoint.mjs')).href) as { databaseUrlFromParts: Parts };
 
 test('the image builds the server\'s workspaces, and konnect\'s app with its libraries: never www, nor konnect\'s CLI', () => {
-  const ws = spawnSync(process.execPath, [resolve(ROOT, 'deploy/release/workspaces.mjs'), '@konjir/server', '@konjir/browser-konnect'], { cwd: ROOT, encoding: 'utf8' });
+  const ws = spawnSync(process.execPath, [resolve(IMAGE, 'workspaces.mjs'), '@konjir/server', '@konjir/browser-konnect'], { cwd: ROOT, encoding: 'utf8' });
   expect([ws.status, ws.stderr]).toStrictEqual([0, '']);
   const list = ws.stdout.trim().split('\n');
   expect(list).toEqual(expect.arrayContaining(['@konjir/server', '@konjir/engine', '@konjir/browser-konnect', '@konjir/browser-ui', '@konjir/konnect-client']));
   expect(list).not.toContain('@konjir/browser-www');
   expect(list).not.toContain('@konjir/konnect');
   const dockerfile = readFileSync(resolve(IMAGE, 'Dockerfile'), 'utf8');
-  expect(dockerfile).toContain('node deploy/release/workspaces.mjs @konjir/server @konjir/browser-konnect');
+  expect(dockerfile).toContain('node deploy/image/workspaces.mjs @konjir/server @konjir/browser-konnect');
 });
 
-test('the Dockerfile: installs run no package\'s scripts, the image runs as node on one port with a health check on /healthz, and Node is production\'s', () => {
+test('the Dockerfile: installs run no package\'s scripts, the image runs as node on one port with a health check on /healthz, and it names its Node version on the one line CI reads', () => {
   const dockerfile = readFileSync(resolve(IMAGE, 'Dockerfile'), 'utf8');
   const installs = dockerfile.split('\n').filter((l) => /\bnpm ci\b/.test(l));
   expect(installs.length).toBe(2);
@@ -33,9 +33,8 @@ test('the Dockerfile: installs run no package\'s scripts, the image runs as node
   expect(dockerfile.match(/^EXPOSE .*/gm)).toStrictEqual(['EXPOSE 7420']);
   expect(dockerfile).toMatch(/^HEALTHCHECK [\s\S]*\/healthz/m);
   expect(dockerfile).toMatch(/KONJIR_LISTEN_HOST=0\.0\.0\.0 KONJIR_PORT=7420/);
-  const tf = readFileSync(resolve(ROOT, 'deploy/terraform/modules/konnect/main.tf'), 'utf8');
-  const production = /variable "node_version" \{[^}]*default\s*=\s*"([0-9.]+)"/.exec(tf)?.[1];
-  expect(dockerfile).toContain(`ARG NODE_VERSION=${production}`);
+  // The workflows read this line with sed (ci.yml's "Read the image's Node version"), so it keeps its form.
+  expect(dockerfile.match(/^ARG NODE_VERSION=.*$/gm)).toStrictEqual([expect.stringMatching(/^ARG NODE_VERSION=\d+\.\d+\.\d+$/)]);
 });
 
 test('the database in parts, as ECS gives RDS\'s secret: every character of the password encoded, TLS as asked; refused beside a URL or without its host, user and password', () => {

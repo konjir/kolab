@@ -4,7 +4,7 @@
 //   node apps/browser/www/scripts/serve.mjs [dir=dist] [port=4173]
 //
 // A folder's page from its index.html, 404.html with a 404 for anything else, and the site's
-// Content-Security-Policy (deploy/terraform/modules/site/main.tf, copied) on every response.
+// Content-Security-Policy (the one its CloudFront distribution sent until 2026-12-28, copied) on every response.
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, normalize, resolve } from 'node:path';

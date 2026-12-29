@@ -38,7 +38,7 @@ test('every token in the message and in the fields is masked, however deep', () 
   });
 });
 
-test.each(VECTORS.text)('maskSecrets(%j) is %j (test/mask-vectors.json, shared with journal-copy.py)', (input, masked) => {
+test.each(VECTORS.text)('maskSecrets(%j) is %j (test/mask-vectors.json)', (input, masked) => {
   expect(maskSecrets(input)).toBe(masked);
 });
 

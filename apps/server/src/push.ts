@@ -24,8 +24,7 @@ const EXPO_TIMEOUT_MS = 5_000;
 
 /**
  * Push's settings from the environment, for `konnect-server` (S4): KONJIR_EXPO_ACCESS_TOKEN, Expo's
- * access token, which production's start.sh reads from SSM; without it, or with `unset` (the
- * placeholder Terraform makes the parameter with), push is off. KONJIR_PUSH_PREVIEW=off (or false,
+ * access token; without it, or with `unset` (a placeholder), push is off. KONJIR_PUSH_PREVIEW=off (or false,
  * 0, no) sends no words of a message, only who sent it and where; on by default.
  */
 export function pushOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): PushOptions {

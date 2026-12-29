@@ -1,30 +1,30 @@
 name: Release
 run-name: "Release: ${{ inputs.message }}${{ inputs.dry-run && ' (dry run)' || '' }}"
 
-# Releases everything together, from one commit of main: the server with konnect's web app, and
-# konnect on npm. It is the only way a release starts: a merge to main deploys and
-# publishes nothing.
+# Releases everything together, from one commit of main: konnect on npm, and konnect's Docker image
+# (the server with konnect's web app), which every konnect stack runs. It is the only way a release
+# starts: a merge to main publishes nothing. Nothing is deployed from here: Konjir's own production
+# was deleted on 2026-12-28, and whoever runs a stack updates it to the image a release publishes
+# (deploy/aws/README.md).
 #
 #   node tools/release.mjs start --message "<what it ships>"      starts it, from a machine with gh
-#   node tools/release.mjs status|plan|ship                       follows it, and gives its approvals
+#   node tools/release.mjs status                                 says where it is
 #
-# Every part is made ready first, at once, and none is public:
+# Every part is made ready first, and none is public:
 #   - "Checks": main's required checks passed on this commit.
-#   - "Start the parts": deploy.yml and release-konnect.yml, at this commit. AWS takes a deploy
-#     only from deploy.yml, npm a package only from its own workflow, and so does every installed
-#     konnect, so those two stay where they are and this drives them. The deploy
-#     goes as far as its plan, the packages as far as a tested tarball.
-# "Ready" passes once all of that has. Then, in the order that is safe, each waiting for the last:
-#   1. The server and konnect's web app (approved in deploy.yml, after reading its plan). The server
-#      takes every konnect released (konnect-compat.yml), so it goes first.
-#   2. The packages, whose runs were waiting for it.
+#   - "Start the parts": release-konnect.yml, at this commit, when konnect's files changed. npm takes
+#     the package only from its own workflow, and so does every installed konnect, so it stays where
+#     it is and this drives it, as far as a tested tarball.
+# "Ready" passes once all of that has, and says so on the commit. Then, at once:
+#   1. The package, whose run was waiting for that.
+#   2. The image, built from this commit and pushed to both registries.
 #   3. The tag and GitHub release release-<date>.<run>, which says what went out.
 #
-# All or none: if anything fails before the server is live, nothing ships, and "Stop" ends the runs
-# that wait: start the release again. npm and AWS share no transaction, so after that a part
-# can still fail by itself: re-run this run's failed jobs, which re-run the package's own too. What
-# shipped isn't sent again. A part none of whose files changed since its last release is
-# left out (tools/release-steps.mjs).
+# All or none, up to "Ready": if anything fails before it, nothing ships, and "Stop" ends the run
+# that waits: start the release again. npm and the registries share no transaction, so after that a
+# part can still fail by itself: re-run this run's failed jobs, which re-run the package's own too.
+# What shipped isn't sent again. konnect is left out when none of its files changed since its last
+# release (tools/release-steps.mjs).
 #
 # Hardening as ci.yml: actions pinned to commit SHAs, each job with only the permissions it needs,
 # and dependencies installed without install scripts. The jobs that can write install nothing.
@@ -45,10 +45,6 @@ on:
         description: 'Make every part ready, then ship none'
         type: boolean
         default: false
-      allow-replacement:
-        description: 'Let its deploy delete or replace protected resources (deploy.yml''s allow_replacement), after reading the plan'
-        type: boolean
-        default: false
 
 concurrency:
   group: release
@@ -63,7 +59,7 @@ env:
 jobs:
   parts:
     name: Parts
-    if: github.ref == 'refs/heads/main' && vars.DEPLOY_FROM_CI == 'true'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:
@@ -101,9 +97,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: write # start the two workflows
+      actions: write # start the package's workflow
     outputs:
-      deploy: ${{ steps.start.outputs.deploy }}
       konnect: ${{ steps.start.outputs.konnect }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,7 +109,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump }}
           DRY_RUN: ${{ inputs.dry-run }}
-          ALLOW_REPLACEMENT: ${{ inputs.allow-replacement }}
           KONNECT: ${{ needs.parts.outputs.konnect }}
         run: node tools/release-steps.mjs start
 
@@ -123,52 +117,32 @@ jobs:
     needs: [parts, checks, start]
     if: ${{ !cancelled() && needs.parts.result == 'success' && needs.checks.result == 'success' && needs.start.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 300
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: read
-      statuses: write # tells the started runs
+      statuses: write # tells the started run
     env: &runs
       GH_TOKEN: ${{ github.token }}
-      DEPLOY_RUN: ${{ needs.start.outputs.deploy }}
       KONNECT_RUN: ${{ needs.start.outputs.konnect }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: node tools/release-steps.mjs ready
+      # What lets the package go. A dry run never says it, so its package's run ends once built.
       - if: ${{ !inputs.dry-run }}
-        run: node tools/release-steps.mjs say ready success
-
-  server:
-    name: Server and web
-    needs: [start, ready]
-    if: ${{ !cancelled() && needs.ready.result == 'success' && !inputs.dry-run }}
-    runs-on: ubuntu-24.04-arm
-    # Less than the packages wait for it (350, from when each was built). Planning left unapproved for
-    # hours can still use that up: release.mjs ship checks they still wait before it approves a deploy.
-    timeout-minutes: 240
-    permissions:
-      contents: read
-      actions: read
-      statuses: write # lets the packages go
-    env: *runs
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: node tools/release-steps.mjs finished deploy
-      - run: node tools/release-steps.mjs say live success
+        run: node tools/release-steps.mjs say success
 
   packages:
     name: Packages
-    needs: [start, server]
-    if: ${{ !cancelled() && needs.server.result == 'success' }}
+    needs: [start, ready]
+    if: ${{ !cancelled() && needs.ready.result == 'success' && !inputs.dry-run }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
       contents: read
-      actions: write # on a re-run, re-run the failed jobs of a package's own run
+      actions: write # on a re-run, re-run the failed jobs of the package's own run
     env: *runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -177,7 +151,7 @@ jobs:
       - run: node tools/release-steps.mjs finished konnect
 
   # konnect's Docker image (deploy/image, docs/plans/konnect-pwa-self-hosting.md, part 5), from the
-  # release's commit, once the server is live: public.ecr.aws/m9v6l3f8/konnect:<version> and
+  # release's commit, once every part is ready: public.ecr.aws/m9v6l3f8/konnect:<version> and
   # ghcr.io/konjir/konnect:<version> (and :latest), for linux/amd64 and linux/arm64, with its build
   # provenance attested in each registry, as konnect's npm package is.
   #
@@ -189,8 +163,8 @@ jobs:
   # A release is recorded only once its image is out, so every recorded version can be installed.
   image:
     name: Image
-    needs: [start, server]
-    if: ${{ !cancelled() && needs.server.result == 'success' }}
+    needs: [ready]
+    if: ${{ !cancelled() && needs.ready.result == 'success' && !inputs.dry-run }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
@@ -202,13 +176,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The version and production's Node
+      - name: The version
         id: v
-        run: |
-          echo "version=$(node -p "require('./apps/server/package.json').version")" >> "$GITHUB_OUTPUT"
-          node=$(sed -n '/^variable "node_version"/,/^}/s/^ *default *= *"\([0-9.]*\)".*/\1/p' deploy/terraform/modules/konnect/main.tf)
-          [[ "$node" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::can't read node_version"; exit 1; }
-          echo "node=$node" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(node -p "require('./apps/server/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.KONNECT_IMAGE_ROLE }}
@@ -223,11 +193,10 @@ jobs:
         id: push
         env:
           VERSION: ${{ steps.v.outputs.version }}
-          NODE_VERSION: ${{ steps.v.outputs.node }}
         run: |
           docker buildx create --use --name konnect
           docker buildx build -f deploy/image/Dockerfile --platform linux/amd64,linux/arm64 \
-            --build-arg NODE_VERSION="$NODE_VERSION" --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
+            --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
             -t "public.ecr.aws/m9v6l3f8/konnect:$VERSION" -t public.ecr.aws/m9v6l3f8/konnect:latest \
             -t "ghcr.io/konjir/konnect:$VERSION" -t ghcr.io/konjir/konnect:latest \
             --metadata-file "$RUNNER_TEMP/image.json" --push .
@@ -249,9 +218,9 @@ jobs:
 
   record:
     name: Record the release
-    needs: [server, packages, image]
+    needs: [ready, packages, image]
     # Every part went out, or wasn't in this release.
-    if: ${{ !cancelled() && needs.server.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    if: ${{ !cancelled() && needs.ready.result == 'success' && !inputs.dry-run && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -268,23 +237,21 @@ jobs:
 
   stop:
     name: Stop
-    needs: [parts, checks, start, ready, server]
-    # Not live: nothing that waits may go on. Once the server is live this never runs.
-    if: ${{ always() && needs.start.result != 'skipped' && needs.server.result != 'success' }}
+    needs: [parts, checks, start, ready]
+    # Not ready: the run that waits may not go on. Once "Ready" has passed this never runs.
+    if: ${{ always() && needs.start.result != 'skipped' && needs.ready.result != 'success' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60 # a plan under way is let end
+    timeout-minutes: 15
     permissions:
       contents: read
-      actions: write # cancel the deploy that waits
+      actions: write # cancel the run that waits
       statuses: write
     env: *runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # First, so a deploy approved from here on refuses to apply.
-      - run: node tools/release-steps.mjs say ready failure
-      - if: always()
-        run: node tools/release-steps.mjs say live failure
+      # First, so a package that looks from here on refuses to publish.
+      - run: node tools/release-steps.mjs say failure
       - if: always()
         run: node tools/release-steps.mjs stop

@@ -31,8 +31,7 @@
  *   The task is reachable only from the load balancer, the database only from the task.
  * - Secrets: the GitHub OAuth app's secret and the break-glass admin token in Secrets Manager, and
  *   the database's, all read by ECS as the task starts.
- * - Alarms, if an AlarmEmail is given, to an SNS topic emailing it, for what production's monitoring module
- *   watches (deploy/terraform/modules/monitoring): the health check, error lines, a dead outbox
+ * - Alarms, if an AlarmEmail is given, to an SNS topic emailing it: the health check, error lines, a dead outbox
  *   job, the break-glass token used, an admin made, a log flood, and the database's CPU and storage.
  * - Artifacts (docs/plans/konnect-artifacts.md, "Infrastructure"): an S3 bucket the stack makes, or
  *   the customer's own (ArtifactBucketName), which the task reads and writes under teams/ alone.
@@ -66,7 +65,7 @@ const RDS_CA = '/etc/ssl/certs/rds-global-bundle.pem';
  * replaces it with a new, empty database, so they keep the name the first stacks were made with.
  */
 const DATABASE = 'kolab';
-/** The new VPC's range, as production's (deploy/terraform/modules/network). */
+/** The new VPC's range. */
 const VPC_CIDR = '10.42.0.0/16';
 
 export interface KonnectStackProps extends StackProps {

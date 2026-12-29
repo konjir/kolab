@@ -1699,13 +1699,7 @@ test('a database at 0059 reaches 0060: a person\'s account may be deleted, for g
   });
 });
 
-const PREFLIGHT_0060 = readFileSync(new URL('../../../deploy/preflight/0060.sql', import.meta.url), 'utf8');
-
-test('0060 refuses a database where an actor\'s or account\'s id starts with deleted-, naming each, as its preflight does, text for text; it changes nothing', async () => {
-  const migration = MIGRATIONS.find((x) => x.name === 'delete_account')!.sql;
-  const block = (sql: string) => [...sql.matchAll(/-- check:begin\n([\s\S]*?)-- check:end/g)].map((m) => m[1]);
-  expect(block(migration)).toHaveLength(1);
-  expect(block(PREFLIGHT_0060)).toStrictEqual(block(migration));
+test('0060 refuses a database where an actor\'s or account\'s id starts with deleted-, naming each; it changes nothing', async () => {
   await withDb(async (db) => {
     await migrate(db, { migrations: MIGRATIONS.slice(0, AT_0068) });
     await db.exec(UNDO_0068);
@@ -1717,14 +1711,9 @@ test('0060 refuses a database where an actor\'s or account\'s id starts with del
     await db.exec(UNDO_0062);
     await db.exec(UNDO_0061);
     await db.exec(UNDO_0060);
-    expect((await db.query(PREFLIGHT_0060)).rows).toStrictEqual([]);
     await db.exec(`insert into account(id, kind, name, created_by) values ('Deleted-ann', 'user', 'Ann', 'admin'), ('acme', 'organization', 'Acme', 'admin')`);
     await db.exec(`insert into actor(id, name, kind, created_by) values ('Deleted-ann', 'Ann', 'person', 'admin')`);
     await db.exec(`insert into actor(id, name, kind, owner_id, created_by) values ('deleted-bot', 'bot', 'agent', 'acme', 'admin')`);
-    expect((await db.query(PREFLIGHT_0060)).rows).toStrictEqual([{
-      ord: 1, why: 'an actor\'s or account\'s id starts with deleted-, which after 0060 names a deleted account only',
-      nodes: 'account Deleted-ann, actor Deleted-ann, actor deleted-bot',
-    }]);
     expect(await rejection(migrate(db))).toMatch(/migration 0060: an actor's or account's id starts with deleted-, which after 0060 names a deleted account only: account Deleted-ann, actor Deleted-ann, actor deleted-bot\. Rename each first/);
     expect((await db.query(`select max(version) as v from kj_migration`)).rows).toStrictEqual([{ v: 59 }]);
   });

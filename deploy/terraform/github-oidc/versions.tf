@@ -8,7 +8,7 @@ terraform {
     }
   }
 
-  # Its own state, apart from production's, which the deploy role can neither read nor write.
+  # Its state, in the account's bucket for Konjir's Terraform (versioned, encrypted, TLS-only).
   backend "s3" {
     bucket       = "konjir-terraform"
     key          = "konjir/github-oidc/terraform.tfstate"

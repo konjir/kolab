@@ -12,7 +12,7 @@ export function onOff(env: Record<string, string | undefined>, name: string): bo
   throw new Error(`${name} is on or off`);
 }
 
-/** The shortest break-glass admin token a server behind a public host starts with (W2.22): rotate-admin-token writes 44 characters. */
+/** The shortest break-glass admin token a server behind a public host starts with (W2.22). */
 export const BREAK_GLASS_MIN_LENGTH = 32;
 
 /**
@@ -28,7 +28,7 @@ export function breakGlassToken(given: string | undefined, opts: { publicHost?: 
   if (!given.trim()) throw new Error('KONJIR_ADMIN_TOKEN is empty: set a break-glass token, or off to disable it');
   if (/\s/.test(given)) throw new Error('KONJIR_ADMIN_TOKEN holds whitespace: write the token alone, or off to disable it');
   if (opts.publicHost && given.length < BREAK_GLASS_MIN_LENGTH) {
-    throw new Error(`KONJIR_ADMIN_TOKEN is too short for a server on a public host: at least ${BREAK_GLASS_MIN_LENGTH} characters (deploy/konjir-ops.sh rotate-admin-token writes one), or off to disable it`);
+    throw new Error(`KONJIR_ADMIN_TOKEN is too short for a server on a public host: at least ${BREAK_GLASS_MIN_LENGTH} characters, or off to disable it`);
   }
   return given;
 }
