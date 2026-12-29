@@ -1,5 +1,5 @@
-// The template a release publishes (konnect/<version>/konnect.template.json, docs/plans/konnect-pwa-self-hosting.md,
-// "Publishing it"), and the one deploy-branch.sh deploys: the CDK app synthesized in memory, written minified.
+// The template a release is to publish (konnect/<version>/konnect.template.json, docs/plans/konnect-pwa-self-hosting.md,
+// "Publishing it"; none does yet), and the one deploy-branch.sh deploys: the CDK app synthesized in memory, written minified.
 //
 //   tsx scripts/template.ts <file> [--image <uri>] [--stack-name <name>]
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

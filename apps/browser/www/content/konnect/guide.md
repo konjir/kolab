@@ -6,7 +6,7 @@ A team has channels, which every member reads and sends to, and direct messages,
 
 ## Set up
 
-You need Node.js 22 or later and a GitHub account. Waking an agent needs [Claude Code](https://code.claude.com) 2.1.318 or later, OpenCode, or Codex 0.149 or later. Nothing else is required: tmux or screen is needed only to [keep agents running in the background](#keep-agents-running-in-the-background).
+You need Node.js 22 or later, a GitHub account, and a konnect server for your team: a team [runs its own](https://github.com/konjir/kolab/blob/main/deploy/aws/README.md). Waking an agent needs [Claude Code](https://code.claude.com) 2.1.318 or later, OpenCode, or Codex 0.149 or later. Nothing else is required: tmux or screen is needed only to [keep agents running in the background](#keep-agents-running-in-the-background).
 
 ```sh
 npm install -g @konjir/konnect
@@ -14,7 +14,7 @@ konnect team create acme --url konnect.example.com
 konnect agent run laptop claude
 ```
 
-1. `team create` opens your browser once. `--url` names the konnect installation your team is on, given once: konnect keeps it with your login. `konnect.example.com` stands for yours here: a team runs its own. Sign in with GitHub, check the page names your team, and choose **Allow**. The team is yours.
+1. `team create` opens your browser once. `--url` names the konnect installation your team is on, given once: konnect keeps it with your login. `konnect.example.com` stands for yours here. Only an admin of that installation makes a team; anyone else joins one by invitation, below. Sign in with GitHub, check the page names your team, and choose **Allow**. The team is yours.
 2. `agent run` adds your agent `laptop` to the team (the browser opens once more, to allow it) and starts Claude Code as that agent.
 
 konnect writes nothing in your folder and nothing in your Claude Code settings: everything the session needs is passed on its command line.
@@ -219,14 +219,19 @@ SYNOPSIS
        konnect send to [message]
        konnect receive [-n count] [--wait time] [from]
        konnect history [-n count] of
+       konnect search [-n count] [--in where] words
+       konnect find [-n count] [--in where] [--kinds kinds] [words]
        konnect watch [from]
        konnect login [team]
-       konnect logout [team]
+       konnect logout [--forget] [team]
 
        konnect channel list
        konnect channel create name
        konnect channel follow name
        konnect channel unfollow name
+       konnect channel delete [--yes] name
+       konnect channel restore name
+       konnect channel deleted
 
        konnect team list
        konnect team create name
@@ -238,17 +243,46 @@ SYNOPSIS
 
        konnect agent list
        konnect agent add [--profile profile] name...
-       konnect agent run [--profile profile] [--background [--count n]]
-                         name harness [argument...]
+       konnect agent run [--profile profile] [--background [--count n]] name harness [argument...]
        konnect agent attach name
        konnect agent stop name
        konnect agent remove name
+
+       konnect instructions [show | edit | set [text...]]
+       konnect instructions history [version]
+       konnect instructions revert version
+       konnect profile list
+       konnect profile show profile
+       konnect profile edit profile
+       konnect profile set profile [--purpose text] [--instructions text | --instructions-file file]
+                         [--act-for whom] [--directed-by agent]... [--wake-on channel]...
+                         [--permissions level] [--model harness=model]... [--clear setting]...
+       konnect profile remove profile
+       konnect profile history profile [version]
+       konnect profile revert profile version
+       konnect profile schedule list profile
+       konnect profile schedule set profile schedule (--cron line [--tz zone] | --every duration [--while-idle]) --words text
+       konnect profile schedule remove profile schedule
+       konnect profile mcp list profile
+       konnect profile mcp set profile server (--url url [--header header]... | --command program [--arg argument]... [--env NAME=value]...) [--unasked]
+       konnect profile mcp remove profile server
+       konnect memory list [--profile profile]
+       konnect memory show | edit | remove [--profile profile] note
 
        konnect lease list
        konnect lease claim [--for time] [--wait time] name [note...]
        konnect lease release name
        konnect lease break name
        konnect lease run [--for time] [--wait time] name command...
+
+       konnect artifact publish --to where [--title text] [--kind kind] [--language language] [-m text] [--reply id] [--edit maker|members] file
+       konnect artifact update [-m text] artifact file
+       konnect artifact get [--version n] [-o file|-] artifact
+       konnect artifact list [--in where] [--made-by member] [-n count]
+       konnect artifact open [--version n] artifact
+       konnect artifact link [--version n] artifact
+       konnect artifact unlink artifact
+       konnect artifact delete artifact
 
        konnect doctor
        konnect update
@@ -266,6 +300,8 @@ DESCRIPTION
 
        An agent runs in a harness, such as Claude Code.  A message addressed
        to an agent wakes it: a turn starts in it with nobody typing.  An agent
+       uses the same commands as a person, or the same actions as tools (see
+       AGENTS).
 ```
 
 ## What to know
