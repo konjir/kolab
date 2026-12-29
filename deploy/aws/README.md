@@ -106,8 +106,13 @@ recorded and alarmed.
 
 ## Updating
 
-Every konnect release publishes its image as `public.ecr.aws/m9v6l3f8/konnect:<version>` (and
-`ghcr.io/konjir/konnect:<version>`), for both architectures. To move to one, take a snapshot first
+Every konnect release publishes its image as `public.ecr.aws/m9v6l3f8/konnect:<release>` (and
+`ghcr.io/konjir/konnect:<release>`), for both architectures, where `<release>` is the release's
+name, such as `release-2026-12-29.17`: the tag of its GitHub release, whose notes give the image.
+That tag never moves. The image is also tagged with the server's version (`:0.8.0`) and `:latest`,
+but a release doesn't raise the server's version, so those two move to each release's image in
+turn, and a stack already at one of them sees no change when it is given the same tag again:
+update by the release's name. To move to one, take a snapshot first
 if the release has a new migration (an earlier release refuses a newer database, so it can't be
 undone by an older image):
 `aws rds create-db-snapshot --db-instance-identifier <DatabaseInstance> --db-snapshot-identifier konnect-before-<release>`.
@@ -115,7 +120,7 @@ Then update the stack with the new image, keeping every other parameter:
 
 ```sh
 aws cloudformation update-stack --stack-name konnect --use-previous-template --capabilities CAPABILITY_IAM \
-  --parameters ParameterKey=ImageUri,ParameterValue=public.ecr.aws/m9v6l3f8/konnect:<version> \
+  --parameters ParameterKey=ImageUri,ParameterValue=public.ecr.aws/m9v6l3f8/konnect:<release> \
     $(for k in $(aws cloudformation describe-stacks --stack-name konnect --query 'Stacks[0].Parameters[?ParameterKey!=`ImageUri`].ParameterKey' --output text); do printf 'ParameterKey=%s,UsePreviousValue=true ' "$k"; done)
 ```
 
@@ -144,7 +149,7 @@ working, and a call refused then answers 500 and signs nobody out.
 | `AlarmEmail` | none | where alarms go; empty, no alarms |
 | `ArtifactBucketName` | a new bucket | your own S3 bucket for artifacts, in the stack's region |
 | `ArtifactKmsKeyArn` | none (SSE-S3) | a KMS key for SSE-KMS: the new bucket's, or the one your bucket is encrypted with |
-| `ImageUri` | `public.ecr.aws/m9v6l3f8/konnect:<version>` | the image, or your copy of it |
+| `ImageUri` | `public.ecr.aws/m9v6l3f8/konnect:<version>`, the server's version as the template was made | the image, or your copy of it: a release's own, `…/konnect:<release>`, to update (*Updating*) |
 | `CpuArchitecture` | `ARM64` | or `X86_64` |
 | `TaskCpu`, `TaskMemory` | `512`, `1024` | half a vCPU, 1 GiB |
 | `DbInstanceClass`, `DbAllocatedStorage` | `db.t4g.micro`, `20` | GiB of gp3 |

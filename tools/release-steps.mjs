@@ -2,7 +2,7 @@
 // The steps of .github/workflows/release.yml, which releases every part together: run there, with
 // Node's own modules and gh alone (nothing is installed). What each does is said at the workflow.
 //
-//   node tools/release-steps.mjs parts                         which parts changed since each was last released
+//   node tools/release-steps.mjs parts                         names the release, and says which parts changed since each was last released
 //   node tools/release-steps.mjs start                         starts the parts' own workflows at this commit
 //   node tools/release-steps.mjs checks                        waits for main's required checks on this commit
 //   node tools/release-steps.mjs ready                         waits until every started part is built and tested
@@ -11,7 +11,7 @@
 //   node tools/release-steps.mjs stop                          cancels the started runs that wait
 //   node tools/release-steps.mjs record                        tags the release and says what went out
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 /**
@@ -30,6 +30,11 @@ export const RUNS = {
   konnect: { workflow: 'release-konnect.yml', ready: 'Build konnect release' },
 };
 const REQUIRED = ['Test on PGlite', 'Test on Postgres', 'Check Terraform'];
+/**
+ * A release's name: its GitHub release's tag, and the tag of its image that never moves. Named once,
+ * as the release starts, so a job that runs past midnight, or again another day, says the same.
+ */
+export const releaseName = (run, at = new Date()) => `release-${at.toISOString().slice(0, 10)}.${run}`;
 /** The commit status a started run waits on, by what it says: this release's alone. */
 export const contextOf = (release) => `Release ${release}: every part is ready`;
 
@@ -72,6 +77,7 @@ const started = () => Object.entries({ konnect: env.KONNECT_RUN }).filter(([, id
 
 const steps = {
   parts() {
+    out('name', releaseName(env.GITHUB_RUN_NUMBER));
     for (const [name, part] of Object.entries(PARTS)) {
       const r = changed(part);
       out(name, String(r.changed));
@@ -152,9 +158,10 @@ const steps = {
     const at = env.GITHUB_SHA;
     const newest = (tags) => git('tag', '--list', tags, '--points-at', at, '--sort=-v:refname').split('\n').filter(Boolean)[0];
     const previous = git('tag', '--list', 'release-*', '--sort=-creatordate').split('\n').filter(Boolean).find((t) => !t.endsWith(`.${env.GITHUB_RUN_NUMBER}`));
-    const tag = `release-${new Date().toISOString().slice(0, 10)}.${env.GITHUB_RUN_NUMBER}`;
+    const tag = env.NAME;
+    if (!/^release-\d{4}-\d\d-\d\d\.\d+$/.test(tag ?? '')) fail(`NAME isn't a release's name: ${tag}`);
     const link = (t) => `[${t}](https://github.com/${env.GITHUB_REPOSITORY}/releases/tag/${encodeURIComponent(t)})`;
-    const image = `public.ecr.aws/m9v6l3f8/konnect:${JSON.parse(readFileSync('apps/server/package.json', 'utf8')).version}`;
+    const image = `public.ecr.aws/m9v6l3f8/konnect:${tag}`;
     const notes = [
       '| Part | |', '| --- | --- |', `| Image (server and web) | \`${image}\` |`,
       `| konnect | ${newest('konnect@*') ? link(newest('konnect@*')) : 'unchanged'} |`,
