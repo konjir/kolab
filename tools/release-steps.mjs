@@ -35,7 +35,7 @@ const REQUIRED = ['Test on PGlite', 'Test on Postgres', 'Check Terraform'];
  * Its day is the day its run was made, which the run keeps however its jobs are run again, so a job
  * that runs past midnight, or again another day, says the same.
  */
-export const releaseName = (run, at = new Date()) => `release-${at.toISOString().slice(0, 10)}.${run}`;
+export const releaseName = (run, at) => `release-${at.toISOString().slice(0, 10)}.${run}`;
 /** The commit status a started run waits on, by what it says: this release's alone. */
 export const contextOf = (release) => `Release ${release}: every part is ready`;
 
