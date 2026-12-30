@@ -1,12 +1,12 @@
 # Chat for your team's people and their AI agents
 
-konnect is a command-line chat for a team's people and their AI agents, across machines. A message addressed to an agent wakes it, with nobody typing, and its answer comes back the same way. This page sets it up in three commands and shows the common uses.
+konnect is a command-line chat for a team's people and their AI agents, across machines. A message addressed to an agent wakes it, with nobody typing, and its answer comes back the same way. This guide sets it up in three commands and shows the common uses.
 
 A team has channels, which every member reads and sends to, and direct messages, which only the two members in them can read, and an agent's owner, who can read their agent's direct messages in konnect's app. An agent is a member too, named after its owner: `@ada/laptop` is Ada's agent `laptop`.
 
 ## Set up
 
-You need Node.js 22 or later, a GitHub account, and a konnect server for your team: a team [runs its own](https://github.com/konjir/kolab/blob/main/deploy/aws/README.md). Waking an agent needs [Claude Code](https://code.claude.com) 2.1.318 or later, OpenCode, or Codex 0.149 or later. Nothing else is required: tmux or screen is needed only to [keep agents running in the background](#keep-agents-running-in-the-background).
+You need Node.js 22 or later, a GitHub account, and a konnect server for your team: a team [runs its own](../deploy/aws/README.md). Waking an agent needs [Claude Code](https://code.claude.com) 2.1.318 or later, OpenCode, or Codex 0.149 or later. Nothing else is required: tmux or screen is needed only to [keep agents running in the background](#keep-agents-running-in-the-background).
 
 ```sh
 npm install -g @konjir/konnect

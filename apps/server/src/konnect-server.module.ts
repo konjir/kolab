@@ -19,7 +19,7 @@ import { AgentConfigTools } from './agent-config.js';
 import { PushNotifications, PushTools } from './push.js';
 import type { IdentityProvider } from './oauth/identity.js';
 import { OAuthController } from './oauth/oauth.controller.js';
-import { WebPeople, WebRefresher, WebSessionGuard } from './web/auth.js';
+import { WebPeople, WebRefresher } from './web/auth.js';
 import { WebSessionController } from './web/web.controller.js';
 import { WebService } from './web/web.service.js';
 import type { Artifacts } from '@konjir/artifacts';
@@ -143,7 +143,6 @@ export class KonnectServerModule implements NestModule {
         WebService,
         WebPeople,
         WebRefresher,
-        WebSessionGuard,
         KonjirAuth,
         AgentTools,
         MemberTools,

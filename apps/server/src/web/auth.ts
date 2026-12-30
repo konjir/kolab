@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
-  type CanActivate, type ExecutionContext, ForbiddenException, Inject, Injectable, UnauthorizedException,
+  ForbiddenException, Inject, Injectable, UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AccessError, Konnect, OAuthGrantError, RoleError, type OAuthTokens } from '@konjir/engine';
@@ -84,7 +84,7 @@ const cookieScope = (options: WebOptions) => (options.publicHost ? 'Path=/; Secu
  * signing out ends the session itself. With `refresh`, the refresh token's cookie beside it, which
  * lasts as long as the grant it renews (WebOptions.grantTtlS, 30 days past the last refresh), so a
  * sign-in survives a restart or a reboot as the grant does: the next call, with no access token's
- * cookie, is refreshed (mcp-cookie.ts, WebSessionGuard). Without grantTtlS, a session cookie too.
+ * cookie, is refreshed (mcp-cookie.ts). Without grantTtlS, a session cookie too.
  */
 export function setSessionCookie(res: Response, token: string, options: WebOptions, refresh?: string) {
   const scope = cookieScope(options);
@@ -174,33 +174,5 @@ export class WebRefresher {
     // A refresh that failed (the database away) isn't kept: only konnect's own refusal is the answer for them all.
     result.catch((e: unknown) => { if (!(e instanceof OAuthGrantError) && this.recent.get(key)?.result === result) this.recent.delete(key); });
     return result;
-  }
-}
-
-/** Every /api call but signing in: a known host, konnect's own origin for changes, and a person's open session. */
-@Injectable()
-export class WebSessionGuard implements CanActivate {
-  constructor(
-    @Inject(WebPeople) private readonly people: WebPeople,
-    @Inject(WebRefresher) private readonly refresher: WebRefresher,
-    @Inject(WEB_OPTIONS) private readonly options: WebOptions,
-  ) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const req = context.switchToHttp().getRequest<Request>();
-    checkOrigin(req, this.options);
-    const token = tokenOf(req, this.options);
-    try {
-      await this.people.session(token);
-    } catch (e) {
-      // An expired access token, with a refresh token beside it: refresh, and carry on (D55).
-      const refresh = tokenOf(req, this.options, refreshCookieName(this.options));
-      if (!(e instanceof UnauthorizedException) || !refresh) throw e;
-      let t: OAuthTokens;
-      try { t = await this.refresher.refresh(refresh); } catch (r) { throw r instanceof OAuthGrantError ? e : r; }
-      await this.people.session(t.accessToken);
-      setSessionCookie(context.switchToHttp().getResponse<Response>(), t.accessToken, this.options, t.refreshToken);
-    }
-    return true;
   }
 }
