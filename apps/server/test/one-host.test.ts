@@ -9,7 +9,6 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@jest/globals';
-import { FolderStore } from '@konjir/blob-store';
 import { APP_WEB_REDIRECT_URI } from '@konjir/engine';
 import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { StubIdentity, startServer } from '../src/server.js';
@@ -51,7 +50,7 @@ function build(name: string): { root: string; script: string } {
 
 const freePort = () => new Promise<number>((resolve) => { const t = createServer().listen(0, '127.0.0.1', () => { const p = (t.address() as AddressInfo).port; t.close(() => resolve(p)); }); });
 
-async function serve(extra: { publicHost?: string; artifactStore?: FolderStore } = {}) {
+async function serve(extra: { publicHost?: string } = {}) {
   const konnect = await openKonnect();
   await konnect.signInWith({ provider: 'stub', subject: '11', login: 'ann' });
   await konnect.createTeam('hub', { owner: 'ann', by: 'admin' });

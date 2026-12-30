@@ -1,5 +1,5 @@
 // @konjir/brand: the tokens are stated once, and everything that shows them says what they say:
-// the brand's own SVG files and the marketing site's theme key.
+// the brand's own SVG files and the key the theme is kept under.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@jest/globals';

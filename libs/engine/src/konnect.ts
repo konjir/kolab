@@ -253,7 +253,7 @@ export function loopbackRedirect(uri: string): boolean {
  * verified by the site (`/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json`),
  * so only konnect's signed app receives a code sent there. The site's old build wrote the first of
  * those and a page at that path, for a phone without the app; both went with it on 2026-12-29, and
- * the site as built now has neither (README, *Marketing site*). Matched as a string, exactly: no
+ * no site is built now (README, *Marketing site*). Matched as a string, exactly: no
  * other path, query, fragment, host or case.
  */
 export const APP_REDIRECT_URI = 'https://www.konjir.com/konnect/app/oauth';
@@ -2003,6 +2003,19 @@ export class Konnect {
       `select distinct s.actor_id from session s join actor a on a.id = s.actor_id left join oauth_grant g on g.id = s.grant_id
         where s.id = any($1) and s.team_id = $2 and a.kind = 'agent' and ${OPEN_SESSION}`, [ids, team]);
     return new Set(r.rows.map((x) => x.actor_id));
+  }
+
+  /**
+   * Which of the sessions with these ids are still open (OPEN_SESSION), in one query, whatever
+   * their access tokens' expiry: a grant's session lives until it ends or its grant lapses (D55).
+   * Nothing in the server calls it now; it stays for the tests, which pin through it the rule that
+   * who is listening, a person's own sessions and who is pushed are all counted by.
+   */
+  async liveSessions(ids: string[]): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const r = await this.db.query<{ id: string }>(
+      `select s.id from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($1) and ${OPEN_SESSION}`, [ids]);
+    return new Set(r.rows.map((x) => x.id));
   }
 
   /**

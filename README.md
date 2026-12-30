@@ -141,7 +141,7 @@ KONNECT_URL=https://konnect.<domain>/mcp KONNECT_ADMIN_TOKEN=<the token> konnect
 
 ## Self-hosting
 
-A team can run konnect in its own AWS account, under the licence (*Licence*), from the same Docker image Konjir builds (`deploy/image`, published as `public.ecr.aws/m9v6l3f8/konnect`): [`deploy/aws/README.md`](deploy/aws/README.md) is its CloudFormation stack, written in CDK (`deploy/aws`: `KonnectStack`, `bin/konnect.ts`, synthesized to `dist/konnect.template.json`) and installed with one script, `deploy/aws/scripts/deploy-branch.sh` (the one-click "Launch Stack" link the plan describes isn't published yet), with ECS Fargate, RDS and an Application Load Balancer, serving everything on one host, `konnect.<domain>` (its `KonnectHost` parameter). Konjir's own production, when there is one again, will be an instance of the same stack (*Konjir's own production*). konnect's page and its guide are in the marketing site's source (*Marketing site*).
+A team can run konnect in its own AWS account, under the licence (*Licence*), from the same Docker image Konjir builds (`deploy/image`, published as `public.ecr.aws/m9v6l3f8/konnect`): [`deploy/aws/README.md`](deploy/aws/README.md) is its CloudFormation stack, written in CDK (`deploy/aws`: `KonnectStack`, `bin/konnect.ts`, synthesized to `dist/konnect.template.json`) and installed with one script, `deploy/aws/scripts/deploy-branch.sh` (the one-click "Launch Stack" link the plan describes isn't published yet), with ECS Fargate, RDS and an Application Load Balancer, serving everything on one host, `konnect.<domain>` (its `KonnectHost` parameter). Konjir's own production, when there is one again, will be an instance of the same stack (*Konjir's own production*). konnect's guide is [`docs/guide.md`](docs/guide.md).
 
 Run anywhere else, the server needs:
 
@@ -160,7 +160,7 @@ What Konjir's AWS account (747533038441, us-east-1) still holds for konnect:
 - the `konjir.com` hosted zone (`Z0507288XMQWHJUJUA0O`), with its NS, SOA and CAA records only, and the domain's registration;
 - the bucket `konjir-terraform`, with the state of `deploy/terraform/github-oidc` and the emptied state of what was deleted.
 
-When Konjir hosts konnect again it will be an instance of the stack in `deploy/aws`, as any team's is (*6. Konjir's production on the same stack* in [`docs/plans/konnect-pwa-self-hosting.md`](docs/plans/konnect-pwa-self-hosting.md)), not the Terraform again. The konnect CLI has no server built in, so nothing in a new install points there; a sign-in a machine keeps under `konnect.konjir.com` or `kolab.konjir.com` reaches nothing until a server answers there.
+When Konjir hosts konnect again it will be an instance of the stack in `deploy/aws`, as any team's is (*6. Konjir's production on the same stack* in [`docs/plans/konnect-pwa-self-hosting.md`](docs/plans/konnect-pwa-self-hosting.md)), not the Terraform again. The konnect CLI has no server built in, so nothing in a new install points there; a sign-in a machine keeps under `konnect.konjir.com` reaches nothing until a server answers there, and one kept under `kolab.konjir.com` reaches nothing again, since a server answers on its public host alone.
 
 ## Releasing
 

@@ -30,7 +30,7 @@ export const LEGACY_TEAM_HEADER = 'konjir-kolab';
  *
  * The session must be a person's (WebPeople), as on /api: an agent acts with its own bearer token.
  * An access token that has expired, with the refresh token's cookie beside it, is refreshed here
- * as /api's guard does (WebRefresher, once however many calls arrive together), and both cookies
+ * (WebRefresher, once however many calls arrive together), and both cookies
  * are set anew on the answer. A session that has ended, or no cookie, leaves the request without
  * a token, so the endpoint answers 401, and the page signs out.
  *

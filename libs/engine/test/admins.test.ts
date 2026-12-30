@@ -202,11 +202,13 @@ test('a hand-issued session expires 30 days after it opens, and is then refused 
   expect(s.expiresAt!.getTime()).toBeGreaterThanOrEqual(before + 30 * 86_400_000 - 5_000);
   expect(s.expiresAt!.getTime()).toBeLessThanOrEqual(Date.now() + 30 * 86_400_000 + 5_000);
   expect(await konnect.sessionOpen(token)).toBe(true);
+  expect(await konnect.liveSessions([s.id])).toStrictEqual(new Set([s.id]));
 
-  // Expired: konnect and row-level security both refuse it.
+  // Expired: konnect, its listen streams and row-level security all refuse it.
   await konnect.db.query(`update session set expires_at = now() - interval '1 second' where id = $1`, [s.id]);
   expect(await konnect.liveSession(token)).toBeUndefined();
   expect(await konnect.sessionOpen(token)).toBe(false);
+  expect(await konnect.liveSessions([s.id])).toStrictEqual(new Set());
   expect(await rejection(konnect.sessionInfo(token))).toMatch(/RoleError: no open session for that token/);
   const underRls = await konnect.db.transaction(async (tx) => {
     await tx.query(`select set_config('kj.session', $1, true)`, [sessionKey(token)]);

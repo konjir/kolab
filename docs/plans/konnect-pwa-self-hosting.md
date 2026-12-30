@@ -174,12 +174,12 @@ The self-hosting page, `/konnect/self-hosting/` (in `apps/browser/www`), is writ
 
 So what follows is the plan for when Konjir hosts konnect again, and reads differently: the stack, a release that deploys to it (with its approvals, which come back with it), and CI's access are still to be built; the cutover is a first install into an empty database, or a restore of one of the extracts Lee keeps; there is no old stack to keep for a week; and recovery is to be written for the stack, not rewritten.
 
-- **Konjir's stack:** konnect.konjir.com is an instance of the template, deployed from `deploy/aws` with Konjir's parameters, with kolab.konjir.com as a legacy host for as long as installed CLIs need it. What only Konjir has (www.konjir.com's bucket and distribution, the hosted zones, the template bucket, the test account's role) is a second CDK stack in the same app, so the repository has one infrastructure tool. Terraform (`deploy/terraform`) is retired once nothing is left in it.
+- **Konjir's stack:** konnect.konjir.com is an instance of the template, deployed from `deploy/aws` with Konjir's parameters, with kolab.konjir.com as a legacy host for as long as installed CLIs need it (no longer: the setting was removed on 2026-12-29). What only Konjir has (www.konjir.com's bucket and distribution, the hosted zones, the template bucket, the test account's role) is a second CDK stack in the same app, so the repository has one infrastructure tool. Terraform (`deploy/terraform`) is retired once nothing is left in it.
 - **Releasing:** `release.yml` and `tools/release.mjs` keep their shape. `plan` creates a CloudFormation change set for each stack and prints it, in place of `terraform plan`; `ship` executes them. The `production` environment's approvals and the rules for snapshots and recoveries (D107) stay as they are.
 - **CI's access:** the deploy role's policies are rewritten for CloudFormation and the stack's resources, with the same care as today's (permissions boundaries, only Konjir's resources by tag). Applying them stays Lee's, from his machine, as `github-oidc`'s applies are now.
 - **Cutover**, in a window announced to users:
   1. Deploy the new stack beside the old, its database restored from a fresh snapshot of today's, on a temporary name, and test it there.
-  2. Stop writes on the old (stop the server), take a final snapshot, restore it into the new stack's database, start the new task, and point konnect.konjir.com and the legacy host at the new load balancer.
+  2. Stop writes on the old (stop the server), take a final snapshot, restore it into the new stack's database, start the new task, and point konnect.konjir.com and the legacy host at the new load balancer. (There is no legacy host now.)
   3. Keep the old stack, stopped, for a week as the way back; then destroy it with `terraform destroy`, its final snapshots kept.
 
   The phone app, the CLI and every browser see only a restart: the address, the database and the sessions carry over.
@@ -210,7 +210,7 @@ On the prototype branch (`pwa-prototype`), `apps/konnect-mobile`, its workflows,
 3. The site (3): it's the smallest app, and it settles `ui`'s components. Published.
 4. The port (2), in several pull requests by area.
 5. Web push (4).
-6. Switch: the server serves the new app on `konnect.<domain>`, and konnect.konjir.com's DNS points at the server, with kolab.konjir.com kept as a legacy host. Released.
+6. Switch: the server serves the new app on `konnect.<domain>`, and konnect.konjir.com's DNS points at the server, with kolab.konjir.com kept as a legacy host (until 2026-12-29, when the setting was removed). Released.
 7. The image and `KONJIR_INITIAL_ADMIN` (5), published by the release.
 8. `deploy/aws`: the stack, its tests, the test account and the release's fresh-stack and update tests (5).
 9. Konjir's production on the stack (6): the second stack, the change-set release, CI's new policies (Lee applies them), then a first install, since the old production was deleted on 2026-12-28.
